@@ -38,15 +38,14 @@ from codec.field_temporal_metric_relation import (
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.audio_chirplet_autoencoding import (
     audio_chirplet_coefficient_row_boundary,
-    compile_requested_audio_chirplet_task_basis_values,
-    materialize_requested_audio_chirplet_task_basis_values,
+    materialize_audio_source_rows,
     open_audio_chirplet_source,
     plan_audio_chirplet_source,
-    realize_audio_chirplet_complete_coefficient_pdf,
 )
 from src.data.audio_chirplet_rate_authority import (
     AudioChirpletRateAuthorityPopulation,
     AudioChirpletRateAuthoritySelection,
+    audio_chirplet_prior,
     sample_audio_chirplet_source_clips,
 )
 from src.data.audio_chirplet_types import (
@@ -60,31 +59,38 @@ from src.data.header import (
     CoefficientPopulationPreconditioning,
     CompactFiniteProductChirpletStructure,
     Selection,
+    EdgeDomain,
     CurrentEpsilonPDF,
     LogLinearPDF,
     AudioChirpletSynthesisAccumulator,
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
+    FiniteProductTaskBasisDocumentPlan,
     PackedCompactFiniteProductTaskBasisLayout,
     PackedHaarTransform,
     TextHaarTransform,
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
     compile_finite_product_task_basis_source_blocks,
+    compile_finite_product_edge_domain,
     compile_finite_product_task_basis_value_request,
     compile_compact_haar_task_basis_layout,
-    compact_coefficient_row_pdf_race_prefix,
+    compile_haar_edge_domain,
+    coefficient_row_pdf_race_prefix,
     compile_explicit_haar_task_basis_layout,
     complete_haar_document_support,
-    fine_to_coarse_log_linear_compact_coefficient_row_pdf,
+    finite_product_rows,
+    log_linear_row_pdf,
     PackedCompactHaarTaskBasisLayout,
     select_compact_haar_task_basis_layout,
     select_compact_finite_product_task_basis_layout,
+    unrank_haar_rows,
     PackedBasisEncoderPackets,
     PackedBasisRowLayout,
+    PackedBasisRows,
+    explicit_finite_product_layout,
     TaskBasisLayoutSelection,
     PackedBasisLayout,
-    PackedBasisGraphField,
     PackedCoefficientPreconditioning,
     PackedAudioChirpletSynthesis,
     PackedSampledFields,
@@ -117,24 +123,26 @@ from src.data.header import (
     basis_coefficient_metric_cover,
     basis_rows_with_values,
     coefficient_population_sigmas,
-    coefficient_row_budget_distribution_log_epsilon_probability_measure,
-    complete_coefficient_row_selection_layout,
     complete_task_basis_documents_from_row_energy,
     bind_configured_coefficient_preconditioning,
     document_coefficient_row_budgets,
-    epsilon_ztc_complete_coefficient_row_pdf,
+    edge_measure,
+    epsilon_row_pdf,
     finalize_task_basis_coefficient_metric_accumulator,
     identity_scalar_lane_to_rgb_presentation,
     finalize_audio_chirplet_synthesis_accumulator,
     finalize_haar_raster_synthesis_accumulator,
     finite_product_chirplet_coefficient_row_boundary,
-    fine_to_coarse_log_linear_complete_coefficient_row_pdf,
     haar_coefficient_row_boundary,
     HaarSynthesisGeometry,
     HaarTaskBasisConfig,
     HaarTaskBasisSourcePlan,
     HaarTaskBasisValueRequest,
     live_row_energy,
+    coefficient_support,
+    pack_support_geometry,
+    pack_epsilon_ztc_inference_relations,
+    prepare_epsilon_ztc_inference_relation,
     materialize_selected_task_basis_documents,
     materialize_basis_complete_row_value_overlay_,
     materialize_requested_finite_product_task_basis_values,
@@ -144,13 +152,13 @@ from src.data.header import (
     select_basis_layout_positions,
     select_basis_row_layout_positions,
     slice_basis_layout_selection_document_span,
-    select_coefficient_row_pdf_budget,
+    select_rows,
+    serialized_row_positions,
     task_basis_encoder_packet,
     task_basis_autoembedding_packet,
     task_basis_coordinate_metric_relation,
     task_basis_microbatch_source_groups,
-    uniform_complete_coefficient_row_pdf,
-    uniform_compact_coefficient_row_pdf,
+    uniform_row_pdf,
     UniformPDF,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
@@ -200,9 +208,10 @@ from src.data.tinystories_source import (
     tinystories_source_configuration_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
-    execute_epsilon_ztc_candidate_spans,
-    prepare_task_basis_document_encoding,
-    task_basis_document_execution_workspace,
+    EpsilonZTCInferenceInput,
+    encode_epsilon_ztc_geometry,
+    epsilon_ztc_execution_workspace,
+    execute_epsilon_ztc_field,
 )
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
@@ -280,12 +289,13 @@ def prepare_task_basis_autoencoding_microbatch(
     selection: Selection,
     selection_replay_seed: int,
     pdf_runtime: object,
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     *,
     maximum_rows_per_cover: int,
 ) -> PreparedTaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
-    analyzed_groups = []
+    planned_groups = []
     for group in task_basis_microbatch_source_groups(selections):
         member = task_basis_source_member_by_name(
             source_members,
@@ -298,21 +308,17 @@ def prepare_task_basis_autoencoding_microbatch(
             member.source_configuration,
             device,
             group.source_identities,
-            layout_preparation=CompleteTaskBasisLayoutPreparation(),
+            layout_template_cache=layout_template_cache,
         )
-        analyzed = analyze_task_basis_source(
-            member.source_case,
-            sources[member.name],
-            planned,
-        )
-        analyzed_groups.append((member, analyzed))
+        planned_groups.append((member, sources[member.name], planned))
 
     realized_groups = tuple(
         zip(
-            (member for member, _ in analyzed_groups),
-            realize_analyzed_task_basis_sources(
-                tuple(member for member, _ in analyzed_groups),
-                tuple(analyzed for _, analyzed in analyzed_groups),
+            (member for member, _, _ in planned_groups),
+            realize_task_basis_sources(
+                tuple(member for member, _, _ in planned_groups),
+                tuple(source for _, source, _ in planned_groups),
+                tuple(planned for _, _, planned in planned_groups),
                 selection,
                 selection_replay_seed,
                 pdf_runtime,
@@ -344,25 +350,7 @@ class PreparedTaskBasisAutoembeddingMicrobatch(NamedTuple):
     member_document_offsets: tuple[int, ...]
 
 
-class CompleteTaskBasisLayoutPreparation(NamedTuple):
-    """Request the complete explicit relation for full-frontier consumers."""
-
-
-class BoundedTaskBasisLayoutPreparation(NamedTuple):
-    """Request compact pre-value selection where the source can author it."""
-
-
-def _complete_frontier_layout_requested(
-    preparation: CompleteTaskBasisLayoutPreparation | BoundedTaskBasisLayoutPreparation,
-) -> bool:
-    match preparation:
-        case CompleteTaskBasisLayoutPreparation():
-            return True
-        case BoundedTaskBasisLayoutPreparation():
-            return False
-
-
-class _PreparedTaskBasisAutoembeddingSourceGroup(NamedTuple):
+class _AutoembeddingGroup(NamedTuple):
     """One full source-group selection awaiting bounded value acquisition."""
 
     member: TaskBasisSourceMember
@@ -371,18 +359,21 @@ class _PreparedTaskBasisAutoembeddingSourceGroup(NamedTuple):
     preconditioning: PackedCoefficientPreconditioning
 
 
-def _selected_only_layout_preparation(
-    selection: Selection,
-) -> CompleteTaskBasisLayoutPreparation | BoundedTaskBasisLayoutPreparation:
-    match selection.pdf:
-        case (
-            UniformPDF()
-            | LogLinearPDF()
-            | PriorPDF()
-        ):
-            return BoundedTaskBasisLayoutPreparation()
-        case _:
-            return CompleteTaskBasisLayoutPreparation()
+class _SourcePlan(NamedTuple):
+    """One source group and its sole coefficient plan."""
+
+    member: TaskBasisSourceMember
+    source: object
+    planned: object
+
+
+class _EdgeInputSource(NamedTuple):
+    """One source group's target-free edge domain and real input rows."""
+
+    domain: EdgeDomain
+    layout: TaskBasisLayoutSelection
+    values: torch.Tensor
+    preconditioning: PackedCoefficientPreconditioning
 
 
 def prepare_task_basis_autoembedding_microbatch(
@@ -394,6 +385,7 @@ def prepare_task_basis_autoembedding_microbatch(
     selection: Selection,
     selection_replay_seed: int,
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
+    pdf_runtime: object,
     *,
     maximum_documents_per_value_acquisition: int,
     maximum_rows_per_cover: int,
@@ -410,7 +402,7 @@ def prepare_task_basis_autoembedding_microbatch(
 
     if maximum_documents_per_value_acquisition <= 0:
         raise ValueError("value acquisition document capacity must be positive")
-    prepared_groups = []
+    planned_groups = []
     member_names = []
     member_document_offsets = [0]
     for group in task_basis_microbatch_source_groups(selections):
@@ -425,40 +417,51 @@ def prepare_task_basis_autoembedding_microbatch(
             member.source_configuration,
             device,
             group.source_identities,
-            layout_preparation=_selected_only_layout_preparation(
-                selection
-            ),
             layout_template_cache=layout_template_cache,
         )
-        layout_selection = _select_planned_task_basis_source_layout(
-            member.source_case,
+        planned_groups.append(_SourcePlan(
+            member,
             sources[member.name],
             planned,
+        ))
+        member_names.append(member.name)
+        member_document_offsets.append(
+            member_document_offsets[-1] + len(group.source_identities)
+        )
+
+    layout_selections = tuple(
+        selected
+        for _, selected in _select_sources(
+            tuple(planned_groups),
             selection,
             selection_replay_seed,
+            pdf_runtime,
             device,
             maximum_rows_per_cover,
         )
+    )
+
+    prepared_groups = []
+    for group, layout_selection in zip(
+        planned_groups, layout_selections, strict=True
+    ):
+        member = group.member
         preconditioning = bind_configured_coefficient_preconditioning(
             member.coefficient_preconditioning,
             _task_basis_source_coefficient_row_boundary(
                 member.source_case,
-                planned,
+                group.planned,
                 layout_selection.rows,
             ),
             device,
         )
         prepared_groups.append(
-            _PreparedTaskBasisAutoembeddingSourceGroup(
+            _AutoembeddingGroup(
                 member,
-                planned,
+                group.planned,
                 layout_selection,
                 preconditioning,
             )
-        )
-        member_names.append(member.name)
-        member_document_offsets.append(
-            member_document_offsets[-1] + len(group.source_identities)
         )
 
     allocation = allocate_basis_autoembedding_packet(
@@ -562,17 +565,10 @@ def pack_prepared_task_basis_autoencodings(
     packed = pack_basis_encoder_packets(
         tuple(prepared.encoder for prepared in prepared_autoencodings)
     )
-    materialization = TaskBasisValueMaterializationAuthority(
-        source_authorities=tuple(
-            prepared.source_authority
-            for prepared in prepared_autoencodings
-        ),
-        packed=packed,
-    )
     source_groups = tuple(
         PreparedTaskBasisSourceGroup(
             member_name=member_name,
-            source_authority=prepared.source_authority,
+            analyzed=prepared.analyzed,
             complete_layout=prepared.encoder.complete_layout,
             complete_statistics=prepared.complete_statistics,
             target=prepared.target,
@@ -592,6 +588,10 @@ def pack_prepared_task_basis_autoencodings(
             strict=True,
         )
     )
+    materialization = TaskBasisValueMaterializationAuthority(
+        sources=tuple(group.analyzed for group in source_groups),
+        packed=packed,
+    )
     return PreparedTaskBasisEvaluationMicrobatch(
         microbatch=PreparedTaskBasisMicrobatch(
             materialization=materialization,
@@ -602,60 +602,23 @@ def pack_prepared_task_basis_autoencodings(
     )
 
 
-def _compile_haar_task_basis_source_layout(
-    preparation: (
-        CompleteTaskBasisLayoutPreparation
-        | BoundedTaskBasisLayoutPreparation
-    ),
+def _haar_layout(
     source_shapes: torch.Tensor,
     level_counts: int | torch.Tensor,
     runtime_scalar_counts: int | torch.Tensor,
     descriptor_width: int,
     device: torch.device,
-    layout_template_cache: TaskBasisDocumentLayoutTemplateCache | None,
-) -> CompleteTaskBasisDocumentLayout | PackedCompactHaarTaskBasisLayout:
-    """Compile the explicitly requested complete or bounded Haar authority."""
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
+) -> PackedCompactHaarTaskBasisLayout:
+    """Compile the sole compact Haar authority."""
 
-    match preparation, layout_template_cache:
-        case CompleteTaskBasisLayoutPreparation(), _:
-            document_levels = torch.as_tensor(
-                level_counts,
-                dtype=torch.int64,
-                device=device,
-            )
-            match document_levels.ndim:
-                case 0:
-                    document_levels = document_levels.expand(
-                        source_shapes.shape[0]
-                    )
-                case 1:
-                    pass
-            return compile_explicit_haar_task_basis_layout(
-                complete_haar_document_support(
-                    source_shapes,
-                    document_levels,
-                    device,
-                ),
-                runtime_scalar_counts,
-                descriptor_width,
-                device,
-            )
-        case (
-            BoundedTaskBasisLayoutPreparation(),
-            TaskBasisDocumentLayoutTemplateCache() as shared_templates,
-        ):
-            return compile_compact_haar_task_basis_layout(
-                source_shapes,
-                level_counts,
-                runtime_scalar_counts,
-                device,
-                shared_templates,
-            )
-        case BoundedTaskBasisLayoutPreparation(), unsupported:
-            raise TypeError(
-                "bounded Haar planning requires the run-owned layout template "
-                f"cache, got {unsupported!r}"
-            )
+    return compile_compact_haar_task_basis_layout(
+        source_shapes,
+        level_counts,
+        runtime_scalar_counts,
+        device,
+        layout_template_cache,
+    )
 
 
 def plan_task_basis_source(
@@ -666,11 +629,7 @@ def plan_task_basis_source(
     device: torch.device,
     sample_ids: Sequence[int],
     *,
-    layout_preparation: (
-        CompleteTaskBasisLayoutPreparation
-        | BoundedTaskBasisLayoutPreparation
-    ),
-    layout_template_cache: TaskBasisDocumentLayoutTemplateCache | None = None,
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
 ) -> object:
     descriptor_width = int(
         model_configuration["metadata_rvq"]["descriptor_width"]
@@ -684,9 +643,6 @@ def plan_task_basis_source(
                 source_configuration,
                 device,
                 sample_ids,
-                complete_frontier=_complete_frontier_layout_requested(
-                    layout_preparation
-                ),
             )
         case HaarTaskBasisConfig(), DragonSource() as dragon:
             identities = tuple(int(value) for value in sample_ids)
@@ -698,8 +654,7 @@ def plan_task_basis_source(
             source_shapes = dragon_plan.source_shapes
             return HaarTaskBasisSourcePlan(
                 source_authority=dragon_plan,
-                coefficient_layout=_compile_haar_task_basis_source_layout(
-                    layout_preparation,
+                coefficient_layout=_haar_layout(
                     source_shapes,
                     dragon.haar.levels,
                     dragon.authority.channels,
@@ -718,6 +673,7 @@ def plan_task_basis_source(
                     device,
                 ),
                 value_scalar_capacity=dragon.authority.channels,
+                descriptor_width=descriptor_width,
             )
         case HaarTaskBasisConfig(), TinyStoriesSource() as text:
             identities = torch.as_tensor(
@@ -731,8 +687,7 @@ def plan_task_basis_source(
             query = text_plan.schedule.geometry.initial_query
             return HaarTaskBasisSourcePlan(
                 source_authority=text_plan,
-                coefficient_layout=_compile_haar_task_basis_source_layout(
-                    layout_preparation,
+                coefficient_layout=_haar_layout(
                     query.query_grid_sizes,
                     query.query_depths,
                     3,
@@ -747,6 +702,7 @@ def plan_task_basis_source(
                     device,
                 ),
                 value_scalar_capacity=3,
+                descriptor_width=descriptor_width,
             )
         case HaarTaskBasisConfig(), RasterCatalogSource() as raster:
             identities = torch.as_tensor(
@@ -760,8 +716,7 @@ def plan_task_basis_source(
             )
             return HaarTaskBasisSourcePlan(
                 source_authority=schedule,
-                coefficient_layout=_compile_haar_task_basis_source_layout(
-                    layout_preparation,
+                coefficient_layout=_haar_layout(
                     schedule.native_shapes,
                     schedule.query_depths,
                     schedule.runtime_scalar_counts,
@@ -779,6 +734,7 @@ def plan_task_basis_source(
                 value_scalar_capacity=int(
                     schedule.runtime_scalar_counts.max()
                 ),
+                descriptor_width=descriptor_width,
             )
         case MotionChirpletConfig(), motion:
             return plan_motion_chirplet_source(
@@ -787,9 +743,6 @@ def plan_task_basis_source(
                 descriptor_width,
                 sample_ids,
                 device,
-                complete_frontier=_complete_frontier_layout_requested(
-                    layout_preparation
-                ),
             )
         case PulseEchoConfig(), pulse_echo:
             return plan_pulse_echo_source(
@@ -798,9 +751,6 @@ def plan_task_basis_source(
                 descriptor_width,
                 sample_ids,
                 device,
-                complete_frontier=_complete_frontier_layout_requested(
-                    layout_preparation
-                ),
             )
         case unsupported:
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
@@ -810,8 +760,7 @@ def _task_basis_source_layout_authority(
     source_case: TaskBasisSourceCase,
     planned: object,
 ) -> (
-    CompleteTaskBasisDocumentLayout
-    | PackedCompactHaarTaskBasisLayout
+    PackedCompactHaarTaskBasisLayout
     | PackedCompactFiniteProductTaskBasisLayout
 ):
     match source_case, planned:
@@ -826,6 +775,71 @@ def _task_basis_source_layout_authority(
             return plan.task_basis.coefficient_layout
         case unsupported:
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
+
+
+def _explicit_layout(
+    source_case: TaskBasisSourceCase,
+    planned: object,
+) -> CompleteTaskBasisDocumentLayout:
+    """Expand the compact authority once for decoder targets and metrics."""
+
+    match source_case, planned:
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(
+                coefficient_layout=PackedCompactHaarTaskBasisLayout() as compact,
+                descriptor_width=descriptor_width,
+            ),
+        ):
+            return compile_explicit_haar_task_basis_layout(
+                complete_haar_document_support(
+                    compact.source_shapes,
+                    compact.level_counts,
+                    compact.source_shapes.device,
+                ),
+                compact.runtime_scalar_counts,
+                descriptor_width,
+                compact.source_shapes.device,
+            )
+        case (
+            AudioChirpletConfig()
+            | MotionChirpletConfig()
+            | PulseEchoConfig(),
+            FiniteProductSourceDocumentPlan(
+                field_geometry=field_geometry,
+                task_basis=FiniteProductTaskBasisDocumentPlan(
+                    analysis_plan=CompactFiniteProductChirpletStructure() as compact,
+                    coefficient_layout=(
+                        PackedCompactFiniteProductTaskBasisLayout() as layout
+                    ),
+                ),
+            ),
+        ):
+            return explicit_finite_product_layout(
+                field_geometry,
+                compact,
+                layout,
+            )
+        case unsupported:
+            raise TypeError(
+                f"explicit layout requires one compact source plan, got {unsupported!r}"
+            )
+
+
+def _descriptor_width(planned: object) -> int:
+    match planned:
+        case HaarTaskBasisSourcePlan(descriptor_width=width):
+            return width
+        case FiniteProductSourceDocumentPlan(
+            task_basis=FiniteProductTaskBasisDocumentPlan(
+                coefficient_layout=(
+                    PackedCompactFiniteProductTaskBasisLayout(geometry=geometry)
+                )
+            )
+        ):
+            return geometry.descriptor_width
+        case unsupported:
+            raise TypeError(f"unsupported source plan {unsupported!r}")
 
 
 def _task_basis_source_value_scalar_capacity(
@@ -858,7 +872,308 @@ def _task_basis_source_value_scalar_capacity(
             )
 
 
-def _select_planned_task_basis_source_layout(
+def _edge_input_layout(
+    planned: object,
+    layout: PackedCompactHaarTaskBasisLayout
+    | PackedCompactFiniteProductTaskBasisLayout,
+    domain: EdgeDomain,
+) -> TaskBasisLayoutSelection:
+    """Unrank the coefficient rows visible to the packed edge queries."""
+
+    document_offsets = layout.document_row_offsets
+    storage_positions = (
+        domain.topology.index.coefficient_row_positions
+    )
+    document_ids = torch.searchsorted(
+        document_offsets[1:],
+        storage_positions,
+        right=True,
+    )
+    local_positions = storage_positions - document_offsets.index_select(
+        0, document_ids
+    )
+    match layout, planned:
+        case PackedCompactHaarTaskBasisLayout(), HaarTaskBasisSourcePlan():
+            selected = unrank_haar_rows(
+                layout,
+                document_ids,
+                local_positions,
+            )
+        case (
+            PackedCompactFiniteProductTaskBasisLayout(),
+            FiniteProductSourceDocumentPlan(
+                task_basis=FiniteProductTaskBasisDocumentPlan(
+                    analysis_plan=CompactFiniteProductChirpletStructure() as compact
+                )
+            ),
+        ):
+            selected = finite_product_rows(
+                compact,
+                layout,
+                storage_positions,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported edge input layout {unsupported!r}")
+    return selected._replace(
+        rows=selected.rows._replace(
+            refinement_node_positions=(
+                domain.topology.index.coefficient_node_positions
+            ),
+        ),
+    )
+
+
+def _edge_input_geometry(
+    inputs: tuple[_EdgeInputSource, ...],
+) -> object:
+    """Pack exact geometry metadata beside input-derived support scale."""
+
+    return pack_support_geometry(tuple(
+        coefficient_support(
+            prepared.layout.rows,
+            prepared.domain.topology,
+            prepared.domain.geometry,
+            prepared.domain.runtime_scalar_counts,
+            prepared.domain.address_column_counts,
+            live_row_energy(
+                prepared.values,
+                prepared.layout.rows.valid_counts,
+            ),
+        )
+        for prepared in inputs
+    ))
+
+
+def _resolved_epsilon_ztc_authority(
+    estimator: object,
+    members: tuple[TaskBasisSourceMember, ...],
+) -> tuple[
+    TaskBasisSpectralTokenizer,
+    tuple[CoefficientPopulationPreconditioning, ...],
+]:
+    """Resolve current or frozen model state before shared edge execution."""
+
+    from codec.frozen_epsilon_ztc_online_runtime import (
+        FrozenEpsilonZTCOnlineRuntime,
+    )
+
+    match estimator:
+        case TaskBasisSpectralTokenizer() as model:
+            return model, tuple(
+                member.coefficient_preconditioning for member in members
+            )
+        case FrozenEpsilonZTCOnlineRuntime(
+            model=model,
+            retained_source_members=retained_members,
+        ):
+            preconditionings = []
+            for member in members:
+                retained = task_basis_source_member_by_name(
+                    retained_members,
+                    member.name,
+                )
+                match (
+                    retained.source_member_authority_sha256
+                    == member.source_member_authority_sha256
+                ):
+                    case True:
+                        preconditionings.append(
+                            retained.coefficient_preconditioning
+                        )
+                    case False:
+                        raise ValueError(
+                            "frozen epsilon-ZTC source authority differs from "
+                            f"current source member {member.name!r}"
+                        )
+            return model, tuple(preconditionings)
+        case unsupported:
+            raise TypeError(
+                "unsupported epsilon-ZTC runtime authority "
+                f"{unsupported!r}"
+            )
+
+
+def _task_basis_source_edge_domain(
+    source_case: TaskBasisSourceCase,
+    planned: object,
+    descriptor_width: int,
+) -> EdgeDomain:
+    """Compile the source-selected graph only for learned PDF realization."""
+
+    layout = _task_basis_source_layout_authority(source_case, planned)
+    match source_case, planned, layout:
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(
+                coefficient_layout=PackedCompactHaarTaskBasisLayout() as compact
+            ),
+            PackedCompactHaarTaskBasisLayout(),
+        ):
+            return compile_haar_edge_domain(compact, descriptor_width)
+        case (
+            AudioChirpletConfig()
+            | MotionChirpletConfig()
+            | PulseEchoConfig(),
+            FiniteProductSourceDocumentPlan() as plan,
+            PackedCompactFiniteProductTaskBasisLayout(),
+        ):
+            match (
+                plan.task_basis.analysis_plan,
+                plan.task_basis.coefficient_layout,
+            ):
+                case (
+                    CompactFiniteProductChirpletStructure() as compact,
+                    PackedCompactFiniteProductTaskBasisLayout() as layout,
+                ):
+                    return compile_finite_product_edge_domain(compact, layout)
+                case unsupported:
+                    raise TypeError(
+                        "finite-product epsilon-ZTC requires compact source "
+                        f"authority, got {unsupported!r}"
+                    )
+        case unsupported:
+            raise TypeError(
+                "epsilon-ZTC requires one compact source plan, got "
+                f"{unsupported!r}"
+            )
+
+
+def _prepare_edge_inputs(
+    groups: tuple[_SourcePlan, ...],
+    preconditionings: tuple[CoefficientPopulationPreconditioning, ...],
+    descriptor_width: int,
+    device: torch.device,
+) -> tuple[_EdgeInputSource, ...]:
+    """Acquire the real causal coefficient inputs without target folding."""
+
+    prepared = []
+    for group, configured_preconditioning in zip(
+        groups, preconditionings, strict=True
+    ):
+        layout = _task_basis_source_layout_authority(
+            group.member.source_case,
+            group.planned,
+        )
+        domain = _task_basis_source_edge_domain(
+            group.member.source_case,
+            group.planned,
+            descriptor_width,
+        )
+        match layout:
+            case (
+                PackedCompactHaarTaskBasisLayout()
+                | PackedCompactFiniteProductTaskBasisLayout()
+            ) as compact:
+                input_layout = _edge_input_layout(
+                    group.planned,
+                    compact,
+                    domain,
+                )
+            case unsupported:
+                raise TypeError(f"unsupported edge input {unsupported!r}")
+        document_count = input_layout.rows.document_offsets.shape[0] - 1
+        values = materialize_planned_task_basis_source_values(
+            group.member.source_case,
+            group.source,
+            group.planned,
+            input_layout,
+            (0, document_count),
+            device,
+        )
+        preconditioning = bind_configured_coefficient_preconditioning(
+            configured_preconditioning,
+            _task_basis_source_coefficient_row_boundary(
+                group.member.source_case,
+                group.planned,
+                input_layout.rows,
+            ),
+            device,
+        )
+        prepared.append(_EdgeInputSource(
+            domain,
+            input_layout,
+            values,
+            preconditioning,
+        ))
+    return tuple(prepared)
+
+
+def _epsilon_ztc_pdfs(
+    estimator_model: TaskBasisSpectralTokenizer,
+    inputs: tuple[_EdgeInputSource, ...],
+    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+) -> tuple[torch.Tensor, ...]:
+    """Evaluate one packed edge field and lower it to source PDFs."""
+
+    allocation = allocate_basis_autoembedding_packet(
+        tuple(prepared.layout.rows for prepared in inputs),
+        tuple(prepared.preconditioning for prepared in inputs),
+        value_scalar_capacity=max(
+            prepared.values.shape[1] for prepared in inputs
+        ),
+        value_dtype=inputs[0].values.dtype,
+    )
+    for position, prepared in enumerate(inputs):
+        destination = slice(
+            allocation.group_row_offsets[position],
+            allocation.group_row_offsets[position + 1],
+        )
+        allocation.packet.values[
+            destination,
+            :prepared.values.shape[1],
+        ].copy_(prepared.values)
+    geometry = _edge_input_geometry(inputs)
+    geometry_tokens = encode_epsilon_ztc_geometry(estimator_model, geometry)
+    token_counts = geometry_tokens.document_offsets.diff()
+    document_base = 0
+    relations = []
+    edge_counts = []
+    for prepared in inputs:
+        index = prepared.domain.topology.index
+        document_count = prepared.layout.rows.document_offsets.shape[0] - 1
+        edge_count = index.child_positions.shape[0]
+        relations.append(prepare_epsilon_ztc_inference_relation(
+            index,
+            prepared.layout.rows.refinement_node_positions,
+            prepared.layout.rows.document_offsets,
+            token_counts[document_base:document_base + document_count],
+            torch.arange(
+                edge_count,
+                dtype=torch.int64,
+                device=index.child_positions.device,
+            ),
+        ))
+        edge_counts.append(edge_count)
+        document_base += document_count
+    inference = EpsilonZTCInferenceInput(
+        sequence=pack_epsilon_ztc_inference_relations(tuple(relations)),
+        geometry_token_ids=geometry_tokens.token_ids,
+        coefficient_rows=allocation.packet,
+    )
+    with torch.no_grad():
+        execution = execute_epsilon_ztc_field(
+            estimator_model,
+            inference,
+            epsilon_ztc_execution_workspace(estimator_model, inference),
+        )
+    fields = tuple(torch.split(
+        torch.stack((
+            execution.deep.log_critical_epsilon,
+            execution.deep.positive_precision,
+        ), dim=1),
+        edge_counts,
+    ))
+    return tuple(
+        epsilon_row_pdf(
+            prepared.domain.row_segments,
+            field,
+            edge_measure(prepared.domain, field, configured_budget),
+        )
+        for prepared, field in zip(inputs, fields, strict=True)
+    )
+
+
+def _select_source(
     source_case: TaskBasisSourceCase,
     source: object,
     planned: object,
@@ -866,140 +1181,114 @@ def _select_planned_task_basis_source_layout(
     replay_seed: int,
     device: torch.device,
     maximum_rows_per_cover: int,
-) -> TaskBasisLayoutSelection:
-    """Select before value acquisition and retain one explicit source route."""
+    pdf_spec: object,
+) -> tuple[Selection, TaskBasisLayoutSelection]:
+    """Realize one PDF and budget, then lower its sole compact race."""
 
-    layout_authority = _task_basis_source_layout_authority(source_case, planned)
+    layout = _task_basis_source_layout_authority(source_case, planned)
     source_identities = _task_basis_source_identities(source_case, planned)
-    match layout_authority:
-        case CompleteTaskBasisDocumentLayout() as complete_layout:
-            analyzed = analyze_task_basis_source(source_case, source, planned)
-            complete_pdf = _realize_task_basis_complete_coefficient_pdf(
-                analyzed,
-                selection,
-                replay_seed,
+    budgets = document_coefficient_row_budgets(
+        source_identities,
+        selection.budget,
+        replay_seed=replay_seed,
+        device=layout.blocks.row_counts.device,
+    )
+    match pdf_spec, layout, source_case, source, planned:
+        case torch.Tensor() as pdf, _, _, _, _:
+            pass
+        case UniformPDF(), _, _, _, _:
+            pdf = uniform_row_pdf(layout.blocks)
+        case LogLinearPDF(), _, _, _, _:
+            pdf = log_linear_row_pdf(
+                layout.blocks,
+                source_identities,
+                replay_seed=replay_seed,
+            )
+        case (
+            PriorPDF(),
+            PackedCompactFiniteProductTaskBasisLayout(),
+            AudioChirpletConfig() as chirplet,
+            AudioChirpletRateAuthorityPopulation() as population,
+            FiniteProductSourceDocumentPlan() as audio,
+        ):
+            pdf = audio_chirplet_prior(
+                population,
+                audio,
+                chirplet,
+                device=device,
+                maximum_rows_per_cover=maximum_rows_per_cover,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported compact selection {unsupported!r}")
+    realized = Selection(pdf, budgets)
+    prefix = coefficient_row_pdf_race_prefix(
+        layout.blocks,
+        realized,
+        source_identities,
+        layout.mandatory_row_counts,
+        replay_seed=replay_seed,
+    )
+    match layout, planned:
+        case PackedCompactHaarTaskBasisLayout(), HaarTaskBasisSourcePlan():
+            selected = select_compact_haar_task_basis_layout(
+                layout, prefix, budgets
+            )
+        case (
+            PackedCompactFiniteProductTaskBasisLayout(),
+            FiniteProductSourceDocumentPlan(
+                task_basis=FiniteProductTaskBasisDocumentPlan(
+                    analysis_plan=CompactFiniteProductChirpletStructure() as compact
+                )
+            ),
+        ):
+            selected = select_compact_finite_product_task_basis_layout(
+                compact, layout, prefix, budgets
+            )
+        case unsupported:
+            raise TypeError(f"unsupported compact layout {unsupported!r}")
+    return realized, selected
+
+
+def _select_sources(
+    groups: tuple[_SourcePlan, ...],
+    policy: Selection,
+    replay_seed: int,
+    pdf_runtime: object,
+    device: torch.device,
+    maximum_rows_per_cover: int,
+) -> tuple[tuple[Selection, TaskBasisLayoutSelection], ...]:
+    """Resolve one PDF policy and apply the shared compact selector."""
+
+    match policy.pdf:
+        case CurrentEpsilonPDF() | FrozenEpsilonPDF():
+            model, preconditionings = _resolved_epsilon_ztc_authority(
+                pdf_runtime,
+                tuple(group.member for group in groups),
+            )
+            inputs = _prepare_edge_inputs(
+                groups,
+                preconditionings,
+                _descriptor_width(groups[0].planned),
                 device,
-                maximum_rows_per_cover,
             )
-            _, selected_layout = _select_task_basis_source_layout(
-                analyzed,
-                complete_pdf,
-                selection,
-                replay_seed,
-            )
-            return TaskBasisLayoutSelection(
-                rows=selected_layout.rows,
-                complete_row_storage_positions=(
-                    selected_layout.complete_row_storage_positions
-                ),
-            )
-        case PackedCompactHaarTaskBasisLayout() as compact_layout:
-            budgets = document_coefficient_row_budgets(
-                source_identities,
-                selection.budget,
-                replay_seed=replay_seed,
-                device=compact_layout.blocks.row_counts.device,
-            )
-            match selection.pdf:
-                case UniformPDF():
-                    compact_pdf = uniform_compact_coefficient_row_pdf(
-                        compact_layout.blocks
-                    )
-                case LogLinearPDF():
-                    compact_pdf = (
-                        fine_to_coarse_log_linear_compact_coefficient_row_pdf(
-                            compact_layout.blocks,
-                            source_identities,
-                            replay_seed=replay_seed,
-                        )
-                    )
-                case unsupported:
-                    raise TypeError(
-                        "compact Haar selection requires a realized PDF "
-                        f"policy, got {unsupported!r}"
-                    )
-            realized_selection = Selection(compact_pdf, budgets)
-            race_prefix = compact_coefficient_row_pdf_race_prefix(
-                compact_layout.blocks,
-                realized_selection,
-                source_identities,
-                compact_layout.mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
-            compact_selection = select_compact_haar_task_basis_layout(
-                compact_layout,
-                race_prefix,
-                realized_selection.budget,
-            )
-            return compact_selection
-        case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
-            match planned.task_basis.analysis_plan:
-                case CompactFiniteProductChirpletStructure() as compact:
-                    pass
-                case unsupported:
-                    raise TypeError(
-                        "compact finite-product selection requires its shared "
-                        f"analysis product, got {unsupported!r}"
-                    )
-            budgets = document_coefficient_row_budgets(
-                source_identities,
-                selection.budget,
-                replay_seed=replay_seed,
-                device=compact_layout.blocks.row_counts.device,
-            )
-            match (
-                selection.pdf,
-                source_case,
-                source,
-                planned,
-            ):
-                case UniformPDF(), _, _, _:
-                    compact_pdf = uniform_compact_coefficient_row_pdf(
-                        compact_layout.blocks
-                    )
-                case (
-                    LogLinearPDF(),
-                    _,
-                    _,
-                    _,
-                ):
-                    compact_pdf = fine_to_coarse_log_linear_compact_coefficient_row_pdf(
-                        compact_layout.blocks,
-                        source_identities,
-                        replay_seed=replay_seed,
-                    )
-                case (
-                    PriorPDF(),
-                    AudioChirpletConfig() as chirplet,
-                    AudioChirpletRateAuthorityPopulation() as population,
-                    FiniteProductSourceDocumentPlan() as audio,
-                ):
-                    compact_pdf = realize_audio_chirplet_complete_coefficient_pdf(
-                        population,
-                        audio,
-                        chirplet,
-                        device,
-                        maximum_rows_per_cover,
-                    )
-                case unsupported:
-                    raise TypeError(
-                        "compact coefficient selection requires one realized "
-                        f"PDF policy, got {unsupported!r}"
-                    )
-            realized_selection = Selection(compact_pdf, budgets)
-            race_prefix = compact_coefficient_row_pdf_race_prefix(
-                compact_layout.blocks,
-                realized_selection,
-                source_identities,
-                compact_layout.mandatory_row_counts,
-                replay_seed=replay_seed,
-            )
-            return select_compact_finite_product_task_basis_layout(
-                compact,
-                compact_layout,
-                race_prefix,
-                realized_selection.budget,
-            )
+            pdfs = _epsilon_ztc_pdfs(model, inputs, policy.budget)
+        case UniformPDF() | LogLinearPDF() | PriorPDF():
+            pdfs = (policy.pdf,) * len(groups)
+        case unsupported:
+            raise TypeError(f"unsupported PDF policy {unsupported!r}")
+    return tuple(
+        _select_source(
+            group.member.source_case,
+            group.source,
+            group.planned,
+            policy,
+            replay_seed,
+            device,
+            maximum_rows_per_cover,
+            pdf,
+        )
+        for group, pdf in zip(groups, pdfs, strict=True)
+    )
 
 
 def _task_basis_source_identities(
@@ -1057,234 +1346,6 @@ class _MeasuredTaskBasisSource(NamedTuple):
     terminal_source_form: TaskBasisTerminalSourceForm | None
 
 
-def _complete_frontier_task_basis_encoder_packet(
-    measured: _MeasuredTaskBasisSource,
-    coefficient_preconditioning: CoefficientPopulationPreconditioning,
-):
-    """Present an already-folded complete frontier without another read."""
-
-    match measured:
-        case _MeasuredTaskBasisSource(
-            AnalyzedTaskBasisSource(
-                _,
-                _,
-                coefficient_row_boundary,
-            ),
-            complete,
-            complete_row_positions,
-            complete_values,
-            _,
-        ):
-            pass
-    rows = complete.layout.prepared.rows
-    expected_positions = torch.arange(
-        rows.addresses.shape[0],
-        dtype=torch.int64,
-        device=rows.addresses.device,
-    )
-    match torch.equal(complete_row_positions, expected_positions):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "full-frontier epsilon-ZTC realization requires the complete "
-                "value fold in source storage order"
-            )
-    full_layout = complete_coefficient_row_selection_layout(complete.layout)
-    with torch.no_grad():
-        full_frontier, rate_observations = (
-            materialize_selected_task_basis_documents(
-                complete,
-                full_layout,
-                complete_values,
-                rows.document_offsets.diff(),
-            )
-        )
-        return task_basis_encoder_packet(
-            full_frontier,
-            complete,
-            rate_observations,
-            bind_configured_coefficient_preconditioning(
-                coefficient_preconditioning,
-                coefficient_row_boundary,
-                rows.addresses.device,
-            ),
-        )
-
-
-def _complete_epsilon_ztc_edge_fields_from_full_frontiers(
-    estimator_model: TaskBasisSpectralTokenizer,
-    measured_sources: tuple[_MeasuredTaskBasisSource, ...],
-    coefficient_preconditionings: tuple[
-        CoefficientPopulationPreconditioning, ...
-    ],
-    *,
-    device: torch.device,
-    physical_row_capacity: int,
-) -> tuple[PackedBasisGraphField, ...]:
-    """Evaluate production deep/B once over all heterogeneous frontiers.
-
-    Every complete coefficient row is materialized and presented in the one
-    ordinary task-basis packet.  Candidate edges are consequently every
-    present child edge whose accepted-parent prefix belongs to that complete
-    frontier.  The estimator call is parallel over ragged bounded candidate
-    spans; no sampled selector output is fed back into this prepass.
-    """
-
-    packets = tuple(
-        _complete_frontier_task_basis_encoder_packet(
-            measured,
-            preconditioning,
-        )
-        for measured, preconditioning in zip(
-            measured_sources,
-            coefficient_preconditionings,
-            strict=True,
-        )
-    )
-    packet = pack_basis_encoder_packets(packets).encoder
-    rng_devices = (
-        list(range(torch.cuda.device_count()))
-        if device.type == "cuda"
-        else []
-    )
-    with torch.random.fork_rng(devices=rng_devices), torch.no_grad():
-        encoding = prepare_task_basis_document_encoding(
-            estimator_model,
-            packet,
-        )
-        workspace = task_basis_document_execution_workspace(
-            estimator_model,
-            encoding,
-            physical_row_capacity=physical_row_capacity,
-        )
-        execution = execute_epsilon_ztc_candidate_spans(
-            estimator_model,
-            encoding,
-            workspace.epsilon_ztc_encoder,
-            physical_row_capacity=physical_row_capacity,
-        )
-    candidate_edges = (
-        encoding.epsilon_ztc.relation.sequence.candidates.edge_positions
-    )
-    index = packet.complete_layout.topology.index
-    complete_edge_positions = torch.arange(
-        index.child_positions.shape[0],
-        dtype=torch.int64,
-        device=index.child_positions.device,
-    )
-    match torch.equal(candidate_edges, complete_edge_positions):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "full-frontier epsilon-ZTC realization did not produce every "
-                "present edge in complete CSR order"
-            )
-    values = torch.stack(
-        (
-            execution.deep.log_critical_epsilon,
-            execution.deep.positive_precision,
-        ),
-        dim=1,
-    )
-    edge_counts = tuple(
-        measured.complete.layout.topology.index.child_positions.shape[0]
-        for measured in measured_sources
-    )
-    return tuple(
-        PackedBasisGraphField(
-            values=field_values,
-            index=measured.complete.layout.topology.index,
-            field_node_positions=(
-                measured.complete.layout.topology.index.child_positions
-            ),
-        )
-        for measured, field_values in zip(
-            measured_sources,
-            torch.split(values, edge_counts),
-            strict=True,
-        )
-    )
-
-
-def _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
-    estimator: object,
-    source_members: tuple[TaskBasisSourceMember, ...],
-    measured_sources: tuple[_MeasuredTaskBasisSource, ...],
-    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
-    *,
-    device: torch.device,
-    physical_row_capacity: int,
-) -> tuple[torch.Tensor, ...]:
-    """Choose current or frozen estimator authority outside PDF algebra."""
-
-    from codec.frozen_epsilon_ztc_online_runtime import (
-        FrozenEpsilonZTCOnlineRuntime,
-    )
-
-    match estimator:
-        case TaskBasisSpectralTokenizer() as current_model:
-            model = current_model
-            preconditionings = tuple(
-                source_member.coefficient_preconditioning
-                for source_member in source_members
-            )
-        case FrozenEpsilonZTCOnlineRuntime(
-            model=frozen_model,
-            retained_source_members=retained_members,
-        ):
-            model = frozen_model
-            preconditionings = []
-            for source_member in source_members:
-                retained_member = task_basis_source_member_by_name(
-                    retained_members,
-                    source_member.name,
-                )
-                match (
-                    retained_member.source_member_authority_sha256
-                    == source_member.source_member_authority_sha256
-                ):
-                    case True:
-                        preconditionings.append(
-                            retained_member.coefficient_preconditioning
-                        )
-                    case _:
-                        raise ValueError(
-                            "frozen epsilon-ZTC retained source authority differs "
-                            f"from current source member {source_member.name!r}"
-                        )
-            preconditionings = tuple(preconditionings)
-        case unsupported:
-            raise TypeError(
-                "unsupported epsilon-ZTC estimator authority "
-                f"{unsupported!r}"
-            )
-    edge_fields = _complete_epsilon_ztc_edge_fields_from_full_frontiers(
-        model,
-        measured_sources,
-        preconditionings,
-        device=device,
-        physical_row_capacity=physical_row_capacity,
-    )
-    return tuple(
-        epsilon_ztc_complete_coefficient_row_pdf(
-            measured.complete.layout.prepared.rows,
-            edge_field,
-            coefficient_row_budget_distribution_log_epsilon_probability_measure(
-                measured.complete.layout.topology,
-                measured.complete.intrinsic_critical_epsilon,
-                configured_budget,
-            ),
-        )
-        for measured, edge_field in zip(
-            measured_sources,
-            edge_fields,
-            strict=True,
-        )
-    )
-
-
 def _planned_haar_task_basis_value_request(
     selection: TaskBasisLayoutSelection,
     document_begin: int = 0,
@@ -1324,12 +1385,9 @@ def materialize_planned_task_basis_source_values(
             AudioChirpletConfig() as chirplet,
             FiniteProductSourceDocumentPlan() as plan,
         ):
-            return materialize_requested_audio_chirplet_task_basis_values(
+            return materialize_audio_source_rows(
                 plan,
-                compile_requested_audio_chirplet_task_basis_values(
-                    plan,
-                    complete_row_storage_positions,
-                ),
+                complete_row_storage_positions,
                 chirplet,
                 device=device,
             )
@@ -1732,7 +1790,11 @@ def task_basis_source_complete_value_covers(
                                     rows,
                                     positions,
                                 ),
-                                complete_row_storage_positions=positions,
+                                complete_row_storage_positions=(
+                                    complete_layout.prepared
+                                    .serialized_input_row_positions
+                                    .index_select(0, positions)
+                                ),
                             ),
                             (document, document + 1),
                             device,
@@ -1831,75 +1893,6 @@ def _fold_task_basis_source_complete_values(
     )
 
 
-def _realize_task_basis_complete_coefficient_pdf(
-    analyzed: AnalyzedTaskBasisSource,
-    selection: Selection,
-    replay_seed: int,
-    device: torch.device,
-    maximum_rows_per_cover: int,
-) -> torch.Tensor:
-    match analyzed:
-        case AnalyzedTaskBasisSource(
-            TaskBasisSourceValueAuthority(
-                source_case,
-                source,
-                planned,
-            ),
-            complete_layout,
-            _,
-        ):
-            pass
-    pdf = selection.pdf
-    match pdf, source_case, source, planned:
-        case UniformPDF(), _, _, _:
-            return uniform_complete_coefficient_row_pdf(
-                complete_layout.prepared.rows
-            )
-        case (
-            LogLinearPDF(),
-            _,
-            _,
-            _,
-        ):
-            return fine_to_coarse_log_linear_complete_coefficient_row_pdf(
-                complete_layout.prepared.rows,
-                _task_basis_source_identities(source_case, planned),
-                replay_seed=replay_seed,
-            )
-        case (
-            PriorPDF(),
-            (
-                HaarTaskBasisConfig()
-                | MotionChirpletConfig()
-                | PulseEchoConfig()
-            ),
-            _,
-            _,
-        ):
-            raise TypeError(
-                "the selected source has no source-owned external prior; "
-                "log-linear is a separate explicit PDF"
-            )
-        case (
-            PriorPDF(),
-            AudioChirpletConfig() as chirplet,
-            AudioChirpletRateAuthorityPopulation() as population,
-            FiniteProductSourceDocumentPlan() as audio,
-        ):
-            return realize_audio_chirplet_complete_coefficient_pdf(
-                population,
-                audio,
-                chirplet,
-                device,
-                maximum_rows_per_cover,
-            )
-        case unsupported:
-            raise TypeError(
-                "unsupported PDF policy and "
-                f"planned source {unsupported!r}"
-            )
-
-
 def analyze_task_basis_source(
     source_case: TaskBasisSourceCase,
     source: object,
@@ -1907,14 +1900,7 @@ def analyze_task_basis_source(
 ) -> AnalyzedTaskBasisSource:
     """Bind selection-invariant value-free layout without acquiring values."""
 
-    match _task_basis_source_layout_authority(source_case, planned):
-        case CompleteTaskBasisDocumentLayout() as complete_layout:
-            pass
-        case unsupported:
-            raise TypeError(
-                "complete-frontier analysis requires an explicit layout, got "
-                f"{unsupported!r}"
-            )
+    complete_layout = _explicit_layout(source_case, planned)
     return AnalyzedTaskBasisSource(
         source_authority=TaskBasisSourceValueAuthority(
             source_case,
@@ -1930,44 +1916,6 @@ def analyze_task_basis_source(
             )
         ),
     )
-
-
-def _select_task_basis_source_layout(
-    analyzed: AnalyzedTaskBasisSource,
-    complete_coefficient_pdf: torch.Tensor,
-    policy: Selection,
-    selection_replay_seed: int,
-) -> tuple[
-    Selection[torch.Tensor, torch.Tensor],
-    SelectedTaskBasisDocumentLayout,
-]:
-    """Realize the exact PDF+scalar-budget contract without coefficient values."""
-
-    match analyzed:
-        case AnalyzedTaskBasisSource(
-            TaskBasisSourceValueAuthority(source_case, _, source_plan),
-            complete_layout,
-            _,
-        ):
-            pass
-    source_identities = _task_basis_source_identities(source_case, source_plan)
-    budgets = document_coefficient_row_budgets(
-        source_identities,
-        policy.budget,
-        replay_seed=selection_replay_seed,
-        device=complete_layout.prepared.rows.addresses.device,
-    )
-    selection = Selection(
-        pdf=complete_coefficient_pdf,
-        budget=budgets,
-    )
-    selected_layout = select_coefficient_row_pdf_budget(
-        complete_layout,
-        selection,
-        source_identities,
-        replay_seed=selection_replay_seed,
-    )
-    return selection, selected_layout
 
 
 def _realized_task_basis_source(
@@ -2006,9 +1954,10 @@ def _realized_task_basis_source(
     )
 
 
-def realize_analyzed_task_basis_sources(
+def realize_task_basis_sources(
     source_members: tuple[TaskBasisSourceMember, ...],
-    analyzed_sources: tuple[AnalyzedTaskBasisSource, ...],
+    sources: tuple[object, ...],
+    plans: tuple[object, ...],
     policy: Selection,
     selection_replay_seed: int,
     pdf_runtime: object,
@@ -2017,91 +1966,50 @@ def realize_analyzed_task_basis_sources(
     maximum_rows_per_cover: int,
     retain_terminal_source_form: bool,
 ) -> tuple[RealizedTaskBasisSource, ...]:
-    """Select layouts, then perform each source's sole complete-value fold."""
+    """Select every layout before the sole target and metric value fold."""
 
-    match policy.pdf:
-        case (
-            CurrentEpsilonPDF()
-            | FrozenEpsilonPDF()
-        ):
-            measured_sources = tuple(
-                _fold_task_basis_source_complete_values(
-                    analyzed,
-                    torch.arange(
-                        (
-                            analyzed.complete_layout.prepared.rows.addresses
-                            .shape[0]
-                        ),
-                        dtype=torch.int64,
-                        device=(
-                            analyzed.complete_layout.prepared.rows.addresses.device
-                        ),
-                    ),
-                    device,
-                    maximum_rows_per_cover,
-                    retain_terminal_source_form,
-                )
-                for analyzed in analyzed_sources
-            )
-            complete_pdfs = _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
-                pdf_runtime,
-                source_members,
-                measured_sources,
-                policy.budget,
-                device=device,
-                physical_row_capacity=maximum_rows_per_cover,
-            )
-            realized = []
-            for measured, complete_pdf in zip(
-                measured_sources,
-                complete_pdfs,
-                strict=True,
-            ):
-                selection, selected_layout = _select_task_basis_source_layout(
-                    measured.analyzed,
-                    complete_pdf,
-                    policy,
-                    selection_replay_seed,
-                )
-                realized.append(
-                    _realized_task_basis_source(
-                        measured,
-                        selection,
-                        selected_layout,
-                    )
-                )
-            return tuple(realized)
-        case _:
-            realized = []
-            for analyzed in analyzed_sources:
-                complete_pdf = _realize_task_basis_complete_coefficient_pdf(
-                    analyzed,
-                    policy,
-                    selection_replay_seed,
-                    device,
-                    maximum_rows_per_cover,
-                )
-                selection, selected_layout = _select_task_basis_source_layout(
-                    analyzed,
-                    complete_pdf,
-                    policy,
-                    selection_replay_seed,
-                )
-                measured = _fold_task_basis_source_complete_values(
-                    analyzed,
-                    selected_layout.complete_row_storage_positions,
-                    device,
-                    maximum_rows_per_cover,
-                    retain_terminal_source_form,
-                )
-                realized.append(
-                    _realized_task_basis_source(
-                        measured,
-                        selection,
-                        selected_layout,
-                    )
-                )
-            return tuple(realized)
+    groups = tuple(
+        _SourcePlan(*values)
+        for values in zip(source_members, sources, plans, strict=True)
+    )
+    selections = _select_sources(
+        groups,
+        policy,
+        selection_replay_seed,
+        pdf_runtime,
+        device,
+        maximum_rows_per_cover,
+    )
+    realized = []
+    for group, (selection, compact_selection) in zip(
+        groups, selections, strict=True
+    ):
+        member, source, planned = group
+        analyzed = analyze_task_basis_source(
+            member.source_case,
+            source,
+            planned,
+        )
+        selected_layout = select_rows(
+            analyzed.complete_layout,
+            serialized_row_positions(
+                analyzed.complete_layout.prepared,
+                compact_selection.complete_row_storage_positions,
+            ),
+        )
+        measured = _fold_task_basis_source_complete_values(
+            analyzed,
+            selected_layout.complete_row_storage_positions,
+            device,
+            maximum_rows_per_cover,
+            retain_terminal_source_form,
+        )
+        realized.append(_realized_task_basis_source(
+            measured,
+            selection,
+            selected_layout,
+        ))
+    return tuple(realized)
 
 
 def prepare_realized_task_basis_source_autoencoding(
@@ -2113,10 +2021,10 @@ def prepare_realized_task_basis_source_autoencoding(
     match realized:
         case RealizedTaskBasisSource(
             AnalyzedTaskBasisSource(
-                TaskBasisSourceValueAuthority() as source_authority,
+                TaskBasisSourceValueAuthority(),
                 _,
                 coefficient_row_boundary,
-            ),
+            ) as analyzed,
             complete,
             Selection(_, coefficient_row_budgets),
             selected_layout,
@@ -2141,7 +2049,7 @@ def prepare_realized_task_basis_source_autoencoding(
         ),
     )
     return PreparedTaskBasisAutoencoding(
-        source_authority=source_authority,
+        analyzed=analyzed,
         encoder=encoder,
         complete_statistics=complete.statistics,
         target=PreparedTaskBasisTarget(
@@ -2160,7 +2068,7 @@ def materialize_task_basis_values(
 
     match authority:
         case TaskBasisValueMaterializationAuthority(
-            source_authorities,
+            analyzed_sources,
             PackedBasisEncoderPackets(packet, route),
         ):
             source_complete_row_offsets = route.source_complete_row_offsets
@@ -2183,7 +2091,7 @@ def materialize_task_basis_values(
         absent_positions,
         right=True,
     )
-    for source_position, authority in enumerate(source_authorities):
+    for source_position, analyzed in enumerate(analyzed_sources):
         member_positions = torch.nonzero(
             source_positions.eq(source_position)
         ).flatten()
@@ -2191,28 +2099,22 @@ def materialize_task_basis_values(
             case 0:
                 pass
             case _:
-                match authority:
-                    case TaskBasisSourceValueAuthority(
-                        source_case,
-                        source,
-                        source_plan,
+                match analyzed:
+                    case AnalyzedTaskBasisSource(
+                        TaskBasisSourceValueAuthority(
+                            source_case,
+                            source,
+                            source_plan,
+                        ),
+                        source_layout,
+                        _,
                     ):
                         pass
                 member_complete_positions = (
                     absent_positions.index_select(0, member_positions)
                     - source_complete_row_offsets[source_position]
                 )
-                match _task_basis_source_layout_authority(
-                    source_case,
-                    source_plan,
-                ):
-                    case CompleteTaskBasisDocumentLayout() as complete_layout:
-                        source_rows = complete_layout.prepared.rows
-                    case unsupported:
-                        raise TypeError(
-                            "complete-row value overlays require an explicit "
-                            f"source layout, got {unsupported!r}"
-                        )
+                source_rows = source_layout.prepared.rows
                 member_values = materialize_planned_task_basis_source_values(
                     source_case,
                     source,
@@ -2223,7 +2125,9 @@ def materialize_task_basis_values(
                             member_complete_positions,
                         ),
                         complete_row_storage_positions=(
-                            member_complete_positions
+                            source_layout.prepared
+                            .serialized_input_row_positions
+                            .index_select(0, member_complete_positions)
                         ),
                     ),
                     (0, source_rows.document_offsets.shape[0] - 1),
@@ -2258,7 +2162,7 @@ def _allocate_conditioned_task_basis_metric_accumulator(
 
     target = source_group.target
     complete_layout = source_group.complete_layout
-    match source_group.source_authority:
+    match source_group.analyzed.source_authority:
         case TaskBasisSourceValueAuthority(
             _,
             _,
@@ -2415,7 +2319,7 @@ def _finalize_conditioned_task_basis_metric_accumulator(
 def _prepared_source_case(
     source_group: PreparedTaskBasisSourceGroup,
 ) -> TaskBasisSourceCase:
-    match source_group.source_authority:
+    match source_group.analyzed.source_authority:
         case TaskBasisSourceValueAuthority(source_case, _, _):
             return source_case
 
@@ -2627,7 +2531,7 @@ def interpret_task_basis_output(
     source_group: PreparedTaskBasisSourceGroup,
     evaluation: ConditionedTaskBasisMetricProduct,
 ) -> TaskBasisInterpretation:
-    source_authority = source_group.source_authority
+    source_authority = source_group.analyzed.source_authority
     match source_case, evaluation.source_evaluation:
         case AudioChirpletConfig(), PackedAudioChirpletSynthesis() as source:
             match source_authority.source_plan:
@@ -2657,7 +2561,7 @@ def interpret_task_basis_output(
                         target,
                         reconstruction,
                         (
-                            source_group.source_authority.source_plan
+                            source_group.analyzed.source_authority.source_plan
                             .rgb_presentation
                         ),
                     )
@@ -2754,8 +2658,6 @@ def publish_task_basis_evaluation_artifacts(
 
 
 __all__ = [
-    "BoundedTaskBasisLayoutPreparation",
-    "CompleteTaskBasisLayoutPreparation",
     "ConditionedTaskBasisMetricProduct",
     "PreparedTaskBasisAutoembeddingMicrobatch",
     "accumulate_packed_conditioned_task_basis_metric_span_",
@@ -2774,6 +2676,6 @@ __all__ = [
     "prepare_task_basis_autoembedding_microbatch",
     "prepare_task_basis_autoencoding_microbatch",
     "publish_task_basis_evaluation_artifacts",
-    "realize_analyzed_task_basis_sources",
+    "realize_task_basis_sources",
     "task_basis_evaluation_context",
 ]

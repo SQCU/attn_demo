@@ -38,6 +38,7 @@ from codec.task_basis_source_operations import (
 from src.data.header import (
     PackedBasisRows,
     PackedCoefficientPreconditioning,
+    TaskBasisDocumentLayoutTemplateCache,
     coefficient_row_document_scalar_counts,
     task_basis_autoembedding_packet,
     task_basis_population_normalized_span_error,
@@ -48,20 +49,19 @@ from src.dnn.modules.task_basis_operations import (
     TaskBasisOptimizerRouterLoadCounts,
     accumulate_task_basis_optimizer_router_load_counts_,
     allocate_task_basis_optimizer_router_load_counts,
-    encode_deep_epsilon_ztc_candidate_span,
     encode_task_basis_content_dependencies,
-    epsilon_ztc_candidate_execution_spans,
-    estimate_deep_epsilon_ztc_candidate_span,
+    execute_epsilon_ztc_field,
     execute_packed_task_basis_forward,
-    execute_shallow_epsilon_ztc_candidate_span,
     prepare_task_basis_document_encoding,
+    reset_task_basis_execution_router_load_counts_,
     install_task_basis_optimizer_router_loads_,
+    task_basis_document_execution_workspace,
     task_basis_normalized_span_execution,
 )
 from src.dnn.modules.epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
-    epsilon_ztc_deep_span_objective,
-    epsilon_ztc_shallow_span_objective,
+    epsilon_ztc_deep_objective,
+    epsilon_ztc_shallow_objective,
 )
 from tools.task_basis_training_runtime import (
     apply_fp32_training_optimizer_step_,
@@ -149,140 +149,54 @@ class _PackedLogicalTrainingUpdate(NamedTuple):
     optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts
 
 
-class _BoundedEpsilonZTCTraining(NamedTuple):
+class _EpsilonZTCTraining(NamedTuple):
     shallow: ContinuousEpsilonZTCField
     deep: ContinuousEpsilonZTCField
     scaled_objective_parts: tuple[torch.Tensor, ...]
     dependency_replay_physical_row_counts: tuple[int, ...]
 
 
-def _train_bounded_epsilon_ztc(
+def _train_epsilon_ztc(
     model,
     prepared_encoding,
     workspace,
     gradient_accumulator,
     *,
-    physical_row_capacity: int,
     objective_scale: float,
-) -> _BoundedEpsilonZTCTraining:
-    """Backpropagate each candidate/KV carrier and release every H graph."""
+) -> _EpsilonZTCTraining:
+    """Backpropagate the one packed present-edge field evaluation."""
 
     relation = prepared_encoding.epsilon_ztc.relation
-    candidate_count = relation.sequence.candidates.edge_positions.shape[0]
-    field_reference = relation.targets.log_critical_epsilon
-    shallow_log_critical = field_reference.new_empty(candidate_count)
-    shallow_precision = field_reference.new_empty(candidate_count)
-    deep_log_critical = field_reference.new_empty(candidate_count)
-    deep_precision = field_reference.new_empty(candidate_count)
-    scaled_objective_parts = []
-    dependency_replay_physical_row_counts = []
-    spans = epsilon_ztc_candidate_execution_spans(
+    execution = execute_epsilon_ztc_field(
         model,
         prepared_encoding,
-        physical_row_capacity=physical_row_capacity,
+        workspace,
     )
-    for span in spans:
-        with torch.no_grad():
-            deep_states = encode_deep_epsilon_ztc_candidate_span(
-                model,
-                prepared_encoding,
-                span,
-                workspace,
-            )
-        dependency_row_count = (
-            span.deep_recompute_span.input_logical_positions.shape[0]
-        )
-        dependency_replay_physical_row_counts.append(dependency_row_count)
-        deep_state_leaf = deep_states.detach().requires_grad_(True)
-        deep = estimate_deep_epsilon_ztc_candidate_span(
-            model,
-            prepared_encoding,
-            span,
-            deep_state_leaf,
-        )
-        deep_objective = epsilon_ztc_deep_span_objective(
-            deep,
-            relation,
-            span.candidate_positions,
-        )
-        scaled_deep_objective = objective_scale * deep_objective
-        scaled_deep_objective.backward()
-        gradient_accumulator.accumulate()
-        match deep_state_leaf.grad:
-            case None:
-                deep_state_cotangent = torch.zeros_like(deep_state_leaf)
-            case gradient:
-                deep_state_cotangent = gradient.detach()
-        deep_detached = ContinuousEpsilonZTCField(
-            *(value.detach() for value in deep)
-        )
-        deep_log_critical.index_copy_(
-            0,
-            span.candidate_positions,
-            deep_detached.log_critical_epsilon,
-        )
-        deep_precision.index_copy_(
-            0,
-            span.candidate_positions,
-            deep_detached.positive_precision,
-        )
-        scaled_objective_parts.append(scaled_deep_objective.detach())
-        del deep_states, deep_state_leaf, deep, deep_objective
-        del scaled_deep_objective
-
-        replayed_deep_states = encode_deep_epsilon_ztc_candidate_span(
-            model,
-            prepared_encoding,
-            span,
-            workspace,
-        )
-        dependency_replay_physical_row_counts.append(dependency_row_count)
-        torch.autograd.backward(
-            replayed_deep_states,
-            deep_state_cotangent,
-        )
-        gradient_accumulator.accumulate()
-        del replayed_deep_states, deep_state_cotangent
-
-        shallow = execute_shallow_epsilon_ztc_candidate_span(
-            model,
-            prepared_encoding,
-            span,
-        )
-        shallow_objective = epsilon_ztc_shallow_span_objective(
-            shallow,
-            deep_detached,
-            relation,
-            span.candidate_positions,
-        )
-        scaled_shallow_objective = objective_scale * shallow_objective
-        scaled_shallow_objective.backward()
-        gradient_accumulator.accumulate()
-        shallow_log_critical.index_copy_(
-            0,
-            span.candidate_positions,
-            shallow.log_critical_epsilon.detach(),
-        )
-        shallow_precision.index_copy_(
-            0,
-            span.candidate_positions,
-            shallow.positive_precision.detach(),
-        )
-        scaled_objective_parts.append(scaled_shallow_objective.detach())
-        del shallow, shallow_objective, scaled_shallow_objective
-        del deep_detached
-    return _BoundedEpsilonZTCTraining(
+    deep_objective = epsilon_ztc_deep_objective(
+        execution.deep,
+        relation,
+    )
+    deep_detached = ContinuousEpsilonZTCField(
+        *(value.detach() for value in execution.deep)
+    )
+    shallow_objective = epsilon_ztc_shallow_objective(
+        execution.shallow,
+        deep_detached,
+        relation,
+    )
+    scaled_objective = objective_scale * (
+        deep_objective + shallow_objective
+    )
+    scaled_objective.backward()
+    gradient_accumulator.accumulate()
+    return _EpsilonZTCTraining(
         shallow=ContinuousEpsilonZTCField(
-            shallow_log_critical,
-            shallow_precision,
+            *(value.detach() for value in execution.shallow)
         ),
-        deep=ContinuousEpsilonZTCField(
-            deep_log_critical,
-            deep_precision,
-        ),
-        scaled_objective_parts=tuple(scaled_objective_parts),
-        dependency_replay_physical_row_counts=tuple(
-            dependency_replay_physical_row_counts
+        deep=deep_detached,
+        scaled_objective_parts=(scaled_objective.detach(),),
+        dependency_replay_physical_row_counts=(
+            execution.dependency_physical_row_counts
         ),
     )
 
@@ -328,28 +242,25 @@ def _packed_training_cover_round(
     del sparsity_objective, metadata_rvq_objective
     del scaled_metadata_objective
 
-    def epsilon_ztc_policy(
+    workspace = task_basis_document_execution_workspace(
         model,
-        prepared,
-        epsilon_ztc_workspace,
-        row_capacity,
-    ) -> EpsilonZTCFieldExecution:
-        bounded = _train_bounded_epsilon_ztc(
-            model,
-            prepared,
-            epsilon_ztc_workspace,
-            gradient_accumulator,
-            physical_row_capacity=row_capacity,
-            objective_scale=(
-                epsilon_ztc_estimator_weight / objective_denominator
-            ),
-        )
-        objective_parts.extend(bounded.scaled_objective_parts)
-        return EpsilonZTCFieldExecution(
-            bounded.shallow,
-            bounded.deep,
-            bounded.dependency_replay_physical_row_counts,
-        )
+        prepared_encoding,
+        physical_row_capacity=physical_row_capacity,
+    )
+    reset_task_basis_execution_router_load_counts_(workspace)
+    field = _train_epsilon_ztc(
+        model,
+        prepared_encoding,
+        workspace.epsilon_ztc_encoder,
+        gradient_accumulator,
+        objective_scale=epsilon_ztc_estimator_weight / objective_denominator,
+    )
+    objective_parts.extend(field.scaled_objective_parts)
+    epsilon_ztc = EpsilonZTCFieldExecution(
+        field.shallow,
+        field.deep,
+        field.dependency_replay_physical_row_counts,
+    )
 
     def train_terminal(span: TaskBasisPackedForwardSpan) -> int:
         decoder_output = span.output
@@ -425,7 +336,8 @@ def _packed_training_cover_round(
     execution = execute_packed_task_basis_forward(
         model,
         prepared_encoding,
-        epsilon_ztc_policy,
+        workspace,
+        epsilon_ztc,
         train_terminal,
         physical_row_capacity=physical_row_capacity,
     )
@@ -451,6 +363,7 @@ def _gradient_accumulation_update(
     selection,
     selection_replay_seed: int,
     pdf_runtime,
+    layout_template_cache,
     physical_row_capacity: int,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -478,6 +391,7 @@ def _gradient_accumulation_update(
             selection,
             selection_replay_seed,
             pdf_runtime,
+            layout_template_cache,
             maximum_rows_per_cover=physical_row_capacity,
         )
         objective_part, model_call_count = _packed_training_cover_round(
@@ -577,6 +491,13 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     }
     saved_middle = False
     previous_loss = None
+    layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
+        int(
+            configuration["execution"]
+            ["task_basis_document_continuation"]
+            ["layout_template_capacity"]
+        )
+    )
     checkpoint_progress = {
         "step": 0,
         "training_seconds": 0.0,
@@ -633,6 +554,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     (experiment.pdf_runtime,),
                     selection.pdf,
                 ),
+                layout_template_cache,
                 batch_geometry.physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,

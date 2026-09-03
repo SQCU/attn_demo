@@ -2585,6 +2585,196 @@ owns.  The following defects are named before intervention.
      preserve the same naming pathology as the deleted PDF producer hierarchy.
      The concepts are simply `LogEpsilonMeasure` and `log_epsilon_measure`;
      replace every caller/export and delete the long names without aliases.
+140. **ROOT-SPAN-DENSE-EPOCH-01 — maximum epoch was mistaken for the present
+     root relation.** The audio affine-run rewrite derived each document's root
+     count as `max(root_epoch) + 1`, materialized `arange(count)`, and recovered
+     a placement's root position as `document_offset + root_epoch`. That
+     invents causal roots for every absent intermediate epoch whenever a hop
+     skips epochs or a multi-family union has gaps. Empty epochs are not graph
+     connectors: refinement parentage is internal to each present block and
+     the absolute temporal availability key may skip values. Construct the
+     sorted unique present `(document, root_epoch)` relation once, retain the
+     actual epoch as source root ordinal and temporal key, and map every affine
+     placement to that relation once. Do not restore the former Python
+     `sorted(set(...))` plus `bisect` reconstruction.
+141. **COMPLETE-PLAN-WRAPPER-01 — the finite-product complete compiler remains
+     beside the compact authority without a caller.**
+     `compile_finite_product_task_basis_document_plan` recomposes compact
+     planning, complete-row materialization, lowering, and completion, while
+     `compile_audio_complete_frame_document_layout` repeats the latter three
+     operations. The decoder needs the capability, not two planners. Retain
+     one `explicit_finite_product_layout` expansion from the compact authority,
+     replace every consumer, and delete both complete wrappers, their exports,
+     the one-use plan-authority carrier, and the public raw row materializer.
+142. **SOURCE-REALIZATION-PIPELINE-01 — compact-first preparation and the old
+     complete-first stage chain are coequal live pipelines.** The
+     `AnalyzedTaskBasisSource` to `_MeasuredTaskBasisSource` to
+     `RealizedTaskBasisSource` chain still serves standard training,
+     checkpoint evaluation, and population measurement beside `_SourcePlan`
+     and `_AutoembeddingGroup`. Preserve target statistics, terminal source
+     interpretations, and population measurement on the one compact plan and
+     acquisition flow, then delete the competing phase wrappers rather than
+     renaming them.
+143. **CHECKPOINT-POLICY-WRAPPER-01 — checkpoint policy is encoded in pairs of
+     forwarding entry points.** Separate task and autoembedding load functions
+     forward one private loader with a policy tag; separate session openers do
+     the same around one private opener, and the evaluation tool dispatches
+     back into those wrappers. Expose one loader, binder, and session opener
+     taking the explicit policy data, migrate callers, and delete the paired
+     forwarding APIs.
+144. **METRIC-ARRIVAL-TRANSPORT-01 — task metrics own a second publisher and
+     backpressure queue over the generic typed arrival transport.** Retain the
+     metric wire layout and receipt codec, but let the shared typed transport
+     own publication and flow control. Delete the metric-specific publisher,
+     queue, and duplicate checkpoint queues.
+145. **METRIC-PHASE-PRODUCT-01 — one product ambiguously denotes mutable and
+     finalized metric phases.** `ConditionedTaskBasisMetricProduct` carries
+     either coefficient/synthesis accumulators or coefficient summaries and
+     rendered products through union-typed fields. Define the accumulator and
+     finalized summary as distinct immutable products and make every signature
+     state which phase it consumes; a rename alone would retain the ambiguity.
+146. **AUDIO-FFT-SHIFT-AUDIT-CORRECTION-01 — no FFT dual defect exists.** An
+     intermediate audit incorrectly read `_audio_chirplet_window_spectra` as
+     `fftshift(fft(window))`; the implementation actually emits the unshifted
+     orthonormal FFT. `fftshift(arange(L))` is the source-position permutation
+     that reads that storage in signed-frequency order, and
+     `fftfreq(L)[fftshift(arange(L))]` supplies the matching literal address.
+     Inverse placement scatters the signed-order leaves through the same
+     positions back into unshifted storage, so the direct orthonormal IFFT is
+     the exact dual. Do not add an `ifftshift` or change the source positions to
+     identity order; either change would introduce the mismatch that the audit
+     mistakenly attributed to the existing implementation.
+147. **COMPACT-EXPLICIT-ROW-IDENTITY-01 — compact canonical identities were
+     passed as explicit serialized storage positions.** Compact selection
+     returns canonical complete-row positions in the source plan's immutable
+     row namespace. `select_rows` indexes the already causally serialized
+     explicit layout. Passing the former directly to the latter silently
+     selects different rows whenever causal/Morton order differs from source
+     materialization order. Invert the explicit layout's sole
+     `serialized_input_row_positions` swizzle once, project the compact
+     canonical identities into explicit storage positions, and only then
+     select the decoder/metric topology. Preserve the canonical identities as
+     policy evidence rather than relabeling either namespace.
+148. **LAZY-DECODER-LAYOUT-AUTHORITY-01 — lazy value acquisition asks the
+     compact source plan for an explicit decoder layout.** Current plan
+     constructors retain only compact layouts, while the explicit expansion
+     lives in the prepared source group. `materialize_task_basis_values`
+     re-queries `_task_basis_source_layout_authority` through the unchanged
+     compact plan when the decoder requests an absent conditioning row and
+     reaches its unsupported branch. Pass the already prepared explicit group
+     layout, or unrank the bounded canonical request directly, through the one
+     acquisition authority; never expect planning data to mutate from compact
+     to explicit as it crosses phases.
+149. **SINGLETON-COMPLETE-COVER-01 — complete acquisition still makes document
+     count a semantic execution loop.** Haar analysis forms a multi-document
+     transform and then emits singleton row covers; finite-product sources
+     call acquisition once per `(document, document + 1)` interval. Population
+     measurement reconstructs that assumption with per-document bisection.
+     Replace these with bounded heterogeneous covers whose row document IDs
+     drive reductions. A physical cover boundary may incidentally coincide
+     with a document boundary, but singleton execution is not part of the
+     coefficient or batch contract.
+150. **TERMINAL-TARGET-REACQUISITION-01 — three source targets are read again
+     after decoding.** Checkpoint evaluation retains the Haar terminal source
+     during complete acquisition, while audio, motion, and pulse-echo reacquire
+     their targets inside `interpret_task_basis_output`. Source acquisition
+     must retain the configured terminal target once in
+     `PreparedTaskBasisTarget`; terminal synthesis and metrics consume that
+     product without a source-specific second transport pass.
+151. **EDGE-INPUT-ROW-ORDER-01 — canonical epsilon inputs were assigned node
+     IDs from causal row order.** `_edge_input_layout` materializes canonical
+     rows and values with `arange(N)` storage positions, then overwrites their
+     `refinement_node_positions` using
+     `domain.topology.index.coefficient_node_positions`. That node column is
+     aligned to `coefficient_row_positions`, the topology's serialized causal
+     order, not canonical source order. Whenever the permutation is nonidentity,
+     addresses and K/V values belong to one row while graph nodes and candidate
+     offsets name another. Unrank/materialize in
+     `index.coefficient_row_positions` order, derive the matching documents and
+     local canonical identities, and attach the coefficient-node column only
+     in that same order.
+152. **FINITE-COMPLETE-COVER-NAMESPACE-01 — explicit cover positions are read
+     through a compact layout.** Complete-value covers select storage positions
+     from the causally serialized explicit layout, but audio, motion, and
+     pulse-echo materialization pass them to request compilation alongside the
+     plan's compact canonical layout. Every nonidentity serialization therefore
+     reads a different coefficient and associates the resulting value and
+     energy with the wrong explicit row. Pass the explicit layout that owns
+     those positions into finite request compilation, or cross its sole
+     serialized-to-canonical swizzle once before compact unranking; never
+     reinterpret one namespace as the other.
+153. **HAAR-UNRANK-ROOT-NAMESPACE-01 — canonical root rows were mistaken for
+     dense root ordinals.** `unrank_haar_rows` adds a document root offset to a
+     canonical complete-row position, but stage-zero rows need not occupy a
+     canonical prefix. The edge-domain compiler correctly defines the compact
+     root relation by compressing present stage-zero storage positions and
+     searching the canonical root row in that relation. Own that packed
+     stage-zero relation once and use the same mapping in edge compilation,
+     compact selection, and complete epsilon input; never use a raw complete
+     row ordinal as a `PackedCausalRootSpans` position.
+154. **CALLABLE-CONFIG-REGISTRY-01 — configuration schemas are implemented as
+     dictionaries of field reducers.** `literal_numeric.FieldReduction`,
+     `reduce_typed_mapping`, the eight task-basis `_*_FIELDS` registries, and
+     `_RECIPE_FIELDS` store functions as configuration dispatch. Structurally
+     bind each exact immutable configuration product and call its literal
+     reducers directly; delete the callable maps and generic registry reducer.
+155. **DTYPE-DICTIONARY-AUTHORITY-01 — dtype interpretation is a public mutable
+     dictionary.** `DTYPES` is imported and indexed by experiment, frozen
+     runtime, and checkpoint paths. Replace it with one structural
+     `dtype_from_name` operation and delete the dictionary/export so callers
+     cannot acquire a second configuration authority.
+156. **TEXT-CONFIG-COMPATIBILITY-01 — text scene parsing silently accepts a
+     dead nested schema.** `text_sparse_scene` unwraps `{"config": ...}` even
+     though the only caller and configuration use the direct `policies`
+     schema. Delete the compatibility branch rather than preserving an
+     undocumented alternate configuration language.
+157. **BUDGET-FORWARDING-WRAPPER-01 — report parsing unwraps one field through
+     a public helper.** `budget_from_mapping` only extracts `budget` and calls
+     `budget_from_value`. Let the report schema structurally bind its enclosing
+     mapping and call the value reducer, then delete the wrapper/export.
+158. **PRESENTATION-SCOPE-STRING-01 — one configuration projection is selected
+     by free-form scope strings.** `task_basis_member_configuration` branches
+     over `"evaluation"`, `"evaluation population"`, and `"presentation"`.
+     Replace it with one exact named-member projection; each typed consumer
+     validates its own schema, and the string dispatcher/export is deleted.
+159. **DEAD-ARCHIVE-ORDER-MODULE-01 — an unused fixed-2D archive ordering
+     implementation remains.** `src/data/coefficients.py` contains only three
+     private `_format_v1_*` functions and has no importer. Delete the file; it
+     is neither the public coefficient boundary nor a live artifact reader.
+160. **DEAD-PUBLIC-SYMBOLS-01 — unused helpers and constants advertise phantom
+     contracts.** Delete `haar_rectangle_interval_weight_tl`,
+     `_packed_document_offsets`, `AXIS_VALUE_ROOT_EXTENT`, the unused audio
+     address-column constants/count, and `TINYSTORIES_CORPUS_INDEX_FORMAT`
+     with their exports. Retain independently specified publisher capabilities
+     merely lacking an in-repository caller.
+161. **DEAD-RETENTION-GATE-01 — an exported controller ceremony can gate work
+     on unrelated Mac state.** `require_retention_invocation` checks controller
+     environment and receipt files before accelerator execution but has no
+     caller. Delete it and its export. Retain `RetentionContract`, which records
+     output transport and does not condition workload execution.
+162. **BLANKET-ATTEMPT-WRAPPER-01 — remote orchestration converts every failure
+     into an optional string result.** `tools/direct_style.attempt` accepts an
+     arbitrary callable and catches every `Exception`; all callers are in
+     `remote_experiment`. Delete the generic function/module. Catch only the
+     specifically retryable transport or publication failures at their owning
+     operations; validation failures remain fatal.
+163. **DUPLICATE-EXPERIMENT-LAUNCHER-01 — policy is encoded in two scripts and
+     their filenames.** The standard and autoembedding experiment launchers
+     duplicate CLI, training-series discovery, and evaluation, while
+     `remote_experiment` treats their executable names as a policy registry.
+     Use one runner whose pure-data configuration selects the training policy,
+     migrate configurations/controller dispatch, and delete both old wrappers
+     and filename cases without conflating the two training algorithms.
+164. **METRIC-COMPATIBILITY-DEFAULT-01 — domain equality hides a predicate
+     behind a default.** `field_temporal_metric_relation` defaults
+     `additional_compatibility=True`; audio supplies its real sample-rate law
+     while other callers omit the operand. Make the keyword required and pass
+     literal `True` where the source declares no additional equality law.
+165. **SPARSE-AXIS-FALSY-FALLBACK-01 — omitted and empty axes both fabricate a
+     dense domain.** The finite-product sparse-pyramid compiler uses
+     `coordinate_axes or dense_axes`, conflating absence with an explicitly
+     empty relation. Require a structural dense-versus-declared-axis operand,
+     or require authored axes at every call, and delete the truthiness fallback.
 
 ### 2026-09-02 second-wave closure record
 

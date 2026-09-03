@@ -15,7 +15,6 @@ from .basis_refinement_graph import (
 from .basis_rows import (
     PackedBasisGraphField,
     PackedBasisCriticalEpsilonField,
-    BasisRefinementSelection,
     PackedBasisRefinementTopology,
     PackedBasisRowLayout,
     select_basis_row_layout_positions,
@@ -23,8 +22,8 @@ from .basis_rows import (
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     SelectedTaskBasisDocumentLayout,
+    TaskBasisGeometryLayout,
 )
-from .product_refinement import bounded_maximum_stage
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
@@ -81,7 +80,43 @@ class PackedCompactCoefficientRacePrefix(NamedTuple):
     race_ranks: torch.Tensor
 
 
-class PackedDocumentLogEpsilonProbabilityMeasure(NamedTuple):
+class PackedEdgeRowSegments(NamedTuple):
+    """Canonical coefficient-row segments owned by present graph edges.
+
+    Segment ``s`` gathers edge ``edge_positions[s]`` and writes its scalar PDF
+    weight to
+
+    ``document_row_offsets[edge_document_ids[edge_positions[s]]]``
+    ``+ row_origins[s] + i * repeat_strides[s] + j``
+
+    for ``0 <= i < repeat_counts[s]`` and
+    ``0 <= j < row_counts[s]``. Multiple segments may name one edge; the
+    segments partition the non-root coefficient rows. Root rows are the
+    zero-weight complement. ``row_count`` is the construction-owned host
+    cardinality used to allocate that final dense PDF without a device read.
+    """
+
+    row_count: int
+    document_row_offsets: torch.Tensor
+    edge_document_ids: torch.Tensor
+    edge_positions: torch.Tensor
+    row_origins: torch.Tensor
+    row_counts: torch.Tensor
+    repeat_counts: torch.Tensor
+    repeat_strides: torch.Tensor
+
+
+class EdgeDomain(NamedTuple):
+    """Target-free graph, geometry, and row lowering for edge inference."""
+
+    topology: PackedBasisRefinementTopology
+    geometry: TaskBasisGeometryLayout
+    row_segments: PackedEdgeRowSegments
+    runtime_scalar_counts: torch.Tensor
+    address_column_counts: torch.Tensor
+
+
+class LogEpsilonMeasure(NamedTuple):
     """One ragged probability measure over log-epsilon for each document.
 
     ``document_offsets`` partitions the logical prefix of the aligned
@@ -97,11 +132,11 @@ class PackedDocumentLogEpsilonProbabilityMeasure(NamedTuple):
     probability_mass: torch.Tensor
 
 
-def coefficient_row_budget_distribution_log_epsilon_probability_measure(
+def log_epsilon_measure(
     topology: PackedBasisRefinementTopology,
     critical_epsilon: PackedBasisCriticalEpsilonField,
     configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
-) -> PackedDocumentLogEpsilonProbabilityMeasure:
+) -> LogEpsilonMeasure:
     """Push one configured scalar-budget law through the intrinsic rate curve.
 
     A fixed integer is a point mass.  An inclusive-uniform integer law is
@@ -113,7 +148,7 @@ def coefficient_row_budget_distribution_log_epsilon_probability_measure(
     compacts measure atoms, or samples a surrogate rate coordinate.
 
     This probability measure is preparation input to
-    ``epsilon_ztc_complete_coefficient_row_pdf``.  That functional produces
+    ``epsilon_row_pdf``. That functional produces
     the ordinary complete-row PDF consumed beside one realized scalar budget
     by ``Selection``; the measure does not add a selector
     field.
@@ -242,7 +277,7 @@ def coefficient_row_budget_distribution_log_epsilon_probability_measure(
         candidate_destinations,
         torch.cat((upper_budget_counts, level_budget_counts)),
     )
-    return PackedDocumentLogEpsilonProbabilityMeasure(
+    return LogEpsilonMeasure(
         document_offsets=measure_document_offsets,
         log_epsilon=ordered_log_epsilon,
         probability_mass=(
@@ -252,30 +287,28 @@ def coefficient_row_budget_distribution_log_epsilon_probability_measure(
     )
 
 
-def coefficient_row_replay_uniforms(
-    complete: PackedBasisRowLayout,
-    source_identities: torch.Tensor,
-    replay_seed: int,
-) -> torch.Tensor:
-    """Lower stable document and row identities to row-aligned U(0, 1].
+def edge_measure(
+    domain: EdgeDomain,
+    predicted_field: torch.Tensor,
+    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+) -> LogEpsilonMeasure:
+    """Push the independent budget law through one predicted edge field."""
 
-    The replay seed is execution state, not a coordinate of
-    ``Selection``. Source identities are document-aligned;
-    complete-row positions remain the source-authored document-local ordinal.
-    """
-
-    identities = source_identities.to(
-        dtype=torch.int64,
-        device=complete.document_ids.device,
-    ).index_select(0, complete.document_ids)
-    row_keys = (
-        mix_uint64(identities) ^ complete.complete_row_positions
+    index = domain.topology.index
+    critical = predicted_field.new_full(
+        (index.node_stages.shape[0],),
+        torch.inf,
+        dtype=torch.float64,
     )
-    return right_closed_counter_uniforms(
+    critical.index_copy_(
         0,
-        replay_seed,
-        0,
-        row_keys,
+        index.child_positions,
+        predicted_field[:, 0].to(torch.float64),
+    )
+    return log_epsilon_measure(
+        domain.topology,
+        PackedBasisCriticalEpsilonField(critical),
+        configured_budget,
     )
 
 
@@ -853,7 +886,7 @@ def _bounded_dense_ragged_lexicographic_order(
 
 
 def _dense_complete_coefficient_row_pdf_race_prefix(
-    blocks: PackedCompactCoefficientRowBlocks,
+    document_row_offsets: torch.Tensor,
     complete_coefficient_pdf: torch.Tensor,
     source_identities: torch.Tensor,
     coefficient_row_budgets: torch.Tensor,
@@ -872,14 +905,12 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
     not enter this dense inspection path.
     """
 
-    device = blocks.row_counts.device
-    document_count = blocks.document_row_counts.shape[0]
-    document_row_offsets = exclusive_prefix_offsets(
-        blocks.document_row_counts
-    )
+    device = document_row_offsets.device
+    document_row_counts = document_row_offsets.diff()
+    document_count = document_row_counts.shape[0]
     complete_documents = torch.repeat_interleave(
         torch.arange(document_count, dtype=torch.int64, device=device),
-        blocks.document_row_counts,
+        document_row_counts,
         output_size=complete_coefficient_pdf.shape[0],
     )
     complete_positions = torch.arange(
@@ -949,8 +980,8 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
     )
 
 
-def compact_coefficient_row_pdf_race_prefix(
-    blocks: PackedCompactCoefficientRowBlocks,
+def coefficient_row_pdf_race_prefix(
+    domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
     selection: Selection[
         PackedCompactCoefficientRowPDF | torch.Tensor,
         torch.Tensor,
@@ -960,10 +991,13 @@ def compact_coefficient_row_pdf_race_prefix(
     *,
     replay_seed: int,
 ) -> PackedCompactCoefficientRacePrefix:
-    """Realize one PDF relation against implicit complete-row identity."""
+    """Realize one bounded PDF race in canonical complete-row identity."""
 
-    match selection:
-        case Selection(PackedCompactCoefficientRowPDF() as pdf, budgets):
+    match domain, selection:
+        case (
+            PackedCompactCoefficientRowBlocks() as blocks,
+            Selection(PackedCompactCoefficientRowPDF() as pdf, budgets),
+        ):
             return _compact_coefficient_row_race_prefix(
                 blocks,
                 pdf,
@@ -972,59 +1006,35 @@ def compact_coefficient_row_pdf_race_prefix(
                 mandatory_row_counts,
                 replay_seed=replay_seed,
             )
-        case Selection(torch.Tensor() as pdf, budgets):
+        case (
+            PackedCompactCoefficientRowBlocks() as blocks,
+            Selection(torch.Tensor() as pdf, budgets),
+        ):
             return _dense_complete_coefficient_row_pdf_race_prefix(
-                blocks,
+                exclusive_prefix_offsets(blocks.document_row_counts),
                 pdf,
                 source_identities,
                 budgets,
                 mandatory_row_counts,
                 replay_seed=replay_seed,
             )
-
-
-def _document_normalized_row_pdf(
-    complete: PackedBasisRowLayout,
-    complete_coefficient_pdf: torch.Tensor,
-) -> torch.Tensor:
-    """Normalize positive document mass while preserving a zero-mass PDF."""
-
-    row_weights = complete_coefficient_pdf.to(
-        dtype=torch.float64,
-        device=complete.document_ids.device,
-    )
-    match bool(
-        (torch.isfinite(row_weights) & (row_weights >= 0)).all().item()
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "a complete coefficient-row PDF contains a nonfinite or "
-                "negative weight"
+        case (
+            PackedBasisRowLayout() as rows,
+            Selection(torch.Tensor() as pdf, budgets),
+        ):
+            return _dense_complete_coefficient_row_pdf_race_prefix(
+                rows.document_offsets,
+                pdf,
+                source_identities,
+                budgets,
+                mandatory_row_counts,
+                replay_seed=replay_seed,
             )
-    document_count = complete.document_offsets.shape[0] - 1
-    document_mass = row_weights.new_zeros(document_count)
-    document_mass.index_add_(
-        0,
-        complete.document_ids,
-        row_weights,
-    )
-    row_document_mass = document_mass.index_select(
-        0,
-        complete.document_ids,
-    )
-    positive_document_mass = row_document_mass > 0
-    normalization_mass = torch.where(
-        positive_document_mass,
-        row_document_mass,
-        torch.ones_like(row_document_mass),
-    )
-    return torch.where(
-        positive_document_mass,
-        row_weights / normalization_mass,
-        torch.zeros_like(row_weights),
-    )
+        case unsupported:
+            raise TypeError(
+                "unsupported coefficient-row race domain and PDF "
+                f"{unsupported!r}"
+            )
 
 
 def _weighted_row_race_keys(
@@ -1044,74 +1054,6 @@ def _weighted_row_race_keys(
         torch.log(exponential) - torch.log(normalized_row_pdf),
         torch.full_like(normalized_row_pdf, torch.inf),
     )
-
-
-def _document_weighted_row_ranks(
-    complete: PackedBasisRowLayout,
-    race_keys: torch.Tensor,
-    positive_support: torch.Tensor,
-) -> torch.Tensor:
-    """Return every complete row's document-local weighted race rank."""
-
-    row_positions = torch.arange(
-        race_keys.shape[0],
-        dtype=torch.int64,
-        device=race_keys.device,
-    )
-    key_order = torch.argsort(race_keys, stable=True)
-    keyed_rows = row_positions.index_select(0, key_order)
-    document_order = torch.argsort(
-        complete.document_ids.index_select(0, keyed_rows),
-        stable=True,
-    )
-    race_order = keyed_rows.index_select(0, document_order)
-    race_documents = complete.document_ids.index_select(
-        0,
-        race_order,
-    )
-    ordered_ranks = row_positions - complete.document_offsets.index_select(
-        0,
-        race_documents,
-    )
-    row_ranks = torch.empty_like(race_order)
-    row_ranks.index_copy_(0, race_order, ordered_ranks)
-    return torch.where(
-        positive_support,
-        row_ranks,
-        torch.full_like(row_ranks, row_ranks.shape[0]),
-    )
-
-
-def _node_activation_ranks(
-    topology: PackedBasisRefinementTopology,
-    row_race_ranks: torch.Tensor,
-) -> torch.Tensor:
-    """Reduce each node to its earliest descendant weighted-race rank."""
-
-    index = topology.index
-    unactivated_rank = row_race_ranks.shape[0]
-    activation_ranks = torch.full_like(
-        index.node_stages,
-        unactivated_rank,
-    )
-    activation_ranks.scatter_reduce_(
-        0,
-        index.coefficient_node_positions,
-        row_race_ranks,
-        reduce="amin",
-        include_self=True,
-    )
-    maximum_stage = bounded_maximum_stage(index.node_stages)
-    for stage in reversed(range(1, maximum_stage + 1)):
-        stage_nodes = torch.nonzero(index.node_stages.eq(stage)).flatten()
-        activation_ranks.scatter_reduce_(
-            0,
-            index.parent_positions.index_select(0, stage_nodes),
-            activation_ranks.index_select(0, stage_nodes),
-            reduce="amin",
-            include_self=True,
-        )
-    return activation_ranks
 
 
 def select_activation_rank_node_budget(
@@ -1195,104 +1137,6 @@ def select_activation_rank_node_budget(
     )
 
 
-def select_bounded_coefficient_row_race_prefix_budget(
-    complete: CompleteTaskBasisDocumentLayout,
-    row_race_ranks: torch.Tensor,
-    document_budgets: torch.Tensor,
-) -> SelectedTaskBasisDocumentLayout:
-    """Apply the sole ranked cut to an already-bounded candidate topology.
-
-    Compact callers first unrank at most ``E + 1`` race rows and their
-    ancestors. This reduction allocates only against that bounded explicit
-    frontier; it never accepts or constructs an implicit complete layout.
-    """
-
-    rows = complete.prepared.rows
-    topology = complete.topology
-    index = topology.index
-    if row_race_ranks.shape != (rows.addresses.shape[0],):
-        raise ValueError("coefficient-row race ranks are not row-aligned")
-    node_activation_ranks = _node_activation_ranks(
-        topology,
-        row_race_ranks.to(dtype=torch.int64, device=rows.addresses.device),
-    )
-    minimum_retained_nodes = close_refinement_node_mask(
-        topology,
-        torch.zeros_like(topology.node_mandatory),
-    )
-    node_row_counts = index.node_coefficient_offsets.diff()
-    node_documents = index.root_spans.document_ids.index_select(
-        0, index.node_root_span_positions
-    )
-    retained_nodes = select_activation_rank_node_budget(
-        rows.document_offsets,
-        row_race_ranks.shape[0],
-        node_documents,
-        node_activation_ranks,
-        node_row_counts,
-        minimum_retained_nodes,
-        document_budgets,
-    )
-    return _realize_basis_selection_layout(
-        complete,
-        select_refinement_nodes_from_node_mask(topology, retained_nodes),
-    )
-
-
-def select_coefficient_row_pdf_budget(
-    complete: CompleteTaskBasisDocumentLayout,
-    selection: Selection[torch.Tensor, torch.Tensor],
-    source_identities: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> SelectedTaskBasisDocumentLayout:
-    """Select one complete-row PDF under a per-document row budget.
-
-    The PDF has exactly one nonnegative weight per complete coefficient row.
-    Each document is normalized and sampled independently by a replayable
-    weighted-without-replacement exponential race. All row keys, ranks, node
-    activation ranks, and cumulative costs are tensor reductions. Each node's
-    activation rank is the minimum rank among rows in its descendant subtree,
-    so every node and all rows it owns are charged exactly once. The scalar row
-    budget admits one ranked cut; it is not a serial draw or a knapsack fill.
-    Roots and the ancestor closure of source-mandatory nodes are the unavoidable
-    floor, including when that floor already exceeds the budget. Final rows and
-    rejection intervals are gathered by the shared causal graph reduction.
-
-    This operation consumes no coefficient geometry, value, intrinsic-epsilon,
-    or energy tensor. It returns only selected complete-row storage positions,
-    their row layout, and the induced topology. Geometry adjustment, value and
-    energy attachment, and the post-analysis rate receipt belong to the
-    separate ``materialize_selected_task_basis_documents`` operation; the
-    complete-value fold consumes row energy while constructing the intrinsic
-    field and retains no row-aligned energy product.
-    """
-
-    rows = complete.prepared.rows
-    normalized_pdf = _document_normalized_row_pdf(
-        rows,
-        selection.pdf,
-    )
-    race_keys = _weighted_row_race_keys(
-        normalized_pdf,
-        coefficient_row_replay_uniforms(
-            rows,
-            source_identities,
-            replay_seed,
-        ),
-    )
-    row_race_ranks = _document_weighted_row_ranks(
-        rows,
-        race_keys,
-        normalized_pdf > 0,
-    )
-    return select_bounded_coefficient_row_race_prefix_budget(
-        complete,
-        row_race_ranks,
-        selection.budget,
-    )
-
-
 def _uniform_coefficient_row_weights(
     document_ids: torch.Tensor,
     *,
@@ -1307,25 +1151,23 @@ def _uniform_coefficient_row_weights(
     )
 
 
-def uniform_complete_coefficient_row_pdf(
-    complete: PackedBasisRowLayout,
-) -> torch.Tensor:
-    """Package uniform weights aligned with explicit complete rows."""
+def uniform_row_pdf(
+    domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
+) -> PackedCompactCoefficientRowPDF | torch.Tensor:
+    """Package uniform weights in the supplied canonical row domain."""
 
-    return _uniform_coefficient_row_weights(complete.document_ids)
-
-
-def uniform_compact_coefficient_row_pdf(
-    blocks: PackedCompactCoefficientRowBlocks,
-) -> PackedCompactCoefficientRowPDF:
-    """Package uniform weights aligned with compact coefficient blocks."""
-
-    return PackedCompactCoefficientRowPDF(
-        _uniform_coefficient_row_weights(
-            blocks.document_ids,
-            dtype=torch.float64,
-        )
-    )
+    match domain:
+        case PackedCompactCoefficientRowBlocks() as blocks:
+            return PackedCompactCoefficientRowPDF(
+                _uniform_coefficient_row_weights(
+                    blocks.document_ids,
+                    dtype=torch.float64,
+                )
+            )
+        case PackedBasisRowLayout() as rows:
+            return _uniform_coefficient_row_weights(rows.document_ids)
+        case unsupported:
+            raise TypeError(f"unsupported coefficient-row domain {unsupported!r}")
 
 
 def _fine_to_coarse_log_linear_coefficient_row_weights(
@@ -1370,31 +1212,12 @@ def _fine_to_coarse_log_linear_coefficient_row_weights(
     )
 
 
-def fine_to_coarse_log_linear_compact_coefficient_row_pdf(
-    blocks: PackedCompactCoefficientRowBlocks,
+def log_linear_row_pdf(
+    domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
-) -> PackedCompactCoefficientRowPDF:
-    """Package log-linear weights aligned with compact coefficient blocks."""
-
-    return PackedCompactCoefficientRowPDF(
-        _fine_to_coarse_log_linear_coefficient_row_weights(
-            blocks.document_ids,
-            blocks.refinement_stages,
-            blocks.document_maximum_refinement_stages,
-            source_identities,
-            replay_seed=replay_seed,
-        )
-    )
-
-
-def fine_to_coarse_log_linear_complete_coefficient_row_pdf(
-    complete: PackedBasisRowLayout,
-    source_identities: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> torch.Tensor:
+) -> PackedCompactCoefficientRowPDF | torch.Tensor:
     """Return the value-free exponential survival prior over graph stages.
 
     For document ``d``, a replayable endpoint ``u_d`` is drawn from the shared
@@ -1413,13 +1236,27 @@ def fine_to_coarse_log_linear_complete_coefficient_row_pdf(
     ``Selection``.
     """
 
-    return _fine_to_coarse_log_linear_coefficient_row_weights(
-        complete.document_ids,
-        complete.refinement_stages,
-        complete.document_maximum_refinement_stages,
-        source_identities,
-        replay_seed=replay_seed,
-    )
+    match domain:
+        case PackedCompactCoefficientRowBlocks() as blocks:
+            return PackedCompactCoefficientRowPDF(
+                _fine_to_coarse_log_linear_coefficient_row_weights(
+                    blocks.document_ids,
+                    blocks.refinement_stages,
+                    blocks.document_maximum_refinement_stages,
+                    source_identities,
+                    replay_seed=replay_seed,
+                )
+            )
+        case PackedBasisRowLayout() as rows:
+            return _fine_to_coarse_log_linear_coefficient_row_weights(
+                rows.document_ids,
+                rows.refinement_stages,
+                rows.document_maximum_refinement_stages,
+                source_identities,
+                replay_seed=replay_seed,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported coefficient-row domain {unsupported!r}")
 
 
 @triton.jit(
@@ -1531,7 +1368,7 @@ def _epsilon_ztc_edge_log_priority_kernel(
 def _epsilon_ztc_edge_log_priority(
     field_values: torch.Tensor,
     edge_documents: torch.Tensor,
-    rate_measure: PackedDocumentLogEpsilonProbabilityMeasure,
+    rate_measure: LogEpsilonMeasure,
 ) -> torch.Tensor:
     """Evaluate all present edges in parallel without materializing pairs."""
 
@@ -1561,12 +1398,12 @@ def _epsilon_ztc_edge_log_priority(
     return edge_log_priority
 
 
-def epsilon_ztc_complete_coefficient_row_pdf(
-    complete: PackedBasisRowLayout,
-    complete_edge_field: PackedBasisGraphField,
-    rate_measure: PackedDocumentLogEpsilonProbabilityMeasure,
+def epsilon_row_pdf(
+    domain: PackedBasisRowLayout | PackedEdgeRowSegments,
+    edge_field: PackedBasisGraphField | torch.Tensor,
+    rate_measure: LogEpsilonMeasure,
 ) -> torch.Tensor:
-    """Integrate one complete epsilon-ZTC edge field into complete-row weights.
+    """Integrate one epsilon-ZTC edge field into canonical row weights.
 
     ``complete_edge_field.values`` has columns ``[log_critical_epsilon,
     positive_precision]`` and one row for every child in the complete graph's
@@ -1582,8 +1419,8 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     Roots have zero weight because the shared selector retains them
     unconditionally.  No path product appears here: the edge field describes
     child survival conditional on its accepted-parent prefix, while
-    ``select_coefficient_row_pdf_budget`` owns the one ancestor-closure and
-    exact node-cost reduction.
+    The compact layout selector owns the one ancestor closure and exact
+    node-cost reduction.
 
     Document offsets bind every independent edge program directly to its
     packed measure atoms. Fixed-capacity atom blocks perform an online
@@ -1593,24 +1430,40 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     independent of source kind, support rank, arity, or refinement depth.
     """
 
-    index = complete_edge_field.index
-    child_nodes = complete_edge_field.field_node_positions
-    field_values = complete_edge_field.values.to(torch.float64)
-    edge_root_spans = index.node_root_span_positions.index_select(
-        0,
-        child_nodes,
-    )
-    edge_documents = index.root_spans.document_ids.index_select(
-        0,
-        edge_root_spans,
-    )
-    document_count = index.root_spans.document_offsets.shape[0] - 1
+    match domain, edge_field:
+        case (
+            PackedBasisRowLayout() as complete,
+            PackedBasisGraphField() as field,
+        ):
+            index = field.index
+            child_nodes = field.field_node_positions
+            field_values = field.values.to(torch.float64)
+            edge_root_spans = index.node_root_span_positions.index_select(
+                0,
+                child_nodes,
+            )
+            edge_documents = index.root_spans.document_ids.index_select(
+                0,
+                edge_root_spans,
+            )
+        case PackedEdgeRowSegments() as segments, torch.Tensor() as values:
+            field_values = values.to(torch.float64)
+            edge_documents = segments.edge_document_ids.to(
+                dtype=torch.int64,
+                device=field_values.device,
+            )
+        case unsupported:
+            raise TypeError(
+                "unsupported epsilon edge field and row domain "
+                f"{unsupported!r}"
+            )
     edge_log_priority = _epsilon_ztc_edge_log_priority(
         field_values,
         edge_documents,
         rate_measure,
     )
 
+    document_count = rate_measure.document_offsets.shape[0] - 1
     edge_document_log_scale = field_values.new_full(
         (document_count,),
         -torch.inf,
@@ -1631,25 +1484,83 @@ def epsilon_ztc_complete_coefficient_row_pdf(
         torch.exp(scaled_edge_log_priority),
         torch.zeros_like(edge_log_priority),
     )
-    node_priority = field_values.new_zeros(index.node_stages.shape[0])
-    node_priority.index_copy_(0, child_nodes, edge_priority)
-    node_priority = torch.where(
-        index.parent_positions < 0,
-        torch.zeros_like(node_priority),
-        node_priority,
-    )
-    return node_priority.index_select(
-        0,
-        complete.refinement_node_positions,
-    )
+    match domain, edge_field:
+        case (
+            PackedBasisRowLayout() as complete,
+            PackedBasisGraphField() as field,
+        ):
+            index = field.index
+            node_priority = field_values.new_zeros(index.node_stages.shape[0])
+            node_priority.index_copy_(
+                0, field.field_node_positions, edge_priority
+            )
+            node_priority = torch.where(
+                index.parent_positions < 0,
+                torch.zeros_like(node_priority),
+                node_priority,
+            )
+            return node_priority.index_select(
+                0,
+                complete.refinement_node_positions,
+            )
+        case PackedEdgeRowSegments() as segments, torch.Tensor():
+            segment_populations = (
+                segments.row_counts * segments.repeat_counts
+            )
+            segment_offsets = exclusive_prefix_offsets(segment_populations)
+            segment_ids = packed_owner_ids(segment_offsets)
+            positions = torch.arange(
+                segment_ids.shape[0],
+                dtype=torch.int64,
+                device=field_values.device,
+            )
+            segment_local = positions - segment_offsets.index_select(
+                0, segment_ids
+            )
+            widths = segments.row_counts.index_select(0, segment_ids)
+            repeats = torch.div(
+                segment_local,
+                widths,
+                rounding_mode="floor",
+            )
+            local = torch.remainder(segment_local, widths)
+            segment_edges = segments.edge_positions.index_select(
+                0, segment_ids
+            )
+            documents = segments.edge_document_ids.index_select(
+                0, segment_edges
+            )
+            destinations = (
+                segments.document_row_offsets.index_select(0, documents)
+                + segments.row_origins.index_select(0, segment_ids)
+                + repeats
+                * segments.repeat_strides.index_select(0, segment_ids)
+                + local
+            )
+            row_pdf = field_values.new_zeros(segments.row_count)
+            row_pdf.index_copy_(
+                0,
+                destinations,
+                edge_priority.index_select(0, segment_edges),
+            )
+            return row_pdf
+        case unsupported:
+            raise TypeError(
+                "unsupported epsilon edge field and row domain "
+                f"{unsupported!r}"
+            )
 
 
-def _realize_basis_selection_layout(
+def select_nodes(
     complete: CompleteTaskBasisDocumentLayout,
-    selected: BasisRefinementSelection,
+    retained_nodes: torch.Tensor,
 ) -> SelectedTaskBasisDocumentLayout:
     """Restrict the value-free row and topology products once."""
 
+    selected = select_refinement_nodes_from_node_mask(
+        complete.topology,
+        retained_nodes,
+    )
     coefficient_positions = selected.coefficient_positions
     topology = induced_refinement_topology(complete.topology, selected)
     selected_layout = select_basis_row_layout_positions(
@@ -1672,41 +1583,42 @@ def _realize_basis_selection_layout(
     )
 
 
-def complete_coefficient_row_selection_layout(
+def select_rows(
     complete: CompleteTaskBasisDocumentLayout,
+    complete_row_storage_positions: torch.Tensor,
 ) -> SelectedTaskBasisDocumentLayout:
-    """Expose the exact complete row/topology relation for exogenous passes.
+    """Recover one selected explicit relation from packed storage positions."""
 
-    This is not a PDF/budget selector.  It preserves every present graph node,
-    including connector-only subtrees that own no coefficient row, while using
-    the one shared selection-layout realization for row and topology binding.
-    """
-
-    return _realize_basis_selection_layout(
-        complete,
-        select_refinement_nodes_from_node_mask(
-            complete.topology,
-            torch.ones_like(complete.topology.node_mandatory),
+    retained_nodes = torch.zeros_like(complete.topology.node_mandatory)
+    retained_nodes.index_fill_(
+        0,
+        complete.prepared.rows.refinement_node_positions.index_select(
+            0,
+            complete_row_storage_positions,
         ),
+        True,
+    )
+    return select_nodes(
+        complete,
+        close_refinement_node_mask(complete.topology, retained_nodes),
     )
 
 
 __all__ = [
+    "EdgeDomain",
     "PackedCompactCoefficientRacePrefix",
     "PackedCompactCoefficientRowBlocks",
     "PackedCompactCoefficientRowPDF",
-    "PackedDocumentLogEpsilonProbabilityMeasure",
-    "compact_coefficient_row_pdf_race_prefix",
-    "coefficient_row_budget_distribution_log_epsilon_probability_measure",
-    "coefficient_row_replay_uniforms",
-    "complete_coefficient_row_selection_layout",
+    "LogEpsilonMeasure",
+    "PackedEdgeRowSegments",
+    "coefficient_row_pdf_race_prefix",
+    "log_epsilon_measure",
     "document_coefficient_row_budgets",
-    "epsilon_ztc_complete_coefficient_row_pdf",
-    "fine_to_coarse_log_linear_complete_coefficient_row_pdf",
-    "fine_to_coarse_log_linear_compact_coefficient_row_pdf",
+    "edge_measure",
+    "epsilon_row_pdf",
+    "log_linear_row_pdf",
     "select_activation_rank_node_budget",
-    "select_coefficient_row_pdf_budget",
-    "select_bounded_coefficient_row_race_prefix_budget",
-    "uniform_complete_coefficient_row_pdf",
-    "uniform_compact_coefficient_row_pdf",
+    "select_nodes",
+    "select_rows",
+    "uniform_row_pdf",
 ]

@@ -30,7 +30,6 @@ from src.data.header import (
     packed_owner_local_positions,
 )
 
-from .packed_literal_prefix import packed_sorted_relation_intersection
 from .projected_attention_config import (
     ProjectedAttentionConfig,
     configured_projected_attention,
@@ -419,15 +418,19 @@ def _epsilon_ztc_candidate_denominators(
     ).clamp_min(1).to(torch.float32)
 
 
-def epsilon_ztc_shallow_span_objective(
+def epsilon_ztc_shallow_objective(
     shallow: ContinuousEpsilonZTCField,
     deep: ContinuousEpsilonZTCField,
     relation: PreparedEpsilonZTCRelation,
-    candidate_positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Return one additive shallow field span under document denominators."""
+    """Return the shallow objective over one complete packed edge field."""
 
     targets = relation.targets
+    candidate_positions = torch.arange(
+        relation.sequence.candidates.edge_positions.shape[0],
+        dtype=torch.int64,
+        device=shallow.log_critical_epsilon.device,
+    )
     candidate_denominators = _epsilon_ztc_candidate_denominators(
         relation,
         candidate_positions,
@@ -452,15 +455,19 @@ def epsilon_ztc_shallow_span_objective(
     ).sum()
 
 
-def epsilon_ztc_deep_span_objective(
+def epsilon_ztc_deep_objective(
     deep: ContinuousEpsilonZTCField,
     relation: PreparedEpsilonZTCRelation,
-    candidate_positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Return one additive deep field/rate span under document denominators."""
+    """Return the deep objective over one complete packed edge field."""
 
     candidates = relation.sequence.candidates
     targets = relation.targets
+    candidate_positions = torch.arange(
+        candidates.edge_positions.shape[0],
+        dtype=torch.int64,
+        device=deep.log_critical_epsilon.device,
+    )
     candidate_denominators = _epsilon_ztc_candidate_denominators(
         relation,
         candidate_positions,
@@ -472,25 +479,13 @@ def epsilon_ztc_deep_span_objective(
     deep_field_error = (deep.log_critical_epsilon - target_field).square()
 
     rate = targets.rate
-    observed = packed_sorted_relation_intersection(
-        candidate_positions,
-        rate.candidate_positions,
-    )
-    observed_candidate_positions = rate.candidate_positions.index_select(
-        0,
-        observed.query_positions,
-    )
     rate_documents = candidates.document_ids.index_select(
-        0,
-        observed_candidate_positions,
-    )
-    full_rate_documents = candidates.document_ids.index_select(
         0,
         rate.candidate_positions,
     )
     candidate_counts = candidates.document_offsets.diff()
     rate_counts = torch.bincount(
-        full_rate_documents,
+        rate_documents,
         minlength=candidate_counts.shape[0],
     )
     rate_denominators = rate_counts.index_select(
@@ -499,20 +494,17 @@ def epsilon_ztc_deep_span_objective(
     ).clamp_min(1).to(torch.float32)
     deep_rate_field = ContinuousEpsilonZTCField(
         *(
-            value.index_select(0, observed.source_positions)
+            value.index_select(0, rate.candidate_positions)
             for value in deep
         )
     )
     deep_rate_logits = epsilon_ztc_field_logits(
         deep_rate_field,
-        rate.sampled_log_epsilon.index_select(0, observed.query_positions),
+        rate.sampled_log_epsilon,
     )
     deep_realized_bce = F.binary_cross_entropy_with_logits(
         deep_rate_logits,
-        rate.realized_present.index_select(
-            0,
-            observed.query_positions,
-        ).to(torch.float32),
+        rate.realized_present.to(torch.float32),
         reduction="none",
     )
     return (deep_field_error / candidate_denominators).sum() + (
@@ -528,6 +520,6 @@ __all__ = [
     "EpsilonZTCEstimatorConfig",
     "build_epsilon_ztc_cross_attention_mask",
     "epsilon_ztc_field_logits",
-    "epsilon_ztc_deep_span_objective",
-    "epsilon_ztc_shallow_span_objective",
+    "epsilon_ztc_deep_objective",
+    "epsilon_ztc_shallow_objective",
 ]

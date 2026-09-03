@@ -98,7 +98,7 @@ class PriorPDF(NamedTuple):
 
 
 class CurrentEpsilonPDF(NamedTuple):
-    """The current model's epsilon-ZTC field over the complete frontier."""
+    """The current model's epsilon-ZTC field over present edges."""
 
 
 class FrozenEpsilonPDF(NamedTuple):
@@ -124,7 +124,7 @@ class Selection(NamedTuple, Generic[PDFValue, BudgetValue]):
 
 
 class TaskBasisSourceValueAuthority(NamedTuple):
-    """Source-owned operands sufficient for arbitrary lazy coefficient reads."""
+    """Source-owned acquisition operands retained beside the explicit layout."""
 
     source_case: object
     source: object
@@ -155,10 +155,10 @@ class TaskBasisValueMaterializationAuthority(NamedTuple):
 
     ``packed.encoder.rows`` retains only conditioning rows.  Every other
     complete-row request overlays those retained values and acquires only the
-    absent positions through ``source_authorities`` and the packed route.
+    absent positions through the intact analyzed sources and packed route.
     """
 
-    source_authorities: tuple[TaskBasisSourceValueAuthority, ...]
+    sources: tuple[AnalyzedTaskBasisSource, ...]
     packed: PackedBasisEncoderPackets
 
 
@@ -173,7 +173,7 @@ class PreparedTaskBasisTarget(NamedTuple):
 class PreparedTaskBasisAutoencoding(NamedTuple):
     """Transient singleton operands consumed by the sole packet packer."""
 
-    source_authority: TaskBasisSourceValueAuthority
+    analyzed: AnalyzedTaskBasisSource
     encoder: BasisEncoderTensorPacket
     complete_statistics: CompleteTaskBasisCoefficientStatistics
     target: PreparedTaskBasisTarget
@@ -183,7 +183,7 @@ class PreparedTaskBasisSourceGroup(NamedTuple):
     """Source-local metric semantics without a retained singleton packet."""
 
     member_name: str
-    source_authority: TaskBasisSourceValueAuthority
+    analyzed: AnalyzedTaskBasisSource
     complete_layout: PackedBasisLayout
     complete_statistics: CompleteTaskBasisCoefficientStatistics
     target: PreparedTaskBasisTarget

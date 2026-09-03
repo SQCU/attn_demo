@@ -14,13 +14,13 @@ from typing import NamedTuple
 import torch
 
 from codec.task_basis_source_operations import (
-    CompleteTaskBasisLayoutPreparation,
     analyze_task_basis_source,
     plan_task_basis_source,
     task_basis_source_complete_value_covers,
 )
 from src.data.header import (
     PackedCoefficientRowBoundary,
+    TaskBasisDocumentLayoutTemplateCache,
 )
 from src.data.task_basis_source_case import TaskBasisSourceCase
 
@@ -279,6 +279,9 @@ def measure_task_basis_source_coefficient_population(
     next_prefix_ordinal = 0
     retained_prefixes = []
     cumulative_moments = None
+    layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
+        documents_per_pack
+    )
     with torch.inference_mode():
         for document_begin in range(0, len(identities), documents_per_pack):
             document_limit = min(
@@ -292,7 +295,7 @@ def measure_task_basis_source_coefficient_population(
                 source_configuration,
                 device,
                 identities[document_begin:document_limit],
-                layout_preparation=CompleteTaskBasisLayoutPreparation(),
+                layout_template_cache=layout_template_cache,
             )
             analyzed = analyze_task_basis_source(
                 source_case,

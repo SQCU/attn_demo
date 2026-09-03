@@ -28,7 +28,7 @@ class FrozenEpsilonZTCOnlineRuntime(NamedTuple):
     """Separate model and retained preconditioning authority for online fields.
 
     This product has no document identities or finite identity catalog.  Once
-    resolved, its estimator can consume full-frontier documents for arbitrary
+    resolved, its estimator can consume packed present-edge inputs for arbitrary
     source identities admitted by the retained source-member contracts.
     """
 

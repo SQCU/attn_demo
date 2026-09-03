@@ -23,7 +23,6 @@ from .header import (
     PackedSampledFields,
     box_muller_normal,
     compile_compact_finite_product_task_basis_document_plan,
-    compile_finite_product_task_basis_document_plan,
     coordinate_uniforms,
     empty_geometry_payload_rows,
     exclusive_prefix_offsets,
@@ -487,8 +486,6 @@ def plan_pulse_echo_source(
     descriptor_width: int,
     sample_ids: Sequence[int],
     device: torch.device,
-    *,
-    complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
     PackedPulseEchoSourceAuthority,
     CompactFiniteProductChirpletStructure,
@@ -538,15 +535,9 @@ def plan_pulse_echo_source(
             len(samples), geometry.domain_extents.device
         ),
     )
-    match complete_frontier:
-        case True:
-            task_basis = compile_finite_product_task_basis_document_plan(
-                *planning_operands, descriptor_width=descriptor_width
-            )
-        case False:
-            task_basis = compile_compact_finite_product_task_basis_document_plan(
-                *planning_operands, descriptor_width=descriptor_width
-            )
+    task_basis = compile_compact_finite_product_task_basis_document_plan(
+        *planning_operands, descriptor_width=descriptor_width
+    )
     waveforms = tuple(
         _transmit_waveform(source, sample.scene.support_extents[1], device)
         for sample in samples

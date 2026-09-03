@@ -12,9 +12,6 @@ from .coefficient_population_preconditioning import (
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
-from .document_lowering import (
-    CompleteTaskBasisDocumentLayout,
-)
 from .haar_coefficient_source import PackedCompactHaarTaskBasisLayout
 from .sampled_fields import PackedScalarLaneToRGBPresentation
 
@@ -34,13 +31,12 @@ class HaarTaskBasisSourcePlan(NamedTuple):
     """One common Haar layout around an opaque source-authored plan."""
 
     source_authority: object
-    coefficient_layout: (
-        CompleteTaskBasisDocumentLayout | PackedCompactHaarTaskBasisLayout
-    )
+    coefficient_layout: PackedCompactHaarTaskBasisLayout
     source_identities: torch.Tensor
     source_shapes: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
     value_scalar_capacity: int
+    descriptor_width: int
 
 
 class HaarTaskBasisValueRequest(NamedTuple):

@@ -368,6 +368,13 @@ class CompleteTaskBasisCoefficientStatistics(NamedTuple):
     document_energy: torch.Tensor
 
 
+class CoefficientSupport(NamedTuple):
+    """Document support statistics and their packed geometry records."""
+
+    statistics: CompleteTaskBasisCoefficientStatistics
+    geometry: PackedIntegerDescriptorRows
+
+
 class CompleteTaskBasisDocuments(NamedTuple):
     """Compact complete-target authority without coefficient value storage."""
 
@@ -450,6 +457,99 @@ def complete_task_basis_document_layout(
     )
 
 
+def coefficient_support(
+    rows: PackedBasisRowLayout,
+    topology: PackedBasisRefinementTopology,
+    geometry: TaskBasisGeometryLayout,
+    runtime_scalar_counts: torch.Tensor,
+    address_column_counts: torch.Tensor,
+    row_energy: torch.Tensor,
+) -> CoefficientSupport:
+    """Reduce row energy and bind its one source-neutral geometry image."""
+
+    coefficient_counts = rows.document_offsets.diff()
+    document_energy = row_energy.new_zeros(
+        rows.document_offsets.shape[0] - 1
+    ).index_add(0, rows.document_ids, row_energy)
+    support_rms = (
+        document_energy
+        / coefficient_counts.to(row_energy.dtype).clamp_min(1.0)
+    ).sqrt().clamp_min(torch.finfo(row_energy.dtype).tiny)
+    root_counts = topology.index.root_spans.document_offsets.diff()
+    summary = torch.stack(
+        (
+            coefficient_counts,
+            coefficient_counts,
+            runtime_scalar_counts,
+            root_counts,
+            support_rms_log2_q16(support_rms),
+            torch.zeros_like(coefficient_counts),
+            torch.zeros_like(coefficient_counts),
+        ),
+        dim=1,
+    )
+    return CoefficientSupport(
+        statistics=CompleteTaskBasisCoefficientStatistics(
+            support_rms=support_rms,
+            document_energy=document_energy,
+        ),
+        geometry=geometry_schema.pack_basis_geometry(
+            summary,
+            address_column_counts,
+            geometry.temporal_axis_counts,
+            geometry.refinement_stage_counts,
+            geometry.axis_geometry.values,
+            geometry.axis_geometry.document_offsets,
+            geometry.refinement_schedule.values,
+            geometry.refinement_schedule.document_offsets,
+            geometry.source_geometry.values,
+            geometry.source_geometry.document_offsets,
+            descriptor_width=geometry.descriptor_width,
+        ),
+    )
+
+
+def pack_support_geometry(
+    supports: tuple[CoefficientSupport, ...],
+) -> PackedIntegerDescriptorRows:
+    """Append independently declared geometry images in document order."""
+
+    match supports:
+        case (support,):
+            return support.geometry
+        case (first, *_):
+            return PackedIntegerDescriptorRows(
+                values=torch.cat(tuple(item.geometry.values for item in supports)),
+                document_row_offsets=concatenate_offsets(tuple(
+                    item.geometry.document_row_offsets for item in supports
+                )),
+            )
+        case ():
+            raise ValueError("at least one coefficient support is required")
+
+
+def serialized_row_positions(
+    prepared: PreparedSourceDocumentLayout,
+    canonical_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Project canonical source-row identities into serialized storage once."""
+
+    inverse = torch.empty_like(prepared.serialized_input_row_positions)
+    inverse.scatter_(
+        0,
+        prepared.serialized_input_row_positions,
+        torch.arange(
+            inverse.shape[0],
+            dtype=torch.int64,
+            device=inverse.device,
+        ),
+    )
+    return inverse.index_select(
+        0,
+        canonical_positions.to(dtype=torch.int64, device=inverse.device),
+    )
+
+
 def complete_task_basis_documents_from_row_energy(
     layout: CompleteTaskBasisDocumentLayout,
     row_energy: torch.Tensor,
@@ -464,16 +564,15 @@ def complete_task_basis_documents_from_row_energy(
     prepared_layout = layout.prepared
     topology = layout.topology
     rows = prepared_layout.rows
-    coefficient_counts = rows.document_offsets.diff()
-    document_energy = torch.zeros(
-        rows.document_offsets.shape[0] - 1,
-        dtype=row_energy.dtype,
-        device=row_energy.device,
-    ).index_add(0, rows.document_ids, row_energy)
-    support_rms = (
-        document_energy
-        / coefficient_counts.to(row_energy.dtype).clamp_min(1.0)
-    ).sqrt().clamp_min(torch.finfo(row_energy.dtype).tiny)
+    support = coefficient_support(
+        rows,
+        topology,
+        prepared_layout.geometry,
+        prepared_layout.runtime_scalar_counts,
+        prepared_layout.address_column_counts,
+        row_energy,
+    )
+    support_rms = support.statistics.support_rms
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
@@ -481,39 +580,10 @@ def complete_task_basis_documents_from_row_energy(
         ).clamp_min(torch.finfo(row_energy.dtype).tiny)
     )
     source_positions = topology.index.coefficient_row_positions
-    geometry_layout = prepared_layout.geometry
-    root_counts = topology.index.root_spans.document_offsets.diff()
-    summary = torch.stack(
-        (
-            coefficient_counts,
-            coefficient_counts,
-            prepared_layout.runtime_scalar_counts,
-            root_counts,
-            support_rms_log2_q16(support_rms),
-            torch.zeros_like(coefficient_counts),
-            torch.zeros_like(coefficient_counts),
-        ),
-        dim=1,
-    )
     return CompleteTaskBasisDocuments(
-        statistics=CompleteTaskBasisCoefficientStatistics(
-            support_rms=support_rms,
-            document_energy=document_energy,
-        ),
+        statistics=support.statistics,
         layout=layout,
-        geometry=geometry_schema.pack_basis_geometry(
-            summary,
-            prepared_layout.address_column_counts,
-            geometry_layout.temporal_axis_counts,
-            geometry_layout.refinement_stage_counts,
-            geometry_layout.axis_geometry.values,
-            geometry_layout.axis_geometry.document_offsets,
-            geometry_layout.refinement_schedule.values,
-            geometry_layout.refinement_schedule.document_offsets,
-            geometry_layout.source_geometry.values,
-            geometry_layout.source_geometry.document_offsets,
-            descriptor_width=geometry_layout.descriptor_width,
-        ),
+        geometry=support.geometry,
         intrinsic_critical_epsilon=critical_epsilon_field(
             topology,
             source_order_values(
@@ -709,6 +779,7 @@ def lower_declared_document_layout(
 
 
 __all__ = [
+    "CoefficientSupport",
     "CompleteTaskBasisCoefficientStatistics",
     "CompleteTaskBasisDocumentLayout",
     "CompleteTaskBasisDocuments",
@@ -723,10 +794,13 @@ __all__ = [
     "TaskBasisDocumentLayoutTemplateKey",
     "complete_task_basis_document_layout",
     "complete_task_basis_documents_from_row_energy",
+    "coefficient_support",
     "concatenate_geometry_payload_rows",
     "lower_declared_document_layout",
     "materialize_selected_task_basis_documents",
     "pack_complete_task_basis_document_layouts",
     "pack_geometry_payload_rows",
+    "pack_support_geometry",
+    "serialized_row_positions",
     "support_rms_log2_q16",
 ]

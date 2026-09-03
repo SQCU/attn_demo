@@ -51,11 +51,9 @@ from codec.task_basis_selection_serialization import (
     task_basis_selection_coordinate_mapping,
 )
 from codec.task_basis_source_operations import (
-    CompleteTaskBasisLayoutPreparation,
     ConditionedTaskBasisMetricProduct,
     accumulate_packed_conditioned_task_basis_metric_span_,
     allocate_packed_conditioned_task_basis_metric_accumulators,
-    analyze_task_basis_source,
     interpret_task_basis_output,
     finalize_packed_conditioned_task_basis_metric_accumulators,
     open_task_basis_source,
@@ -63,17 +61,17 @@ from codec.task_basis_source_operations import (
     plan_task_basis_source,
     prepare_realized_task_basis_source_autoencoding,
     publish_task_basis_evaluation_artifacts,
-    realize_analyzed_task_basis_sources,
+    realize_task_basis_sources,
     conditioned_task_basis_metric_relation,
     task_basis_evaluation_context,
 )
 from src.data.header import (
-    CurrentEpsilonPDF,
     PackedBasisRows,
     PackedCoefficientPreconditioning,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
     Selection,
+    TaskBasisDocumentLayoutTemplateCache,
     canonical_json_sha256,
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
@@ -87,9 +85,11 @@ from src.data.task_basis_source_case import (
 from src.dnn.modules.task_basis_operations import (
     TaskBasisPackedForwardSpan,
     execute_task_basis_autoembedding,
-    execute_epsilon_ztc_candidate_spans,
+    execute_epsilon_ztc_field,
     execute_packed_task_basis_forward,
     prepare_task_basis_document_encoding,
+    reset_task_basis_execution_router_load_counts_,
+    task_basis_document_execution_workspace,
 )
 
 
@@ -112,13 +112,17 @@ def _evaluate_complete_microbatch(
                 )
             )
 
-            def epsilon_ztc_policy(model, prepared_encoding, workspace, row_capacity):
-                return execute_epsilon_ztc_candidate_spans(
-                    model,
-                    prepared_encoding,
-                    workspace,
-                    physical_row_capacity=row_capacity,
-                )
+            workspace = task_basis_document_execution_workspace(
+                model,
+                encoding,
+                physical_row_capacity=physical_row_capacity,
+            )
+            reset_task_basis_execution_router_load_counts_(workspace)
+            epsilon_ztc = execute_epsilon_ztc_field(
+                model,
+                encoding,
+                workspace.epsilon_ztc_encoder,
+            )
 
             def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
                 accumulate_packed_conditioned_task_basis_metric_span_(
@@ -132,7 +136,8 @@ def _evaluate_complete_microbatch(
             execute_packed_task_basis_forward(
                 model,
                 encoding,
-                epsilon_ztc_policy,
+                workspace,
+                epsilon_ztc,
                 accumulate_metrics,
                 physical_row_capacity=physical_row_capacity,
             )
@@ -465,7 +470,8 @@ class MemberEvaluationPopulation(NamedTuple):
     source_contract: Mapping[str, object]
     presentation: Mapping[str, object]
     source_identities: tuple[int, ...]
-    analyzed_source: object
+    source: object
+    plan: object
     selection_products: tuple[EvaluationSelectionProduct, ...]
 
 
@@ -480,7 +486,7 @@ def _prepare_member_evaluation_population(
     configuration: Mapping[str, object],
     model_values: Mapping[str, object],
     device: torch.device,
-    physical_row_capacity: int,
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
 ) -> MemberEvaluationPopulation:
     match configuration:
         case {
@@ -546,18 +552,15 @@ def _prepare_member_evaluation_population(
         member.source_configuration,
         device,
         evaluation_source_identities,
-        layout_preparation=CompleteTaskBasisLayoutPreparation(),
+        layout_template_cache=layout_template_cache,
     )
     return MemberEvaluationPopulation(
         member=member,
         source_contract=source_contract,
         presentation=presentation,
         source_identities=evaluation_source_identities,
-        analyzed_source=analyze_task_basis_source(
-            member.source_case,
-            source,
-            source_plan,
-        ),
+        source=source,
+        plan=source_plan,
         selection_products=selection_products,
     )
 
@@ -623,9 +626,10 @@ def _evaluate_selection_product(
         pdf_runtimes,
         product.selection.pdf,
     )
-    realized_sources = realize_analyzed_task_basis_sources(
+    realized_sources = realize_task_basis_sources(
         tuple(state.population.member for state in active_members),
-        tuple(state.population.analyzed_source for state in active_members),
+        tuple(state.population.source for state in active_members),
+        tuple(state.population.plan for state in active_members),
         product.selection,
         product.selection_replay_seed,
         runtime,
@@ -821,6 +825,13 @@ def _open_task_basis_checkpoint_evaluation_session(
             "physical_row_capacity"
         ]
     )
+    layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
+        int(
+            configuration["execution"]
+            ["task_basis_document_continuation"]
+            ["layout_template_capacity"]
+        )
+    )
     with torch.no_grad():
         populations = tuple(
             _prepare_member_evaluation_population(
@@ -828,7 +839,7 @@ def _open_task_basis_checkpoint_evaluation_session(
                 configuration,
                 model_values,
                 device,
-                physical_row_capacity,
+                layout_template_cache,
             )
             for member in members
         )
@@ -845,20 +856,6 @@ def _open_task_basis_checkpoint_evaluation_session(
         open_pdf_runtime(pdf, model, device)
         for pdf in pdfs
     )
-    match policy, tuple(pdfs):
-        case "production_autoembedding", policies if any(
-            isinstance(
-                pdf,
-                CurrentEpsilonPDF,
-            )
-            for pdf in policies
-        ):
-            raise ValueError(
-                "production autoembedding evaluation cannot use the unretained "
-                "current epsilon-ZTC model as a coefficient PDF"
-            )
-        case _:
-            pass
     return TaskBasisCheckpointEvaluationSession(
         configuration,
         device,

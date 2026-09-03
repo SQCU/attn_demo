@@ -67,16 +67,20 @@ def publish_audio_chirplet_evaluation_artifacts(
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
     configuration: Mapping[str, object],
-) -> SourceFormArtifactArrival | None:
+) -> SourceFormArtifactArrival:
     """Publish only selected waveform forms and their ``4 * difference``."""
 
-    target = interpretation.target
-    reconstruction = interpretation.reconstruction
-    match target, reconstruction:
-        case (None, _) | (_, None):
-            return None
-        case target, PackedAudioChirpletSynthesis() as reconstruction:
+    match interpretation.target, interpretation.reconstruction:
+        case (
+            PackedAudioClips() as target,
+            PackedAudioChirpletSynthesis() as reconstruction,
+        ):
             pass
+        case unsupported:
+            raise TypeError(
+                "audio publication requires target and reconstruction, got "
+                f"{unsupported!r}"
+            )
     selected, target_waveforms, reconstruction_waveforms = (
         selected_representative_packed_field_pairs(
             relation,

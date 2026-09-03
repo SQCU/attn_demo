@@ -9,8 +9,8 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .audio_chirplet_frame import (
-    compile_audio_chirplet_window_pyramid_structure,
     compile_audio_chirplet_window_support,
+    compile_audio_window_plan,
 )
 from .audio_chirplet_types import (
     CHIRPLET_BOUNDARY_RECORD,
@@ -20,14 +20,12 @@ from .audio_chirplet_types import (
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
-    WINDOW_FAMILY_ADDRESS_COLUMN,
-    WINDOW_ORDINAL_ADDRESS_COLUMN,
 )
 from .basis_rows import PackedBasisLayout
 from .finite_product_chirplet import (
-    FiniteProductPyramidInverseBlock,
-    FiniteProductPyramidInversePlan,
-    apply_finite_product_pyramid_inverse_plan,
+    PyramidInverse,
+    PyramidInverseBlock,
+    invert_pyramids,
 )
 from .sampled_fields import (
     PackedSampledFieldGeometry,
@@ -91,11 +89,8 @@ class AudioChirpletSynthesisAccumulator(NamedTuple):
     sample_geometry: PackedSampledFieldGeometry
     denominator: torch.Tensor
     coefficient_slots: torch.Tensor
-    inverse_plan: FiniteProductPyramidInversePlan
-    group_keys: torch.Tensor
-    group_slot_offsets: torch.Tensor
-    group_key_minimum: int
-    group_key_stride: int
+    inverse_plan: PyramidInverse
+    document_slot_offsets: torch.Tensor
     overlap_adds: tuple[_AudioChirpletOverlapAdd, ...]
 
 
@@ -179,20 +174,14 @@ def allocate_audio_chirplet_synthesis_accumulator(
         device=recovered_geometry.values.device,
     )
     document_count = functional.sample_counts.shape[0]
-    group_key_minimum = int(functional.window_family_ordinals.min())
-    group_key_stride = (
-        int(functional.window_family_ordinals.max())
-        - group_key_minimum
-        + 1
-    )
-    group_keys: list[int] = []
-    group_slot_offsets: list[int] = []
-    inverse_blocks: list[FiniteProductPyramidInverseBlock] = []
+    document_slot_counts: list[int] = []
+    inverse_blocks: list[PyramidInverseBlock] = []
     overlap_adds: list[_AudioChirpletOverlapAdd] = []
     coefficient_slot_count = 0
     leaf_count = 0
 
     for document in range(document_count):
+        document_slot_begin = coefficient_slot_count
         match (
             int(functional.time_boundary_identifiers[document]),
             int(functional.frequency_boundary_identifiers[document]),
@@ -252,8 +241,9 @@ def allocate_audio_chirplet_synthesis_accumulator(
                     functional.common_time_quantum_samples[document]
                 ),
             )
-            pyramid = compile_audio_chirplet_window_pyramid_structure(
+            pyramid = compile_audio_window_plan(
                 support,
+                rate_count=rate_count,
                 root_epoch_samples=int(
                     functional.root_epoch_samples[document]
                 ),
@@ -279,24 +269,13 @@ def allocate_audio_chirplet_synthesis_accumulator(
                     support.source_live
                 ],
             )
-            group_keys.append(
-                document * group_key_stride
-                + window_family
-                - group_key_minimum
-            )
-            group_slot_offsets.append(coefficient_slot_count)
-            frequency_positions = torch.arange(
-                length,
-                dtype=torch.int64,
-                device=denominator.device,
-            )
-            for generator in pyramid.generators:
+            for generator in pyramid.blocks:
                 inverse_blocks.append(
-                    FiniteProductPyramidInverseBlock(
+                    PyramidInverseBlock(
                         leaf_positions=(
                             leaf_count
                             + generator.coefficient_positions[:, None] * length
-                            + frequency_positions[None, :]
+                            + generator.frequency_positions[None, :]
                         ).reshape(-1),
                         pyramid=generator.pyramid,
                     )
@@ -328,25 +307,7 @@ def allocate_audio_chirplet_synthesis_accumulator(
                 )
             )
             leaf_count += group_leaf_count
-
-    packed_group_keys = torch.tensor(
-        group_keys,
-        dtype=torch.int64,
-        device=denominator.device,
-    )
-    packed_group_keys, group_order = torch.sort(packed_group_keys)
-    match bool(packed_group_keys[1:].ne(packed_group_keys[:-1]).all()):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "recovered audio geometry repeats a document/window family"
-            )
-    packed_group_slot_offsets = torch.tensor(
-        group_slot_offsets,
-        dtype=torch.int64,
-        device=denominator.device,
-    ).index_select(0, group_order)
+        document_slot_counts.append(coefficient_slot_count - document_slot_begin)
 
     return AudioChirpletSynthesisAccumulator(
         functional=functional,
@@ -361,16 +322,17 @@ def allocate_audio_chirplet_synthesis_accumulator(
             dtype=torch.complex64,
             device=denominator.device,
         ),
-        inverse_plan=FiniteProductPyramidInversePlan(
+        inverse_plan=PyramidInverse(
             blocks=tuple(inverse_blocks),
             coefficient_slot_count=coefficient_slot_count,
             leaf_count=leaf_count,
             within_leaf_extents=(),
         ),
-        group_keys=packed_group_keys,
-        group_slot_offsets=packed_group_slot_offsets,
-        group_key_minimum=group_key_minimum,
-        group_key_stride=group_key_stride,
+        document_slot_offsets=exclusive_prefix_offsets(torch.tensor(
+            document_slot_counts,
+            dtype=torch.int64,
+            device=denominator.device,
+        )),
         overlap_adds=tuple(overlap_adds),
     )
 
@@ -390,34 +352,14 @@ def accumulate_audio_chirplet_synthesis_span_(
         2,
     )
     complex_values = torch.view_as_complex(scalar_values.contiguous())
-    row_group_keys = (
-        rows.document_ids * accumulator.group_key_stride
-        + rows.addresses[:, WINDOW_FAMILY_ADDRESS_COLUMN]
-        - accumulator.group_key_minimum
-    )
-    group_positions = torch.searchsorted(
-        accumulator.group_keys,
-        row_group_keys,
-    )
-    exact_group = group_positions.lt(accumulator.group_keys.shape[0])
-    safe_group_positions = group_positions.clamp_max(
-        accumulator.group_keys.shape[0] - 1
-    )
-    exact_group &= accumulator.group_keys.index_select(
-        0, safe_group_positions
-    ).eq(row_group_keys)
-    recovered_positions = torch.nonzero(exact_group).flatten()
-    group_positions = group_positions.index_select(0, recovered_positions)
     coefficient_slot_ordinals = (
-        accumulator.group_slot_offsets.index_select(0, group_positions)
-        + rows.addresses.index_select(0, recovered_positions)[
-            :, WINDOW_ORDINAL_ADDRESS_COLUMN
-        ]
+        accumulator.document_slot_offsets.index_select(0, rows.document_ids)
+        + rows.complete_row_positions
     )
     accumulator.coefficient_slots.index_add_(
         0,
         coefficient_slot_ordinals,
-        complex_values.index_select(0, recovered_positions),
+        complex_values,
     )
 
 
@@ -426,7 +368,7 @@ def finalize_audio_chirplet_synthesis_accumulator(
 ) -> PackedAudioChirpletSynthesis:
     """Finalize the exact source form after all decoder spans are consumed."""
 
-    leaves = apply_finite_product_pyramid_inverse_plan(
+    leaves = invert_pyramids(
         accumulator.coefficient_slots,
         accumulator.inverse_plan,
     )

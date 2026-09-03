@@ -7,8 +7,8 @@ Torch-BF16 production embedding and unembedding parameters are composed over
 their live coefficient rectangle between ``c_in`` and ``c_out``; neither
 transformer backbone, latent path, metadata path, nor epsilon-ZTC network
 participates in that trainable path or backward. A
-configured current or frozen epsilon-ZTC PDF policy may evaluate its
-full-frontier estimator under ``no_grad`` during source preparation.
+configured current or frozen epsilon-ZTC PDF policy may evaluate its packed
+present-edge field under ``no_grad`` during source preparation.
 """
 
 from __future__ import annotations
@@ -26,7 +26,10 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.task_basis_experiment import open_task_basis_training_experiment
+from codec.task_basis_experiment import (
+    open_task_basis_training_experiment,
+    resolve_pdf_runtime,
+)
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from codec.repository_paths import repository_reference, repository_revision
 from codec.task_basis_checkpoint_state import (
@@ -292,6 +295,10 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     selection,
                     selection_replay_seed,
                     layout_template_cache,
+                    resolve_pdf_runtime(
+                        (experiment.pdf_runtime,),
+                        selection.pdf,
+                    ),
                     maximum_documents_per_value_acquisition=int(
                         configuration["execution"]
                         ["task_basis_document_continuation"]

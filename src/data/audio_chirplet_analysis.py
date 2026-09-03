@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left
 from functools import reduce
 import math
 from typing import NamedTuple
@@ -22,37 +21,34 @@ from .audio_chirplet_types import (
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
 )
+from .audio_chirplet_frame import (
+    AudioWindowSupport,
+    audio_chirplet_root_time_extent,
+    compile_audio_chirplet_window_support,
+    compile_audio_window_plan,
+)
 from .header import (
     CompleteTaskBasisDocumentLayout,
     CompactFiniteProductChirpletStructure,
     CompactFiniteProductCoefficientEmission,
-    GeneratorGroup,
-    FiniteProductPyramidStructure,
-    FiniteProductPyramidRequestedValueRelation,
-    FiniteProductWindowGeneratorReference,
+    AffineGeneratorRun,
+    PyramidRead,
     PackedCausalRootSpans,
-    PackedFiniteProductWindowPyramidStructure,
-    PackedFiniteProductWindowSupport,
     PackedGeometryPayloadRows,
     PackedCompactFiniteProductTaskBasisLayout,
     PackedSampledFieldGeometry,
     TaskBasisGeometryLayout,
-    apply_finite_product_pyramid_requested_values,
-    apply_finite_product_pyramid_values,
-    audio_chirplet_root_time_extent,
-    compile_audio_chirplet_window_pyramid_structure,
-    compile_audio_chirplet_window_support,
-    compile_finite_product_pyramid_requested_values,
+    compile_pyramid_read,
     compile_compact_finite_product_emission_layout,
-    complete_task_basis_document_layout,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
-    lower_declared_document_layout,
-    materialize_compact_finite_product_complete_rows,
     mix_uint64,
     refinement_schedule_event_rows,
+    read_pyramid,
+    same_pyramid,
     stacked_axis_records,
     unsigned_remainder,
+    unrank_finite_product_rows,
 )
 
 
@@ -82,9 +78,19 @@ class AudioChirpletWindowAnalysisAuthority(NamedTuple):
     """
 
     structure: _AudioCompleteFrameStructure
-    window_structures: tuple[PackedFiniteProductWindowPyramidStructure, ...]
-    generators: tuple[FiniteProductWindowGeneratorReference, ...]
-    generator_row_offsets: torch.Tensor
+    window_supports: tuple[AudioWindowSupport, ...]
+
+
+class _AudioBlockPlacement(NamedTuple):
+    """Transient source placement consumed by affine-run compilation."""
+
+    document: int
+    source_template_position: int
+    block_position: int
+    local_block_position: int
+    root_epoch: int
+    complete_row_origin: int
+    node_address_origin: int
 
 
 class _AudioCompleteFrameCompilation(NamedTuple):
@@ -94,21 +100,21 @@ class _AudioCompleteFrameCompilation(NamedTuple):
     compact: CompactFiniteProductChirpletStructure
 
 
-class AudioChirpletPCMGeneratorRequest(NamedTuple):
-    """One source-owned window request and its exact PCM support."""
+class AudioPCMRead(NamedTuple):
+    """One affine-run repetition and its exact PCM support."""
 
-    generator_position: int
+    source_template_position: int
     output_request_positions: torch.Tensor
-    pyramid_relation: FiniteProductPyramidRequestedValueRelation
+    pyramid_read: PyramidRead
     window_positions: torch.Tensor
     window_live_positions: torch.Tensor
-    root_window_positions: torch.Tensor
-    root_frequencies: torch.Tensor
+    leaf_window_positions: torch.Tensor
+    leaf_frequencies: torch.Tensor
     source_value_begin: int
     source_value_end: int
 
 
-class AudioChirpletPCMRequest(NamedTuple):
+class AudioPCMRequest(NamedTuple):
     """Packed immutable-corpus positions for one finite-product row request.
 
     This product ends at PCM acquisition: it maps requested shared rows to the
@@ -117,7 +123,7 @@ class AudioChirpletPCMRequest(NamedTuple):
     """
 
     source_sample_positions: torch.Tensor
-    generators: tuple[AudioChirpletPCMGeneratorRequest, ...]
+    reads: tuple[AudioPCMRead, ...]
     request_count: int
 
 
@@ -153,7 +159,7 @@ def _first_window_start(length: int, law: str) -> int:
 def _audio_chirplet_window_spectra(
     source_values: torch.Tensor,
     source_value_positions: torch.Tensor,
-    support: PackedFiniteProductWindowSupport,
+    support: AudioWindowSupport,
     window_positions: torch.Tensor,
     window_live_positions: torch.Tensor,
     configured_rates: torch.Tensor,
@@ -199,36 +205,6 @@ def _audio_chirplet_window_spectra(
         dim=1,
         norm="ortho",
     )
-
-
-def _audio_chirplet_pyramid_rows(
-    root_values: torch.Tensor,
-    reduction: (
-        FiniteProductPyramidStructure
-        | FiniteProductPyramidRequestedValueRelation
-    ),
-) -> torch.Tensor:
-    """Apply the complete or request-local view of one finite pyramid."""
-
-    match reduction:
-        case FiniteProductPyramidStructure():
-            return torch.cat(
-                tuple(
-                    torch.view_as_real(values).reshape(
-                        values.shape[0],
-                        root_values.shape[-1] * 2,
-                    )
-                    for values in apply_finite_product_pyramid_values(
-                        root_values,
-                        reduction,
-                    )
-                )
-            )
-        case FiniteProductPyramidRequestedValueRelation():
-            return apply_finite_product_pyramid_requested_values(
-                root_values,
-                reduction,
-            )
 
 
 def audio_chirplet_rate_assignment_phases(
@@ -281,7 +257,7 @@ def _compile_complete_frame_structure(
     )
 
 
-def compile_audio_chirplet_window_analysis_authority(
+def compile_audio_frame(
     geometry: PackedSampledFieldGeometry,
     sample_ids: torch.Tensor,
     config: AudioChirpletConfig,
@@ -290,8 +266,9 @@ def compile_audio_chirplet_window_analysis_authority(
 
     structure = _compile_complete_frame_structure(geometry, sample_ids, config)
     window_structures = tuple(
-        compile_audio_chirplet_window_pyramid_structure(
+        compile_audio_window_plan(
             window,
+            rate_count=len(config.chirp_rates_hz_per_second),
             root_epoch_samples=structure.root_epoch_samples,
             common_time_quantum=structure.common_time_quantum,
         )
@@ -318,16 +295,7 @@ def compile_audio_chirplet_window_analysis_authority(
             ),
         )
     )
-    emissions: list[CompactFiniteProductCoefficientEmission] = []
-    generator_emission_begins: list[int] = []
-    generator_complete_row_origins: list[int] = []
-    generator_node_address_origins: list[int] = []
-    generator_local_positions: list[int] = []
-    generator_pyramids: list[FiniteProductPyramidStructure] = []
-    generators: list[FiniteProductWindowGeneratorReference] = []
-    generator_documents: list[int] = []
-    generator_epochs: list[int] = []
-    generator_row_counts: list[int] = []
+    placements: list[_AudioBlockPlacement] = []
     document_count = geometry.domain_extents.shape[0]
     selected_schedule = dyadic_product_schedule(
         torch.tensor(
@@ -342,129 +310,53 @@ def compile_audio_chirplet_window_analysis_authority(
     )
     for document in range(document_count):
         document_row_count = 0
-        local_generator_position = 0
+        local_block_position = 0
         for window_structure_position, pyramid in enumerate(window_structures):
             window = pyramid.support
             generator_begin = int(
-                pyramid.generator_document_offsets[document]
+                pyramid.document_offsets[document]
             )
             generator_end = int(
-                pyramid.generator_document_offsets[document + 1]
+                pyramid.document_offsets[document + 1]
             )
             slot_base = 0
-            for window_generator_position in range(
+            for window_block_position in range(
                 generator_begin,
                 generator_end,
             ):
-                generator = pyramid.generators[window_generator_position]
-                generators.append(
-                    FiniteProductWindowGeneratorReference(
-                        document,
-                        window_structure_position,
-                        window_generator_position,
+                generator = pyramid.blocks[window_block_position]
+                row_count = math.prod(
+                    int(value) for value in generator.pyramid.leaf_extents
+                )
+                placements.append(
+                    _AudioBlockPlacement(
+                        document=document,
+                        source_template_position=window_structure_position,
+                        block_position=window_block_position,
+                        local_block_position=local_block_position,
+                        root_epoch=generator.root_epoch,
+                        complete_row_origin=document_row_count,
+                        node_address_origin=slot_base,
                     )
                 )
-                generator_documents.append(document)
-                generator_epochs.append(generator.root_epoch)
-                generator_position = len(generators) - 1
-                generator_emission_begins.append(len(emissions))
-                generator_complete_row_origins.append(document_row_count)
-                generator_node_address_origins.append(slot_base)
-                generator_local_positions.append(local_generator_position)
-                generator_pyramids.append(generator.pyramid)
-                generator_row_origin = 0
-                representative_rate = window.assigned_rate_indices.index_select(
-                    0,
-                    generator.coefficient_positions[:1],
-                )
-                for emission in generator.pyramid.emissions:
-                    stage = emission.stage
-                    time_axis, frequency_axis = emission.coordinate_axes
-                    match stage > pyramid.engaged_time_width:
-                        case True:
-                            time_axis = torch.bitwise_right_shift(
-                                generator.local_times.index_select(
-                                    0,
-                                    time_axis - generator.time_offset,
-                                ),
-                                pyramid.declared_time_width - stage,
-                            )
-                        case False:
-                            pass
-                    match stage > pyramid.engaged_frequency_width:
-                        case True:
-                            frequency_axis = torch.bitwise_left_shift(
-                                frequency_axis,
-                                stage - pyramid.engaged_frequency_width,
-                            )
-                        case False:
-                            pass
-                    coordinate_axes = (time_axis, frequency_axis)
-                    node_count = math.prod(
-                        axis.shape[0] for axis in coordinate_axes
-                    )
-                    emissions.append(
-                        CompactFiniteProductCoefficientEmission(
-                            generator_row_origin=generator_row_origin,
-                            node_address_origin=generator_row_origin,
-                            stage=stage,
-                            axis_digit_counts=axis_digit_counts,
-                            coordinate_axes=coordinate_axes,
-                            node_address=torch.stack(
-                            (
-                                representative_rate.new_tensor(
-                                    window.window_family
-                                ),
-                                representative_rate.new_zeros(()),
-                                representative_rate.new_zeros(()),
-                                representative_rate[0],
-                            )
-                            ),
-                            node_ordinal_address_column=1,
-                            coordinate_address_columns=(-1, 2),
-                            within_node_address_column=0,
-                            within_node_address_extents=torch.empty(
-                                0,
-                                dtype=torch.int64,
-                                device=geometry.domain_extents.device,
-                            ),
-                            within_node_row_count=1,
-                        )
-                    )
-                    generator_row_origin += node_count
-                generator_row_counts.append(generator_row_origin)
-                slot_base += generator_row_origin
-                document_row_count += generator_row_origin
-                local_generator_position += 1
-    root_identities = tuple(
-        sorted(
-            set(
-                zip(
-                    generator_documents,
-                    generator_epochs,
-                    strict=True,
-                )
-            )
-        )
+                slot_base += row_count
+                document_row_count += row_count
+                local_block_position += 1
+    present_root_keys, placement_root_positions = torch.unique(
+        torch.tensor(
+            tuple(
+                (placement.document, placement.root_epoch)
+                for placement in placements
+            ),
+            dtype=torch.int64,
+            device=geometry.domain_extents.device,
+        ).reshape(-1, 2),
+        dim=0,
+        sorted=True,
+        return_inverse=True,
     )
-    root_documents = torch.tensor(
-        tuple(document for document, _epoch in root_identities),
-        dtype=torch.int64,
-        device=geometry.domain_extents.device,
-    )
-    root_epochs = torch.tensor(
-        tuple(epoch for _document, epoch in root_identities),
-        dtype=torch.int64,
-        device=geometry.domain_extents.device,
-    )
-    generator_root_positions = tuple(
-        bisect_left(root_identities, identity)
-        for identity in zip(
-            generator_documents,
-            generator_epochs,
-            strict=True,
-        )
-    )
+    root_documents = present_root_keys[:, 0]
+    root_epochs = present_root_keys[:, 1]
     root_offsets = exclusive_prefix_offsets(
         torch.bincount(root_documents, minlength=document_count)
     )
@@ -481,50 +373,213 @@ def compile_audio_chirplet_window_analysis_authority(
         document_ids=root_documents,
         document_offsets=root_offsets,
     )
-    generator_row_offsets = exclusive_prefix_offsets(
-        torch.tensor(
-            generator_row_counts,
-            dtype=torch.int64,
-            device=geometry.domain_extents.device,
-        )
-    )
     analysis = AudioChirpletWindowAnalysisAuthority(
         structure=structure,
-        window_structures=window_structures,
-        generators=tuple(generators),
-        generator_row_offsets=generator_row_offsets,
+        window_supports=tuple(
+            window_structure.support
+            for window_structure in window_structures
+        ),
     )
-    document_groups: list[list[GeneratorGroup]] = [
+    emissions: list[CompactFiniteProductCoefficientEmission] = []
+    document_groups: list[list[AffineGeneratorRun]] = [
         [] for _ in range(document_count)
     ]
-    for generator_position, generator in enumerate(generators):
-        emission_begin = generator_emission_begins[generator_position]
-        emission_limit = (
-            generator_emission_begins[generator_position + 1]
-            if generator_position + 1 < len(generators)
-            else len(emissions)
+    placement_position = 0
+    while placement_position < len(placements):
+        placement = placements[placement_position]
+        window_structure = window_structures[placement.source_template_position]
+        support = window_structure.support
+        generator = window_structure.blocks[placement.block_position]
+        row_count = math.prod(
+            int(value) for value in generator.pyramid.leaf_extents
         )
-        row_count = generator_row_counts[generator_position]
-        document = generator_documents[generator_position]
-        document_groups[document].append(
-            GeneratorGroup(
-                document_position=document,
-                generator_origin=generator_local_positions[generator_position],
-                root_span_origin=generator_root_positions[generator_position],
-                root_count=1,
-                complete_row_origin=(
-                    generator_complete_row_origins[generator_position]
-                ),
-                row_count_per_root=row_count,
-                node_address_origin=(
-                    generator_node_address_origins[generator_position]
-                ),
-                node_count_per_root=row_count,
-                emission_begin=emission_begin,
-                emission_limit=emission_limit,
-                pyramid=generator_pyramids[generator_position],
+        root_position = int(placement_root_positions[placement_position])
+        repeat_count = 1
+        root_stride = 1
+        epoch_stride = 1
+        source_leaf_steps = tuple(
+            torch.zeros_like(axis)
+            for axis in (
+                generator.coefficient_positions,
+                generator.frequency_positions,
             )
         )
+        if placement_position + 1 < len(placements):
+            next_placement = placements[placement_position + 1]
+            next_structure = window_structures[
+                next_placement.source_template_position
+            ]
+            next_generator = next_structure.blocks[
+                next_placement.block_position
+            ]
+            if (
+                next_placement.document == placement.document
+                and next_placement.source_template_position
+                == placement.source_template_position
+                and next_generator.rate_ordinal == generator.rate_ordinal
+                and same_pyramid(
+                    generator.pyramid, next_generator.pyramid
+                )
+                and next_placement.complete_row_origin
+                == placement.complete_row_origin + row_count
+                and next_placement.node_address_origin
+                == placement.node_address_origin + row_count
+                and next_placement.root_epoch > placement.root_epoch
+            ):
+                epoch_stride = (
+                    next_placement.root_epoch - placement.root_epoch
+                )
+                root_stride = int(
+                    placement_root_positions[placement_position + 1]
+                    - placement_root_positions[placement_position]
+                )
+                source_leaf_steps = tuple(
+                    right - left
+                    for left, right in zip(
+                        (
+                            generator.coefficient_positions,
+                            generator.frequency_positions,
+                        ),
+                        (
+                            next_generator.coefficient_positions,
+                            next_generator.frequency_positions,
+                        ),
+                        strict=True,
+                    )
+                )
+                repeat_count = 2
+                while placement_position + repeat_count < len(placements):
+                    candidate_placement = placements[
+                        placement_position + repeat_count
+                    ]
+                    if (
+                        candidate_placement.document != placement.document
+                        or candidate_placement.source_template_position
+                        != placement.source_template_position
+                    ):
+                        break
+                    candidate_generator = window_structure.blocks[
+                        candidate_placement.block_position
+                    ]
+                    if (
+                        candidate_generator.rate_ordinal != generator.rate_ordinal
+                        or not same_pyramid(
+                            generator.pyramid, candidate_generator.pyramid
+                        )
+                        or candidate_placement.root_epoch
+                        != placement.root_epoch + repeat_count * epoch_stride
+                        or int(
+                            placement_root_positions[
+                                placement_position + repeat_count
+                            ]
+                        )
+                        != root_position + repeat_count * root_stride
+                        or candidate_placement.complete_row_origin
+                        != placement.complete_row_origin + repeat_count * row_count
+                        or candidate_placement.node_address_origin
+                        != placement.node_address_origin + repeat_count * row_count
+                        or any(
+                            not torch.equal(
+                                candidate_axis,
+                                base_axis + repeat_count * step,
+                            )
+                            for candidate_axis, base_axis, step in zip(
+                                (
+                                    candidate_generator.coefficient_positions,
+                                    candidate_generator.frequency_positions,
+                                ),
+                                (
+                                    generator.coefficient_positions,
+                                    generator.frequency_positions,
+                                ),
+                                source_leaf_steps,
+                                strict=True,
+                            )
+                        )
+                    ):
+                        break
+                    repeat_count += 1
+        emission_begin = len(emissions)
+        generator_row_origin = 0
+        window_ordinals = support.window_ordinals.index_select(
+            0, generator.coefficient_positions
+        )
+        signed_frequencies = torch.fft.fftfreq(
+            support.length,
+            d=1.0 / support.length,
+            device=geometry.domain_extents.device,
+        ).to(torch.int64).index_select(0, generator.frequency_positions)
+        for emission in generator.pyramid.emissions:
+            node_count = math.prod(
+                axis.shape[0] for axis in emission.coordinate_axes
+            )
+            address_axes = (
+                window_ordinals.index_select(
+                    0, emission.leaf_position_axes[0]
+                ),
+                signed_frequencies.index_select(
+                    0, emission.leaf_position_axes[1]
+                ),
+            )
+            emissions.append(
+                CompactFiniteProductCoefficientEmission(
+                    generator_row_origin=generator_row_origin,
+                    node_address_origin=generator_row_origin,
+                    stage=emission.stage,
+                    axis_digit_counts=axis_digit_counts,
+                    coordinate_axes=emission.coordinate_axes,
+                    address_axes=address_axes,
+                    address_axis_steps=(
+                        source_leaf_steps[0].index_select(
+                            0, emission.leaf_position_axes[0]
+                        ),
+                        torch.zeros_like(address_axes[1]),
+                    ),
+                    node_address=torch.tensor(
+                        (
+                            support.window_family,
+                            0,
+                            0,
+                            generator.rate_ordinal,
+                        ),
+                        dtype=torch.int64,
+                        device=geometry.domain_extents.device,
+                    ),
+                    node_ordinal_address_column=-1,
+                    coordinate_address_columns=(1, 2),
+                    within_node_address_column=0,
+                    within_node_address_extents=torch.empty(
+                        0,
+                        dtype=torch.int64,
+                        device=geometry.domain_extents.device,
+                    ),
+                    within_node_row_count=1,
+                )
+            )
+            generator_row_origin += node_count
+        document_groups[placement.document].append(
+            AffineGeneratorRun(
+                document_position=placement.document,
+                source_template_position=placement.source_template_position,
+                generator_origin=placement.local_block_position,
+                root_span_origin=root_position,
+                repeat_count=repeat_count,
+                root_span_stride=root_stride,
+                complete_row_origin=placement.complete_row_origin,
+                row_count_per_root=generator_row_origin,
+                node_address_origin=placement.node_address_origin,
+                node_count_per_root=generator_row_origin,
+                emission_begin=emission_begin,
+                emission_limit=len(emissions),
+                pyramid=generator.pyramid,
+                source_leaf_axes=(
+                    generator.coefficient_positions,
+                    generator.frequency_positions,
+                ),
+                source_leaf_steps=source_leaf_steps,
+            )
+        )
+        placement_position += repeat_count
     return _AudioCompleteFrameCompilation(
         analysis=analysis,
         compact=CompactFiniteProductChirpletStructure(
@@ -536,15 +591,15 @@ def compile_audio_chirplet_window_analysis_authority(
     )
 
 
-def compile_audio_chirplet_pcm_request(
-    plan: AudioChirpletWindowAnalysisAuthority,
+def compile_audio_pcm_request(
+    compact: CompactFiniteProductChirpletStructure,
     coefficient_layout: (
         CompleteTaskBasisDocumentLayout
         | PackedCompactFiniteProductTaskBasisLayout
     ),
     document_source_sample_starts: torch.Tensor,
     complete_row_storage_positions: torch.Tensor,
-) -> AudioChirpletPCMRequest:
+) -> AudioPCMRequest:
     """Compile stable complete-row positions into exact source PCM positions.
 
     Explicit-frontier positions cross that layout's sole source swizzle;
@@ -554,65 +609,40 @@ def compile_audio_chirplet_pcm_request(
     immutable corpus blob or a decoded donor pack; zero-extension positions
     are absent from acquisition.
 
-    The active generator projection is formed once from the caller's request;
-    only those generators compile an exact-dual relation and PCM support. The
+    The active affine-run projection is formed once from the caller's request;
+    only those repetitions compile an exact-dual relation and PCM support. The
     relation is carried intact into value materialization. No complete pyramid
     support matrix, complete coefficient tensor, or PCM value is formed.
     """
 
-    match coefficient_layout:
-        case CompleteTaskBasisDocumentLayout() as complete_layout:
-            prepared = complete_layout.prepared
-            rows = prepared.rows
-            storage_positions = complete_row_storage_positions.to(
-                dtype=torch.int64, device=rows.addresses.device
-            )
-            requested_document_positions = rows.document_ids.index_select(
-                0, storage_positions
-            )
-            serialized_positions = (
-                rows.document_offsets.index_select(
-                    0, requested_document_positions
-                )
-                + rows.complete_row_positions.index_select(
-                    0, storage_positions
-                )
-            )
-            source_positions = prepared.serialized_input_row_positions.index_select(
-                0, serialized_positions
-            )
-        case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
-            source_positions = complete_row_storage_positions.to(
-                dtype=torch.int64,
-                device=compact_layout.document_row_offsets.device,
-            )
+    match compact.analysis_plan:
+        case AudioChirpletWindowAnalysisAuthority() as plan:
+            pass
         case unsupported:
-            raise TypeError(
-                f"unsupported audio coefficient layout {unsupported!r}"
-            )
+            raise TypeError(f"unsupported audio analysis {unsupported!r}")
+    unranked = unrank_finite_product_rows(
+        compact,
+        coefficient_layout,
+        complete_row_storage_positions,
+    )
+    requested_document_positions = unranked.document_ids
     document_source_sample_starts = document_source_sample_starts.to(
-        dtype=torch.int64, device=source_positions.device
+        dtype=torch.int64,
+        device=requested_document_positions.device,
     )
-    requested_generator_positions = torch.searchsorted(
-        plan.generator_row_offsets[1:],
-        source_positions,
-        right=True,
+    selection = unranked.coefficient_values
+    generator_keys = torch.stack(
+        (requested_document_positions, selection.generator_positions), dim=1
     )
-    requested_generator_row_positions = (
-        source_positions
-        - plan.generator_row_offsets.index_select(
-            0,
-            requested_generator_positions,
-        )
-    )
-    active_generator_positions, request_generator_positions = torch.unique(
-        requested_generator_positions,
+    active_generator_keys, request_generator_positions = torch.unique(
+        generator_keys,
+        dim=0,
         sorted=True,
         return_inverse=True,
     )
     generator_request_counts = torch.bincount(
         request_generator_positions,
-        minlength=active_generator_positions.shape[0],
+        minlength=active_generator_keys.shape[0],
     )
     generator_request_offsets = exclusive_prefix_offsets(
         generator_request_counts
@@ -621,35 +651,33 @@ def compile_audio_chirplet_pcm_request(
         request_generator_positions,
         stable=True,
     )
-    generator_requests: list[AudioChirpletPCMGeneratorRequest] = []
+    reads: list[AudioPCMRead] = []
     source_position_parts: list[torch.Tensor] = []
     source_value_cursor = 0
-    for active_generator, generator_position in enumerate(
-        active_generator_positions.to(device="cpu").tolist()
+    for active_generator, (document, _generator_position) in enumerate(
+        active_generator_keys.to(device="cpu").tolist()
     ):
         output_request_positions = grouped_request_positions[
             generator_request_offsets[active_generator]:
             generator_request_offsets[active_generator + 1]
         ]
-        descriptor = plan.generators[generator_position]
-        structure = plan.window_structures[
-            descriptor.window_structure_position
+        first_request = int(output_request_positions[0])
+        run = compact.document_groups[document][
+            int(selection.run_positions[first_request])
         ]
-        support = structure.support
-        generator = structure.generators[
-            descriptor.window_generator_position
-        ]
-        generator_row_positions = requested_generator_row_positions.index_select(
+        repeat = int(selection.repeat_positions[first_request])
+        support = plan.window_supports[run.source_template_position]
+        generator_row_positions = selection.generator_row_positions.index_select(
             0,
             output_request_positions,
         )
-        pyramid_relation = compile_finite_product_pyramid_requested_values(
-            generator.pyramid,
+        pyramid_read = compile_pyramid_read(
+            run.pyramid,
             generator_row_positions,
             1,
         )
         local_window_positions = torch.div(
-            pyramid_relation.required_root_positions,
+            pyramid_read.required_leaf_positions,
             support.length,
             rounding_mode="floor",
         )
@@ -657,9 +685,12 @@ def compile_audio_chirplet_pcm_request(
             local_window_positions,
             sorted=True,
         )
-        window_positions = generator.coefficient_positions.index_select(
-            0,
-            requested_local_windows,
+        source_window_axis = (
+            run.source_leaf_axes[0]
+            + repeat * run.source_leaf_steps[0]
+        )
+        window_positions = source_window_axis.index_select(
+            0, requested_local_windows
         )
         window_live = support.source_live.index_select(
             0,
@@ -671,46 +702,52 @@ def compile_audio_chirplet_pcm_request(
             window_positions,
         ).reshape(-1)
         source_sample_positions = (
-            document_source_sample_starts[descriptor.document_position]
+            document_source_sample_starts[document]
             + local_samples.index_select(0, window_live_positions)
         )
         source_value_end = (
             source_value_cursor + source_sample_positions.shape[0]
         )
         source_position_parts.append(source_sample_positions)
-        generator_requests.append(
-            AudioChirpletPCMGeneratorRequest(
-                generator_position=generator_position,
+        reads.append(
+            AudioPCMRead(
+                source_template_position=run.source_template_position,
                 output_request_positions=output_request_positions,
-                pyramid_relation=pyramid_relation,
+                pyramid_read=pyramid_read,
                 window_positions=window_positions,
                 window_live_positions=window_live_positions,
-                root_window_positions=torch.searchsorted(
+                leaf_window_positions=torch.searchsorted(
                     requested_local_windows,
                     local_window_positions,
                 ),
-                root_frequencies=torch.remainder(
-                    pyramid_relation.required_root_positions,
-                    support.length,
+                leaf_frequencies=(
+                    run.source_leaf_axes[1]
+                    + repeat * run.source_leaf_steps[1]
+                ).index_select(
+                    0,
+                    torch.remainder(
+                        pyramid_read.required_leaf_positions,
+                        support.length,
+                    ),
                 ),
                 source_value_begin=source_value_cursor,
                 source_value_end=source_value_end,
             )
         )
         source_value_cursor = source_value_end
-    return AudioChirpletPCMRequest(
+    return AudioPCMRequest(
         source_sample_positions=torch.cat(source_position_parts),
-        generators=tuple(generator_requests),
-        request_count=requested_generator_row_positions.shape[0],
+        reads=tuple(reads),
+        request_count=selection.generator_row_positions.shape[0],
     )
 
 
-def materialize_audio_chirplet_requested_generator_rows(
+def analyze_audio_rows(
     source: tuple[torch.Tensor, torch.Tensor],
     sample_rate: int,
     config: AudioChirpletConfig,
-    plan: AudioChirpletWindowAnalysisAuthority,
-    request_plan: AudioChirpletPCMRequest,
+    compact: CompactFiniteProductChirpletStructure,
+    request_plan: AudioPCMRequest,
 ) -> torch.Tensor:
     """Analyze only the pre-read request plan and return request-order rows.
 
@@ -726,6 +763,11 @@ def materialize_audio_chirplet_requested_generator_rows(
     external plan-aligned PDF and therefore does not enter this target read.
     """
 
+    match compact.analysis_plan:
+        case AudioChirpletWindowAnalysisAuthority() as plan:
+            pass
+        case unsupported:
+            raise TypeError(f"unsupported audio analysis {unsupported!r}")
     source_values, source_request_positions = source
     selected = source_values.new_empty(
         request_plan.request_count,
@@ -736,11 +778,8 @@ def materialize_audio_chirplet_requested_generator_rows(
         dtype=torch.float32,
         device=source_values.device,
     )
-    for request in request_plan.generators:
-        descriptor = plan.generators[request.generator_position]
-        support = plan.window_structures[
-            descriptor.window_structure_position
-        ].support
+    for request in request_plan.reads:
+        support = plan.window_supports[request.source_template_position]
         window_spectra = _audio_chirplet_window_spectra(
             source_values,
             source_request_positions[
@@ -752,16 +791,16 @@ def materialize_audio_chirplet_requested_generator_rows(
             configured_rates,
             sample_rate,
         )
-        root_values = window_spectra[
-            request.root_window_positions,
-            request.root_frequencies,
+        leaf_values = window_spectra[
+            request.leaf_window_positions,
+            request.leaf_frequencies,
         ][:, None, :]
         selected.index_copy_(
             0,
             request.output_request_positions,
-            _audio_chirplet_pyramid_rows(
-                root_values,
-                request.pyramid_relation,
+            read_pyramid(
+                leaf_values,
+                request.pyramid_read,
             ),
         )
     return selected
@@ -829,7 +868,7 @@ def _source_geometry(
     sample_rate: int,
     root_epoch_samples: int,
     common_time_quantum: int,
-    window_structures: tuple[PackedFiniteProductWindowPyramidStructure, ...],
+    window_supports: tuple[AudioWindowSupport, ...],
     chirp_rates_hz_per_second: tuple[float, ...],
     device: torch.device,
 ) -> PackedGeometryPayloadRows:
@@ -843,15 +882,14 @@ def _source_geometry(
             root_epoch_samples,
             common_time_quantum,
             sample_rate,
-            len(window_structures),
+            len(window_supports),
             rate_count,
             0,
             0,
         )
     )
     family_parts: list[torch.Tensor] = []
-    for structure in window_structures:
-        support = structure.support
+    for support in window_supports:
         family_parts.append(
             header.new_tensor(
                 (
@@ -1031,44 +1069,11 @@ def _audio_task_basis_geometry_layout(
             sample_rate,
             root_epoch_samples,
             common_time_quantum,
-            plan.window_structures,
+            plan.window_supports,
             config.chirp_rates_hz_per_second,
             device,
         ),
         descriptor_width=descriptor_width,
-    )
-
-
-def compile_audio_complete_frame_document_layout(
-    config: AudioChirpletConfig,
-    compilation: _AudioCompleteFrameCompilation,
-    *,
-    sample_rate: int,
-    descriptor_width: int,
-) -> CompleteTaskBasisDocumentLayout:
-    """Expand compact audio emissions only for a full-frontier consumer."""
-
-    geometry_layout = _audio_task_basis_geometry_layout(
-        config,
-        compilation,
-        sample_rate=sample_rate,
-        descriptor_width=descriptor_width,
-    )
-    prepared_layout = lower_declared_document_layout(
-        materialize_compact_finite_product_complete_rows(
-            compilation.analysis.structure.geometry,
-            compilation.compact,
-        ),
-        compilation.compact.root_spans,
-        geometry_layout,
-    )
-    return complete_task_basis_document_layout(
-        prepared_layout,
-        torch.zeros(
-            prepared_layout.rows.document_ids.shape[0],
-            dtype=torch.bool,
-            device=prepared_layout.rows.document_ids.device,
-        ),
     )
 
 
@@ -1092,13 +1097,12 @@ def compile_audio_compact_frame_document_layout(
         compilation.analysis.structure.runtime_scalar_counts,
     )
 __all__ = [
-    "AudioChirpletPCMGeneratorRequest",
-    "AudioChirpletPCMRequest",
+    "AudioPCMRead",
+    "AudioPCMRequest",
     "AudioChirpletWindowAnalysisAuthority",
     "audio_chirplet_rate_assignment_phases",
-    "compile_audio_chirplet_pcm_request",
-    "compile_audio_chirplet_window_analysis_authority",
-    "compile_audio_complete_frame_document_layout",
+    "compile_audio_pcm_request",
+    "compile_audio_frame",
     "compile_audio_compact_frame_document_layout",
-    "materialize_audio_chirplet_requested_generator_rows",
+    "analyze_audio_rows",
 ]

@@ -22,6 +22,11 @@ from .packed_literal_interleave import (
     prepare_packed_literal_prefix_layout,
 )
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .product_refinement import (
+    ProductRefinementIndex,
+    concatenate_offsets,
+    leading_bases,
+)
 
 
 class PackedEpsilonZTCCandidateEdges(NamedTuple):
@@ -38,7 +43,6 @@ class PackedEpsilonZTCCandidateEdges(NamedTuple):
     """
 
     edge_positions: torch.Tensor
-    parent_node_positions: torch.Tensor
     query_sequence_positions: torch.Tensor
     parent_key_positions: torch.Tensor
     document_ids: torch.Tensor
@@ -99,8 +103,7 @@ class PackedEncoderConditioningOmissionCounts(NamedTuple):
     omitted_coefficient_input_bytes: torch.Tensor
 
 
-def _node_document_ids(packet: BasisEncoderTensorPacket) -> torch.Tensor:
-    index = packet.intrinsic_sparsity.index
+def _node_document_ids(index: ProductRefinementIndex) -> torch.Tensor:
     return index.root_spans.document_ids.index_select(
         0,
         index.node_root_span_positions,
@@ -138,7 +141,7 @@ def encoder_conditioning_omission_counts(
     """Measure coefficient inputs omitted before H projection and attention."""
 
     document_count = packet.rows.layout.document_offsets.shape[0] - 1
-    node_documents = _node_document_ids(packet)
+    node_documents = _node_document_ids(packet.intrinsic_sparsity.index)
     node_present = _present_node_mask(packet)
     skipped_node_counts = torch.zeros(
         document_count,
@@ -230,8 +233,6 @@ def prepare_epsilon_ztc_relation(
     """
 
     index = packet.intrinsic_sparsity.index
-    document_count = packet.rows.layout.document_offsets.shape[0] - 1
-    node_documents = _node_document_ids(packet)
     node_present = _present_node_mask(packet)
     edge_parents = _candidate_edge_parents(packet)
     edge_positions = torch.arange(
@@ -241,23 +242,88 @@ def prepare_epsilon_ztc_relation(
     )
     parent_present = node_present.index_select(0, edge_parents)
     candidate_edge_positions = edge_positions[parent_present]
-    selected_parents = edge_parents[parent_present]
+    sequence = prepare_epsilon_ztc_inference_relation(
+        index,
+        packet.rows.layout.refinement_node_positions,
+        packet.rows.layout.document_offsets,
+        geometry_token_counts,
+        candidate_edge_positions,
+    )
+    candidates = sequence.candidates
+    candidate_documents = candidates.document_ids
+    observed_candidates = rate_observation_present.index_select(
+        0,
+        candidate_documents,
+    )
+    observed_candidate_positions = torch.nonzero(observed_candidates).flatten()
+    observed_edges = candidate_edge_positions.index_select(
+        0,
+        observed_candidate_positions,
+    )
+    return PreparedEpsilonZTCRelation(
+        sequence=sequence,
+        targets=PackedEpsilonZTCTargets(
+            log_critical_epsilon=(
+                packet.intrinsic_sparsity.values.index_select(
+                    0,
+                    candidate_edge_positions,
+                )[:, 0]
+            ),
+            rate=PackedEpsilonZTCRateTargets(
+                candidate_positions=observed_candidate_positions,
+                sampled_log_epsilon=sampled_log_epsilon.index_select(
+                    0,
+                    candidate_documents.index_select(
+                        0,
+                        observed_candidate_positions,
+                    ),
+                ),
+                realized_present=(
+                    packet.realized_sparsity.values.index_select(
+                        0,
+                        observed_edges,
+                    )[:, 0]
+                    > 0
+                ),
+            ),
+        ),
+        conditioning_omissions=encoder_conditioning_omission_counts(packet),
+    )
+
+
+def prepare_epsilon_ztc_inference_relation(
+    index: ProductRefinementIndex,
+    coefficient_node_positions: torch.Tensor,
+    coefficient_document_offsets: torch.Tensor,
+    geometry_token_counts: torch.Tensor,
+    candidate_edge_positions: torch.Tensor,
+) -> PackedEpsilonZTCCensoredSequenceLayout:
+    """Construct the target-free ragged causal relation for present edges.
+
+    The coefficient rows may be any source-authored causal prefix. Candidate
+    positions index the actual CSR edge relation; neither realized outcomes nor
+    intrinsic critical epsilon participate in this construction.
+    """
+
+    document_count = coefficient_document_offsets.shape[0] - 1
+    node_documents = _node_document_ids(index)
+    child_nodes = index.child_positions.index_select(
+        0,
+        candidate_edge_positions,
+    )
+    selected_parents = index.parent_positions.index_select(0, child_nodes)
     selected_sibling_ordinals = (
         candidate_edge_positions
         - index.child_offsets.index_select(0, selected_parents)
     )
-
-    selected_nodes = packet.rows.layout.refinement_node_positions
     node_count = index.node_stages.shape[0]
     coefficient_counts_by_node = torch.bincount(
-        selected_nodes,
+        coefficient_node_positions,
         minlength=node_count,
     )
-    candidate_counts_by_parent = (
-        index.child_offsets.diff()
-        * node_present.to(
-            index.child_offsets.dtype
-        )
+    candidate_counts_by_parent = torch.bincount(
+        selected_parents,
+        minlength=node_count,
     )
     node_event_counts = (
         coefficient_counts_by_node + candidate_counts_by_parent
@@ -279,19 +345,22 @@ def prepare_epsilon_ztc_relation(
     )
     coefficient_local_ordinals = (
         torch.arange(
-            selected_nodes.shape[0],
+            coefficient_node_positions.shape[0],
             dtype=torch.int64,
-            device=selected_nodes.device,
+            device=coefficient_node_positions.device,
         )
-        - physical_coefficient_offsets.index_select(0, selected_nodes)
+        - physical_coefficient_offsets.index_select(
+            0,
+            coefficient_node_positions,
+        )
     )
     coefficient_sequence_positions = node_sequence_starts.index_select(
         0,
-        selected_nodes,
+        coefficient_node_positions,
     ) + coefficient_local_ordinals
     censored_layout = prepare_packed_literal_prefix_layout(
         exclusive_prefix_offsets(geometry_token_counts),
-        packet.rows.layout.document_offsets,
+        coefficient_document_offsets,
     )
     censored_sequence_positions = _censored_sequence_positions(
         censored_layout,
@@ -331,58 +400,92 @@ def prepare_epsilon_ztc_relation(
     candidate_offsets = exclusive_prefix_offsets(
         torch.bincount(candidate_documents, minlength=document_count)
     )
-    observed_candidates = rate_observation_present.index_select(
-        0,
-        candidate_documents,
-    )
-    observed_candidate_positions = torch.nonzero(observed_candidates).flatten()
-    observed_edges = candidate_edge_positions.index_select(
-        0,
-        observed_candidate_positions,
-    )
     candidates = PackedEpsilonZTCCandidateEdges(
         edge_positions=candidate_edge_positions,
-        parent_node_positions=selected_parents,
         query_sequence_positions=query_sequence_positions,
         parent_key_positions=parent_key_positions,
         document_ids=candidate_documents,
         document_offsets=candidate_offsets,
     )
-    return PreparedEpsilonZTCRelation(
-        sequence=PackedEpsilonZTCCensoredSequenceLayout(
-            document_offsets=censored_layout.document_offsets,
-            document_ids=censored_layout.document_ids,
-            sequence_positions=censored_sequence_positions,
-            geometry_key_positions=censored_layout.literal_positions,
-            coefficient_key_positions=censored_layout.continuous_positions,
-            candidates=candidates,
+    return PackedEpsilonZTCCensoredSequenceLayout(
+        document_offsets=censored_layout.document_offsets,
+        document_ids=censored_layout.document_ids,
+        sequence_positions=censored_sequence_positions,
+        geometry_key_positions=censored_layout.literal_positions,
+        coefficient_key_positions=censored_layout.continuous_positions,
+        candidates=candidates,
+    )
+
+
+def pack_epsilon_ztc_inference_relations(
+    relations: tuple[PackedEpsilonZTCCensoredSequenceLayout, ...],
+) -> PackedEpsilonZTCCensoredSequenceLayout:
+    """Append independent edge programs into one ragged evaluation."""
+
+    match relations:
+        case (relation,):
+            return relation
+        case (_, *_):
+            pass
+        case ():
+            raise ValueError("at least one epsilon-ZTC relation is required")
+    row_bases = leading_bases(tuple(
+        relation.sequence_positions.shape[0] for relation in relations
+    ))
+    document_bases = leading_bases(tuple(
+        relation.document_offsets.shape[0] - 1 for relation in relations
+    ))
+    candidates = tuple(relation.candidates for relation in relations)
+    edge_bases = leading_bases(tuple(
+        candidate.edge_positions.shape[0] for candidate in candidates
+    ))
+    return PackedEpsilonZTCCensoredSequenceLayout(
+        document_offsets=concatenate_offsets(tuple(
+            relation.document_offsets for relation in relations
+        )),
+        document_ids=torch.cat(tuple(
+            relation.document_ids + document_base
+            for relation, document_base in zip(
+                relations, document_bases, strict=True
+            )
+        )),
+        sequence_positions=torch.cat(tuple(
+            relation.sequence_positions for relation in relations
+        )),
+        geometry_key_positions=torch.cat(tuple(
+            relation.geometry_key_positions + row_base
+            for relation, row_base in zip(relations, row_bases, strict=True)
+        )),
+        coefficient_key_positions=torch.cat(tuple(
+            relation.coefficient_key_positions + row_base
+            for relation, row_base in zip(relations, row_bases, strict=True)
+        )),
+        candidates=PackedEpsilonZTCCandidateEdges(
+            edge_positions=torch.cat(tuple(
+                candidate.edge_positions + edge_base
+                for candidate, edge_base in zip(
+                    candidates, edge_bases, strict=True
+                )
+            )),
+            query_sequence_positions=torch.cat(tuple(
+                candidate.query_sequence_positions for candidate in candidates
+            )),
+            parent_key_positions=torch.cat(tuple(
+                candidate.parent_key_positions + row_base
+                for candidate, row_base in zip(
+                    candidates, row_bases, strict=True
+                )
+            )),
+            document_ids=torch.cat(tuple(
+                candidate.document_ids + document_base
+                for candidate, document_base in zip(
+                    candidates, document_bases, strict=True
+                )
+            )),
+            document_offsets=concatenate_offsets(tuple(
+                candidate.document_offsets for candidate in candidates
+            )),
         ),
-        targets=PackedEpsilonZTCTargets(
-            log_critical_epsilon=(
-                packet.intrinsic_sparsity.values.index_select(
-                    0,
-                    candidate_edge_positions,
-                )[:, 0]
-            ),
-            rate=PackedEpsilonZTCRateTargets(
-                candidate_positions=observed_candidate_positions,
-                sampled_log_epsilon=sampled_log_epsilon.index_select(
-                    0,
-                    candidate_documents.index_select(
-                        0,
-                        observed_candidate_positions,
-                    ),
-                ),
-                realized_present=(
-                    packet.realized_sparsity.values.index_select(
-                        0,
-                        observed_edges,
-                    )[:, 0]
-                    > 0
-                ),
-            ),
-        ),
-        conditioning_omissions=encoder_conditioning_omission_counts(packet),
     )
 
 
@@ -395,4 +498,6 @@ __all__ = [
     "PreparedEpsilonZTCRelation",
     "encoder_conditioning_omission_counts",
     "prepare_epsilon_ztc_relation",
+    "prepare_epsilon_ztc_inference_relation",
+    "pack_epsilon_ztc_inference_relations",
 ]

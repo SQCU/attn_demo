@@ -10,9 +10,9 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .audio_chirplet_analysis import (
-    AudioChirpletWindowAnalysisAuthority,
-    compile_audio_chirplet_pcm_request,
-    materialize_audio_chirplet_requested_generator_rows,
+    AudioPCMRequest,
+    analyze_audio_rows,
+    compile_audio_pcm_request,
 )
 from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
@@ -32,6 +32,7 @@ from .audio_media import (
 from .header import (
     CompactFiniteProductChirpletStructure,
     CompleteTaskBasisDocumentLayout,
+    FiniteProductSourceDocumentPlan,
     PackedCompactFiniteProductTaskBasisLayout,
     accumulate_rate_,
     open_rate_distortion_fold,
@@ -66,6 +67,16 @@ class AudioChirpletRateAuthoritySelection(NamedTuple):
 
     media: AudioMediaPopulation
     donor_source: AudioOpusDonorSourceSelection
+
+
+class _RateCover(NamedTuple):
+    positions: torch.Tensor
+    documents: torch.Tensor
+    widths: torch.Tensor
+    request: AudioPCMRequest
+    source_positions: torch.Tensor
+    source_request_positions: torch.Tensor
+    reference: torch.Tensor
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -189,35 +200,22 @@ def sample_audio_chirplet_source_clips(
 def _rate_rows(
     chirplet: AudioChirpletConfig,
     observation: PackedAudioClips,
-    plan,
-    layout: (
-        CompleteTaskBasisDocumentLayout
-        | PackedCompactFiniteProductTaskBasisLayout
-    ),
-    complete_row_storage_positions: torch.Tensor,
+    compact: CompactFiniteProductChirpletStructure,
+    request: AudioPCMRequest,
+    source_positions: torch.Tensor,
+    source_request_positions: torch.Tensor,
 ) -> torch.Tensor:
-    request = compile_audio_chirplet_pcm_request(
-        plan,
-        layout,
-        observation.samples.geometry.document_offsets,
-        complete_row_storage_positions,
-    )
-    unique_source_positions, source_request_positions = torch.unique(
-        request.source_sample_positions,
-        sorted=True,
-        return_inverse=True,
-    )
-    return materialize_audio_chirplet_requested_generator_rows(
+    return analyze_audio_rows(
         (
             observation.samples.values.index_select(
                 0,
-                unique_source_positions,
+                source_positions,
             ),
             source_request_positions,
         ),
         observation.sample_rate,
         chirplet,
-        plan,
+        compact,
         request,
     )
 
@@ -239,15 +237,13 @@ def _cover_widths(
             return compact.runtime_scalar_counts.index_select(0, documents)
 
 
-def audio_chirplet_donor_prior(
-    complete_layout: (
-        CompleteTaskBasisDocumentLayout
-        | PackedCompactFiniteProductTaskBasisLayout
-    ),
-    compact: CompactFiniteProductChirpletStructure,
-    chirplet: AudioChirpletConfig,
+def audio_chirplet_prior(
     population: AudioChirpletRateAuthorityPopulation,
-    selected: AudioChirpletRateAuthoritySelection,
+    planned: FiniteProductSourceDocumentPlan[
+        AudioChirpletRateAuthoritySelection,
+        CompactFiniteProductChirpletStructure,
+    ],
+    chirplet: AudioChirpletConfig,
     *,
     device: torch.device | str,
     maximum_rows_per_cover: int,
@@ -255,17 +251,16 @@ def audio_chirplet_donor_prior(
     """Stream an immutable Opus telescope to one complete-row PDF operand.
 
     Original PCM supplies ``C`` for the zero-reconstruction floor and every
-    Opus rate supplies one ``C_hat[k]``. The original PCM pack and scalar
-    accumulator remain resident; only one decoded Opus pack and one bounded
-    coefficient cover are live while a rate is accumulated.
+    Opus rate supplies one ``C_hat[k]``. Original PCM is consumed once; the
+    invariant bounded requests and their reference rows then remain resident.
+    Exactly one decoded Opus pack and one reconstruction cover are live at a
+    time; neither source positions nor reference coefficients are recomputed.
     """
 
+    complete_layout = planned.task_basis.coefficient_layout
+    compact = planned.task_basis.analysis_plan
+    selected = planned.source_authority
     donor_population = population.donor
-    match compact.analysis_plan:
-        case AudioChirpletWindowAnalysisAuthority() as plan:
-            pass
-        case unsupported:
-            raise TypeError(f"unsupported audio analysis {unsupported!r}")
     selection = select_audio_opus_donor_tiles(
         donor_population,
         selected.donor_source,
@@ -280,11 +275,7 @@ def audio_chirplet_donor_prior(
             row_documents = target_rows.document_ids
         case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
             document_count = compact_layout.document_row_offsets.shape[0] - 1
-            row_count = sum(
-                group.root_count * group.row_count_per_root
-                for groups in compact.document_groups
-                for group in groups
-            )
+            row_count = int(compact_layout.document_row_offsets[-1])
             target_device = compact_layout.document_row_offsets.device
             row_documents = packed_owner_ids(
                 compact_layout.document_row_offsets
@@ -300,6 +291,7 @@ def audio_chirplet_donor_prior(
         rate_coordinates,
     )
     reference = sample_audio_chirplet_source_clips(selected, device=device)
+    covers: list[_RateCover] = []
     for begin in range(0, row_count, maximum_rows_per_cover):
         limit = min(begin + maximum_rows_per_cover, row_count)
         positions = torch.arange(
@@ -309,23 +301,48 @@ def audio_chirplet_donor_prior(
             device=target_device,
         )
         document_positions = row_documents[begin:limit]
+        request = compile_audio_pcm_request(
+            compact,
+            complete_layout,
+            reference.samples.geometry.document_offsets,
+            positions,
+        )
+        source_positions, source_request_positions = torch.unique(
+            request.source_sample_positions,
+            sorted=True,
+            return_inverse=True,
+        )
         reference_values = _rate_rows(
             chirplet,
             reference,
-            plan,
+            compact,
+            request,
+            source_positions,
+            source_request_positions,
+        )
+        widths = _cover_widths(
             complete_layout,
             positions,
+            document_positions,
         )
         set_reference_(
             fold,
             positions,
             reference_values,
-            _cover_widths(
-                complete_layout,
+            widths,
+        )
+        covers.append(
+            _RateCover(
                 positions,
                 document_positions,
-            ),
+                widths,
+                request,
+                source_positions,
+                source_request_positions,
+                reference_values,
+            )
         )
+    del reference
 
     for rate_position in range(bitrate_count):
         reconstruction = decode_audio_opus_donor_selection(
@@ -333,43 +350,25 @@ def audio_chirplet_donor_prior(
             audio_opus_donor_rate_selection(selection, rate_position),
             device=device,
         )
-        for begin in range(0, row_count, maximum_rows_per_cover):
-            limit = min(begin + maximum_rows_per_cover, row_count)
-            positions = torch.arange(
-                begin,
-                limit,
-                dtype=torch.int64,
-                device=target_device,
-            )
-            document_positions = row_documents[begin:limit]
-            reference_values = _rate_rows(
-                chirplet,
-                reference,
-                plan,
-                complete_layout,
-                positions,
-            )
+        for cover in covers:
             reconstruction_values = (
                 _rate_rows(
                     chirplet,
                     reconstruction,
-                    plan,
-                    complete_layout,
-                    positions,
+                    compact,
+                    cover.request,
+                    cover.source_positions,
+                    cover.source_request_positions,
                 )
             )
             accumulate_rate_(
                 fold,
                 rate_position,
-                positions,
-                document_positions,
-                reference_values,
+                cover.positions,
+                cover.documents,
+                cover.reference,
                 reconstruction_values,
-                _cover_widths(
-                    complete_layout,
-                    positions,
-                    document_positions,
-                ),
+                cover.widths,
             )
         del reconstruction
 
@@ -384,7 +383,7 @@ __all__ = [
     "AudioChirpletRateAuthorityPopulation",
     "AudioChirpletRateAuthoritySelection",
     "OpusPacketReanalysisRateAuthorityConfig",
-    "audio_chirplet_donor_prior",
+    "audio_chirplet_prior",
     "audio_chirplet_rate_authority_from_source_configuration",
     "open_audio_chirplet_rate_authority",
     "sample_audio_chirplet_source_clips",

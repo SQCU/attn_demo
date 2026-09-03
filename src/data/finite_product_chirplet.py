@@ -176,97 +176,95 @@ class FiniteProductPyramidEmission(NamedTuple):
     stage: int
     orientation: tuple[int, ...]
     coordinate_axes: tuple[torch.Tensor, ...]
+    leaf_position_axes: tuple[torch.Tensor, ...]
+
+
+class FiniteProductAxisFold(NamedTuple):
+    """One sparse present-coordinate binary fold along an arbitrary axis."""
+
+    child_coordinates: torch.Tensor
+    child_anchor_leaf_positions: torch.Tensor
+    parent_coordinates: torch.Tensor
+    child_parent_positions: torch.Tensor
+    parent_anchor_leaf_positions: torch.Tensor
+    parent_even_child_positions: torch.Tensor
+    parent_odd_child_positions: torch.Tensor
+    pair_parent_positions: torch.Tensor
 
 
 class FiniteProductPyramidStructure(NamedTuple):
     """Immutable butterfly topology and its ordered output slots."""
 
-    root_extents: torch.Tensor
-    stage_lattices: tuple[tuple[tuple[int, int], ...], ...]
+    leaf_extents: torch.Tensor
+    source_leaf_axes: tuple[torch.Tensor, ...]
+    stage_coordinate_axes: tuple[tuple[torch.Tensor, ...], ...]
+    stage_folds: tuple[tuple[FiniteProductAxisFold, ...], ...]
     emissions: tuple[FiniteProductPyramidEmission, ...]
 
 
-class FiniteProductPyramidInverseBlock(NamedTuple):
+def same_pyramid(
+    left: FiniteProductPyramidStructure,
+    right: FiniteProductPyramidStructure,
+) -> bool:
+    """Return whether two placements share one exact sparse template."""
+
+    return (
+        torch.equal(left.leaf_extents, right.leaf_extents)
+        and all(
+            torch.equal(left_axis, right_axis)
+            for left_axis, right_axis in zip(
+                left.source_leaf_axes,
+                right.source_leaf_axes,
+                strict=True,
+            )
+        )
+        and len(left.stage_coordinate_axes) == len(right.stage_coordinate_axes)
+        and all(
+            len(left_axes) == len(right_axes)
+            and all(
+                torch.equal(left_axis, right_axis)
+                for left_axis, right_axis in zip(
+                    left_axes, right_axes, strict=True
+                )
+            )
+            for left_axes, right_axes in zip(
+                left.stage_coordinate_axes,
+                right.stage_coordinate_axes,
+                strict=True,
+            )
+        )
+    )
+
+
+class PyramidInverseBlock(NamedTuple):
     """One compiled pyramid and its positions in a packed leaf relation."""
 
     leaf_positions: torch.Tensor
     pyramid: FiniteProductPyramidStructure
 
 
-class FiniteProductPyramidInversePlan(NamedTuple):
+class PyramidInverse(NamedTuple):
     """One source-neutral row-slot to packed-leaf inverse plan."""
 
-    blocks: tuple[FiniteProductPyramidInverseBlock, ...]
+    blocks: tuple[PyramidInverseBlock, ...]
     coefficient_slot_count: int
     leaf_count: int
     within_leaf_extents: tuple[int, ...]
 
 
-class PackedFiniteProductWindowSupport(NamedTuple):
-    """Packed variable-length windows and their source-read operands.
-
-    Explicit support, hop, and window law preserve overlapping window
-    geometry; fixed blocks are not an equivalent representation.
-    """
-
-    window_family: int
-    length: int
-    hop: int
-    first_window_start: int
-    window_law_identifier: int
-    window_offsets: torch.Tensor
-    window_documents: torch.Tensor
-    window_ordinals: torch.Tensor
-    local_samples: torch.Tensor
-    source_positions: torch.Tensor
-    source_live: torch.Tensor
-    root_epochs: torch.Tensor
-    time_coordinates: torch.Tensor
-    assigned_rate_indices: torch.Tensor
-
-
-class FiniteProductWindowPyramidGenerator(NamedTuple):
-    """One document/root window support and its finite-product pyramid."""
-
-    root_epoch: int
-    coefficient_positions: torch.Tensor
-    local_times: torch.Tensor
-    time_offset: int
-    pyramid: FiniteProductPyramidStructure
-
-
-class FiniteProductWindowGeneratorReference(NamedTuple):
-    """Stable document-local reference into packed window structures."""
-
-    document_position: int
-    window_structure_position: int
-    window_generator_position: int
-
-
-class PackedFiniteProductWindowPyramidStructure(NamedTuple):
-    """Packed window support with every document/root pyramid."""
-
-    support: PackedFiniteProductWindowSupport
-    declared_time_width: int
-    engaged_time_width: int
-    engaged_frequency_width: int
-    generators: tuple[FiniteProductWindowPyramidGenerator, ...]
-    generator_document_offsets: torch.Tensor
-
-
-class FiniteProductPyramidRequestedValueRelation(NamedTuple):
+class PyramidRead(NamedTuple):
     """Request-local exact-dual support compiled from immutable topology."""
 
-    required_root_positions: torch.Tensor
+    required_leaf_positions: torch.Tensor
     relation_request_positions: torch.Tensor
-    relation_root_positions: torch.Tensor
+    relation_leaf_positions: torch.Tensor
     relation_frequencies: torch.Tensor
     relation_weights: torch.Tensor
     request_count: int
 
 
-class GeneratorGroup(NamedTuple):
-    """One pyramid template shared by a consecutive run of causal roots.
+class AffineGeneratorRun(NamedTuple):
+    """One source-neutral template placement over an affine generator run.
 
     Complete rows remain root-major.  A row in this group is addressed by
     ``complete_row_origin + root_local * row_count_per_root + row_in_root``;
@@ -276,9 +274,11 @@ class GeneratorGroup(NamedTuple):
     """
 
     document_position: int
+    source_template_position: int
     generator_origin: int
     root_span_origin: int
-    root_count: int
+    repeat_count: int
+    root_span_stride: int
     complete_row_origin: int
     row_count_per_root: int
     node_address_origin: int
@@ -286,6 +286,8 @@ class GeneratorGroup(NamedTuple):
     emission_begin: int
     emission_limit: int
     pyramid: FiniteProductPyramidStructure
+    source_leaf_axes: tuple[torch.Tensor, ...]
+    source_leaf_steps: tuple[torch.Tensor, ...]
 
 
 class FiniteProductChirpletAnalysisPlan(NamedTuple):
@@ -314,6 +316,8 @@ class CompactFiniteProductCoefficientEmission(NamedTuple):
     stage: int
     axis_digit_counts: torch.Tensor
     coordinate_axes: tuple[torch.Tensor, ...]
+    address_axes: tuple[torch.Tensor, ...]
+    address_axis_steps: tuple[torch.Tensor, ...]
     node_address: torch.Tensor
     node_ordinal_address_column: int
     coordinate_address_columns: tuple[int, ...]
@@ -327,8 +331,29 @@ class CompactFiniteProductChirpletStructure(NamedTuple):
 
     analysis_plan: object
     root_spans: PackedCausalRootSpans
-    document_groups: tuple[tuple[GeneratorGroup, ...], ...]
+    document_groups: tuple[tuple[AffineGeneratorRun, ...], ...]
     emissions: tuple[CompactFiniteProductCoefficientEmission, ...]
+
+
+def _compact_emission_coordinates(
+    emission: CompactFiniteProductCoefficientEmission,
+    local_node_ordinals: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    coordinate_extents = local_node_ordinals.new_tensor(
+        tuple(axis.shape[0] for axis in emission.coordinate_axes)
+    )
+    coordinate_positions = mixed_radix_coordinates(
+        local_node_ordinals,
+        coordinate_extents,
+    )
+    coordinates = torch.stack(
+        tuple(
+            axis.index_select(0, coordinate_positions[:, axis_position])
+            for axis_position, axis in enumerate(emission.coordinate_axes)
+        ),
+        dim=1,
+    )
+    return coordinates, coordinate_positions
 
 
 def unrank_compact_finite_product_emission_coordinates(
@@ -337,44 +362,42 @@ def unrank_compact_finite_product_emission_coordinates(
 ) -> torch.Tensor:
     """Unrank only requested coordinates from one Cartesian emission."""
 
-    coordinate_extents = local_node_ordinals.new_tensor(
-        tuple(axis.shape[0] for axis in emission.coordinate_axes)
-    )
-    coordinate_positions = mixed_radix_coordinates(
-        local_node_ordinals,
-        coordinate_extents,
-    )
-    return torch.stack(
-        tuple(
-            axis.index_select(0, coordinate_positions[:, axis_position])
-            for axis_position, axis in enumerate(emission.coordinate_axes)
-        ),
-        dim=1,
-    )
+    return _compact_emission_coordinates(emission, local_node_ordinals)[0]
 
 
 def lower_compact_finite_product_emission_nodes(
     emission: CompactFiniteProductCoefficientEmission,
     local_node_ordinals: torch.Tensor,
     node_address_origins: torch.Tensor,
+    repeat_ordinals: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Unrank requested node coordinates and their explicit address projection."""
 
-    coordinates = unrank_compact_finite_product_emission_coordinates(
+    coordinates, coordinate_positions = _compact_emission_coordinates(
         emission,
         local_node_ordinals,
     )
     addresses = emission.node_address[None].expand(
         local_node_ordinals.shape[0], -1
     ).clone()
-    addresses[:, emission.node_ordinal_address_column] += (
-        node_address_origins + local_node_ordinals
-    )
+    if emission.node_ordinal_address_column >= 0:
+        addresses[:, emission.node_ordinal_address_column] += (
+            node_address_origins + local_node_ordinals
+        )
     for axis_position, address_column in enumerate(
         emission.coordinate_address_columns
     ):
         if address_column >= 0:
-            addresses[:, address_column] = coordinates[:, axis_position]
+            axis_positions = coordinate_positions[:, axis_position]
+            addresses[:, address_column] = (
+                emission.address_axes[axis_position].index_select(
+                    0, axis_positions
+                )
+                + repeat_ordinals
+                * emission.address_axis_steps[axis_position].index_select(
+                    0, axis_positions
+                )
+            )
     return addresses, coordinates
 
 
@@ -389,6 +412,8 @@ class FiniteProductChirpletDocumentValueSelection(NamedTuple):
 
     generator_positions: torch.Tensor
     generator_row_positions: torch.Tensor
+    run_positions: torch.Tensor
+    repeat_positions: torch.Tensor
 
 
 class FiniteProductChirpletRequestedValuePlan(NamedTuple):
@@ -400,7 +425,7 @@ class FiniteProductChirpletRequestedValuePlan(NamedTuple):
     document_generator_positions: tuple[torch.Tensor, ...]
     document_generator_request_positions: tuple[tuple[torch.Tensor, ...], ...]
     document_generator_relations: tuple[
-        tuple[FiniteProductPyramidRequestedValueRelation, ...], ...
+        tuple[PyramidRead, ...], ...
     ]
     document_request_offsets: torch.Tensor
 
@@ -498,54 +523,12 @@ def recovered_finite_product_chirplet_functional(
         ),
         boundary_identifiers=header_rows[:, 2],
     )
-def _pyramid_stage_extents(
-    root_extents: torch.Tensor,
-    declared_widths: list[int],
-    axis_offsets: torch.Tensor,
-) -> list[list[tuple[int, int]]]:
-    """Per-stage prefix-lattice extents for one bounded root lattice.
-
-    Digit widths come from the DECLARED per-axis root extents (the
-    schedule's own widths); ``root_extents`` are this root's effective
-    occupied extents (a ragged temporal tail root may be smaller). Stage
-    ``s`` extent per axis is the declared-schedule prefix lattice of the
-    occupied coordinate range: ``floor((E_eff - 1) / 2**(d - s)) + 1`` —
-    so pyramid stages and schedule stages are the same coordinate even
-    for tail roots whose effective bit-length is below the declared one.
-    """
-
-    extents = [int(value) for value in root_extents]
-    offsets = [int(value) for value in axis_offsets]
-    widths = [int(value) for value in declared_widths]
-    stage_count = max(widths) if widths else 0
-    lattices: list[list[tuple[int, int]]] = []
-    for stage in range(stage_count + 1):
-        row: list[tuple[int, int]] = []
-        for extent, width, offset in zip(extents, widths, offsets):
-            if stage < width:
-                shift = width - stage
-                first = offset >> shift
-                last = (offset + extent - 1) >> shift
-                row.append((first, last - first + 1))
-            else:
-                row.append((offset, extent))
-        lattices.append(row)
-    return lattices
-
-
 def _pyramid_branch_orientations(
-    child_lattice: list[tuple[int, int]],
-    parent_lattice: list[tuple[int, int]],
+    folds: tuple[FiniteProductAxisFold, ...],
 ) -> list[tuple[int, ...]]:
-    """Ordered nonzero orientation tuples for one fold, paired axes only."""
+    """Ordered nonzero orientation tuples for present sibling pairs only."""
 
-    pairable = []
-    for (child_first, child_count), (parent_first, parent_count) in zip(
-        child_lattice, parent_lattice
-    ):
-        head = child_first & 1
-        pairs = (child_count - head) // 2
-        pairable.append(1 if (child_count, child_first) != (parent_count, parent_first) and pairs > 0 else 0)
+    pairable = [int(fold.pair_parent_positions.shape[0] > 0) for fold in folds]
     orientations: list[tuple[int, ...]] = []
     count = 1
     for axis_pairable in pairable:
@@ -563,207 +546,162 @@ def _pyramid_branch_orientations(
     return orientations
 
 
-def _axis_fold_split(child_first: int, child_count: int) -> tuple[int, int, int]:
-    """(head singleton, pair count, tail singleton) for one axis fold."""
-
-    head = child_first & 1
-    pairs = (child_count - head) // 2
-    tail = child_count - head - 2 * pairs
-    return head, pairs, tail
-
-
-def _pyramid_emission_coordinate_axes(
-    child_lattice: tuple[tuple[int, int], ...],
-    parent_lattice: tuple[tuple[int, int], ...],
+def _pyramid_emission_axes(
+    folds: tuple[FiniteProductAxisFold, ...],
     orientation: tuple[int, ...],
-    device: torch.device,
-) -> tuple[torch.Tensor, ...]:
-    axis_coordinates: list[torch.Tensor] = []
-    for axis, (
-        (child_first, child_count),
-        (parent_first, parent_count),
-    ) in enumerate(zip(child_lattice, parent_lattice)):
-        active = (child_count, child_first) != (
-            parent_count,
-            parent_first,
-        )
-        if not active:
-            axis_coordinates.append(
-                child_first
-                + torch.arange(
-                    child_count,
-                    dtype=torch.int64,
-                    device=device,
-                )
+) -> tuple[tuple[torch.Tensor, ...], tuple[torch.Tensor, ...]]:
+    coordinates: list[torch.Tensor] = []
+    leaves: list[torch.Tensor] = []
+    for digit, fold in zip(orientation, folds, strict=True):
+        if digit:
+            child_positions = fold.parent_odd_child_positions.index_select(
+                0, fold.pair_parent_positions
             )
-            continue
-        head, pairs, tail = _axis_fold_split(child_first, child_count)
-        if orientation[axis]:
-            axis_coordinates.append(
-                child_first
-                + head
-                + 1
-                + 2
-                * torch.arange(
-                    pairs,
-                    dtype=torch.int64,
-                    device=device,
-                )
+        else:
+            child_positions = torch.where(
+                fold.parent_even_child_positions >= 0,
+                fold.parent_even_child_positions,
+                fold.parent_odd_child_positions,
             )
-            continue
-        coordinate_parts: list[torch.Tensor] = []
-        if head:
-            coordinate_parts.append(
-                torch.tensor(
-                    [child_first],
-                    dtype=torch.int64,
-                    device=device,
-                )
-            )
-        coordinate_parts.append(
-            child_first
-            + head
-            + 2
-            * torch.arange(
-                pairs,
-                dtype=torch.int64,
-                device=device,
-            )
-        )
-        if tail:
-            coordinate_parts.append(
-                torch.tensor(
-                    [child_first + child_count - 1],
-                    dtype=torch.int64,
-                    device=device,
-                )
-            )
-        axis_coordinates.append(torch.cat(coordinate_parts))
-    return tuple(axis_coordinates)
+        coordinates.append(fold.child_coordinates.index_select(0, child_positions))
+        leaves.append(fold.child_anchor_leaf_positions.index_select(0, child_positions))
+    return tuple(coordinates), tuple(leaves)
 
 
-def compile_finite_product_pyramid_structure(
-    root_extents: torch.Tensor,
+def _sparse_axis_fold(
+    child_coordinates: torch.Tensor,
+    child_anchor_leaves: torch.Tensor,
+    *,
+    active: bool,
+) -> FiniteProductAxisFold:
+    parent_values = (
+        torch.bitwise_right_shift(child_coordinates, 1)
+        if active
+        else child_coordinates
+    )
+    parent_coordinates, child_parents = torch.unique_consecutive(
+        parent_values,
+        return_inverse=True,
+    )
+    parent_count = parent_coordinates.shape[0]
+    missing = child_parents.new_full((parent_count,), -1)
+    even = missing.clone()
+    odd = missing.clone()
+    child_positions = torch.arange(
+        child_coordinates.shape[0],
+        dtype=torch.int64,
+        device=child_coordinates.device,
+    )
+    if active:
+        even_mask = torch.bitwise_and(child_coordinates, 1).eq(0)
+        even.index_copy_(0, child_parents[even_mask], child_positions[even_mask])
+        odd.index_copy_(0, child_parents[~even_mask], child_positions[~even_mask])
+    else:
+        even.index_copy_(0, child_parents, child_positions)
+    pair_parents = torch.nonzero((even >= 0) & (odd >= 0)).flatten()
+    anchor_children = torch.where(even >= 0, even, odd)
+    return FiniteProductAxisFold(
+        child_coordinates=child_coordinates,
+        child_anchor_leaf_positions=child_anchor_leaves,
+        parent_coordinates=parent_coordinates,
+        child_parent_positions=child_parents,
+        parent_anchor_leaf_positions=child_anchor_leaves.index_select(
+            0, anchor_children
+        ),
+        parent_even_child_positions=even,
+        parent_odd_child_positions=odd,
+        pair_parent_positions=pair_parents,
+    )
+
+
+def compile_sparse_pyramid(
+    leaf_extents: torch.Tensor,
     declared_widths: list[int],
     axis_offsets: torch.Tensor,
+    coordinate_axes: tuple[torch.Tensor, ...] | None = None,
 ) -> FiniteProductPyramidStructure:
-    """Compile butterfly topology and ordered slots without coefficient values."""
+    """Compile a present-coordinate butterfly without filling absent siblings."""
 
-    stage_lattices = tuple(
-        tuple(stage)
-        for stage in _pyramid_stage_extents(
-            root_extents,
-            declared_widths,
-            axis_offsets,
+    rank = leaf_extents.shape[0]
+    device = leaf_extents.device
+    unsorted_axes = coordinate_axes or tuple(
+        axis_offsets[axis]
+        + torch.arange(int(leaf_extents[axis]), dtype=torch.int64, device=device)
+        for axis in range(rank)
+    )
+    sorted_axes_and_positions = tuple(
+        torch.sort(axis, stable=True) for axis in unsorted_axes
+    )
+    leaf_axes = tuple(values for values, _ in sorted_axes_and_positions)
+    source_leaf_axes = tuple(
+        positions for _, positions in sorted_axes_and_positions
+    )
+    stage_count = max(declared_widths) if declared_widths else 0
+    stage_axes: list[tuple[torch.Tensor, ...] | None] = [None] * (
+        stage_count + 1
+    )
+    stage_leaf_axes: list[tuple[torch.Tensor, ...] | None] = [None] * (
+        stage_count + 1
+    )
+    stage_folds: list[tuple[FiniteProductAxisFold, ...]] = [tuple()] * (
+        stage_count + 1
+    )
+    stage_axes[stage_count] = leaf_axes
+    stage_leaf_axes[stage_count] = source_leaf_axes
+    for stage in range(stage_count, 0, -1):
+        child_axes = stage_axes[stage]
+        child_leaf_axes = stage_leaf_axes[stage]
+        folds = tuple(
+            _sparse_axis_fold(
+                child_axis,
+                child_leaves,
+                active=stage <= declared_widths[axis],
+            )
+            for axis, (child_axis, child_leaves) in enumerate(
+                zip(child_axes, child_leaf_axes, strict=True)
+            )
         )
-    )
-    rank = root_extents.shape[0]
-    device = root_extents.device
-    root_coordinate_axes = tuple(
-        first + torch.arange(count, dtype=torch.int64, device=device)
-        for first, count in stage_lattices[0]
-    )
+        stage_folds[stage] = folds
+        stage_axes[stage - 1] = tuple(
+            fold.parent_coordinates for fold in folds
+        )
+        stage_leaf_axes[stage - 1] = tuple(
+            fold.parent_anchor_leaf_positions for fold in folds
+        )
+    root_coordinate_axes = stage_axes[0]
+    root_leaf_axes = stage_leaf_axes[0]
     emissions: list[FiniteProductPyramidEmission] = [
         FiniteProductPyramidEmission(
             stage=0,
             orientation=(0,) * rank,
             coordinate_axes=root_coordinate_axes,
+            leaf_position_axes=root_leaf_axes,
         )
     ]
-    for stage in range(1, len(stage_lattices)):
-        child_lattice = stage_lattices[stage]
-        parent_lattice = stage_lattices[stage - 1]
-        for orientation in _pyramid_branch_orientations(
-            list(child_lattice),
-            list(parent_lattice),
-        ):
+    for stage in range(1, stage_count + 1):
+        folds = stage_folds[stage]
+        for orientation in _pyramid_branch_orientations(folds):
+            emission_axes, emission_leaves = _pyramid_emission_axes(
+                folds, orientation
+            )
             emissions.append(
                 FiniteProductPyramidEmission(
                     stage=stage,
                     orientation=orientation,
-                    coordinate_axes=_pyramid_emission_coordinate_axes(
-                        child_lattice,
-                        parent_lattice,
-                        orientation,
-                        device,
-                    ),
+                    coordinate_axes=emission_axes,
+                    leaf_position_axes=emission_leaves,
                 )
             )
     return FiniteProductPyramidStructure(
-        root_extents=root_extents,
-        stage_lattices=stage_lattices,
+        leaf_extents=leaf_extents,
+        source_leaf_axes=source_leaf_axes,
+        stage_coordinate_axes=tuple(stage_axes),
+        stage_folds=tuple(stage_folds),
         emissions=tuple(emissions),
     )
 
 
-def apply_finite_product_pyramid_values(
-    root_tensor: torch.Tensor,
-    structure: FiniteProductPyramidStructure,
-) -> tuple[torch.Tensor, ...]:
-    """Attach one root tensor to an already compiled butterfly topology."""
-
-    rank = structure.root_extents.shape[0]
-    trailing = root_tensor.shape[rank:]
-    current = root_tensor
-    detail_values: dict[tuple[int, tuple[int, ...]], torch.Tensor] = {}
-    for stage in range(len(structure.stage_lattices) - 1, 0, -1):
-        child_lattice = structure.stage_lattices[stage]
-        parent_lattice = structure.stage_lattices[stage - 1]
-        branches: dict[tuple[int, ...], torch.Tensor] = {(): current}
-        for axis in range(rank):
-            child_first, child_count = child_lattice[axis]
-            parent_first, parent_count = parent_lattice[axis]
-            active = (child_count, child_first) != (
-                parent_count,
-                parent_first,
-            )
-            folded: dict[tuple[int, ...], torch.Tensor] = {}
-            for orientation, tensor in branches.items():
-                if not active:
-                    folded[orientation + (0,)] = tensor
-                    continue
-                head, pairs, tail = _axis_fold_split(
-                    child_first,
-                    child_count,
-                )
-                head_part = tensor.narrow(axis, 0, head)
-                even = tensor.narrow(axis, head, 2 * pairs)[
-                    (slice(None),) * axis + (slice(0, None, 2),)
-                ]
-                odd = tensor.narrow(axis, head, 2 * pairs)[
-                    (slice(None),) * axis + (slice(1, None, 2),)
-                ]
-                tail_part = tensor.narrow(axis, head + 2 * pairs, tail)
-                smooth_pairs, detail = butterfly_fold(even, odd)
-                folded[orientation + (0,)] = torch.cat(
-                    (head_part, smooth_pairs, tail_part),
-                    dim=axis,
-                )
-                if pairs:
-                    folded[orientation + (1,)] = detail
-            branches = folded
-        current = branches[(0,) * rank]
-        for orientation in _pyramid_branch_orientations(
-            list(child_lattice),
-            list(parent_lattice),
-        ):
-            detail_values[(stage, orientation)] = branches[
-                orientation
-            ].reshape(-1, *trailing)
-
-    values: list[torch.Tensor] = []
-    for emission in structure.emissions:
-        match emission.stage:
-            case 0:
-                values.append(current.reshape(-1, *trailing))
-            case stage:
-                values.append(
-                    detail_values[(stage, emission.orientation)]
-                )
-    return tuple(values)
-
-
-def _requested_emission_root_relation(
+def _requested_emission_leaf_relation(
     structure: FiniteProductPyramidStructure,
     emission: FiniteProductPyramidEmission,
     emission_slot_begin: int,
@@ -792,38 +730,32 @@ def _requested_emission_root_relation(
         dtype=torch.float32,
         device=slots.device,
     )
-    rank = structure.root_extents.shape[0]
+    rank = structure.leaf_extents.shape[0]
     inverse_sqrt_two = 1.0 / math.sqrt(2.0)
     for stage in range(
         max(emission.stage, 1),
-        len(structure.stage_lattices),
+        len(structure.stage_coordinate_axes),
     ):
-        child_lattice = structure.stage_lattices[stage]
-        parent_lattice = structure.stage_lattices[stage - 1]
+        folds = structure.stage_folds[stage]
         orientation = (
             emission.orientation
             if stage == emission.stage
             else (0,) * rank
         )
         for axis in range(rank - 1, -1, -1):
-            child_first, child_count = child_lattice[axis]
-            parent_first, parent_count = parent_lattice[axis]
-            if (child_count, child_first) == (
-                parent_count,
-                parent_first,
-            ):
-                continue
-            head, pairs, _tail = _axis_fold_split(
-                child_first,
-                child_count,
-            )
+            fold = folds[axis]
             source = coordinates[:, axis]
             match orientation[axis]:
                 case 1:
+                    parents = fold.pair_parent_positions.index_select(0, source)
                     even = coordinates.clone()
                     odd = coordinates.clone()
-                    even[:, axis] = head + 2 * source
-                    odd[:, axis] = head + 2 * source + 1
+                    even[:, axis] = fold.parent_even_child_positions.index_select(
+                        0, parents
+                    )
+                    odd[:, axis] = fold.parent_odd_child_positions.index_select(
+                        0, parents
+                    )
                     coordinates = torch.cat((even, odd))
                     relation_request_positions = torch.cat(
                         (
@@ -838,73 +770,60 @@ def _requested_emission_root_relation(
                         )
                     )
                 case 0:
-                    head_positions = torch.nonzero(source.lt(head)).flatten()
-                    pair_positions = torch.nonzero(
-                        source.ge(head) & source.lt(head + pairs)
-                    ).flatten()
-                    tail_positions = torch.nonzero(
-                        source.ge(head + pairs)
-                    ).flatten()
-                    head_coordinates = coordinates.index_select(
-                        0, head_positions
+                    child_even = fold.parent_even_child_positions.index_select(
+                        0, source
                     )
-                    pair_coordinates = coordinates.index_select(
-                        0, pair_positions
+                    child_odd = fold.parent_odd_child_positions.index_select(
+                        0, source
                     )
-                    pair_source = pair_coordinates[:, axis] - head
-                    even = pair_coordinates.clone()
-                    odd = pair_coordinates.clone()
-                    even[:, axis] = head + 2 * pair_source
-                    odd[:, axis] = head + 2 * pair_source + 1
-                    tail_coordinates = coordinates.index_select(
-                        0, tail_positions
+                    paired = (child_even >= 0) & (child_odd >= 0)
+                    pair_positions = torch.nonzero(paired).flatten()
+                    first = coordinates.clone()
+                    first[:, axis] = torch.where(
+                        child_even >= 0, child_even, child_odd
                     )
-                    tail_coordinates[:, axis] = (
-                        tail_coordinates[:, axis] + pairs
-                    )
-                    coordinates = torch.cat(
-                        (head_coordinates, even, odd, tail_coordinates)
-                    )
-                    head_requests = relation_request_positions.index_select(
-                        0, head_positions
-                    )
-                    pair_requests = relation_request_positions.index_select(
-                        0, pair_positions
-                    )
-                    tail_requests = relation_request_positions.index_select(
-                        0, tail_positions
-                    )
+                    second = coordinates.index_select(0, pair_positions)
+                    second[:, axis] = child_odd.index_select(0, pair_positions)
+                    coordinates = torch.cat((first, second))
                     relation_request_positions = torch.cat(
                         (
-                            head_requests,
-                            pair_requests,
-                            pair_requests,
-                            tail_requests,
+                            relation_request_positions,
+                            relation_request_positions.index_select(
+                                0, pair_positions
+                            ),
                         )
                     )
-                    head_weights = weights.index_select(0, head_positions)
-                    pair_weights = weights.index_select(0, pair_positions)
-                    tail_weights = weights.index_select(0, tail_positions)
+                    first_weights = torch.where(
+                        paired,
+                        weights * inverse_sqrt_two,
+                        weights,
+                    )
                     weights = torch.cat(
                         (
-                            head_weights,
-                            pair_weights * inverse_sqrt_two,
-                            pair_weights * inverse_sqrt_two,
-                            tail_weights,
+                            first_weights,
+                            weights.index_select(0, pair_positions)
+                            * inverse_sqrt_two,
                         )
                     )
+    source_coordinates = torch.stack(
+        tuple(
+            axis.index_select(0, coordinates[:, axis_position])
+            for axis_position, axis in enumerate(structure.source_leaf_axes)
+        ),
+        dim=1,
+    )
     return (
         relation_request_positions,
-        mixed_radix_ordinals(coordinates, structure.root_extents),
+        mixed_radix_ordinals(source_coordinates, structure.leaf_extents),
         weights,
     )
 
 
-def compile_finite_product_pyramid_requested_values(
+def compile_pyramid_read(
     structure: FiniteProductPyramidStructure,
     generator_row_positions: torch.Tensor,
     frequency_count: int,
-) -> FiniteProductPyramidRequestedValueRelation:
+) -> PyramidRead:
     """Compile one bounded request relation without a complete support matrix."""
 
     slots = torch.div(
@@ -913,12 +832,12 @@ def compile_finite_product_pyramid_requested_values(
         rounding_mode="floor",
     )
     relation_request_parts: list[torch.Tensor] = []
-    relation_root_parts: list[torch.Tensor] = []
+    relation_leaf_parts: list[torch.Tensor] = []
     relation_weight_parts: list[torch.Tensor] = []
     slot_begin = 0
     for emission in structure.emissions:
-        request_positions, root_positions, weights = (
-            _requested_emission_root_relation(
+        request_positions, leaf_positions, weights = (
+            _requested_emission_leaf_relation(
                 structure,
                 emission,
                 slot_begin,
@@ -926,22 +845,22 @@ def compile_finite_product_pyramid_requested_values(
             )
         )
         relation_request_parts.append(request_positions)
-        relation_root_parts.append(root_positions)
+        relation_leaf_parts.append(leaf_positions)
         relation_weight_parts.append(weights)
         slot_begin += math.prod(
             axis.shape[0] for axis in emission.coordinate_axes
         )
     relation_request_positions = torch.cat(relation_request_parts)
-    relation_root_values = torch.cat(relation_root_parts)
-    required_root_positions, relation_root_positions = torch.unique(
-        relation_root_values,
+    relation_leaf_values = torch.cat(relation_leaf_parts)
+    required_leaf_positions, relation_leaf_positions = torch.unique(
+        relation_leaf_values,
         sorted=True,
         return_inverse=True,
     )
-    return FiniteProductPyramidRequestedValueRelation(
-        required_root_positions=required_root_positions,
+    return PyramidRead(
+        required_leaf_positions=required_leaf_positions,
         relation_request_positions=relation_request_positions,
-        relation_root_positions=relation_root_positions,
+        relation_leaf_positions=relation_leaf_positions,
         relation_frequencies=torch.remainder(
             generator_row_positions,
             frequency_count,
@@ -951,19 +870,19 @@ def compile_finite_product_pyramid_requested_values(
     )
 
 
-def apply_finite_product_pyramid_requested_values(
-    root_values: torch.Tensor,
-    relation: FiniteProductPyramidRequestedValueRelation,
+def read_pyramid(
+    leaf_values: torch.Tensor,
+    relation: PyramidRead,
 ) -> torch.Tensor:
     """Reduce one compiled request relation against its required root values."""
 
-    weighted = root_values[
-        relation.relation_root_positions,
+    weighted = leaf_values[
+        relation.relation_leaf_positions,
         relation.relation_frequencies,
     ] * relation.relation_weights[:, None]
-    values = root_values.new_zeros(
+    values = leaf_values.new_zeros(
         relation.request_count,
-        root_values.shape[-1],
+        leaf_values.shape[-1],
     ).index_add(0, relation.relation_request_positions, weighted)
     return torch.view_as_real(values).reshape(
         values.shape[0],
@@ -971,23 +890,23 @@ def apply_finite_product_pyramid_requested_values(
     )
 
 
-def apply_finite_product_pyramid_inverse_values(
+def _invert_finite_product_pyramid(
     slot_values: torch.Tensor,
     structure: FiniteProductPyramidStructure,
 ) -> torch.Tensor:
     """Invert values through one already compiled pyramid structure."""
 
-    stage_lattices = structure.stage_lattices
-    stage_count = len(stage_lattices) - 1
-    rank = structure.root_extents.shape[0]
+    stage_axes = structure.stage_coordinate_axes
+    stage_count = len(stage_axes) - 1
+    rank = structure.leaf_extents.shape[0]
     trailing = slot_values.shape[1:]
-    root_count = 1
-    for _, count in stage_lattices[0]:
-        root_count *= count
-    current = slot_values[0:root_count].reshape(
-        *[count for _, count in stage_lattices[0]], *trailing
+    coarse_count = 1
+    for axis in stage_axes[0]:
+        coarse_count *= axis.shape[0]
+    current = slot_values[0:coarse_count].reshape(
+        *[axis.shape[0] for axis in stage_axes[0]], *trailing
     )
-    cursor = root_count
+    cursor = coarse_count
     slices: dict[tuple[int, tuple[int, ...]], torch.Tensor] = {}
     for emission in structure.emissions[1:]:
         count = 1
@@ -1001,8 +920,7 @@ def apply_finite_product_pyramid_inverse_values(
         ].reshape(*emission_extents, *trailing)
         cursor += count
     for stage in range(1, stage_count + 1):
-        child_lattice = stage_lattices[stage]
-        parent_lattice = stage_lattices[stage - 1]
+        folds = structure.stage_folds[stage]
         branches: dict[tuple[int, ...], torch.Tensor] = {
             (0,) * rank: current
         }
@@ -1015,9 +933,7 @@ def apply_finite_product_pyramid_inverse_values(
                 case False:
                     pass
         for axis in range(rank - 1, -1, -1):
-            child_first, child_count = child_lattice[axis]
-            parent_first, parent_count = parent_lattice[axis]
-            active = (child_count, child_first) != (parent_count, parent_first)
+            fold = folds[axis]
             unfolded: dict[tuple[int, ...], list] = {}
             for orientation, tensor in branches.items():
                 key = orientation[:axis]
@@ -1026,32 +942,40 @@ def apply_finite_product_pyramid_inverse_values(
                 pair[digit] = tensor
             merged: dict[tuple[int, ...], torch.Tensor] = {}
             for key, (smooth, detail) in unfolded.items():
-                if not active:
-                    merged[key] = smooth
-                    continue
-                head, pairs, tail = _axis_fold_split(child_first, child_count)
-                head_part = smooth.narrow(axis, 0, head)
-                smooth_pairs = smooth.narrow(axis, head, pairs)
-                tail_part = smooth.narrow(axis, head + pairs, tail)
-                if detail is None:
-                    detail = torch.zeros_like(smooth_pairs)
-                even, odd = butterfly_unfold(smooth_pairs, detail)
-                child_shape = list(even.shape)
-                child_shape[axis] = pairs * 2
-                interleaved = torch.stack(
-                    (even, odd), dim=axis + 1
-                ).reshape(child_shape)
-                merged[key] = torch.cat(
-                    (head_part, interleaved, tail_part), dim=axis
-                )
+                restored = smooth.index_select(
+                    axis, fold.child_parent_positions
+                ).clone()
+                pair_parents = fold.pair_parent_positions
+                if pair_parents.shape[0] > 0:
+                    smooth_pairs = smooth.index_select(axis, pair_parents)
+                    if detail is None:
+                        detail = torch.zeros_like(smooth_pairs)
+                    even, odd = butterfly_unfold(smooth_pairs, detail)
+                    restored.index_copy_(
+                        axis,
+                        fold.parent_even_child_positions.index_select(
+                            0, pair_parents
+                        ),
+                        even,
+                    )
+                    restored.index_copy_(
+                        axis,
+                        fold.parent_odd_child_positions.index_select(
+                            0, pair_parents
+                        ),
+                        odd,
+                    )
+                merged[key] = restored
             branches = merged
         current = branches[()]
+    for axis, source_positions in enumerate(structure.source_leaf_axes):
+        current = current.index_select(axis, torch.argsort(source_positions))
     return current
 
 
-def apply_finite_product_pyramid_inverse_plan(
+def invert_pyramids(
     coefficient_slots: torch.Tensor,
-    plan: FiniteProductPyramidInversePlan,
+    plan: PyramidInverse,
 ) -> torch.Tensor:
     """Apply one packed finite-product inverse to accumulated slot values."""
 
@@ -1065,27 +989,57 @@ def apply_finite_product_pyramid_inverse_plan(
         )
     )
     slot_cursor = 0
-    for block in plan.blocks:
-        root_count = block.leaf_positions.shape[0]
-        slot_count = root_count * within_leaf_count
-        restored = apply_finite_product_pyramid_inverse_values(
-            coefficient_slots[slot_cursor : slot_cursor + slot_count].reshape(
-                root_count,
-                *plan.within_leaf_extents,
-                *trailing,
-            ),
+    block_position = 0
+    while block_position < len(plan.blocks):
+        block = plan.blocks[block_position]
+        leaf_count = block.leaf_positions.shape[0]
+        slot_count = leaf_count * within_leaf_count
+        block_limit = block_position + 1
+        while block_limit < len(plan.blocks):
+            candidate = plan.blocks[block_limit]
+            if (
+                candidate.leaf_positions.shape[0] != leaf_count
+                or not same_pyramid(
+                    candidate.pyramid,
+                    block.pyramid,
+                )
+            ):
+                break
+            block_limit += 1
+        batch_count = block_limit - block_position
+        batched_slots = coefficient_slots[
+            slot_cursor : slot_cursor + batch_count * slot_count
+        ].reshape(
+            batch_count,
+            leaf_count,
+            *plan.within_leaf_extents,
+            *trailing,
+        ).transpose(0, 1)
+        restored = _invert_finite_product_pyramid(
+            batched_slots,
             block.pyramid,
+        )
+        restored = restored.movedim(
+            len(block.pyramid.leaf_extents), 0
+        ).reshape(
+            batch_count * leaf_count,
+            *plan.within_leaf_extents,
+            *trailing,
         )
         leaves.index_copy_(
             0,
-            block.leaf_positions,
-            restored.reshape(
-                root_count,
-                *plan.within_leaf_extents,
-                *trailing,
+            torch.cat(
+                tuple(
+                    candidate.leaf_positions
+                    for candidate in plan.blocks[
+                        block_position:block_limit
+                    ]
+                )
             ),
+            restored,
         )
-        slot_cursor += slot_count
+        slot_cursor += batch_count * slot_count
+        block_position = block_limit
     return leaves
 
 
@@ -1313,13 +1267,13 @@ def compile_compact_finite_product_chirplet_structure(
     )
     frequency_count = int(torch.prod(extents))
     emissions: list[CompactFiniteProductCoefficientEmission] = []
-    document_groups: list[tuple[GeneratorGroup, ...]] = []
+    document_groups: list[tuple[AffineGeneratorRun, ...]] = []
     document_count = geometry.document_offsets.shape[0] - 1
     root_document_offsets = roots.root_spans.document_offsets.to(
         device="cpu"
     ).tolist()
     for document in range(document_count):
-        local_groups: list[GeneratorGroup] = []
+        local_groups: list[AffineGeneratorRun] = []
         root_begin = root_document_offsets[document]
         root_end = root_document_offsets[document + 1]
         document_grid_extents = roots.placement.document_block_grid_extents[
@@ -1362,7 +1316,7 @@ def compile_compact_finite_product_chirplet_structure(
                 group_limit += 1
             repeat_count = group_limit - local_root
             effective_extents = extents.new_tensor(effective_extent_tuple)
-            pyramid = compile_finite_product_pyramid_structure(
+            pyramid = compile_sparse_pyramid(
                 effective_extents,
                 [int(value) for value in axis_digit_counts],
                 torch.zeros_like(effective_extents),
@@ -1381,6 +1335,11 @@ def compile_compact_finite_product_chirplet_structure(
                         stage=emission.stage,
                         axis_digit_counts=axis_digit_counts,
                         coordinate_axes=emission.coordinate_axes,
+                        address_axes=emission.coordinate_axes,
+                        address_axis_steps=tuple(
+                            torch.zeros_like(axis)
+                            for axis in emission.coordinate_axes
+                        ),
                         node_address=torch.cat(
                             (
                                 extents.new_zeros(1),
@@ -1401,11 +1360,13 @@ def compile_compact_finite_product_chirplet_structure(
                 generator_node_count += node_count
                 generator_row_count += node_count * frequency_count
             local_groups.append(
-                GeneratorGroup(
+                AffineGeneratorRun(
                     document_position=document,
+                    source_template_position=-1,
                     generator_origin=local_root,
                     root_span_origin=root_begin + local_root,
-                    root_count=repeat_count,
+                    repeat_count=repeat_count,
+                    root_span_stride=1,
                     complete_row_origin=document_row_count,
                     row_count_per_root=generator_row_count,
                     node_address_origin=slot_base,
@@ -1413,6 +1374,8 @@ def compile_compact_finite_product_chirplet_structure(
                     emission_begin=emission_begin,
                     emission_limit=len(emissions),
                     pyramid=pyramid,
+                    source_leaf_axes=(),
+                    source_leaf_steps=(),
                 )
             )
             slot_base += repeat_count * generator_node_count
@@ -1435,7 +1398,7 @@ def materialize_compact_finite_product_complete_rows(
     geometry: sampled_fields.PackedSampledFieldGeometry,
     compact: CompactFiniteProductChirpletStructure,
 ) -> ExplicitCoefficientDocumentLayout:
-    """Expand one compact structure only for an explicit full frontier."""
+    """Expand one compact structure for explicit decoder targets."""
 
     address_parts: list[torch.Tensor] = []
     coordinate_parts: list[torch.Tensor] = []
@@ -1444,8 +1407,10 @@ def materialize_compact_finite_product_complete_rows(
     document_counts = [0] * (geometry.document_offsets.shape[0] - 1)
     for local_groups in compact.document_groups:
         for group in local_groups:
-            for root_local in range(group.root_count):
-                root_span_position = group.root_span_origin + root_local
+            for root_local in range(group.repeat_count):
+                root_span_position = (
+                    group.root_span_origin + root_local * group.root_span_stride
+                )
                 root_node_origin = (
                     group.node_address_origin
                     + root_local * group.node_count_per_root
@@ -1470,6 +1435,7 @@ def materialize_compact_finite_product_complete_rows(
                                 (node_count,),
                                 root_node_origin + emission.node_address_origin,
                             ),
+                            node_ordinals.new_full((node_count,), root_local),
                         )
                     )
                     local = torch.arange(
@@ -1506,7 +1472,7 @@ def materialize_compact_finite_product_complete_rows(
                     document_counts[group.document_position] += row_count
     refinement_coordinates = torch.cat(coordinate_parts)
     device = geometry.domain_extents.device
-    rank = geometry.domain_extents.shape[1]
+    rank = len(compact.emissions[0].coordinate_axes)
     addresses = torch.cat(address_parts)
     return ExplicitCoefficientDocumentLayout(
         addresses=addresses,
@@ -1537,14 +1503,14 @@ def _generator_group(
     compact: CompactFiniteProductChirpletStructure,
     document: int,
     generator_position: int,
-) -> GeneratorGroup:
+) -> AffineGeneratorRun:
     """Resolve one document-local root through compact consecutive groups."""
 
     for group in compact.document_groups[document]:
         if (
             group.generator_origin
             <= generator_position
-            < group.generator_origin + group.root_count
+            < group.generator_origin + group.repeat_count
         ):
             return group
     raise IndexError(
@@ -1552,64 +1518,22 @@ def _generator_group(
     )
 
 
-def unrank_generator_rows(
-    compact: CompactFiniteProductChirpletStructure,
-    document: int,
-    document_local_rows: torch.Tensor,
-) -> FiniteProductChirpletDocumentValueSelection:
-    """Unrank canonical root-major rows without a complete inverse table."""
-
-    generator_positions = torch.empty_like(document_local_rows)
-    generator_rows = torch.empty_like(document_local_rows)
-    for group in compact.document_groups[document]:
-        group_row_limit = (
-            group.complete_row_origin
-            + group.root_count * group.row_count_per_root
-        )
-        positions = torch.nonzero(
-            document_local_rows.ge(group.complete_row_origin)
-            & document_local_rows.lt(group_row_limit)
-        ).flatten()
-        group_rows = (
-            document_local_rows.index_select(0, positions)
-            - group.complete_row_origin
-        )
-        generator_positions.index_copy_(
-            0,
-            positions,
-            torch.div(
-                group_rows,
-                group.row_count_per_root,
-                rounding_mode="floor",
-            ) + group.generator_origin,
-        )
-        generator_rows.index_copy_(
-            0,
-            positions,
-            torch.remainder(group_rows, group.row_count_per_root),
-        )
-    return FiniteProductChirpletDocumentValueSelection(
-        generator_positions,
-        generator_rows,
-    )
-
-
 def _finite_product_generator_block_positions(
     plan: FiniteProductChirpletAnalysisPlan,
-    group: GeneratorGroup,
+    group: AffineGeneratorRun,
     generator_position: int,
-    root_local_positions: torch.Tensor,
+    leaf_positions: torch.Tensor,
 ) -> torch.Tensor:
     """Map bounded root-local leaves to document-local block ordinals."""
 
-    root_local_coordinates = mixed_radix_coordinates(
-        root_local_positions,
-        group.pyramid.root_extents,
+    leaf_coordinates = mixed_radix_coordinates(
+        leaf_positions,
+        group.pyramid.leaf_extents,
     )
     global_root = (
         group.root_span_origin
-        + generator_position
-        - group.generator_origin
+        + (generator_position - group.generator_origin)
+        * group.root_span_stride
     )
     block_grid_origin = plan.root_placement.document_block_grid_extents.new_zeros(
         plan.root_placement.document_block_grid_extents.shape[1]
@@ -1621,7 +1545,7 @@ def _finite_product_generator_block_positions(
         ]
     )
     return mixed_radix_ordinals(
-        root_local_coordinates + block_grid_origin[None],
+        leaf_coordinates + block_grid_origin[None],
         plan.root_placement.document_block_grid_extents[
             group.document_position
         ],
@@ -1647,7 +1571,7 @@ def compile_finite_product_chirplet_requested_values(
     document_generator_positions: list[torch.Tensor] = []
     document_generator_request_positions: list[tuple[torch.Tensor, ...]] = []
     document_generator_relations: list[
-        tuple[FiniteProductPyramidRequestedValueRelation, ...]
+        tuple[PyramidRead, ...]
     ] = []
     document_request_counts: list[int] = []
     frequency_count = int(torch.prod(plan.block_extents))
@@ -1659,7 +1583,7 @@ def compile_finite_product_chirplet_requested_values(
         block_parts: list[torch.Tensor] = []
         generator_request_parts: list[torch.Tensor] = []
         generator_relations: list[
-            FiniteProductPyramidRequestedValueRelation
+            PyramidRead
         ] = []
         active_generator_positions, request_generator_positions = torch.unique(
             selection.generator_positions,
@@ -1689,7 +1613,7 @@ def compile_finite_product_chirplet_requested_values(
             requested_rows = selection.generator_row_positions.index_select(
                 0, request_positions
             )
-            relation = compile_finite_product_pyramid_requested_values(
+            relation = compile_pyramid_read(
                 group.pyramid,
                 requested_rows,
                 frequency_count,
@@ -1701,7 +1625,7 @@ def compile_finite_product_chirplet_requested_values(
                     plan,
                     group,
                     local_generator,
-                    relation.required_root_positions,
+                    relation.required_leaf_positions,
                 )
             )
         required.append(torch.unique(torch.cat(block_parts), sorted=True))
@@ -1823,15 +1747,15 @@ def analyze_selected_finite_product_chirplets(
                     plan,
                     group,
                     generator_position,
-                    relation.required_root_positions,
+                    relation.required_leaf_positions,
                 ),
             )
-            root_values = block_spectra.index_select(
+            leaf_values = block_spectra.index_select(
                 0,
                 spectrum_positions,
             )
-            requested_values = apply_finite_product_pyramid_requested_values(
-                root_values,
+            requested_values = read_pyramid(
+                leaf_values,
                 relation,
             )
             document_values.index_copy_(
@@ -2047,7 +1971,7 @@ def _accumulate_finite_product_chirplet_document_span_(
                 continue
             case _:
                 pass
-        pyramid = compile_finite_product_pyramid_structure(
+        pyramid = compile_sparse_pyramid(
             effective,
             tuple(
                 max(int(value) - 1, 0).bit_length()
@@ -2055,9 +1979,9 @@ def _accumulate_finite_product_chirplet_document_span_(
             ),
             torch.zeros_like(effective),
         )
-        inverse_plan = FiniteProductPyramidInversePlan(
+        inverse_plan = PyramidInverse(
             blocks=(
-                FiniteProductPyramidInverseBlock(
+                PyramidInverseBlock(
                     leaf_positions=torch.arange(
                         root_block_count,
                         dtype=torch.int64,
@@ -2081,7 +2005,7 @@ def _accumulate_finite_product_chirplet_document_span_(
             + frequency_ordinals.index_select(0, root_positions),
             complex_values.index_select(0, root_positions),
         )
-        root_tensor = apply_finite_product_pyramid_inverse_plan(
+        leaf_tensor = invert_pyramids(
             coefficient_slots,
             inverse_plan,
         )
@@ -2102,7 +2026,7 @@ def _accumulate_finite_product_chirplet_document_span_(
             slice(int(start), int(end))
             for start, end in zip(sample_start, sample_end, strict=True)
         )
-        coefficients = root_tensor.reshape(
+        coefficients = leaf_tensor.reshape(
             root_block_count,
             *(int(value) for value in block_extents),
             scalar_capacity,
@@ -2179,39 +2103,32 @@ __all__ = [
     "FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "FiniteProductChirpletAnalysisPlan",
-    "GeneratorGroup",
+    "AffineGeneratorRun",
     "FiniteProductChirpletSynthesisAccumulator",
     "FiniteProductChirpletDocumentValueSelection",
     "FiniteProductChirpletRequestedValuePlan",
     "PackedFiniteProductRequestedSourceBlockPlan",
-    "FiniteProductPyramidEmission",
-    "FiniteProductPyramidInverseBlock",
-    "FiniteProductPyramidInversePlan",
-    "FiniteProductPyramidRequestedValueRelation",
+    "PyramidInverseBlock",
+    "PyramidInverse",
+    "PyramidRead",
     "FiniteProductPyramidStructure",
     "FiniteProductRootPlacement",
     "PackedFiniteProductRootGeometry",
-    "PackedFiniteProductWindowSupport",
-    "PackedFiniteProductWindowPyramidStructure",
-    "FiniteProductWindowPyramidGenerator",
-    "FiniteProductWindowGeneratorReference",
     "RecoveredFiniteProductChirpletFunctional",
     "analyze_selected_finite_product_chirplets",
     "accumulate_finite_product_chirplet_synthesis_span_",
     "allocate_finite_product_chirplet_synthesis_accumulator",
     "apply_finite_product_source_block_boundary",
-    "apply_finite_product_pyramid_inverse_values",
-    "apply_finite_product_pyramid_requested_values",
-    "apply_finite_product_pyramid_values",
     "compile_compact_finite_product_chirplet_structure",
     "compile_finite_product_chirplet_requested_values",
-    "compile_finite_product_pyramid_structure",
-    "compile_finite_product_pyramid_requested_values",
+    "compile_sparse_pyramid",
+    "compile_pyramid_read",
     "finite_product_requested_source_block_plan",
     "lower_compact_finite_product_emission_nodes",
     "materialize_compact_finite_product_complete_rows",
     "recovered_finite_product_chirplet_functional",
-    "apply_finite_product_pyramid_inverse_plan",
+    "same_pyramid",
+    "invert_pyramids",
+    "read_pyramid",
     "unrank_compact_finite_product_emission_coordinates",
-    "unrank_generator_rows",
 ]
