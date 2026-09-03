@@ -2446,11 +2446,15 @@ owns.  The following defects are named before intervention.
      the same compact PDF realization used by ordinary training and delete the
      separate prohibition and complete-frontier preparation.
 
-The source comparison also found a serial application of inverse pyramid
-blocks. That may be a physical performance defect, but it is not yet promoted
-to this algorithmic ledger until its dependency and write-disjointness laws
-are read against the shared synthesis implementation. The errors above do not
-depend on that unresolved performance question.
+121. **INVERSE-TEMPLATE-SERIAL-DISPATCH-01 — equal disjoint inverse blocks are
+     applied one at a time.** `apply_finite_product_pyramid_inverse_plan`
+     iterates every block in Python and launches the full staged inverse for
+     each. Each block's `leaf_positions` is disjoint by the plan contract, and
+     blocks sharing one pyramid template have identical slot shapes. Pack the
+     equal-template slot relation as a batch dimension, invoke the inverse
+     stages once per distinct template, and scatter the batched disjoint leaf
+     results. This changes neither the inverse algebra nor write ownership; it
+     deletes per-block Python dispatch and repeated kernel launch structure.
 
 ### 2026-09-02 second-wave closure record
 
