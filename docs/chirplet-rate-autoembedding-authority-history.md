@@ -1600,12 +1600,15 @@ run is not a prerequisite for locating the remaining preparation algorithms.
 ### 2026-09-02 post-wave live-error ledger
 
 The first removal wave closes **LAYOUT-02**, **PDF-01**, **PDF-04**,
-**TEXT-01**, **TEXT-02**, **HAAR-SUPPORT-01**, **HAAR-SYNTH-01**,
-**HAAR-SYNTH-02**, and the complete-before-budget part of
-**CHIRP-PLAN-01**.  Their old implementations and callers were deleted.  The
-finite-product replacement still scans the complete emission-node key
-relation, so that residual belongs to the already named
-**CHIRP-REQUEST-01**, not to a claim that bounded planning is finished.
+**HAAR-SUPPORT-01**, **HAAR-SYNTH-01**, **HAAR-SYNTH-02**, and the
+frequency-product complete-row part of **CHIRP-PLAN-01**.  Their old
+implementations and callers were deleted.  It partially reduces **TEXT-01**
+and **TEXT-02** by deleting the serial event loop, binary search, and second
+wide `unique`, but the audit below records the remaining identity and dyadic
+algorithm instead of declaring those identifiers closed.  The finite-product
+replacement still scans the complete emission-node key relation; that
+separate post-race join is named below rather than hidden by a claim that
+bounded planning is finished.
 
 **PRECOND-01** and **PACKET-01** are only partially reduced: repeated
 construction-owned validation and duplicated packet-column filling are gone,
@@ -1634,11 +1637,62 @@ layout was connected and is frozen here before intervention:
     own the width before any document is sampled.  Packet allocation must
     consume that scalar authority directly; it must not infer allocation
     geometry from a live device relation.
+
+    Revision `93520afd` closes CAPACITY-01 by retaining the source-declared
+    scalar capacity in the Haar and finite-product source-plan products and by
+    deleting both packet and finite-product value-materialization reductions.
 40. **WITHDRAWN-LAYOUT-03 — overlapping source-excerpt artifact.**  Two
     adjacent `sed` excerpts both included the boundary line containing
     `plane_widths.index_select(0, planes)`.  The source contains that operation
     once.  No implementation intervention was made.  This retained correction
     prevents the audit transcript itself from becoming false authority.
+41. **TEXT-IDENTITY-01 — selected scalar identity discarded and reconstructed
+    as five columns.**  `_planned_haar_task_basis_value_request` projects a
+    selected layout down to addresses and document IDs while discarding
+    `complete_row_storage_positions`.  Text acquisition consequently
+    concatenates `[document, basis round, row, column, orientation]`, builds an
+    open-address table over that wide key, and compares all five columns for
+    every candidate.  The complete-row scalar is already the source ordinal;
+    it must remain in the immutable selection product through acquisition.
+42. **TEXT-DYADIC-01 — general odd-tail recurrence on exact-dyadic text
+    geometry.**  TinyStories declares each query extent as root extent shifted
+    by its level count.  Nevertheless every text candidate calls the general
+    odd-tail rectangle functional, whose maximum-level recurrence is unrolled
+    inside an event grid that already ranges over `1 + 3L` events.  This makes
+    compilation and arithmetic quadratic in level count where the declared
+    dyadic source admits the direct scale/sign functional.
+43. **TEXT-HASH-ARENA-01 — fresh selected-row hash allocation per
+    acquisition.**  The text materializer allocates and clears a new
+    power-of-two key table at two-to-four times the selected relation for every
+    group or chunk.  Until TEXT-IDENTITY-01 deletes the wide hash entirely,
+    this remains allocation-owned by a draw rather than a retained,
+    count-owned arena.
+44. **ANALYSIS-PLAN-DUP-01 — layout and analyzer independently derive the
+    same Haar schedule.**  Compact layout planning derives shapes, levels,
+    planes, and stages.  Dragon and raster acquisition then rebuild an
+    `O(DL)` packed Haar analysis schedule from the same shapes and levels.
+    One source plan must own the schedule and project it with the selected
+    document relation; acquisition must not compile a second geometry.
+45. **AUDIO-COMPACT-01 — nominal compact audio layout has one explicit node
+    per complete coefficient row.**  Audio planning materializes coordinate,
+    document, generator, epoch, and address tensors for every emission node,
+    then gives each compact emission empty within-node address extents.  Its
+    implicit row factor is therefore one: bounded audio planning remains
+    `Theta(all audio coefficient rows * rank)` before a 4,096-row budget.
+46. **CHIRP-SELECT-01 — complete-node closure join after the compact race.**
+    `select_compact_finite_product_task_basis_layout` concatenates every
+    emission node, repeats its root/stage/width fields, constructs every node
+    key, and joins that complete relation with selected ancestor keys.  It also
+    synchronizes selected-stage and per-emission live counts to the host.  A
+    bounded race must lower selected addresses and their ancestors directly;
+    it cannot prove their membership by rebuilding the complete node set.
+47. **CHIRP-BLOCK-02 — already unique disjoint source blocks deduplicated
+    twice.**  Requested-value compilation emits sorted unique fixed-block
+    ordinals per active document.  Source-block lowering uniques them again,
+    expands every block into `block volume * rank` coordinate candidates,
+    uniques those coordinates, and carries an inverse index that only restores
+    the original block order.  Distinct fixed blocks are disjoint; the second
+    uniqueness and inverse relation have no semantic work.
 
 ## Completed compact series06 production-autoembedding evidence
 
