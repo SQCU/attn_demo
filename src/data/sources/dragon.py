@@ -13,7 +13,7 @@ from src.data.header import (
     HaarTaskBasisValueRequest,
     PackedSampledFields,
     packed_sampled_field_geometry,
-    requested_haar_raster_support,
+    requested_packed_haar_raster_support,
 )
 
 
@@ -375,15 +375,20 @@ def dragon_document_shape(
             return shapes[int(source_identity) % len(shapes)]
 
 
-def sample_dragon_raster_positions(
+def sample_dragon_packed_raster_positions(
     source: DragonSource,
-    document: DragonHaarDocumentAuthority,
+    documents: tuple[DragonHaarDocumentAuthority, ...],
     flat_positions: torch.Tensor,
+    document_ids: torch.Tensor,
 ) -> torch.Tensor:
-    """Evaluate only the requested positions of one declared raster field."""
+    """Evaluate one packed relation of document-local raster positions."""
 
-    height, width = document.shape
-    parameters = _dragon_document_parameters(source, document.source_identity)
+    parameters = _dragon_documents_parameters(source, documents)
+    shapes = torch.tensor(
+        tuple(document.shape for document in documents),
+        dtype=torch.int64,
+        device=source.execution.device,
+    )
     sampled_spans = []
     point_count = flat_positions.shape[0]
     maximum_points = source.execution.maximum_sampling_points_per_call
@@ -393,26 +398,25 @@ def sample_dragon_raster_positions(
             dtype=torch.int64,
             device=source.execution.device,
         )
-        columns = ordinals.remainder(width).to(source.execution.dtype)
-        rows = torch.div(ordinals, width, rounding_mode="floor").to(
+        span_documents = document_ids[start:stop].to(
+            dtype=torch.int64,
+            device=source.execution.device,
+        )
+        span_shapes = shapes.index_select(0, span_documents)
+        heights = span_shapes[:, 0]
+        widths = span_shapes[:, 1]
+        columns = torch.remainder(ordinals, widths).to(source.execution.dtype)
+        rows = torch.div(ordinals, widths, rounding_mode="floor").to(
             source.execution.dtype
         )
-        height_value = torch.scalar_tensor(
-            height,
-            dtype=source.execution.dtype,
-            device=source.execution.device,
-        )
-        width_value = torch.scalar_tensor(
-            width,
-            dtype=source.execution.dtype,
-            device=source.execution.device,
-        )
+        height_values = heights.to(source.execution.dtype)
+        width_values = widths.to(source.execution.dtype)
         xy = torch.stack(
             (
-                (-1.0 + 2.0 * columns / (width_value - 1.0))
-                * (width_value / height_value).sqrt(),
-                (-1.0 + 2.0 * rows / (height_value - 1.0))
-                * (height_value / width_value).sqrt(),
+                (-1.0 + 2.0 * columns / (width_values - 1.0))
+                * (width_values / height_values).sqrt(),
+                (-1.0 + 2.0 * rows / (height_values - 1.0))
+                * (height_values / width_values).sqrt(),
             ),
             dim=1,
         )
@@ -421,7 +425,7 @@ def sample_dragon_raster_positions(
                 source,
                 parameters,
                 xy,
-                torch.zeros_like(ordinals),
+                span_documents,
             )
         )
     match sampled_spans:
@@ -448,20 +452,31 @@ def materialize_dragon_evaluation_sampled_fields(
         dtype=torch.int64,
         device=target_device,
     )
-    values = tuple(
-        sample_dragon_raster_positions(
-            source,
-            document,
-            torch.arange(
-                document.shape[0] * document.shape[1],
-                dtype=torch.int64,
-                device=source.execution.device,
-            ),
-        )
-        for document in plan.documents
+    raster_offsets = torch.cat((
+        shapes.new_zeros(1),
+        shapes.prod(1).cumsum(0),
+    ))
+    document_ids = torch.repeat_interleave(
+        torch.arange(
+            len(plan.documents),
+            dtype=torch.int64,
+            device=target_device,
+        ),
+        raster_offsets.diff(),
+    )
+    global_positions = torch.arange(
+        int(raster_offsets[-1].to(device="cpu")),
+        dtype=torch.int64,
+        device=target_device,
+    )
+    values = sample_dragon_packed_raster_positions(
+        source,
+        plan.documents,
+        global_positions - raster_offsets.index_select(0, document_ids),
+        document_ids,
     )
     return PackedSampledFields(
-        torch.cat(values).to(
+        values.to(
             device=target_device,
             non_blocking=target_device.type == "cuda",
         ),
@@ -477,100 +492,42 @@ def materialize_dragon_evaluation_sampled_fields(
     )
 
 
-def analyze_requested_dragon_haar_rows(
-    source: DragonSource,
-    document: DragonHaarDocumentAuthority,
-    addresses: torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate exactly the requested Haar rows in their supplied order.
-
-    Each row samples only its basis function's raster support. Overlapping
-    supports share one source evaluation through the unique raster-position
-    relation. Duplicate requested addresses remain duplicate result rows.
-
-    Support RMS is a separate compact source authority.  This operation reads
-    only the raster positions in the requested basis-support union and cannot
-    trigger complete coefficient analysis as a fallback.
-    """
-
-    request_rows = addresses.to(
-        dtype=torch.int64,
-        device=source.execution.device,
-    )
-    match request_rows.shape[0]:
-        case 0:
-            return torch.empty(
-                (0, source.authority.channels),
-                dtype=source.execution.dtype,
-                device=source.execution.device,
-            )
-        case _:
-            pass
-
-    height, width = document.shape
-    (
-        support_positions,
-        support_row_ids,
-        support_weights,
-        support_offsets,
-        requested_row_inverse,
-    ) = requested_haar_raster_support(
-        request_rows,
-        raster_height=height,
-        raster_width=width,
-        levels=document.levels,
-    )
-    unique_positions, support_position_inverse = torch.unique(
-        support_positions,
-        sorted=True,
-        return_inverse=True,
-    )
-    sampled = sample_dragon_raster_positions(
-        source,
-        document,
-        unique_positions,
-    )
-    return analyze_requested_haar_support(
-        sampled.index_select(0, support_position_inverse),
-        support_row_ids,
-        support_weights,
-        support_offsets,
-        requested_row_inverse,
-    )
-
-
 def materialize_requested_dragon_haar_values(
     source: DragonSource,
     plan: DragonHaarSourcePlan,
     request: HaarTaskBasisValueRequest,
 ) -> torch.Tensor:
-    """Evaluate one common Haar request through procedural Dragon fields."""
+    """Evaluate a selected Haar request through one packed Dragon support."""
 
-    values = torch.empty(
-        request.addresses.shape[0],
-        source.authority.channels,
-        dtype=source.execution.dtype,
+    shapes = torch.tensor(
+        tuple(document.shape for document in plan.documents),
+        dtype=torch.int64,
         device=source.execution.device,
     )
-    for document_position, document in enumerate(plan.documents):
-        requested_positions = torch.nonzero(
-            request.document_ids.eq(document_position)
-        ).flatten()
-        match requested_positions.shape[0]:
-            case 0:
-                continue
-            case _:
-                requested_values = analyze_requested_dragon_haar_rows(
-                    source,
-                    document,
-                    request.addresses.index_select(0, requested_positions),
-                )
-                values.index_copy_(
-                    0,
-                    requested_positions,
-                    requested_values,
-                )
-    return values
+    levels = torch.tensor(
+        tuple(document.levels for document in plan.documents),
+        dtype=torch.int64,
+        device=source.execution.device,
+    )
+    support = requested_packed_haar_raster_support(
+        request.addresses.to(device=source.execution.device),
+        request.document_ids.to(device=source.execution.device),
+        shapes,
+        levels,
+    )
+    sampled = sample_dragon_packed_raster_positions(
+        source,
+        plan.documents,
+        support.raster_positions,
+        support.raster_document_ids,
+    )
+    return analyze_requested_haar_support(
+        sampled.index_select(0, support.support_raster_positions),
+        support.support_row_ids,
+        support.support_weights,
+        support.support_offsets,
+        support.requested_row_inverse,
+    )
 
 
 def sample_dragon_points(
@@ -595,17 +552,22 @@ def _quantize_dimension(value: float, quantum: int) -> int:
     return max(quantum, int(round(value / quantum)) * quantum)
 
 
-def _dragon_document_parameters(
+def _dragon_documents_parameters(
     source: DragonSource,
-    source_identity: int,
+    documents: tuple[DragonHaarDocumentAuthority, ...],
 ) -> torch.Tensor:
-    return dragonviews.draw_params(
-        1,
-        source.authority.sheet_parameters,
-        _stream_seed(
-            source.authority.sampling_seed,
-            source_identity,
-            1,
+    return torch.cat(
+        tuple(
+            dragonviews.draw_params(
+                1,
+                source.authority.sheet_parameters,
+                _stream_seed(
+                    source.authority.sampling_seed,
+                    document.source_identity,
+                    1,
+                ),
+            )
+            for document in documents
         ),
     ).to(
         device=source.execution.device,

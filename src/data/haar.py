@@ -18,6 +18,18 @@ class HaarPopulationBandStatistics(NamedTuple):
     scalar_counts: torch.Tensor
 
 
+class PackedRequestedHaarRasterSupport(NamedTuple):
+    """One deduplicated packed raster support for requested Haar rows."""
+
+    raster_positions: torch.Tensor
+    raster_document_ids: torch.Tensor
+    support_raster_positions: torch.Tensor
+    support_row_ids: torch.Tensor
+    support_weights: torch.Tensor
+    support_offsets: torch.Tensor
+    requested_row_inverse: torch.Tensor
+
+
 def butterfly_fold(
     even: torch.Tensor,
     odd: torch.Tensor,
@@ -140,6 +152,111 @@ def requested_haar_raster_support(
         support_weights,
         support_offsets,
         requested_row_inverse,
+    )
+
+
+def requested_packed_haar_raster_support(
+    addresses: torch.Tensor,
+    document_ids: torch.Tensor,
+    raster_shapes: torch.Tensor,
+    level_counts: torch.Tensor,
+) -> PackedRequestedHaarRasterSupport:
+    """Compile one packed union for heterogeneous requested Haar supports.
+
+    Requested coefficient identity includes its document foreign key. Raster
+    positions are deduplicated in one packed global namespace, then projected
+    back to document-local ordinals for a single document-aware source read.
+    Duplicate requested rows still share analysis and retain caller order.
+    """
+
+    requested = addresses.to(torch.int64)
+    documents = document_ids.to(dtype=torch.int64, device=requested.device)
+    shapes = raster_shapes.to(dtype=torch.int64, device=requested.device)
+    levels = level_counts.to(dtype=torch.int64, device=requested.device)
+    unique_requests, requested_row_inverse = torch.unique(
+        torch.cat((documents[:, None], requested), dim=1),
+        dim=0,
+        sorted=True,
+        return_inverse=True,
+    )
+    unique_documents = unique_requests[:, 0]
+    unique_addresses = unique_requests[:, 1:]
+    row_shapes = shapes.index_select(0, unique_documents)
+    row_levels = levels.index_select(0, unique_documents)
+    basis_rounds = unique_addresses[:, 0]
+    analysis_depths = torch.where(
+        basis_rounds.eq(0),
+        row_levels,
+        row_levels - basis_rounds + 1,
+    )
+    support_extents = torch.bitwise_left_shift(
+        torch.ones_like(analysis_depths), analysis_depths
+    )
+    row_starts = unique_addresses[:, 1] * support_extents
+    column_starts = unique_addresses[:, 2] * support_extents
+    row_counts = torch.minimum(
+        support_extents, row_shapes[:, 0] - row_starts
+    )
+    column_counts = torch.minimum(
+        support_extents, row_shapes[:, 1] - column_starts
+    )
+    support_offsets = exclusive_prefix_offsets(row_counts * column_counts)
+    support_row_ids = packed_owner_ids(support_offsets)
+    support_ordinals = (
+        torch.arange(
+            int(support_offsets[-1].to(device="cpu")),
+            dtype=torch.int64,
+            device=requested.device,
+        )
+        - support_offsets.index_select(0, support_row_ids)
+    )
+    live_column_counts = column_counts.index_select(0, support_row_ids)
+    local_rows = torch.div(
+        support_ordinals, live_column_counts, rounding_mode="floor"
+    )
+    local_columns = torch.remainder(support_ordinals, live_column_counts)
+    support_addresses = unique_addresses.index_select(0, support_row_ids)
+    support_documents = unique_documents.index_select(0, support_row_ids)
+    support_extents = support_extents.index_select(0, support_row_ids)
+    raster_rows = support_addresses[:, 1] * support_extents + local_rows
+    raster_columns = (
+        support_addresses[:, 2] * support_extents + local_columns
+    )
+    support_shapes = shapes.index_select(0, support_documents)
+    support_levels = levels.index_select(0, support_documents)
+    raster_positions = (
+        raster_rows * support_shapes[:, 1] + raster_columns
+    )
+    raster_offsets = exclusive_prefix_offsets(shapes.prod(1))
+    global_raster_positions = (
+        raster_offsets.index_select(0, support_documents) + raster_positions
+    )
+    unique_global_positions, support_raster_positions = torch.unique(
+        global_raster_positions,
+        sorted=True,
+        return_inverse=True,
+    )
+    raster_document_ids = torch.searchsorted(
+        raster_offsets[1:], unique_global_positions, right=True
+    )
+    return PackedRequestedHaarRasterSupport(
+        raster_positions=(
+            unique_global_positions
+            - raster_offsets.index_select(0, raster_document_ids)
+        ),
+        raster_document_ids=raster_document_ids,
+        support_raster_positions=support_raster_positions,
+        support_row_ids=support_row_ids,
+        support_weights=requested_haar_point_weights(
+            support_addresses,
+            raster_rows,
+            raster_columns,
+            raster_height=support_shapes[:, 0],
+            raster_width=support_shapes[:, 1],
+            levels=support_levels,
+        ),
+        support_offsets=support_offsets,
+        requested_row_inverse=requested_row_inverse,
     )
 
 
@@ -508,9 +625,9 @@ def requested_haar_point_weights(
     raster_rows: torch.Tensor,
     raster_columns: torch.Tensor,
     *,
-    raster_height: int,
-    raster_width: int,
-    levels: int,
+    raster_height: int | torch.Tensor,
+    raster_width: int | torch.Tensor,
+    levels: int | torch.Tensor,
 ) -> torch.Tensor:
     """Evaluate aligned explicit Haar address/point incidences.
 
@@ -522,25 +639,34 @@ def requested_haar_point_weights(
 
     requested = addresses.to(torch.int64)
     basis_rounds = requested[:, 0]
+    level_values = torch.as_tensor(
+        levels, dtype=torch.int64, device=requested.device
+    ).expand_as(basis_rounds)
+    raster_heights = torch.as_tensor(
+        raster_height, dtype=torch.int64, device=requested.device
+    ).expand_as(basis_rounds)
+    raster_widths = torch.as_tensor(
+        raster_width, dtype=torch.int64, device=requested.device
+    ).expand_as(basis_rounds)
     analysis_depths = torch.where(
         basis_rounds.eq(0),
-        torch.full_like(basis_rounds, levels),
-        levels - basis_rounds + 1,
+        level_values,
+        level_values - basis_rounds + 1,
     )
     orientations = requested[:, 3]
     row_weights = _requested_haar_axis_weights(
         raster_rows.to(torch.int64),
-        axis_extent=raster_height,
+        axis_extent=raster_heights,
         analysis_depths=analysis_depths,
         detail=torch.bitwise_and(orientations, 2).ne(0),
-        levels=levels,
+        levels=level_values,
     )
     column_weights = _requested_haar_axis_weights(
         raster_columns.to(torch.int64),
-        axis_extent=raster_width,
+        axis_extent=raster_widths,
         analysis_depths=analysis_depths,
         detail=torch.bitwise_and(orientations, 1).ne(0),
-        levels=levels,
+        levels=level_values,
     )
     support_extents = torch.bitwise_left_shift(
         torch.ones_like(analysis_depths),
@@ -553,14 +679,14 @@ def requested_haar_point_weights(
         & raster_rows.to(torch.int64).lt(
             torch.minimum(
                 row_starts + support_extents,
-                row_starts.new_full(row_starts.shape, raster_height),
+                raster_heights,
             )
         )
         & raster_columns.to(torch.int64).ge(column_starts)
         & raster_columns.to(torch.int64).lt(
             torch.minimum(
                 column_starts + support_extents,
-                column_starts.new_full(column_starts.shape, raster_width),
+                raster_widths,
             )
         )
     )
@@ -749,10 +875,10 @@ def requested_haar_rectangle_weights(
 def _requested_haar_axis_weights(
     sample_positions: torch.Tensor,
     *,
-    axis_extent: int,
+    axis_extent: int | torch.Tensor,
     analysis_depths: torch.Tensor,
     detail: torch.Tensor,
-    levels: int,
+    levels: int | torch.Tensor,
 ) -> torch.Tensor:
     """Evaluate one-dimensional Haar path weights under unary tail carry."""
 
@@ -761,18 +887,39 @@ def _requested_haar_axis_weights(
         dtype=torch.float32,
         device=sample_positions.device,
     )
-    for level in range(levels):
+    extent_values = torch.as_tensor(
+        axis_extent,
+        dtype=torch.int64,
+        device=sample_positions.device,
+    ).expand_as(sample_positions)
+    level_values = torch.as_tensor(
+        levels,
+        dtype=torch.int64,
+        device=sample_positions.device,
+    ).expand_as(sample_positions)
+    maximum_level_count = (
+        int(level_values.max().to(device="cpu"))
+        if level_values.shape[0]
+        else 0
+    )
+    for level in range(maximum_level_count):
         stride = 1 << level
-        preceding_extent = (axis_extent + stride - 1) // stride
+        preceding_extent = torch.div(
+            extent_values + stride - 1,
+            stride,
+            rounding_mode="floor",
+        )
         preceding_positions = torch.bitwise_right_shift(
             sample_positions,
             level,
         )
-        unpaired_tail = preceding_positions.eq(preceding_extent - 1) & bool(
-            preceding_extent % 2
+        unpaired_tail = preceding_positions.eq(preceding_extent - 1) & (
+            torch.remainder(preceding_extent, 2).to(torch.bool)
         )
         weights = weights * torch.where(
-            analysis_depths.gt(level) & ~unpaired_tail,
+            level_values.gt(level)
+            & analysis_depths.gt(level)
+            & ~unpaired_tail,
             torch.full_like(weights, INVERSE_SQRT2),
             torch.ones_like(weights),
         )
@@ -792,10 +939,12 @@ __all__ = [
     "analyze_requested_haar_sampled_fields",
     "haar_population_band_statistics",
     "HaarPopulationBandStatistics",
+    "PackedRequestedHaarRasterSupport",
     "analyze_requested_haar_support",
     "butterfly_fold",
     "butterfly_unfold",
     "requested_haar_point_weights",
+    "requested_packed_haar_raster_support",
     "requested_haar_rectangle_weights",
     "requested_haar_raster_support",
 ]
