@@ -354,7 +354,7 @@ def accumulate_task_basis_coefficient_metric_baseline_cover_(
 
     rows = target_layout.rows
     scalar_counts = rows.valid_counts
-    squared_magnitude = _basis_cover_squared_error(
+    squared_magnitude = basis_coefficient_row_squared_error(
         target_values,
         torch.zeros_like(target_values),
         scalar_counts,
@@ -397,7 +397,7 @@ def accumulate_task_basis_coefficient_metric_cover_(
     rows = cover.layout.rows
     scalar_counts = rows.valid_counts
     scalar_capacity = accumulator.scalar_capacity
-    target_zero_error = _basis_cover_squared_error(
+    target_zero_error = basis_coefficient_row_squared_error(
         cover.target_values,
         torch.zeros_like(cover.target_values),
         scalar_counts,
