@@ -22,9 +22,6 @@ import torch
 
 from codec.literal_numeric import literal_integer, literal_real
 
-from src.data.product_refinement import lexicographic_relation_order
-
-
 CoefficientPopulationPreconditioningLaw = Literal[
     "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
     "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
@@ -65,7 +62,7 @@ class CoefficientPopulationPreconditioning(NamedTuple):
 
 
 class PackedCoefficientPopulationSigma(NamedTuple):
-    """Device columns for the sparse configured population relation."""
+    """Device columns for configured or directly realized population rows."""
 
     statistical_class_ids: torch.Tensor
     resolution_band_ids: torch.Tensor
@@ -322,16 +319,24 @@ def _bind_scale_covariant_coefficient_preconditioning(
     boundary: PackedCoefficientRowBoundary,
     device: torch.device,
 ) -> PackedCoefficientPreconditioning:
-    """Materialize unique realized sigma rows from one complete-domain law."""
+    """Evaluate the configured class/band functional directly on every row."""
 
     coordinates = boundary.statistical_coordinates
+    class_ids = coordinates.statistical_class_ids.to(
+        dtype=torch.int64,
+        device=device,
+    )
+    bands = coordinates.resolution_band_ids.to(
+        dtype=torch.int64,
+        device=device,
+    )
     factors = boundary.scale_covariant_factors.to(
         dtype=torch.float64,
         device=device,
     )
     match (
-        coordinates.statistical_class_ids.shape,
-        coordinates.resolution_band_ids.shape,
+        class_ids.shape,
+        bands.shape,
         factors.shape,
     ):
         case (shape_a, shape_b, shape_c) if shape_a == shape_b == shape_c:
@@ -345,32 +350,8 @@ def _bind_scale_covariant_coefficient_preconditioning(
         raise ValueError(
             "complete-row scale-covariant factors must be finite and positive"
         )
-    distinct_factors, factor_positions = torch.unique(
-        factors,
-        sorted=True,
-        return_inverse=True,
-    )
-    realized, sigma_positions = torch.unique(
-        torch.stack((
-            coordinates.statistical_class_ids.to(
-                dtype=torch.int64,
-                device=device,
-            ),
-            coordinates.resolution_band_ids.to(
-                dtype=torch.int64,
-                device=device,
-            ),
-            factor_positions,
-        ), dim=1),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    class_ids = realized[:, 0]
-    bands = realized[:, 1]
-    realized_factors = distinct_factors.index_select(0, realized[:, 2])
-    log_scales = torch.empty_like(realized_factors)
-    matched = torch.zeros_like(class_ids, dtype=torch.bool)
+    log_scales = torch.empty_like(factors)
+    match_counts = torch.zeros_like(class_ids)
     for entry in configuration.entries:
         match entry:
             case CoefficientPopulationScaleFunctionEntry(
@@ -380,6 +361,11 @@ def _bind_scale_covariant_coefficient_preconditioning(
                 ),
             ):
                 positions = torch.nonzero(class_ids.eq(class_id)).flatten()
+                match_counts.index_add_(
+                    0,
+                    positions,
+                    torch.ones_like(positions),
+                )
                 log_scales.index_copy_(
                     0,
                     positions,
@@ -388,19 +374,23 @@ def _bind_scale_covariant_coefficient_preconditioning(
                         coefficients,
                     ),
                 )
-                matched.index_fill_(0, positions, True)
             case malformed:
                 raise TypeError(
                     "scale-covariant population law received a sparse-table "
                     f"entry {malformed!r}"
                 )
-    if not bool(matched.all().item()):
-        missing_classes = torch.unique(class_ids[~matched]).to("cpu").tolist()
-        raise ValueError(
-            "complete coefficient rows lack a population scale function for "
-            f"statistical classes {missing_classes!r}"
+    if not bool(match_counts.eq(1).all().item()):
+        missing = torch.nonzero(match_counts.eq(0)).flatten().to("cpu").tolist()
+        duplicated = (
+            torch.nonzero(match_counts.gt(1)).flatten().to("cpu").tolist()
         )
-    sigmas = torch.exp(log_scales) * realized_factors
+        raise ValueError(
+            "complete coefficient rows do not have exactly one population "
+            "scale function; "
+            f"missing row positions={missing!r}, "
+            f"duplicate row positions={duplicated!r}"
+        )
+    sigmas = torch.exp(log_scales) * factors
     if not bool((torch.isfinite(sigmas) & sigmas.gt(0.0)).all().item()):
         raise ValueError(
             "realized coefficient population sigmas must be finite and positive"
@@ -411,8 +401,51 @@ def _bind_scale_covariant_coefficient_preconditioning(
             resolution_band_ids=bands,
             population_root_mean_squares=sigmas,
         ),
-        complete_row_sigma_positions=sigma_positions,
+        complete_row_sigma_positions=torch.arange(
+            class_ids.shape[0],
+            dtype=torch.int64,
+            device=device,
+        ),
     )
+
+
+def _direct_configured_population_positions(
+    population: PackedCoefficientPopulationSigma,
+    coordinates: PackedCoefficientRowStatisticalCoordinates,
+    device: torch.device,
+) -> torch.Tensor:
+    """Bind rows to one tiny configured class/band relation without sorting."""
+
+    row_classes = coordinates.statistical_class_ids.to(
+        dtype=torch.int64,
+        device=device,
+    )
+    row_bands = coordinates.resolution_band_ids.to(
+        dtype=torch.int64,
+        device=device,
+    )
+    sigma_positions = torch.zeros_like(row_classes)
+    match_counts = torch.zeros_like(row_classes)
+    for population_position in range(
+        population.statistical_class_ids.shape[0]
+    ):
+        matched = row_classes.eq(
+            population.statistical_class_ids[population_position]
+        ) & row_bands.eq(population.resolution_band_ids[population_position])
+        sigma_positions.masked_fill_(matched, population_position)
+        match_counts.add_(matched.to(torch.int64))
+    if not bool(match_counts.eq(1).all().item()):
+        missing = torch.nonzero(match_counts.eq(0)).flatten().to("cpu").tolist()
+        duplicated = (
+            torch.nonzero(match_counts.gt(1)).flatten().to("cpu").tolist()
+        )
+        raise ValueError(
+            "complete coefficient rows do not have exactly one population "
+            "sigma relation; "
+            f"missing row positions={missing!r}, "
+            f"duplicate row positions={duplicated!r}"
+        )
+    return sigma_positions
 
 
 def bind_configured_coefficient_preconditioning(
@@ -492,81 +525,13 @@ def bind_configured_coefficient_preconditioning(
                 "must have identical shape"
             )
 
-    population_size = population.statistical_class_ids.shape[0]
-    complete_row_size = complete_row_coordinates.statistical_class_ids.shape[0]
-    relation_size = population_size + complete_row_size
-    relation_keys = torch.stack(
-        (
-            torch.cat(
-                (
-                    population.statistical_class_ids,
-                    complete_row_coordinates.statistical_class_ids,
-                )
-            ),
-            torch.cat(
-                (
-                    population.resolution_band_ids,
-                    complete_row_coordinates.resolution_band_ids,
-                )
-            ),
-        ),
-        dim=1,
-    )
-    relation_order = lexicographic_relation_order(relation_keys)
-    ordered_keys = relation_keys.index_select(0, relation_order)
-    ordered_group_starts = torch.ones(
-        relation_size,
-        dtype=torch.bool,
-        device=relation_keys.device,
-    )
-    ordered_group_starts[1:] = ordered_keys[1:].ne(ordered_keys[:-1]).any(1)
-    ordered_group_ids = ordered_group_starts.to(torch.int64).cumsum(0) - 1
-    group_ids = torch.empty_like(ordered_group_ids)
-    group_ids.scatter_(0, relation_order, ordered_group_ids)
-
-    population_group_ids = group_ids[:population_size]
-    complete_row_group_ids = group_ids[population_size:]
-    population_counts_by_group = torch.bincount(
-        population_group_ids,
-        minlength=relation_size,
-    )
-    match_counts = population_counts_by_group.index_select(
-        0,
-        complete_row_group_ids,
-    )
-    match match_counts.eq(1).all().item():
-        case True:
-            population_positions_by_group = torch.zeros(
-                relation_size,
-                dtype=torch.int64,
-                device=relation_keys.device,
-            )
-            population_positions_by_group.index_add_(
-                0,
-                population_group_ids,
-                torch.arange(
-                    population_size,
-                    dtype=torch.int64,
-                    device=relation_keys.device,
-                ),
-            )
-            sigma_positions = population_positions_by_group.index_select(
-                0,
-                complete_row_group_ids,
-            )
-        case False:
-            missing = torch.nonzero(match_counts.eq(0)).flatten().tolist()
-            duplicated = torch.nonzero(match_counts.gt(1)).flatten().tolist()
-            raise ValueError(
-                "complete coefficient rows do not have exactly one population "
-                "sigma relation; "
-                f"missing row positions={missing!r}, "
-                f"duplicate row positions={duplicated!r}"
-            )
-
     return PackedCoefficientPreconditioning(
         population=population,
-        complete_row_sigma_positions=sigma_positions,
+        complete_row_sigma_positions=_direct_configured_population_positions(
+            population,
+            complete_row_coordinates,
+            device,
+        ),
     )
 
 
