@@ -1096,6 +1096,22 @@ def _schedule_event_suffix_divisors(
     return axes, radices, divisors
 
 
+def _schedule_digit_relation(
+    coordinates: torch.Tensor,
+    axes: torch.Tensor,
+    radices: torch.Tensor,
+    divisors: torch.Tensor,
+) -> torch.Tensor:
+    return torch.remainder(
+        torch.div(
+            coordinates[:, axes],
+            divisors[None, :],
+            rounding_mode="floor",
+        ),
+        radices[None, :],
+    )
+
+
 def schedule_morton_digits(
     coordinates: torch.Tensor,
     schedule: ProductRefinementSchedule,
@@ -1107,14 +1123,7 @@ def schedule_morton_digits(
         schedule,
         values.device,
     )
-    return torch.remainder(
-        torch.div(
-            values[:, axes],
-            divisors[None, :],
-            rounding_mode="floor",
-        ),
-        radices[None, :],
-    )
+    return _schedule_digit_relation(values, axes, radices, divisors)
 
 
 def schedule_morton_ranks(
@@ -1133,11 +1142,11 @@ def schedule_morton_ranks(
 
     values = torch.as_tensor(coordinates, dtype=torch.int64)
     extents = schedule.axis_extents.to(values.device)
-    axes, _, divisors = _schedule_event_suffix_divisors(
+    axes, radices, divisors = _schedule_event_suffix_divisors(
         schedule,
         values.device,
     )
-    digits = schedule_morton_digits(values, schedule)
+    digits = _schedule_digit_relation(values, axes, radices, divisors)
     prefix_lower_bounds = torch.zeros_like(values)
     compatible_axis_counts = extents[None, :].expand_as(values).clone()
     compatible_product_counts = extents.prod().expand(values.shape[0]).clone()
