@@ -117,7 +117,7 @@ def _lower_finite_product_source_blocks_kernel(
         mask=live,
         other=0,
     ).to(tl.int64)
-    remaining_local = local
+    remaining_local = local.to(tl.int64)
     source_ordinal = tl.zeros(position.shape, tl.int64)
     source_stride = tl.full(position.shape, 1, tl.int64)
     inside = live

@@ -783,7 +783,6 @@ def _compact_emission_closure_nodes(
                 & closure_roots.lt(group.root_span_origin + group.root_count)
                 & closure_stages.eq(stage)
             ).flatten()
-    requested = closure_coordinates.index_select(0, candidate_positions)
     local_coordinate_parts: list[torch.Tensor] = []
     present = torch.ones(
         candidate_positions.shape[0],
@@ -791,11 +790,15 @@ def _compact_emission_closure_nodes(
         device=closure_coordinates.device,
     )
     for axis_position, axis in enumerate(emission.coordinate_axes):
-        insertions = torch.searchsorted(axis, requested[:, axis_position])
+        requested_axis = closure_coordinates[:, axis_position].index_select(
+            0,
+            candidate_positions,
+        )
+        insertions = torch.searchsorted(axis, requested_axis)
         present &= insertions.lt(axis.shape[0]) & axis.index_select(
             0,
             insertions.clamp_max(axis.shape[0] - 1),
-        ).eq(requested[:, axis_position])
+        ).eq(requested_axis)
         local_coordinate_parts.append(insertions)
     local_coordinates = torch.stack(tuple(local_coordinate_parts), dim=1)
     local_ordinals = mixed_radix_ordinals(
