@@ -660,13 +660,13 @@ def _author_tinystories_text(
             non_blocking=device.type == "cuda",
         ),
     )
-    scene = allocate_authored_text_scene(records)
+    scene = allocate_authored_text_scene(selected.offsets, device)
     author_text_scene(
         records,
         TextSceneAuthoringContext(
             source.scene_artifact,
             allocate_text_layout_workspace(
-                records.offsets,
+                selected.offsets,
                 device,
             ),
             source.configuration.sampling_seed,

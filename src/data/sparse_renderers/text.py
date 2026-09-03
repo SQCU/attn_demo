@@ -55,12 +55,12 @@ class AuthoredTextScene(NamedTuple):
 
 
 def allocate_authored_text_scene(
-    records: PackedTextRecords,
+    record_offsets: torch.Tensor,
+    device: torch.device,
 ) -> AuthoredTextScene:
     """Allocate a lossless layout/glyph bound from selected record bytes."""
 
-    documents = records.source_identities.shape[0]
-    glyph_capacities = records.offsets.diff().to(torch.int64).clamp_min(1)
+    glyph_capacities = record_offsets.diff().to(torch.int64).clamp_min(1)
     document_capacities = 15 + glyph_capacities * 3
     integer_offsets = torch.cat((
         document_capacities.new_zeros(1), document_capacities.cumsum(0)
@@ -69,9 +69,12 @@ def allocate_authored_text_scene(
         integer_values=torch.empty(
             int(integer_offsets[-1]),
             dtype=torch.int64,
-            device=records.values.device,
+            device=device,
         ),
-        integer_offsets=integer_offsets,
+        integer_offsets=integer_offsets.to(
+            device=device,
+            non_blocking=device.type == "cuda",
+        ),
     )
 
 
