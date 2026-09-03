@@ -74,7 +74,6 @@ from tools.task_basis_training_runtime import (
 class _MicrobatchTrainingReceipt(NamedTuple):
     normalized_document_mse: torch.Tensor
     task_document_mse: torch.Tensor | None
-    defined_documents: torch.Tensor
 
 
 def _train_prepared_microbatch(
@@ -99,15 +98,12 @@ def _train_prepared_microbatch(
     coefficient_error = task_basis_population_normalized_span_error(
         execution,
     )
-    defined_documents = scalar_counts.gt(0)
-    safe_scalar_counts = scalar_counts.clamp_min(1).to(torch.float32)
+    safe_scalar_counts = scalar_counts.to(torch.float32)
     normalized_document_mse = (
         coefficient_error.differentiable_normalized_squared_error
         / safe_scalar_counts
     )
-    objective = normalized_document_mse[defined_documents].sum() / (
-        optimizer_batch_size
-    )
+    objective = normalized_document_mse.sum() / optimizer_batch_size
 
     gradient_accumulator.begin_microbatch(final=False)
     objective.backward()
@@ -132,7 +128,6 @@ def _train_prepared_microbatch(
     return _MicrobatchTrainingReceipt(
         normalized_document_mse=normalized_document_mse.detach(),
         task_document_mse=task_document_mse,
-        defined_documents=defined_documents,
     )
 
 
@@ -164,11 +159,11 @@ def _source_document_positions(
 def _source_mse_values(
     members: tuple[TaskBasisSourceMember, ...],
     sums: Mapping[str, torch.Tensor],
-    counts: Mapping[str, torch.Tensor],
+    counts: Mapping[str, int],
 ) -> dict[str, float | None]:
     result = {}
     for member in members:
-        count = int(counts[member.name].item())
+        count = counts[member.name]
         match count:
             case 0:
                 result[member.name] = None
@@ -270,12 +265,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         )
                         for member in members
                     }
-                    sampled_counts = {
-                        member.name: torch.zeros(
-                            (), dtype=torch.int64, device=device
-                        )
-                        for member in members
-                    }
+                    sampled_counts = {member.name: 0 for member in members}
                 case False:
                     task_mse_sums = None
                     sampled_counts = None
@@ -320,9 +310,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 )
                 normalized_mse_sum = (
                     normalized_mse_sum
-                    + receipt.normalized_document_mse[
-                        receipt.defined_documents
-                    ].sum()
+                    + receipt.normalized_document_mse.sum()
                 )
                 match (
                     receipt.task_document_mse,
@@ -341,23 +329,14 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                                 member.name,
                                 device,
                             )
-                            source_defined = (
-                                receipt.defined_documents.index_select(
-                                    0,
-                                    source_positions,
-                                )
-                            )
                             task_sums[member.name] = (
                                 task_sums[member.name]
                                 + task_document_mse.index_select(
                                     0,
                                     source_positions,
-                                )[source_defined].sum()
+                                ).sum()
                             )
-                            task_counts[member.name] = (
-                                task_counts[member.name]
-                                + source_defined.sum(dtype=torch.int64)
-                            )
+                            task_counts[member.name] += source_positions.shape[0]
                     case (None, None, None):
                         pass
                 del prepared_microbatch, receipt
