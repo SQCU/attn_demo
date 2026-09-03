@@ -2060,6 +2060,16 @@ layout was connected and is frozen here before intervention:
     replace document-count grouping. The unconsumed, dimensionally invalid
     footprint product and partitioner must not be retained as a speculative
     API.
+85. **COMPLETE-VALUE-CAPACITY-01 — the complete fold rediscovers a
+    source-declared scalar width.** `_fold_task_basis_source_complete_values`
+    reduces `rows.valid_counts.max()` and copies the result to the host solely
+    to size its retained-value carrier. The enclosing source authority already
+    owns this scalar capacity through the same named projection used by packet
+    and finite-product value allocation. Both epsilon-estimator full-frontier
+    realization and ordinary complete/checkpoint realization enter this fold,
+    so the reduction is a live preparation synchronization. The fold must
+    consume the source-declared scalar capacity and delete the device maximum;
+    it must not infer allocation geometry from coefficient rows.
 
 ### 2026-09-02 second-wave closure record
 
