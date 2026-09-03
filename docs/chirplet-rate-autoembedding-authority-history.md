@@ -2087,9 +2087,13 @@ layout was connected and is frozen here before intervention:
     recover each document's maximum present stage on every draw. The uniform
     random endpoint is genuine draw state, but maximum stage is already a
     layout fact. Compact Haar and finite-product selection both enter this
-    operation. Their layouts must retain the per-document maximum or expose
-    one shared indexed projection; the PDF producer must not recompute it from
-    the entire coefficient relation.
+    operation. Declared schedule depth is not that fact: an overdeep or
+    odd-tail Haar geometry may have no present row at its nominal final stage.
+    The compact compilers already enumerate exact block/emission stages and
+    the explicit lowerer already enumerates the rows; the one shared row-domain
+    product must retain the maximum present stage computed there. The PDF
+    functional must gather it, not recompute it from the coefficient relation
+    or substitute configured depth.
 88. **BUDGET-CARDINALITY-01 — activation-budget reduction host-reads an
     already-owned race cardinality.** `select_activation_rank_node_budget`
     copies the terminal `document_race_offsets` entry to the host before
@@ -2110,20 +2114,20 @@ layout was connected and is frozen here before intervention:
     packed construction can retain liveness and offsets without a host-sized
     compaction. This is a physical realization error, not a change to the
     budget-to-log-epsilon pushforward algebra.
-90. **DENSE-PDF-DISCONNECTED-01 — the bounded dense-PDF selector has no live
-    producer route.** `_selected_only_layout_preparation` admits only uniform,
-    fine-to-coarse, and source-owned producers to compact planning. Both
-    current-full-frontier and frozen-online epsilon producers therefore force
-    explicit complete-layout construction and enter the explicit selector's
-    two global complete-row sorts. The implemented bounded dense race is
-    reachable only when `compact_coefficient_row_pdf_race_prefix` receives a
-    raw dense tensor, while both live compact callers construct
-    `PackedCompactCoefficientRowPDF`. Thus the earlier **PDF-05** closure is
-    false for the producer that needs it: dead bounded code coexists with the
-    old unbounded live path. Epsilon producers must address their complete-row
-    PDF against the implicit layout and call the one bounded dense race before
-    acquisition; then the explicit full-sort route and dead disconnection must
-    be deleted.
+90. **EPSILON-DENSE-DISCONNECTED-01 — epsilon cannot reach the bounded
+    dense-PDF selector.** The selector is not dead: the audio prior already
+    passes its raw complete-row tensor to the bounded byte-radix route.
+    `_selected_only_layout_preparation` nevertheless sends both current and
+    frozen epsilon through complete-frontier construction. That route folds
+    every complete value, lowers edge priorities to explicit rows, and enters
+    the competing explicit selector's two global complete-row stable sorts.
+    Selected-only autoembedding separately calls a complete-PDF realization
+    function with no current/frozen epsilon case, so epsilon there is
+    unsupported rather than merely unbounded. The estimator needs a compact
+    present-edge input relation and one child-edge-to-canonical-row-segment
+    pushforward; its resulting complete-row PDF must enter the same bounded
+    race as every other dense PDF. The complete-frontier dependency, explicit
+    full-sort selector, and unsupported autoembedding branch must be deleted.
 91. **SOURCE-OWNED-PDF-DOMAIN-01 — a global producer tag denotes an
     audio-only partial function.** `_selected_only_layout_preparation` sends
     every `SourceOwnedCompleteCoefficientRowPDFProducer` through compact
@@ -2168,6 +2172,74 @@ layout was connected and is frozen here before intervention:
     relation must admit algebraic repeated segments directly; only then can
     finite-product planning retain roots plus distinct template emissions
     instead of their Cartesian product.
+94. **COMPACT-PREFIX-SECOND-IDENTITY-01 — the shared race result preserves a
+    second, representation-specific row identity.**
+    `PackedCompactCoefficientRacePrefix` carries `block_positions` and
+    `block_local_positions` beside the canonical per-document
+    `complete_row_positions`. Compact Haar and finite-product selection then
+    consume the block pair instead of unranking the canonical position through
+    their sole layout authority. The dense-PDF path must consequently rebuild
+    a complete-row-to-block inverse with `searchsorted`, and an algebraically
+    repeated segment would require an even wider inverse identity table. The
+    shared race result must cross the source boundary with document, canonical
+    complete-row position, and race rank only. Each selected source operation
+    owns the one unranking from that position into its basis coordinates; the
+    block pair and the dense inverse reconstruction must be deleted.
+95. **REPEATED-PRODUCT-PERMUTATION-01 — the existing compact permutation is
+    not a permutation of an arbitrary repeated population.**
+    `_compact_dyadic_permutation` implements arithmetic modulo a power of two
+    by masking with `count - 1`; its bijection law therefore relies on every
+    compact interval count being a power of two. A repeated segment has product
+    population `repeat_count * segment_width`, where only `segment_width` is
+    dyadic and the source-authored repeat count is arbitrary. Feeding that
+    product count to the masked function aliases positions and can omit rows.
+    The repeated race must permute the finite product coordinates themselves:
+    a reversible arbitrary-count translation/shear on the repeat coordinate
+    composed with the existing dyadic bijection on the segment coordinate.
+    It must not pretend the product cardinality is dyadic, expand the
+    root-by-emission descriptor product, sort a second identity, or use serial
+    collision repair/cycle walking.
+96. **PRIOR-REFERENCE-SUBSTITUTION-01 — the Opus telescope replaces the source
+    with its highest-rate reconstruction.** `audio_chirplet_donor_prior`
+    binds `observations[-1]` as `terminal_observation`, analyzes it as the
+    reference `C`, and treats the last ladder member as an exact
+    reconstruction by reusing `reference_values`. The rate/distortion
+    functional is defined against the original source coefficients and codec
+    reconstructions of that source. The current code instead measures
+    convergence toward high-rate Opus and forces the last distortion to zero.
+    The original PCM selection already belongs to the planned source
+    authority; it must supply the reference cover while every Opus member,
+    including the highest rate, remains an ordinary reconstruction.
+97. **PRIOR-ZERO-MASS-01 — the implemented Opus prior omits its declared
+    uniform zero-gain law.** The telescope returns raw zero weights for a
+    document when no ladder step reduces coefficient distortion, and
+    `_document_normalized_row_pdf` deliberately preserves zero mass. Such a
+    document receives only mandatory roots. The retained algebra requires
+    replacing all weights for that document with one before normalization, so
+    a zero-gain telescope induces the uniform PDF over its complete row domain.
+    This totalization is part of prior realization, not a selector fallback.
+98. **PRIOR-LADDER-RESIDENCY-01 — the function named as a stream retains every
+    decoded Opus rate at once.** `audio_chirplet_donor_prior` constructs an
+    `observations` tuple containing the entire decoded ladder before folding
+    any row cover. Its lifetime is therefore proportional to all decoded
+    rates, contrary to the bounded cover accumulator it calls. Bind the source
+    reference once, decode and accumulate one immutable rate member at a time,
+    and release it before the next member; no tuple of decoded donors belongs
+    in the realized PDF path.
+99. **PRIOR-CATALOG-COVERAGE-01 — the selectable prior coordinate has no
+    implementation for three configured source families.** Audio has an
+    immutable Opus ladder and the shared coefficientwise telescope. Haar
+    image sources have neither a current JPEG/image-codec ladder nor immutable
+    catalog alignment; motion has neither a multi-rate video ladder nor
+    coefficient reanalysis; pulse has no declared sampled-field codec or
+    quantization ladder. Historical JPEG evaluation and AVC decoder branches
+    are evidence that can be mined, but restoring their deleted coefficient
+    containers would create a second representation. Each configured source
+    must name immutable donor data that decodes to the existing
+    `PackedSampledFields` boundary and is reanalyzed through its existing basis
+    before the source-neutral telescope. Until those catalogs exist,
+    `PriorPDF` is not total and joint prior training/evaluation is not a
+    supported claim.
 
 ### 2026-09-02 second-wave closure record
 
@@ -2197,11 +2269,16 @@ the ledger above:
   imported Torch 2.13.0, Triton 3.7.1, the shared header and configuration
   path, and round-tripped both uniform and log-linear `pdf`/`budget` policies.
   The worktree was removed after collection.
-- **PDF-STAGE-MAX-01**, **DENSE-PDF-DISCONNECTED-01**,
+- **PDF-STAGE-MAX-01**, **EPSILON-DENSE-DISCONNECTED-01**,
   **SOURCE-OWNED-PDF-DOMAIN-01**, and
   **COMPACT-REPEATED-SEGMENT-01** remain open. `PriorPDF` is only the short
   policy name; this revision does not claim that the still-audio-only external
-  prior is total over a joint source population.
+  prior is total over a joint source population. The subsequent audit also
+  names **COMPACT-PREFIX-SECOND-IDENTITY-01** and
+  **REPEATED-PRODUCT-PERMUTATION-01**, plus the prior audit's
+  **PRIOR-REFERENCE-SUBSTITUTION-01**, **PRIOR-ZERO-MASS-01**,
+  **PRIOR-LADDER-RESIDENCY-01**, and **PRIOR-CATALOG-COVERAGE-01**; none has
+  yet been intervened upon.
 - Revision `3d9b1a07` closes **CHIRP-BLOCK-02** by deleting the second
   uniqueness, inverse, and replay relation for already disjoint fixed blocks.
 - Revision `f1c619ad` closes **LOSS-ACTIVE-01** by reducing the
