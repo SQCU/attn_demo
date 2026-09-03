@@ -1775,6 +1775,15 @@ layout was connected and is frozen here before intervention:
     standalone bounded autoembedding trainer. They are not duplicate Python
     definitions. No implementation intervention was made; the mistaken
     deletion agenda is withdrawn.
+56. **CHIRP-MANDATORY-01 — mandatory cardinality substituted for mandatory
+    identity.** `select_compact_finite_product_task_basis_layout` seeds closure
+    only with coefficient rows present in the sampled PDF race prefix.
+    `mandatory_row_counts` increases the prefix bound but never contributes the
+    actual stage-zero emission identities. A zero-mass or late-proposed source
+    root can therefore be absent from both closure and the selected layout.
+    Compact finite-product layout must retain the source-owned mandatory root
+    relation and union those identities with proposals before ancestor closure;
+    a count is allocation geometry, not membership.
 
 ### 2026-09-02 second-wave closure record
 
