@@ -164,9 +164,10 @@ def realize_audio_chirplet_complete_coefficient_pdf(
 
     return audio_chirplet_donor_prior(
         planned.task_basis.coefficient_layout,
+        planned.task_basis.analysis_plan,
         chirplet,
         population,
-        planned.source_authority.donor_source,
+        planned.source_authority,
         device=device,
         maximum_rows_per_cover=maximum_rows_per_cover,
     )

@@ -11,10 +11,8 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .audio_chirplet_analysis import (
+    AudioChirpletWindowAnalysisAuthority,
     compile_audio_chirplet_pcm_request,
-    compile_audio_chirplet_window_analysis_authority,
-    compile_audio_compact_frame_document_layout,
-    compile_audio_complete_frame_document_layout,
     materialize_audio_chirplet_requested_generator_rows,
 )
 from .audio_chirplet_types import AudioChirpletConfig
@@ -38,6 +36,7 @@ from .header import (
     accumulate_rate_distortion_prior_cover_,
     allocate_rate_distortion_prior_accumulator,
     initialize_rate_distortion_prior_reference_cover_,
+    packed_owner_ids,
 )
 from .dataset_service import (
     DatasetDiscoveryConfig,
@@ -186,7 +185,7 @@ def sample_audio_chirplet_source_clips(
     )
 
 
-def _materialize_audio_chirplet_donor_rate_rows(
+def _rate_rows(
     chirplet: AudioChirpletConfig,
     observation: PackedAudioClips,
     plan,
@@ -222,24 +221,48 @@ def _materialize_audio_chirplet_donor_rate_rows(
     )
 
 
+def _cover_widths(
+    layout: (
+        CompleteTaskBasisDocumentLayout
+        | PackedCompactFiniteProductTaskBasisLayout
+    ),
+    positions: torch.Tensor,
+    documents: torch.Tensor,
+) -> torch.Tensor:
+    match layout:
+        case CompleteTaskBasisDocumentLayout() as explicit:
+            return explicit.prepared.rows.valid_counts.index_select(
+                0, positions
+            )
+        case PackedCompactFiniteProductTaskBasisLayout() as compact:
+            return compact.runtime_scalar_counts.index_select(0, documents)
+
+
 def audio_chirplet_donor_prior(
     complete_layout: (
         CompleteTaskBasisDocumentLayout
         | PackedCompactFiniteProductTaskBasisLayout
     ),
+    plan: AudioChirpletWindowAnalysisAuthority,
     chirplet: AudioChirpletConfig,
     population: AudioChirpletRateAuthorityPopulation,
-    donor_source: AudioOpusDonorSourceSelection,
+    selected: AudioChirpletRateAuthoritySelection,
     *,
     device: torch.device | str,
     maximum_rows_per_cover: int,
 ) -> torch.Tensor:
-    """Stream an immutable Opus telescope to one complete-row PDF operand."""
+    """Stream an immutable Opus telescope to one complete-row PDF operand.
+
+    Original PCM supplies ``C`` for the zero-reconstruction floor and every
+    Opus rate supplies one ``C_hat[k]``. The original PCM pack and scalar
+    accumulator remain resident; only one decoded Opus pack and one bounded
+    coefficient cover are live while a rate is accumulated.
+    """
 
     donor_population = population.donor
     selection = select_audio_opus_donor_tiles(
         donor_population,
-        donor_source,
+        selected.donor_source,
         configured_bitrates=population.authority.configured_bitrates,
     )
     match complete_layout:
@@ -248,7 +271,7 @@ def audio_chirplet_donor_prior(
             document_count = target_rows.document_offsets.shape[0] - 1
             row_count = target_rows.addresses.shape[0]
             target_device = target_rows.addresses.device
-            descriptor_width = explicit_layout.prepared.geometry.descriptor_width
+            row_documents = target_rows.document_ids
         case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
             document_count = compact_layout.document_row_offsets.shape[0] - 1
             row_count = sum(
@@ -257,7 +280,9 @@ def audio_chirplet_donor_prior(
                 for emission in compact_layout.emissions
             )
             target_device = compact_layout.document_row_offsets.device
-            descriptor_width = compact_layout.geometry.descriptor_width
+            row_documents = packed_owner_ids(
+                compact_layout.document_row_offsets
+            )
     bitrate_count = selection.record_positions.shape[0] // document_count
     rate_coordinates = torch.tensor(
         population.authority.configured_bitrates,
@@ -268,89 +293,65 @@ def audio_chirplet_donor_prior(
         row_count,
         rate_coordinates,
     )
-    observations = tuple(
-        decode_audio_opus_donor_selection(
-            donor_population,
-            audio_opus_donor_rate_selection(selection, rate_position),
-            device=device,
-        )
-        for rate_position in range(bitrate_count)
-    )
-    terminal_observation = observations[-1]
-    compilation = compile_audio_chirplet_window_analysis_authority(
-        terminal_observation.samples.geometry,
-        terminal_observation.sample_ids,
-        chirplet,
-    )
-    donor_plan = compilation.analysis
-    layout_operands = {
-        "sample_rate": terminal_observation.sample_rate,
-        "descriptor_width": descriptor_width,
-    }
-    match complete_layout:
-        case CompleteTaskBasisDocumentLayout():
-            donor_layout = compile_audio_complete_frame_document_layout(
-                chirplet, compilation, **layout_operands
-            )
-        case PackedCompactFiniteProductTaskBasisLayout():
-            donor_layout = compile_audio_compact_frame_document_layout(
-                chirplet, compilation, **layout_operands
-            )
+    reference = sample_audio_chirplet_source_clips(selected, device=device)
     for begin in range(0, row_count, maximum_rows_per_cover):
+        limit = min(begin + maximum_rows_per_cover, row_count)
         positions = torch.arange(
             begin,
-            min(begin + maximum_rows_per_cover, row_count),
+            limit,
             dtype=torch.int64,
             device=target_device,
         )
-        reference_values = _materialize_audio_chirplet_donor_rate_rows(
+        document_positions = row_documents[begin:limit]
+        reference_values = _rate_rows(
             chirplet,
-            terminal_observation,
-            donor_plan,
-            donor_layout,
+            reference,
+            plan,
+            complete_layout,
             positions,
         )
-        match complete_layout:
-            case CompleteTaskBasisDocumentLayout() as explicit_layout:
-                document_positions = (
-                    explicit_layout.prepared.rows.document_ids.index_select(
-                        0, positions
-                    )
-                )
-                valid_counts = (
-                    explicit_layout.prepared.rows.valid_counts.index_select(
-                        0, positions
-                    )
-                )
-            case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
-                document_positions = torch.searchsorted(
-                    compact_layout.document_row_offsets[1:],
-                    positions,
-                    right=True,
-                )
-                valid_counts = compact_layout.runtime_scalar_counts.index_select(
-                    0, document_positions
-                )
         initialize_rate_distortion_prior_reference_cover_(
             accumulator,
             positions,
             reference_values,
-            valid_counts,
+            _cover_widths(
+                complete_layout,
+                positions,
+                document_positions,
+            ),
         )
-        for rate_position, observation in enumerate(observations):
-            match rate_position == bitrate_count - 1:
-                case True:
-                    reconstruction_values = reference_values
-                case False:
-                    reconstruction_values = (
-                        _materialize_audio_chirplet_donor_rate_rows(
-                            chirplet,
-                            observation,
-                            donor_plan,
-                            donor_layout,
-                            positions,
-                        )
-                    )
+
+    for rate_position in range(bitrate_count):
+        reconstruction = decode_audio_opus_donor_selection(
+            donor_population,
+            audio_opus_donor_rate_selection(selection, rate_position),
+            device=device,
+        )
+        for begin in range(0, row_count, maximum_rows_per_cover):
+            limit = min(begin + maximum_rows_per_cover, row_count)
+            positions = torch.arange(
+                begin,
+                limit,
+                dtype=torch.int64,
+                device=target_device,
+            )
+            document_positions = row_documents[begin:limit]
+            reference_values = _rate_rows(
+                chirplet,
+                reference,
+                plan,
+                complete_layout,
+                positions,
+            )
+            reconstruction_values = (
+                _rate_rows(
+                    chirplet,
+                    reconstruction,
+                    plan,
+                    complete_layout,
+                    positions,
+                )
+            )
             accumulate_rate_distortion_prior_cover_(
                 accumulator,
                 rate_position,
@@ -358,9 +359,28 @@ def audio_chirplet_donor_prior(
                 document_positions,
                 reference_values,
                 reconstruction_values,
-                valid_counts,
+                _cover_widths(
+                    complete_layout,
+                    positions,
+                    document_positions,
+                ),
             )
-    return accumulator.raw_complete_coefficient_row_weights
+        del reconstruction
+
+    weights = accumulator.raw_complete_coefficient_row_weights
+    document_mass = weights.new_zeros(document_count).index_add(
+        0,
+        row_documents,
+        weights,
+    )
+    return torch.where(
+        document_mass.index_select(
+            0,
+            row_documents,
+        ) > 0,
+        weights,
+        torch.ones_like(weights),
+    )
 
 
 __all__ = [

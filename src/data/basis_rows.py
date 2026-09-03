@@ -28,7 +28,12 @@ REFINED_BASIS_ROW_PROJECTION_FAMILY_ID = 1
 
 
 class PackedBasisRowLayout(NamedTuple):
-    """Value-free row identity and explicit model-boundary graph projection."""
+    """Value-free row identity and explicit model-boundary graph projection.
+
+    ``document_maximum_refinement_stages`` is the maximum stage with a present
+    coefficient row in each complete document. It remains complete-domain
+    metadata when the aligned row fields are selected or sliced.
+    """
 
     addresses: torch.Tensor
     root_span_positions: torch.Tensor
@@ -38,6 +43,7 @@ class PackedBasisRowLayout(NamedTuple):
     valid_counts: torch.Tensor
     document_ids: torch.Tensor
     document_offsets: torch.Tensor
+    document_maximum_refinement_stages: torch.Tensor
 
 
 class TaskBasisLayoutSelection(NamedTuple):
@@ -113,6 +119,12 @@ def pack_basis_row_layouts(
         ),
         document_offsets=concatenate_offsets(
             tuple(layout.document_offsets for layout in layouts)
+        ),
+        document_maximum_refinement_stages=torch.cat(
+            tuple(
+                layout.document_maximum_refinement_stages
+                for layout in layouts
+            )
         ),
     )
 
@@ -211,6 +223,9 @@ def select_basis_row_layout_positions(
         valid_counts=layout.valid_counts.index_select(0, row_positions),
         document_ids=document_ids,
         document_offsets=exclusive_prefix_offsets(document_counts),
+        document_maximum_refinement_stages=(
+            layout.document_maximum_refinement_stages
+        ),
     )
 
 
@@ -235,7 +250,10 @@ def slice_basis_layout_selection_document_span(
     row_fields = {
         field: getattr(rows, field)[row_begin:row_limit]
         for field in rows._fields
-        if field != "document_offsets"
+        if field not in (
+            "document_offsets",
+            "document_maximum_refinement_stages",
+        )
     }
     return selection._replace(
         rows=rows._replace(

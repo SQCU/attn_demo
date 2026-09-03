@@ -127,8 +127,7 @@ class PackedCompactFiniteProductTaskBasisLayout(NamedTuple):
     document_row_offsets: torch.Tensor
     mandatory_row_counts: torch.Tensor
     emission_node_row_counts: torch.Tensor
-    block_emission_positions: torch.Tensor
-    block_emission_row_origins: torch.Tensor
+    emission_row_offsets: torch.Tensor
     blocks: PackedCompactCoefficientRowBlocks
 
 
@@ -189,21 +188,29 @@ def compile_compact_finite_product_emission_layout(
             dtype=torch.int64, device=device,
         ),
     )
-    block_emissions: list[int] = []
-    block_origins: list[int] = []
     block_counts: list[int] = []
     block_documents: list[int] = []
     block_complete_origins: list[int] = []
     block_stages: list[int] = []
-    for emission_position, (emission, row_count) in enumerate(
-        zip(emissions, emission_row_count_values, strict=True)
+    document_maximum_refinement_stage_values = [0] * document_count
+    for emission, row_count in zip(
+        emissions,
+        emission_row_count_values,
+        strict=True,
     ):
+        if row_count > 0:
+            document_maximum_refinement_stage_values[
+                emission.document_position
+            ] = max(
+                document_maximum_refinement_stage_values[
+                    emission.document_position
+                ],
+                emission.stage,
+            )
         origin = 0
         for bit in range(max(row_count.bit_length() - 1, 0), -1, -1):
             count = 1 << bit
             if row_count & count:
-                block_emissions.append(emission_position)
-                block_origins.append(origin)
                 block_counts.append(count)
                 block_documents.append(emission.document_position)
                 block_complete_origins.append(emission.complete_row_origin + origin)
@@ -213,20 +220,40 @@ def compile_compact_finite_product_emission_layout(
         block_documents, dtype=torch.int64, device=device
     )
     return PackedCompactFiniteProductTaskBasisLayout(
-        emissions, root_spans, geometry, runtime_scalar_counts,
-        document_row_offsets, mandatory_row_counts,
-        node_row_counts,
-        torch.tensor(block_emissions, dtype=torch.int64, device=device),
-        torch.tensor(block_origins, dtype=torch.int64, device=device),
-        PackedCompactCoefficientRowBlocks(
-            exclusive_prefix_offsets(torch.bincount(
+        emissions=emissions,
+        root_spans=root_spans,
+        geometry=geometry,
+        runtime_scalar_counts=runtime_scalar_counts,
+        document_row_offsets=document_row_offsets,
+        mandatory_row_counts=mandatory_row_counts,
+        emission_node_row_counts=node_row_counts,
+        emission_row_offsets=exclusive_prefix_offsets(emission_row_counts),
+        blocks=PackedCompactCoefficientRowBlocks(
+            document_offsets=exclusive_prefix_offsets(torch.bincount(
                 block_documents_tensor, minlength=document_count
             )),
-            document_row_counts,
-            block_documents_tensor,
-            torch.tensor(block_counts, dtype=torch.int64, device=device),
-            torch.tensor(block_complete_origins, dtype=torch.int64, device=device),
-            torch.tensor(block_stages, dtype=torch.int64, device=device),
+            document_row_counts=document_row_counts,
+            document_ids=block_documents_tensor,
+            row_counts=torch.tensor(
+                block_counts,
+                dtype=torch.int64,
+                device=device,
+            ),
+            complete_row_origins=torch.tensor(
+                block_complete_origins,
+                dtype=torch.int64,
+                device=device,
+            ),
+            refinement_stages=torch.tensor(
+                block_stages,
+                dtype=torch.int64,
+                device=device,
+            ),
+            document_maximum_refinement_stages=torch.tensor(
+                document_maximum_refinement_stage_values,
+                dtype=torch.int64,
+                device=device,
+            ),
         ),
     )
 
@@ -742,6 +769,28 @@ def _compact_emission_closure_nodes(
     return torch.unique(local_ordinals[present], sorted=True)
 
 
+def _compact_finite_product_complete_rows(
+    layout: PackedCompactFiniteProductTaskBasisLayout,
+    documents: torch.Tensor,
+    complete_row_positions: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Unrank canonical document-local rows through the emission authority."""
+
+    global_positions = (
+        layout.document_row_offsets.index_select(0, documents)
+        + complete_row_positions
+    )
+    emission_positions = torch.searchsorted(
+        layout.emission_row_offsets[1:],
+        global_positions,
+        right=True,
+    )
+    emission_rows = global_positions - (
+        layout.emission_row_offsets.index_select(0, emission_positions)
+    )
+    return emission_positions, emission_rows
+
+
 def select_compact_finite_product_task_basis_layout(
     layout: PackedCompactFiniteProductTaskBasisLayout,
     prefix: PackedCompactCoefficientRacePrefix,
@@ -750,12 +799,11 @@ def select_compact_finite_product_task_basis_layout(
     """Materialize only activated nodes and apply the shared exact budget cut."""
 
     device = layout.document_row_offsets.device
-    emission_positions = layout.block_emission_positions.index_select(
-        0, prefix.block_positions
+    emission_positions, emission_rows = _compact_finite_product_complete_rows(
+        layout,
+        prefix.document_ids,
+        prefix.complete_row_positions,
     )
-    emission_rows = layout.block_emission_row_origins.index_select(
-        0, prefix.block_positions
-    ) + prefix.block_local_positions
     row_factors = layout.emission_node_row_counts.index_select(
         0, emission_positions
     )
@@ -944,7 +992,10 @@ def select_compact_finite_product_task_basis_layout(
                 - layout.document_row_offsets.index_select(
                     0, selected_documents
                 )
-            )
+            ),
+            document_maximum_refinement_stages=(
+                layout.blocks.document_maximum_refinement_stages
+            ),
         ),
         complete_row_storage_positions=selected_complete,
     )

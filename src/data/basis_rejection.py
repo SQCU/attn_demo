@@ -48,6 +48,7 @@ class PackedCompactCoefficientRowBlocks(NamedTuple):
 
     document_offsets: torch.Tensor
     document_row_counts: torch.Tensor
+    document_maximum_refinement_stages: torch.Tensor
     document_ids: torch.Tensor
     row_counts: torch.Tensor
     complete_row_origins: torch.Tensor
@@ -61,12 +62,10 @@ class PackedCompactCoefficientRowPDF(NamedTuple):
 
 
 class PackedCompactCoefficientRacePrefix(NamedTuple):
-    """Bounded weighted-race prefix unranked from compact intervals."""
+    """Bounded weighted-race prefix in canonical complete-row identity."""
 
     document_offsets: torch.Tensor
     document_ids: torch.Tensor
-    block_positions: torch.Tensor
-    block_local_positions: torch.Tensor
     complete_row_positions: torch.Tensor
     race_ranks: torch.Tensor
 
@@ -614,10 +613,6 @@ def _compact_coefficient_row_race_prefix(
     return PackedCompactCoefficientRacePrefix(
         document_offsets=prefix_offsets,
         document_ids=prefix_documents,
-        block_positions=slot_blocks.index_select(0, retained_order),
-        block_local_positions=block_local_positions.index_select(
-            0, retained_order
-        ),
         complete_row_positions=complete_positions.index_select(
             0, retained_order
         ),
@@ -876,24 +871,9 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
         retained_complete_positions
         - document_row_offsets.index_select(0, prefix_documents)
     )
-    block_global_ends = (
-        document_row_offsets.index_select(0, blocks.document_ids)
-        + blocks.complete_row_origins
-        + blocks.row_counts
-    )
-    block_positions = torch.searchsorted(
-        block_global_ends,
-        retained_complete_positions,
-        right=True,
-    )
     return PackedCompactCoefficientRacePrefix(
         document_offsets=prefix_offsets,
         document_ids=prefix_documents,
-        block_positions=block_positions,
-        block_local_positions=(
-            retained_local_positions
-            - blocks.complete_row_origins.index_select(0, block_positions)
-        ),
         complete_row_positions=retained_local_positions,
         race_ranks=race_ranks,
     )
@@ -1279,9 +1259,9 @@ def uniform_compact_coefficient_row_pdf(
 
 
 def _fine_to_coarse_log_linear_coefficient_row_weights(
-    document_offsets: torch.Tensor,
     document_ids: torch.Tensor,
     refinement_stages: torch.Tensor,
+    document_maximum_refinement_stages: torch.Tensor,
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
@@ -1291,7 +1271,11 @@ def _fine_to_coarse_log_linear_coefficient_row_weights(
     identities = source_identities.to(
         dtype=torch.int64, device=document_ids.device
     )
-    document_count = document_offsets.shape[0] - 1
+    maximum_stages = document_maximum_refinement_stages.to(
+        dtype=torch.int64,
+        device=document_ids.device,
+    )
+    document_count = maximum_stages.shape[0]
     match tuple(identities.shape):
         case (count,) if count == document_count:
             pass
@@ -1304,17 +1288,7 @@ def _fine_to_coarse_log_linear_coefficient_row_weights(
     endpoints = right_closed_counter_uniforms(
         0, replay_seed, 0x4C4F474C494E, identities
     )
-    maximum_stage = torch.zeros(
-        document_count, dtype=torch.int64, device=document_ids.device
-    )
-    maximum_stage.scatter_reduce_(
-        0,
-        document_ids,
-        refinement_stages,
-        reduce="amax",
-        include_self=True,
-    )
-    aligned_maximum = maximum_stage.index_select(0, document_ids)
+    aligned_maximum = maximum_stages.index_select(0, document_ids)
     fractions = torch.where(
         aligned_maximum.gt(0),
         refinement_stages.to(torch.float64)
@@ -1336,9 +1310,9 @@ def fine_to_coarse_log_linear_compact_coefficient_row_pdf(
 
     return PackedCompactCoefficientRowPDF(
         _fine_to_coarse_log_linear_coefficient_row_weights(
-            blocks.document_offsets,
             blocks.document_ids,
             blocks.refinement_stages,
+            blocks.document_maximum_refinement_stages,
             source_identities,
             replay_seed=replay_seed,
         )
@@ -1370,9 +1344,9 @@ def fine_to_coarse_log_linear_complete_coefficient_row_pdf(
     """
 
     return _fine_to_coarse_log_linear_coefficient_row_weights(
-        complete.document_offsets,
         complete.document_ids,
         complete.refinement_stages,
+        complete.document_maximum_refinement_stages,
         source_identities,
         replay_seed=replay_seed,
     )
