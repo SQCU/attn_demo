@@ -11,6 +11,7 @@ shared finite-product transform owns block restoration and coefficient analysis.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from typing import Generic, NamedTuple, TypeVar
 
 import torch
@@ -53,8 +54,10 @@ from .finite_product_chirplet import (
     compile_finite_product_chirplet_requested_values,
     compile_compact_finite_product_chirplet_structure,
     finite_product_requested_source_block_relation,
+    lower_compact_finite_product_emission_nodes,
     materialize_compact_finite_product_complete_rows,
     restore_finite_product_requested_source_blocks,
+    unrank_compact_finite_product_emission_coordinates,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -123,7 +126,6 @@ class PackedCompactFiniteProductTaskBasisLayout(NamedTuple):
     runtime_scalar_counts: torch.Tensor
     document_row_offsets: torch.Tensor
     mandatory_row_counts: torch.Tensor
-    emission_node_offsets: torch.Tensor
     emission_node_row_counts: torch.Tensor
     block_emission_positions: torch.Tensor
     block_emission_row_origins: torch.Tensor
@@ -148,15 +150,30 @@ def compile_compact_finite_product_emission_layout(
 
     device = runtime_scalar_counts.device
     document_count = runtime_scalar_counts.shape[0]
-    node_counts = torch.tensor(
-        tuple(emission.refinement_coordinates.shape[0] for emission in emissions),
-        dtype=torch.int64, device=device,
+    node_count_values = tuple(
+        math.prod(axis.shape[0] for axis in emission.coordinate_axes)
+        for emission in emissions
+    )
+    node_row_count_values = tuple(
+        emission.within_node_row_count for emission in emissions
+    )
+    emission_row_count_values = tuple(
+        node_count * node_row_count
+        for node_count, node_row_count in zip(
+            node_count_values,
+            node_row_count_values,
+            strict=True,
+        )
     )
     node_row_counts = torch.tensor(
-        tuple(int(torch.prod(emission.within_node_address_extents)) for emission in emissions),
+        node_row_count_values,
         dtype=torch.int64, device=device,
     )
-    emission_row_counts = node_counts * node_row_counts
+    emission_row_counts = torch.tensor(
+        emission_row_count_values,
+        dtype=torch.int64,
+        device=device,
+    )
     emission_documents = torch.tensor(
         tuple(emission.document_position for emission in emissions),
         dtype=torch.int64, device=device,
@@ -179,7 +196,7 @@ def compile_compact_finite_product_emission_layout(
     block_complete_origins: list[int] = []
     block_stages: list[int] = []
     for emission_position, (emission, row_count) in enumerate(
-        zip(emissions, emission_row_counts.to(device="cpu").tolist(), strict=True)
+        zip(emissions, emission_row_count_values, strict=True)
     ):
         origin = 0
         for bit in range(max(row_count.bit_length() - 1, 0), -1, -1):
@@ -198,7 +215,7 @@ def compile_compact_finite_product_emission_layout(
     return PackedCompactFiniteProductTaskBasisLayout(
         emissions, root_spans, geometry, runtime_scalar_counts,
         document_row_offsets, mandatory_row_counts,
-        exclusive_prefix_offsets(node_counts), node_row_counts,
+        node_row_counts,
         torch.tensor(block_emissions, dtype=torch.int64, device=device),
         torch.tensor(block_origins, dtype=torch.int64, device=device),
         PackedCompactCoefficientRowBlocks(
@@ -748,6 +765,51 @@ def compile_compact_finite_product_task_basis_document_plan(
     )
 
 
+def _compact_emission_closure_nodes(
+    emission: CompactFiniteProductCoefficientEmission,
+    closure_roots: torch.Tensor,
+    closure_stages: torch.Tensor,
+    closure_coordinates: torch.Tensor,
+) -> torch.Tensor:
+    """Resolve bounded ancestor coordinates inside one Cartesian emission."""
+
+    node_count = math.prod(axis.shape[0] for axis in emission.coordinate_axes)
+    match emission.stage:
+        case 0:
+            return torch.arange(
+                node_count,
+                dtype=torch.int64,
+                device=closure_coordinates.device,
+            )
+        case stage:
+            candidate_positions = torch.nonzero(
+                closure_roots.eq(emission.root_span_position)
+                & closure_stages.eq(stage)
+            ).flatten()
+    requested = closure_coordinates.index_select(0, candidate_positions)
+    local_coordinate_parts: list[torch.Tensor] = []
+    present = torch.ones(
+        candidate_positions.shape[0],
+        dtype=torch.bool,
+        device=closure_coordinates.device,
+    )
+    for axis_position, axis in enumerate(emission.coordinate_axes):
+        insertions = torch.searchsorted(axis, requested[:, axis_position])
+        present &= insertions.lt(axis.shape[0]) & axis.index_select(
+            0,
+            insertions.clamp_max(axis.shape[0] - 1),
+        ).eq(requested[:, axis_position])
+        local_coordinate_parts.append(insertions)
+    local_coordinates = torch.stack(tuple(local_coordinate_parts), dim=1)
+    local_ordinals = mixed_radix_ordinals(
+        local_coordinates,
+        local_coordinates.new_tensor(
+            tuple(axis.shape[0] for axis in emission.coordinate_axes)
+        ),
+    )
+    return torch.unique(local_ordinals[present], sorted=True)
+
+
 def select_compact_finite_product_task_basis_layout(
     layout: PackedCompactFiniteProductTaskBasisLayout,
     prefix: PackedCompactCoefficientRacePrefix,
@@ -768,88 +830,83 @@ def select_compact_finite_product_task_basis_layout(
     selected_local_nodes = torch.div(
         emission_rows, row_factors, rounding_mode="floor"
     )
-    selected_global_nodes = layout.emission_node_offsets.index_select(
-        0, emission_positions
-    ) + selected_local_nodes
-
-    all_coordinates = torch.cat(tuple(
-        emission.refinement_coordinates for emission in layout.emissions
-    ))
-    node_counts = layout.emission_node_offsets.diff()
-    node_roots = torch.repeat_interleave(
-        torch.tensor(
-            tuple(emission.root_span_position for emission in layout.emissions),
-            dtype=torch.int64,
-            device=device,
-        ),
-        node_counts,
-        output_size=all_coordinates.shape[0],
+    coordinate_rank = len(layout.emissions[0].coordinate_axes)
+    selected_coordinates = torch.empty(
+        (selected_local_nodes.shape[0], coordinate_rank),
+        dtype=torch.int64,
+        device=device,
     )
-    node_stages = torch.repeat_interleave(
-        torch.tensor(
-            tuple(emission.stage for emission in layout.emissions),
-            dtype=torch.int64,
-            device=device,
-        ),
-        node_counts,
-        output_size=all_coordinates.shape[0],
-    )
-    node_widths = torch.repeat_interleave(
-        torch.stack(tuple(
-            emission.axis_digit_counts for emission in layout.emissions
-        )),
-        node_counts,
-        dim=0,
-        output_size=all_coordinates.shape[0],
-    )
-    node_prefixes = torch.bitwise_right_shift(
-        all_coordinates,
-        (node_widths - node_stages[:, None]).clamp_min(0),
-    )
-    all_keys = torch.cat(
-        (node_roots[:, None], node_stages[:, None], node_prefixes), dim=1
-    )
-
-    selected_coordinates = all_coordinates.index_select(0, selected_global_nodes)
-    selected_widths = node_widths.index_select(0, selected_global_nodes)
-    selected_stages = node_stages.index_select(0, selected_global_nodes)
-    selected_roots = node_roots.index_select(0, selected_global_nodes)
-    maximum_stage = int(selected_stages.max().to(device="cpu"))
-    closure_parts = []
-    for stage in range(maximum_stage + 1):
-        live = selected_stages.ge(stage)
-        closure_parts.append(torch.cat((
-            selected_roots[live, None],
-            selected_stages.new_full((int(live.sum().to(device="cpu")), 1), stage),
-            torch.bitwise_right_shift(
-                selected_coordinates[live],
-                (selected_widths[live] - stage).clamp_min(0),
+    selected_widths = torch.empty_like(selected_coordinates)
+    selected_stages = torch.empty_like(selected_local_nodes)
+    selected_roots = torch.empty_like(selected_local_nodes)
+    for emission_position, emission in enumerate(layout.emissions):
+        positions = torch.nonzero(
+            emission_positions.eq(emission_position)
+        ).flatten()
+        selected_coordinates.index_copy_(
+            0,
+            positions,
+            unrank_compact_finite_product_emission_coordinates(
+                emission,
+                selected_local_nodes.index_select(0, positions),
             ),
-        ), dim=1))
-    root_keys = torch.cat((
-        torch.arange(
-            layout.root_spans.source_root_ordinals.shape[0],
-            dtype=torch.int64,
-            device=device,
-        )[:, None],
-        torch.zeros(
-            (layout.root_spans.source_root_ordinals.shape[0], 1 + all_coordinates.shape[1]),
-            dtype=torch.int64,
-            device=device,
-        ),
-    ), dim=1)
-    closure_keys = torch.unique(
-        torch.cat((*closure_parts, root_keys)), dim=0, sorted=True
+        )
+        selected_widths.index_copy_(
+            0,
+            positions,
+            emission.axis_digit_counts[None].expand(
+                positions.shape[0], -1
+            ),
+        )
+        selected_stages.index_fill_(0, positions, emission.stage)
+        selected_roots.index_fill_(
+            0, positions, emission.root_span_position
+        )
+
+    maximum_stage = max(emission.stage for emission in layout.emissions)
+    stage_domain = torch.arange(
+        maximum_stage + 1,
+        dtype=torch.int64,
+        device=device,
     )
-    combined_inverse = torch.unique(
-        torch.cat((all_keys, closure_keys)),
+    live_ancestors = stage_domain[None] <= selected_stages[:, None]
+    closure_stages = stage_domain[None].expand(
+        selected_stages.shape[0], -1
+    )[live_ancestors]
+    closure_owners = torch.arange(
+        selected_stages.shape[0],
+        dtype=torch.int64,
+        device=device,
+    )[:, None].expand(-1, maximum_stage + 1)[live_ancestors]
+    closure_roots = selected_roots.index_select(0, closure_owners)
+    closure_widths = selected_widths.index_select(0, closure_owners)
+    owner_stages = selected_stages.index_select(0, closure_owners)
+    # Coordinates carry exactly the digits present at their authored stage.
+    # Removing the selected-to-ancestor suffix therefore depends on both
+    # stages; shifting by the declared width alone would erase a coarse row's
+    # already-valid prefix a second time.
+    closure_coordinates = torch.bitwise_right_shift(
+        selected_coordinates.index_select(0, closure_owners),
+        (
+            torch.minimum(owner_stages[:, None], closure_widths)
+            - torch.minimum(closure_stages[:, None], closure_widths)
+        ).clamp_min(0),
+    )
+    closure_keys = torch.unique(
+        torch.cat(
+            (
+                closure_roots[:, None],
+                closure_stages[:, None],
+                closure_coordinates,
+            ),
+            dim=1,
+        ),
         dim=0,
         sorted=True,
-        return_inverse=True,
-    )[1]
-    all_inverse = combined_inverse[:all_keys.shape[0]]
-    closure_inverse = combined_inverse[all_keys.shape[0]:]
-    live_nodes = torch.isin(all_inverse, closure_inverse)
+    )
+    closure_roots = closure_keys[:, 0]
+    closure_stages = closure_keys[:, 1]
+    closure_coordinates = closure_keys[:, 2:]
 
     address_parts: list[torch.Tensor] = []
     coordinate_parts: list[torch.Tensor] = []
@@ -857,17 +914,21 @@ def select_compact_finite_product_task_basis_layout(
     stage_parts: list[torch.Tensor] = []
     complete_parts: list[torch.Tensor] = []
     for emission_position, emission in enumerate(layout.emissions):
-        node_begin = layout.emission_node_offsets[emission_position]
-        local_nodes = torch.nonzero(
-            live_nodes[
-                node_begin:layout.emission_node_offsets[emission_position + 1]
-            ]
-        ).flatten()
-        factor = int(layout.emission_node_row_counts[emission_position].to(device="cpu"))
+        local_nodes = _compact_emission_closure_nodes(
+            emission,
+            closure_roots,
+            closure_stages,
+            closure_coordinates,
+        )
+        factor = emission.within_node_row_count
         within = torch.arange(factor, dtype=torch.int64, device=device)
-        addresses = emission.node_addresses.index_select(
-            0, local_nodes
-        ).repeat_interleave(factor, dim=0)
+        node_addresses, node_coordinates = (
+            lower_compact_finite_product_emission_nodes(
+                emission,
+                local_nodes,
+            )
+        )
+        addresses = node_addresses.repeat_interleave(factor, dim=0)
         if emission.within_node_address_extents.shape[0] > 0:
             address_begin = emission.within_node_address_column
             address_end = address_begin + emission.within_node_address_extents.shape[0]
@@ -878,9 +939,7 @@ def select_compact_finite_product_task_basis_layout(
         row_count = local_rows.numel()
         address_parts.append(addresses)
         coordinate_parts.append(
-            emission.refinement_coordinates.index_select(
-                0, local_nodes
-            ).repeat_interleave(factor, dim=0)
+            node_coordinates.repeat_interleave(factor, dim=0)
         )
         root_parts.append(addresses.new_full((row_count,), emission.root_span_position))
         stage_parts.append(addresses.new_full((row_count,), emission.stage))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from functools import reduce
 import math
 from typing import NamedTuple
@@ -45,12 +46,10 @@ from .header import (
     complete_task_basis_document_layout,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
-    lexicographic_relation_order,
     lower_declared_document_layout,
     materialize_compact_finite_product_complete_rows,
     mix_uint64,
     refinement_schedule_event_rows,
-    source_order_values,
     stacked_axis_records,
     unsigned_remainder,
 )
@@ -319,15 +318,15 @@ def compile_audio_chirplet_window_analysis_authority(
             ),
         )
     )
-    address_parts: list[torch.Tensor] = []
-    coordinate_parts: list[torch.Tensor] = []
-    epoch_parts: list[torch.Tensor] = []
-    document_parts: list[torch.Tensor] = []
+    coordinate_axis_parts: list[tuple[torch.Tensor, ...]] = []
+    node_address_parts: list[torch.Tensor] = []
     emission_generator_positions: list[int] = []
     emission_generator_row_origins: list[int] = []
     emission_complete_row_origins: list[int] = []
     emission_stages: list[int] = []
     generators: list[FiniteProductWindowGeneratorReference] = []
+    generator_documents: list[int] = []
+    generator_epochs: list[int] = []
     generator_row_counts: list[int] = []
     document_count = geometry.domain_extents.shape[0]
     selected_schedule = dyadic_product_schedule(
@@ -364,9 +363,14 @@ def compile_audio_chirplet_window_analysis_authority(
                         window_generator_position,
                     )
                 )
+                generator_documents.append(document)
+                generator_epochs.append(generator.root_epoch)
                 generator_row_counts.append(
                     sum(
-                        emission.coordinates.shape[0]
+                        math.prod(
+                            axis.shape[0]
+                            for axis in emission.coordinate_axes
+                        )
                         for emission in generator.pyramid.emissions
                     )
                 )
@@ -378,15 +382,13 @@ def compile_audio_chirplet_window_analysis_authority(
                 )
                 for emission in generator.pyramid.emissions:
                     stage = emission.stage
-                    coordinates = emission.coordinates
-                    time_column = coordinates[:, 0]
-                    frequency_column = coordinates[:, 1]
+                    time_axis, frequency_axis = emission.coordinate_axes
                     match stage > pyramid.engaged_time_width:
                         case True:
-                            time_column = torch.bitwise_right_shift(
+                            time_axis = torch.bitwise_right_shift(
                                 generator.local_times.index_select(
                                     0,
-                                    time_column - generator.time_offset,
+                                    time_axis - generator.time_offset,
                                 ),
                                 pyramid.declared_time_width - stage,
                             )
@@ -394,52 +396,27 @@ def compile_audio_chirplet_window_analysis_authority(
                             pass
                     match stage > pyramid.engaged_frequency_width:
                         case True:
-                            frequency_column = torch.bitwise_left_shift(
-                                frequency_column,
+                            frequency_axis = torch.bitwise_left_shift(
+                                frequency_axis,
                                 stage - pyramid.engaged_frequency_width,
                             )
                         case False:
                             pass
-                    node_count = coordinates.shape[0]
-                    device = coordinates.device
-                    address_parts.append(
+                    coordinate_axes = (time_axis, frequency_axis)
+                    node_count = math.prod(
+                        axis.shape[0] for axis in coordinate_axes
+                    )
+                    coordinate_axis_parts.append(coordinate_axes)
+                    node_address_parts.append(
                         torch.stack(
                             (
-                                torch.full(
-                                    (node_count,),
-                                    window.window_family,
-                                    dtype=torch.int64,
-                                    device=device,
+                                representative_rate.new_tensor(
+                                    window.window_family
                                 ),
-                                slot_base
-                                + torch.arange(
-                                    node_count,
-                                    dtype=torch.int64,
-                                    device=device,
-                                ),
-                                frequency_column,
-                                representative_rate.expand(node_count),
-                            ),
-                            dim=1,
-                        )
-                    )
-                    coordinate_parts.append(
-                        torch.stack((time_column, frequency_column), dim=1)
-                    )
-                    epoch_parts.append(
-                        torch.full(
-                            (node_count,),
-                            generator.root_epoch,
-                            dtype=torch.int64,
-                            device=device,
-                        )
-                    )
-                    document_parts.append(
-                        torch.full(
-                            (node_count,),
-                            document,
-                            dtype=torch.int64,
-                            device=device,
+                                representative_rate.new_tensor(slot_base),
+                                representative_rate.new_zeros(()),
+                                representative_rate[0],
+                            )
                         )
                     )
                     emission_generator_positions.append(generator_position)
@@ -449,26 +426,35 @@ def compile_audio_chirplet_window_analysis_authority(
                     slot_base += node_count
                     generator_row_origin += node_count
                     document_row_count += node_count
-    root_epochs_by_row = torch.cat(epoch_parts)
-    document_ids = torch.cat(document_parts)
-    unique_roots, inverse = torch.unique(
-        torch.stack((document_ids, root_epochs_by_row), dim=1),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
+    root_identities = tuple(
+        sorted(
+            set(
+                zip(
+                    generator_documents,
+                    generator_epochs,
+                    strict=True,
+                )
+            )
+        )
     )
-    root_order = lexicographic_relation_order(unique_roots)
-    old_to_new = source_order_values(
-        torch.arange(
-            root_order.shape[0],
-            dtype=torch.int64,
-            device=root_order.device,
-        ),
-        root_order,
+    root_documents = torch.tensor(
+        tuple(document for document, _epoch in root_identities),
+        dtype=torch.int64,
+        device=geometry.domain_extents.device,
     )
-    ordered_roots = unique_roots.index_select(0, root_order)
-    root_documents = ordered_roots[:, 0]
-    root_epochs = ordered_roots[:, 1]
+    root_epochs = torch.tensor(
+        tuple(epoch for _document, epoch in root_identities),
+        dtype=torch.int64,
+        device=geometry.domain_extents.device,
+    )
+    generator_root_positions = tuple(
+        bisect_left(root_identities, identity)
+        for identity in zip(
+            generator_documents,
+            generator_epochs,
+            strict=True,
+        )
+    )
     root_offsets = exclusive_prefix_offsets(
         torch.bincount(root_documents, minlength=document_count)
     )
@@ -485,7 +471,6 @@ def compile_audio_chirplet_window_analysis_authority(
         document_ids=root_documents,
         document_offsets=root_offsets,
     )
-    root_span_rows = old_to_new.index_select(0, inverse)
     generator_row_offsets = exclusive_prefix_offsets(
         torch.tensor(
             generator_row_counts,
@@ -505,36 +490,40 @@ def compile_audio_chirplet_window_analysis_authority(
             analysis_plan=analysis,
             emissions=tuple(
                 CompactFiniteProductCoefficientEmission(
-                    document_position=int(document_part[0].to(device="cpu")),
+                    document_position=generator_documents[generator_position],
                     generator_position=generator_position,
                     generator_row_origin=generator_row_origin,
                     complete_row_origin=complete_row_origin,
-                    root_span_position=int(root_part[0].to(device="cpu")),
+                    root_span_position=int(root_position),
                     stage=stage,
                     axis_digit_counts=axis_digit_counts,
-                    node_addresses=address_part,
-                    refinement_coordinates=coordinate_part,
+                    coordinate_axes=coordinate_axes,
+                    node_address=node_address,
+                    node_ordinal_address_column=1,
+                    coordinate_address_columns=(-1, 2),
                     within_node_address_column=0,
                     within_node_address_extents=torch.empty(
                         0,
                         dtype=torch.int64,
                         device=geometry.domain_extents.device,
                     ),
+                    within_node_row_count=1,
                 )
                 for (
-                    address_part,
-                    coordinate_part,
-                    document_part,
-                    root_part,
+                    coordinate_axes,
+                    node_address,
+                    root_position,
                     generator_position,
                     generator_row_origin,
                     complete_row_origin,
                     stage,
                 ) in zip(
-                    address_parts,
-                    coordinate_parts,
-                    document_parts,
-                    torch.split(root_span_rows, tuple(part.shape[0] for part in address_parts)),
+                    coordinate_axis_parts,
+                    node_address_parts,
+                    tuple(
+                        generator_root_positions[generator_position]
+                        for generator_position in emission_generator_positions
+                    ),
                     emission_generator_positions,
                     emission_generator_row_origins,
                     emission_complete_row_origins,
