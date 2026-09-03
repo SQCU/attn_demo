@@ -831,6 +831,86 @@ def _node_activation_ranks(
     return activation_ranks
 
 
+def select_activation_rank_node_budget(
+    document_race_offsets: torch.Tensor,
+    node_document_ids: torch.Tensor,
+    node_activation_ranks: torch.Tensor,
+    node_costs: torch.Tensor,
+    minimum_retained_nodes: torch.Tensor,
+    document_budgets: torch.Tensor,
+) -> torch.Tensor:
+    """Apply one scalar budget cut to document-local node activations.
+
+    ``node_activation_ranks`` gives each node's earliest document-local race
+    rank.  ``node_costs`` gives its scalar charge, while
+    ``minimum_retained_nodes`` names the already-closed unavoidable floor.
+    The reduction aggregates every non-floor charge at its activation rank,
+    admits the longest cumulative prefix beneath ``max(floor, budget)``, and
+    returns the retained-node mask.  It depends on no basis geometry or graph
+    representation; explicit and implicit topologies supply only these scalar
+    relations.
+    """
+
+    device = document_race_offsets.device
+    document_count = document_race_offsets.shape[0] - 1
+    node_documents = node_document_ids.to(dtype=torch.int64, device=device)
+    activation_ranks = node_activation_ranks.to(
+        dtype=torch.int64,
+        device=device,
+    )
+    costs = node_costs.to(dtype=torch.int64, device=device)
+    floor = minimum_retained_nodes.to(dtype=torch.bool, device=device)
+
+    floor_costs = costs.new_zeros(document_count)
+    floor_costs.index_add_(
+        0,
+        node_documents[floor],
+        costs[floor],
+    )
+
+    document_race_counts = document_race_offsets.diff()
+    activates = ~floor & activation_ranks.lt(
+        document_race_counts.index_select(0, node_documents)
+    )
+    activation_slots = document_race_offsets.index_select(
+        0,
+        node_documents[activates],
+    ) + activation_ranks[activates]
+    race_slot_count = int(document_race_offsets[-1].to(device="cpu"))
+    activation_costs = costs.new_zeros(race_slot_count)
+    activation_costs.index_add_(
+        0,
+        activation_slots,
+        costs[activates],
+    )
+
+    race_document_ids = packed_owner_ids(document_race_offsets)
+    cumulative_costs = activation_costs.cumsum(0)
+    cumulative_origins = exclusive_prefix_offsets(activation_costs).index_select(
+        0,
+        document_race_offsets[:-1],
+    )
+    document_cumulative_costs = cumulative_costs - cumulative_origins.index_select(
+        0,
+        race_document_ids,
+    )
+    budgets = document_budgets.to(dtype=torch.int64, device=device)
+    ceilings = torch.maximum(floor_costs, budgets)
+    accepted_slots = (
+        document_cumulative_costs
+        + floor_costs.index_select(0, race_document_ids)
+        <= ceilings.index_select(0, race_document_ids)
+    )
+    accepted_prefix_lengths = torch.bincount(
+        race_document_ids[accepted_slots],
+        minlength=document_count,
+    )
+    return floor | (
+        activation_ranks
+        < accepted_prefix_lengths.index_select(0, node_documents)
+    )
+
+
 def select_bounded_coefficient_row_race_prefix_budget(
     complete: CompleteTaskBasisDocumentLayout,
     row_race_ranks: torch.Tensor,
@@ -860,44 +940,13 @@ def select_bounded_coefficient_row_race_prefix_budget(
     node_documents = index.root_spans.document_ids.index_select(
         0, index.node_root_span_positions
     )
-    document_count = rows.document_offsets.shape[0] - 1
-    floor_row_counts = node_row_counts.new_zeros(document_count)
-    floor_row_counts.index_add_(
-        0,
-        node_documents[minimum_retained_nodes],
-        node_row_counts[minimum_retained_nodes],
-    )
-    row_count = rows.document_ids.shape[0]
-    activates = ~minimum_retained_nodes & node_activation_ranks.lt(row_count)
-    activation_slots = rows.document_offsets.index_select(
-        0, node_documents[activates]
-    ) + node_activation_ranks[activates]
-    activation_costs = node_row_counts.new_zeros(row_count)
-    activation_costs.index_add_(
-        0, activation_slots, node_row_counts[activates]
-    )
-    cumulative_costs = activation_costs.cumsum(0)
-    cumulative_origins = exclusive_prefix_offsets(activation_costs).index_select(
-        0, rows.document_offsets[:-1]
-    )
-    document_cumulative_costs = cumulative_costs - cumulative_origins.index_select(
-        0, rows.document_ids
-    )
-    budgets = document_budgets.to(
-        dtype=torch.int64, device=floor_row_counts.device
-    )
-    ceilings = torch.maximum(floor_row_counts, budgets)
-    accepted_slots = (
-        document_cumulative_costs
-        + floor_row_counts.index_select(0, rows.document_ids)
-        <= ceilings.index_select(0, rows.document_ids)
-    )
-    accepted_prefix_lengths = torch.bincount(
-        rows.document_ids[accepted_slots], minlength=document_count
-    )
-    retained_nodes = minimum_retained_nodes | (
-        node_activation_ranks
-        < accepted_prefix_lengths.index_select(0, node_documents)
+    retained_nodes = select_activation_rank_node_budget(
+        rows.document_offsets,
+        node_documents,
+        node_activation_ranks,
+        node_row_counts,
+        minimum_retained_nodes,
+        document_budgets,
     )
     return _realize_basis_selection_layout(
         complete,
@@ -1452,6 +1501,7 @@ __all__ = [
     "epsilon_ztc_complete_coefficient_row_pdf",
     "fine_to_coarse_log_linear_complete_coefficient_row_pdf",
     "fine_to_coarse_log_linear_compact_coefficient_row_pdf",
+    "select_activation_rank_node_budget",
     "select_coefficient_row_pdf_budget",
     "select_bounded_coefficient_row_race_prefix_budget",
     "uniform_complete_coefficient_row_pdf",
