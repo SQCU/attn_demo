@@ -1303,6 +1303,7 @@ def materialize_planned_task_basis_source_values(
                         _planned_haar_task_basis_value_request(
                             selection,
                         ),
+                        acquisition_document_interval,
                     )
                 case unsupported:
                     raise TypeError(
@@ -1323,6 +1324,7 @@ def materialize_planned_task_basis_source_values(
                         _planned_haar_task_basis_value_request(
                             selection,
                         ),
+                        acquisition_document_interval,
                         device,
                     )
                 case unsupported:

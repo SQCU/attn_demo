@@ -602,22 +602,22 @@ def plan_tinystories_haar_source(
     )
 
 
-def _project_tinystories_source_schedule(
+def _select_tinystories_source_schedule_interval(
     schedule: TinyStoriesSourceSchedule,
-    document_positions: torch.Tensor,
+    begin: int,
+    limit: int,
 ) -> TinyStoriesSourceSchedule:
-    """Project every aligned source operand to request-active documents."""
+    """Slice every aligned acquisition operand by its planned interval."""
 
+    documents = slice(begin, limit)
     records = schedule.records._make(
-        field.index_select(0, document_positions) for field in schedule.records
+        field[documents] for field in schedule.records
     )
     authored_scene = schedule.geometry.authored_scene._make(
-        field.index_select(0, document_positions)
-        for field in schedule.geometry.authored_scene
+        field[documents] for field in schedule.geometry.authored_scene
     )
     initial_query = schedule.geometry.initial_query._make(
-        field.index_select(0, document_positions)
-        for field in schedule.geometry.initial_query
+        field[documents] for field in schedule.geometry.initial_query
     )
     return schedule._replace(
         records=records,
@@ -683,32 +683,32 @@ def materialize_requested_tinystories_haar_values(
     source: TinyStoriesSource,
     plan: TinyStoriesHaarSourcePlan,
     request: HaarTaskBasisValueRequest,
+    document_interval: tuple[int, int],
     device: torch.device,
 ) -> torch.Tensor:
     """Read alpha only for selected rows and evaluate exact analytic moments."""
 
-    request_document_ids = request.document_ids.to(
-        dtype=torch.int64,
-        device=device,
-    )
-    match request_document_ids.shape[0]:
-        case 0:
-            return torch.empty((0, 3), dtype=torch.float32, device=device)
-    active_document_ids, local_document_ids = torch.unique(
-        request_document_ids,
-        sorted=True,
-        return_inverse=True,
-    )
-    active_schedule = _project_tinystories_source_schedule(
-        plan.schedule,
-        active_document_ids.to(device="cpu"),
-    )
+    begin, limit = document_interval
+    match begin, limit:
+        case 0, full_limit if full_limit == (
+            plan.schedule.records.sample_ids.shape[0]
+        ):
+            acquisition_schedule = plan.schedule
+        case _:
+            acquisition_schedule = _select_tinystories_source_schedule_interval(
+                plan.schedule,
+                begin,
+                limit,
+            )
     local_request = request._replace(
         addresses=request.addresses.to(device=device),
-        document_ids=local_document_ids,
+        document_ids=request.document_ids.to(
+            dtype=torch.int64,
+            device=device,
+        ) - begin,
     )
-    scene = _author_tinystories_text(source, active_schedule, device)
-    query = active_schedule.geometry.initial_query
+    scene = _author_tinystories_text(source, acquisition_schedule, device)
+    query = acquisition_schedule.geometry.initial_query
     analysis = compile_text_haar_analysis_plan(
         scene,
         source.scene_artifact,
@@ -728,7 +728,7 @@ def materialize_requested_tinystories_haar_values(
         analysis,
         local_request,
         tinystories_solid_background_rgb(
-            active_schedule.records.sample_ids,
+            acquisition_schedule.records.sample_ids,
             source.configuration,
             device,
         ),

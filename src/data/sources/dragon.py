@@ -523,59 +523,37 @@ def materialize_requested_dragon_haar_values(
     source: DragonSource,
     plan: DragonHaarSourcePlan,
     request: HaarTaskBasisValueRequest,
+    document_interval: tuple[int, int],
 ) -> torch.Tensor:
-    """Analyze selected rows from one dense request-active Dragon field pack.
+    """Analyze the caller-declared contiguous planned-document interval."""
 
-    A complete compact selection contains the mandatory stage-zero floor for
-    every planned document. Bounded acquisition chunks and value overlays may
-    nevertheless present only a document subset here, so the source projects
-    that active subset before materializing its necessarily complete native
-    fields for the shared selected-row Haar reduction.
-    """
-
-    request_document_ids = request.document_ids.to(
-        dtype=torch.int64,
-        device=source.execution.device,
-    )
-    match request_document_ids.shape[0]:
-        case 0:
-            return torch.empty(
-                (0, source.authority.channels),
-                dtype=source.execution.dtype,
-                device=source.execution.device,
+    begin, limit = document_interval
+    match begin, limit:
+        case 0, full_limit if full_limit == len(plan.documents):
+            acquisition_plan = plan
+        case _:
+            positions = tuple(range(begin, limit))
+            acquisition_plan = plan._replace(
+                documents=plan.documents[begin:limit],
+                source_shapes=plan.source_shapes[begin:limit],
+                analysis_schedule=select_packed_haar_analysis_schedule_documents(
+                    plan.analysis_schedule,
+                    positions,
+                ),
             )
-    active_document_ids, local_document_ids = torch.unique(
-        request_document_ids,
-        sorted=True,
-        return_inverse=True,
-    )
-    active_document_ids_cpu = active_document_ids.to(device="cpu")
-    active_document_positions = tuple(active_document_ids_cpu.tolist())
-    active_documents = tuple(
-        plan.documents[position]
-        for position in active_document_positions
-    )
-    active_schedule = select_packed_haar_analysis_schedule_documents(
-        plan.analysis_schedule,
-        active_document_positions,
-    )
     sampled_fields = materialize_dragon_evaluation_sampled_fields(
         source,
-        plan._replace(
-            documents=active_documents,
-            source_shapes=plan.source_shapes.index_select(
-                0,
-                active_document_ids_cpu,
-            ),
-            analysis_schedule=active_schedule,
-        ),
+        acquisition_plan,
         source.execution.device,
     )
     return analyze_requested_haar_sampled_fields(
         sampled_fields,
         request.addresses,
-        local_document_ids,
-        active_schedule,
+        request.document_ids.to(
+            dtype=torch.int64,
+            device=source.execution.device,
+        ) - begin,
+        acquisition_plan.analysis_schedule,
     )
 
 
