@@ -2455,6 +2455,136 @@ owns.  The following defects are named before intervention.
      stages once per distinct template, and scatter the batched disjoint leaf
      results. This changes neither the inverse algebra nor write ownership; it
      deletes per-block Python dispatch and repeated kernel launch structure.
+122. **SOURCE-SELECTION-ORCHESTRATION-01 — three integration functions repeat
+     one budget/PDF/race/layout operation.** `_select_planned_dense_pdf`,
+     `_select_planned_task_basis_source_layout`, and
+     `_select_task_basis_source_layout` each reconstruct overlapping explicit,
+     compact-Haar, and compact-finite-product branches. Budget realization,
+     race construction, and the same two compact selector calls consequently
+     appear several times. One structural-match integration operation must
+     consume the retained layout authority, realized PDF, and budgets for
+     every policy; replace all callers and delete the other orchestrators.
+123. **EPSILON-SYNTHETIC-RACE-01 — complete estimator input is manufactured by
+     pretending canonical row order is a sampled race.**
+     `_complete_compact_input_layout` constructs a full
+     `PackedCompactCoefficientRacePrefix`, assigns local row ordinals as race
+     ranks, and invokes the budget selectors solely to unrank all causal K/V
+     rows. This is not PDF sampling. One canonical-row unrank operation must
+     serve selected prefixes and complete epsilon input; the synthetic race
+     and budget pass must be deleted.
+124. **NON-EPSILON-EXPLICIT-PREPARATION-01 — ordinary autoencoding still
+     defaults every policy to the complete explicit layout.** Training and
+     checkpoint preparation request `CompleteTaskBasisLayoutPreparation`
+     before seeing that uniform, log-linear, or donor PDF can use the bounded
+     compact route. They therefore construct all row/topology data and dense
+     PDF storage even when no epsilon field is requested. Population
+     measurement is intrinsically complete; ordinary selection is not. Select
+     compact planning for every selectable PDF and construct the all-edge
+     domain only for current/frozen epsilon.
+125. **LAYOUT-STAGING-BOOLEAN-01 — empty products and a Boolean preserve the
+     deleted full-frontier vocabulary.** `CompleteTaskBasisLayoutPreparation`
+     and `BoundedTaskBasisLayoutPreparation` contain no data, are collapsed by
+     `_complete_frontier_layout_requested`, and cross source planners as
+     `complete_frontier=True/False`. Replace this procedural staging fork with
+     the one policy-selected layout authority and delete the empty products,
+     helper, Boolean operands, exports, and stale “full frontier” prose.
+126. **EDGE-GEOMETRY-REPACK-01 — epsilon input repeats document geometry and
+     support-summary construction.** `_edge_input_geometry` reimplements the
+     document energy/RMS/root-count summary from `document_lowering`, replaces
+     every field of a geometry product, then immediately unloads that product
+     into eleven `pack_basis_geometry` arguments. One source-neutral
+     row-energy-to-geometry functional and one intact geometry concatenation
+     own this construction; source integration must pass the product rather
+     than unpacking and repacking it.
+127. **DEAD-COMPLETE-SELECTION-01 — an exported selector has no caller.**
+     `complete_coefficient_row_selection_layout` only retains every node and
+     forwards to `select_nodes`; neither training nor evaluation calls it.
+     Delete the definition and both exports rather than preserving a possible
+     fallback.
+128. **EPSILON-CALLBACK-INDIRECTION-01 — checkpoint and training retain a
+     function-valued field-execution policy.** Checkpoint evaluation defines a
+     wrapper that only calls `execute_epsilon_ztc_field`, while the shared
+     forward accepts a `Callable` and training captures another closure. Field
+     evaluation is a fixed shared phase, not configuration. Call it directly,
+     return its immutable field product, and delete the callback parameter and
+     forwarding wrappers.
+129. **INFERENCE-PRODUCT-REPACK-01 — inference concatenation unloads and
+     reconstructs every field.** `pack_epsilon_ztc_inference_relations` uses
+     whole-product `_replace` calls for the outer relation and nested candidate
+     relation. This is the sole legitimate concatenation site, but it should
+     construct each packed product once from concatenated columns or invoke a
+     generic packed-relation concatenator; treating the first input as a
+     template and replacing every field obscures ownership.
+130. **AUDIO-FREQUENCY-WIDTH-01 — common-lattice frequency coordinates use a
+     smaller local schedule width.** A window of length `L < E` is placed at
+     coordinates `0, E/L, ...` on the common `E` lattice while the pyramid uses
+     only `bit_length(L-1)` stages. The missing leading shifts create no sibling
+     pairs and leave `E/L` coarse frequency roots rather than one declared
+     hierarchy. Use `bit_length(E-1)` for the explicit common-coordinate axis;
+     empty sparse stages are valid. Coordinate construction must also emit
+     exactly `L` coordinates for every admitted family rather than relying on
+     `arange(0,E,E//L)` when `L` does not divide `E`.
+131. **SPARSE-AXIS-ORDER-01 — the generic sparse fold is only correct for a
+     sorted unique input axis.** `_sparse_axis_fold` uses
+     `unique_consecutive(parent_values)` and index copies by the resulting
+     parent positions. An unsorted axis can split one parent into several rows;
+     repeated same-parity coordinates can overwrite and destroy invertibility.
+     Compile a sorted unique coordinate permutation with its leaf permutation,
+     apply it in forward and inverse placement, and reject no legal explicit
+     axis order by silently changing the tensor relation.
+132. **AUDIO-COMPLETE-POSITION-DUPLICATION-01 — audio PCM requests repeat the
+     generic complete-position projection.** Both audio and finite-product
+     request compilation branch on explicit versus compact layouts, cross the
+     serialization permutation, recover documents, subtract document offsets,
+     and unrank rows. The sole finite-product row-unrank operation must own this
+     projection; audio adds only its overlapping PCM leaf read.
+133. **AUDIO-TYPES-IN-SHARED-CORE-01 — audio-only windows remain public
+     finite-product types.** `FiniteProductWindowPyramidGenerator`,
+     `PackedFiniteProductWindowPyramidStructure`, and
+     `PackedFiniteProductWindowSupport` are constructed only for audio and
+     exported through the shared finite-product module/header. The shared
+     sparse compiler must return template plus affine placements consumed by
+     analysis and synthesis; literal audio window support stays at the audio
+     source boundary, and these shared-core exports are deleted.
+134. **FINITE-LEAF-NOMENCLATURE-01 — fine leaf coordinates are repeatedly
+     called roots beside actual causal roots.** `root_extents`,
+     `_requested_emission_root_relation`, `required_root_positions`,
+     `relation_root_positions`, and inverse locals named `root_count` denote
+     fine pyramid leaves, while `root_spans` separately denotes causal roots.
+     Rename the former relation to leaf extents/positions/values everywhere
+     and delete the old names so the two identities cannot be confused.
+135. **EMISSION-COORDINATE-RECOMPUTATION-01 — node lowering unpacks the same
+     mixed-radix ordinal once per mapped address axis.**
+     `lower_compact_finite_product_emission_nodes` first unpacks coordinates,
+     then repeats `mixed_radix_coordinates` inside its address loop. One unrank
+     returns local axis positions and physical coordinates; both graph and
+     address projection consume it. `node_address_step` and moduli are deleted
+     if the completed affine placements contain no nonzero case.
+136. **DEAD-PYRAMID-API-01 — public transform helpers have no external
+     authority.** `apply_finite_product_pyramid_values` has no caller;
+     `apply_finite_product_pyramid_inverse_values` is used only inside the
+     packed inverse plan; `FiniteProductPyramidEmission` is internal. Delete
+     the unused forward helper and exports, and make the inverse helper and
+     emission product private rather than advertising alternative entry points.
+137. **AUDIO-FORWARDING-WRAPPERS-01 — audio retains functions that only unpack
+     and repack shared plans.** `compile_requested_audio_chirplet_task_basis_values`
+     forwards plan fields, and
+     `realize_audio_chirplet_complete_coefficient_pdf` only forwards to the
+     donor fold despite its name claiming a complete-PDF implementation.
+     Replace callers with the owning operations or let the owner accept the
+     intact plan, then delete both wrappers and stale exports. Remaining audio
+     PCM request/read names must denote affine runs rather than generators.
+138. **AUDIO-EVALUATION-NONE-FALLBACK-01 — configured publication can silently
+     publish nothing.** `publish_audio_chirplet_evaluation_artifacts` returns
+     `None` when either target or reconstruction is absent. A configured
+     evaluator requires the typed pair; make absence unrepresentable at its
+     integration boundary and delete the nullable return branch.
+139. **EPSILON-MEASURE-NOMENCLATURE-01 — the remaining measure names narrate
+     their entire derivation.** `PackedDocumentLogEpsilonProbabilityMeasure`
+     and `coefficient_row_budget_distribution_log_epsilon_probability_measure`
+     preserve the same naming pathology as the deleted PDF producer hierarchy.
+     The concepts are simply `LogEpsilonMeasure` and `log_epsilon_measure`;
+     replace every caller/export and delete the long names without aliases.
 
 ### 2026-09-02 second-wave closure record
 
