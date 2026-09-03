@@ -1272,10 +1272,13 @@ Two comparison errors are also named so they are not reused as explanations:
     while retaining the exact row foreign key and declared population law.
 11. **PACKET-01 — group-fragmented packet construction.**
     `allocate_basis_autoembedding_packet` issues separate small operations per
-    source group for counts, IDs, projection families, population positions,
-    and offsets.  It re-derives the projection family from a stage predicate
-    already known by selection.  Packet storage is now bounded, but one packed
-    relation is still assembled as `O(G)` launch families.
+    source group for IDs, population positions, and offsets. Packet storage is
+    now bounded, but one packed relation is still assembled as `O(G)` launch
+    families. The minimal `TaskBasisLayoutSelection` deliberately does not
+    carry a projection-family column: the shared packet boundary is the one
+    owner that projects refinement stage to affine family. That single packed
+    `O(N)` projection is not a duplicate selection operation and must not be
+    "optimized" by restoring the superseded enriched selection schema.
 12. **CHUNK-01 — whole-selection rescans for each oversized acquisition
     chunk.**  The cold oversized path applies `nonzero` over every selected row
     and reindexes every layout column for every chunk.  Document offsets admit
@@ -1610,11 +1613,11 @@ replacement still scans the complete emission-node key relation; that
 separate post-race join is named below rather than hidden by a claim that
 bounded planning is finished.
 
-**PRECOND-01** and **PACKET-01** are only partially reduced: repeated
-construction-owned validation and duplicated packet-column filling are gone,
-but population-class scans and source-group-fragmented packet construction
-remain.  Every other identifier in the inventory remains live until a later
-revision explicitly records its deletion.
+**PRECOND-01** is closed below. **PACKET-01** remains live only for
+source-group-fragmented packing and rebasing; the shared packed projection of
+refinement stage to affine family is already at its correct single boundary.
+Every other identifier in the inventory remains live until a later revision
+explicitly records its deletion.
 
 The retained r18 profile localizes the pre-wave runtime rather than requiring
 another experiment: `_accumulate_selected_text_native_cells_kernel` consumed
