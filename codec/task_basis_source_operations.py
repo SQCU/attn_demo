@@ -612,22 +612,31 @@ def _compile_haar_task_basis_source_layout(
 ) -> CompleteTaskBasisDocumentLayout | PackedCompactHaarTaskBasisLayout:
     """Compile the explicitly requested complete or bounded Haar authority."""
 
-    match preparation:
-        case CompleteTaskBasisLayoutPreparation():
+    match preparation, layout_template_cache:
+        case CompleteTaskBasisLayoutPreparation(), complete_templates:
             return compile_haar_task_basis_layout(
                 source_shapes,
                 level_counts,
                 runtime_scalar_counts,
                 descriptor_width,
                 device,
-                template_cache=layout_template_cache,
+                template_cache=complete_templates,
             )
-        case BoundedTaskBasisLayoutPreparation():
+        case (
+            BoundedTaskBasisLayoutPreparation(),
+            TaskBasisDocumentLayoutTemplateCache() as shared_templates,
+        ):
             return compile_compact_haar_task_basis_layout(
                 source_shapes,
                 level_counts,
                 runtime_scalar_counts,
                 device,
+                shared_templates,
+            )
+        case BoundedTaskBasisLayoutPreparation(), unsupported:
+            raise TypeError(
+                "bounded Haar planning requires the run-owned layout template "
+                f"cache, got {unsupported!r}"
             )
 
 

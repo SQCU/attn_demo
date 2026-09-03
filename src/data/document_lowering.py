@@ -23,7 +23,7 @@ coefficient rows and global graph-node positions.
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import torch
 
@@ -206,6 +206,12 @@ class TaskBasisDocumentLayoutTemplateKey(NamedTuple):
     device: torch.device
 
 
+_TaskBasisDocumentLayoutTemplate = TypeVar(
+    "_TaskBasisDocumentLayoutTemplate",
+    bound=tuple,
+)
+
+
 class TaskBasisDocumentLayoutTemplateCache:
     """Run-owned immutable layouts indexed only by declared structure.
 
@@ -218,27 +224,31 @@ class TaskBasisDocumentLayoutTemplateCache:
         if maximum_template_count <= 0:
             raise ValueError("layout template capacity must be positive")
         self._maximum_template_count = maximum_template_count
-        self._layouts: dict[
-            TaskBasisDocumentLayoutTemplateKey,
-            CompleteTaskBasisDocumentLayout,
-        ] = {}
+        self._layouts: dict[TaskBasisDocumentLayoutTemplateKey, tuple] = {}
 
     def find(
         self,
         key: TaskBasisDocumentLayoutTemplateKey,
-    ) -> CompleteTaskBasisDocumentLayout | None:
+        expected_type: type[_TaskBasisDocumentLayoutTemplate],
+    ) -> _TaskBasisDocumentLayoutTemplate | None:
         match self._layouts.pop(key, None):
-            case CompleteTaskBasisDocumentLayout() as layout:
-                self._layouts[key] = layout
-                return layout
             case None:
                 return None
+            case layout if isinstance(layout, expected_type):
+                self._layouts[key] = layout
+                return layout
+            case unsupported:
+                self._layouts[key] = unsupported
+                raise TypeError(
+                    "layout template key names a different immutable product: "
+                    f"{unsupported!r}"
+                )
 
     def retain(
         self,
         key: TaskBasisDocumentLayoutTemplateKey,
-        layout: CompleteTaskBasisDocumentLayout,
-    ) -> CompleteTaskBasisDocumentLayout:
+        layout: _TaskBasisDocumentLayoutTemplate,
+    ) -> _TaskBasisDocumentLayoutTemplate:
         self._layouts.pop(key, None)
         while len(self._layouts) >= self._maximum_template_count:
             oldest = next(iter(self._layouts))

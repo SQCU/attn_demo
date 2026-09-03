@@ -31,6 +31,7 @@ from .product_refinement import (
     PackedCausalRootSpans,
     dyadic_product_morton_ranks,
     dyadic_product_schedule,
+    leading_bases,
     plane_morton_order,
     refinement_schedule_event_rows,
 )
@@ -75,6 +76,19 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
     block_plane_positions: torch.Tensor
     block_plane_local_origins: torch.Tensor
     blocks: PackedCompactCoefficientRowBlocks
+
+
+class _CompactHaarTaskBasisDocumentTemplate(NamedTuple):
+    """One immutable document view into a batched compact-layout compile."""
+
+    layout: PackedCompactHaarTaskBasisLayout
+    document_position: int
+    plane_begin: int
+    plane_limit: int
+    block_begin: int
+    block_limit: int
+    level_count: int
+    runtime_scalar_count: int
 
 
 def _haar_document_level_counts(
@@ -391,43 +405,152 @@ def compile_compact_haar_task_basis_layout(
     level_counts: int | torch.Tensor,
     runtime_scalar_count: int | torch.Tensor,
     device: torch.device | str,
+    template_cache: TaskBasisDocumentLayoutTemplateCache,
 ) -> PackedCompactHaarTaskBasisLayout:
-    """Compile dense Haar planes without enumerating their coefficient rows."""
+    """Pack cached value-free Haar plane and block declarations."""
 
     target_device = torch.device(device)
-    declared_shapes = torch.as_tensor(source_shapes, dtype=torch.int64)
+    declared_shapes = torch.as_tensor(
+        source_shapes,
+        dtype=torch.int64,
+        device="cpu",
+    )
     declared_levels = _haar_document_level_counts(
         declared_shapes,
         level_counts,
-        declared_shapes.device,
+        "cpu",
     )
     declared_scalar_counts = _haar_runtime_scalar_counts(
         runtime_scalar_count,
         declared_shapes.shape[0],
-        declared_shapes.device,
+        "cpu",
     )
-    if bool(
-        declared_levels.gt(HAAR_MAXIMUM_COMPACT_LEVEL_COUNT).any().to(
-            device="cpu"
-        )
-    ):
+    if bool(declared_levels.gt(HAAR_MAXIMUM_COMPACT_LEVEL_COUNT).any()):
         raise ValueError("compact Haar depth must fit exact int64 dyadic extents")
-    maximum_level = int(declared_levels.max().to(device="cpu"))
-    runtime_scalar_capacity = int(
-        declared_scalar_counts.max().to(device="cpu")
+    ordered_keys = []
+    declarations = {}
+    for source_shape, level_count, document_scalar_count in zip(
+        declared_shapes.tolist(),
+        declared_levels.tolist(),
+        declared_scalar_counts.tolist(),
+        strict=True,
+    ):
+        height, width = map(int, source_shape)
+        levels = int(level_count)
+        scalar_count = int(document_scalar_count)
+        key = TaskBasisDocumentLayoutTemplateKey(
+            geometry=(HAAR_SUPPORT_AXIS_COUNT, height, width),
+            refinement=(HAAR_SYNTHESIS_LEVEL_COUNT_RECORD, levels),
+            boundary=(HAAR_TEMPORAL_AXIS_COUNT, scalar_count),
+            device=target_device,
+        )
+        ordered_keys.append(key)
+        declarations.setdefault(key, ((height, width), levels, scalar_count))
+
+    templates = {}
+    missing_keys = []
+    for key in declarations:
+        match template_cache.find(key, _CompactHaarTaskBasisDocumentTemplate):
+            case _CompactHaarTaskBasisDocumentTemplate() as template:
+                templates[key] = template
+            case None:
+                missing_keys.append(key)
+    match tuple(missing_keys):
+        case ():
+            pass
+        case missing:
+            missing_declarations = tuple(declarations[key] for key in missing)
+            compiled = _compile_uncached_compact_haar_task_basis_layout(
+                tuple(declaration[0] for declaration in missing_declarations),
+                tuple(declaration[1] for declaration in missing_declarations),
+                tuple(declaration[2] for declaration in missing_declarations),
+                target_device,
+            )
+            relation_counts = tuple(
+                _compact_haar_document_relation_counts(shape, levels)
+                for shape, levels, _scalar_count in missing_declarations
+            )
+            plane_counts = tuple(counts[0] for counts in relation_counts)
+            block_counts = tuple(counts[1] for counts in relation_counts)
+            plane_bases = leading_bases(plane_counts)
+            block_bases = leading_bases(block_counts)
+            for missing_position, (
+                key,
+                (_shape, levels, scalar_count),
+                plane_begin,
+                plane_count,
+                block_begin,
+                block_count,
+            ) in enumerate(
+                zip(
+                    missing,
+                    missing_declarations,
+                    plane_bases,
+                    plane_counts,
+                    block_bases,
+                    block_counts,
+                    strict=True,
+                )
+            ):
+                template = _CompactHaarTaskBasisDocumentTemplate(
+                    layout=compiled,
+                    document_position=missing_position,
+                    plane_begin=plane_begin,
+                    plane_limit=plane_begin + plane_count,
+                    block_begin=block_begin,
+                    block_limit=block_begin + block_count,
+                    level_count=levels,
+                    runtime_scalar_count=scalar_count,
+                )
+                templates[key] = template_cache.retain(key, template)
+    return _pack_compact_haar_task_basis_layout_templates(
+        tuple(templates[key] for key in ordered_keys)
     )
-    shapes = declared_shapes.to(device=target_device)
-    levels = declared_levels.to(device=target_device)
-    scalar_counts = declared_scalar_counts.to(device=target_device)
+
+
+def _compact_haar_document_relation_counts(
+    source_shape: tuple[int, int],
+    level_count: int,
+) -> tuple[int, int]:
+    """Return exact live-plane and dyadic-block counts from CPU geometry."""
+
+    detail_shapes, root_shape = _haar_detail_shapes(source_shape, level_count)
+    row_counts = [root_shape[0] * root_shape[1]]
+    row_counts.extend(
+        height * width
+        for orientation_shapes in detail_shapes
+        for height, width in orientation_shapes
+        if height > 0 and width > 0
+    )
+    return len(row_counts), sum(row_count.bit_count() for row_count in row_counts)
+
+
+def _compile_uncached_compact_haar_task_basis_layout(
+    source_shapes: tuple[tuple[int, int], ...],
+    level_counts: tuple[int, ...],
+    runtime_scalar_counts: tuple[int, ...],
+    device: torch.device,
+) -> PackedCompactHaarTaskBasisLayout:
+    """Compile every distinct cold declaration in one vectorized relation."""
+
+    shapes = torch.tensor(source_shapes, dtype=torch.int64, device=device)
+    levels = torch.tensor(level_counts, dtype=torch.int64, device=device)
+    scalar_counts = torch.tensor(
+        runtime_scalar_counts,
+        dtype=torch.int64,
+        device=device,
+    )
+    maximum_level = max(level_counts)
+    runtime_scalar_capacity = max(runtime_scalar_counts)
     basis_rounds = torch.cat((
         levels.new_zeros(1),
         torch.arange(
-            1, maximum_level + 1, dtype=torch.int64, device=target_device
+            1, maximum_level + 1, dtype=torch.int64, device=device
         ).repeat_interleave(3),
     ))
     orientations = torch.cat((
         levels.new_zeros(1),
-        torch.arange(1, 4, dtype=torch.int64, device=target_device).repeat(
+        torch.arange(1, 4, dtype=torch.int64, device=device).repeat(
             maximum_level
         ),
     ))
@@ -436,7 +559,7 @@ def compile_compact_haar_task_basis_layout(
     plane_basis = basis_rounds[None].expand(document_count, plane_count)
     plane_orientation = orientations[None].expand_as(plane_basis)
     plane_documents = torch.arange(
-        document_count, dtype=torch.int64, device=target_device
+        document_count, dtype=torch.int64, device=device
     )[:, None].expand_as(plane_basis)
 
     root_divisors = torch.bitwise_left_shift(
@@ -509,11 +632,11 @@ def compile_compact_haar_task_basis_layout(
     live_stages = plane_stages.flatten()[live]
     live_counts = plane_row_counts.flatten()[live]
     live_plane_positions = torch.arange(
-        live_counts.shape[0], dtype=torch.int64, device=target_device
+        live_counts.shape[0], dtype=torch.int64, device=device
     )
 
     bit_ordinals = torch.arange(
-        62, -1, -1, dtype=torch.int64, device=target_device
+        62, -1, -1, dtype=torch.int64, device=device
     )
     bit_sizes = torch.bitwise_left_shift(
         torch.ones_like(bit_ordinals), bit_ordinals
@@ -561,6 +684,195 @@ def compile_compact_haar_task_basis_layout(
             row_counts=block_counts,
             complete_row_origins=block_complete_origins,
             refinement_stages=block_stages,
+        ),
+    )
+
+
+def _pack_compact_haar_task_basis_layout_templates(
+    templates: tuple[_CompactHaarTaskBasisDocumentTemplate, ...],
+) -> PackedCompactHaarTaskBasisLayout:
+    """Pack retained one-document declarations in caller document order."""
+
+    match templates:
+        case (
+            _CompactHaarTaskBasisDocumentTemplate(
+                layout=PackedCompactHaarTaskBasisLayout() as layout,
+                document_position=0,
+                plane_begin=0,
+                block_begin=0,
+            ),
+        ) if layout.source_shapes.shape[0] == 1:
+            return layout
+        case ():
+            raise ValueError("at least one compact Haar layout is required")
+        case (_first, *_rest):
+            pass
+
+    first = templates[0].layout
+    device = first.source_shapes.device
+    plane_counts = tuple(
+        template.plane_limit - template.plane_begin for template in templates
+    )
+    block_counts = tuple(
+        template.block_limit - template.block_begin for template in templates
+    )
+    plane_bases = leading_bases(plane_counts)
+    plane_counts_tensor = first.source_shapes.new_tensor(plane_counts)
+    block_counts_tensor = first.source_shapes.new_tensor(block_counts)
+    document_row_counts = torch.cat(
+        tuple(
+            template.layout.blocks.document_row_counts[
+                template.document_position : template.document_position + 1
+            ]
+            for template in templates
+        )
+    )
+    document_positions = torch.arange(
+        len(templates),
+        dtype=torch.int64,
+        device=device,
+    )
+    plane_document_ids = document_positions.repeat_interleave(
+        plane_counts_tensor,
+        output_size=sum(plane_counts),
+    )
+    block_document_ids = document_positions.repeat_interleave(
+        block_counts_tensor,
+        output_size=sum(block_counts),
+    )
+    block_plane_adjustments = first.source_shapes.new_tensor(
+        tuple(
+            plane_base - template.plane_begin
+            for plane_base, template in zip(
+                plane_bases,
+                templates,
+                strict=True,
+            )
+        )
+    ).repeat_interleave(
+        block_counts_tensor,
+        output_size=sum(block_counts),
+    )
+    return first._replace(
+        source_shapes=torch.cat(
+            tuple(
+                template.layout.source_shapes[
+                    template.document_position : template.document_position + 1
+                ]
+                for template in templates
+            )
+        ),
+        level_counts=torch.cat(
+            tuple(
+                template.layout.level_counts[
+                    template.document_position : template.document_position + 1
+                ]
+                for template in templates
+            )
+        ),
+        runtime_scalar_counts=torch.cat(
+            tuple(
+                template.layout.runtime_scalar_counts[
+                    template.document_position : template.document_position + 1
+                ]
+                for template in templates
+            )
+        ),
+        maximum_level_count=max(template.level_count for template in templates),
+        runtime_scalar_capacity=max(
+            template.runtime_scalar_count for template in templates
+        ),
+        document_row_offsets=exclusive_prefix_offsets(document_row_counts),
+        mandatory_row_counts=torch.cat(
+            tuple(
+                template.layout.mandatory_row_counts[
+                    template.document_position : template.document_position + 1
+                ]
+                for template in templates
+            )
+        ),
+        plane_document_ids=plane_document_ids,
+        plane_basis_rounds=torch.cat(
+            tuple(
+                template.layout.plane_basis_rounds[
+                    template.plane_begin : template.plane_limit
+                ]
+                for template in templates
+            )
+        ),
+        plane_orientations=torch.cat(
+            tuple(
+                template.layout.plane_orientations[
+                    template.plane_begin : template.plane_limit
+                ]
+                for template in templates
+            )
+        ),
+        plane_widths=torch.cat(
+            tuple(
+                template.layout.plane_widths[
+                    template.plane_begin : template.plane_limit
+                ]
+                for template in templates
+            )
+        ),
+        plane_complete_row_origins=torch.cat(
+            tuple(
+                template.layout.plane_complete_row_origins[
+                    template.plane_begin : template.plane_limit
+                ]
+                for template in templates
+            )
+        ),
+        block_plane_positions=(
+            torch.cat(
+                tuple(
+                    template.layout.block_plane_positions[
+                        template.block_begin : template.block_limit
+                    ]
+                    for template in templates
+                )
+            )
+            + block_plane_adjustments
+        ),
+        block_plane_local_origins=torch.cat(
+            tuple(
+                template.layout.block_plane_local_origins[
+                    template.block_begin : template.block_limit
+                ]
+                for template in templates
+            )
+        ),
+        blocks=first.blocks._replace(
+            document_offsets=exclusive_prefix_offsets(
+                block_counts_tensor
+            ),
+            document_row_counts=document_row_counts,
+            document_ids=block_document_ids,
+            row_counts=torch.cat(
+                tuple(
+                    template.layout.blocks.row_counts[
+                        template.block_begin : template.block_limit
+                    ]
+                    for template in templates
+                )
+            ),
+            complete_row_origins=torch.cat(
+                tuple(
+                    template.layout.blocks.complete_row_origins[
+                        template.block_begin : template.block_limit
+                    ]
+                    for template in templates
+                )
+            ),
+            refinement_stages=torch.cat(
+                tuple(
+                    template.layout.blocks.refinement_stages[
+                        template.block_begin : template.block_limit
+                    ]
+                    for template in templates
+                )
+            ),
         ),
     )
 
@@ -1437,7 +1749,7 @@ def compile_haar_task_basis_layout(
             ),
             device=target_device,
         )
-        match shared_templates.find(key):
+        match shared_templates.find(key, CompleteTaskBasisDocumentLayout):
             case CompleteTaskBasisDocumentLayout() as layout:
                 pass
             case None:
