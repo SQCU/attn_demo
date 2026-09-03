@@ -138,6 +138,7 @@ from src.data.header import (
     prepare_basis_complete_row_value_overlay,
     select_basis_layout_positions,
     select_basis_row_layout_positions,
+    slice_basis_layout_selection_document_span,
     select_coefficient_row_pdf_budget,
     task_basis_encoder_packet,
     task_basis_autoembedding_packet,
@@ -489,6 +490,9 @@ def prepare_task_basis_autoembedding_microbatch(
             ].copy_(selected_values)
             del selected_values
             continue
+        document_row_offsets = rows.document_offsets.to(
+            device="cpu"
+        ).tolist()
         for begin in range(
             0,
             document_count,
@@ -498,17 +502,12 @@ def prepare_task_basis_autoembedding_microbatch(
                 begin + maximum_documents_per_value_acquisition,
                 document_count,
             )
-            row_positions = torch.nonzero(
-                rows.document_ids.ge(begin) & rows.document_ids.lt(limit)
-            ).flatten()
-            chunk_selection = TaskBasisLayoutSelection(
-                rows=select_basis_row_layout_positions(rows, row_positions),
-                complete_row_storage_positions=(
-                    prepared.selection.complete_row_storage_positions.index_select(
-                        0,
-                        row_positions,
-                    )
-                ),
+            row_begin = document_row_offsets[begin]
+            row_limit = document_row_offsets[limit]
+            chunk_selection = slice_basis_layout_selection_document_span(
+                prepared.selection,
+                (begin, limit),
+                (row_begin, row_limit),
             )
             selected_values = materialize_planned_task_basis_source_values(
                 prepared.member.source_case,
@@ -518,14 +517,14 @@ def prepare_task_basis_autoembedding_microbatch(
                 (begin, limit),
                 device,
             )
-            allocation.packet.values[
-                :,
-                : selected_values.shape[1],
-            ].index_copy_(
-                0,
-                row_positions + allocation.group_row_offsets[group_position],
-                selected_values,
+            destination = slice(
+                allocation.group_row_offsets[group_position] + row_begin,
+                allocation.group_row_offsets[group_position] + row_limit,
             )
+            allocation.packet.values[
+                destination,
+                : selected_values.shape[1],
+            ].copy_(selected_values)
             del selected_values
     return PreparedTaskBasisAutoembeddingMicrobatch(
         packet=allocation.packet,

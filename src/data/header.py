@@ -163,6 +163,7 @@ from .basis_rows import (
     pack_basis_row_layouts,
     select_basis_layout_positions,
     select_basis_row_layout_positions,
+    slice_basis_layout_selection_document_span,
 )
 from .document_lowering import (
     CompleteTaskBasisCoefficientStatistics,
@@ -686,6 +687,7 @@ __all__ = [
     "select_records",
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
+    "slice_basis_layout_selection_document_span",
     "select_activation_rank_node_budget",
     "select_coefficient_row_pdf_budget",
     "select_bounded_coefficient_row_race_prefix_budget",
