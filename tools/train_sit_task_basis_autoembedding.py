@@ -256,7 +256,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 case False:
                     pass
 
-            torch.cuda.synchronize(device)
             update_started = time.perf_counter()
             gradient_accumulator.zero()
             normalized_mse_sum = torch.zeros(

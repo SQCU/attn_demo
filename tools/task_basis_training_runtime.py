@@ -86,28 +86,23 @@ class _FP32MasterAdamW:
             betas=betas,
             eps=eps,
             weight_decay=weight_decay,
+            fused=True,
         )
-
-    @torch.no_grad()
-    def step(self, *, found_inf: torch.Tensor) -> None:
-        match bool(found_inf.item()):
-            case True:
-                return
-            case False:
-                pass
         for master, gradient in zip(
             self.master_parameters,
             self.gradients,
             strict=True,
         ):
             master.grad = gradient
+
+    @torch.no_grad()
+    def step(self, *, found_inf: torch.Tensor) -> None:
+        self.optimizer.found_inf = found_inf
         self.optimizer.step()
-        for parameter, master in zip(
+        torch._foreach_copy_(
             self.model_parameters,
             self.master_parameters,
-            strict=True,
-        ):
-            parameter.copy_(master)
+        )
 
     def state_dict(self) -> dict[str, object]:
         return self.optimizer.state_dict()
@@ -231,7 +226,7 @@ def finalize_fp32_training_gradients_(
             torch.ones_like(finite_scale),
         ),
     )
-    return (~gradient_finite).to(torch.int32)
+    return (~gradient_finite).to(torch.float32)
 
 
 def apply_fp32_training_optimizer_step_(
