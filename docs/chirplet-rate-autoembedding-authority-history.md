@@ -2251,6 +2251,18 @@ layout was connected and is frozen here before intervention:
     accumulator names with one short product and short fold operations. Replace
     the only caller and delete the old exports; do not add forwarding aliases
     or another audio-named PDF finalizer.
+101. **TRAINING-TELEMETRY-CONFIG-01 — the shared ten-minute training fragment
+    omits a mandatory trainer operand.** The first end-to-end execution of
+    revision `ce1f38f1` with
+    `configs/sit_motion_chirplet_autoencoding_10min_h200.json` reached
+    `train_sit_task_basis_autoembedding.train` and failed before data planning
+    with `KeyError: 'telemetry_every_steps'`. Motion, pulse, and the four-source
+    joint configuration all import `configs/training/sit_task_basis_10min.json`,
+    which owns duration and optimizer data but omits this unconditionally
+    indexed field. Audio and Haar leaf configurations separately repeat the
+    same value. The shared training fragment must own the value once and the
+    duplicate leaf keys must be deleted; a Python `.get` fallback or three
+    leaf-specific repairs would preserve the authority error.
 
 ### 2026-09-02 second-wave closure record
 
@@ -2311,6 +2323,32 @@ the ledger above:
   worktree using Torch 2.13.0/CUDA 13.0; that worktree was removed after the
   receipt. **PRIOR-FINALIZATION-OWNERSHIP-01** remains open because the generic
   zero-gain terminal law still resides in audio integration.
+- Revision `ce1f38f1` closes **REPEATED-PRODUCT-PERMUTATION-01** and the
+  fixed-block finite-product component of **COMPACT-REPEATED-SEGMENT-01**.
+  A compact segment now denotes the affine product
+  `origin + repeat * stride + local`; the counter permutation is a reversible
+  composition on arbitrary repeat and dyadic local coordinates rather than a
+  mask over their generally non-dyadic product. Consecutive roots with equal
+  effective pyramids retain one `GeneratorGroup` and one template emission
+  set. Canonical rows remain root-major, and selection, closure, address
+  lowering, and requested-value acquisition unrank them algebraically. Root
+  spans, groups, and emissions have one compact-structure authority shared by
+  audio, motion, and pulse; the selected source analysis remains opaque. The
+  old per-root generator/emission copies, generator row-offset relation,
+  duplicated compact/layout transport, and block identity maps are absent.
+  Audio presently authors singleton groups because its overlapping
+  window/rate generators need a further proof of identical affine templates;
+  **COMPACT-REPEATED-SEGMENT-01** therefore remains open for any legal audio
+  generator runs that can be shared.
+- Revision `ce1f38f1` closes **PRIOR-FINALIZATION-OWNERSHIP-01**. The shared
+  `RateDistortionFold` owns `open_rate_distortion_fold`, `set_reference_`,
+  `accumulate_rate_`, and `rate_distortion_pdf`; the old sentence-length API
+  and exports are deleted. Zero-gain totalization is now the common fold's
+  terminal operation, while audio only streams reference and donor covers.
+  The revision compiled locally and imported the joint source integration from
+  a clean pushed ws-2 worktree. The first real training invocation then exposed
+  **TRAINING-TELEMETRY-CONFIG-01** before coefficient planning; its disposable
+  runtime worktree was removed after the failure was recorded.
 - Revision `3d9b1a07` closes **CHIRP-BLOCK-02** by deleting the second
   uniqueness, inverse, and replay relation for already disjoint fixed blocks.
 - Revision `f1c619ad` closes **LOSS-ACTIVE-01** by reducing the
