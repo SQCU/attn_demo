@@ -179,6 +179,22 @@ class FiniteProductPyramidStructure(NamedTuple):
     emissions: tuple[FiniteProductPyramidEmission, ...]
 
 
+class FiniteProductPyramidInverseBlock(NamedTuple):
+    """One compiled pyramid and its positions in a packed leaf relation."""
+
+    leaf_positions: torch.Tensor
+    pyramid: FiniteProductPyramidStructure
+
+
+class FiniteProductPyramidInversePlan(NamedTuple):
+    """One source-neutral row-slot to packed-leaf inverse plan."""
+
+    blocks: tuple[FiniteProductPyramidInverseBlock, ...]
+    coefficient_slot_count: int
+    leaf_count: int
+    within_leaf_extents: tuple[int, ...]
+
+
 class PackedFiniteProductWindowSupport(NamedTuple):
     """Packed variable-length windows and their source-read operands.
 
@@ -1018,6 +1034,46 @@ def apply_finite_product_pyramid_inverse_values(
     return current
 
 
+def apply_finite_product_pyramid_inverse_plan(
+    coefficient_slots: torch.Tensor,
+    plan: FiniteProductPyramidInversePlan,
+) -> torch.Tensor:
+    """Apply one packed finite-product inverse to accumulated slot values."""
+
+    within_leaf_count = math.prod(plan.within_leaf_extents)
+    trailing = coefficient_slots.shape[1:]
+    leaves = coefficient_slots.new_zeros(
+        (
+            plan.leaf_count,
+            *plan.within_leaf_extents,
+            *trailing,
+        )
+    )
+    slot_cursor = 0
+    for block in plan.blocks:
+        root_count = block.leaf_positions.shape[0]
+        slot_count = root_count * within_leaf_count
+        restored = apply_finite_product_pyramid_inverse_values(
+            coefficient_slots[slot_cursor : slot_cursor + slot_count].reshape(
+                root_count,
+                *plan.within_leaf_extents,
+                *trailing,
+            ),
+            block.pyramid,
+        )
+        leaves.index_copy_(
+            0,
+            block.leaf_positions,
+            restored.reshape(
+                root_count,
+                *plan.within_leaf_extents,
+                *trailing,
+            ),
+        )
+        slot_cursor += slot_count
+    return leaves
+
+
 def finite_product_requested_source_block_plan(
     requested_block_ordinals: torch.Tensor,
     requested_block_offsets: torch.Tensor,
@@ -1853,13 +1909,24 @@ def _accumulate_finite_product_chirplet_document_span_(
             ),
             torch.zeros_like(effective),
         )
-        root_dense = torch.zeros(
-            root_block_count * frequency_count,
-            scalar_capacity,
-            dtype=torch.complex64,
-            device=destination.device,
+        inverse_plan = FiniteProductPyramidInversePlan(
+            blocks=(
+                FiniteProductPyramidInverseBlock(
+                    leaf_positions=torch.arange(
+                        root_block_count,
+                        dtype=torch.int64,
+                        device=destination.device,
+                    ),
+                    pyramid=pyramid,
+                ),
+            ),
+            coefficient_slot_count=root_block_count,
+            leaf_count=root_block_count,
+            within_leaf_extents=(frequency_count,),
         )
-        root_dense.index_add_(
+        coefficient_slots = complex_values.new_zeros(
+            (root_block_count * frequency_count, scalar_capacity)
+        ).index_add_(
             0,
             (
                 block_ordinals.index_select(0, root_positions) - slot_cursor
@@ -1868,13 +1935,9 @@ def _accumulate_finite_product_chirplet_document_span_(
             + frequency_ordinals.index_select(0, root_positions),
             complex_values.index_select(0, root_positions),
         )
-        root_tensor = apply_finite_product_pyramid_inverse_values(
-            root_dense.reshape(
-                root_block_count,
-                frequency_count,
-                scalar_capacity,
-            ),
-            pyramid,
+        root_tensor = apply_finite_product_pyramid_inverse_plan(
+            coefficient_slots,
+            inverse_plan,
         )
         block_start = torch.cat(
             (
@@ -1977,6 +2040,8 @@ __all__ = [
     "PackedFiniteProductRequestedSourceBlockPlan",
     "FiniteProductChirpletValueGenerator",
     "FiniteProductPyramidEmission",
+    "FiniteProductPyramidInverseBlock",
+    "FiniteProductPyramidInversePlan",
     "FiniteProductPyramidRequestedValueRelation",
     "FiniteProductPyramidStructure",
     "PackedFiniteProductBlockCoordinates",
@@ -2001,5 +2066,6 @@ __all__ = [
     "lower_compact_finite_product_emission_nodes",
     "materialize_compact_finite_product_complete_rows",
     "recovered_finite_product_chirplet_functional",
+    "apply_finite_product_pyramid_inverse_plan",
     "unrank_compact_finite_product_emission_coordinates",
 ]
