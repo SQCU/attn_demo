@@ -6,7 +6,7 @@
   ],
   "training": {
     "maximum_training_seconds": 600.0,
-    "telemetry_every_steps": 1,
+    "telemetry_every_steps": 16,
     "optimizer": {
       "learning_rate": 0.001,
       "betas": [
