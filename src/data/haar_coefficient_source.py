@@ -14,7 +14,7 @@ from .basis_rejection import (
     PackedCompactCoefficientRowBlocks,
     select_activation_rank_node_budget,
 )
-from .basis_rows import PackedBasisRowLayout
+from .basis_rows import PackedBasisRowLayout, TaskBasisLayoutSelection
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
@@ -65,7 +65,6 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
     runtime_scalar_counts: torch.Tensor
     maximum_level_count: int
     runtime_scalar_capacity: int
-    descriptor_width: int
     document_row_offsets: torch.Tensor
     mandatory_row_counts: torch.Tensor
     plane_document_ids: torch.Tensor
@@ -76,13 +75,6 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
     block_plane_positions: torch.Tensor
     block_plane_local_origins: torch.Tensor
     blocks: PackedCompactCoefficientRowBlocks
-
-
-class CompactHaarTaskBasisSelection(NamedTuple):
-    """Selected causal rows and their immutable compact-source positions."""
-
-    rows: PackedBasisRowLayout
-    complete_row_storage_positions: torch.Tensor
 
 
 def _haar_document_level_counts(
@@ -398,7 +390,6 @@ def compile_compact_haar_task_basis_layout(
     source_shapes: torch.Tensor,
     level_counts: int | torch.Tensor,
     runtime_scalar_count: int | torch.Tensor,
-    descriptor_width: int,
     device: torch.device | str,
 ) -> PackedCompactHaarTaskBasisLayout:
     """Compile dense Haar planes without enumerating their coefficient rows."""
@@ -554,7 +545,6 @@ def compile_compact_haar_task_basis_layout(
         runtime_scalar_counts=scalar_counts,
         maximum_level_count=maximum_level,
         runtime_scalar_capacity=runtime_scalar_capacity,
-        descriptor_width=descriptor_width,
         document_row_offsets=document_row_offsets,
         mandatory_row_counts=mandatory_row_counts,
         plane_document_ids=live_documents,
@@ -572,38 +562,6 @@ def compile_compact_haar_task_basis_layout(
             complete_row_origins=block_complete_origins,
             refinement_stages=block_stages,
         ),
-    )
-
-
-def _compact_haar_complete_row_positions(
-    layout: PackedCompactHaarTaskBasisLayout,
-    addresses: torch.Tensor,
-    document_ids: torch.Tensor,
-) -> torch.Tensor:
-    key_stride = 4 * (HAAR_MAXIMUM_COMPACT_LEVEL_COUNT + 1)
-    plane_keys = (
-        layout.plane_document_ids * key_stride
-        + layout.plane_basis_rounds * 4
-        + layout.plane_orientations
-    )
-    address_keys = (
-        document_ids * key_stride + addresses[:, 0] * 4 + addresses[:, 3]
-    )
-    plane_positions = torch.searchsorted(plane_keys, address_keys)
-    if plane_keys.shape[0] == 0:
-        raise ValueError("a compact Haar layout must contain coefficient planes")
-    plane_positions_in_range = plane_positions.lt(plane_keys.shape[0])
-    safe_plane_positions = plane_positions.clamp_max(plane_keys.shape[0] - 1)
-    exact_plane_keys = plane_positions_in_range & plane_keys.index_select(
-        0, safe_plane_positions
-    ).eq(address_keys)
-    if not bool(exact_plane_keys.all().to(device="cpu")):
-        raise ValueError("Haar addresses do not name compact coefficient planes")
-    return (
-        layout.plane_complete_row_origins.index_select(0, safe_plane_positions)
-        + addresses[:, 1]
-        * layout.plane_widths.index_select(0, safe_plane_positions)
-        + addresses[:, 2]
     )
 
 
@@ -923,7 +881,7 @@ def select_compact_haar_task_basis_layout(
     layout: PackedCompactHaarTaskBasisLayout,
     prefix: PackedCompactCoefficientRacePrefix,
     coefficient_row_budgets: torch.Tensor,
-) -> CompactHaarTaskBasisSelection:
+) -> TaskBasisLayoutSelection:
     """Lower one bounded race prefix directly to selected causal Haar rows.
 
     The compact complete-row ordinal is the one candidate identity throughout
@@ -1133,7 +1091,7 @@ def select_compact_haar_task_basis_layout(
     node_positions = torch.arange(
         addresses.shape[0], dtype=torch.int64, device=addresses.device
     )
-    return CompactHaarTaskBasisSelection(
+    return TaskBasisLayoutSelection(
         rows=PackedBasisRowLayout(
             addresses=addresses,
             root_span_positions=root_span_positions,
@@ -1544,7 +1502,6 @@ def complete_haar_document_support(
 
 
 __all__ = [
-    "CompactHaarTaskBasisSelection",
     "PackedCompactHaarTaskBasisLayout",
     "compile_compact_haar_task_basis_layout",
     "compile_explicit_haar_task_basis_layout",

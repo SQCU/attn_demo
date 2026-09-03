@@ -334,22 +334,8 @@ def _bind_scale_covariant_coefficient_preconditioning(
         dtype=torch.float64,
         device=device,
     )
-    match (
-        class_ids.shape,
-        bands.shape,
-        factors.shape,
-    ):
-        case (shape_a, shape_b, shape_c) if shape_a == shape_b == shape_c:
-            pass
-        case malformed:
-            raise ValueError(
-                "complete-row statistical coordinates and scale factors must "
-                f"have identical shape, received {malformed!r}"
-            )
-    if not bool((torch.isfinite(factors) & factors.gt(0.0)).all().item()):
-        raise ValueError(
-            "complete-row scale-covariant factors must be finite and positive"
-        )
+    # The named source boundary constructs these three aligned columns and
+    # owns the positivity/finiteness law for its analytic scale factors.
     log_scales = torch.empty_like(factors)
     match_counts = torch.zeros_like(class_ids)
     for entry in configuration.entries:
@@ -475,61 +461,11 @@ def bind_configured_coefficient_preconditioning(
             )
 
     population = _pack_coefficient_population_sigma(configuration, device)
-    complete_row_coordinates = boundary.statistical_coordinates
-    match (
-        population.statistical_class_ids.ndim,
-        population.resolution_band_ids.ndim,
-        population.population_root_mean_squares.ndim,
-        complete_row_coordinates.statistical_class_ids.ndim,
-        complete_row_coordinates.resolution_band_ids.ndim,
-    ):
-        case (1, 1, 1, 1, 1):
-            pass
-        case unsupported:
-            raise ValueError(
-                "coefficient population and complete-row relation columns "
-                f"must be rank one, received ranks {unsupported!r}"
-            )
-
-    match (
-        population.statistical_class_ids.shape
-        == population.resolution_band_ids.shape
-        == population.population_root_mean_squares.shape
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "coefficient population relation columns must have identical "
-                "shape"
-            )
-
-    match population.statistical_class_ids.shape[0] > 0:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "coefficient population relation must contain at least one "
-                "observed row"
-            )
-
-    match (
-        complete_row_coordinates.statistical_class_ids.shape
-        == complete_row_coordinates.resolution_band_ids.shape
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "complete-row statistical class and resolution-band columns "
-                "must have identical shape"
-            )
-
     return PackedCoefficientPreconditioning(
         population=population,
         complete_row_sigma_positions=_direct_configured_population_positions(
             population,
-            complete_row_coordinates,
+            boundary.statistical_coordinates,
             device,
         ),
     )

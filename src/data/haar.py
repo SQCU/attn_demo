@@ -337,110 +337,6 @@ def butterfly_unfold(
     )
 
 
-def requested_haar_raster_support(
-    addresses: torch.Tensor,
-    *,
-    raster_height: int,
-    raster_width: int,
-    levels: int,
-) -> tuple[
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-    torch.Tensor,
-]:
-    """Compile unique requested Haar rows into one raster-support relation.
-
-    ``addresses`` uses the source-authored
-    ``(basis_round, row, column, orientation)`` relation. The returned tensors
-    are, respectively, flattened raster positions, unique-row owner IDs,
-    orthonormal basis weights, unique-row offsets, and the inverse mapping from
-    supplied request rows to unique request rows. All relation construction
-    remains on the address device. Duplicate requests therefore share both
-    source reads and coefficient reduction while retaining their input order.
-    """
-
-    requested = addresses.to(torch.int64)
-    unique_addresses, requested_row_inverse = torch.unique(
-        requested,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    basis_rounds = unique_addresses[:, 0]
-    analysis_depths = torch.where(
-        basis_rounds.eq(0),
-        torch.full_like(basis_rounds, levels),
-        levels - basis_rounds + 1,
-    )
-    support_extents = torch.bitwise_left_shift(
-        torch.ones_like(analysis_depths),
-        analysis_depths,
-    )
-    row_starts = unique_addresses[:, 1] * support_extents
-    column_starts = unique_addresses[:, 2] * support_extents
-    row_counts = torch.minimum(
-        support_extents,
-        raster_height - row_starts,
-    )
-    column_counts = torch.minimum(
-        support_extents,
-        raster_width - column_starts,
-    )
-    support_counts = row_counts * column_counts
-    support_offsets = torch.cat(
-        (
-            support_counts.new_zeros(1),
-            support_counts.cumsum(0),
-        )
-    )
-    support_row_ids = torch.repeat_interleave(
-        torch.arange(
-            unique_addresses.shape[0],
-            dtype=torch.int64,
-            device=unique_addresses.device,
-        ),
-        support_counts,
-    )
-    support_ordinals = (
-        torch.arange(
-            support_offsets[-1],
-            dtype=torch.int64,
-            device=unique_addresses.device,
-        )
-        - support_offsets.index_select(0, support_row_ids)
-    )
-    row_extents = support_extents.index_select(0, support_row_ids)
-    live_column_counts = column_counts.index_select(0, support_row_ids)
-    local_rows = torch.div(
-        support_ordinals,
-        live_column_counts,
-        rounding_mode="floor",
-    )
-    local_columns = support_ordinals.remainder(live_column_counts)
-    row_addresses = unique_addresses.index_select(0, support_row_ids)
-    raster_rows = row_addresses[:, 1] * row_extents + local_rows
-    raster_columns = row_addresses[:, 2] * row_extents + local_columns
-    raster_positions = raster_rows * raster_width + raster_columns
-
-    support_weights = requested_haar_point_weights(
-        row_addresses,
-        raster_rows,
-        raster_columns,
-        raster_height=raster_height,
-        raster_width=raster_width,
-        levels=levels,
-    )
-    return (
-        raster_positions,
-        support_row_ids,
-        support_weights,
-        support_offsets,
-        requested_row_inverse,
-    )
-
-
 @triton.jit
 def _packed_haar_offset_owner_tl(
     positions,
@@ -812,6 +708,312 @@ def analyze_requested_haar_sampled_fields(
     return output
 
 
+@triton.jit
+def _accumulate_packed_haar_coefficients_kernel(
+    native_values,
+    coefficient_values,
+    values,
+    addresses,
+    document_ids,
+    valid_counts,
+    level_counts,
+    layer_document_offsets,
+    layer_shapes,
+    layer_value_offsets,
+    row_count,
+    DOCUMENT_COUNT: tl.constexpr,
+    SCALAR_CAPACITY: tl.constexpr,
+    VALUE_CAPACITY: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_SCALARS: tl.constexpr,
+):
+    """Scatter one decoded row span into the shared inverse-pyramid arena."""
+
+    row_positions = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    scalar_positions = tl.arange(0, BLOCK_SCALARS)
+    live_rows = row_positions < row_count
+    documents = tl.load(document_ids + row_positions, mask=live_rows, other=0)
+    address_offsets = row_positions * 4
+    basis_rounds = tl.load(addresses + address_offsets, mask=live_rows, other=0)
+    rows = tl.load(addresses + address_offsets + 1, mask=live_rows, other=0)
+    columns = tl.load(addresses + address_offsets + 2, mask=live_rows, other=0)
+    orientations = tl.load(
+        addresses + address_offsets + 3,
+        mask=live_rows,
+        other=0,
+    )
+    document_levels = tl.load(level_counts + documents, mask=live_rows, other=0)
+    layer_steps = tl.where(
+        basis_rounds == 0,
+        document_levels,
+        document_levels - basis_rounds + 1,
+    )
+    document_origins = tl.load(
+        layer_document_offsets
+        + layer_steps * (DOCUMENT_COUNT + 1)
+        + documents,
+        mask=live_rows,
+        other=0,
+    )
+    widths = tl.load(
+        layer_shapes
+        + 2 * (layer_steps * DOCUMENT_COUNT + documents)
+        + 1,
+        mask=live_rows,
+        other=1,
+    )
+    layer_positions = document_origins + rows * widths + columns
+    live_scalars = scalar_positions[None, :] < tl.load(
+        valid_counts + row_positions,
+        mask=live_rows,
+        other=0,
+    )[:, None]
+    source_offsets = (
+        row_positions[:, None] * VALUE_CAPACITY
+        + scalar_positions[None, :]
+    )
+    source = tl.load(
+        values + source_offsets,
+        mask=live_rows[:, None] & live_scalars,
+        other=0.0,
+    ).to(tl.float32)
+    native = layer_steps == 0
+    tl.atomic_add(
+        native_values
+        + layer_positions[:, None] * SCALAR_CAPACITY
+        + scalar_positions[None, :],
+        source,
+        mask=live_rows[:, None] & native[:, None] & live_scalars,
+    )
+    arena_origins = tl.load(
+        layer_value_offsets + layer_steps,
+        mask=live_rows & ~native,
+        other=0,
+    )
+    arena_rows = (
+        (arena_origins + layer_positions) * 4 + orientations
+    )
+    tl.atomic_add(
+        coefficient_values
+        + arena_rows[:, None] * SCALAR_CAPACITY
+        + scalar_positions[None, :],
+        source,
+        mask=live_rows[:, None] & ~native[:, None] & live_scalars,
+    )
+
+
+def accumulate_packed_haar_coefficients_(
+    sampled_fields: PackedSampledFields,
+    coefficient_values: torch.Tensor,
+    values: torch.Tensor,
+    addresses: torch.Tensor,
+    document_ids: torch.Tensor,
+    valid_counts: torch.Tensor,
+    schedule: PackedHaarAnalysisSchedule,
+) -> None:
+    """Accumulate decoded sparse rows without expanding their raster support."""
+
+    match values.shape[0]:
+        case 0:
+            return
+    scalar_capacity = sampled_fields.values.shape[1]
+    block_rows = 64
+    block_scalars = triton.next_power_of_2(scalar_capacity)
+    _accumulate_packed_haar_coefficients_kernel[
+        (triton.cdiv(values.shape[0], block_rows),)
+    ](
+        sampled_fields.values,
+        coefficient_values,
+        values.contiguous(),
+        addresses.to(dtype=torch.int64, device=values.device).contiguous(),
+        document_ids.to(dtype=torch.int64, device=values.device).contiguous(),
+        valid_counts.to(dtype=torch.int64, device=values.device).contiguous(),
+        schedule.level_counts,
+        schedule.layer_document_offsets,
+        schedule.layer_shapes,
+        schedule.layer_value_offsets,
+        values.shape[0],
+        DOCUMENT_COUNT=schedule.level_counts.shape[0],
+        SCALAR_CAPACITY=scalar_capacity,
+        VALUE_CAPACITY=values.shape[1],
+        BLOCK_ROWS=block_rows,
+        BLOCK_SCALARS=block_scalars,
+        num_warps=4,
+    )
+
+
+@triton.jit
+def _unfold_packed_haar_layer_kernel(
+    native_values,
+    coefficient_values,
+    level_counts,
+    layer_document_offsets,
+    layer_shapes,
+    layer_value_offsets,
+    output_value_count,
+    output_layer_step,
+    INVERSE_SQRT2_TL: tl.constexpr,
+    OUTPUT_IS_NATIVE: tl.constexpr,
+    DOCUMENT_COUNT: tl.constexpr,
+    DOCUMENT_SEARCH_STEPS: tl.constexpr,
+    SCALAR_CAPACITY: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_SCALARS: tl.constexpr,
+):
+    """Unfold one heterogeneous packed layer from coarse to fine."""
+
+    output_positions = tl.program_id(0) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    scalar_positions = tl.arange(0, BLOCK_SCALARS)
+    live_rows = output_positions < output_value_count
+    live_scalars = scalar_positions < SCALAR_CAPACITY
+    output_offsets = layer_document_offsets + output_layer_step * (
+        DOCUMENT_COUNT + 1
+    )
+    documents = _packed_haar_offset_owner_tl(
+        output_positions,
+        output_offsets,
+        DOCUMENT_COUNT,
+        DOCUMENT_SEARCH_STEPS,
+    )
+    levels = tl.load(level_counts + documents, mask=live_rows, other=0)
+    refined = levels > output_layer_step
+    output_origins = tl.load(output_offsets + documents, mask=live_rows, other=0)
+    local_positions = output_positions - output_origins
+    output_shape_positions = 2 * (
+        output_layer_step * DOCUMENT_COUNT + documents
+    )
+    output_heights = tl.load(
+        layer_shapes + output_shape_positions,
+        mask=live_rows,
+        other=1,
+    )
+    output_widths = tl.load(
+        layer_shapes + output_shape_positions + 1,
+        mask=live_rows,
+        other=1,
+    )
+    output_rows = local_positions // output_widths
+    output_columns = local_positions - output_rows * output_widths
+    parent_rows = output_rows // 2
+    parent_columns = output_columns // 2
+    parent_step = output_layer_step + 1
+    parent_offsets = layer_document_offsets + parent_step * (DOCUMENT_COUNT + 1)
+    parent_origins = tl.load(parent_offsets + documents, mask=live_rows, other=0)
+    parent_shape_positions = 2 * (parent_step * DOCUMENT_COUNT + documents)
+    parent_widths = tl.load(
+        layer_shapes + parent_shape_positions + 1,
+        mask=live_rows,
+        other=1,
+    )
+    parent_positions = parent_origins + parent_rows * parent_widths + parent_columns
+    parent_arena_origins = tl.load(
+        layer_value_offsets + parent_step,
+        mask=live_rows & refined,
+        other=0,
+    )
+    parent_arena_rows = (parent_arena_origins + parent_positions) * 4
+    coefficient_offsets = (
+        parent_arena_rows[:, None] * SCALAR_CAPACITY
+        + scalar_positions[None, :]
+    )
+    coefficient_mask = (
+        live_rows[:, None] & refined[:, None] & live_scalars[None, :]
+    )
+    approximation = tl.load(
+        coefficient_values + coefficient_offsets,
+        mask=coefficient_mask,
+        other=0.0,
+    )
+    horizontal = tl.load(
+        coefficient_values + coefficient_offsets + SCALAR_CAPACITY,
+        mask=coefficient_mask,
+        other=0.0,
+    )
+    vertical = tl.load(
+        coefficient_values + coefficient_offsets + 2 * SCALAR_CAPACITY,
+        mask=coefficient_mask,
+        other=0.0,
+    )
+    diagonal = tl.load(
+        coefficient_values + coefficient_offsets + 3 * SCALAR_CAPACITY,
+        mask=coefficient_mask,
+        other=0.0,
+    )
+    row_paired = parent_rows * 2 + 1 < output_heights
+    column_paired = parent_columns * 2 + 1 < output_widths
+    row_low = tl.where(row_paired, INVERSE_SQRT2_TL, 1.0)
+    column_low = tl.where(column_paired, INVERSE_SQRT2_TL, 1.0)
+    row_detail = row_low * tl.where((output_rows & 1) != 0, -1.0, 1.0)
+    column_detail = column_low * tl.where(
+        (output_columns & 1) != 0,
+        -1.0,
+        1.0,
+    )
+    unfolded = (
+        approximation * (row_low * column_low)[:, None]
+        + horizontal * (row_low * column_detail)[:, None]
+        + vertical * (row_detail * column_low)[:, None]
+        + diagonal * (row_detail * column_detail)[:, None]
+    )
+    store_mask = coefficient_mask
+    if OUTPUT_IS_NATIVE:
+        tl.store(
+            native_values
+            + output_positions[:, None] * SCALAR_CAPACITY
+            + scalar_positions[None, :],
+            unfolded,
+            mask=store_mask,
+        )
+    else:
+        output_arena_origin = tl.load(
+            layer_value_offsets + output_layer_step
+        )
+        output_arena_rows = (output_arena_origin + output_positions) * 4
+        tl.store(
+            coefficient_values
+            + output_arena_rows[:, None] * SCALAR_CAPACITY
+            + scalar_positions[None, :],
+            unfolded,
+            mask=store_mask,
+        )
+
+
+def synthesize_packed_haar_coefficients_(
+    sampled_fields: PackedSampledFields,
+    coefficient_values: torch.Tensor,
+    schedule: PackedHaarAnalysisSchedule,
+) -> None:
+    """Synthesize every document through one packed coarse-to-fine pyramid."""
+
+    scalar_capacity = sampled_fields.values.shape[1]
+    block_rows = 64
+    block_scalars = triton.next_power_of_2(scalar_capacity)
+    document_count = schedule.level_counts.shape[0]
+    document_search_steps = max(1, document_count.bit_length())
+    for output_layer_step in range(schedule.maximum_level_count - 1, -1, -1):
+        output_value_count = schedule.layer_value_counts[output_layer_step]
+        _unfold_packed_haar_layer_kernel[
+            (triton.cdiv(output_value_count, block_rows),)
+        ](
+            sampled_fields.values,
+            coefficient_values,
+            schedule.level_counts,
+            schedule.layer_document_offsets,
+            schedule.layer_shapes,
+            schedule.layer_value_offsets,
+            output_value_count,
+            output_layer_step,
+            INVERSE_SQRT2_TL=INVERSE_SQRT2,
+            OUTPUT_IS_NATIVE=output_layer_step == 0,
+            DOCUMENT_COUNT=document_count,
+            DOCUMENT_SEARCH_STEPS=document_search_steps,
+            SCALAR_CAPACITY=scalar_capacity,
+            BLOCK_ROWS=block_rows,
+            BLOCK_SCALARS=block_scalars,
+            num_warps=4,
+        )
+
+
 def haar_population_band_statistics(
     sampled_fields: PackedSampledFields,
     schedule: PackedHaarAnalysisSchedule,
@@ -930,83 +1132,6 @@ def haar_population_band_statistics(
     return HaarPopulationBandStatistics(sum_squares, scalar_counts)
 
 
-def requested_haar_point_weights(
-    addresses: torch.Tensor,
-    raster_rows: torch.Tensor,
-    raster_columns: torch.Tensor,
-    *,
-    raster_height: int | torch.Tensor,
-    raster_width: int | torch.Tensor,
-    levels: int | torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate aligned explicit Haar address/point incidences.
-
-    Unlike :func:`requested_haar_raster_support`, this operation never expands
-    a coefficient's rectangular raster support.  The caller supplies only the
-    point/address incidences it needs.  This is the shared unary-tail weight
-    owner for analytic sparse sources as well as sampled-raster support.
-    """
-
-    requested = addresses.to(torch.int64)
-    basis_rounds = requested[:, 0]
-    level_values = torch.as_tensor(
-        levels, dtype=torch.int64, device=requested.device
-    ).expand_as(basis_rounds)
-    raster_heights = torch.as_tensor(
-        raster_height, dtype=torch.int64, device=requested.device
-    ).expand_as(basis_rounds)
-    raster_widths = torch.as_tensor(
-        raster_width, dtype=torch.int64, device=requested.device
-    ).expand_as(basis_rounds)
-    analysis_depths = torch.where(
-        basis_rounds.eq(0),
-        level_values,
-        level_values - basis_rounds + 1,
-    )
-    orientations = requested[:, 3]
-    row_weights = _requested_haar_axis_weights(
-        raster_rows.to(torch.int64),
-        axis_extent=raster_heights,
-        analysis_depths=analysis_depths,
-        detail=torch.bitwise_and(orientations, 2).ne(0),
-        levels=level_values,
-    )
-    column_weights = _requested_haar_axis_weights(
-        raster_columns.to(torch.int64),
-        axis_extent=raster_widths,
-        analysis_depths=analysis_depths,
-        detail=torch.bitwise_and(orientations, 1).ne(0),
-        levels=level_values,
-    )
-    support_extents = torch.bitwise_left_shift(
-        torch.ones_like(analysis_depths),
-        analysis_depths,
-    )
-    row_starts = requested[:, 1] * support_extents
-    column_starts = requested[:, 2] * support_extents
-    in_support = (
-        raster_rows.to(torch.int64).ge(row_starts)
-        & raster_rows.to(torch.int64).lt(
-            torch.minimum(
-                row_starts + support_extents,
-                raster_heights,
-            )
-        )
-        & raster_columns.to(torch.int64).ge(column_starts)
-        & raster_columns.to(torch.int64).lt(
-            torch.minimum(
-                column_starts + support_extents,
-                raster_widths,
-            )
-        )
-    )
-    return torch.where(
-        in_support,
-        row_weights * column_weights,
-        row_weights.new_zeros(()),
-    )
-
-
 def requested_haar_rectangle_weights(
     addresses: torch.Tensor,
     row_starts: torch.Tensor,
@@ -1065,70 +1190,9 @@ def requested_haar_rectangle_weights(
     return output
 
 
-def _requested_haar_axis_weights(
-    sample_positions: torch.Tensor,
-    *,
-    axis_extent: int | torch.Tensor,
-    analysis_depths: torch.Tensor,
-    detail: torch.Tensor,
-    levels: int | torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate one-dimensional Haar path weights under unary tail carry."""
-
-    weights = torch.ones(
-        sample_positions.shape[0],
-        dtype=torch.float32,
-        device=sample_positions.device,
-    )
-    extent_values = torch.as_tensor(
-        axis_extent,
-        dtype=torch.int64,
-        device=sample_positions.device,
-    ).expand_as(sample_positions)
-    level_values = torch.as_tensor(
-        levels,
-        dtype=torch.int64,
-        device=sample_positions.device,
-    ).expand_as(sample_positions)
-    maximum_level_count = (
-        int(level_values.max().to(device="cpu"))
-        if level_values.shape[0]
-        else 0
-    )
-    for level in range(maximum_level_count):
-        stride = 1 << level
-        preceding_extent = torch.div(
-            extent_values + stride - 1,
-            stride,
-            rounding_mode="floor",
-        )
-        preceding_positions = torch.bitwise_right_shift(
-            sample_positions,
-            level,
-        )
-        unpaired_tail = preceding_positions.eq(preceding_extent - 1) & (
-            torch.remainder(preceding_extent, 2).to(torch.bool)
-        )
-        weights = weights * torch.where(
-            level_values.gt(level)
-            & analysis_depths.gt(level)
-            & ~unpaired_tail,
-            torch.full_like(weights, INVERSE_SQRT2),
-            torch.ones_like(weights),
-        )
-    top_child_positions = torch.bitwise_right_shift(
-        sample_positions,
-        (analysis_depths - 1).clamp_min(0),
-    )
-    return weights * torch.where(
-        detail & torch.bitwise_and(top_child_positions, 1).ne(0),
-        -torch.ones_like(weights),
-        torch.ones_like(weights),
-    )
-
-
 __all__ = [
     "INVERSE_SQRT2",
+    "accumulate_packed_haar_coefficients_",
     "analyze_requested_haar_sampled_fields",
     "haar_population_band_statistics",
     "HaarPopulationBandStatistics",
@@ -1136,7 +1200,6 @@ __all__ = [
     "PackedHaarAnalysisSchedule",
     "butterfly_fold",
     "butterfly_unfold",
-    "requested_haar_point_weights",
     "requested_haar_rectangle_weights",
-    "requested_haar_raster_support",
+    "synthesize_packed_haar_coefficients_",
 ]

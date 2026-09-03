@@ -1,16 +1,17 @@
 """One-pass selected-row accumulation of sparse Haar rectangles.
 
-The shared event functional binary-matches an already-selected address
+The shared event functional hash-matches an already-selected unique address
 relation and atomically adds one rectangle's exact Haar interval weights.
 Source-owned launchers supply rectangle geometry without creating a source-
-specific coefficient carrier. No incidence relation is counted, allocated, or
-replayed. Floating-point addition order follows accelerator scheduling, as it
-did for the former CUDA ``index_add_`` reduction; address matching and every
-individual odd-tail Haar weight remain exact.
+specific coefficient carrier. No incidence relation is counted, allocated,
+sorted, or replayed. Floating-point addition order follows accelerator
+scheduling, as it did for the former CUDA ``index_add_`` reduction; address
+matching and every individual odd-tail Haar weight remain exact.
 """
 
 from __future__ import annotations
 
+import torch
 import triton
 import triton.language as tl
 
@@ -70,9 +71,111 @@ def _axis_candidate(
 
 
 @triton.jit
-def _selected_address_position(
+def _selected_haar_address_hash(
+    document,
+    basis_round,
+    row,
+    column,
+    orientation,
+):
+    """Mix one exact selected Haar row identity into an unsigned key."""
+
+    value = document.to(tl.uint64)
+    multiplier_a = tl.full(
+        value.shape, -7046029254386353131, tl.int64
+    ).to(tl.uint64)
+    multiplier_b = tl.full(
+        value.shape, -4658895280553007687, tl.int64
+    ).to(tl.uint64)
+    multiplier_c = tl.full(
+        value.shape, -7723592293110705685, tl.int64
+    ).to(tl.uint64)
+    value = (value ^ basis_round.to(tl.uint64)) * multiplier_a
+    value = (value ^ row.to(tl.uint64)) * multiplier_b
+    value = (value ^ column.to(tl.uint64)) * multiplier_c
+    value = (value ^ orientation.to(tl.uint64)) * multiplier_a
+    value = (value ^ (value >> 30)) * multiplier_b
+    value = (value ^ (value >> 27)) * multiplier_c
+    return value ^ (value >> 31)
+
+
+@triton.jit(do_not_specialize=["selected_count"])
+def _insert_selected_haar_address_hash_kernel(
     selected_keys,
     selected_count,
+    hash_positions,
+    hash_mask: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Insert each contract-unique selected row into one open-addressed map."""
+
+    position = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = position < selected_count
+    document = tl.load(selected_keys + position * 5, mask=live, other=0)
+    basis_round = tl.load(selected_keys + position * 5 + 1, mask=live, other=0)
+    row = tl.load(selected_keys + position * 5 + 2, mask=live, other=0)
+    column = tl.load(selected_keys + position * 5 + 3, mask=live, other=0)
+    orientation = tl.load(
+        selected_keys + position * 5 + 4, mask=live, other=0
+    )
+    slot = (
+        _selected_haar_address_hash(
+            document,
+            basis_round,
+            row,
+            column,
+            orientation,
+        )
+        & hash_mask
+    ).to(tl.int64)
+    pending = live
+    empty = tl.full(position.shape, -1, tl.int64)
+    inactive_comparison = tl.full(position.shape, -2, tl.int64)
+    while tl.sum(pending.to(tl.int32), axis=0) > 0:
+        previous = tl.atomic_cas(
+            hash_positions + slot,
+            tl.where(pending, empty, inactive_comparison),
+            position.to(tl.int64),
+        )
+        inserted = pending & (previous == empty)
+        pending &= ~inserted
+        slot = tl.where(pending, (slot + 1) & hash_mask, slot)
+
+
+def selected_haar_address_hash_table(
+    selected_keys: torch.Tensor,
+) -> torch.Tensor:
+    """Index one existing unique ``[document, basis, y, x, orientation]`` relation."""
+
+    selected_count = selected_keys.shape[0]
+    capacity = 1 << max(1, (2 * selected_count - 1).bit_length())
+    positions = torch.full(
+        (capacity,),
+        -1,
+        dtype=torch.int64,
+        device=selected_keys.device,
+    )
+    if selected_count == 0:
+        return positions
+    block = 256
+    _insert_selected_haar_address_hash_kernel[
+        (triton.cdiv(selected_count, block),)
+    ](
+        selected_keys,
+        selected_count,
+        positions,
+        hash_mask=capacity - 1,
+        BLOCK=block,
+        num_warps=8,
+    )
+    return positions
+
+
+@triton.jit
+def _selected_haar_hash_position(
+    selected_keys,
+    hash_positions,
+    hash_mask: tl.constexpr,
     document,
     basis_round,
     row,
@@ -80,92 +183,73 @@ def _selected_address_position(
     orientation,
     live,
 ):
-    """Exact lexicographic lower bound in sorted ``[doc, b, y, x, o]`` rows."""
+    """Exact open-addressed lookup in unique ``[doc, b, y, x, o]`` rows."""
 
-    low = tl.zeros(document.shape, tl.int64)
-    high = selected_count.to(tl.int64) + tl.zeros(document.shape, tl.int64)
-    searching = live & (low < high)
+    slot = (
+        _selected_haar_address_hash(
+            document,
+            basis_round,
+            row,
+            column,
+            orientation,
+        )
+        & hash_mask
+    ).to(tl.int64)
+    searching = live
+    found = tl.full(document.shape, False, tl.int1)
+    selected_position = tl.zeros(document.shape, tl.int64)
     while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        middle = (low + high) // 2
+        candidate = tl.load(hash_positions + slot, mask=searching, other=-1)
+        occupied = searching & (candidate >= 0)
+        safe_candidate = tl.where(occupied, candidate, 0)
         middle_document = tl.load(
-            selected_keys + middle * 5,
-            mask=searching,
+            selected_keys + safe_candidate * 5,
+            mask=occupied,
             other=0,
         )
         middle_round = tl.load(
-            selected_keys + middle * 5 + 1,
-            mask=searching,
+            selected_keys + safe_candidate * 5 + 1,
+            mask=occupied,
             other=0,
         )
         middle_row = tl.load(
-            selected_keys + middle * 5 + 2,
-            mask=searching,
+            selected_keys + safe_candidate * 5 + 2,
+            mask=occupied,
             other=0,
         )
         middle_column = tl.load(
-            selected_keys + middle * 5 + 3,
-            mask=searching,
+            selected_keys + safe_candidate * 5 + 3,
+            mask=occupied,
             other=0,
         )
         middle_orientation = tl.load(
-            selected_keys + middle * 5 + 4,
-            mask=searching,
+            selected_keys + safe_candidate * 5 + 4,
+            mask=occupied,
             other=0,
         )
-        less = (middle_document < document) | (
+        matched = occupied & (
             (middle_document == document)
-            & (
-                (middle_round < basis_round)
-                | (
-                    (middle_round == basis_round)
-                    & (
-                        (middle_row < row)
-                        | (
-                            (middle_row == row)
-                            & (
-                                (middle_column < column)
-                                | (
-                                    (middle_column == column)
-                                    & (middle_orientation < orientation)
-                                )
-                            )
-                        )
-                    )
-                )
-            )
+            & (middle_round == basis_round)
+            & (middle_row == row)
+            & (middle_column == column)
+            & (middle_orientation == orientation)
         )
-        low = tl.where(searching & less, middle + 1, low)
-        high = tl.where(searching & ~less, middle, high)
-        searching = live & (low < high)
-
-    in_range = live & (low < selected_count)
-    found = in_range & (
-        tl.load(selected_keys + low * 5, mask=in_range, other=-1)
-        == document
-    )
-    found &= (
-        tl.load(selected_keys + low * 5 + 1, mask=in_range, other=-1)
-        == basis_round
-    )
-    found &= (
-        tl.load(selected_keys + low * 5 + 2, mask=in_range, other=-1)
-        == row
-    )
-    found &= (
-        tl.load(selected_keys + low * 5 + 3, mask=in_range, other=-1)
-        == column
-    )
-    found &= (
-        tl.load(selected_keys + low * 5 + 4, mask=in_range, other=-1)
-        == orientation
-    )
-    return low, found
+        selected_position = tl.where(
+            matched,
+            safe_candidate,
+            selected_position,
+        )
+        found |= matched
+        searching = occupied & ~matched
+        slot = tl.where(searching, (slot + 1) & hash_mask, slot)
+    return selected_position, found
 
 
 @triton.jit
-def accumulate_selected_haar_rectangle_event_tl(
+def accumulate_selected_haar_rectangle_hashed_event_tl(
     selected_keys,
-    selected_count,
+    selected_hash_positions,
+    selected_hash_mask: tl.constexpr,
     document,
     channel,
     row_start,
@@ -233,9 +317,10 @@ def accumulate_selected_haar_rectangle_event_tl(
             column_ordinal,
         )
         valid = visiting & (row < plane_height) & (column < plane_width)
-        selected_position, present = _selected_address_position(
+        selected_position, present = _selected_haar_hash_position(
             selected_keys,
-            selected_count,
+            selected_hash_positions,
+            selected_hash_mask,
             document,
             basis_round,
             row,
@@ -268,5 +353,6 @@ def accumulate_selected_haar_rectangle_event_tl(
 
 
 __all__ = [
-    "accumulate_selected_haar_rectangle_event_tl",
+    "accumulate_selected_haar_rectangle_hashed_event_tl",
+    "selected_haar_address_hash_table",
 ]

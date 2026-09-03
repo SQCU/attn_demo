@@ -40,6 +40,13 @@ class PackedBasisRowLayout(NamedTuple):
     document_offsets: torch.Tensor
 
 
+class TaskBasisLayoutSelection(NamedTuple):
+    """Selected rows and their immutable complete-source storage route."""
+
+    rows: PackedBasisRowLayout
+    complete_row_storage_positions: torch.Tensor
+
+
 def _right_zero_extend(
     values: torch.Tensor,
     column_count: int,
@@ -551,6 +558,7 @@ __all__ = [
     "PackedBasisGraphField",
     "PackedBasisLayout",
     "PackedBasisRowLayout",
+    "TaskBasisLayoutSelection",
     "PackedBasisCriticalEpsilonField",
     "PackedBasisRefinementTopology",
     "PackedBasisRows",

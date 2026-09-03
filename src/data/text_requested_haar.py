@@ -4,9 +4,10 @@ Sparse native glyph cells are reduced by document and authored lattice
 coordinate before any query geometry is applied. Chromatic channels remain
 value lanes through that reduction. Each reduced cell is mapped on demand to
 the exact half-open interval of query-grid pixel centers that the historical
-inverse sampler assigns to it. One accelerator pass binary-matches those
-rectangles to already-selected Haar rows and accumulates exact interval
-weights; it never materializes an incidence relation or expands rectangle area.
+inverse sampler assigns to it. One accelerator pass hash-matches parallel
+dyadic events to already-selected unique Haar rows and accumulates exact
+interval weights; it never materializes an incidence relation or expands
+rectangle area.
 """
 
 from __future__ import annotations
@@ -19,10 +20,11 @@ import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
 from .header import (
-    accumulate_selected_haar_rectangle_event_tl,
+    accumulate_selected_haar_rectangle_hashed_event_tl,
     HaarTaskBasisValueRequest,
     INVERSE_SQRT2,
     requested_haar_rectangle_weights,
+    selected_haar_address_hash_table,
 )
 from .sparse_renderers.text import AuthoredTextScene
 from .text_native_coverage_triton import (
@@ -46,12 +48,11 @@ class TextHaarAnalysisPlan(NamedTuple):
 
 
 @triton.jit(
-    do_not_specialize=["selected_count", "documents"],
-    do_not_specialize_on_alignment=["selected_count"],
+    do_not_specialize=["documents"],
 )
-def _accumulate_selected_text_native_cells_kernel(
+def _accumulate_selected_text_haar_events_kernel(
     selected_keys,
-    selected_count,
+    selected_hash_positions,
     native_cell_count,
     native_cell_documents,
     native_cell_rows,
@@ -68,10 +69,12 @@ def _accumulate_selected_text_native_cells_kernel(
     OPTICAL_DENSITY_SCALE: tl.constexpr,
     INVERSE_SQRT2_TL: tl.constexpr,
     MAXIMUM_LEVEL_COUNT: tl.constexpr,
+    SELECTED_HASH_MASK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     cell = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     channel = tl.program_id(1).to(tl.int64) + tl.zeros((BLOCK,), tl.int64)
+    event = tl.program_id(2).to(tl.int64) + tl.zeros((BLOCK,), tl.int64)
     cell_count = tl.load(native_cell_count)
     stride = tl.num_programs(0) * BLOCK
     visiting = cell < cell_count
@@ -83,6 +86,7 @@ def _accumulate_selected_text_native_cells_kernel(
         level_count = tl.load(
             level_counts + document, mask=live_document, other=0
         ).to(tl.int64)
+        live_document &= event < 1 + 3 * level_count
         native_row = tl.load(
             native_cell_rows + cell, mask=live_document, other=0
         ).to(tl.float32)
@@ -214,30 +218,26 @@ def _accumulate_selected_text_native_cells_kernel(
             other=0,
         ).to(tl.float32) * (1.0 / 255.0)
         delta = alpha * (foreground_channel - background_channel)
-        event = tl.zeros((BLOCK,), tl.int64)
-        live_event = live_document & (event < 1 + 3 * level_count)
-        while tl.sum(live_event.to(tl.int32), axis=0) > 0:
-            accumulate_selected_haar_rectangle_event_tl(
-                selected_keys,
-                selected_count,
-                document,
-                channel,
-                row_start,
-                row_stop,
-                column_start,
-                column_stop,
-                delta,
-                height,
-                width,
-                level_count,
-                event,
-                output_values,
-                live_event,
-                INVERSE_SQRT2_TL,
-                MAXIMUM_LEVEL_COUNT,
-            )
-            event += 1
-            live_event = live_document & (event < 1 + 3 * level_count)
+        accumulate_selected_haar_rectangle_hashed_event_tl(
+            selected_keys,
+            selected_hash_positions,
+            SELECTED_HASH_MASK,
+            document,
+            channel,
+            row_start,
+            row_stop,
+            column_start,
+            column_stop,
+            delta,
+            height,
+            width,
+            level_count,
+            event,
+            output_values,
+            live_document,
+            INVERSE_SQRT2_TL,
+            MAXIMUM_LEVEL_COUNT,
+        )
         cell += stride
         visiting = cell < cell_count
 
@@ -281,9 +281,6 @@ def materialize_requested_text_haar_values(
     request_keys = torch.cat(
         (request.document_ids[:, None], request.addresses), dim=1
     )
-    unique_keys, request_to_unique = torch.unique(
-        request_keys, dim=0, sorted=True, return_inverse=True
-    )
     request_sizes = analysis.query_grid_sizes.index_select(
         0, request.document_ids
     )
@@ -302,18 +299,19 @@ def materialize_requested_text_haar_values(
         maximum_level_count=analysis.maximum_level_count,
     )
 
-    unique_deltas = request_rgb.new_zeros((unique_keys.shape[0], 3))
+    selected_hash_positions = selected_haar_address_hash_table(request_keys)
+    selected_deltas = request_rgb.new_zeros((request_keys.shape[0], 3))
     native_cells = analysis.native_cells
     block = 64
     cell_programs = min(
         128,
         max(1, triton.cdiv(native_cells.document_ids.shape[0], block)),
     )
-    _accumulate_selected_text_native_cells_kernel[
-        (cell_programs, 3)
+    _accumulate_selected_text_haar_events_kernel[
+        (cell_programs, 3, 1 + 3 * analysis.maximum_level_count)
     ](
-        unique_keys,
-        unique_keys.shape[0],
+        request_keys,
+        selected_hash_positions,
         native_cells.logical_count,
         native_cells.document_ids,
         native_cells.native_rows,
@@ -324,18 +322,17 @@ def materialize_requested_text_haar_values(
         solid_rgb_uint8,
         analysis.query_grid_sizes,
         analysis.level_counts,
-        unique_deltas,
+        selected_deltas,
         analysis.query_grid_sizes.shape[0],
         OPTICAL_DENSITY_MASK=(1 << 21) - 1,
         OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
         INVERSE_SQRT2_TL=INVERSE_SQRT2,
         MAXIMUM_LEVEL_COUNT=analysis.maximum_level_count,
+        SELECTED_HASH_MASK=selected_hash_positions.shape[0] - 1,
         BLOCK=block,
         num_warps=4,
     )
-    return background_scales[:, None] * request_rgb + unique_deltas.index_select(
-        0, request_to_unique
-    )
+    return background_scales[:, None] * request_rgb + selected_deltas
 
 
 __all__ = [

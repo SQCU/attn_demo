@@ -360,96 +360,6 @@ def _ragged_equal_length_bucket_cumsum(
     return result
 
 
-def _compact_coefficient_race_operands(
-    blocks: PackedCompactCoefficientRowBlocks,
-    pdf: PackedCompactCoefficientRowPDF,
-    source_identities: torch.Tensor,
-    coefficient_row_budgets: torch.Tensor,
-    mandatory_row_counts: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Validate and place the shared compact PDF/budget operands once."""
-
-    block_count = blocks.row_counts.shape[0]
-    document_count = blocks.document_offsets.shape[0] - 1
-    block_columns = (
-        blocks.document_ids,
-        blocks.row_counts,
-        blocks.complete_row_origins,
-        blocks.refinement_stages,
-    )
-    if any(
-        column.dtype != torch.int64
-        for column in (blocks.document_offsets, blocks.document_row_counts)
-        + block_columns
-    ):
-        raise TypeError("compact coefficient-row indices must be int64")
-    if blocks.document_row_counts.shape != (document_count,) or any(
-        column.shape != (block_count,) for column in block_columns
-    ):
-        raise ValueError("compact coefficient-row block columns are unaligned")
-    if not torch.equal(
-        blocks.document_ids,
-        packed_owner_ids(blocks.document_offsets),
-    ):
-        raise ValueError("compact coefficient-row blocks must be document-major")
-    invalid_counts = blocks.row_counts.le(0) | torch.bitwise_and(
-        blocks.row_counts, blocks.row_counts - 1
-    ).ne(0)
-    if bool(invalid_counts.any().to(device="cpu")):
-        raise ValueError("compact coefficient-row block sizes must be powers of two")
-    block_positions = torch.arange(
-        block_count, dtype=torch.int64, device=blocks.row_counts.device
-    )
-    document_starts = block_positions.eq(
-        blocks.document_offsets.index_select(0, blocks.document_ids)
-    )
-    preceding_ends = torch.cat((
-        blocks.complete_row_origins.new_zeros(1),
-        blocks.complete_row_origins[:-1] + blocks.row_counts[:-1],
-    ))
-    contiguous = torch.where(
-        document_starts,
-        blocks.complete_row_origins.eq(0),
-        blocks.complete_row_origins.eq(preceding_ends),
-    )
-    document_limits = blocks.document_offsets[1:] - 1
-    exact_limits = (
-        blocks.complete_row_origins.index_select(0, document_limits)
-        + blocks.row_counts.index_select(0, document_limits)
-    ).eq(blocks.document_row_counts)
-    if bool(
-        (
-            blocks.document_offsets.diff().le(0).any()
-            | ~contiguous.all()
-            | ~exact_limits.all()
-        ).to(device="cpu")
-    ):
-        raise ValueError(
-            "compact blocks must ordered-disjointly cover each row domain"
-        )
-    weights = pdf.block_weights.to(
-        dtype=torch.float64, device=blocks.row_counts.device
-    )
-    if weights.shape != (block_count,) or bool(
-        (~torch.isfinite(weights) | weights.lt(0)).any().to(device="cpu")
-    ):
-        raise ValueError("compact coefficient-row PDF weights are invalid")
-    identities = source_identities.to(
-        dtype=torch.int64, device=blocks.row_counts.device
-    )
-    budgets = coefficient_row_budgets.to(
-        dtype=torch.int64, device=blocks.row_counts.device
-    )
-    floors = mandatory_row_counts.to(
-        dtype=torch.int64, device=blocks.row_counts.device
-    )
-    if identities.shape != (document_count,) or not (
-        budgets.shape == floors.shape == identities.shape
-    ):
-        raise ValueError("compact selection operands are not document-aligned")
-    return weights, identities, budgets, floors
-
-
 @triton.jit
 def _swap_or_not_mix_uint64(values):
     additive = tl.full(
@@ -563,26 +473,9 @@ def uniform_compact_coefficient_row_race_prefix(
     dyadic permutation used by the nonuniform block race.
     """
 
-    weights, identities, budgets, floors = _compact_coefficient_race_operands(
-        blocks,
-        pdf,
-        source_identities,
-        coefficient_row_budgets,
-        mandatory_row_counts,
-    )
-    document_weights = weights.index_select(0, blocks.document_offsets[:-1])
-    if bool(
-        (
-            document_weights.le(0).any()
-            | weights.ne(
-                document_weights.index_select(0, blocks.document_ids)
-            ).any()
-        ).to(device="cpu")
-    ):
-        raise ValueError(
-            "uniform compact selection requires one positive equal row weight "
-            "within each document"
-        )
+    identities = source_identities
+    budgets = coefficient_row_budgets
+    floors = mandatory_row_counts
     prefix_counts = torch.minimum(
         blocks.document_row_counts,
         torch.maximum(budgets, floors) + 1,
@@ -590,9 +483,9 @@ def uniform_compact_coefficient_row_race_prefix(
     prefix_offsets = exclusive_prefix_offsets(prefix_counts)
     prefix_documents = packed_owner_ids(prefix_offsets)
     prefix_positions = torch.arange(
-        int(prefix_offsets[-1].to(device="cpu")),
+        prefix_documents.shape[0],
         dtype=torch.int64,
-        device=blocks.row_counts.device,
+        device=pdf.block_weights.device,
     )
     race_ranks = prefix_positions - prefix_offsets.index_select(
         0, prefix_documents
@@ -663,13 +556,11 @@ def compact_coefficient_row_race_prefix(
     proportional to ``sum_g min(n_g, E_document(g) + 1)``.
     """
 
-    weights, identities, budgets, floors = _compact_coefficient_race_operands(
-        blocks,
-        pdf,
-        source_identities,
-        coefficient_row_budgets,
-        mandatory_row_counts,
-    )
+    document_count = blocks.document_offsets.shape[0] - 1
+    weights = pdf.block_weights
+    identities = source_identities
+    budgets = coefficient_row_budgets
+    floors = mandatory_row_counts
 
     ceilings = torch.maximum(budgets, floors)
     block_ceilings = ceilings.index_select(0, blocks.document_ids)
@@ -682,7 +573,7 @@ def compact_coefficient_row_race_prefix(
     slot_offsets = exclusive_prefix_offsets(slot_counts)
     slot_blocks = packed_owner_ids(slot_offsets)
     slots = torch.arange(
-        int(slot_offsets[-1].to(device="cpu")),
+        slot_blocks.shape[0],
         dtype=torch.int64,
         device=blocks.row_counts.device,
     )
@@ -1064,12 +955,16 @@ def select_coefficient_row_pdf_budget(
     )
 
 
-def _uniform_coefficient_row_weights(document_ids: torch.Tensor) -> torch.Tensor:
+def _uniform_coefficient_row_weights(
+    document_ids: torch.Tensor,
+    *,
+    dtype: torch.dtype = torch.float32,
+) -> torch.Tensor:
     """Evaluate the sole equal row-weight functional on one packed relation."""
 
     return torch.ones(
         document_ids.shape[0],
-        dtype=torch.float32,
+        dtype=dtype,
         device=document_ids.device,
     )
 
@@ -1088,7 +983,10 @@ def uniform_compact_coefficient_row_pdf(
     """Package uniform weights aligned with compact coefficient blocks."""
 
     return PackedCompactCoefficientRowPDF(
-        _uniform_coefficient_row_weights(blocks.document_ids)
+        _uniform_coefficient_row_weights(
+            blocks.document_ids,
+            dtype=torch.float64,
+        )
     )
 
 

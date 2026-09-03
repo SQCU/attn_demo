@@ -11,6 +11,7 @@ from .audio_chirplet_analysis import (
     compile_audio_chirplet_pcm_request,
     compile_audio_chirplet_window_analysis_authority,
     compile_audio_complete_frame_document_layout,
+    compile_audio_compact_frame_document_layout,
     materialize_audio_chirplet_requested_generator_rows,
 )
 from .audio_chirplet_rate_authority import (
@@ -93,6 +94,8 @@ def plan_audio_chirplet_source(
     source_configuration: Mapping[str, object],
     device: torch.device,
     sample_ids: Sequence[int],
+    *,
+    complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
     AudioChirpletRateAuthoritySelection,
     AudioChirpletWindowAnalysisAuthority,
@@ -120,18 +123,25 @@ def plan_audio_chirplet_source(
         schedule.sample_ids.to(device=device),
         chirplet,
     )
-    complete_layout = compile_audio_complete_frame_document_layout(
-        chirplet,
-        compilation,
-        sample_rate=selected.media.sample_rate,
-        descriptor_width=descriptor_width,
-    )
+    layout_operands = {
+        "sample_rate": selected.media.sample_rate,
+        "descriptor_width": descriptor_width,
+    }
+    match complete_frontier:
+        case True:
+            coefficient_layout = compile_audio_complete_frame_document_layout(
+                chirplet, compilation, **layout_operands
+            )
+        case False:
+            coefficient_layout = compile_audio_compact_frame_document_layout(
+                chirplet, compilation, **layout_operands
+            )
     return FiniteProductSourceDocumentPlan(
         source_authority=selected,
         field_geometry=compilation.analysis.structure.geometry,
         task_basis=FiniteProductTaskBasisDocumentPlan(
             analysis_plan=compilation.analysis,
-            complete_layout=complete_layout,
+            coefficient_layout=coefficient_layout,
         ),
         source_identities=selected.source_schedule.sample_ids.to(
             device=device
@@ -152,7 +162,7 @@ def realize_audio_chirplet_complete_coefficient_pdf(
     """Realize the external Opus prior against an unchanged source plan."""
 
     return audio_chirplet_donor_prior(
-        planned.task_basis.complete_layout,
+        planned.task_basis.coefficient_layout,
         chirplet,
         population,
         planned.source_authority.source_schedule,
@@ -172,7 +182,7 @@ def compile_requested_audio_chirplet_task_basis_values(
 
     return compile_audio_chirplet_pcm_request(
         planned.task_basis.analysis_plan,
-        planned.task_basis.complete_layout,
+        planned.task_basis.coefficient_layout,
         planned.source_authority.source_schedule.corpus_start_samples,
         complete_row_storage_positions,
     )

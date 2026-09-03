@@ -9,7 +9,12 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .basis_rows import PackedBasisLayout
-from .haar import requested_haar_raster_support
+from .haar import (
+    PackedHaarAnalysisSchedule,
+    accumulate_packed_haar_coefficients_,
+    packed_haar_analysis_schedule,
+    synthesize_packed_haar_coefficients_,
+)
 from .sampled_fields import (
     PackedSampledFieldGeometry,
     PackedSampledFields,
@@ -29,17 +34,17 @@ class HaarSynthesisGeometry(NamedTuple):
 
 
 class HaarRasterSynthesisAccumulator(NamedTuple):
-    """Mergeable inverse-Haar state containing only the source-form raster.
+    """Mergeable sparse coefficient state for one packed inverse pyramid.
 
-    Decoder coefficient spans are expanded through the orthonormal basis
-    directly into ``samples.values``.  No Mallat plane or reconstructed
-    coefficient population is retained beside this final raster accumulator.
-    ``levels`` is the per-document source-owned synthesis operand not
-    represented by the generic sampled-field geometry.
+    Decoder spans scatter into one dense address arena without expanding any
+    coefficient's raster support.  Finalization unfolds the arena once for the
+    whole heterogeneous document pack.  ``schedule`` owns the source-authored
+    odd-tail geometry shared with analysis.
     """
 
     samples: PackedSampledFields
-    levels: torch.Tensor
+    schedule: PackedHaarAnalysisSchedule
+    coefficient_values: torch.Tensor
 
 
 def haar_synthesis_geometry(
@@ -145,6 +150,11 @@ def allocate_haar_raster_synthesis_accumulator(
 
     field = geometry.sampled_field
     channel_capacity = int(field.runtime_scalar_counts.max())
+    schedule = packed_haar_analysis_schedule(
+        field.domain_extents,
+        geometry.levels,
+        field.document_offsets.device,
+    )
     return HaarRasterSynthesisAccumulator(
         samples=PackedSampledFields(
             values=torch.zeros(
@@ -155,73 +165,14 @@ def allocate_haar_raster_synthesis_accumulator(
             ),
             geometry=field,
         ),
-        levels=geometry.levels,
+        schedule=schedule,
+        coefficient_values=torch.zeros(
+            max(1, schedule.arena_value_count) * 4,
+            channel_capacity,
+            dtype=torch.float32,
+            device=field.document_offsets.device,
+        ),
     )
-
-
-def _accumulate_document_haar_rows_(
-    accumulator: HaarRasterSynthesisAccumulator,
-    document: int,
-    addresses: torch.Tensor,
-    values: torch.Tensor,
-) -> None:
-    """Add explicit rows by applying their orthonormal raster basis support."""
-
-    field = accumulator.samples.geometry
-    height, width = tuple(
-        int(value) for value in field.domain_extents[document]
-    )
-    level_count = int(accumulator.levels[document])
-    channel_count = int(field.runtime_scalar_counts[document])
-    raster_begin = int(field.document_offsets[document])
-    raster_values = accumulator.samples.values[
-        raster_begin : int(field.document_offsets[document + 1]),
-        :channel_count,
-    ]
-    coefficient_values = values[:, :channel_count].to(torch.float32)
-
-    for basis_round in range(level_count + 1):
-        match basis_round:
-            case 0:
-                orientations = (0,)
-            case _:
-                orientations = (1, 2, 3)
-        for orientation in orientations:
-            active = addresses[:, 0].eq(basis_round) & addresses[:, 3].eq(
-                orientation
-            )
-            positions = torch.nonzero(active).flatten()
-            match positions.shape[0]:
-                case 0:
-                    continue
-                case _:
-                    pass
-            (
-                raster_positions,
-                support_row_ids,
-                support_weights,
-                support_offsets,
-                requested_row_inverse,
-            ) = requested_haar_raster_support(
-                addresses.index_select(0, positions),
-                raster_height=height,
-                raster_width=width,
-                levels=level_count,
-            )
-            unique_values = coefficient_values.new_zeros(
-                support_offsets.shape[0] - 1,
-                channel_count,
-            ).index_add(
-                0,
-                requested_row_inverse,
-                coefficient_values.index_select(0, positions),
-            )
-            raster_values.index_add_(
-                0,
-                raster_positions,
-                unique_values.index_select(0, support_row_ids)
-                * support_weights[:, None],
-            )
 
 
 def accumulate_haar_raster_synthesis_span_(
@@ -231,28 +182,27 @@ def accumulate_haar_raster_synthesis_span_(
 ) -> None:
     """Fold one source-authored coefficient layout into the raster state."""
 
-    document_ids = layout.rows.document_ids
-    addresses = layout.rows.addresses
-    document_count = accumulator.samples.geometry.domain_extents.shape[0]
-    for document in range(document_count):
-        row_positions = torch.nonzero(document_ids.eq(document)).flatten()
-        match row_positions.shape[0]:
-            case 0:
-                continue
-            case _:
-                _accumulate_document_haar_rows_(
-                    accumulator,
-                    document,
-                    addresses.index_select(0, row_positions),
-                    values.index_select(0, row_positions),
-                )
+    accumulate_packed_haar_coefficients_(
+        accumulator.samples,
+        accumulator.coefficient_values,
+        values,
+        layout.rows.addresses,
+        layout.rows.document_ids,
+        layout.rows.valid_counts,
+        accumulator.schedule,
+    )
 
 
 def finalize_haar_raster_synthesis_accumulator(
     accumulator: HaarRasterSynthesisAccumulator,
 ) -> PackedSampledFields:
-    """Expose the already accumulated source form without another transform."""
+    """Unfold the accumulated sparse rows into the source-form raster."""
 
+    synthesize_packed_haar_coefficients_(
+        accumulator.samples,
+        accumulator.coefficient_values,
+        accumulator.schedule,
+    )
     return accumulator.samples
 
 

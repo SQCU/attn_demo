@@ -176,7 +176,9 @@ def _complete_basis_layout(
             dtype=torch.int64,
             device=rows.addresses.device,
         ),
-        projection_family_ids=_basis_row_projection_family_ids(rows),
+        projection_family_ids=_basis_stage_projection_family_ids(
+            rows.refinement_stages
+        ),
         population_sigma_positions=(
             coefficient_preconditioning.complete_row_sigma_positions
         ),
@@ -184,19 +186,19 @@ def _complete_basis_layout(
     )
 
 
-def _basis_row_projection_family_ids(
-    rows: PackedBasisRowLayout,
+def _basis_stage_projection_family_ids(
+    refinement_stages: torch.Tensor,
 ) -> torch.Tensor:
     """Project graph stage to the one coefficient-affine family column."""
 
     return torch.where(
-        rows.refinement_stages.eq(0),
-        rows.refinement_stages.new_full(
-            rows.refinement_stages.shape,
+        refinement_stages.eq(0),
+        refinement_stages.new_full(
+            refinement_stages.shape,
             COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
         ),
-        rows.refinement_stages.new_full(
-            rows.refinement_stages.shape,
+        refinement_stages.new_full(
+            refinement_stages.shape,
             REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
         ),
     )
@@ -373,39 +375,30 @@ def allocate_basis_autoembedding_packet(
         dtype=value_dtype,
         device=device,
     )
-    valid_counts = torch.empty(
-        row_count,
-        dtype=torch.int64,
-        device=device,
-    )
-    document_ids = torch.empty_like(valid_counts)
-    projection_family_ids = torch.empty_like(valid_counts)
-    population_sigma_positions = torch.empty_like(valid_counts)
-    for (
-        rows,
-        preconditioning,
-        row_begin,
-        row_limit,
-        document_base,
-        population_base,
-    ) in zip(
-        group_rows,
-        group_preconditionings,
-        group_row_offsets[:-1],
-        group_row_offsets[1:],
-        document_bases,
-        population_bases,
-        strict=True,
-    ):
-        destination = slice(row_begin, row_limit)
-        valid_counts[destination].copy_(rows.valid_counts)
-        document_ids[destination].copy_(rows.document_ids).add_(document_base)
-        projection_family_ids[destination].copy_(
-            _basis_row_projection_family_ids(rows)
+    valid_counts = torch.cat(tuple(
+        rows.valid_counts for rows in group_rows
+    ))
+    document_ids = torch.cat(tuple(
+        rows.document_ids + document_base
+        for rows, document_base in zip(
+            group_rows,
+            document_bases,
+            strict=True,
         )
-        population_sigma_positions[destination].copy_(
-            preconditioning.complete_row_sigma_positions
-        ).add_(population_base)
+    ))
+    projection_family_ids = _basis_stage_projection_family_ids(
+        torch.cat(tuple(
+            rows.refinement_stages for rows in group_rows
+        ))
+    )
+    population_sigma_positions = torch.cat(tuple(
+        preconditioning.complete_row_sigma_positions + population_base
+        for preconditioning, population_base in zip(
+            group_preconditionings,
+            population_bases,
+            strict=True,
+        )
+    ))
     return BasisAutoembeddingPacketAllocation(
         packet=BasisAutoembeddingTensorPacket(
             values=values,
@@ -434,7 +427,9 @@ def task_basis_autoembedding_packet(
         valid_counts=layout.valid_counts,
         document_ids=layout.document_ids,
         document_offsets=layout.document_offsets,
-        projection_family_ids=_basis_row_projection_family_ids(layout),
+        projection_family_ids=_basis_stage_projection_family_ids(
+            layout.refinement_stages
+        ),
         population_sigma_positions=(
             coefficient_preconditioning.complete_row_sigma_positions
         ),

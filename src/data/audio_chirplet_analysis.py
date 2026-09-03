@@ -17,14 +17,14 @@ from .audio_chirplet_types import (
     CHIRPLET_WINDOW_FAMILY_RECORD,
     RECTANGULAR_WINDOW_IDENTIFIER,
     SQRT_HANN_PERIODIC_WINDOW_IDENTIFIER,
-    SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
     SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
     audio_chirplet_demodulations,
     audio_chirplet_window_values,
 )
 from .header import (
     CompleteTaskBasisDocumentLayout,
-    ExplicitCoefficientDocumentLayout,
+    CompactFiniteProductChirpletStructure,
+    CompactFiniteProductCoefficientEmission,
     FiniteProductPyramidStructure,
     FiniteProductPyramidRequestedValueRelation,
     FiniteProductWindowGeneratorReference,
@@ -32,6 +32,7 @@ from .header import (
     PackedFiniteProductWindowPyramidStructure,
     PackedFiniteProductWindowSupport,
     PackedGeometryPayloadRows,
+    PackedCompactFiniteProductTaskBasisLayout,
     PackedSampledFieldGeometry,
     TaskBasisGeometryLayout,
     apply_finite_product_pyramid_requested_values,
@@ -40,11 +41,13 @@ from .header import (
     compile_audio_chirplet_window_pyramid_structure,
     compile_audio_chirplet_window_support,
     compile_finite_product_pyramid_requested_values,
+    compile_compact_finite_product_emission_layout,
     complete_task_basis_document_layout,
     dyadic_product_schedule,
     exclusive_prefix_offsets,
     lexicographic_relation_order,
     lower_declared_document_layout,
+    materialize_compact_finite_product_complete_rows,
     mix_uint64,
     refinement_schedule_event_rows,
     source_order_values,
@@ -88,7 +91,7 @@ class _AudioCompleteFrameCompilation(NamedTuple):
     """Transient source operands consumed exactly once by shared lowering."""
 
     analysis: AudioChirpletWindowAnalysisAuthority
-    coefficients: ExplicitCoefficientDocumentLayout
+    compact: CompactFiniteProductChirpletStructure
     root_spans: PackedCausalRootSpans
 
 
@@ -284,7 +287,7 @@ def compile_audio_chirplet_window_analysis_authority(
     sample_ids: torch.Tensor,
     config: AudioChirpletConfig,
 ) -> _AudioCompleteFrameCompilation:
-    """Compile generic explicit rows and audio value operands without PCM."""
+    """Compile compact shared emissions and audio value operands without PCM."""
 
     structure = _compile_complete_frame_structure(geometry, sample_ids, config)
     window_structures = tuple(
@@ -319,12 +322,27 @@ def compile_audio_chirplet_window_analysis_authority(
     address_parts: list[torch.Tensor] = []
     coordinate_parts: list[torch.Tensor] = []
     epoch_parts: list[torch.Tensor] = []
-    stage_parts: list[torch.Tensor] = []
     document_parts: list[torch.Tensor] = []
+    emission_generator_positions: list[int] = []
+    emission_generator_row_origins: list[int] = []
+    emission_complete_row_origins: list[int] = []
+    emission_stages: list[int] = []
     generators: list[FiniteProductWindowGeneratorReference] = []
     generator_row_counts: list[int] = []
     document_count = geometry.domain_extents.shape[0]
+    selected_schedule = dyadic_product_schedule(
+        torch.tensor(
+            (structure.root_time_extent, structure.root_epoch_samples),
+            dtype=torch.int64,
+            device=geometry.domain_extents.device,
+        ),
+        1,
+    )
+    axis_digit_counts = torch.bincount(
+        selected_schedule.stage_event_axis_ids, minlength=2
+    )
     for document in range(document_count):
+        document_row_count = 0
         for window_structure_position, pyramid in enumerate(window_structures):
             window = pyramid.support
             generator_begin = int(
@@ -352,6 +370,8 @@ def compile_audio_chirplet_window_analysis_authority(
                         for emission in generator.pyramid.emissions
                     )
                 )
+                generator_position = len(generators) - 1
+                generator_row_origin = 0
                 representative_rate = window.assigned_rate_indices.index_select(
                     0,
                     generator.coefficient_positions[:1],
@@ -414,9 +434,6 @@ def compile_audio_chirplet_window_analysis_authority(
                             device=device,
                         )
                     )
-                    stage_parts.append(
-                        coordinates.new_full((node_count,), stage)
-                    )
                     document_parts.append(
                         torch.full(
                             (node_count,),
@@ -425,11 +442,14 @@ def compile_audio_chirplet_window_analysis_authority(
                             device=device,
                         )
                     )
+                    emission_generator_positions.append(generator_position)
+                    emission_generator_row_origins.append(generator_row_origin)
+                    emission_complete_row_origins.append(document_row_count)
+                    emission_stages.append(stage)
                     slot_base += node_count
-    addresses = torch.cat(address_parts)
-    refinement_coordinates = torch.cat(coordinate_parts)
+                    generator_row_origin += node_count
+                    document_row_count += node_count
     root_epochs_by_row = torch.cat(epoch_parts)
-    refinement_stages = torch.cat(stage_parts)
     document_ids = torch.cat(document_parts)
     unique_roots, inverse = torch.unique(
         torch.stack((document_ids, root_epochs_by_row), dim=1),
@@ -465,62 +485,85 @@ def compile_audio_chirplet_window_analysis_authority(
         document_ids=root_documents,
         document_offsets=root_offsets,
     )
-    document_offsets = exclusive_prefix_offsets(
-        torch.bincount(document_ids, minlength=document_count)
-    )
-    coefficients = ExplicitCoefficientDocumentLayout(
-        addresses=addresses,
-        refinement_coordinate_values=refinement_coordinates.reshape(-1),
-        refinement_coordinate_offsets=torch.arange(
-            0,
-            refinement_coordinates.numel() + 1,
-            refinement_coordinates.shape[1],
-            dtype=torch.int64,
-            device=refinement_coordinates.device,
-        ),
-        root_span_positions=old_to_new.index_select(0, inverse),
-        refinement_stages=refinement_stages,
-        document_offsets=document_offsets,
-        runtime_scalar_counts=structure.runtime_scalar_counts,
-        address_column_counts=torch.full(
-            (document_count,),
-            SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_ADDRESS_COLUMN_COUNT,
-            dtype=torch.int64,
-            device=addresses.device,
-        ),
-    )
+    root_span_rows = old_to_new.index_select(0, inverse)
     generator_row_offsets = exclusive_prefix_offsets(
         torch.tensor(
             generator_row_counts,
             dtype=torch.int64,
-            device=addresses.device,
+            device=geometry.domain_extents.device,
         )
     )
+    analysis = AudioChirpletWindowAnalysisAuthority(
+        structure=structure,
+        window_structures=window_structures,
+        generators=tuple(generators),
+        generator_row_offsets=generator_row_offsets,
+    )
     return _AudioCompleteFrameCompilation(
-        analysis=AudioChirpletWindowAnalysisAuthority(
-            structure=structure,
-            window_structures=window_structures,
-            generators=tuple(generators),
-            generator_row_offsets=generator_row_offsets,
+        analysis=analysis,
+        compact=CompactFiniteProductChirpletStructure(
+            analysis_plan=analysis,
+            emissions=tuple(
+                CompactFiniteProductCoefficientEmission(
+                    document_position=int(document_part[0].to(device="cpu")),
+                    generator_position=generator_position,
+                    generator_row_origin=generator_row_origin,
+                    complete_row_origin=complete_row_origin,
+                    root_span_position=int(root_part[0].to(device="cpu")),
+                    stage=stage,
+                    axis_digit_counts=axis_digit_counts,
+                    node_addresses=address_part,
+                    refinement_coordinates=coordinate_part,
+                    within_node_address_column=0,
+                    within_node_address_extents=torch.empty(
+                        0,
+                        dtype=torch.int64,
+                        device=geometry.domain_extents.device,
+                    ),
+                )
+                for (
+                    address_part,
+                    coordinate_part,
+                    document_part,
+                    root_part,
+                    generator_position,
+                    generator_row_origin,
+                    complete_row_origin,
+                    stage,
+                ) in zip(
+                    address_parts,
+                    coordinate_parts,
+                    document_parts,
+                    torch.split(root_span_rows, tuple(part.shape[0] for part in address_parts)),
+                    emission_generator_positions,
+                    emission_generator_row_origins,
+                    emission_complete_row_origins,
+                    emission_stages,
+                    strict=True,
+                )
+            ),
         ),
-        coefficients=coefficients,
         root_spans=root_spans,
     )
 
 
 def compile_audio_chirplet_pcm_request(
     plan: AudioChirpletWindowAnalysisAuthority,
-    complete_layout: CompleteTaskBasisDocumentLayout,
+    coefficient_layout: (
+        CompleteTaskBasisDocumentLayout
+        | PackedCompactFiniteProductTaskBasisLayout
+    ),
     document_source_sample_starts: torch.Tensor,
     complete_row_storage_positions: torch.Tensor,
 ) -> AudioChirpletPCMRequest:
     """Compile stable complete-row positions into exact source PCM positions.
 
-    The complete layout's sole source swizzle lowers stable row identities to
-    document-local generator coordinates. Repeated positions remain repeated
-    coefficient requests. The returned source positions name rows of the
-    supplied PCM relation, either an immutable corpus blob or a decoded donor
-    pack; zero-extension positions are absent from acquisition.
+    Explicit-frontier positions cross that layout's sole source swizzle;
+    compact positions already name the same immutable source-row ordinal.
+    Repeated positions remain repeated coefficient requests. The returned
+    source positions name rows of the supplied PCM relation, either an
+    immutable corpus blob or a decoded donor pack; zero-extension positions
+    are absent from acquisition.
 
     The active generator projection is formed once from the caller's request;
     only those generators compile an exact-dual relation and PCM support. The
@@ -528,34 +571,38 @@ def compile_audio_chirplet_pcm_request(
     support matrix, complete coefficient tensor, or PCM value is formed.
     """
 
-    prepared = complete_layout.prepared
-    rows = prepared.rows
+    match coefficient_layout:
+        case CompleteTaskBasisDocumentLayout() as complete_layout:
+            prepared = complete_layout.prepared
+            rows = prepared.rows
+            storage_positions = complete_row_storage_positions.to(
+                dtype=torch.int64, device=rows.addresses.device
+            )
+            requested_document_positions = rows.document_ids.index_select(
+                0, storage_positions
+            )
+            serialized_positions = (
+                rows.document_offsets.index_select(
+                    0, requested_document_positions
+                )
+                + rows.complete_row_positions.index_select(
+                    0, storage_positions
+                )
+            )
+            source_positions = prepared.serialized_input_row_positions.index_select(
+                0, serialized_positions
+            )
+        case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
+            source_positions = complete_row_storage_positions.to(
+                dtype=torch.int64,
+                device=compact_layout.document_row_offsets.device,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported audio coefficient layout {unsupported!r}"
+            )
     document_source_sample_starts = document_source_sample_starts.to(
-        dtype=torch.int64,
-        device=rows.addresses.device,
-    )
-    storage_positions = complete_row_storage_positions.to(
-        dtype=torch.int64,
-        device=rows.addresses.device,
-    )
-    requested_document_positions = rows.document_ids.index_select(
-        0,
-        storage_positions,
-    )
-    requested_complete_row_positions = rows.complete_row_positions.index_select(
-        0,
-        storage_positions,
-    )
-    serialized_positions = (
-        rows.document_offsets.index_select(
-            0,
-            requested_document_positions,
-        )
-        + requested_complete_row_positions
-    )
-    source_positions = prepared.serialized_input_row_positions.index_select(
-        0,
-        serialized_positions,
+        dtype=torch.int64, device=source_positions.device
     )
     requested_generator_positions = torch.searchsorted(
         plan.generator_row_offsets[1:],
@@ -907,14 +954,14 @@ def _source_geometry(
     )
 
 
-def compile_audio_complete_frame_document_layout(
+def _audio_task_basis_geometry_layout(
     config: AudioChirpletConfig,
     compilation: _AudioCompleteFrameCompilation,
     *,
     sample_rate: int,
     descriptor_width: int,
-) -> CompleteTaskBasisDocumentLayout:
-    """Lower the complete value-free frame into its sole serialized layout."""
+) -> TaskBasisGeometryLayout:
+    """Compile the literal frame metadata once for either layout extent."""
 
     match (
         config.window_law,
@@ -941,11 +988,12 @@ def compile_audio_complete_frame_document_layout(
     root_epoch_samples = structure.root_epoch_samples
     common_time_quantum = structure.common_time_quantum
     root_time_extent = structure.root_time_extent
+    device = structure.geometry.domain_extents.device
     selected_schedule = dyadic_product_schedule(
         torch.tensor(
             (root_time_extent, root_epoch_samples),
             dtype=torch.int64,
-            device=compilation.coefficients.addresses.device,
+            device=device,
         ),
         1,
     )
@@ -956,7 +1004,7 @@ def compile_audio_complete_frame_document_layout(
         (document_count,),
         refinement_stage_count,
         dtype=torch.int64,
-        device=compilation.coefficients.addresses.device,
+        device=device,
     )
     axis_digit_counts = torch.bincount(
         selected_schedule.stage_event_axis_ids,
@@ -969,14 +1017,14 @@ def compile_audio_complete_frame_document_layout(
             document_count * refinement_event_count + 1,
             refinement_event_count,
             dtype=torch.int64,
-            device=compilation.coefficients.addresses.device,
+            device=device,
         ),
     )
-    geometry_layout = TaskBasisGeometryLayout(
+    return TaskBasisGeometryLayout(
         temporal_axis_counts=torch.ones(
             document_count,
             dtype=torch.int64,
-            device=compilation.coefficients.addresses.device,
+            device=device,
         ),
         axis_geometry=_axis_geometry(
             sample_counts,
@@ -996,12 +1044,32 @@ def compile_audio_complete_frame_document_layout(
             common_time_quantum,
             plan.window_structures,
             config.chirp_rates_hz_per_second,
-            compilation.coefficients.addresses.device,
+            device,
         ),
         descriptor_width=descriptor_width,
     )
+
+
+def compile_audio_complete_frame_document_layout(
+    config: AudioChirpletConfig,
+    compilation: _AudioCompleteFrameCompilation,
+    *,
+    sample_rate: int,
+    descriptor_width: int,
+) -> CompleteTaskBasisDocumentLayout:
+    """Expand compact audio emissions only for a full-frontier consumer."""
+
+    geometry_layout = _audio_task_basis_geometry_layout(
+        config,
+        compilation,
+        sample_rate=sample_rate,
+        descriptor_width=descriptor_width,
+    )
     prepared_layout = lower_declared_document_layout(
-        compilation.coefficients,
+        materialize_compact_finite_product_complete_rows(
+            compilation.analysis.structure.geometry,
+            compilation.compact,
+        ),
         compilation.root_spans,
         geometry_layout,
     )
@@ -1015,6 +1083,26 @@ def compile_audio_complete_frame_document_layout(
     )
 
 
+def compile_audio_compact_frame_document_layout(
+    config: AudioChirpletConfig,
+    compilation: _AudioCompleteFrameCompilation,
+    *,
+    sample_rate: int,
+    descriptor_width: int,
+) -> PackedCompactFiniteProductTaskBasisLayout:
+    """Retain audio emission spans without complete coefficient lowering."""
+
+    return compile_compact_finite_product_emission_layout(
+        compilation.compact.emissions,
+        compilation.root_spans,
+        _audio_task_basis_geometry_layout(
+            config,
+            compilation,
+            sample_rate=sample_rate,
+            descriptor_width=descriptor_width,
+        ),
+        compilation.analysis.structure.runtime_scalar_counts,
+    )
 __all__ = [
     "AudioChirpletPCMGeneratorRequest",
     "AudioChirpletPCMRequest",
@@ -1023,5 +1111,6 @@ __all__ = [
     "compile_audio_chirplet_pcm_request",
     "compile_audio_chirplet_window_analysis_authority",
     "compile_audio_complete_frame_document_layout",
+    "compile_audio_compact_frame_document_layout",
     "materialize_audio_chirplet_requested_generator_rows",
 ]

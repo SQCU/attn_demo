@@ -183,6 +183,36 @@ class FiniteProductChirpletAnalysisPlan(NamedTuple):
     document_chirp_rates_q16: torch.Tensor
 
 
+class CompactFiniteProductCoefficientEmission(NamedTuple):
+    """One implicit coefficient span over existing pyramid node coordinates.
+
+    ``node_addresses`` contains the address columns fixed by a pyramid node.
+    The optional mixed-radix ``within_node_address_extents`` fill the address
+    columns beginning at ``within_node_address_column`` only when a selected
+    node is materialized.  Consequently a block Fourier frequency product is
+    retained once as extents instead of repeated over every pyramid node.
+    """
+
+    document_position: int
+    generator_position: int
+    generator_row_origin: int
+    complete_row_origin: int
+    root_span_position: int
+    stage: int
+    axis_digit_counts: torch.Tensor
+    node_addresses: torch.Tensor
+    refinement_coordinates: torch.Tensor
+    within_node_address_column: int
+    within_node_address_extents: torch.Tensor
+
+
+class CompactFiniteProductChirpletStructure(NamedTuple):
+    """Analysis authority plus emission spans, without complete row lowering."""
+
+    analysis_plan: object
+    emissions: tuple[CompactFiniteProductCoefficientEmission, ...]
+
+
 class FiniteProductChirpletStructureCompilation(NamedTuple):
     """Transient lowering layout plus the compact retained request plan."""
 
@@ -1177,35 +1207,21 @@ def _analyze_blocks(
     return coefficients
 
 
-def compile_finite_product_chirplet_structure(
+def compile_compact_finite_product_chirplet_structure(
     geometry: sampled_fields.PackedSampledFieldGeometry,
     blocks: PackedFiniteProductBlockCoordinates,
     block_extents: torch.Tensor,
     schedules: tuple[ProductRefinementSchedule, ...],
     temporal_axis_count: int,
-) -> FiniteProductChirpletStructureCompilation:
-    """Compile the complete row schedule without reading sampled values."""
+) -> CompactFiniteProductChirpletStructure:
+    """Compile generator/emission spans without frequency-expanded rows."""
 
     extents = block_extents.to(
         dtype=torch.int64,
         device=geometry.domain_extents.device,
     )
     frequency_count = int(torch.prod(extents))
-    frequency_coordinates = mixed_radix_coordinates(
-        torch.arange(
-            frequency_count,
-            dtype=torch.int64,
-            device=geometry.domain_extents.device,
-        ),
-        extents,
-    )
-    refinement_parts: list[torch.Tensor] = []
-    stage_parts: list[torch.Tensor] = []
-    frequency_parts: list[torch.Tensor] = []
-    chirp_parts: list[torch.Tensor] = []
-    block_ordinal_parts: list[torch.Tensor] = []
-    root_span_parts: list[torch.Tensor] = []
-    row_counts: list[int] = []
+    emissions: list[CompactFiniteProductCoefficientEmission] = []
     document_generators: list[tuple[FiniteProductChirpletValueGenerator, ...]] = []
     generator_row_offset_parts: list[torch.Tensor] = []
     generator_row_offset_counts: list[int] = []
@@ -1229,6 +1245,7 @@ def compile_finite_product_chirplet_structure(
         )
         slot_base = 0
         document_row_count = 0
+        local_generator_position = 0
         for root in document_roots.tolist():
             member_positions = torch.nonzero(
                 local_root_positions.eq(root)
@@ -1252,50 +1269,40 @@ def compile_finite_product_chirplet_structure(
             generator_row_count = 0
             for emission in pyramid.emissions:
                 node_count = emission.coordinates.shape[0]
-                refinement_parts.append(
-                    emission.coordinates.repeat_interleave(
-                        frequency_count,
-                        dim=0,
-                    )
+                node_ordinals = slot_base + torch.arange(
+                    node_count,
+                    dtype=torch.int64,
+                    device=geometry.domain_extents.device,
                 )
-                stage_parts.append(
-                    emission.coordinates.new_full(
-                        (node_count * frequency_count,),
-                        emission.stage,
-                    )
-                )
-                frequency_parts.append(
-                    frequency_coordinates.repeat(node_count, 1)
-                )
-                chirp_parts.append(
-                    blocks.document_chirp_rates_q16[document][None].expand(
-                        node_count * frequency_count,
-                        -1,
-                    )
-                )
-                block_ordinal_parts.append(
-                    (
-                        slot_base
-                        + torch.arange(
-                            node_count,
-                            dtype=torch.int64,
-                            device=geometry.domain_extents.device,
-                        )
-                    ).repeat_interleave(frequency_count)
-                )
-                root_span_parts.append(
-                    torch.full(
-                        (node_count * frequency_count,),
-                        root,
-                        dtype=torch.int64,
-                        device=geometry.domain_extents.device,
+                emissions.append(
+                    CompactFiniteProductCoefficientEmission(
+                        document_position=document,
+                        generator_position=local_generator_position,
+                        generator_row_origin=generator_row_count,
+                        complete_row_origin=document_row_count,
+                        root_span_position=root,
+                        stage=emission.stage,
+                        axis_digit_counts=axis_digit_counts,
+                        node_addresses=torch.cat(
+                            (
+                                node_ordinals[:, None],
+                                node_ordinals.new_zeros((node_count, extents.shape[0])),
+                                blocks.document_chirp_rates_q16[
+                                    document
+                                ][None].expand(node_count, -1),
+                            ),
+                            dim=1,
+                        ),
+                        refinement_coordinates=emission.coordinates,
+                        within_node_address_column=1,
+                        within_node_address_extents=extents,
                     )
                 )
                 slot_base += node_count
                 document_row_count += node_count * frequency_count
                 generator_row_count += node_count * frequency_count
             local_generator_row_counts.append(generator_row_count)
-        row_counts.append(document_row_count)
+            local_generator_position += 1
         document_generators.append(tuple(local_generators))
         local_generator_offsets = exclusive_prefix_offsets(
             torch.tensor(
@@ -1306,49 +1313,7 @@ def compile_finite_product_chirplet_structure(
         )
         generator_row_offset_parts.append(local_generator_offsets)
         generator_row_offset_counts.append(local_generator_offsets.shape[0])
-    refinement_coordinates = torch.cat(refinement_parts)
-    refinement_stages = torch.cat(stage_parts)
-    frequency_coordinates = torch.cat(frequency_parts)
-    chirp_rates_q16 = torch.cat(chirp_parts)
-    block_ordinals = torch.cat(block_ordinal_parts)
-    root_span_positions = torch.cat(root_span_parts)
-    document_offsets = exclusive_prefix_offsets(
-        torch.tensor(
-            row_counts,
-            dtype=torch.int64,
-            device=geometry.domain_extents.device,
-        )
-    )
-    rank = refinement_coordinates.shape[1]
-    return FiniteProductChirpletStructureCompilation(
-        layout=ExplicitCoefficientDocumentLayout(
-            addresses=torch.cat(
-                (
-                    block_ordinals[:, None],
-                    frequency_coordinates,
-                    chirp_rates_q16,
-                ),
-                dim=1,
-            ),
-            refinement_coordinate_values=refinement_coordinates.reshape(-1),
-            refinement_coordinate_offsets=torch.arange(
-                0,
-                refinement_coordinates.numel() + 1,
-                rank,
-                dtype=torch.int64,
-                device=refinement_coordinates.device,
-            ),
-            root_span_positions=root_span_positions,
-            refinement_stages=refinement_stages,
-            document_offsets=document_offsets,
-            runtime_scalar_counts=geometry.runtime_scalar_counts * 2,
-            address_column_counts=torch.full(
-                (document_count,),
-                1 + 2 * rank,
-                dtype=torch.int64,
-                device=geometry.domain_extents.device,
-            ),
-        ),
+    return CompactFiniteProductChirpletStructure(
         analysis_plan=FiniteProductChirpletAnalysisPlan(
             block_extents=extents,
             temporal_axis_count=temporal_axis_count,
@@ -1363,6 +1328,95 @@ def compile_finite_product_chirplet_structure(
             ),
             document_chirp_rates_q16=blocks.document_chirp_rates_q16,
         ),
+        emissions=tuple(emissions),
+    )
+
+
+def materialize_compact_finite_product_complete_rows(
+    geometry: sampled_fields.PackedSampledFieldGeometry,
+    compact: CompactFiniteProductChirpletStructure,
+) -> ExplicitCoefficientDocumentLayout:
+    """Expand one compact structure only for an explicit full frontier."""
+
+    address_parts: list[torch.Tensor] = []
+    coordinate_parts: list[torch.Tensor] = []
+    root_parts: list[torch.Tensor] = []
+    stage_parts: list[torch.Tensor] = []
+    document_counts = [0] * (geometry.document_offsets.shape[0] - 1)
+    for emission in compact.emissions:
+        frequency_count = int(torch.prod(emission.within_node_address_extents))
+        node_count = emission.refinement_coordinates.shape[0]
+        local = torch.arange(
+            frequency_count,
+            dtype=torch.int64,
+            device=emission.node_addresses.device,
+        )
+        addresses = emission.node_addresses.repeat_interleave(
+            frequency_count, dim=0
+        )
+        addresses[
+            :,
+            emission.within_node_address_column:
+            emission.within_node_address_column
+            + emission.within_node_address_extents.shape[0],
+        ] = mixed_radix_coordinates(
+            local,
+            emission.within_node_address_extents,
+        ).repeat(node_count, 1)
+        row_count = node_count * frequency_count
+        address_parts.append(addresses)
+        coordinate_parts.append(
+            emission.refinement_coordinates.repeat_interleave(
+                frequency_count, dim=0
+            )
+        )
+        root_parts.append(addresses.new_full((row_count,), emission.root_span_position))
+        stage_parts.append(addresses.new_full((row_count,), emission.stage))
+        document_counts[emission.document_position] += row_count
+    refinement_coordinates = torch.cat(coordinate_parts)
+    device = geometry.domain_extents.device
+    rank = geometry.domain_extents.shape[1]
+    addresses = torch.cat(address_parts)
+    return ExplicitCoefficientDocumentLayout(
+        addresses=addresses,
+        refinement_coordinate_values=refinement_coordinates.reshape(-1),
+        refinement_coordinate_offsets=torch.arange(
+            0,
+            refinement_coordinates.numel() + 1,
+            rank,
+            dtype=torch.int64,
+            device=device,
+        ),
+        root_span_positions=torch.cat(root_parts),
+        refinement_stages=torch.cat(stage_parts),
+        document_offsets=exclusive_prefix_offsets(
+            torch.tensor(document_counts, dtype=torch.int64, device=device)
+        ),
+        runtime_scalar_counts=geometry.runtime_scalar_counts * 2,
+        address_column_counts=torch.full(
+            (len(document_counts),),
+            addresses.shape[1],
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+
+
+def compile_finite_product_chirplet_structure(
+    geometry: sampled_fields.PackedSampledFieldGeometry,
+    blocks: PackedFiniteProductBlockCoordinates,
+    block_extents: torch.Tensor,
+    schedules: tuple[ProductRefinementSchedule, ...],
+    temporal_axis_count: int,
+) -> FiniteProductChirpletStructureCompilation:
+    """Expand compact emission spans only for an explicit full frontier."""
+
+    compact = compile_compact_finite_product_chirplet_structure(
+        geometry, blocks, block_extents, schedules, temporal_axis_count
+    )
+    return FiniteProductChirpletStructureCompilation(
+        materialize_compact_finite_product_complete_rows(geometry, compact),
+        compact.analysis_plan,
     )
 
 
@@ -1874,6 +1928,8 @@ def accumulate_finite_product_chirplet_synthesis_span_(
 
 
 __all__ = [
+    "CompactFiniteProductChirpletStructure",
+    "CompactFiniteProductCoefficientEmission",
     "CHIRP_RATE_Q16_DENOMINATOR",
     "FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD",
     "FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD",
@@ -1902,10 +1958,12 @@ __all__ = [
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
     "compile_finite_product_chirplet_structure",
+    "compile_compact_finite_product_chirplet_structure",
     "compile_finite_product_chirplet_requested_values",
     "compile_finite_product_pyramid_structure",
     "compile_finite_product_pyramid_requested_values",
     "finite_product_requested_source_block_relation",
+    "materialize_compact_finite_product_complete_rows",
     "recovered_finite_product_chirplet_functional",
     "restore_finite_product_requested_source_blocks",
 ]

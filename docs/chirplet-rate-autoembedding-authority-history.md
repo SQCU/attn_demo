@@ -1366,6 +1366,14 @@ Two comparison errors are also named so they are not reused as explanations:
     `materialize_dragon_evaluation_sampled_fields` reads
     `raster_offsets[-1]` back to Python to allocate an ordinal range although
     the plan's Python shapes already determine the total.
+27. **PDF-04 — nonuniform compact selection references a vanished local.**
+    `compact_coefficient_row_race_prefix` passes an undefined
+    `document_count` to both retained-document `bincount` calls.  The name is
+    local to `_compact_coefficient_race_operands` and is not returned, so the
+    fine-to-coarse compact path raises `NameError` after its three stable
+    sorts instead of producing a selection.  The document cardinality is
+    already immutable shape metadata on `blocks.document_offsets`; it must be
+    read there without a tensor reduction or host synchronization.
 
 ### Present finite-product chirplet errors
 
