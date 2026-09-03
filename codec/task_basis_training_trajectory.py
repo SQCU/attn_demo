@@ -33,17 +33,17 @@ from codec.task_basis_evaluation_reports import (
     quality_relation_schema,
 )
 from codec.task_basis_presentation import (
-    coefficient_row_selection_preparation,
+    selection_from_value,
     task_basis_member_presentation,
 )
 from codec.task_basis_selection_serialization import (
-    complete_coefficient_row_pdf_producer_mapping,
-    coefficient_row_budget_mapping,
+    task_basis_selection_coordinate_mapping,
 )
 from codec.repository_paths import repository_reference
 from src.data.header import (
-    CompleteCoefficientRowPDFProducer,
-    UniformIntegerCoefficientRowBudgetDistribution,
+    Budget,
+    PDF,
+    Selection,
 )
 from src.literal_json import literal_json_loads
 from src.artifact_publication import write_json_atomic
@@ -55,10 +55,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class TrainingMetricSeries(NamedTuple):
     relation: str
     table: str
-    complete_coefficient_pdf: CompleteCoefficientRowPDFProducer
-    coefficient_row_budget: (
-        int | UniformIntegerCoefficientRowBudgetDistribution
-    )
+    selection: Selection[PDF, Budget]
     selection_replay_seed: int
     metric: str
     training_seconds: tuple[float, ...]
@@ -120,17 +117,13 @@ def _telemetry_panel(series: TelemetryMetricSeries) -> MetricSeries:
 
 def _trajectory_output_index(
     outputs: Sequence[EvaluationSelectionReport],
-    complete_coefficient_pdf: CompleteCoefficientRowPDFProducer,
-    coefficient_row_budget: (
-        int | UniformIntegerCoefficientRowBudgetDistribution
-    ),
+    selection: Selection[PDF, Budget],
     selection_replay_seed: int,
 ) -> int:
     selected = []
     for index, output in enumerate(outputs):
         if (
-            output.complete_coefficient_pdf == complete_coefficient_pdf
-            and output.coefficient_row_budget == coefficient_row_budget
+            output.selection == selection
             and output.selection_replay_seed == selection_replay_seed
         ):
             selected.append(index)
@@ -140,7 +133,7 @@ def _trajectory_output_index(
         case malformed:
             raise KeyError(
                 "trajectory coefficient selection is not unique for "
-                f"{complete_coefficient_pdf!r}, {coefficient_row_budget}, "
+                f"{selection!r}, "
                 f"replay {selection_replay_seed}: "
                 f"{malformed!r}"
             )
@@ -178,7 +171,7 @@ def _append_quality_relation_series(
             typed_relations = (first, *remaining)
         case malformed:
             raise TypeError(f"mixed quality-relation cases: {malformed!r}")
-    selection = reports[0].outputs[output_index]
+    output = reports[0].outputs[output_index]
     training_seconds = tuple(
         float(report.checkpoint_binding.training_state["training_seconds"])
         for report in reports
@@ -195,7 +188,8 @@ def _append_quality_relation_series(
                 TrainingMetricSeries(
                     relation_name,
                     table.name,
-                    *selection[:3],
+                    output.selection,
+                    output.selection_replay_seed,
                     distribution.name,
                     training_seconds,
                     tuple(mean for mean, _ in moments),
@@ -217,19 +211,16 @@ def _evaluation_series(
                 replay_seed_value,
                 "training trajectory replay seed",
             )
-            selection = coefficient_row_selection_preparation(
+            selection = selection_from_value(
                 selection_values,
             )
-            complete_pdf = selection.complete_coefficient_pdf_producer
-            coefficient_row_budget = selection.coefficient_row_budget
         case malformed:
             raise TypeError(
                 f"unsupported training trajectory configuration {malformed!r}"
             )
     output_index = _trajectory_output_index(
         reports[0].outputs,
-        complete_pdf,
-        coefficient_row_budget,
+        selection,
         selection_replay_seed,
     )
     retained = []
@@ -281,7 +272,8 @@ def _member_evaluation_schema(
 ) -> tuple[object, ...]:
     return tuple(
         (
-            *output[:3],
+            output.selection,
+            output.selection_replay_seed,
             quality_relation_schema(output.task_relation),
             quality_relation_schema(output.secondary_synthesis_relation),
         )
@@ -371,8 +363,7 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
         case TrainingMetricSeries(
             relation,
             table,
-            complete_coefficient_pdf,
-            coefficient_row_budget,
+            selection,
             selection_replay_seed,
             metric,
             training_seconds,
@@ -382,13 +373,10 @@ def _training_series_mapping(series: TrainingMetricSeries) -> dict[str, object]:
             return {
                 "relation": relation,
                 "table": table,
-                "complete_coefficient_pdf": (
-                    complete_coefficient_row_pdf_producer_mapping(
-                        complete_coefficient_pdf
-                    )
+                **task_basis_selection_coordinate_mapping(
+                    selection,
+                    selection_replay_seed,
                 ),
-                **coefficient_row_budget_mapping(coefficient_row_budget),
-                "selection_replay_seed": selection_replay_seed,
                 "metric": metric,
                 "training_seconds": training_seconds,
                 "mean": mean,

@@ -15,13 +15,14 @@ from codec.literal_numeric import (
 )
 from codec.task_basis_formats import TASK_BASIS_EVALUATION_FORMAT
 from codec.task_basis_selection_serialization import (
-    coefficient_row_budget_from_mapping,
-    coefficient_row_budget_mapping,
-    complete_coefficient_row_pdf_producer_from_value,
+    budget_from_mapping,
+    budget_mapping,
+    pdf_from_value,
 )
 from src.data.header import (
-    CompleteCoefficientRowPDFProducer,
-    UniformIntegerCoefficientRowBudgetDistribution,
+    Budget,
+    PDF,
+    Selection,
 )
 from src.literal_json import literal_json_loads
 from src.data.header import canonical_json_sha256
@@ -60,10 +61,7 @@ class RepresentativeArtifactPublicationReport(NamedTuple):
 
 
 class EvaluationSelectionReport(NamedTuple):
-    complete_coefficient_pdf: CompleteCoefficientRowPDFProducer
-    coefficient_row_budget: (
-        int | UniformIntegerCoefficientRowBudgetDistribution
-    )
+    selection: Selection[PDF, Budget]
     selection_replay_seed: int
     task_relation: QualityRelationReport
     secondary_synthesis_relation: QualityRelationReport | None
@@ -269,7 +267,7 @@ def _artifact_publication_report(
 def _evaluation_selection_report(value: object) -> EvaluationSelectionReport:
     match value:
         case {
-            "complete_coefficient_pdf": complete_pdf_value,
+            "pdf": pdf_value,
             "selection_replay_seed": selection_replay_seed_value,
             "task_relation": task_relation_value,
             "secondary_synthesis_relation": secondary_relation_value,
@@ -280,11 +278,11 @@ def _evaluation_selection_report(value: object) -> EvaluationSelectionReport:
             pass
         case malformed:
             raise TypeError(f"member evaluation output is malformed: {malformed!r}")
-    coefficient_row_budget = coefficient_row_budget_from_mapping(
+    budget = budget_from_mapping(
         remaining,
         "evaluation",
     )
-    match dict(remaining) == coefficient_row_budget_mapping(coefficient_row_budget):
+    match dict(remaining) == {"budget": budget_mapping(budget)}:
         case True:
             pass
         case False:
@@ -302,11 +300,13 @@ def _evaluation_selection_report(value: object) -> EvaluationSelectionReport:
         case None:
             raise TypeError("ordinary checkpoint task relation is absent")
     return EvaluationSelectionReport(
-        complete_coefficient_row_pdf_producer_from_value(
-            complete_pdf_value,
-            "evaluation",
+        Selection(
+            pdf_from_value(
+                pdf_value,
+                "evaluation",
+            ),
+            budget,
         ),
-        coefficient_row_budget,
         literal_integer(
             selection_replay_seed_value,
             "evaluation selection replay seed",

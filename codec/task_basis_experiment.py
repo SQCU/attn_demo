@@ -14,12 +14,12 @@ from codec.task_basis_configuration import (
 from codec.task_basis_source_operations import open_task_basis_source
 from codec.task_basis_presentation import task_basis_selection_for_step
 from src.data.header import (
-    CompleteCoefficientRowPDFProducer,
-    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
-    FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
-    FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
-    SourceOwnedCompleteCoefficientRowPDFProducer,
-    UniformCompleteCoefficientRowPDFProducer,
+    CurrentEpsilonPDF,
+    FrozenEpsilonPDF,
+    LogLinearPDF,
+    PDF,
+    PriorPDF,
+    UniformPDF,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -35,33 +35,29 @@ class OpenTaskBasisTrainingExperiment(NamedTuple):
     model: TaskBasisSpectralTokenizer
     source_members: tuple[TaskBasisSourceMember, ...]
     sources: Mapping[str, object]
-    complete_coefficient_pdf_runtime: "CompleteCoefficientRowPDFRuntimeBinding"
+    pdf_runtime: "PDFRuntime"
 
 
-class CompleteCoefficientRowPDFRuntimeBinding(NamedTuple):
-    """One exact producer configuration and its resolved run-scoped state."""
+class PDFRuntime(NamedTuple):
+    """One exact PDF policy and its resolved run-scoped state."""
 
-    producer: CompleteCoefficientRowPDFProducer
+    pdf: PDF
     runtime: object
 
 
-def open_complete_coefficient_row_pdf_runtime(
-    producer: CompleteCoefficientRowPDFProducer,
+def open_pdf_runtime(
+    pdf: PDF,
     current_model: TaskBasisSpectralTokenizer,
     device: torch.device,
-) -> CompleteCoefficientRowPDFRuntimeBinding:
-    """Open producer runtime state once at the run or evaluation boundary."""
+) -> PDFRuntime:
+    """Open PDF runtime state once at the run or evaluation boundary."""
 
-    match producer:
-        case (
-            UniformCompleteCoefficientRowPDFProducer()
-            | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer()
-            | SourceOwnedCompleteCoefficientRowPDFProducer()
-        ):
+    match pdf:
+        case UniformPDF() | LogLinearPDF() | PriorPDF():
             runtime = None
-        case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():
+        case CurrentEpsilonPDF():
             runtime = current_model
-        case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(
+        case FrozenEpsilonPDF(
             model_artifact,
             discovery,
         ):
@@ -76,25 +72,25 @@ def open_complete_coefficient_row_pdf_runtime(
             )
         case unsupported:
             raise TypeError(
-                "unsupported complete coefficient-row PDF runtime producer "
+                "unsupported PDF runtime policy "
                 f"{unsupported!r}"
             )
-    return CompleteCoefficientRowPDFRuntimeBinding(producer, runtime)
+    return PDFRuntime(pdf, runtime)
 
 
-def complete_coefficient_row_pdf_runtime(
-    runtimes: tuple[CompleteCoefficientRowPDFRuntimeBinding, ...],
-    producer: CompleteCoefficientRowPDFProducer,
+def resolve_pdf_runtime(
+    runtimes: tuple[PDFRuntime, ...],
+    pdf: PDF,
 ) -> object:
-    """Resolve runtime state by full producer-product equality."""
+    """Resolve runtime state by full PDF-product equality."""
 
-    match tuple(runtime for runtime in runtimes if runtime.producer == producer):
-        case (CompleteCoefficientRowPDFRuntimeBinding(_, runtime),):
+    match tuple(runtime for runtime in runtimes if runtime.pdf == pdf):
+        case (PDFRuntime(_, runtime),):
             return runtime
         case malformed:
             raise KeyError(
                 "complete coefficient-row PDF runtime is not singular for "
-                f"{producer!r}: {malformed!r}"
+                f"{pdf!r}: {malformed!r}"
             )
 
 
@@ -183,8 +179,8 @@ def open_task_basis_training_experiment(
     )
     source_members = task_basis_source_members_from_mapping(configuration)
     selection, _ = task_basis_selection_for_step(training, 0)
-    pdf_runtime = open_complete_coefficient_row_pdf_runtime(
-        selection.complete_coefficient_pdf_producer,
+    pdf_runtime = open_pdf_runtime(
+        selection.pdf,
         model,
         device,
     )
@@ -210,15 +206,15 @@ def open_task_basis_training_experiment(
         model=model,
         source_members=source_members,
         sources=sources,
-        complete_coefficient_pdf_runtime=pdf_runtime,
+        pdf_runtime=pdf_runtime,
     )
 
 
 __all__ = [
     "OpenTaskBasisTrainingExperiment",
-    "CompleteCoefficientRowPDFRuntimeBinding",
+    "PDFRuntime",
     "build_task_basis_codec",
-    "complete_coefficient_row_pdf_runtime",
-    "open_complete_coefficient_row_pdf_runtime",
+    "open_pdf_runtime",
+    "resolve_pdf_runtime",
     "open_task_basis_training_experiment",
 ]

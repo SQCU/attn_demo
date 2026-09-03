@@ -10,8 +10,8 @@
   "name": "sit_haar_dragon_production_autoembedding_dense_identity_10min_h200_20260902",
   "training": {
     "coefficient_selection": {
-      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-      "coefficient_row_budget": 65536
+      "pdf": "uniform_pdf_v1",
+      "budget": 65536
     },
     "coefficient_selection_replay_seed": 92757
   },
@@ -21,8 +21,8 @@
         "selection_replay_seed": 92758,
         "selections": [
           {
-            "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-            "coefficient_row_budget": 65536
+            "pdf": "uniform_pdf_v1",
+            "budget": 65536
           }
         ]
       }
@@ -36,8 +36,8 @@
   },
   "presentation": {
     "training_trajectory_selection": {
-      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-      "coefficient_row_budget": 65536
+      "pdf": "uniform_pdf_v1",
+      "budget": 65536
     },
     "training_trajectory_replay_seed": 92758,
     "members": {
@@ -46,8 +46,8 @@
         "cases": [
           {
             "selection": {
-              "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-              "coefficient_row_budget": 65536
+              "pdf": "uniform_pdf_v1",
+              "budget": 65536
             },
             "source_identities": [
               5000000,

@@ -19,7 +19,7 @@ from codec.field_temporal_metric_relation import (
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
+    Selection,
     PackedAudioClips,
     PackedAudioChirpletSynthesis,
     TaskMetricRelation,
@@ -62,7 +62,7 @@ def publish_audio_chirplet_evaluation_artifacts(
     device: torch.device,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
@@ -105,7 +105,7 @@ def publish_audio_chirplet_evaluation_artifacts(
             source_case_identity,
             AUDIO_CHIRPLET_SOURCE_FORM_FUNCTIONAL.basis_name,
             AUDIO_CHIRPLET_PRESENTATION_FUNCTIONAL,
-            selection_preparation,
+            selection,
             selection_replay_seed,
             representative_source_identities,
         ),

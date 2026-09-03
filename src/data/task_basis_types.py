@@ -1,6 +1,6 @@
 """One prepared operand product shared by every task basis."""
 
-from typing import NamedTuple, TypeAlias
+from typing import Generic, NamedTuple, TypeAlias, TypeVar
 
 import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
@@ -35,8 +35,11 @@ class UniformIntegerCoefficientRowBudgetDistribution(NamedTuple):
     maximum: int
 
 
+Budget: TypeAlias = int | UniformIntegerCoefficientRowBudgetDistribution
+
+
 def coefficient_row_budget_interval(
-    configured_budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+    configured_budget: Budget,
 ) -> tuple[int, int, int]:
     """Return one nonnegative int64-safe budget interval and cardinality."""
 
@@ -82,49 +85,42 @@ def coefficient_row_budget_interval(
             )
 
 
-class UniformCompleteCoefficientRowPDFProducer(NamedTuple):
-    """The value-free equal-weight producer."""
+class UniformPDF(NamedTuple):
+    """Equal mass over the complete coefficient-row layout."""
 
 
-class FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(NamedTuple):
-    """The value-free document-stage log-linear producer."""
+class LogLinearPDF(NamedTuple):
+    """Fine-to-coarse log-linear mass over refinement stages."""
 
 
-class SourceOwnedCompleteCoefficientRowPDFProducer(NamedTuple):
-    """A source-owned external prior lowered to the shared packed PDF."""
+class PriorPDF(NamedTuple):
+    """An external prior lowered before shared selection."""
 
 
-class CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer(
-    NamedTuple
-):
-    """Production deep/B of the current model over the complete frontier."""
+class CurrentEpsilonPDF(NamedTuple):
+    """The current model's epsilon-ZTC field over the complete frontier."""
 
 
-class FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(NamedTuple):
-    """One immutable online estimator artifact and its replica discovery."""
+class FrozenEpsilonPDF(NamedTuple):
+    """One frozen epsilon-ZTC artifact and its replica discovery."""
 
     model_artifact: FrozenEpsilonZTCModelArtifactReference
     discovery: DatasetDiscoveryConfig
 
 
-CompleteCoefficientRowPDFProducer: TypeAlias = (
-    UniformCompleteCoefficientRowPDFProducer
-    | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer
-    | SourceOwnedCompleteCoefficientRowPDFProducer
-    | CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer
-    | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer
+PDF: TypeAlias = (
+    UniformPDF | LogLinearPDF | PriorPDF | CurrentEpsilonPDF | FrozenEpsilonPDF
 )
-
 TaskBasisTerminalSourceForm: TypeAlias = PackedAudioClips | PackedSampledFields
+PDFValue = TypeVar("PDFValue")
+BudgetValue = TypeVar("BudgetValue")
 
 
-class CoefficientRowSelectionPreparation(NamedTuple):
-    """Configuration-bound PDF producer and scalar budget law."""
+class Selection(NamedTuple, Generic[PDFValue, BudgetValue]):
+    """The sole product of a PDF and its scalar document budget."""
 
-    complete_coefficient_pdf_producer: CompleteCoefficientRowPDFProducer
-    coefficient_row_budget: (
-        int | UniformIntegerCoefficientRowBudgetDistribution
-    )
+    pdf: PDFValue
+    budget: BudgetValue
 
 
 class TaskBasisSourceValueAuthority(NamedTuple):
@@ -148,9 +144,8 @@ class RealizedTaskBasisSource(NamedTuple):
 
     analyzed: AnalyzedTaskBasisSource
     complete: CompleteTaskBasisDocuments
-    complete_coefficient_pdf: torch.Tensor
+    selection: Selection[torch.Tensor, torch.Tensor]
     selected_layout: SelectedTaskBasisDocumentLayout
-    coefficient_row_budgets: torch.Tensor
     selected_values: torch.Tensor
     terminal_source_form: TaskBasisTerminalSourceForm | None
 
@@ -213,6 +208,8 @@ class PreparedTaskBasisEvaluationMicrobatch(NamedTuple):
 
 __all__ = [
     "AnalyzedTaskBasisSource",
+    "Budget",
+    "PDF",
     "PreparedTaskBasisAutoencoding",
     "PreparedTaskBasisEvaluationMicrobatch",
     "PreparedTaskBasisMicrobatch",
@@ -222,13 +219,12 @@ __all__ = [
     "TaskBasisSourceValueAuthority",
     "TaskBasisTerminalSourceForm",
     "TaskBasisValueMaterializationAuthority",
-    "CoefficientRowSelectionPreparation",
-    "CompleteCoefficientRowPDFProducer",
-    "CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer",
-    "FineToCoarseLogLinearCompleteCoefficientRowPDFProducer",
-    "FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer",
-    "SourceOwnedCompleteCoefficientRowPDFProducer",
-    "UniformCompleteCoefficientRowPDFProducer",
+    "CurrentEpsilonPDF",
+    "FrozenEpsilonPDF",
+    "LogLinearPDF",
+    "Selection",
+    "PriorPDF",
+    "UniformPDF",
     "UniformIntegerCoefficientRowBudgetDistribution",
     "coefficient_row_budget_interval",
 ]

@@ -1,8 +1,8 @@
 {
   "presentation": {
     "training_trajectory_selection": {
-      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-      "coefficient_row_budget": 4096
+      "pdf": "uniform_pdf_v1",
+      "budget": 4096
     },
     "training_trajectory_replay_seed": 92756,
     "difference_magnification": 4.0,

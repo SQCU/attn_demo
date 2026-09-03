@@ -22,9 +22,8 @@ from codec.task_basis_formats import (
     TASK_BASIS_TRAINING_TRAJECTORY_FORMAT,
 )
 from codec.task_basis_selection_serialization import (
-    complete_coefficient_row_pdf_producer_from_value,
-    coefficient_row_budget_from_mapping,
-    coefficient_row_budget_mapping,
+    budget_from_value,
+    pdf_from_value,
 )
 from codec.task_basis_quality import quality_metric_case
 from codec.text_terminal_evaluation import (
@@ -32,8 +31,9 @@ from codec.text_terminal_evaluation import (
     text_terminal_metrics_receipt,
 )
 from src.data.header import (
-    CompleteCoefficientRowPDFProducer,
-    UniformIntegerCoefficientRowBudgetDistribution,
+    Budget,
+    PDF,
+    Selection,
 )
 from src.literal_json import literal_json_loads
 
@@ -48,10 +48,7 @@ class TaskBasisArtifactReceipt(NamedTuple):
 
     source_case: str
     publication_case: Literal["model_reconstruction"]
-    complete_coefficient_pdf_producer: CompleteCoefficientRowPDFProducer
-    coefficient_row_budget: (
-        int | UniformIntegerCoefficientRowBudgetDistribution
-    )
+    selection: Selection[PDF, Budget]
     selection_replay_seed: int
     source_identities: tuple[int, ...]
     paths: tuple[Path, ...]
@@ -342,7 +339,7 @@ def task_basis_artifact_receipt(
             ),
             "source_case": str() as source_case,
             "publication_case": "model_reconstruction" as publication_case,
-            "complete_coefficient_pdf": selection_value,
+            "pdf": pdf_value,
             "selection_replay_seed": selection_replay_seed,
             "source_form_functional": str(),
             "presentation_functional": str(),
@@ -365,16 +362,7 @@ def task_basis_artifact_receipt(
             **budget_values,
         }:
             has_terminal_text_metrics = True
-        case {"coefficient_row_budget": _, **budget_remaining} if (
-            not budget_remaining
-        ):
-            terminal_text_metric_value = None
-            has_terminal_text_metrics = False
-            budget_values = remaining
-        case {
-            "coefficient_row_budget_distribution": _,
-            **budget_remaining,
-        } if not budget_remaining:
+        case {"budget": _}:
             terminal_text_metric_value = None
             has_terminal_text_metrics = False
             budget_values = remaining
@@ -383,23 +371,16 @@ def task_basis_artifact_receipt(
                 "source-selected artifact has neither an exact budget nor "
                 f"OCR-plus-budget product: {malformed!r}"
             )
-    coefficient_row_budget = coefficient_row_budget_from_mapping(
-        budget_values,
-        "artifact",
-    )
-    complete_coefficient_pdf_producer = (
-        complete_coefficient_row_pdf_producer_from_value(
-            selection_value,
-            "artifact",
-        )
-    )
-    if dict(budget_values) != coefficient_row_budget_mapping(
-        coefficient_row_budget
-    ):
-        raise TypeError(
-            "source-selected artifact has undeclared fields: "
-            f"{budget_values!r}"
-        )
+    match budget_values:
+        case {"budget": budget_value, **budget_remaining} if not budget_remaining:
+            budget = budget_from_value(budget_value, "artifact")
+        case malformed:
+            raise TypeError(
+                "source-selected artifact must carry exactly one budget: "
+                f"{malformed!r}"
+            )
+    pdf = pdf_from_value(pdf_value, "artifact")
+    selection = Selection(pdf, budget)
     _four_times_difference_magnification(
         difference_magnification_value,
         "source-form difference magnification",
@@ -436,10 +417,7 @@ def task_basis_artifact_receipt(
     return TaskBasisArtifactReceipt(
         source_case=source_case,
         publication_case=publication_case,
-        complete_coefficient_pdf_producer=(
-            complete_coefficient_pdf_producer
-        ),
-        coefficient_row_budget=coefficient_row_budget,
+        selection=selection,
         selection_replay_seed=literal_integer(
             selection_replay_seed,
             "artifact selection replay seed",
@@ -495,8 +473,7 @@ def _member_report_paths(
     retained = [report_path]
     artifact_receipt_count = 0
     for output in report.outputs:
-        coefficient_row_budget = output.coefficient_row_budget
-        complete_pdf = output.complete_coefficient_pdf
+        selection = output.selection
         selection_replay_seed = output.selection_replay_seed
         artifacts = output.artifacts
         requested_source_identities = (
@@ -519,15 +496,13 @@ def _member_report_paths(
                 presentation_root,
             )
             match (
-                receipt.complete_coefficient_pdf_producer == complete_pdf,
-                receipt.coefficient_row_budget == coefficient_row_budget,
+                receipt.selection == selection,
                 receipt.selection_replay_seed == selection_replay_seed,
                 receipt.source_case == report.basis,
                 receipt.source_identities,
                 receipt.paths,
             ):
                 case (
-                    True,
                     True,
                     True,
                     True,
@@ -627,20 +602,18 @@ def _trajectory_quality_series(
             case {
                 "relation": str() as relation,
                 "table": str(),
-                "complete_coefficient_pdf": complete_pdf_value,
+                "pdf": pdf_value,
+                "budget": budget_value,
                 "selection_replay_seed": selection_replay_seed_value,
                 "metric": str() as metric,
                 "training_seconds": list() as training_seconds,
                 "mean": list() as means,
                 "variance": list() as variances,
-            } as retained_series:
-                coefficient_row_budget_from_mapping(
-                    retained_series,
-                    "trajectory",
-                )
-                complete_coefficient_row_pdf_producer_from_value(
-                    complete_pdf_value,
-                    "trajectory",
+                **remaining,
+            } if not remaining:
+                Selection(
+                    pdf_from_value(pdf_value, "trajectory"),
+                    budget_from_value(budget_value, "trajectory"),
                 )
                 literal_integer(
                     selection_replay_seed_value,

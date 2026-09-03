@@ -22,8 +22,8 @@ from codec.task_basis_autoembedding import (
 from codec.task_basis_configuration import DTYPES
 from codec.task_basis_experiment import (
     build_task_basis_codec,
-    complete_coefficient_row_pdf_runtime,
-    open_complete_coefficient_row_pdf_runtime,
+    open_pdf_runtime,
+    resolve_pdf_runtime,
 )
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
@@ -44,7 +44,7 @@ from codec.task_basis_presentation import (
     task_basis_member_configuration,
     task_basis_member_presentation,
     task_basis_presentation_source_identities,
-    coefficient_row_selection_preparation,
+    selection_from_value,
 )
 from codec.repository_paths import repository_reference
 from codec.task_basis_selection_serialization import (
@@ -68,12 +68,12 @@ from codec.task_basis_source_operations import (
     task_basis_evaluation_context,
 )
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
-    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
+    CurrentEpsilonPDF,
     PackedBasisRows,
     PackedCoefficientPreconditioning,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
+    Selection,
     canonical_json_sha256,
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
@@ -198,12 +198,12 @@ class SourceGroupSelectionEvaluation(NamedTuple):
 
 
 class EvaluationSelectionProduct(NamedTuple):
-    selection_preparation: CoefficientRowSelectionPreparation
+    selection: Selection
     selection_replay_seed: int
 
 
 class SelectionEvaluationAccumulator(NamedTuple):
-    selection_preparation: CoefficientRowSelectionPreparation
+    selection: Selection
     selection_replay_seed: int
     representative_source_identities: tuple[int, ...]
     task_relation_arrivals: TaskMetricRelationArrivalQueue
@@ -218,7 +218,7 @@ def _consume_required_source_form_artifacts(
     device: torch.device,
     interpretation,
     relation,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     source_identities: tuple[int, ...],
     presentation_configuration: Mapping[str, object],
@@ -230,7 +230,7 @@ def _consume_required_source_form_artifacts(
         device,
         interpretation,
         relation,
-        selection_preparation,
+        selection,
         selection_replay_seed,
         source_identities,
         presentation_configuration,
@@ -284,7 +284,7 @@ def _source_group_selection_evaluation(
     source_group: PreparedTaskBasisSourceGroup,
     summary: ConditionedTaskBasisMetricProduct,
     device: torch.device,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     output_directory: Path,
     representative_source_identities: tuple[int, ...],
@@ -312,7 +312,7 @@ def _source_group_selection_evaluation(
                         device,
                         interpretation,
                         task_relation,
-                        selection_preparation,
+                        selection,
                         selection_replay_seed,
                         source_identities,
                         presentation_configuration,
@@ -328,17 +328,17 @@ def _source_group_selection_evaluation(
 
 
 def _selection_evaluation_accumulator(
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     presentation_configuration: Mapping[str, object],
     device: torch.device,
 ) -> SelectionEvaluationAccumulator:
     return SelectionEvaluationAccumulator(
-        selection_preparation=selection_preparation,
+        selection=selection,
         selection_replay_seed=selection_replay_seed,
         representative_source_identities=task_basis_presentation_source_identities(
             presentation_configuration,
-            selection_preparation,
+            selection,
         ),
         task_relation_arrivals=TaskMetricRelationArrivalQueue(device),
         secondary_relation_arrivals=TaskMetricRelationArrivalQueue(device),
@@ -416,7 +416,7 @@ def _complete_selection_evaluation(
     accumulator: SelectionEvaluationAccumulator,
     publish_artifacts: bool,
 ) -> dict[str, object]:
-    selection = accumulator.selection_preparation
+    selection = accumulator.selection
     task_relation = concatenate_task_metric_relation_receipts(
         accumulator.task_relation_arrivals.finish()
     )
@@ -534,7 +534,7 @@ def _prepare_member_evaluation_population(
     )
     selection_products = tuple(
         EvaluationSelectionProduct(
-            coefficient_row_selection_preparation(values),
+            selection_from_value(values),
             selection_replay_seed,
         )
         for values in evaluation["selections"]
@@ -580,7 +580,7 @@ def _member_evaluation_state(
         output_directory,
         tuple(
             _selection_evaluation_accumulator(
-                product.selection_preparation,
+                product.selection,
                 product.selection_replay_seed,
                 population.presentation,
                 device,
@@ -608,7 +608,7 @@ def _evaluate_selection_product(
     model,
     members: tuple[MemberEvaluationState, ...],
     product: EvaluationSelectionProduct,
-    complete_coefficient_pdf_runtimes: tuple,
+    pdf_runtimes: tuple,
     device: torch.device,
     publish_artifacts: bool,
     physical_row_capacity: int,
@@ -619,14 +619,14 @@ def _evaluate_selection_product(
         for member in members
         if product in member.population.selection_products
     )
-    runtime = complete_coefficient_row_pdf_runtime(
-        complete_coefficient_pdf_runtimes,
-        product.selection_preparation.complete_coefficient_pdf_producer,
+    runtime = resolve_pdf_runtime(
+        pdf_runtimes,
+        product.selection.pdf,
     )
     realized_sources = realize_analyzed_task_basis_sources(
         tuple(state.population.member for state in active_members),
         tuple(state.population.analyzed_source for state in active_members),
-        product.selection_preparation,
+        product.selection,
         product.selection_replay_seed,
         runtime,
         device,
@@ -681,7 +681,7 @@ def _evaluate_selection_product(
             source_group,
             summary,
             device,
-            product.selection_preparation,
+            product.selection,
             product.selection_replay_seed,
             state.output_directory,
             representative_source_identities,
@@ -832,28 +832,26 @@ def _open_task_basis_checkpoint_evaluation_session(
             )
             for member in members
         )
-    pdf_producers = []
+    pdfs = []
     for population in populations:
         for product in population.selection_products:
-            producer = (
-                product.selection_preparation.complete_coefficient_pdf_producer
-            )
-            match producer in pdf_producers:
+            pdf = product.selection.pdf
+            match pdf in pdfs:
                 case True:
                     pass
                 case False:
-                    pdf_producers.append(producer)
+                    pdfs.append(pdf)
     pdf_runtimes = tuple(
-        open_complete_coefficient_row_pdf_runtime(producer, model, device)
-        for producer in pdf_producers
+        open_pdf_runtime(pdf, model, device)
+        for pdf in pdfs
     )
-    match policy, tuple(pdf_producers):
-        case "production_autoembedding", producers if any(
+    match policy, tuple(pdfs):
+        case "production_autoembedding", policies if any(
             isinstance(
-                producer,
-                CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
+                pdf,
+                CurrentEpsilonPDF,
             )
-            for producer in producers
+            for pdf in policies
         ):
             raise ValueError(
                 "production autoembedding evaluation cannot use the unretained "

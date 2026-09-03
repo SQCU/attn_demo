@@ -7,8 +7,8 @@
         "cases": [
           {
             "selection": {
-              "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-              "coefficient_row_budget": 4096
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
             },
             "source_identities": [10000000]
           }

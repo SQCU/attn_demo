@@ -7,7 +7,7 @@ Torch-BF16 production embedding and unembedding parameters are composed over
 their live coefficient rectangle between ``c_in`` and ``c_out``; neither
 transformer backbone, latent path, metadata path, nor epsilon-ZTC network
 participates in that trainable path or backward. A
-configured current or frozen epsilon-ZTC PDF producer may evaluate its
+configured current or frozen epsilon-ZTC PDF policy may evaluate its
 full-frontier estimator under ``no_grad`` during source preparation.
 """
 
@@ -269,7 +269,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 case False:
                     task_mse_sums = None
                     sampled_counts = None
-            selection_preparation, selection_replay_seed = (
+            selection, selection_replay_seed = (
                 task_basis_selection_for_step(
                     training,
                     step,
@@ -289,7 +289,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     model_values,
                     device,
                     selections,
-                    selection_preparation,
+                    selection,
                     selection_replay_seed,
                     layout_template_cache,
                     maximum_documents_per_value_acquisition=int(

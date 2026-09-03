@@ -6,33 +6,28 @@ from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
 from codec.task_basis_selection_serialization import (
-    complete_coefficient_row_pdf_producer_from_value,
-    coefficient_row_budget_from_value,
+    budget_from_value,
+    pdf_from_value,
 )
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
+    Selection,
 )
 
 
-def coefficient_row_selection_preparation(
+def selection_from_value(
     values: object,
-) -> CoefficientRowSelectionPreparation:
+) -> Selection:
     match values:
         case {
-            "complete_coefficient_pdf": pdf_producer,
-            "coefficient_row_budget": budget,
+            "pdf": pdf,
+            "budget": budget,
             **remaining,
         }:
             match tuple(remaining):
                 case ():
-                    return CoefficientRowSelectionPreparation(
-                        complete_coefficient_pdf_producer=(
-                            complete_coefficient_row_pdf_producer_from_value(
-                                pdf_producer,
-                                "configuration",
-                            )
-                        ),
-                        coefficient_row_budget=coefficient_row_budget_from_value(
+                    return Selection(
+                        pdf=pdf_from_value(pdf, "configuration"),
+                        budget=budget_from_value(
                             budget,
                             "configuration",
                         ),
@@ -118,7 +113,7 @@ def task_basis_member_configuration(
 
 def task_basis_presentation_source_identities(
     presentation: Mapping[str, object],
-    selection: CoefficientRowSelectionPreparation,
+    selection: Selection,
 ) -> tuple[int, ...]:
     matching_cases = []
     for values in presentation["cases"]:
@@ -128,7 +123,7 @@ def task_basis_presentation_source_identities(
                 "source_identities": list() as source_identities,
                 **remaining,
             } if not remaining:
-                retained = coefficient_row_selection_preparation(
+                retained = selection_from_value(
                     selection_values,
                 )
                 match retained == selection:
@@ -161,7 +156,7 @@ def task_basis_presentation_source_identities(
 def task_basis_selection_for_step(
     training: Mapping[str, object],
     step: int,
-) -> tuple[CoefficientRowSelectionPreparation, int]:
+) -> tuple[Selection, int]:
     """Return the policy configuration and separate operational replay seed."""
 
     match training:
@@ -170,7 +165,7 @@ def task_basis_selection_for_step(
             "coefficient_selection_replay_seed": replay_seed,
         }:
             return (
-                coefficient_row_selection_preparation(values),
+                selection_from_value(values),
                 literal_integer(
                     replay_seed,
                     "coefficient selection replay seed",
@@ -188,5 +183,5 @@ __all__ = [
     "task_basis_member_presentation",
     "task_basis_presentation_source_identities",
     "task_basis_selection_for_step",
-    "coefficient_row_selection_preparation",
+    "selection_from_value",
 ]

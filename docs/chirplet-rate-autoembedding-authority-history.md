@@ -2153,6 +2153,22 @@ layout was connected and is frozen here before intervention:
     fields are literally `pdf` and `budget`. Replace every caller and delete
     the old types, exports, and field names; aliases or forwarding properties
     would preserve the ambiguity and are not a refactor.
+
+93. **COMPACT-REPEATED-SEGMENT-01 — the shared compact race admits only one
+    contiguous, single-stage interval per block.** Canonical finite-product
+    order is document, root, pyramid emission, node, frequency. For roots with
+    one shared pyramid template, a particular emission is therefore a repeated
+    segment with complete-row origin
+    `group_origin + root_index * rows_per_root + emission_offset`; successive
+    copies are strided by `rows_per_root`. `PackedCompactCoefficientRowBlocks`
+    cannot name that relation, so the finite-product compiler constructs one
+    Python descriptor for every root and emission before applying its dyadic
+    split. Reordering to emission-major would alter canonical identities, and
+    sorting back would create a second identity map. The one compact PDF/race
+    relation must admit algebraic repeated segments directly; only then can
+    finite-product planning retain roots plus distinct template emissions
+    instead of their Cartesian product.
+
 ### 2026-09-02 second-wave closure record
 
 The interventions below were made only after their algorithms were named in

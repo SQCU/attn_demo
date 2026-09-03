@@ -32,12 +32,12 @@ from src.artifact_publication import publish_file_atomic
 from codec.repository_paths import repository_reference
 from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
-    complete_coefficient_row_pdf_producer_descriptor,
-    coefficient_row_budget_descriptor,
+    budget_descriptor,
+    pdf_descriptor,
     task_basis_selection_coordinate_mapping,
 )
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
+    Selection,
 )
 from codec.video_export import write_rgb_video
 from codec.image_source_form_metrics import (
@@ -52,7 +52,7 @@ class SourceFormArtifactIdentity(NamedTuple):
     source_case: str
     source_form_functional: str
     presentation_functional: str
-    selection: CoefficientRowSelectionPreparation
+    selection: Selection
     selection_replay_seed: int
     representative_source_identities: tuple[int, ...]
 
@@ -96,17 +96,15 @@ class SourceFormArtifactArrival(NamedTuple):
 
 
 def task_basis_selection_descriptor(
-    selection: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
 ) -> str:
     """One path-safe descriptor for the active selection execution."""
 
-    pdf_descriptor = complete_coefficient_row_pdf_producer_descriptor(
-        selection.complete_coefficient_pdf_producer
-    )
+    pdf_name = pdf_descriptor(selection.pdf)
     return (
-        f"{pdf_descriptor}_"
-        f"{coefficient_row_budget_descriptor(selection.coefficient_row_budget)}_"
+        f"{pdf_name}_"
+        f"{budget_descriptor(selection.budget)}_"
         f"replay_{selection_replay_seed:d}"
     )
 

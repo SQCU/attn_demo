@@ -6,13 +6,14 @@ from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
-    CompleteCoefficientRowPDFProducer,
-    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
-    FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
-    FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
-    SourceOwnedCompleteCoefficientRowPDFProducer,
-    UniformCompleteCoefficientRowPDFProducer,
+    Budget,
+    FrozenEpsilonPDF,
+    PDF,
+    Selection,
+    CurrentEpsilonPDF,
+    LogLinearPDF,
+    PriorPDF,
+    UniformPDF,
     UniformIntegerCoefficientRowBudgetDistribution,
     canonical_json_sha256,
     coefficient_row_budget_interval,
@@ -23,23 +24,23 @@ from src.data.header import (
 )
 
 
-def complete_coefficient_row_pdf_producer_from_value(
+def pdf_from_value(
     value: object,
     scope: str,
-) -> CompleteCoefficientRowPDFProducer:
-    """Interpret one explicitly admitted complete-row PDF producer product."""
+) -> PDF:
+    """Interpret one explicitly admitted complete-row PDF policy."""
 
     match value:
-        case "uniform_complete_coefficient_rows_v1":
-            return UniformCompleteCoefficientRowPDFProducer()
-        case "fine_to_coarse_log_linear_complete_coefficient_rows_v1":
-            return FineToCoarseLogLinearCompleteCoefficientRowPDFProducer()
-        case "source_owned_complete_coefficient_rows_v1":
-            return SourceOwnedCompleteCoefficientRowPDFProducer()
-        case "current_full_frontier_epsilon_ztc_complete_coefficient_rows_v1":
-            return CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer()
+        case "uniform_pdf_v1":
+            return UniformPDF()
+        case "log_linear_pdf_v1":
+            return LogLinearPDF()
+        case "prior_pdf_v1":
+            return PriorPDF()
+        case "current_epsilon_pdf_v1":
+            return CurrentEpsilonPDF()
         case {
-            "case": "frozen_online_epsilon_ztc_complete_coefficient_rows_v1",
+            "case": "frozen_epsilon_pdf_v1",
             "model_artifact": Mapping() as model_artifact,
             "discovery": Mapping() as discovery,
             **remaining,
@@ -59,7 +60,7 @@ def complete_coefficient_row_pdf_producer_from_value(
                                 f"unsupported {scope} frozen-online discovery "
                                 f"configuration {discovery!r}"
                             )
-                    return FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(
+                    return FrozenEpsilonPDF(
                         frozen_epsilon_ztc_model_artifact_reference_from_mapping(
                             model_artifact
                         ),
@@ -67,36 +68,36 @@ def complete_coefficient_row_pdf_producer_from_value(
                     )
                 case unsupported:
                     raise TypeError(
-                        f"unsupported {scope} frozen-online PDF producer "
-                        f"fields {unsupported!r}"
+                        f"unsupported {scope} frozen epsilon PDF fields "
+                        f"{unsupported!r}"
                     )
         case unsupported:
             raise TypeError(
-                f"unsupported {scope} complete coefficient-row PDF producer "
+                f"unsupported {scope} PDF policy "
                 f"{unsupported!r}"
             )
 
 
-def complete_coefficient_row_pdf_producer_mapping(
-    producer: CompleteCoefficientRowPDFProducer,
+def pdf_mapping(
+    pdf: PDF,
 ) -> object:
-    """Serialize every producer case with all equality-bearing operands."""
+    """Serialize every PDF policy with all equality-bearing operands."""
 
-    match producer:
-        case UniformCompleteCoefficientRowPDFProducer():
-            return "uniform_complete_coefficient_rows_v1"
-        case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
-            return "fine_to_coarse_log_linear_complete_coefficient_rows_v1"
-        case SourceOwnedCompleteCoefficientRowPDFProducer():
-            return "source_owned_complete_coefficient_rows_v1"
-        case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():
-            return "current_full_frontier_epsilon_ztc_complete_coefficient_rows_v1"
-        case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(
+    match pdf:
+        case UniformPDF():
+            return "uniform_pdf_v1"
+        case LogLinearPDF():
+            return "log_linear_pdf_v1"
+        case PriorPDF():
+            return "prior_pdf_v1"
+        case CurrentEpsilonPDF():
+            return "current_epsilon_pdf_v1"
+        case FrozenEpsilonPDF(
             model_artifact,
             discovery,
         ):
             return {
-                "case": "frozen_online_epsilon_ztc_complete_coefficient_rows_v1",
+                "case": "frozen_epsilon_pdf_v1",
                 "model_artifact": (
                     frozen_epsilon_ztc_model_artifact_reference_mapping(
                         model_artifact
@@ -106,26 +107,26 @@ def complete_coefficient_row_pdf_producer_mapping(
             }
         case unsupported:
             raise TypeError(
-                "unsupported complete coefficient-row PDF producer "
+                "unsupported PDF policy "
                 f"{unsupported!r}"
             )
 
 
-def complete_coefficient_row_pdf_producer_descriptor(
-    producer: CompleteCoefficientRowPDFProducer,
+def pdf_descriptor(
+    pdf: PDF,
 ) -> str:
-    """Return the path-safe descriptor for one admitted PDF producer."""
+    """Return the path-safe descriptor for one admitted PDF policy."""
 
-    match producer:
-        case UniformCompleteCoefficientRowPDFProducer():
-            return "uniform_complete_coefficient_rows"
-        case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
-            return "fine_to_coarse_log_linear_complete_coefficient_rows"
-        case SourceOwnedCompleteCoefficientRowPDFProducer():
-            return "source_owned_complete_coefficient_rows"
-        case CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer():
-            return "current_full_frontier_epsilon_ztc_complete_coefficient_rows"
-        case FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer(
+    match pdf:
+        case UniformPDF():
+            return "uniform_pdf"
+        case LogLinearPDF():
+            return "log_linear_pdf"
+        case PriorPDF():
+            return "prior_pdf"
+        case CurrentEpsilonPDF():
+            return "current_epsilon_pdf"
+        case FrozenEpsilonPDF(
             model_artifact,
             _,
         ):
@@ -135,20 +136,19 @@ def complete_coefficient_row_pdf_producer_descriptor(
                 )
             )
             return (
-                "frozen_online_epsilon_ztc_complete_coefficient_rows_"
-                f"{identity}"
+                f"frozen_epsilon_pdf_{identity}"
             )
         case unsupported:
             raise TypeError(
-                "unsupported complete coefficient-row PDF producer "
+                "unsupported PDF policy "
                 f"{unsupported!r}"
             )
 
 
-def coefficient_row_budget_from_value(
+def budget_from_value(
     value: object,
     scope: str,
-) -> int | UniformIntegerCoefficientRowBudgetDistribution:
+) -> Budget:
     """Interpret one configuration value for the document budget law."""
 
     match value:
@@ -158,7 +158,7 @@ def coefficient_row_budget_from_value(
             coefficient_row_budget_interval(fixed)
             return fixed
         case {
-            "case": "uniform_integer_coefficient_row_budget_v1",
+            "case": "uniform_integer_budget_v1",
             "minimum": minimum_value,
             "maximum": maximum_value,
             **remaining,
@@ -189,57 +189,43 @@ def coefficient_row_budget_from_value(
     raise TypeError(f"unsupported {scope} coefficient row budget {value!r}")
 
 
-def coefficient_row_budget_mapping(
-    budget: int | UniformIntegerCoefficientRowBudgetDistribution,
-) -> dict[str, object]:
-    """Preserve the fixed scalar schema and name variable policy literally."""
+def budget_mapping(
+    budget: Budget,
+) -> object:
+    """Serialize a fixed scalar or variable budget policy."""
 
     coefficient_row_budget_interval(budget)
     match budget:
         case int() as fixed:
-            return {"coefficient_row_budget": fixed}
+            return fixed
         case UniformIntegerCoefficientRowBudgetDistribution(
             minimum=minimum,
             maximum=maximum,
         ):
             return {
-                "coefficient_row_budget_distribution": {
-                    "case": "uniform_integer_coefficient_row_budget_v1",
-                    "minimum": minimum,
-                    "maximum": maximum,
-                }
+                "case": "uniform_integer_budget_v1",
+                "minimum": minimum,
+                "maximum": maximum,
             }
 
 
-def coefficient_row_budget_from_mapping(
+def budget_from_mapping(
     values: Mapping[str, object],
     scope: str,
-) -> int | UniformIntegerCoefficientRowBudgetDistribution:
-    """Read either the retained fixed schema or the variable distribution."""
+) -> Budget:
+    """Read the sole budget field from one selection mapping."""
 
     match values:
-        case {
-            "coefficient_row_budget": fixed_value,
-        } if "coefficient_row_budget_distribution" not in values:
-            fixed = literal_integer(
-                fixed_value,
-                f"{scope} coefficient row budget",
-            )
-            coefficient_row_budget_interval(fixed)
-            return fixed
-        case {
-            "coefficient_row_budget_distribution": Mapping() as distribution,
-        } if "coefficient_row_budget" not in values:
-            return coefficient_row_budget_from_value(distribution, scope)
+        case {"budget": value}:
+            return budget_from_value(value, scope)
         case malformed:
             raise TypeError(
-                f"{scope} must carry exactly one fixed coefficient row budget "
-                f"or distribution: {malformed!r}"
+                f"{scope} must carry exactly one budget: {malformed!r}"
             )
 
 
-def coefficient_row_budget_descriptor(
-    budget: int | UniformIntegerCoefficientRowBudgetDistribution,
+def budget_descriptor(
+    budget: Budget,
 ) -> str:
     """Return one path-safe literal budget policy descriptor."""
 
@@ -255,29 +241,25 @@ def coefficient_row_budget_descriptor(
 
 
 def task_basis_selection_coordinate_mapping(
-    selection: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
 ) -> dict[str, object]:
     """Serialize the complete PDF, budget policy, and replay state once."""
 
     return {
-        "complete_coefficient_pdf": (
-            complete_coefficient_row_pdf_producer_mapping(
-                selection.complete_coefficient_pdf_producer
-            )
-        ),
-        **coefficient_row_budget_mapping(selection.coefficient_row_budget),
+        "pdf": pdf_mapping(selection.pdf),
+        "budget": budget_mapping(selection.budget),
         "selection_replay_seed": selection_replay_seed,
     }
 
 
 __all__ = [
-    "complete_coefficient_row_pdf_producer_descriptor",
-    "complete_coefficient_row_pdf_producer_from_value",
-    "complete_coefficient_row_pdf_producer_mapping",
-    "coefficient_row_budget_descriptor",
-    "coefficient_row_budget_from_mapping",
-    "coefficient_row_budget_from_value",
-    "coefficient_row_budget_mapping",
+    "budget_descriptor",
+    "budget_from_mapping",
+    "budget_from_value",
+    "budget_mapping",
+    "pdf_descriptor",
+    "pdf_from_value",
+    "pdf_mapping",
     "task_basis_selection_coordinate_mapping",
 ]

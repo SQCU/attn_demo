@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.task_basis_experiment import (
-    complete_coefficient_row_pdf_runtime,
     open_task_basis_training_experiment,
+    resolve_pdf_runtime,
 )
 from codec.sit_configuration_io import LoadedConfiguration, load_configuration
 from codec.repository_paths import repository_reference
@@ -448,9 +448,9 @@ def _gradient_accumulation_update(
     gradient_accumulator,
     training_batch,
     optimizer_batch_size: int,
-    selection_preparation,
+    selection,
     selection_replay_seed: int,
-    complete_coefficient_pdf_runtime,
+    pdf_runtime,
     physical_row_capacity: int,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -475,9 +475,9 @@ def _gradient_accumulation_update(
             model_values,
             device,
             cover,
-            selection_preparation,
+            selection,
             selection_replay_seed,
-            complete_coefficient_pdf_runtime,
+            pdf_runtime,
             maximum_rows_per_cover=physical_row_capacity,
         )
         objective_part, model_call_count = _packed_training_cover_round(
@@ -602,7 +602,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     break
                 case False:
                     pass
-            selection_preparation, selection_replay_seed = (
+            selection, selection_replay_seed = (
                 task_basis_selection_for_step(
                     training,
                     step,
@@ -627,11 +627,11 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 gradient_accumulator,
                 training_batch,
                 batch_geometry.batch_size,
-                selection_preparation,
+                selection,
                 selection_replay_seed,
-                complete_coefficient_row_pdf_runtime(
-                    (experiment.complete_coefficient_pdf_runtime,),
-                    selection_preparation.complete_coefficient_pdf_producer,
+                resolve_pdf_runtime(
+                    (experiment.pdf_runtime,),
+                    selection.pdf,
                 ),
                 batch_geometry.physical_row_capacity,
                 coefficient_value_weight,

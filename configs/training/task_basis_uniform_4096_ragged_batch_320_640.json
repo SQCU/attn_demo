@@ -3,8 +3,8 @@
     "microbatch_size": 320,
     "batch_size": 640,
     "coefficient_selection": {
-      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
-      "coefficient_row_budget": 4096
+      "pdf": "uniform_pdf_v1",
+      "budget": 4096
     },
     "coefficient_selection_replay_seed": 92756
   }

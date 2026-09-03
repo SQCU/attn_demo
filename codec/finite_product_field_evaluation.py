@@ -20,7 +20,7 @@ from codec.field_temporal_metric_relation import (
 )
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
+    Selection,
     PackedSampledFields,
     TaskMetricRelation,
 )
@@ -73,7 +73,7 @@ def _publish_finite_product_field_evaluation_artifacts(
     selected: torch.Tensor,
     presented_targets: tuple[torch.Tensor, ...],
     presented_reconstructions: tuple[torch.Tensor, ...],
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
@@ -102,7 +102,7 @@ def _publish_finite_product_field_evaluation_artifacts(
             source_case_identity,
             source_form_functional.basis_name,
             presentation_functional,
-            selection_preparation,
+            selection,
             selection_replay_seed,
             representative_source_identities,
         ),
@@ -145,7 +145,7 @@ def publish_motion_field_evaluation_artifacts(
     device: torch.device,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
@@ -167,7 +167,7 @@ def publish_motion_field_evaluation_artifacts(
                 selected,
                 target_fields,
                 reconstruction_fields,
-                selection_preparation,
+                selection,
                 selection_replay_seed,
                 representative_source_identities,
                 source_case_identity,
@@ -181,7 +181,7 @@ def publish_pulse_echo_projected_evaluation_artifacts(
     device: torch.device,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
@@ -210,7 +210,7 @@ def publish_pulse_echo_projected_evaluation_artifacts(
             _pulse_echo_chromatic_range_beam_projection(field)
             for field in reconstruction_fields
         ),
-        selection_preparation,
+        selection,
         selection_replay_seed,
         representative_source_identities,
         source_case_identity,

@@ -33,20 +33,14 @@ from .source_sampling import (
     unsigned_remainder,
 )
 from .task_basis_types import (
+    Selection,
     UniformIntegerCoefficientRowBudgetDistribution,
     coefficient_row_budget_interval,
 )
 
 
-_EPSILON_ZTC_PAIR_COVER_CAPACITY = 1 << 18
+_EPSILON_ZTC_ATOM_BLOCK = 256
 _RAGGED_RACE_BLOCK = 256
-
-
-class CoefficientRowPDFSelection(NamedTuple):
-    """One scalar budget per document and one weight per complete row."""
-
-    coefficient_row_budget: torch.Tensor
-    complete_coefficient_pdf: torch.Tensor
 
 
 class PackedCompactCoefficientRowBlocks(NamedTuple):
@@ -80,11 +74,12 @@ class PackedCompactCoefficientRacePrefix(NamedTuple):
 class PackedDocumentLogEpsilonProbabilityMeasure(NamedTuple):
     """One ragged probability measure over log-epsilon for each document.
 
-    ``document_offsets`` partitions the aligned ``log_epsilon`` and
-    ``probability_mass`` rows.  Each document's masses are the pushforward of
-    its configured coefficient-row budget distribution through the shared
-    intrinsic rate-coordinate law.  This measure produces a PDF; it is not a
-    third operand of ``CoefficientRowPDFSelection``.
+    ``document_offsets`` partitions the logical prefix of the aligned
+    ``log_epsilon`` and ``probability_mass`` storage; any trailing rows are
+    construction-owned physical slack. Each document's masses are the
+    pushforward of its configured coefficient-row budget distribution through
+    the shared intrinsic rate-coordinate law. This measure produces a PDF; it
+    is not a third operand of ``Selection``.
     """
 
     document_offsets: torch.Tensor
@@ -102,14 +97,15 @@ def coefficient_row_budget_distribution_log_epsilon_probability_measure(
     A fixed integer is a point mass.  An inclusive-uniform integer law is
     integrated exactly by intersecting its support with the constant intervals
     of the shared intrinsic budget-to-log-epsilon step function.  The result is
-    therefore ragged in documents and in their attainable epsilon coordinates;
-    it never expands a potentially large integer budget interval and never
-    samples a surrogate rate coordinate.
+    therefore ragged in documents and in their intrinsic curve coordinates.
+    Zero-mass intervals remain in the construction-owned physical capacity;
+    it never expands a potentially large integer budget interval, dynamically
+    compacts measure atoms, or samples a surrogate rate coordinate.
 
     This probability measure is preparation input to
     ``epsilon_ztc_complete_coefficient_row_pdf``.  That functional produces
     the ordinary complete-row PDF consumed beside one realized scalar budget
-    by ``CoefficientRowPDFSelection``; the measure does not add a selector
+    by ``Selection``; the measure does not add a selector
     field.
     """
 
@@ -189,20 +185,16 @@ def coefficient_row_budget_distribution_log_epsilon_probability_measure(
     measure_document_offsets = exclusive_prefix_offsets(
         measure_document_counts
     )
-    measure_count = int(measure_document_offsets[-1].to(device="cpu"))
-    ordered_log_epsilon = curve.log_epsilon.new_empty((measure_count,))
-    ordered_budget_counts = curve.document_offsets.new_empty((measure_count,))
-    upper_destinations = measure_document_offsets[:-1][upper_present]
-    ordered_log_epsilon.index_copy_(
-        0,
-        upper_destinations,
-        curve.upper_log_epsilon[upper_present],
+    # The host already owns this structural upper bound. Present candidates
+    # form the logical prefix [0, Q), while absent candidates are bijected onto
+    # the physical slack suffix [Q, D + L). All tensors therefore retain their
+    # construction-owned shapes without a Boolean-indexed dynamic output.
+    measure_capacity = document_count + curve.log_epsilon.shape[0]
+    ordered_log_epsilon = curve.log_epsilon.new_empty((measure_capacity,))
+    ordered_budget_counts = curve.document_offsets.new_empty(
+        (measure_capacity,)
     )
-    ordered_budget_counts.index_copy_(
-        0,
-        upper_destinations,
-        upper_budget_counts[upper_present],
-    )
+    upper_destinations = measure_document_offsets[:-1]
     level_present_prefix = exclusive_prefix_offsets(
         level_present.to(torch.int64)
     )
@@ -217,27 +209,29 @@ def coefficient_row_budget_distribution_log_epsilon_probability_measure(
         measure_document_offsets.index_select(0, level_documents)
         + upper_present.to(torch.int64).index_select(0, level_documents)
         + level_local_positions
-    )[level_present]
+    )
+    candidate_present = torch.cat((upper_present, level_present))
+    candidate_present_destinations = torch.cat(
+        (upper_destinations, level_destinations)
+    )
+    candidate_absent_positions = exclusive_prefix_offsets(
+        (~candidate_present).to(torch.int64)
+    )[:-1]
+    candidate_destinations = torch.where(
+        candidate_present,
+        candidate_present_destinations,
+        measure_document_offsets[-1] + candidate_absent_positions,
+    )
     ordered_log_epsilon.index_copy_(
         0,
-        level_destinations,
-        curve.log_epsilon[level_present],
+        candidate_destinations,
+        torch.cat((curve.upper_log_epsilon, curve.log_epsilon)),
     )
     ordered_budget_counts.index_copy_(
         0,
-        level_destinations,
-        level_budget_counts[level_present],
+        candidate_destinations,
+        torch.cat((upper_budget_counts, level_budget_counts)),
     )
-    match bool(
-        measure_document_counts.gt(0).all().item()
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "a coefficient-row budget law produced an empty document "
-                "log-epsilon measure"
-            )
     return PackedDocumentLogEpsilonProbabilityMeasure(
         document_offsets=measure_document_offsets,
         log_epsilon=ordered_log_epsilon,
@@ -256,7 +250,7 @@ def coefficient_row_replay_uniforms(
     """Lower stable document and row identities to row-aligned U(0, 1].
 
     The replay seed is execution state, not a coordinate of
-    ``CoefficientRowPDFSelection``. Source identities are document-aligned;
+    ``Selection``. Source identities are document-aligned;
     complete-row positions remain the source-authored document-local ordinal.
     """
 
@@ -809,7 +803,7 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
     but constructs no coefficient address, topology, value, or complete row
     layout.  Only the first ``max(budget, floor) + 1`` positive-mass arrivals
     per document survive the ragged merge into the compact ancestor-closure
-    boundary.  Structured PDFs use their direct compact race producers and do
+    boundary. Structured PDFs use their direct compact race and do
     not enter this dense inspection path.
     """
 
@@ -907,31 +901,33 @@ def _dense_complete_coefficient_row_pdf_race_prefix(
 
 def compact_coefficient_row_pdf_race_prefix(
     blocks: PackedCompactCoefficientRowBlocks,
-    pdf: PackedCompactCoefficientRowPDF | torch.Tensor,
+    selection: Selection[
+        PackedCompactCoefficientRowPDF | torch.Tensor,
+        torch.Tensor,
+    ],
     source_identities: torch.Tensor,
-    coefficient_row_budgets: torch.Tensor,
     mandatory_row_counts: torch.Tensor,
     *,
     replay_seed: int,
 ) -> PackedCompactCoefficientRacePrefix:
     """Realize one PDF relation against implicit complete-row identity."""
 
-    match pdf:
-        case PackedCompactCoefficientRowPDF():
+    match selection:
+        case Selection(PackedCompactCoefficientRowPDF() as pdf, budgets):
             return _compact_coefficient_row_race_prefix(
                 blocks,
                 pdf,
                 source_identities,
-                coefficient_row_budgets,
+                budgets,
                 mandatory_row_counts,
                 replay_seed=replay_seed,
             )
-        case torch.Tensor():
+        case Selection(torch.Tensor() as pdf, budgets):
             return _dense_complete_coefficient_row_pdf_race_prefix(
                 blocks,
                 pdf,
                 source_identities,
-                coefficient_row_budgets,
+                budgets,
                 mandatory_row_counts,
                 replay_seed=replay_seed,
             )
@@ -1070,6 +1066,7 @@ def _node_activation_ranks(
 
 def select_activation_rank_node_budget(
     document_race_offsets: torch.Tensor,
+    race_slot_count: int,
     node_document_ids: torch.Tensor,
     node_activation_ranks: torch.Tensor,
     node_costs: torch.Tensor,
@@ -1078,8 +1075,9 @@ def select_activation_rank_node_budget(
 ) -> torch.Tensor:
     """Apply one scalar budget cut to document-local node activations.
 
-    ``node_activation_ranks`` gives each node's earliest document-local race
-    rank.  ``node_costs`` gives its scalar charge, while
+    ``race_slot_count`` is the retained host shape of the aligned race-rank
+    tensor. ``node_activation_ranks`` gives each node's earliest document-local
+    race rank.  ``node_costs`` gives its scalar charge, while
     ``minimum_retained_nodes`` names the already-closed unavoidable floor.
     The reduction aggregates every non-floor charge at its activation rank,
     admits the longest cumulative prefix beneath ``max(floor, budget)``, and
@@ -1113,7 +1111,6 @@ def select_activation_rank_node_budget(
         0,
         node_documents[activates],
     ) + activation_ranks[activates]
-    race_slot_count = int(document_race_offsets[-1].to(device="cpu"))
     activation_costs = costs.new_zeros(race_slot_count)
     activation_costs.index_add_(
         0,
@@ -1179,6 +1176,7 @@ def select_bounded_coefficient_row_race_prefix_budget(
     )
     retained_nodes = select_activation_rank_node_budget(
         rows.document_offsets,
+        row_race_ranks.shape[0],
         node_documents,
         node_activation_ranks,
         node_row_counts,
@@ -1193,7 +1191,7 @@ def select_bounded_coefficient_row_race_prefix_budget(
 
 def select_coefficient_row_pdf_budget(
     complete: CompleteTaskBasisDocumentLayout,
-    selection: CoefficientRowPDFSelection,
+    selection: Selection[torch.Tensor, torch.Tensor],
     source_identities: torch.Tensor,
     *,
     replay_seed: int,
@@ -1223,7 +1221,7 @@ def select_coefficient_row_pdf_budget(
     rows = complete.prepared.rows
     normalized_pdf = _document_normalized_row_pdf(
         rows,
-        selection.complete_coefficient_pdf,
+        selection.pdf,
     )
     race_keys = _weighted_row_race_keys(
         normalized_pdf,
@@ -1241,7 +1239,7 @@ def select_coefficient_row_pdf_budget(
     return select_bounded_coefficient_row_race_prefix_budget(
         complete,
         row_race_ranks,
-        selection.coefficient_row_budget,
+        selection.budget,
     )
 
 
@@ -1368,7 +1366,7 @@ def fine_to_coarse_log_linear_complete_coefficient_row_pdf(
     PDF. Roots and source-mandatory nodes remain the existing selector's
     unconditional floor; ancestry, row costs, and the scalar budget are not
     recomputed here. The replay seed is draw state and does not add a field to
-    ``CoefficientRowPDFSelection``.
+    ``Selection``.
     """
 
     return _fine_to_coarse_log_linear_coefficient_row_weights(
@@ -1378,6 +1376,145 @@ def fine_to_coarse_log_linear_complete_coefficient_row_pdf(
         source_identities,
         replay_seed=replay_seed,
     )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "edge_count",
+        "field_row_stride",
+        "field_column_stride",
+    ]
+)
+def _epsilon_ztc_edge_log_priority_kernel(
+    field_values,
+    field_row_stride,
+    field_column_stride,
+    edge_documents,
+    measure_document_offsets,
+    measure_log_epsilon,
+    measure_mass,
+    edge_log_priority,
+    edge_count,
+    ATOM_BLOCK: tl.constexpr,
+):
+    """Integrate one document-local measure independently for every edge."""
+
+    edge = tl.program_id(0)
+    live = edge < edge_count
+    document = tl.load(edge_documents + edge, mask=live, other=0)
+    atom = tl.load(
+        measure_document_offsets + document,
+        mask=live,
+        other=0,
+    )
+    atom_end = tl.load(
+        measure_document_offsets + document + 1,
+        mask=live,
+        other=0,
+    )
+    field_row = field_values + edge * field_row_stride
+    critical = tl.load(field_row, mask=live, other=0.0)
+    precision = tl.load(
+        field_row + field_column_stride,
+        mask=live,
+        other=1.0,
+    )
+    running_log_max = tl.full((1,), -float("inf"), tl.float64)
+    running_scaled_mass = tl.full((1,), 0.0, tl.float64)
+    while atom < atom_end:
+        atoms = atom + tl.arange(0, ATOM_BLOCK)
+        atom_live = live & (atoms < atom_end)
+        log_epsilon = tl.load(
+            measure_log_epsilon + atoms,
+            mask=atom_live,
+            other=0.0,
+        )
+        mass = tl.load(measure_mass + atoms, mask=atom_live, other=0.0)
+        logits = precision * (critical - log_epsilon)
+        log_sigmoid = (
+            tl.minimum(logits, 0.0)
+            - tl.log(1.0 + tl.exp(-tl.abs(logits)))
+        )
+        positive_mass = atom_live & (mass > 0.0)
+        log_terms = tl.where(
+            positive_mass,
+            tl.log(mass) + log_sigmoid,
+            -float("inf"),
+        )
+        block_log_max = tl.max(log_terms, axis=0)
+        block_present = block_log_max > -float("inf")
+        safe_block_log_max = tl.where(block_present, block_log_max, 0.0)
+        block_scaled_mass = tl.sum(
+            tl.where(
+                positive_mass,
+                tl.exp(log_terms - safe_block_log_max),
+                0.0,
+            ),
+            axis=0,
+        )
+        running_present = running_scaled_mass > 0.0
+        combined_present = running_present | block_present
+        combined_log_max = tl.maximum(running_log_max, block_log_max)
+        safe_combined_log_max = tl.where(combined_present, combined_log_max, 0.0)
+        running_scaled_mass = (
+            tl.where(
+                running_present,
+                running_scaled_mass
+                * tl.exp(running_log_max - safe_combined_log_max),
+                0.0,
+            )
+            + tl.where(
+                block_present,
+                block_scaled_mass
+                * tl.exp(block_log_max - safe_combined_log_max),
+                0.0,
+            )
+        )
+        running_log_max = tl.where(
+            combined_present,
+            combined_log_max,
+            -float("inf"),
+        )
+        atom += ATOM_BLOCK
+    integrated = tl.where(
+        running_scaled_mass > 0.0,
+        running_log_max + tl.log(running_scaled_mass),
+        -float("inf"),
+    )
+    tl.store(edge_log_priority + edge, integrated, mask=live)
+
+
+def _epsilon_ztc_edge_log_priority(
+    field_values: torch.Tensor,
+    edge_documents: torch.Tensor,
+    rate_measure: PackedDocumentLogEpsilonProbabilityMeasure,
+) -> torch.Tensor:
+    """Evaluate all present edges in parallel without materializing pairs."""
+
+    edge_count = field_values.shape[0]
+    edge_log_priority = field_values.new_empty((edge_count,))
+    _epsilon_ztc_edge_log_priority_kernel[(max(edge_count, 1),)](
+        field_values,
+        field_values.stride(0),
+        field_values.stride(1),
+        edge_documents,
+        rate_measure.document_offsets.to(
+            dtype=torch.int64,
+            device=field_values.device,
+        ),
+        rate_measure.log_epsilon.to(
+            dtype=torch.float64,
+            device=field_values.device,
+        ),
+        rate_measure.probability_mass.to(
+            dtype=torch.float64,
+            device=field_values.device,
+        ),
+        edge_log_priority,
+        edge_count,
+        ATOM_BLOCK=_EPSILON_ZTC_ATOM_BLOCK,
+    )
+    return edge_log_priority
 
 
 def epsilon_ztc_complete_coefficient_row_pdf(
@@ -1404,10 +1541,10 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     ``select_coefficient_row_pdf_budget`` owns the one ancestor-closure and
     exact node-cost reduction.
 
-    Edge-level offsets define the one packed ragged edge/measure relation.
-    Fixed-capacity physical covers lower that relation to segmented
-    log-sum-exp reductions, without document-, edge-, or atom-level Python
-    control flow and without allocating its complete Cartesian expansion.
+    Document offsets bind every independent edge program directly to its
+    packed measure atoms. Fixed-capacity atom blocks perform an online
+    log-sum-exp reduction, without document-, edge-, or atom-level Python
+    control flow and without allocating an edge/atom Cartesian expansion.
     Field evaluation, segmented integration, scatter, and gather remain
     independent of source kind, support rank, arity, or refinement depth.
     """
@@ -1415,24 +1552,6 @@ def epsilon_ztc_complete_coefficient_row_pdf(
     index = complete_edge_field.index
     child_nodes = complete_edge_field.field_node_positions
     field_values = complete_edge_field.values.to(torch.float64)
-    match (
-        tuple(field_values.shape),
-        torch.equal(child_nodes, index.child_positions),
-        bool(torch.isfinite(field_values).all().item()),
-        bool((field_values[:, 1] > 0).all().item())
-        if field_values.ndim == 2 and field_values.shape[1] == 2
-        else False,
-    ):
-        case ((edge_count, 2), True, True, True) if (
-            edge_count == child_nodes.shape[0]
-        ):
-            pass
-        case _:
-            raise ValueError(
-                "epsilon-ZTC PDF integration requires one finite "
-                "[log-critical-epsilon, positive-precision] row for every "
-                "present CSR edge in exact order"
-            )
     edge_root_spans = index.node_root_span_positions.index_select(
         0,
         child_nodes,
@@ -1441,201 +1560,12 @@ def epsilon_ztc_complete_coefficient_row_pdf(
         0,
         edge_root_spans,
     )
-    rate_document_offsets = rate_measure.document_offsets.to(
-        dtype=torch.int64,
-        device=child_nodes.device,
-    )
     document_count = index.root_spans.document_offsets.shape[0] - 1
-    measure_log_epsilon = rate_measure.log_epsilon.to(
-        dtype=torch.float64,
-        device=field_values.device,
-    )
-    measure_mass = rate_measure.probability_mass.to(
-        dtype=torch.float64,
-        device=field_values.device,
-    )
-    match tuple(rate_document_offsets.shape):
-        case (offset_count,) if offset_count == document_count + 1:
-            pass
-        case unsupported:
-            raise ValueError(
-                "log-epsilon measure offsets must have exactly one terminal "
-                f"offset for {document_count} documents, got {unsupported!r}"
-            )
-    match measure_log_epsilon.shape == measure_mass.shape:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "log-epsilon coordinates and probability masses are not "
-                "aligned"
-            )
-    match (
-        bool((rate_document_offsets.diff() > 0).all().item()),
-        int(rate_document_offsets[0].item()) == 0,
-        int(rate_document_offsets[-1].item()) == measure_log_epsilon.shape[0],
-        bool((~torch.isnan(measure_log_epsilon)).all().item()),
-        bool(
-            (torch.isfinite(measure_mass) & (measure_mass >= 0)).all().item()
-        ),
-    ):
-        case True, True, True, True, True:
-            pass
-        case _:
-            raise ValueError(
-                "epsilon-ZTC PDF integration requires one nonempty valid "
-                "ragged log-epsilon probability measure per document"
-            )
-
-    atom_documents = packed_owner_ids(rate_document_offsets)
-    document_mass = measure_mass.new_zeros(document_count)
-    document_mass.index_add_(0, atom_documents, measure_mass)
-    match bool(
-        torch.isclose(
-            document_mass,
-            torch.ones_like(document_mass),
-            rtol=1e-10,
-            atol=1e-12,
-        ).all().item()
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "log-epsilon probability mass does not sum to one per "
-                "document"
-            )
-
-    match bool(
-        (edge_documents[1:] >= edge_documents[:-1]).all().item()
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "epsilon-ZTC PDF integration requires the canonical packed "
-                "document-contiguous CSR edge order"
-            )
-    edge_atom_counts = rate_document_offsets.diff().index_select(
-        0,
+    edge_log_priority = _epsilon_ztc_edge_log_priority(
+        field_values,
         edge_documents,
+        rate_measure,
     )
-    edge_pair_offsets = exclusive_prefix_offsets(edge_atom_counts)
-    match bool(
-        (edge_pair_offsets[1:] > edge_pair_offsets[:-1]).all().item()
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "epsilon-ZTC edge/measure pair offsets overflowed their "
-                "packed int64 relation"
-            )
-    edge_log_priority = field_values.new_full(
-        (child_nodes.shape[0],),
-        -torch.inf,
-    )
-    measure_log_mass = torch.log(measure_mass)
-    pair_count = int(edge_pair_offsets[-1].to(device="cpu"))
-    for pair_cover_begin in range(
-        0,
-        pair_count,
-        _EPSILON_ZTC_PAIR_COVER_CAPACITY,
-    ):
-        pair_cover_end = min(
-            pair_cover_begin + _EPSILON_ZTC_PAIR_COVER_CAPACITY,
-            pair_count,
-        )
-        pair_positions = torch.arange(
-            pair_cover_begin,
-            pair_cover_end,
-            dtype=torch.int64,
-            device=field_values.device,
-        )
-        pair_edges = torch.searchsorted(
-            edge_pair_offsets[1:],
-            pair_positions,
-            right=True,
-        )
-        pair_documents = edge_documents.index_select(0, pair_edges)
-        pair_atoms = (
-            rate_document_offsets.index_select(0, pair_documents)
-            + pair_positions
-            - edge_pair_offsets.index_select(0, pair_edges)
-        )
-        pair_field_values = field_values.index_select(0, pair_edges)
-        pair_log_priority = (
-            measure_log_mass.index_select(0, pair_atoms)
-            + torch.nn.functional.logsigmoid(
-                pair_field_values[:, 1]
-                * (
-                    pair_field_values[:, 0]
-                    - measure_log_epsilon.index_select(0, pair_atoms)
-                )
-            )
-        )
-
-        segment_starts = torch.ones_like(pair_edges, dtype=torch.bool)
-        segment_starts[1:] = pair_edges[1:] != pair_edges[:-1]
-        pair_segment_ids = segment_starts.to(torch.int64).cumsum(0) - 1
-        segment_log_max = pair_log_priority.new_full(
-            pair_log_priority.shape,
-            -torch.inf,
-        )
-        segment_log_max.scatter_reduce_(
-            0,
-            pair_segment_ids,
-            pair_log_priority,
-            reduce="amax",
-            include_self=True,
-        )
-        pair_log_max = segment_log_max.index_select(
-            0,
-            pair_segment_ids,
-        )
-        finite_pair_segment = torch.isfinite(pair_log_max)
-        finite_pair_log_priority = torch.where(
-            finite_pair_segment,
-            pair_log_priority,
-            torch.zeros_like(pair_log_priority),
-        )
-        finite_pair_log_max = torch.where(
-            finite_pair_segment,
-            pair_log_max,
-            torch.zeros_like(pair_log_max),
-        )
-        segment_scaled_mass = torch.zeros_like(pair_log_priority)
-        segment_scaled_mass.index_add_(
-            0,
-            pair_segment_ids,
-            torch.exp(
-                finite_pair_log_priority - finite_pair_log_max
-            )
-            * finite_pair_segment.to(pair_log_priority.dtype),
-        )
-        present_segment_ids = pair_segment_ids[segment_starts]
-        covered_edges = pair_edges[segment_starts]
-        covered_log_max = segment_log_max.index_select(
-            0,
-            present_segment_ids,
-        )
-        covered_scaled_mass = segment_scaled_mass.index_select(
-            0,
-            present_segment_ids,
-        )
-        covered_log_priority = torch.where(
-            torch.isfinite(covered_log_max),
-            covered_log_max + torch.log(covered_scaled_mass),
-            torch.full_like(covered_log_max, -torch.inf),
-        )
-        edge_log_priority.index_copy_(
-            0,
-            covered_edges,
-            torch.logaddexp(
-                edge_log_priority.index_select(0, covered_edges),
-                covered_log_priority,
-            ),
-        )
 
     edge_document_log_scale = field_values.new_full(
         (document_count,),
@@ -1657,20 +1587,6 @@ def epsilon_ztc_complete_coefficient_row_pdf(
         torch.exp(scaled_edge_log_priority),
         torch.zeros_like(edge_log_priority),
     )
-    match bool(
-        (
-            ~finite_edge_priority
-            | ((edge_priority > 0) & torch.isfinite(edge_priority))
-        ).all().item()
-    ):
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "a finite positive epsilon-ZTC transition priority "
-                "underflowed during complete-row PDF realization"
-            )
-
     node_priority = field_values.new_zeros(index.node_stages.shape[0])
     node_priority.index_copy_(0, child_nodes, edge_priority)
     node_priority = torch.where(
@@ -1732,7 +1648,6 @@ def complete_coefficient_row_selection_layout(
 
 
 __all__ = [
-    "CoefficientRowPDFSelection",
     "PackedCompactCoefficientRacePrefix",
     "PackedCompactCoefficientRowBlocks",
     "PackedCompactCoefficientRowPDF",

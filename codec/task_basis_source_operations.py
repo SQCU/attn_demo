@@ -58,10 +58,9 @@ from src.data.header import (
     CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
     CoefficientPopulationPreconditioning,
-    CoefficientRowSelectionPreparation,
-    CoefficientRowPDFSelection,
-    CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
-    FineToCoarseLogLinearCompleteCoefficientRowPDFProducer,
+    Selection,
+    CurrentEpsilonPDF,
+    LogLinearPDF,
     AudioChirpletSynthesisAccumulator,
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
@@ -99,8 +98,8 @@ from src.data.header import (
     select_text_haar_transform_values,
     SelectedTaskBasisDocumentLayout,
     RealizedTaskBasisSource,
-    FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
-    SourceOwnedCompleteCoefficientRowPDFProducer,
+    FrozenEpsilonPDF,
+    PriorPDF,
     TaskBasisSourceValueAuthority,
     TaskBasisTerminalSourceForm,
     TaskBasisDocumentLayoutTemplateCache,
@@ -151,7 +150,7 @@ from src.data.header import (
     task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
     uniform_compact_coefficient_row_pdf,
-    UniformCompleteCoefficientRowPDFProducer,
+    UniformPDF,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
 from src.data.motion_chirplet_source_documents import (
@@ -277,9 +276,9 @@ def prepare_task_basis_autoencoding_microbatch(
     model_configuration: Mapping[str, object],
     device: torch.device,
     selections: tuple[TaskBasisMicrobatchSelection, ...],
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
-    complete_coefficient_pdf_runtime: object,
+    pdf_runtime: object,
     *,
     maximum_rows_per_cover: int,
 ) -> PreparedTaskBasisMicrobatch:
@@ -313,9 +312,9 @@ def prepare_task_basis_autoencoding_microbatch(
             realize_analyzed_task_basis_sources(
                 tuple(member for member, _ in analyzed_groups),
                 tuple(analyzed for _, analyzed in analyzed_groups),
-                selection_preparation,
+                selection,
                 selection_replay_seed,
-                complete_coefficient_pdf_runtime,
+                pdf_runtime,
                 device,
                 maximum_rows_per_cover=maximum_rows_per_cover,
                 retain_terminal_source_form=False,
@@ -372,13 +371,13 @@ class _PreparedTaskBasisAutoembeddingSourceGroup(NamedTuple):
 
 
 def _selected_only_layout_preparation(
-    selection: CoefficientRowSelectionPreparation,
+    selection: Selection,
 ) -> CompleteTaskBasisLayoutPreparation | BoundedTaskBasisLayoutPreparation:
-    match selection.complete_coefficient_pdf_producer:
+    match selection.pdf:
         case (
-            UniformCompleteCoefficientRowPDFProducer()
-            | FineToCoarseLogLinearCompleteCoefficientRowPDFProducer()
-            | SourceOwnedCompleteCoefficientRowPDFProducer()
+            UniformPDF()
+            | LogLinearPDF()
+            | PriorPDF()
         ):
             return BoundedTaskBasisLayoutPreparation()
         case _:
@@ -391,7 +390,7 @@ def prepare_task_basis_autoembedding_microbatch(
     model_configuration: Mapping[str, object],
     device: torch.device,
     selections: tuple[TaskBasisMicrobatchSelection, ...],
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     *,
@@ -426,7 +425,7 @@ def prepare_task_basis_autoembedding_microbatch(
             device,
             group.source_identities,
             layout_preparation=_selected_only_layout_preparation(
-                selection_preparation
+                selection
             ),
             layout_template_cache=layout_template_cache,
         )
@@ -434,7 +433,7 @@ def prepare_task_basis_autoembedding_microbatch(
             member.source_case,
             sources[member.name],
             planned,
-            selection_preparation,
+            selection,
             selection_replay_seed,
             device,
             maximum_rows_per_cover,
@@ -862,7 +861,7 @@ def _select_planned_task_basis_source_layout(
     source_case: TaskBasisSourceCase,
     source: object,
     planned: object,
-    selection: CoefficientRowSelectionPreparation,
+    selection: Selection,
     replay_seed: int,
     device: torch.device,
     maximum_rows_per_cover: int,
@@ -881,7 +880,7 @@ def _select_planned_task_basis_source_layout(
                 device,
                 maximum_rows_per_cover,
             )
-            budgets, selected_layout = _select_task_basis_source_layout(
+            _, selected_layout = _select_task_basis_source_layout(
                 analyzed,
                 complete_pdf,
                 selection,
@@ -896,16 +895,16 @@ def _select_planned_task_basis_source_layout(
         case PackedCompactHaarTaskBasisLayout() as compact_layout:
             budgets = document_coefficient_row_budgets(
                 source_identities,
-                selection.coefficient_row_budget,
+                selection.budget,
                 replay_seed=replay_seed,
                 device=compact_layout.blocks.row_counts.device,
             )
-            match selection.complete_coefficient_pdf_producer:
-                case UniformCompleteCoefficientRowPDFProducer():
+            match selection.pdf:
+                case UniformPDF():
                     compact_pdf = uniform_compact_coefficient_row_pdf(
                         compact_layout.blocks
                     )
-                case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
+                case LogLinearPDF():
                     compact_pdf = (
                         fine_to_coarse_log_linear_compact_coefficient_row_pdf(
                             compact_layout.blocks,
@@ -916,41 +915,41 @@ def _select_planned_task_basis_source_layout(
                 case unsupported:
                     raise TypeError(
                         "compact Haar selection requires a realized PDF "
-                        f"producer, got {unsupported!r}"
+                        f"policy, got {unsupported!r}"
                     )
+            realized_selection = Selection(compact_pdf, budgets)
             race_prefix = compact_coefficient_row_pdf_race_prefix(
                 compact_layout.blocks,
-                compact_pdf,
+                realized_selection,
                 source_identities,
-                budgets,
                 compact_layout.mandatory_row_counts,
                 replay_seed=replay_seed,
             )
             compact_selection = select_compact_haar_task_basis_layout(
                 compact_layout,
                 race_prefix,
-                budgets,
+                realized_selection.budget,
             )
             return compact_selection
         case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
             budgets = document_coefficient_row_budgets(
                 source_identities,
-                selection.coefficient_row_budget,
+                selection.budget,
                 replay_seed=replay_seed,
                 device=compact_layout.blocks.row_counts.device,
             )
             match (
-                selection.complete_coefficient_pdf_producer,
+                selection.pdf,
                 source_case,
                 source,
                 planned,
             ):
-                case UniformCompleteCoefficientRowPDFProducer(), _, _, _:
+                case UniformPDF(), _, _, _:
                     compact_pdf = uniform_compact_coefficient_row_pdf(
                         compact_layout.blocks
                     )
                 case (
-                    FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(),
+                    LogLinearPDF(),
                     _,
                     _,
                     _,
@@ -961,7 +960,7 @@ def _select_planned_task_basis_source_layout(
                         replay_seed=replay_seed,
                     )
                 case (
-                    SourceOwnedCompleteCoefficientRowPDFProducer(),
+                    PriorPDF(),
                     AudioChirpletConfig() as chirplet,
                     AudioChirpletRateAuthorityPopulation() as population,
                     FiniteProductSourceDocumentPlan() as audio,
@@ -976,18 +975,18 @@ def _select_planned_task_basis_source_layout(
                 case unsupported:
                     raise TypeError(
                         "compact coefficient selection requires one realized "
-                        f"PDF producer, got {unsupported!r}"
+                        f"PDF policy, got {unsupported!r}"
                     )
+            realized_selection = Selection(compact_pdf, budgets)
             race_prefix = compact_coefficient_row_pdf_race_prefix(
                 compact_layout.blocks,
-                compact_pdf,
+                realized_selection,
                 source_identities,
-                budgets,
                 compact_layout.mandatory_row_counts,
                 replay_seed=replay_seed,
             )
             return select_compact_finite_product_task_basis_layout(
-                compact_layout, race_prefix, budgets
+                compact_layout, race_prefix, realized_selection.budget
             )
 
 
@@ -1822,7 +1821,7 @@ def _fold_task_basis_source_complete_values(
 
 def _realize_task_basis_complete_coefficient_pdf(
     analyzed: AnalyzedTaskBasisSource,
-    selection: CoefficientRowSelectionPreparation,
+    selection: Selection,
     replay_seed: int,
     device: torch.device,
     maximum_rows_per_cover: int,
@@ -1838,14 +1837,14 @@ def _realize_task_basis_complete_coefficient_pdf(
             _,
         ):
             pass
-    producer = selection.complete_coefficient_pdf_producer
-    match producer, source_case, source, planned:
-        case UniformCompleteCoefficientRowPDFProducer(), _, _, _:
+    pdf = selection.pdf
+    match pdf, source_case, source, planned:
+        case UniformPDF(), _, _, _:
             return uniform_complete_coefficient_row_pdf(
                 complete_layout.prepared.rows
             )
         case (
-            FineToCoarseLogLinearCompleteCoefficientRowPDFProducer(),
+            LogLinearPDF(),
             _,
             _,
             _,
@@ -1856,7 +1855,7 @@ def _realize_task_basis_complete_coefficient_pdf(
                 replay_seed=replay_seed,
             )
         case (
-            SourceOwnedCompleteCoefficientRowPDFProducer(),
+            PriorPDF(),
             (
                 HaarTaskBasisConfig()
                 | MotionChirpletConfig()
@@ -1867,10 +1866,10 @@ def _realize_task_basis_complete_coefficient_pdf(
         ):
             raise TypeError(
                 "the selected source has no source-owned external prior; "
-                "fine-to-coarse is a separate explicit PDF producer"
+                "log-linear is a separate explicit PDF"
             )
         case (
-            SourceOwnedCompleteCoefficientRowPDFProducer(),
+            PriorPDF(),
             AudioChirpletConfig() as chirplet,
             AudioChirpletRateAuthorityPopulation() as population,
             FiniteProductSourceDocumentPlan() as audio,
@@ -1884,7 +1883,7 @@ def _realize_task_basis_complete_coefficient_pdf(
             )
         case unsupported:
             raise TypeError(
-                "unsupported complete coefficient-row PDF producer and "
+                "unsupported PDF policy and "
                 f"planned source {unsupported!r}"
             )
 
@@ -1924,9 +1923,12 @@ def analyze_task_basis_source(
 def _select_task_basis_source_layout(
     analyzed: AnalyzedTaskBasisSource,
     complete_coefficient_pdf: torch.Tensor,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    policy: Selection,
     selection_replay_seed: int,
-) -> tuple[torch.Tensor, SelectedTaskBasisDocumentLayout]:
+) -> tuple[
+    Selection[torch.Tensor, torch.Tensor],
+    SelectedTaskBasisDocumentLayout,
+]:
     """Realize the exact PDF+scalar-budget contract without coefficient values."""
 
     match analyzed:
@@ -1939,27 +1941,27 @@ def _select_task_basis_source_layout(
     source_identities = _task_basis_source_identities(source_case, source_plan)
     budgets = document_coefficient_row_budgets(
         source_identities,
-        selection_preparation.coefficient_row_budget,
+        policy.budget,
         replay_seed=selection_replay_seed,
         device=complete_layout.prepared.rows.addresses.device,
     )
+    selection = Selection(
+        pdf=complete_coefficient_pdf,
+        budget=budgets,
+    )
     selected_layout = select_coefficient_row_pdf_budget(
         complete_layout,
-        CoefficientRowPDFSelection(
-            coefficient_row_budget=budgets,
-            complete_coefficient_pdf=complete_coefficient_pdf,
-        ),
+        selection,
         source_identities,
         replay_seed=selection_replay_seed,
     )
-    return budgets, selected_layout
+    return selection, selected_layout
 
 
 def _realized_task_basis_source(
     measured: _MeasuredTaskBasisSource,
-    complete_coefficient_pdf: torch.Tensor,
+    selection: Selection[torch.Tensor, torch.Tensor],
     selected_layout: SelectedTaskBasisDocumentLayout,
-    coefficient_row_budgets: torch.Tensor,
 ) -> RealizedTaskBasisSource:
     """Project selected values from the sole cache retained by the fold."""
 
@@ -1982,9 +1984,8 @@ def _realized_task_basis_source(
     return RealizedTaskBasisSource(
         analyzed=measured.analyzed,
         complete=measured.complete,
-        complete_coefficient_pdf=complete_coefficient_pdf,
+        selection=selection,
         selected_layout=selected_layout,
-        coefficient_row_budgets=coefficient_row_budgets,
         selected_values=measured.retained_values.index_select(
             0,
             retained_indices,
@@ -1996,9 +1997,9 @@ def _realized_task_basis_source(
 def realize_analyzed_task_basis_sources(
     source_members: tuple[TaskBasisSourceMember, ...],
     analyzed_sources: tuple[AnalyzedTaskBasisSource, ...],
-    selection_preparation: CoefficientRowSelectionPreparation,
+    policy: Selection,
     selection_replay_seed: int,
-    complete_coefficient_pdf_runtime: object,
+    pdf_runtime: object,
     device: torch.device,
     *,
     maximum_rows_per_cover: int,
@@ -2006,10 +2007,10 @@ def realize_analyzed_task_basis_sources(
 ) -> tuple[RealizedTaskBasisSource, ...]:
     """Select layouts, then perform each source's sole complete-value fold."""
 
-    match selection_preparation.complete_coefficient_pdf_producer:
+    match policy.pdf:
         case (
-            CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer()
-            | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer()
+            CurrentEpsilonPDF()
+            | FrozenEpsilonPDF()
         ):
             measured_sources = tuple(
                 _fold_task_basis_source_complete_values(
@@ -2031,10 +2032,10 @@ def realize_analyzed_task_basis_sources(
                 for analyzed in analyzed_sources
             )
             complete_pdfs = _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
-                complete_coefficient_pdf_runtime,
+                pdf_runtime,
                 source_members,
                 measured_sources,
-                selection_preparation.coefficient_row_budget,
+                policy.budget,
                 device=device,
                 physical_row_capacity=maximum_rows_per_cover,
             )
@@ -2044,18 +2045,17 @@ def realize_analyzed_task_basis_sources(
                 complete_pdfs,
                 strict=True,
             ):
-                budgets, selected_layout = _select_task_basis_source_layout(
+                selection, selected_layout = _select_task_basis_source_layout(
                     measured.analyzed,
                     complete_pdf,
-                    selection_preparation,
+                    policy,
                     selection_replay_seed,
                 )
                 realized.append(
                     _realized_task_basis_source(
                         measured,
-                        complete_pdf,
+                        selection,
                         selected_layout,
-                        budgets,
                     )
                 )
             return tuple(realized)
@@ -2064,15 +2064,15 @@ def realize_analyzed_task_basis_sources(
             for analyzed in analyzed_sources:
                 complete_pdf = _realize_task_basis_complete_coefficient_pdf(
                     analyzed,
-                    selection_preparation,
+                    policy,
                     selection_replay_seed,
                     device,
                     maximum_rows_per_cover,
                 )
-                budgets, selected_layout = _select_task_basis_source_layout(
+                selection, selected_layout = _select_task_basis_source_layout(
                     analyzed,
                     complete_pdf,
-                    selection_preparation,
+                    policy,
                     selection_replay_seed,
                 )
                 measured = _fold_task_basis_source_complete_values(
@@ -2085,9 +2085,8 @@ def realize_analyzed_task_basis_sources(
                 realized.append(
                     _realized_task_basis_source(
                         measured,
-                        complete_pdf,
+                        selection,
                         selected_layout,
-                        budgets,
                     )
                 )
             return tuple(realized)
@@ -2107,9 +2106,8 @@ def prepare_realized_task_basis_source_autoencoding(
                 coefficient_row_boundary,
             ),
             complete,
-            _,
+            Selection(_, coefficient_row_budgets),
             selected_layout,
-            coefficient_row_budgets,
             selected_values,
             terminal_source_form,
         ):
@@ -2715,7 +2713,7 @@ def publish_task_basis_evaluation_artifacts(
     device: torch.device,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     configuration: Mapping[str, object],
@@ -2724,7 +2722,7 @@ def publish_task_basis_evaluation_artifacts(
         device,
         interpretation,
         relation,
-        selection_preparation,
+        selection,
         selection_replay_seed,
         representative_source_identities,
         source_case_identity,

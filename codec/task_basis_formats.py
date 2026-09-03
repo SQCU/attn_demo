@@ -15,20 +15,19 @@ TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT = (
     "sit_task_basis_production_autoembedding_telemetry_v1"
 )
 TASK_BASIS_EVALUATION_FORMAT = (
-    "sit_task_basis_evaluation_v25_document_row_budget_distribution_"
+    "sit_task_basis_evaluation_v26_pdf_budget_"
     "model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_EVALUATION_SERIES_FORMAT = (
-    "sit_task_basis_evaluation_series_v25_document_row_budget_distribution_"
+    "sit_task_basis_evaluation_series_v26_pdf_budget_"
     "model_reconstruction_mse_histogram_kl"
 )
 TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
-    "task_basis_training_trajectory_v29_document_row_budget_distribution_"
+    "task_basis_training_trajectory_v30_pdf_budget_"
     "documents_loss_mse_histogram_kl"
 )
 TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT = (
-    "source_selected_presentation_artifacts_v4_literal_source_case_"
-    "document_row_budget_distribution"
+    "source_selected_presentation_artifacts_v5_literal_source_case_pdf_budget"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT = (
     "task_basis_training_telemetry_record_v5_documents_loss_derivative"

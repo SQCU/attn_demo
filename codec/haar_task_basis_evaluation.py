@@ -22,7 +22,7 @@ from codec.field_temporal_metric_relation import (
 from codec.image_source_form_metrics import image_source_form_interpretation
 from codec.task_basis_interpretation import TaskBasisInterpretation
 from src.data.header import (
-    CoefficientRowSelectionPreparation,
+    Selection,
     HaarRasterSynthesisAccumulator,
     HaarSynthesisGeometry,
     PackedBasisLayout,
@@ -146,7 +146,7 @@ def publish_haar_task_basis_evaluation_artifacts(
     device: torch.device,
     interpretation: TaskBasisInterpretation,
     relation: TaskMetricRelation,
-    selection_preparation: CoefficientRowSelectionPreparation,
+    selection: Selection,
     selection_replay_seed: int,
     representative_source_identities: tuple[int, ...],
     source_case_identity: str,
@@ -185,7 +185,7 @@ def publish_haar_task_basis_evaluation_artifacts(
                     source_case_identity,
                     HAAR_SOURCE_FORM_FUNCTIONAL.basis_name,
                     HAAR_PRESENTATION_FUNCTIONAL,
-                    selection_preparation,
+                    selection,
                     selection_replay_seed,
                     representative_source_identities,
                 ),
