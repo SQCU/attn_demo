@@ -1,0 +1,33 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r21.json"
+    }
+  ],
+  "name": "sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r22",
+  "task_basis_source_members": {
+    "haar_tinystories": {
+      "source": {
+        "discovery": {
+          "seed_endpoints": ["127.0.0.1:49763"]
+        }
+      }
+    },
+    "haar_animatrix_raster": {
+      "source": {
+        "discovery": {
+          "seed_endpoints": ["100.93.58.89:49765"]
+        }
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r22"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r22/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r22"
+  }
+}
