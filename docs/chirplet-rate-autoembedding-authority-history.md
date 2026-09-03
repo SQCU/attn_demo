@@ -1732,6 +1732,45 @@ layout was connected and is frozen here before intervention:
     launch surface is not.  Delete the dead launcher, kernel, and exports
     without deleting the interval functional used by genuine odd-tail paths.
 
+### 2026-09-02 second-wave closure record
+
+The interventions below were made only after their algorithms were named in
+the ledger above:
+
+- Revision `3d9b1a07` closes **CHIRP-BLOCK-02** by deleting the second
+  uniqueness, inverse, and replay relation for already disjoint fixed blocks.
+- Revision `f1c619ad` closes **LOSS-ACTIVE-01** by reducing the
+  mandatory-root-complete document relation directly.
+- Revision `db0760c5` closes **TEXT-BVH-01** by deleting the unconsumed BVH
+  implementation and its acquisition-time construction.
+- Revision `01379376` removes the packed-Haar document cardinality component
+  of **JIT-CARDINALITY-01**. Revision `8361caed` removes the selected-text
+  hash-mask component. The identifier remains open for any other
+  data-cardinality specialization found in a live path.
+- Revision `3ad6fa47` closes **TEXT-TRANSPORT-02** by allocating the authored
+  scene and coverage workspace from CPU record geometry before transfer.
+- Revision `8361caed` closes **TEXT-IDENTITY-01**, **TEXT-DYADIC-01**, and
+  **TEXT-HASH-ARENA-01**. Text acquisition now carries the document-local
+  complete-row ordinal, indexes one scalar relation, and evaluates the
+  exact-dyadic interval functional directly. No five-column key or
+  acquisition-local open-address table remains.
+- Revision `a3ebd876` closes **HAAR-RECTANGLE-01** by deleting the now-dead
+  Python launcher, Triton kernel, header import, and export. The shared
+  odd-tail interval algebra used by general packed Haar analysis remains.
+- Revision `bc0ac299` removes the Dragon evaluation component of
+  **ACTIVE-01**: the planned Python document shapes now size the terminal
+  raster relation without a device-offset readback. **ACTIVE-01** remains
+  open for the source-selection compactions named in its original entry.
+- Revision `29c1193c` closes **PRECOND-01**. Both population laws are compiled
+  once into immutable indexed programs; row binding performs direct sparse
+  lookup or one rectangular float64 Clenshaw evaluation. The per-entry
+  complete-row scans and draw-time host synchronizations are deleted.
+
+No new runtime experiment was needed to choose these interventions. They
+remove relations and synchronizations directly named by the retained r18
+profile and source/history comparison; learned-model kernels remain outside
+the measured bottleneck.
+
 The historical throughput comparison is also bounded precisely.  The August
 23 direct-affine run at `ed729f46` performed `2,059 * 4 / 120`, or about 68.6
 documents/second.  The r18 pre-wave profile reached 50.19 documents/second, a
