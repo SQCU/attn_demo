@@ -291,6 +291,13 @@ class BasisAutoembeddingTensorPacket(NamedTuple):
     population_sigma: PackedCoefficientPopulationSigma
 
 
+class BasisAutoembeddingPacketAllocation(NamedTuple):
+    """Final packet storage plus temporary full-group value destinations."""
+
+    packet: BasisAutoembeddingTensorPacket
+    group_row_offsets: tuple[int, ...]
+
+
 class PackedBasisCompleteRowRoute(NamedTuple):
     """Packing-owned map from packed complete rows to source-local rows."""
 
@@ -304,62 +311,100 @@ class PackedBasisEncoderPackets(NamedTuple):
     complete_row_route: PackedBasisCompleteRowRoute
 
 
-def pack_basis_autoembedding_packets(
-    packets: tuple[BasisAutoembeddingTensorPacket, ...],
-) -> BasisAutoembeddingTensorPacket:
-    """Pack selected affine-replay operands without complete authorities.
+def allocate_basis_autoembedding_packet(
+    group_rows: tuple[PackedBasisRowLayout, ...],
+    group_preconditionings: tuple[PackedCoefficientPreconditioning, ...],
+    *,
+    value_scalar_capacity: int,
+    value_dtype: torch.dtype,
+) -> BasisAutoembeddingPacketAllocation:
+    """Allocate the final minimal packet before bounded value acquisition.
 
-    Only document and population namespaces survive this boundary, so only
-    their foreign keys are rebased. No selected source address/layout relation
-    is retained or copied, and no device maximum is transferred to the host.
+    Full source groups have already been planned, selected, and bound to their
+    population laws. This allocation composes their surviving neural operands
+    directly into one final relation. ``group_row_offsets`` is temporary
+    source-side routing for writing each bounded acquisition into ``values``;
+    it is not part of the returned neural packet contract.
     """
 
-    match packets:
-        case (packet,):
-            return packet
-        case (_first, *_rest):
+    match group_rows, group_preconditionings:
+        case (), ():
+            raise ValueError(
+                "at least one autoembedding source group is required"
+            )
+        case rows, preconditionings if len(rows) == len(preconditionings):
             pass
-        case ():
-            raise ValueError("at least one autoembedding packet is required")
+        case malformed:
+            raise ValueError(
+                "autoembedding row and preconditioning group counts differ: "
+                f"{tuple(map(len, malformed))!r}"
+            )
+    if value_scalar_capacity <= 0:
+        raise ValueError("autoembedding value scalar capacity must be positive")
 
+    row_sizes = tuple(rows.addresses.shape[0] for rows in group_rows)
+    row_bases = leading_bases(row_sizes)
+    group_row_offsets = (*row_bases, sum(row_sizes))
     document_bases = leading_bases(tuple(
-        packet.document_offsets.shape[0] - 1 for packet in packets
+        rows.document_offsets.shape[0] - 1 for rows in group_rows
     ))
-    population, population_bases = _pack_population_sigma(
-        tuple(packet.population_sigma for packet in packets)
+    population, population_bases = _pack_population_sigma(tuple(
+        preconditioning.population
+        for preconditioning in group_preconditionings
+    ))
+    row_count = group_row_offsets[-1]
+    device = group_rows[0].addresses.device
+    values = torch.zeros(
+        (row_count, value_scalar_capacity),
+        dtype=value_dtype,
+        device=device,
     )
-    value_width = max(packet.values.shape[1] for packet in packets)
-    return BasisAutoembeddingTensorPacket(
-        values=torch.cat(tuple(
-            _right_zero_extend(packet.values, value_width)
-            for packet in packets
-        )),
-        valid_counts=torch.cat(tuple(
-            packet.valid_counts for packet in packets
-        )),
-        document_ids=torch.cat(tuple(
-            packet.document_ids + document_base
-            for packet, document_base in zip(
-                packets,
-                document_bases,
-                strict=True,
-            )
-        )),
-        document_offsets=concatenate_offsets(tuple(
-            packet.document_offsets for packet in packets
-        )),
-        projection_family_ids=torch.cat(tuple(
-            packet.projection_family_ids for packet in packets
-        )),
-        population_sigma_positions=torch.cat(tuple(
-            packet.population_sigma_positions + population_base
-            for packet, population_base in zip(
-                packets,
-                population_bases,
-                strict=True,
-            )
-        )),
-        population_sigma=population,
+    valid_counts = torch.empty(
+        row_count,
+        dtype=torch.int64,
+        device=device,
+    )
+    document_ids = torch.empty_like(valid_counts)
+    projection_family_ids = torch.empty_like(valid_counts)
+    population_sigma_positions = torch.empty_like(valid_counts)
+    for (
+        rows,
+        preconditioning,
+        row_begin,
+        row_limit,
+        document_base,
+        population_base,
+    ) in zip(
+        group_rows,
+        group_preconditionings,
+        group_row_offsets[:-1],
+        group_row_offsets[1:],
+        document_bases,
+        population_bases,
+        strict=True,
+    ):
+        destination = slice(row_begin, row_limit)
+        valid_counts[destination].copy_(rows.valid_counts)
+        document_ids[destination].copy_(rows.document_ids).add_(document_base)
+        projection_family_ids[destination].copy_(
+            _basis_row_projection_family_ids(rows)
+        )
+        population_sigma_positions[destination].copy_(
+            preconditioning.complete_row_sigma_positions
+        ).add_(population_base)
+    return BasisAutoembeddingPacketAllocation(
+        packet=BasisAutoembeddingTensorPacket(
+            values=values,
+            valid_counts=valid_counts,
+            document_ids=document_ids,
+            document_offsets=concatenate_offsets(tuple(
+                rows.document_offsets for rows in group_rows
+            )),
+            projection_family_ids=projection_family_ids,
+            population_sigma_positions=population_sigma_positions,
+            population_sigma=population,
+        ),
+        group_row_offsets=group_row_offsets,
     )
 
 
@@ -526,12 +571,13 @@ def pack_basis_encoder_packets(
 
 
 __all__ = [
+    "BasisAutoembeddingPacketAllocation",
     "BasisAutoembeddingTensorPacket",
     "BasisEncoderTensorPacket",
     "PackedBasisCompleteRowRoute",
     "PackedBasisEncoderPackets",
     "PackedBasisRateObservations",
-    "pack_basis_autoembedding_packets",
+    "allocate_basis_autoembedding_packet",
     "pack_basis_encoder_packets",
     "task_basis_autoembedding_packet",
     "task_basis_encoder_packet",
