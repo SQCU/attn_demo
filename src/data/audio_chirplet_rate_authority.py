@@ -68,16 +68,6 @@ class AudioRateSelection(NamedTuple):
     donor_source: AudioOpusDonorSourceSelection
 
 
-class _RateCover(NamedTuple):
-    positions: torch.Tensor
-    documents: torch.Tensor
-    widths: torch.Tensor
-    request: AudioPCMRequest
-    source_positions: torch.Tensor
-    source_request_positions: torch.Tensor
-    reference: torch.Tensor
-
-
 def audio_chirplet_rate_authority_from_source_configuration(
     values: Mapping[str, object],
 ) -> OpusDonorConfig:
@@ -240,10 +230,11 @@ def audio_chirplet_prior(
     """Stream an immutable Opus telescope to one complete-row PDF operand.
 
     Original PCM supplies ``C`` for the zero-reconstruction floor and every
-    Opus rate supplies one ``C_hat[k]``. Original PCM is consumed once; the
-    invariant bounded requests and their reference rows then remain resident.
-    Exactly one decoded Opus pack and one reconstruction cover are live at a
-    time; neither source positions nor reference coefficients are recomputed.
+    Opus rate supplies one ``C_hat[k]``. Original PCM is consumed once. Each
+    bounded request and its reference coefficients remain live only while the
+    Opus ladder is folded through that cover; exactly one decoded Opus pack is
+    live beside it. Disjoint covers therefore bound aggregate request and
+    coefficient residency by ``maximum_rows_per_cover``.
     """
 
     compact_layout = planned.task_basis.coefficient_layout
@@ -256,11 +247,7 @@ def audio_chirplet_prior(
         configured_bitrates=population.config.configured_bitrates,
     )
     document_count = compact_layout.document_row_offsets.shape[0] - 1
-    row_count = sum(
-        group.repeat_count * group.row_count_per_root
-        for groups in compact.document_groups
-        for group in groups
-    )
+    row_count = compact_layout.row_index.row_count
     target_device = compact_layout.document_row_offsets.device
     row_documents = packed_owner_ids(compact_layout.document_row_offsets)
     bitrate_count = selection.record_positions.shape[0] // document_count
@@ -274,7 +261,6 @@ def audio_chirplet_prior(
         rate_coordinates,
     )
     reference = sample_audio_chirplet_source_clips(selected, device=device)
-    covers: list[_RateCover] = []
     for begin in range(0, row_count, maximum_rows_per_cover):
         limit = min(begin + maximum_rows_per_cover, row_count)
         positions = torch.arange(
@@ -313,46 +299,42 @@ def audio_chirplet_prior(
             reference_values,
             widths,
         )
-        covers.append(
-            _RateCover(
-                positions,
-                document_positions,
-                widths,
-                request,
-                source_positions,
-                source_request_positions,
-                reference_values,
+        for rate_position in range(bitrate_count):
+            reconstruction = decode_audio_opus_donor_selection(
+                donor_population,
+                audio_opus_donor_rate_selection(selection, rate_position),
+                device=device,
             )
-        )
-    del reference
-
-    for rate_position in range(bitrate_count):
-        reconstruction = decode_audio_opus_donor_selection(
-            donor_population,
-            audio_opus_donor_rate_selection(selection, rate_position),
-            device=device,
-        )
-        for cover in covers:
             reconstruction_values = (
                 _rate_rows(
                     chirplet,
                     reconstruction,
                     compact,
-                    cover.request,
-                    cover.source_positions,
-                    cover.source_request_positions,
+                    request,
+                    source_positions,
+                    source_request_positions,
                 )
             )
             accumulate_rate_(
                 fold,
                 rate_position,
-                cover.positions,
-                cover.documents,
-                cover.reference,
+                positions,
+                document_positions,
+                reference_values,
                 reconstruction_values,
-                cover.widths,
+                widths,
             )
-        del reconstruction
+            del reconstruction, reconstruction_values
+        del (
+            positions,
+            document_positions,
+            request,
+            source_positions,
+            source_request_positions,
+            reference_values,
+            widths,
+        )
+    del reference
 
     return rate_distortion_pdf(
         fold,

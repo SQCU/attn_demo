@@ -2413,6 +2413,10 @@ owns.  The following defects are named before intervention.
      from group internals.** The compact layout's terminal document offset
      already owns that cardinality. The prior must consume it directly and
      delete the second sum over groups.
+
+     **Resolved 2026-09-03 (static source intervention).** The prior consumes
+     `compact_layout.row_index.row_count`; the parallel group sum is deleted.
+     Repository source was not executed.
 116. **EPSILON-EDGE-SEGMENT-AUTHORITY-01 — compact layouts omit the relation
      needed to lower a predicted edge field into row PDF mass.** The actual
      present CSR edge, node cost, mandatory/root law, and canonical row
@@ -2456,6 +2460,12 @@ owns.  The following defects are named before intervention.
      epsilon branch and checkpoint rejection. Pass the resolved runtime into
      the same compact PDF realization used by ordinary training and delete the
      separate prohibition and complete-frontier preparation.
+
+     **Resolved 2026-09-03 (static source intervention).** Selected-only
+     autoembedding passes the resolved PDF runtime through the shared
+     `_select_sources` operation. Current and frozen epsilon dispatch now reads
+     the canonical `TaskBasisSource.plan`; the stale `.planned` member is
+     absent. Repository source was not executed.
 
 121. **INVERSE-TEMPLATE-SERIAL-DISPATCH-01 — equal disjoint inverse blocks are
      applied one at a time.** `apply_finite_product_pyramid_inverse_plan`
@@ -2637,15 +2647,19 @@ owns.  The following defects are named before intervention.
      expansion and complete-cover operation directly from the compact plan,
      without constructing a parallel phase product.
 
-     **Resolved 2026-09-03 (static source intervention).** `SourcePlan` is now
-     the one compact source/group binding shared by ordinary autoencoding,
+     **Resolved 2026-09-03 (static source intervention).** `TaskBasisSource` is
+     now the one compact source/group binding shared by ordinary autoencoding,
      standalone autoembedding, checkpoint evaluation, and population
      measurement. Ordinary and evaluation preparation lower it directly into
-     `PreparedTaskBasisSource`; the analyzed, measured, realized, and singleton
-     prepared-autoencoding products and their call/export surfaces are absent.
-     Population measurement invokes the same compact-plan explicit expansion,
-     coefficient boundary, and complete-cover owners without constructing a
-     parallel source phase. Repository source was not executed.
+     `TaskBasisSourceDocuments`; the analyzed, measured, realized, and
+     singleton prepared-autoencoding products and their call/export surfaces
+     are absent. Standalone autoembedding consumes the same `_plan_sources`
+     and `_select_sources` results and lowers their selected rows directly into
+     `BasisAutoembeddingTensorPacket`; `_AutoembeddingGroup` and its second
+     staging traversal are deleted. Population measurement invokes the same
+     compact-plan explicit expansion, coefficient boundary, and complete-cover
+     owners without constructing a parallel source phase. Repository source
+     was not executed.
 143. **CHECKPOINT-POLICY-WRAPPER-01 — checkpoint policy is encoded in pairs of
      forwarding entry points.** Separate task and autoembedding load functions
      forward one private loader with a policy tag; separate session openers do
@@ -3800,3 +3814,53 @@ on ws-2's own non-preemptible disk). If the rebuilt descriptor digest
 differs from 02d79583 (different ffmpeg build), the donor dataset
 fragment is updated to the printed digest — a content-addressed identity
 update, not a frozen statistic.
+
+## 2026-09-03 complete-ledger static audit before the next intervention
+
+This section reports source inspection. It is not a user quotation and does
+not add a requirement. Items 1–196 were checked against revision `e47b598a`
+plus the unexecuted source-realization collapse. The genuinely live set is:
+
+```text
+7, 9, 13, 28, 29, 31, 32, 33, 34, 35,
+66, 70, 75, 76, 83, 91, 99,
+106, 109, 112, 115, 118, 120, 121, 142
+```
+
+Item 142 is resolved by the unexecuted intervention recorded at its original
+ledger entry. Every other numbered item is either proved closed by the live
+source, explicitly withdrawn, or superseded by a later item. In particular,
+the sentence-sized PDF-producer hierarchy recorded by older evidence files is
+absent: the shared selection boundary is only `Selection(pdf, budget)`.
+
+Two further defects were observed during that audit and are named here before
+source intervention:
+
+197. **AUTOEMBED-UNCONDITIONAL-SYNC-01 — standalone autoembedding fences every
+     optimizer update whether or not it publishes a timed observation.**
+     `train_sit_task_basis_autoembedding` calls `torch.cuda.synchronize`
+     immediately after every optimizer step, while loss conversion and
+     telemetry publication occur only on the configured telemetry cadence.
+     Retain a fence only where a host-observed timing or publication interval
+     requires completed device work; ordinary asynchronous updates must not
+     acquire a global device barrier.
+
+     **Resolved 2026-09-03 (static source intervention).** Ordinary updates no
+     longer synchronize. Telemetry-due updates fence before observing duration
+     and scalar metrics; checkpoint serialization remains the natural
+     completion boundary. Repository source was not executed.
+198. **PRIOR-REFERENCE-COVER-RESIDENCY-01 — the audio donor prior retains the
+     complete reference coefficient relation despite a bounded cover API.**
+     `audio_chirplet_prior` appends every cover's request, source positions,
+     inverse positions, widths, and full reference coefficient tensor to a
+     Python list before visiting donor rates. The per-cover row bound therefore
+     does not bound aggregate residency. Fold reference state into the rate
+     comparison without retaining all covers; the donor ladder and reference
+     relation must be streamed or tiled under one explicit bounded working-set
+     law.
+
+     **Resolved 2026-09-03 (static source intervention).** The aggregate cover
+     carrier is deleted. One bounded reference cover is folded through donor
+     rates in increasing order and released before the next disjoint cover;
+     only one decoded donor pack and one reference cover are live. Repository
+     source was not executed.

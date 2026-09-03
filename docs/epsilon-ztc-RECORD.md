@@ -718,14 +718,12 @@ Authority — User, 2026-09-01:
 > uniformly) for situations where want budgets but don't want an inductive
 > bias about 'scales'.
 
-Implementation evidence — `CompleteCoefficientRowPDFProducer` now admits the
-current full-frontier estimator, a frozen online model artifact, and a frozen
-document-field catalog beside the uniform, log-linear, and Opus producers.
-Each producer's complete immutable preparation is parsed, serialized, used for
-path identity, compared structurally, and opened once at the training or
-checkpoint-evaluation boundary. Ordinary training has one fixed configured
-producer; checkpoint evaluation deduplicates and opens every distinct full
-producer product before iterating source identities and selections.
+Historical implementation evidence — this revision represented the current
+full-frontier estimator, a frozen online model artifact, and a frozen
+document-field catalog beside the uniform, log-linear, and Opus PDFs.  Its
+later-deleted producer hierarchy is not a current contract.  The surviving
+selection algebra has only a complete-row PDF and scalar budget; source
+integration constructs the configured PDF before that shared boundary.
 
 The frozen catalog path is now connected rather than merely publishable:
 

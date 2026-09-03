@@ -352,15 +352,6 @@ class AutoembeddingMicrobatch(NamedTuple):
     member_document_offsets: tuple[int, ...]
 
 
-class _AutoembeddingGroup(NamedTuple):
-    """One full source-group selection awaiting bounded value acquisition."""
-
-    member: TaskBasisSourceMember
-    planned: object
-    selection: TaskBasisLayoutSelection
-    preconditioning: PackedCoefficientPreconditioning
-
-
 class _EdgeInputSource(NamedTuple):
     """One source group's target-free edge domain and real input rows."""
 
@@ -413,7 +404,7 @@ def prepare_task_basis_autoembedding_microbatch(
             + _source_identities(group.plan).shape[0]
         )
 
-    layout_selections = tuple(
+    selected_layouts = tuple(
         selected
         for _, selected in _select_sources(
             planned_groups,
@@ -424,48 +415,44 @@ def prepare_task_basis_autoembedding_microbatch(
             maximum_rows_per_cover,
         )
     )
-
-    prepared_groups = []
-    for group, layout_selection in zip(
-        planned_groups, layout_selections, strict=True
-    ):
-        member = group.member
-        preconditioning = bind_configured_coefficient_preconditioning(
-            member.coefficient_preconditioning,
+    preconditionings = tuple(
+        bind_configured_coefficient_preconditioning(
+            group.member.coefficient_preconditioning,
             task_basis_source_coefficient_row_boundary(
-                member.source_case,
+                group.member.source_case,
                 group.plan,
-                layout_selection.rows,
+                selected.rows,
             ),
             device,
         )
-        prepared_groups.append(
-            _AutoembeddingGroup(
-                member,
-                group.plan,
-                layout_selection,
-                preconditioning,
-            )
+        for group, selected in zip(
+            planned_groups,
+            selected_layouts,
+            strict=True,
         )
+    )
 
     allocation = allocate_basis_autoembedding_packet(
-        tuple(group.selection.rows for group in prepared_groups),
-        tuple(group.preconditioning for group in prepared_groups),
+        tuple(selected.rows for selected in selected_layouts),
+        preconditionings,
         value_scalar_capacity=max(
-            _value_scalar_capacity(group.plan)
-            for group in prepared_groups
+            _value_scalar_capacity(group.plan) for group in planned_groups
         ),
         value_dtype=torch.float32,
     )
-    for group_position, prepared in enumerate(prepared_groups):
-        rows = prepared.selection.rows
+    for group_position, (group, selected) in enumerate(zip(
+        planned_groups,
+        selected_layouts,
+        strict=True,
+    )):
+        rows = selected.rows
         document_count = rows.document_offsets.shape[0] - 1
         if document_count <= maximum_documents_per_value_acquisition:
             selected_values = materialize_planned_task_basis_source_values(
-                prepared.member.source_case,
-                sources[prepared.member.name],
-                prepared.planned,
-                prepared.selection,
+                group.member.source_case,
+                group.source,
+                group.plan,
+                selected,
                 (0, document_count),
                 device,
             )
@@ -494,14 +481,14 @@ def prepare_task_basis_autoembedding_microbatch(
             row_begin = document_row_offsets[begin]
             row_limit = document_row_offsets[limit]
             chunk_selection = slice_basis_layout_selection_document_span(
-                prepared.selection,
+                selected,
                 (begin, limit),
                 (row_begin, row_limit),
             )
             selected_values = materialize_planned_task_basis_source_values(
-                prepared.member.source_case,
-                sources[prepared.member.name],
-                prepared.planned,
+                group.member.source_case,
+                group.source,
+                group.plan,
                 chunk_selection,
                 (begin, limit),
                 device,
@@ -1151,7 +1138,7 @@ def _select_sources(
             inputs = _prepare_edge_inputs(
                 groups,
                 preconditionings,
-                _descriptor_width(groups[0].planned),
+                _descriptor_width(groups[0].plan),
                 device,
             )
             pdfs = _epsilon_ztc_pdfs(

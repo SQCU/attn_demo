@@ -2944,16 +2944,14 @@ ordinary PDF operands,” “eliminate specialized shared semantics,” and “o
 parallel ragged edge field.” This entry is implementation evidence, not an
 additional user quotation.
 
-The audio-named `OpusRateTelescopeCompleteCoefficientRowPDFProducer`, its
-serialized global case, path descriptor, runtime branch, header export, and
-central global-producer match are deleted. The surviving selection coordinate
-is `SourceOwnedCompleteCoefficientRowPDFProducer`: it identifies no source or
-codec and carries no source operands. The one integration module structurally
-selects a total four-source relation: audio uses its configured Opus donor
-telescope, while Haar, motion, and pulse-echo use the existing source-neutral
-fine-to-coarse log-linear functional with their immutable identities and the
-same replay seed. This is an explicit source-integration case, not a selector
-fallback or an inference from coefficient values. Opus packet transport,
+The audio-named producer hierarchy, its serialized global case, path
+descriptor, runtime branch, header export, and central global-producer match
+were deleted.  Later refactoring also deleted the allegedly surviving generic
+producer type recorded by this revision: it still encoded source authority and
+the complete-row scope in a sentence-sized type name.  The current shared
+coordinate is simply `Selection(pdf, budget)`.  The one integration module
+structurally selects a total source relation and constructs the configured PDF
+before that boundary. Opus packet transport,
 decode, rate telescope, and compact comparator evidence remain entirely in the
 audio source modules. Their result crosses the integration boundary only as
 the ordinary complete-row PDF tensor plus opaque source-owned evidence. The

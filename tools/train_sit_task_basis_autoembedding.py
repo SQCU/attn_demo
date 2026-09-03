@@ -354,8 +354,12 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 training_optimizer,
                 found_inf,
             )
-            torch.cuda.synchronize(device)
-            update_seconds = time.perf_counter() - update_started
+            match telemetry_due:
+                case True:
+                    torch.cuda.synchronize(device)
+                    update_seconds = time.perf_counter() - update_started
+                case False:
+                    update_seconds = None
             step += 1
             presented_documents += batch_geometry.batch_size
             for member_name, count in (
