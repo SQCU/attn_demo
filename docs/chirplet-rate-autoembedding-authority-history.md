@@ -2263,6 +2263,24 @@ layout was connected and is frozen here before intervention:
     same value. The shared training fragment must own the value once and the
     duplicate leaf keys must be deleted; a Python `.get` fallback or three
     leaf-specific repairs would preserve the authority error.
+102. **FINITE-BLOCK-LOCAL-DTYPE-01 — the rank-generic source-block kernel
+    changes a loop-carried integer type.** The first unobstructed motion run at
+    revision `3df0cf5d` reached selected coefficient acquisition, where Triton
+    rejected `_lower_finite_product_source_blocks_kernel`.
+    `remaining_local` is initialized from the int32 program-position
+    arithmetic and divided by an int64 block extent inside the rank loop, so
+    its reassignment becomes int64. This is a shared arbitrary-rank lowering
+    compile error, not a motion case. Initialize the loop-carried local ordinal
+    as int64 once before the loop; do not specialize a second kernel by rank or
+    source.
+103. **FINITE-CLOSURE-STRIDED-COLUMN-01 — closure lookup passes a strided
+    matrix column to `searchsorted`.** The same run emitted PyTorch's explicit
+    warning that `requested[:, axis_position]` is non-contiguous and is copied
+    internally for every emission-axis lookup. The code first gathers a full
+    requested coordinate matrix only to slice each strided column. Gather each
+    requested axis directly from the source column into its contiguous
+    one-dimensional relation, then reuse it for lookup and equality; do not
+    retain both the full gathered matrix and hidden per-axis copies.
 
 ### 2026-09-02 second-wave closure record
 
