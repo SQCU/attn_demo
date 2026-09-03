@@ -1,0 +1,32 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_utena_raster.json"
+    },
+    {
+      "merge": "configs/data/populations/haar_utena_raster_uniform_v1.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_utena_raster_task_basis.json"
+    },
+    {
+      "merge": "configs/presentation/haar_utena_raster_training_evidence.json"
+    },
+    {
+      "merge": "configs/deployment/nkcut2_utena_raster_dataset_loopback_seed.json"
+    }
+  ],
+  "name": "sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r23",
+  "checkpoint": {
+    "directory": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r23"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r23/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r23"
+  }
+}

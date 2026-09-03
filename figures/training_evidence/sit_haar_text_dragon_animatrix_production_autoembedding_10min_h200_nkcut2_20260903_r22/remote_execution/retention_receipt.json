@@ -1,0 +1,29 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-09-03T23:29:55.700958+00:00",
+  "island": "nkcut2",
+  "run_name": "sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22-91772fbb8b40bde2",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "invocation_sha256": "91772fbb8b40bde2932e35da4e976a79ef192c4f6dd19bb200bd4e735ef4c8d8",
+  "source_revision": "49950b624c394872c6b38bba824749a4682612e6",
+  "configuration": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22.json",
+  "manifest_sha256": "1d47d192801aaa9f83714189b7aab6b705f5f015f5a30c0b240a7551613deadc",
+  "producer_returncode": 1,
+  "artifact_count": 4,
+  "controller_artifacts": [],
+  "retained_mappings": [
+    {
+      "remote": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22",
+      "local": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22"
+    },
+    {
+      "remote": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22",
+      "local": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22"
+    },
+    {
+      "remote": "runs/remote_experiments/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22-91772fbb8b40bde2",
+      "local": "runs/remote_experiments/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r22-91772fbb8b40bde2"
+    }
+  ]
+}

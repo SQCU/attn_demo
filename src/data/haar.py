@@ -23,11 +23,13 @@ def _haar_approximation_prefix_weight_sum_tl(
 ):
     """Unary-tail approximation prefix sum shared by rectangle consumers."""
 
-    remaining_depth = depth
-    remaining_leaves = leaf_count
-    remaining_prefix = prefix_count
-    multiplier = tl.full(depth.shape, 1.0, tl.float32)
-    accumulated = tl.zeros(depth.shape, tl.float32)
+    recurrence_shape = prefix_count.shape
+    integer_zeros = tl.zeros(recurrence_shape, tl.int64)
+    remaining_depth = depth.to(tl.int64) + integer_zeros
+    remaining_leaves = leaf_count.to(tl.int64) + integer_zeros
+    remaining_prefix = prefix_count.to(tl.int64) + integer_zeros
+    multiplier = tl.full(recurrence_shape, 1.0, tl.float32)
+    accumulated = tl.zeros(recurrence_shape, tl.float32)
     for _ in range(MAXIMUM_LEVEL_COUNT):
         active = remaining_depth > 0
         half_extent = 1 << tl.maximum(remaining_depth - 1, 0)

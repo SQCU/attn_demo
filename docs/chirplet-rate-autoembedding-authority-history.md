@@ -4683,3 +4683,28 @@ throughput, training, or acceptance claim.
      item 250 and exercise the actual epsilon PDF deployment path; do not add a
      speculative alternate kernel or claim runtime evidence from the uniform
      run.
+254. **HAAR-INTERVAL-RECURRENCE-MIXED-RANK-01 — the shared odd-tail Haar
+     interval functional initializes recurrence state at the geometry rank
+     rather than the queried-prefix rank.** Commit `4779444a` translated the
+     previously executed coefficient-native vector recurrence into Triton with
+     shape-uniform callers. Commit `0c75b097` then introduced the direct
+     selected-row text acquisition kernel: one scalar coefficient geometry is
+     evaluated against a block of native-cell column intervals. The resulting
+     prefix is block-valued while depth and live-leaf count remain scalar.
+     `_haar_approximation_prefix_weight_sum_tl` consequently enters its loop
+     with scalar remaining-leaf, multiplier, and accumulator state, then a
+     block-valued branch promotes those loop-carried values on the first
+     iteration. Triton rejects the scalar-to-block loop yield before any
+     coefficient is produced. Initialize the recurrence once at the queried
+     prefix relation's shape, preserving the exact odd-tail algebra and both
+     scalar and broadcasted callers; do not restore the deleted vector
+     launcher, rasterize text, or add a text-local functional.
+
+     **Resolved statically on 2026-09-03.** The shared recurrence now owns its
+     shape contract. It converts depth, live-leaf count, and prefix count to
+     int64 at `prefix_count.shape`, and initializes both floating states at the
+     same shape before entering the loop. Every loop-carried rank and dtype is
+     therefore invariant for scalar and block interval queries, while the
+     recurrence body and odd-tail normalization law are unchanged. No caller
+     branch, text-local functional, raster path, or fallback was added. No
+     repository source or configuration was executed after this edit.
