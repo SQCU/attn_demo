@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .basis_geometry import stacked_axis_records
 from .basis_rejection import (
@@ -28,11 +30,11 @@ from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 from .product_refinement import (
     PackedCausalRootSpans,
     dyadic_product_schedule,
-    lexicographic_relation_order,
     plane_morton_order,
     refinement_schedule_event_rows,
     schedule_morton_ranks,
 )
+from .ragged_search_triton import find_ragged_segment
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
@@ -611,6 +613,287 @@ def _compact_haar_block_addresses(
     )
 
 
+@triton.jit
+def _compact_haar_plane_position_tl(
+    plane_document_ids,
+    plane_basis_rounds,
+    plane_orientations,
+    plane_count,
+    document,
+    basis_round,
+    orientation,
+    live,
+    KEY_STRIDE: tl.constexpr,
+):
+    """Find one compact plane from its document/basis/orientation key."""
+
+    target = document * KEY_STRIDE + basis_round * 4 + orientation
+    low = tl.zeros(document.shape, tl.int64)
+    high = plane_count.to(tl.int64) + tl.zeros(document.shape, tl.int64)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        middle = (low + high) // 2
+        middle_key = (
+            tl.load(plane_document_ids + middle, mask=searching, other=0)
+            * KEY_STRIDE
+            + tl.load(plane_basis_rounds + middle, mask=searching, other=0)
+            * 4
+            + tl.load(plane_orientations + middle, mask=searching, other=0)
+        )
+        less = middle_key < target
+        low = tl.where(searching & less, middle + 1, low)
+        high = tl.where(searching & ~less, middle, high)
+        searching = live & (low < high)
+    return low
+
+
+@triton.jit
+def _compact_haar_closure_key_hash_tl(key):
+    """Disperse nonnegative complete-row keys inside a power-of-two table."""
+
+    value = key.to(tl.uint64)
+    multiplier = tl.full(
+        key.shape,
+        -7046029254386353131,
+        tl.int64,
+    ).to(tl.uint64)
+    value *= multiplier
+    return value ^ (value >> 32)
+
+
+@triton.jit
+def _compact_haar_insert_activation_tl(
+    table_keys,
+    table_activation_ranks,
+    table_mask,
+    key,
+    activation_rank,
+):
+    """Insert one key and atomically retain its minimum activation rank."""
+
+    slot = (
+        _compact_haar_closure_key_hash_tl(key)
+        & table_mask.to(tl.uint64)
+    ).to(tl.int64)
+    pending = tl.full(key.shape, True, tl.int1)
+    while tl.sum(pending.to(tl.int32), axis=0) > 0:
+        previous = tl.atomic_cas(table_keys + slot, -1, key)
+        matched = pending & ((previous == -1) | (previous == key))
+        tl.atomic_min(
+            table_activation_ranks + slot,
+            activation_rank,
+            mask=matched,
+        )
+        pending &= ~matched
+        slot = tl.where(pending, (slot + 1) & table_mask, slot)
+
+
+@triton.jit(
+    do_not_specialize=["prefix_count", "mandatory_count", "document_count"],
+    do_not_specialize_on_alignment=["prefix_count", "mandatory_count"],
+)
+def _compact_haar_closure_key_reduction_kernel(
+    prefix_block_positions,
+    prefix_block_local_positions,
+    prefix_complete_row_positions,
+    prefix_race_ranks,
+    prefix_count,
+    block_plane_positions,
+    block_plane_local_origins,
+    plane_document_ids,
+    plane_basis_rounds,
+    plane_orientations,
+    plane_widths,
+    plane_complete_row_origins,
+    plane_count,
+    document_row_offsets,
+    document_race_offsets,
+    mandatory_offsets,
+    mandatory_count,
+    document_count,
+    table_keys,
+    table_activation_ranks,
+    table_mask,
+    PLANE_KEY_STRIDE: tl.constexpr,
+    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Hash-reduce a bounded race prefix, its ancestors, and its floor."""
+
+    position = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    prefix_live = position < prefix_count
+    block = tl.load(
+        prefix_block_positions + position,
+        mask=prefix_live,
+        other=0,
+    )
+    plane = tl.load(
+        block_plane_positions + block,
+        mask=prefix_live,
+        other=0,
+    )
+    document = tl.load(
+        plane_document_ids + plane,
+        mask=prefix_live,
+        other=0,
+    ).to(tl.int64)
+    basis_round = tl.load(
+        plane_basis_rounds + plane,
+        mask=prefix_live,
+        other=0,
+    ).to(tl.int64)
+    orientation = tl.load(
+        plane_orientations + plane,
+        mask=prefix_live,
+        other=0,
+    ).to(tl.int64)
+    width = tl.load(
+        plane_widths + plane,
+        mask=prefix_live,
+        other=1,
+    ).to(tl.int64)
+    plane_local_position = tl.load(
+        block_plane_local_origins + block,
+        mask=prefix_live,
+        other=0,
+    ) + tl.load(
+        prefix_block_local_positions + position,
+        mask=prefix_live,
+        other=0,
+    )
+    row = plane_local_position // width
+    column = plane_local_position - row * width
+    activation_rank = tl.load(
+        prefix_race_ranks + position,
+        mask=prefix_live,
+        other=0,
+    )
+    document_origin = tl.load(
+        document_row_offsets + document,
+        mask=prefix_live,
+        other=0,
+    )
+    complete_row_position = tl.load(
+        prefix_complete_row_positions + position,
+        mask=prefix_live,
+        other=0,
+    )
+    # Inactive tail lanes share one ignored negative key. This lets the
+    # vectorized open-addressing reduction use the unmasked int64 CAS while
+    # preserving every nonnegative complete-row key exactly.
+    inactive_key = tl.full(position.shape, -2, tl.int64)
+    _compact_haar_insert_activation_tl(
+        table_keys,
+        table_activation_ranks,
+        table_mask,
+        tl.where(
+            prefix_live,
+            document_origin + complete_row_position,
+            inactive_key,
+        ),
+        tl.where(prefix_live, activation_rank, 0),
+    )
+    for ancestor_round in range(1, MAXIMUM_LEVEL_COUNT + 1):
+        ancestor_live = prefix_live & (ancestor_round < basis_round)
+        shift = basis_round - ancestor_round
+        ancestor_row = row >> tl.maximum(shift, 0)
+        ancestor_column = column >> tl.maximum(shift, 0)
+        ancestor_plane = _compact_haar_plane_position_tl(
+            plane_document_ids,
+            plane_basis_rounds,
+            plane_orientations,
+            plane_count,
+            document,
+            ancestor_round,
+            orientation,
+            ancestor_live,
+            KEY_STRIDE=PLANE_KEY_STRIDE,
+        )
+        ancestor_width = tl.load(
+            plane_widths + ancestor_plane,
+            mask=ancestor_live,
+            other=1,
+        )
+        ancestor_local_position = tl.load(
+            plane_complete_row_origins + ancestor_plane,
+            mask=ancestor_live,
+            other=0,
+        ) + ancestor_row * ancestor_width + ancestor_column
+        _compact_haar_insert_activation_tl(
+            table_keys,
+            table_activation_ranks,
+            table_mask,
+            tl.where(
+                ancestor_live,
+                document_origin + ancestor_local_position,
+                inactive_key,
+            ),
+            tl.where(ancestor_live, activation_rank, 0),
+        )
+
+    mandatory_live = position < mandatory_count
+    mandatory_document = find_ragged_segment(
+        mandatory_offsets,
+        document_count,
+        position,
+        mandatory_live,
+    )
+    mandatory_local_position = position - tl.load(
+        mandatory_offsets + mandatory_document,
+        mask=mandatory_live,
+        other=0,
+    )
+    mandatory_origin = tl.load(
+        document_row_offsets + mandatory_document,
+        mask=mandatory_live,
+        other=0,
+    )
+    mandatory_activation = (
+        tl.load(
+            document_race_offsets + mandatory_document + 1,
+            mask=mandatory_live,
+            other=0,
+        )
+        - tl.load(
+            document_race_offsets + mandatory_document,
+            mask=mandatory_live,
+            other=0,
+        )
+    )
+    _compact_haar_insert_activation_tl(
+        table_keys,
+        table_activation_ranks,
+        table_mask,
+        tl.where(
+            mandatory_live,
+            mandatory_origin + mandatory_local_position,
+            inactive_key,
+        ),
+        tl.where(mandatory_live, mandatory_activation, 0),
+    )
+
+
+def _compact_haar_causal_radix_key(
+    documents: torch.Tensor,
+    stages: torch.Tensor,
+    root_span_positions: torch.Tensor,
+    refinement_ranks: torch.Tensor,
+) -> torch.Tensor:
+    """Pack one nonnegative causal tuple for a single radix ordering."""
+
+    columns = (documents, stages, root_span_positions, refinement_ranks)
+    maxima = torch.stack(tuple(column.max() for column in columns)).to(
+        device="cpu"
+    ).tolist()
+    bit_widths = tuple(max(1, int(value).bit_length()) for value in maxima)
+    if sum(bit_widths) > 63:
+        raise ValueError("compact Haar causal radix key exceeds int64 storage")
+    key = torch.zeros_like(documents)
+    for column, bit_width in zip(columns, bit_widths, strict=True):
+        key = torch.bitwise_left_shift(key, bit_width) | column
+    return key
+
+
 def select_compact_haar_task_basis_layout(
     layout: PackedCompactHaarTaskBasisLayout,
     prefix: PackedCompactCoefficientRacePrefix,
@@ -619,148 +902,104 @@ def select_compact_haar_task_basis_layout(
     """Lower one bounded race prefix directly to selected causal Haar rows.
 
     The compact complete-row ordinal is the one candidate identity throughout
-    the reduction. Race rows are expanded through their detail ancestors, the
-    stage-zero floor is appended, and one 1-D unique reduction forms the
-    bounded node relation. Descendant minimum activation ranks feed the shared
-    scalar-budget cut. Only the retained rows are then ordered by the declared
-    Haar schedule; no explicit complete layout, product-refinement index, or
-    topology is constructed for standalone affine replay.
+    the reduction. One bounded open-addressed reduction inserts each race row,
+    its detail ancestors, and the stage-zero floor while retaining minimum
+    activation rank per key. Descendant activation feeds the shared scalar-
+    budget cut. One packed causal radix key then orders retained rows by the
+    declared generalized-Morton relation; no explicit complete layout,
+    product-refinement index, topology, or expanded ancestor tensor exists.
     """
 
-    prefix_addresses, prefix_documents = _compact_haar_block_addresses(
-        layout, prefix.block_positions, prefix.block_local_positions
+    prefix_planes = layout.block_plane_positions.index_select(
+        0, prefix.block_positions
     )
-
-    ancestor_counts = (prefix_addresses[:, 0] - 1).clamp_min(0)
-    ancestor_offsets = exclusive_prefix_offsets(ancestor_counts)
-    ancestor_owners = packed_owner_ids(ancestor_offsets)
-    ancestor_slots = torch.arange(
-        int(ancestor_offsets[-1].to(device="cpu")),
+    prefix_basis_rounds = layout.plane_basis_rounds.index_select(
+        0, prefix_planes
+    )
+    ancestor_contribution_count = int(
+        (prefix_basis_rounds - 1).clamp_min(0).sum().to(device="cpu")
+    )
+    mandatory_offsets = exclusive_prefix_offsets(layout.mandatory_row_counts)
+    mandatory_count = int(mandatory_offsets[-1].to(device="cpu"))
+    contribution_capacity = (
+        prefix.block_positions.shape[0]
+        + ancestor_contribution_count
+        + mandatory_count
+    )
+    table_capacity = 1 << max(
+        1,
+        (2 * contribution_capacity - 1).bit_length(),
+    )
+    table_keys = torch.full(
+        (table_capacity,),
+        -1,
         dtype=torch.int64,
         device=layout.source_shapes.device,
     )
-    ancestor_rounds = (
-        ancestor_slots
-        - ancestor_offsets.index_select(0, ancestor_owners)
-        + 1
+    table_activation_ranks = torch.full_like(
+        table_keys,
+        torch.iinfo(torch.int64).max,
     )
-    descendant_addresses = prefix_addresses.index_select(0, ancestor_owners)
-    ancestor_shifts = descendant_addresses[:, 0] - ancestor_rounds
-    ancestor_addresses = torch.stack((
-        ancestor_rounds,
-        torch.bitwise_right_shift(
-            descendant_addresses[:, 1], ancestor_shifts
-        ),
-        torch.bitwise_right_shift(
-            descendant_addresses[:, 2], ancestor_shifts
-        ),
-        descendant_addresses[:, 3],
-    ), dim=1)
-    ancestor_documents = prefix_documents.index_select(0, ancestor_owners)
-    ancestor_race_ranks = prefix.race_ranks.index_select(0, ancestor_owners)
-
-    mandatory_blocks = torch.nonzero(
-        layout.blocks.refinement_stages.eq(0)
-    ).flatten()
-    mandatory_counts = layout.blocks.row_counts.index_select(
-        0, mandatory_blocks
-    )
-    mandatory_offsets = exclusive_prefix_offsets(mandatory_counts)
-    mandatory_row_owners = packed_owner_ids(mandatory_offsets)
-    mandatory_row_blocks = mandatory_blocks.index_select(
-        0, mandatory_row_owners
-    )
-    mandatory_rows = torch.arange(
-        int(mandatory_offsets[-1].to(device="cpu")),
-        dtype=torch.int64,
-        device=layout.source_shapes.device,
-    )
-    mandatory_local_positions = mandatory_rows - mandatory_offsets.index_select(
-        0, mandatory_row_owners
-    )
-    mandatory_addresses, mandatory_documents = _compact_haar_block_addresses(
-        layout, mandatory_row_blocks, mandatory_local_positions
-    )
-
-    activated_addresses = torch.cat((prefix_addresses, ancestor_addresses))
-    activated_documents = torch.cat((prefix_documents, ancestor_documents))
-    activated_race_ranks = torch.cat((
+    work_count = max(prefix.block_positions.shape[0], mandatory_count)
+    block = 128
+    _compact_haar_closure_key_reduction_kernel[
+        (triton.cdiv(work_count, block),)
+    ](
+        prefix.block_positions,
+        prefix.block_local_positions,
+        prefix.complete_row_positions,
         prefix.race_ranks,
-        ancestor_race_ranks,
-    ))
-    activated_local_positions = _compact_haar_complete_row_positions(
-        layout,
-        activated_addresses,
-        activated_documents,
+        prefix.block_positions.shape[0],
+        layout.block_plane_positions,
+        layout.block_plane_local_origins,
+        layout.plane_document_ids,
+        layout.plane_basis_rounds,
+        layout.plane_orientations,
+        layout.plane_widths,
+        layout.plane_complete_row_origins,
+        layout.plane_document_ids.shape[0],
+        layout.document_row_offsets,
+        prefix.document_offsets,
+        mandatory_offsets,
+        mandatory_count,
+        layout.source_shapes.shape[0],
+        table_keys,
+        table_activation_ranks,
+        table_capacity - 1,
+        PLANE_KEY_STRIDE=4 * (HAAR_MAXIMUM_COMPACT_LEVEL_COUNT + 1),
+        MAXIMUM_LEVEL_COUNT=int(layout.level_counts.max().to(device="cpu")),
+        BLOCK=block,
+        num_warps=4,
     )
-    mandatory_local_positions = _compact_haar_complete_row_positions(
-        layout,
-        mandatory_addresses,
-        mandatory_documents,
-    )
-    activated_global_positions = (
-        layout.document_row_offsets.index_select(
-            0, activated_documents
-        ) + activated_local_positions
-    )
-    mandatory_global_positions = (
-        layout.document_row_offsets.index_select(0, mandatory_documents)
-        + mandatory_local_positions
-    )
-    contributed_global_positions = torch.cat((
-        activated_global_positions,
-        mandatory_global_positions,
-    ))
-    candidate_global_positions, contribution_to_candidate = torch.unique(
-        contributed_global_positions,
-        sorted=True,
-        return_inverse=True,
-    )
-
-    contribution_positions = torch.arange(
-        contributed_global_positions.shape[0],
-        dtype=torch.int64,
-        device=contributed_global_positions.device,
-    )
-    first_contributions = torch.full(
-        (candidate_global_positions.shape[0],),
-        contribution_positions.shape[0],
-        dtype=torch.int64,
-        device=contribution_positions.device,
-    )
-    first_contributions.scatter_reduce_(
-        0,
-        contribution_to_candidate,
-        contribution_positions,
-        reduce="amin",
-        include_self=True,
-    )
-    contributed_addresses = torch.cat((
-        activated_addresses,
-        mandatory_addresses,
-    ))
-    candidate_addresses = contributed_addresses.index_select(
-        0, first_contributions
-    )
+    occupied = table_keys.ge(0)
+    safe_global_positions = table_keys.clamp_min(0)
     candidate_documents = torch.searchsorted(
         layout.document_row_offsets[1:],
-        candidate_global_positions,
+        safe_global_positions,
         right=True,
     )
-    candidate_local_positions = candidate_global_positions - (
+    candidate_local_positions = safe_global_positions - (
         layout.document_row_offsets.index_select(0, candidate_documents)
     )
-
-    prefix_counts = prefix.document_offsets.diff()
-    activation_ranks = prefix_counts.index_select(
-        0, candidate_documents
-    ).clone()
-    activation_ranks.scatter_reduce_(
-        0,
-        contribution_to_candidate[: activated_addresses.shape[0]],
-        activated_race_ranks,
-        reduce="amin",
-        include_self=True,
+    block_global_ends = (
+        layout.document_row_offsets.index_select(
+            0, layout.blocks.document_ids
+        )
+        + layout.blocks.complete_row_origins
+        + layout.blocks.row_counts
+    )
+    candidate_blocks = torch.searchsorted(
+        block_global_ends,
+        safe_global_positions,
+        right=True,
+    )
+    candidate_addresses, _ = _compact_haar_block_addresses(
+        layout,
+        candidate_blocks,
+        candidate_local_positions
+        - layout.blocks.complete_row_origins.index_select(
+            0, candidate_blocks
+        ),
     )
     candidate_stages = torch.where(
         candidate_addresses[:, 0].eq(0),
@@ -770,11 +1009,11 @@ def select_compact_haar_task_basis_layout(
     retained = select_activation_rank_node_budget(
         prefix.document_offsets,
         candidate_documents,
-        activation_ranks,
-        torch.ones_like(activation_ranks),
-        candidate_stages.eq(0),
+        table_activation_ranks,
+        occupied.to(torch.int64),
+        occupied & candidate_stages.eq(0),
         coefficient_row_budgets,
-    )
+    ) & occupied
 
     addresses = candidate_addresses[retained]
     documents = candidate_documents[retained]
@@ -862,12 +1101,13 @@ def select_compact_haar_task_basis_layout(
                 ),
             ),
         )
-    causal_order = lexicographic_relation_order(torch.stack((
+    causal_key = _compact_haar_causal_radix_key(
         documents,
         stages,
         local_root_span_positions,
         refinement_ranks,
-    ), dim=1))
+    )
+    causal_order = torch.argsort(causal_key)
     addresses = addresses.index_select(0, causal_order)
     documents = documents.index_select(0, causal_order)
     stages = stages.index_select(0, causal_order)
