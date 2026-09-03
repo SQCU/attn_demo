@@ -78,6 +78,7 @@ from src.data.header import (
     PackedCompactHaarTaskBasisLayout,
     select_compact_haar_task_basis_layout,
     PackedBasisEncoderPackets,
+    PackedBasisRowLayout,
     PackedBasisLayout,
     PackedBasisGraphField,
     PackedAudioChirpletSynthesis,
@@ -342,12 +343,10 @@ class BoundedTaskBasisLayoutPreparation(NamedTuple):
 
 
 class _TaskBasisLayoutSelection(NamedTuple):
-    """One dense execution relation and its immutable source-row route."""
+    """Selected affine-replay rows and their immutable source-row route."""
 
-    coefficient_row_budgets: torch.Tensor
-    execution_layout: CompleteTaskBasisDocumentLayout
-    execution_row_source_positions: torch.Tensor
-    selected_layout: SelectedTaskBasisDocumentLayout
+    rows: PackedBasisRowLayout
+    complete_row_storage_positions: torch.Tensor
 
 
 def _selected_only_layout_preparation(
@@ -426,24 +425,17 @@ def prepare_task_basis_autoembedding_microbatch(
                 device,
                 maximum_rows_per_cover,
             )
-            selected_layout = layout_selection.selected_layout
-            selected_source_positions = (
-                layout_selection.execution_row_source_positions.index_select(
-                    0,
-                    selected_layout.complete_row_storage_positions,
-                )
-            )
             selected_values = materialize_planned_task_basis_source_values(
                 member.source_case,
                 sources[member.name],
                 planned,
-                selected_source_positions,
+                layout_selection.complete_row_storage_positions,
                 device,
             )
             packets.append(
                 task_basis_autoembedding_packet(
                     basis_rows_with_values(
-                        selected_layout.rows,
+                        layout_selection.rows,
                         selected_values,
                     ),
                     bind_configured_coefficient_preconditioning(
@@ -451,7 +443,7 @@ def prepare_task_basis_autoembedding_microbatch(
                         _task_basis_source_coefficient_row_boundary(
                             member.source_case,
                             planned,
-                            selected_layout.rows,
+                            layout_selection.rows,
                         ),
                         device,
                     ),
@@ -461,7 +453,7 @@ def prepare_task_basis_autoembedding_microbatch(
             member_document_offsets.append(
                 member_document_offsets[-1] + len(shard_identities)
             )
-            del selected_values, selected_layout, layout_selection, planned
+            del selected_values, layout_selection, planned
     names = tuple(member_names)
     return PreparedTaskBasisAutoembeddingMicrobatch(
         packet=pack_basis_autoembedding_packets(tuple(packets)),
@@ -748,16 +740,11 @@ def _select_planned_task_basis_source_layout(
                 selection,
                 replay_seed,
             )
-            execution_row_source_positions = torch.arange(
-                complete_layout.prepared.rows.addresses.shape[0],
-                dtype=torch.int64,
-                device=complete_layout.prepared.rows.addresses.device,
-            )
             return _TaskBasisLayoutSelection(
-                budgets,
-                complete_layout,
-                execution_row_source_positions,
-                selected_layout,
+                rows=selected_layout.rows,
+                complete_row_storage_positions=(
+                    selected_layout.complete_row_storage_positions
+                ),
             )
         case PackedCompactHaarTaskBasisLayout() as compact_layout:
             budgets = document_coefficient_row_budgets(
@@ -806,10 +793,10 @@ def _select_planned_task_basis_source_layout(
                 budgets,
             )
             return _TaskBasisLayoutSelection(
-                budgets,
-                compact_selection.execution_layout,
-                compact_selection.execution_row_source_positions,
-                compact_selection.selected_layout,
+                rows=compact_selection.rows,
+                complete_row_storage_positions=(
+                    compact_selection.complete_row_storage_positions
+                ),
             )
 
 

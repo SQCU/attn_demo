@@ -10,8 +10,9 @@ from .basis_geometry import stacked_axis_records
 from .basis_rejection import (
     PackedCompactCoefficientRacePrefix,
     PackedCompactCoefficientRowBlocks,
-    select_bounded_coefficient_row_race_prefix_budget,
+    select_activation_rank_node_budget,
 )
+from .basis_rows import PackedBasisRowLayout
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
@@ -19,7 +20,6 @@ from .document_lowering import (
     TaskBasisDocumentLayoutTemplateCache,
     TaskBasisDocumentLayoutTemplateKey,
     TaskBasisGeometryLayout,
-    SelectedTaskBasisDocumentLayout,
     complete_task_basis_document_layout,
     lower_declared_document_layout,
     pack_complete_task_basis_document_layouts,
@@ -28,8 +28,10 @@ from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 from .product_refinement import (
     PackedCausalRootSpans,
     dyadic_product_schedule,
+    lexicographic_relation_order,
     plane_morton_order,
     refinement_schedule_event_rows,
+    schedule_morton_ranks,
 )
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
@@ -73,11 +75,10 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
 
 
 class CompactHaarTaskBasisSelection(NamedTuple):
-    """Bounded execution layout, source route, and retained selection."""
+    """Selected causal rows and their immutable compact-source positions."""
 
-    execution_layout: CompleteTaskBasisDocumentLayout
-    execution_row_source_positions: torch.Tensor
-    selected_layout: SelectedTaskBasisDocumentLayout
+    rows: PackedBasisRowLayout
+    complete_row_storage_positions: torch.Tensor
 
 
 def _haar_document_level_counts(
@@ -615,10 +616,49 @@ def select_compact_haar_task_basis_layout(
     prefix: PackedCompactCoefficientRacePrefix,
     coefficient_row_budgets: torch.Tensor,
 ) -> CompactHaarTaskBasisSelection:
-    """Unrank a bounded Haar candidate frontier, then apply the shared cut."""
+    """Lower one bounded race prefix directly to selected causal Haar rows.
+
+    The compact complete-row ordinal is the one candidate identity throughout
+    the reduction. Race rows are expanded through their detail ancestors, the
+    stage-zero floor is appended, and one 1-D unique reduction forms the
+    bounded node relation. Descendant minimum activation ranks feed the shared
+    scalar-budget cut. Only the retained rows are then ordered by the declared
+    Haar schedule; no explicit complete layout, product-refinement index, or
+    topology is constructed for standalone affine replay.
+    """
+
     prefix_addresses, prefix_documents = _compact_haar_block_addresses(
         layout, prefix.block_positions, prefix.block_local_positions
     )
+
+    ancestor_counts = (prefix_addresses[:, 0] - 1).clamp_min(0)
+    ancestor_offsets = exclusive_prefix_offsets(ancestor_counts)
+    ancestor_owners = packed_owner_ids(ancestor_offsets)
+    ancestor_slots = torch.arange(
+        int(ancestor_offsets[-1].to(device="cpu")),
+        dtype=torch.int64,
+        device=layout.source_shapes.device,
+    )
+    ancestor_rounds = (
+        ancestor_slots
+        - ancestor_offsets.index_select(0, ancestor_owners)
+        + 1
+    )
+    descendant_addresses = prefix_addresses.index_select(0, ancestor_owners)
+    ancestor_shifts = descendant_addresses[:, 0] - ancestor_rounds
+    ancestor_addresses = torch.stack((
+        ancestor_rounds,
+        torch.bitwise_right_shift(
+            descendant_addresses[:, 1], ancestor_shifts
+        ),
+        torch.bitwise_right_shift(
+            descendant_addresses[:, 2], ancestor_shifts
+        ),
+        descendant_addresses[:, 3],
+    ), dim=1)
+    ancestor_documents = prefix_documents.index_select(0, ancestor_owners)
+    ancestor_race_ranks = prefix.race_ranks.index_select(0, ancestor_owners)
+
     mandatory_blocks = torch.nonzero(
         layout.blocks.refinement_stages.eq(0)
     ).flatten()
@@ -641,77 +681,225 @@ def select_compact_haar_task_basis_layout(
     mandatory_addresses, mandatory_documents = _compact_haar_block_addresses(
         layout, mandatory_row_blocks, mandatory_local_positions
     )
-    addresses = torch.cat((prefix_addresses, mandatory_addresses))
-    address_documents = torch.cat((prefix_documents, mandatory_documents))
-    document_order = torch.argsort(address_documents, stable=True)
-    addresses = addresses.index_select(0, document_order)
-    address_documents = address_documents.index_select(0, document_order)
-    candidate = compile_explicit_haar_task_basis_layout(
-        PackedHaarDocumentSupport(
-            source_shapes=layout.source_shapes,
-            level_counts=layout.level_counts,
-            addresses=addresses,
-            address_offsets=exclusive_prefix_offsets(torch.bincount(
-                address_documents,
-                minlength=layout.source_shapes.shape[0],
-            )),
-        ),
-        layout.runtime_scalar_counts,
-        layout.descriptor_width,
-        layout.source_shapes.device,
-    )
-    execution_rows = candidate.prepared.rows
-    source_positions = _compact_haar_complete_row_positions(
+
+    activated_addresses = torch.cat((prefix_addresses, ancestor_addresses))
+    activated_documents = torch.cat((prefix_documents, ancestor_documents))
+    activated_race_ranks = torch.cat((
+        prefix.race_ranks,
+        ancestor_race_ranks,
+    ))
+    activated_local_positions = _compact_haar_complete_row_positions(
         layout,
-        execution_rows.addresses,
-        execution_rows.document_ids,
+        activated_addresses,
+        activated_documents,
     )
-    prefix_global_positions = (
-        layout.document_row_offsets.index_select(0, prefix.document_ids)
-        + prefix.complete_row_positions
+    mandatory_local_positions = _compact_haar_complete_row_positions(
+        layout,
+        mandatory_addresses,
+        mandatory_documents,
     )
-    candidate_global_positions = (
+    activated_global_positions = (
         layout.document_row_offsets.index_select(
-            0, execution_rows.document_ids
-        ) + source_positions
+            0, activated_documents
+        ) + activated_local_positions
     )
-    prefix_order = torch.argsort(prefix_global_positions, stable=True)
-    ordered_prefix_positions = prefix_global_positions.index_select(
-        0, prefix_order
+    mandatory_global_positions = (
+        layout.document_row_offsets.index_select(0, mandatory_documents)
+        + mandatory_local_positions
     )
-    race_ranks = torch.full_like(
-        source_positions, execution_rows.addresses.shape[0]
+    contributed_global_positions = torch.cat((
+        activated_global_positions,
+        mandatory_global_positions,
+    ))
+    candidate_global_positions, contribution_to_candidate = torch.unique(
+        contributed_global_positions,
+        sorted=True,
+        return_inverse=True,
     )
-    match ordered_prefix_positions.shape[0]:
-        case 0:
-            pass
-        case _:
-            lookups = torch.searchsorted(
-                ordered_prefix_positions, candidate_global_positions
-            )
-            safe_lookups = lookups.clamp_max(
-                ordered_prefix_positions.shape[0] - 1
-            )
-            matched = lookups.lt(ordered_prefix_positions.shape[0]) & (
-                ordered_prefix_positions.index_select(0, safe_lookups)
-                == candidate_global_positions
-            )
-            race_ranks[matched] = prefix.race_ranks.index_select(
-                0, prefix_order.index_select(0, safe_lookups[matched])
-            )
-    selected = select_bounded_coefficient_row_race_prefix_budget(
-        candidate,
-        race_ranks,
+
+    contribution_positions = torch.arange(
+        contributed_global_positions.shape[0],
+        dtype=torch.int64,
+        device=contributed_global_positions.device,
+    )
+    first_contributions = torch.full(
+        (candidate_global_positions.shape[0],),
+        contribution_positions.shape[0],
+        dtype=torch.int64,
+        device=contribution_positions.device,
+    )
+    first_contributions.scatter_reduce_(
+        0,
+        contribution_to_candidate,
+        contribution_positions,
+        reduce="amin",
+        include_self=True,
+    )
+    contributed_addresses = torch.cat((
+        activated_addresses,
+        mandatory_addresses,
+    ))
+    candidate_addresses = contributed_addresses.index_select(
+        0, first_contributions
+    )
+    candidate_documents = torch.searchsorted(
+        layout.document_row_offsets[1:],
+        candidate_global_positions,
+        right=True,
+    )
+    candidate_local_positions = candidate_global_positions - (
+        layout.document_row_offsets.index_select(0, candidate_documents)
+    )
+
+    prefix_counts = prefix.document_offsets.diff()
+    activation_ranks = prefix_counts.index_select(
+        0, candidate_documents
+    ).clone()
+    activation_ranks.scatter_reduce_(
+        0,
+        contribution_to_candidate[: activated_addresses.shape[0]],
+        activated_race_ranks,
+        reduce="amin",
+        include_self=True,
+    )
+    candidate_stages = torch.where(
+        candidate_addresses[:, 0].eq(0),
+        torch.zeros_like(candidate_addresses[:, 0]),
+        candidate_addresses[:, 0] - 1,
+    )
+    retained = select_activation_rank_node_budget(
+        prefix.document_offsets,
+        candidate_documents,
+        activation_ranks,
+        torch.ones_like(activation_ranks),
+        candidate_stages.eq(0),
         coefficient_row_budgets,
     )
+
+    addresses = candidate_addresses[retained]
+    documents = candidate_documents[retained]
+    complete_row_positions = candidate_local_positions[retained]
+    stages = candidate_stages[retained]
+
+    row_levels = layout.level_counts.index_select(0, documents)
+    root_divisors = torch.bitwise_left_shift(
+        torch.ones_like(row_levels), row_levels
+    )
+    row_shapes = layout.source_shapes.index_select(0, documents)
+    root_heights = torch.div(
+        row_shapes[:, 0] + root_divisors - 1,
+        root_divisors,
+        rounding_mode="floor",
+    )
+    root_widths = torch.div(
+        row_shapes[:, 1] + root_divisors - 1,
+        root_divisors,
+        rounding_mode="floor",
+    )
+    root_coordinates = torch.stack((
+        torch.bitwise_right_shift(addresses[:, 1], stages),
+        torch.bitwise_right_shift(addresses[:, 2], stages),
+    ), dim=1)
+    root_ranks = torch.empty_like(documents)
+    root_shapes = torch.stack((root_heights, root_widths), dim=1)
+    for root_shape in torch.unique(root_shapes, dim=0).tolist():
+        root_shape_tensor = root_shapes.new_tensor(root_shape)
+        shape_rows = torch.nonzero(
+            root_shapes.eq(root_shape_tensor).all(1)
+        ).flatten()
+        root_ranks.index_copy_(
+            0,
+            shape_rows,
+            schedule_morton_ranks(
+                root_coordinates.index_select(0, shape_rows),
+                dyadic_product_schedule(root_shape_tensor, 0),
+            ),
+        )
+
+    root_counts = root_heights * root_widths
+    document_root_divisors = torch.bitwise_left_shift(
+        torch.ones_like(layout.level_counts), layout.level_counts
+    )
+    document_root_shapes = torch.div(
+        layout.source_shapes + document_root_divisors[:, None] - 1,
+        document_root_divisors[:, None],
+        rounding_mode="floor",
+    )
+    document_root_counts = document_root_shapes.prod(1)
+    document_root_span_counts = document_root_counts * torch.where(
+        layout.level_counts.gt(0),
+        layout.level_counts.new_full(layout.level_counts.shape, 4),
+        torch.ones_like(layout.level_counts),
+    )
+    root_span_bases = exclusive_prefix_offsets(document_root_span_counts)
+    local_root_span_positions = torch.where(
+        addresses[:, 0].eq(0),
+        root_ranks,
+        root_counts + root_ranks * 3 + addresses[:, 3] - 1,
+    )
+    root_span_positions = (
+        root_span_bases.index_select(0, documents)
+        + local_root_span_positions
+    )
+
+    refinement_ranks = torch.zeros_like(stages)
+    for stage in torch.unique(stages[stages > 0], sorted=True).tolist():
+        stage_rows = torch.nonzero(stages.eq(stage)).flatten()
+        extent = 1 << int(stage)
+        mask = extent - 1
+        coordinates = torch.bitwise_and(
+            addresses.index_select(0, stage_rows)[:, 1:3],
+            mask,
+        )
+        refinement_ranks.index_copy_(
+            0,
+            stage_rows,
+            schedule_morton_ranks(
+                coordinates,
+                dyadic_product_schedule(
+                    coordinates.new_full((2,), extent),
+                    0,
+                ),
+            ),
+        )
+    causal_order = lexicographic_relation_order(torch.stack((
+        documents,
+        stages,
+        local_root_span_positions,
+        refinement_ranks,
+    ), dim=1))
+    addresses = addresses.index_select(0, causal_order)
+    documents = documents.index_select(0, causal_order)
+    stages = stages.index_select(0, causal_order)
+    root_span_positions = root_span_positions.index_select(0, causal_order)
+    complete_row_positions = complete_row_positions.index_select(
+        0, causal_order
+    )
+    document_count = layout.source_shapes.shape[0]
+    document_offsets = exclusive_prefix_offsets(torch.bincount(
+        documents,
+        minlength=document_count,
+    ))
+    node_positions = torch.arange(
+        addresses.shape[0], dtype=torch.int64, device=addresses.device
+    )
     return CompactHaarTaskBasisSelection(
-        execution_layout=candidate,
-        execution_row_source_positions=(
-            layout.document_row_offsets.index_select(
-                0, execution_rows.document_ids
-            ) + source_positions
+        rows=PackedBasisRowLayout(
+            addresses=addresses,
+            root_span_positions=root_span_positions,
+            refinement_stages=stages,
+            refinement_node_positions=node_positions,
+            complete_row_positions=complete_row_positions,
+            valid_counts=layout.runtime_scalar_counts.index_select(
+                0, documents
+            ),
+            document_ids=documents,
+            document_offsets=document_offsets,
         ),
-        selected_layout=selected,
+        complete_row_storage_positions=(
+            layout.document_row_offsets.index_select(0, documents)
+            + complete_row_positions
+        ),
     )
 
 
