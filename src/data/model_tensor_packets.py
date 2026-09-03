@@ -34,6 +34,7 @@ from .product_refinement import (
     pack_product_refinement_indices,
     ProductRefinementIndex,
 )
+from .source_sampling import packed_owner_ids
 
 
 def _right_zero_extend(
@@ -361,15 +362,34 @@ def allocate_basis_autoembedding_packet(
     row_sizes = tuple(rows.addresses.shape[0] for rows in group_rows)
     row_bases = leading_bases(row_sizes)
     group_row_offsets = (*row_bases, sum(row_sizes))
-    document_bases = leading_bases(tuple(
+    document_counts = tuple(
         rows.document_offsets.shape[0] - 1 for rows in group_rows
-    ))
+    )
     population, population_bases = _pack_population_sigma(tuple(
         preconditioning.population
         for preconditioning in group_preconditionings
     ))
     row_count = group_row_offsets[-1]
     device = group_rows[0].addresses.device
+    row_size_tensor = torch.as_tensor(
+        row_sizes,
+        dtype=torch.int64,
+        device=device,
+    )
+    document_offsets = torch.cat((
+        group_rows[0].document_offsets.new_zeros(1),
+        torch.cat(tuple(
+            rows.document_offsets[1:] for rows in group_rows
+        )) + torch.repeat_interleave(
+            torch.as_tensor(row_bases, dtype=torch.int64, device=device),
+            torch.as_tensor(
+                document_counts,
+                dtype=torch.int64,
+                device=device,
+            ),
+            output_size=sum(document_counts),
+        ),
+    ))
     values = torch.zeros(
         (row_count, value_scalar_capacity),
         dtype=value_dtype,
@@ -378,35 +398,30 @@ def allocate_basis_autoembedding_packet(
     valid_counts = torch.cat(tuple(
         rows.valid_counts for rows in group_rows
     ))
-    document_ids = torch.cat(tuple(
-        rows.document_ids + document_base
-        for rows, document_base in zip(
-            group_rows,
-            document_bases,
-            strict=True,
-        )
-    ))
+    document_ids = packed_owner_ids(document_offsets)
     projection_family_ids = _basis_stage_projection_family_ids(
         torch.cat(tuple(
             rows.refinement_stages for rows in group_rows
         ))
     )
     population_sigma_positions = torch.cat(tuple(
-        preconditioning.complete_row_sigma_positions + population_base
-        for preconditioning, population_base in zip(
-            group_preconditionings,
+        preconditioning.complete_row_sigma_positions
+        for preconditioning in group_preconditionings
+    )) + torch.repeat_interleave(
+        torch.as_tensor(
             population_bases,
-            strict=True,
-        )
-    ))
+            dtype=torch.int64,
+            device=device,
+        ),
+        row_size_tensor,
+        output_size=row_count,
+    )
     return BasisAutoembeddingPacketAllocation(
         packet=BasisAutoembeddingTensorPacket(
             values=values,
             valid_counts=valid_counts,
             document_ids=document_ids,
-            document_offsets=concatenate_offsets(tuple(
-                rows.document_offsets for rows in group_rows
-            )),
+            document_offsets=document_offsets,
             projection_family_ids=projection_family_ids,
             population_sigma_positions=population_sigma_positions,
             population_sigma=population,
