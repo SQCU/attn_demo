@@ -113,7 +113,7 @@ def plan_audio_chirplet_source(
             )
         case values:
             raise TypeError(f"unsupported audio rate preparation {values!r}")
-    schedule = selected.source_schedule
+    schedule = selected.donor_source.schedule
     compilation = compile_audio_chirplet_window_analysis_authority(
         audio_clip_schedule_geometry(
             selected.media,
@@ -143,7 +143,7 @@ def plan_audio_chirplet_source(
             analysis_plan=compilation.analysis,
             coefficient_layout=coefficient_layout,
         ),
-        source_identities=selected.source_schedule.sample_ids.to(
+        source_identities=selected.donor_source.schedule.sample_ids.to(
             device=device
         ),
         value_scalar_capacity=selected.media.channel_count * 2,
@@ -166,7 +166,7 @@ def realize_audio_chirplet_complete_coefficient_pdf(
         planned.task_basis.coefficient_layout,
         chirplet,
         population,
-        planned.source_authority.source_schedule,
+        planned.source_authority.donor_source,
         device=device,
         maximum_rows_per_cover=maximum_rows_per_cover,
     )
@@ -184,7 +184,7 @@ def compile_requested_audio_chirplet_task_basis_values(
     return compile_audio_chirplet_pcm_request(
         planned.task_basis.analysis_plan,
         planned.task_basis.coefficient_layout,
-        planned.source_authority.source_schedule.corpus_start_samples,
+        planned.source_authority.donor_source.schedule.corpus_start_samples,
         complete_row_storage_positions,
     )
 

@@ -18,14 +18,14 @@ from .audio_chirplet_analysis import (
 from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
+    AudioOpusDonorSourceSelection,
     audio_opus_donor_rate_selection,
     decode_audio_opus_donor_selection,
     open_audio_opus_donor_population,
-    select_audio_opus_donor_tiles_for_source_schedule,
+    select_audio_opus_donor_tiles,
     select_audio_opus_source_schedule,
 )
 from .audio_media import (
-    AudioClipSchedule,
     AudioMediaPopulation,
     PackedAudioClips,
     pack_audio_clips,
@@ -62,7 +62,7 @@ class AudioChirpletRateAuthoritySelection(NamedTuple):
     """One source-owned schedule selected from the immutable donor catalog."""
 
     media: AudioMediaPopulation
-    source_schedule: AudioClipSchedule
+    donor_source: AudioOpusDonorSourceSelection
 
 
 def audio_chirplet_rate_authority_from_source_configuration(
@@ -160,13 +160,13 @@ def select_audio_chirplet_rate_authority(
     """Select source intervals from the source-owned donor interval catalog."""
 
     authority = population.authority
-    source_schedule = select_audio_opus_source_schedule(
+    donor_source = select_audio_opus_source_schedule(
         population.donor,
         sample_ids,
         duration_classes_seconds=authority.duration_classes_seconds,
         sampling_seed=authority.sampling_seed,
     )
-    return AudioChirpletRateAuthoritySelection(population.media, source_schedule)
+    return AudioChirpletRateAuthoritySelection(population.media, donor_source)
 
 
 def sample_audio_chirplet_source_clips(
@@ -178,7 +178,7 @@ def sample_audio_chirplet_source_clips(
 
     return pack_audio_clips(
         selected.media,
-        selected.source_schedule,
+        selected.donor_source.schedule,
         device=device,
     )
 
@@ -220,7 +220,7 @@ def audio_chirplet_donor_prior(
     complete_layout: CompleteTaskBasisDocumentLayout,
     chirplet: AudioChirpletConfig,
     population: AudioChirpletRateAuthorityPopulation,
-    source_schedule: AudioClipSchedule,
+    donor_source: AudioOpusDonorSourceSelection,
     *,
     device: torch.device | str,
     maximum_rows_per_cover: int,
@@ -228,23 +228,19 @@ def audio_chirplet_donor_prior(
     """Stream an immutable Opus telescope to one complete-row PDF operand."""
 
     donor_population = population.donor
-    selection = select_audio_opus_donor_tiles_for_source_schedule(
+    selection = select_audio_opus_donor_tiles(
         donor_population,
-        source_schedule,
+        donor_source,
         configured_bitrates=population.authority.configured_bitrates,
     )
     target_rows = complete_layout.prepared.rows
     document_count = target_rows.document_offsets.shape[0] - 1
     bitrate_count = selection.record_positions.shape[0] // document_count
     rate_coordinates = torch.tensor(
-        tuple(
-            donor_population.manifest.tiles[int(position)]
-            .configured_bitrate_bits_per_second
-            for position in selection.record_positions
-        ),
+        population.authority.configured_bitrates,
         dtype=torch.int64,
         device=target_rows.addresses.device,
-    ).view(bitrate_count, document_count)
+    )[:, None].expand(bitrate_count, document_count)
     accumulator = allocate_rate_distortion_prior_accumulator(
         target_rows.addresses.shape[0],
         rate_coordinates,
