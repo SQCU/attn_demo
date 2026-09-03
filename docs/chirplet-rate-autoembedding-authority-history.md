@@ -1724,6 +1724,13 @@ layout was connected and is frozen here before intervention:
     Record byte counts and authored integer capacity are already owned by the
     selected CPU record/schedule product and must flow directly into retained
     allocation geometry.
+52. **HAAR-RECTANGLE-01 — unused public odd-tail rectangle analyzer.**  After
+    the exact-dyadic text path stops importing `requested_haar_rectangle_weights`,
+    its Python launcher and dedicated Triton kernel have no caller but remain
+    exported through `src.data.header`.  The lower-level odd-tail interval
+    functional is still live shared algebra; the unconsumed allocation and
+    launch surface is not.  Delete the dead launcher, kernel, and exports
+    without deleting the interval functional used by genuine odd-tail paths.
 
 The historical throughput comparison is also bounded precisely.  The August
 23 direct-affine run at `ed729f46` performed `2,059 * 4 / 120`, or about 68.6
