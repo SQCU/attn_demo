@@ -1767,14 +1767,14 @@ layout was connected and is frozen here before intervention:
     finer coefficient as a source root) or otherwise consume an explicitly
     authored present-parent relation.  It may never interpret a search
     insertion point as proof that a parent exists.
-55. **AUTOEMBED-DUP-01 — shadowed complete-layout autoembedding planner.**
-    `codec/task_basis_source_operations.py` defines
-    `prepare_task_basis_autoembedding_microbatch` twice. The earlier body
-    unconditionally requests `CompleteTaskBasisLayoutPreparation`; Python then
-    silently replaces it with the later bounded implementation. Although dead
-    at runtime, the first definition presents a false competing authority and
-    can be recovered accidentally during refactoring. Delete the shadowed body
-    rather than preserving an alias, wrapper, or second planning contract.
+55. **WITHDRAWN-AUTOEMBED-DUP-01 — distinct trainer entry points misread as a
+    shadowed definition.** The earlier symbol is
+    `prepare_task_basis_autoencoding_microbatch`, has a live caller in the main
+    trainer, and deliberately prepares complete decoder targets. The later
+    symbol is `prepare_task_basis_autoembedding_microbatch`, used by the
+    standalone bounded autoembedding trainer. They are not duplicate Python
+    definitions. No implementation intervention was made; the mistaken
+    deletion agenda is withdrawn.
 
 ### 2026-09-02 second-wave closure record
 
