@@ -40,6 +40,7 @@ from .task_basis_types import (
 
 _EPSILON_ZTC_PAIR_COVER_CAPACITY = 1 << 18
 _SWAP_OR_NOT_BLOCK = 256
+_RAGGED_RACE_BLOCK = 256
 
 
 class CoefficientRowPDFSelection(NamedTuple):
@@ -335,29 +336,172 @@ def _compact_dyadic_permutation(
     return torch.bitwise_and(values ^ (values >> shifts), masks)
 
 
-def _ragged_equal_length_bucket_cumsum(
-    values: torch.Tensor,
-    offsets: torch.Tensor,
-) -> torch.Tensor:
-    """Run isolated parallel scans over equal-length ragged buckets."""
+@triton.jit(do_not_specialize=["position_count", "stride"])
+def _ragged_prefix_scan_step_kernel(
+    source,
+    local_positions,
+    destination,
+    position_count,
+    stride,
+    BLOCK: tl.constexpr,
+):
+    positions = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = positions < position_count
+    local = tl.load(local_positions + positions, mask=live, other=0)
+    values = tl.load(source + positions, mask=live, other=0.0)
+    has_predecessor = live & (local >= stride)
+    preceding = tl.load(
+        source + positions - stride,
+        mask=has_predecessor,
+        other=0.0,
+    )
+    tl.store(destination + positions, values + preceding, mask=live)
 
-    counts = offsets.diff()
-    result = torch.empty_like(values)
-    for length in torch.unique(counts[counts > 0], sorted=True).tolist():
-        owners = torch.nonzero(counts.eq(length)).flatten()
-        local = torch.arange(
-            length, dtype=torch.int64, device=offsets.device
-        )[None]
-        positions = offsets.index_select(0, owners)[:, None] + local
-        result.index_copy_(
-            0,
-            positions.flatten(),
-            values.index_select(0, positions.flatten())
-            .reshape_as(positions)
-            .cumsum(1)
-            .flatten(),
+
+def _ragged_prefix_sum(
+    values: torch.Tensor,
+    local_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Inclusive scan of every explicit ragged segment on the device."""
+
+    position_count = values.shape[0]
+    if position_count == 0:
+        return values
+    source = values
+    destination = torch.empty_like(values)
+    stride = 1
+    while stride < position_count:
+        _ragged_prefix_scan_step_kernel[
+            (triton.cdiv(position_count, _RAGGED_RACE_BLOCK),)
+        ](
+            source,
+            local_positions,
+            destination,
+            position_count,
+            stride,
+            BLOCK=_RAGGED_RACE_BLOCK,
         )
-    return result
+        source, destination = destination, source
+        stride <<= 1
+    return source
+
+
+@triton.jit(do_not_specialize=["position_count", "run_span"])
+def _ragged_lexicographic_merge_step_kernel(
+    source_arrivals,
+    source_ties,
+    source_positions,
+    document_ids,
+    document_offsets,
+    destination_arrivals,
+    destination_ties,
+    destination_positions,
+    position_count,
+    run_span,
+    BLOCK: tl.constexpr,
+):
+    positions = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = positions < position_count
+    document = tl.load(document_ids + positions, mask=live, other=0)
+    document_begin = tl.load(
+        document_offsets + document, mask=live, other=0
+    )
+    document_end = tl.load(
+        document_offsets + document + 1, mask=live, other=0
+    )
+    local = positions - document_begin
+    pair_begin = document_begin + (local // run_span) * run_span
+    half_span = run_span // 2
+    middle = tl.minimum(pair_begin + half_span, document_end)
+    pair_end = tl.minimum(pair_begin + run_span, document_end)
+    source_is_left = positions < middle
+    own_begin = tl.where(source_is_left, pair_begin, middle)
+    other_begin = tl.where(source_is_left, middle, pair_begin)
+    other_end = tl.where(source_is_left, pair_end, middle)
+
+    arrival = tl.load(source_arrivals + positions, mask=live, other=0.0)
+    tie = tl.load(source_ties + positions, mask=live, other=0)
+    payload = tl.load(source_positions + positions, mask=live, other=0)
+    low = other_begin
+    high = other_end
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        probe = (low + high) // 2
+        other_arrival = tl.load(
+            source_arrivals + probe, mask=searching, other=0.0
+        )
+        other_tie = tl.load(
+            source_ties + probe, mask=searching, other=0
+        )
+        other_precedes = (other_arrival < arrival) | (
+            (other_arrival == arrival)
+            & (
+                (other_tie < tie)
+                | ((other_tie == tie) & ~source_is_left)
+            )
+        )
+        low = tl.where(searching & other_precedes, probe + 1, low)
+        high = tl.where(searching & ~other_precedes, probe, high)
+        searching = live & (low < high)
+
+    destination = pair_begin + (positions - own_begin) + (low - other_begin)
+    tl.store(destination_arrivals + destination, arrival, mask=live)
+    tl.store(destination_ties + destination, tie, mask=live)
+    tl.store(destination_positions + destination, payload, mask=live)
+
+
+def _ragged_lexicographic_order(
+    arrivals: torch.Tensor,
+    ties: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Order one ragged relation by ``(arrival, tie)`` inside documents."""
+
+    position_count = arrivals.shape[0]
+    positions = torch.arange(
+        position_count,
+        dtype=torch.int64,
+        device=arrivals.device,
+    )
+    if position_count < 2:
+        return positions
+    # Both merge buffers are private: the caller still needs its canonical
+    # complete-row positions after this ordering reduction returns.
+    source_arrivals = arrivals.clone()
+    source_ties = ties.clone()
+    source_positions = positions
+    destination_arrivals = torch.empty_like(arrivals)
+    destination_ties = torch.empty_like(ties)
+    destination_positions = torch.empty_like(positions)
+    run_span = 2
+    while run_span // 2 < position_count:
+        _ragged_lexicographic_merge_step_kernel[
+            (triton.cdiv(position_count, _RAGGED_RACE_BLOCK),)
+        ](
+            source_arrivals,
+            source_ties,
+            source_positions,
+            document_ids,
+            document_offsets,
+            destination_arrivals,
+            destination_ties,
+            destination_positions,
+            position_count,
+            run_span,
+            BLOCK=_RAGGED_RACE_BLOCK,
+        )
+        source_arrivals, destination_arrivals = (
+            destination_arrivals,
+            source_arrivals,
+        )
+        source_ties, destination_ties = destination_ties, source_ties
+        source_positions, destination_positions = (
+            destination_positions,
+            source_positions,
+        )
+        run_span <<= 1
+    return source_positions
 
 
 @triton.jit
@@ -543,20 +687,20 @@ def compact_coefficient_row_race_prefix(
     """Materialize only the sufficient prefix of an implicit weighted race.
 
     For block ``g`` this constructs ``min(n_g, E_d + 1)`` exponential order
-    statistics by one segmented prefix sum of independent order-statistic gaps.
-    A separate counter stream drives a direct dyadic permutation, hence every
-    emitted block-local row is distinct without random state, collision repair,
-    cycle walking, a heap, or a per-arrival loop. Stable tensor sorts merge the
-    arrivals by document before retaining the first ``E_d + 1`` ranks, where
+    statistics by one device-only segmented prefix scan of independent
+    order-statistic gaps. A separate counter stream drives a direct dyadic
+    permutation, hence every emitted block-local row is distinct without random
+    state, collision repair, cycle walking, a heap, or a per-arrival loop. One
+    ragged lexicographic merge reduction orders arrivals inside their existing
+    document segments and directly gathers the first ``E_d + 1`` ranks, where
     ``E_d = max(mandatory_floor_d, budget_d)``.
 
     Replay equivalence is to the repository counter-random abstraction, not
-    literal equality with the old fully materialized row-hash order. Equal-
-    length ragged buckets isolate each block scan while retaining storage
-    proportional to ``sum_g min(n_g, E_document(g) + 1)``.
+    literal equality with the old fully materialized row-hash order. Storage
+    remains proportional to ``sum_g min(n_g, E_document(g) + 1)``; neither
+    scan nor merge enumerates a host-side set of segment lengths.
     """
 
-    document_count = blocks.document_offsets.shape[0] - 1
     weights = pdf.block_weights
     identities = source_identities
     budgets = coefficient_row_budgets
@@ -602,40 +746,52 @@ def compact_coefficient_row_race_prefix(
         (counts - local_ranks).to(torch.float64)
         * weights.index_select(0, slot_blocks)
     )
-    arrivals = _ragged_equal_length_bucket_cumsum(gaps, slot_offsets)
+    arrivals = _ragged_prefix_sum(gaps, local_ranks)
     block_local_positions = _compact_dyadic_permutation(
         local_ranks,
         counts,
         mix_uint64(block_keys ^ block_keys.new_tensor(0x5052505F5354524D)),
     )
     complete_positions = origins + block_local_positions
-
-    order = torch.arange(slots.shape[0], dtype=torch.int64, device=slots.device)
-    # ``complete_positions`` is unique within each document, so it already
-    # subsumes the block/local tie-break pair used to construct it.
-    for key in (complete_positions, arrivals, documents):
-        order = order.index_select(
-            0,
-            torch.argsort(key.index_select(0, order), stable=True),
-        )
-    ordered_documents = documents.index_select(0, order)
-    ordered_offsets = exclusive_prefix_offsets(
-        torch.bincount(ordered_documents, minlength=document_count)
+    candidate_document_offsets = slot_offsets.index_select(
+        0, blocks.document_offsets
     )
-    ordered_positions = torch.arange(
-        order.shape[0], dtype=torch.int64, device=order.device
+    order = _ragged_lexicographic_order(
+        arrivals,
+        complete_positions,
+        documents,
+        candidate_document_offsets,
     )
-    ranks = ordered_positions - ordered_offsets.index_select(
-        0, ordered_documents
-    )
-    retained = ranks <= ceilings.index_select(0, ordered_documents)
-    retained_order = order[retained]
-    retained_documents = documents.index_select(0, retained_order)
-    return PackedCompactCoefficientRacePrefix(
-        document_offsets=exclusive_prefix_offsets(
-            torch.bincount(retained_documents, minlength=document_count)
+    positive_document_rows = torch.zeros_like(
+        blocks.document_row_counts
+    ).index_add(
+        0,
+        blocks.document_ids,
+        torch.where(
+            weights.gt(0),
+            blocks.row_counts,
+            torch.zeros_like(blocks.row_counts),
         ),
-        document_ids=retained_documents,
+    )
+    prefix_counts = torch.minimum(positive_document_rows, ceilings + 1)
+    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
+    prefix_documents = packed_owner_ids(prefix_offsets)
+    prefix_positions = torch.arange(
+        prefix_documents.shape[0],
+        dtype=torch.int64,
+        device=prefix_documents.device,
+    )
+    race_ranks = prefix_positions - prefix_offsets.index_select(
+        0, prefix_documents
+    )
+    retained_order = order.index_select(
+        0,
+        candidate_document_offsets.index_select(0, prefix_documents)
+        + race_ranks,
+    )
+    return PackedCompactCoefficientRacePrefix(
+        document_offsets=prefix_offsets,
+        document_ids=prefix_documents,
         block_positions=slot_blocks.index_select(0, retained_order),
         block_local_positions=block_local_positions.index_select(
             0, retained_order
@@ -643,7 +799,7 @@ def compact_coefficient_row_race_prefix(
         complete_row_positions=complete_positions.index_select(
             0, retained_order
         ),
-        race_ranks=ranks[retained],
+        race_ranks=race_ranks,
     )
 
 
