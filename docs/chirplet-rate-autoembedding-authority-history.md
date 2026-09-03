@@ -1593,9 +1593,47 @@ update nevertheless moved the same fixed evaluation population as follows:
 This evidence closes the compile failure HAAR-SYNTH-02 and establishes the
 functional direction of the first removal wave.  It does not close the
 runtime objective, TEXT-03, CHIRP-REQUEST-01, or the remaining selection and
-source-acquisition errors.  A longer revision-named run with the now-populated
-native/Triton caches is required to measure update throughput and multiple-
-update color/shape behavior.
+source-acquisition errors.  The already-retained r15/r18 profiles and source
+history are the evidence for the next runtime intervention; another diagnostic
+run is not a prerequisite for locating the remaining preparation algorithms.
+
+### 2026-09-02 post-wave live-error ledger
+
+The first removal wave closes **LAYOUT-02**, **PDF-01**, **PDF-04**,
+**TEXT-01**, **TEXT-02**, **HAAR-SUPPORT-01**, **HAAR-SYNTH-01**,
+**HAAR-SYNTH-02**, and the complete-before-budget part of
+**CHIRP-PLAN-01**.  Their old implementations and callers were deleted.  The
+finite-product replacement still scans the complete emission-node key
+relation, so that residual belongs to the already named
+**CHIRP-REQUEST-01**, not to a claim that bounded planning is finished.
+
+**PRECOND-01** and **PACKET-01** are only partially reduced: repeated
+construction-owned validation and duplicated packet-column filling are gone,
+but population-class scans and source-group-fragmented packet construction
+remain.  Every other identifier in the inventory remains live until a later
+revision explicitly records its deletion.
+
+The retained r18 profile localizes the pre-wave runtime rather than requiring
+another experiment: `_accumulate_selected_text_native_cells_kernel` consumed
+7.187052873 seconds, 81.6 percent of all measured GPU kernel time, across
+seven calls.  CUDA stream synchronization consumed 13.116336903 seconds,
+86.1 percent of CUDA API time, across 2,558 calls.  The model's affine and
+optimizer kernels are individually below the profile's material fractions.
+The first removal wave directly deleted that serial text algorithm; the
+remaining work is therefore the named synchronization-heavy preparation and
+finite-product relations, not an unexplained learned-model slowdown.
+
+One additional error became visible only after the compact finite-product
+layout was connected and is frozen here before intervention:
+
+39. **CAPACITY-01 — device reduction of configuration-owned coefficient
+    width.**  `_task_basis_source_value_scalar_capacity` computes
+    `runtime_scalar_counts.max().to(device="cpu")` for a compact
+    finite-product layout, synchronizing the stream to rediscover the value
+    carrier width.  The source case and its realized configuration already
+    own the width before any document is sampled.  Packet allocation must
+    consume that scalar authority directly; it must not infer allocation
+    geometry from a live device relation.
 
 ## Completed compact series06 production-autoembedding evidence
 
