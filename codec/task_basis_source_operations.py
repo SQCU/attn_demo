@@ -80,6 +80,7 @@ from src.data.header import (
     PackedBasisRowLayout,
     PackedBasisLayout,
     PackedBasisGraphField,
+    PackedCoefficientPreconditioning,
     PackedAudioChirpletSynthesis,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
@@ -128,7 +129,7 @@ from src.data.header import (
     materialize_selected_task_basis_documents,
     materialize_basis_complete_row_value_overlay_,
     materialize_requested_finite_product_task_basis_values,
-    pack_basis_autoembedding_packets,
+    allocate_basis_autoembedding_packet,
     pack_basis_encoder_packets,
     prepare_basis_complete_row_value_overlay,
     select_basis_layout_positions,
@@ -347,6 +348,15 @@ class _TaskBasisLayoutSelection(NamedTuple):
     complete_row_storage_positions: torch.Tensor
 
 
+class _PreparedTaskBasisAutoembeddingSourceGroup(NamedTuple):
+    """One full source-group selection awaiting bounded value acquisition."""
+
+    member: TaskBasisSourceMember
+    planned: object
+    selection: _TaskBasisLayoutSelection
+    preconditioning: PackedCoefficientPreconditioning
+
+
 def _selected_only_layout_preparation(
     selection: CoefficientRowSelectionPreparation,
 ) -> CompleteTaskBasisLayoutPreparation | BoundedTaskBasisLayoutPreparation:
@@ -370,23 +380,22 @@ def prepare_task_basis_autoembedding_microbatch(
     selection_replay_seed: int,
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     *,
-    maximum_documents_per_source_shard: int,
+    maximum_documents_per_value_acquisition: int,
     maximum_rows_per_cover: int,
 ) -> PreparedTaskBasisAutoembeddingMicrobatch:
-    """Prepare selected affine-replay rows in bounded document shards.
+    """Prepare one selection per full group, then acquire only its values in chunks.
 
-    Independently drawn documents are grouped by source, then split only for
-    bounded execution. Each shard is planned and selected before its requested
-    values are read. The selected rows bind directly to their declared
-    population preconditioning and the minimal autoembedding packet before the
-    next shard is opened. The final pack therefore retains one heterogeneous
-    ragged 320-document relation without complete-value measurement, metadata,
-    graph fields, complete layouts, or lazy source routes.
+    Planning, PDF/budget selection, population binding, metric routing, and
+    final packet allocation are group-level relations. The physical capacity
+    applies only after those relations exist, when requested coefficient values
+    are acquired directly into their final packet rows. This retains one
+    heterogeneous ragged 320-document relation without repeating policy work or
+    manufacturing shard identities.
     """
 
-    if maximum_documents_per_source_shard <= 0:
-        raise ValueError("source preparation document capacity must be positive")
-    packets = []
+    if maximum_documents_per_value_acquisition <= 0:
+        raise ValueError("value acquisition document capacity must be positive")
+    prepared_groups = []
     member_names = []
     member_document_offsets = [0]
     for group in task_basis_microbatch_source_groups(selections):
@@ -394,68 +403,95 @@ def prepare_task_basis_autoembedding_microbatch(
             source_members,
             group.member_name,
         )
+        planned = plan_task_basis_source(
+            member.source_case,
+            sources[member.name],
+            model_configuration,
+            member.source_configuration,
+            device,
+            group.source_identities,
+            layout_preparation=_selected_only_layout_preparation(
+                selection_preparation
+            ),
+            layout_template_cache=layout_template_cache,
+        )
+        layout_selection = _select_planned_task_basis_source_layout(
+            member.source_case,
+            sources[member.name],
+            planned,
+            selection_preparation,
+            selection_replay_seed,
+            device,
+            maximum_rows_per_cover,
+        )
+        preconditioning = bind_configured_coefficient_preconditioning(
+            member.coefficient_preconditioning,
+            _task_basis_source_coefficient_row_boundary(
+                member.source_case,
+                planned,
+                layout_selection.rows,
+            ),
+            device,
+        )
+        prepared_groups.append(
+            _PreparedTaskBasisAutoembeddingSourceGroup(
+                member,
+                planned,
+                layout_selection,
+                preconditioning,
+            )
+        )
+        member_names.append(member.name)
+        member_document_offsets.append(
+            member_document_offsets[-1] + len(group.source_identities)
+        )
+
+    allocation = allocate_basis_autoembedding_packet(
+        tuple(group.selection.rows for group in prepared_groups),
+        tuple(group.preconditioning for group in prepared_groups),
+        value_scalar_capacity=max(
+            int(group.selection.rows.valid_counts.max().item())
+            for group in prepared_groups
+        ),
+        value_dtype=torch.float32,
+    )
+    for group_position, prepared in enumerate(prepared_groups):
+        rows = prepared.selection.rows
+        document_count = rows.document_offsets.shape[0] - 1
         for begin in range(
             0,
-            len(group.source_identities),
-            maximum_documents_per_source_shard,
+            document_count,
+            maximum_documents_per_value_acquisition,
         ):
-            shard_identities = group.source_identities[
-                begin : begin + maximum_documents_per_source_shard
-            ]
-            planned = plan_task_basis_source(
-                member.source_case,
-                sources[member.name],
-                model_configuration,
-                member.source_configuration,
-                device,
-                shard_identities,
-                layout_preparation=_selected_only_layout_preparation(
-                    selection_preparation
-                ),
-                layout_template_cache=layout_template_cache,
+            limit = min(
+                begin + maximum_documents_per_value_acquisition,
+                document_count,
             )
-            layout_selection = _select_planned_task_basis_source_layout(
-                member.source_case,
-                sources[member.name],
-                planned,
-                selection_preparation,
-                selection_replay_seed,
-                device,
-                maximum_rows_per_cover,
-            )
+            row_positions = torch.nonzero(
+                rows.document_ids.ge(begin) & rows.document_ids.lt(limit)
+            ).flatten()
             selected_values = materialize_planned_task_basis_source_values(
-                member.source_case,
-                sources[member.name],
-                planned,
-                layout_selection.complete_row_storage_positions,
+                prepared.member.source_case,
+                sources[prepared.member.name],
+                prepared.planned,
+                prepared.selection.complete_row_storage_positions.index_select(
+                    0,
+                    row_positions,
+                ),
                 device,
             )
-            packets.append(
-                task_basis_autoembedding_packet(
-                    basis_rows_with_values(
-                        layout_selection.rows,
-                        selected_values,
-                    ),
-                    bind_configured_coefficient_preconditioning(
-                        member.coefficient_preconditioning,
-                        _task_basis_source_coefficient_row_boundary(
-                            member.source_case,
-                            planned,
-                            layout_selection.rows,
-                        ),
-                        device,
-                    ),
-                )
+            allocation.packet.values[
+                :,
+                : selected_values.shape[1],
+            ].index_copy_(
+                0,
+                row_positions + allocation.group_row_offsets[group_position],
+                selected_values,
             )
-            member_names.append(member.name)
-            member_document_offsets.append(
-                member_document_offsets[-1] + len(shard_identities)
-            )
-            del selected_values, layout_selection, planned
-    names = tuple(member_names)
+            del selected_values
     return PreparedTaskBasisAutoembeddingMicrobatch(
-        packet=pack_basis_autoembedding_packets(tuple(packets)),
-        member_names=names,
+        packet=allocation.packet,
+        member_names=tuple(member_names),
         member_document_offsets=tuple(member_document_offsets),
     )
 

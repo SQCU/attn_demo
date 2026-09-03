@@ -290,11 +290,12 @@ from .audio_chirplet_frame import (
     compile_audio_chirplet_window_support,
 )
 from .model_tensor_packets import (
+    BasisAutoembeddingPacketAllocation,
     BasisAutoembeddingTensorPacket,
     BasisEncoderTensorPacket,
     PackedBasisCompleteRowRoute,
     PackedBasisEncoderPackets,
-    pack_basis_autoembedding_packets,
+    allocate_basis_autoembedding_packet,
     pack_basis_encoder_packets,
     task_basis_autoembedding_packet,
     task_basis_encoder_packet,
@@ -643,7 +644,8 @@ __all__ = [
     "index_basis_complete_row_members",
     "materialize_basis_complete_row_value_overlay_",
     "prepare_basis_complete_row_value_overlay",
-    "pack_basis_autoembedding_packets",
+    "BasisAutoembeddingPacketAllocation",
+    "allocate_basis_autoembedding_packet",
     "pack_basis_encoder_packets",
     "task_basis_autoembedding_packet",
     "pack_basis_geometry",
