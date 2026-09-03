@@ -2070,7 +2070,89 @@ layout was connected and is frozen here before intervention:
     so the reduction is a live preparation synchronization. The fold must
     consume the source-declared scalar capacity and delete the device maximum;
     it must not infer allocation geometry from coefficient rows.
+86. **EPSILON-PDF-DRAW-VALIDATION-01 — epsilon PDF realization revalidates
+    immutable field and measure facts.**
+    `epsilon_ztc_complete_coefficient_row_pdf` executes `torch.equal`, finite
+    and positivity reductions, endpoint `.item()` reads, per-document mass
+    normalization checks, and document-order checks on every realization. It
+    then copies the terminal edge-pair offset to the host to size a Python
+    cover loop. Current-full-frontier and frozen-online epsilon producers both
+    reach this functional. These relations are construction-owned facts of the
+    aligned edge field and complete layout; PDF realization must perform one
+    packed algebra over their retained geometry without synchronous draw-time
+    revalidation or host-sized cover control.
+87. **PDF-STAGE-MAX-01 — fine-to-coarse PDF redraws immutable maximum
+    refinement stages.** `_fine_to_coarse_log_linear_coefficient_row_weights`
+    allocates a document vector and scatter-reduces every row or block to
+    recover each document's maximum present stage on every draw. The uniform
+    random endpoint is genuine draw state, but maximum stage is already a
+    layout fact. Compact Haar and finite-product selection both enter this
+    operation. Their layouts must retain the per-document maximum or expose
+    one shared indexed projection; the PDF producer must not recompute it from
+    the entire coefficient relation.
+88. **BUDGET-CARDINALITY-01 — activation-budget reduction host-reads an
+    already-owned race cardinality.** `select_activation_rank_node_budget`
+    copies the terminal `document_race_offsets` entry to the host before
+    allocating activation costs. Both compact Haar and finite-product selectors
+    call it on every draw, while the aligned race-prefix relation already owns
+    the identical cardinality as its row tensor shape. The budget reduction
+    must size from that retained host shape and delete the device scalar read;
+    the earlier **BUDGET-01** closure covered the capacity-wide compaction but
+    did not remove this reintroduced synchronization.
+89. **EPSILON-MEASURE-COMPACTION-01 — budget-to-log-epsilon lowering
+    host-sizes a dynamically compacted atom relation.**
+    `coefficient_row_budget_distribution_log_epsilon_probability_measure`
+    forms present measure atoms, copies their terminal device prefix offset to
+    the host to allocate exact-sized outputs, and synchronously re-proves that
+    every document remains nonempty. The call occurs once per measured source
+    in epsilon-PDF realization. One upper atom plus the already-sized intrinsic
+    curve levels per document is a structural capacity bound; a count-owned
+    packed construction can retain liveness and offsets without a host-sized
+    compaction. This is a physical realization error, not a change to the
+    budget-to-log-epsilon pushforward algebra.
+90. **DENSE-PDF-DISCONNECTED-01 — the bounded dense-PDF selector has no live
+    producer route.** `_selected_only_layout_preparation` admits only uniform,
+    fine-to-coarse, and source-owned producers to compact planning. Both
+    current-full-frontier and frozen-online epsilon producers therefore force
+    explicit complete-layout construction and enter the explicit selector's
+    two global complete-row sorts. The implemented bounded dense race is
+    reachable only when `compact_coefficient_row_pdf_race_prefix` receives a
+    raw dense tensor, while both live compact callers construct
+    `PackedCompactCoefficientRowPDF`. Thus the earlier **PDF-05** closure is
+    false for the producer that needs it: dead bounded code coexists with the
+    old unbounded live path. Epsilon producers must address their complete-row
+    PDF against the implicit layout and call the one bounded dense race before
+    acquisition; then the explicit full-sort route and dead disconnection must
+    be deleted.
+91. **SOURCE-OWNED-PDF-DOMAIN-01 — a global producer tag denotes an
+    audio-only partial function.** `_selected_only_layout_preparation` sends
+    every `SourceOwnedCompleteCoefficientRowPDFProducer` through compact
+    planning before source dispatch. Compact Haar has no matching realization;
+    compact finite-product realization accepts only the audio Opus population;
+    complete Haar, motion, and pulse realization reject it. Because one
+    selection preparation is shared by every independently sampled source in
+    both physical covers, selecting this producer for a joint run necessarily
+    fails on non-audio groups. A producer in the shared PDF operand must be
+    total over every configured source member, with source-authored prior
+    realization selected only in the integration module; an audio-only partial
+    function cannot masquerade as a universal policy.
 
+> "`SourceOwnedCompleteCoefficientRowPDFProducer` anything written correctly
+> doesn't have this many words in its name you know"
+>
+> — User, 2026-09-03, current session
+
+92. **PDF-PRODUCT-NOMENCLATURE-01 — names narrate the pipeline instead of
+    naming the two policy operands.** Five producer-tag products and their
+    union repeat `CompleteCoefficientRowPDFProducer`, while the enclosing
+    selection product repeats `complete_coefficient_pdf_producer` and
+    `coefficient_row_budget`. The length is evidence of leaked staging and
+    ownership distinctions, not precision: one tag is partial by source and
+    another selects an estimator lifecycle rather than denoting a PDF. Replace
+    these with short immutable PDF policy data and one selection product whose
+    fields are literally `pdf` and `budget`. Replace every caller and delete
+    the old types, exports, and field names; aliases or forwarding properties
+    would preserve the ambiguity and are not a refactor.
 ### 2026-09-02 second-wave closure record
 
 The interventions below were made only after their algorithms were named in

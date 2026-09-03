@@ -1740,7 +1740,11 @@ def _fold_task_basis_source_complete_values(
 
     match analyzed:
         case AnalyzedTaskBasisSource(
-            _,
+            TaskBasisSourceValueAuthority(
+                source_case,
+                _,
+                planned,
+            ),
             complete_layout,
             _,
         ):
@@ -1752,7 +1756,10 @@ def _fold_task_basis_source_complete_values(
         dtype=torch.float32,
         device=rows.addresses.device,
     )
-    scalar_capacity = int(rows.valid_counts.max().to(device="cpu"))
+    scalar_capacity = _task_basis_source_value_scalar_capacity(
+        source_case,
+        planned,
+    )
     retained_values = torch.zeros(
         (retained_complete_row_positions.shape[0], scalar_capacity),
         dtype=torch.float32,
