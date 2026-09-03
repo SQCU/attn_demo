@@ -9,12 +9,12 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 from src.data.sources import dragonviews
 from src.data.header import (
-    analyze_requested_haar_sampled_fields,
-    HaarTaskBasisValueRequest,
+    PackedHaarAnalysisSchedule,
+    PackedHaarTransform,
     PackedSampledFields,
     packed_haar_analysis_schedule,
+    packed_haar_transform,
     packed_sampled_field_geometry,
-    PackedHaarAnalysisSchedule,
     select_packed_haar_analysis_schedule_documents,
 )
 
@@ -81,7 +81,7 @@ class DragonHaarDocumentAuthority(NamedTuple):
 
 
 class DragonHaarSourcePlan(NamedTuple):
-    """Aligned procedural documents behind the common Haar source plan."""
+    """Value-free procedural documents behind the common Haar source plan."""
 
     documents: tuple[DragonHaarDocumentAuthority, ...]
     source_shapes: torch.Tensor
@@ -456,31 +456,23 @@ def _select_dragon_haar_source_plan_interval(
             )
 
 
-def materialize_requested_dragon_haar_values(
+def acquire_dragon_haar_transform(
     source: DragonSource,
     plan: DragonHaarSourcePlan,
-    request: HaarTaskBasisValueRequest,
     document_interval: tuple[int, int],
-) -> torch.Tensor:
-    """Analyze the caller-declared contiguous planned-document interval."""
+) -> PackedHaarTransform:
+    """Acquire and analyze one already-selected document interval once."""
 
-    begin, _ = document_interval
     acquisition_plan = _select_dragon_haar_source_plan_interval(
         plan,
         document_interval,
     )
-    sampled_fields = materialize_dragon_evaluation_sampled_fields(
-        source,
-        acquisition_plan,
-        source.execution.device,
-    )
-    return analyze_requested_haar_sampled_fields(
-        sampled_fields,
-        request.addresses,
-        request.document_ids.to(
-            dtype=torch.int64,
-            device=source.execution.device,
-        ) - begin,
+    return packed_haar_transform(
+        materialize_dragon_evaluation_sampled_fields(
+            source,
+            acquisition_plan,
+            source.execution.device,
+        ),
         acquisition_plan.analysis_schedule,
     )
 

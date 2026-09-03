@@ -1852,6 +1852,76 @@ layout was connected and is frozen here before intervention:
     requested rows by trace, evaluate each trace/voxel relation once, and
     reduce only into that trace's requested waveform-supported fast-time rows;
     it may not materialize either a full trace or an output-by-volume product.
+64. **HAAR-COVER-DISPATCH-01 — retained-transform dispatch matches the wrong
+    product layer.** `_fold_task_basis_source_complete_values` extracts and
+    passes the enclosing `HaarTaskBasisSourcePlan`, but
+    `_task_basis_source_complete_value_covers` matches its `planned` operand
+    directly against `DragonHaarSourcePlan` or `RasterCatalogSchedule`. That
+    branch is unreachable for every normal Haar source. Complete measurement
+    therefore enters the generic fallback and reacquires and reanalyzes the
+    same Haar document once per row cover, including every cover of an
+    oversized document. The shared cover functional must structurally match
+    the outer plan once, project its opaque source authority, and retain one
+    post-selection transform for the entire document-aligned lifetime.
+65. **VALUE-MATERIALIZE-CALL-01 — coefficient-population measurement calls a
+    deleted value-materialization contract.**
+    `measure_task_basis_source_coefficient_population` still passes five
+    operands `(source_case, source, planned, positions, device)` to
+    `materialize_planned_task_basis_source_values`. The live operation now
+    requires a `TaskBasisLayoutSelection`, its aligned acquisition document
+    interval, and the device. The population CLI therefore raises a missing-
+    argument `TypeError` before acquiring coefficient values. The caller must
+    consume the one shared complete-value cover relation rather than recreate
+    a superseded positional interface.
+66. **HAAR-OVERLAY-REACQUIRE-01 — sparse value overlays rebuild the complete
+    Haar source pack for each transport span.** `materialize_task_basis_values`
+    is called for successive decoder evaluation spans, but routes each
+    source's sparse absent-row selection through the full `(0, document_count)`
+    acquisition interval. Dragon and raster consequently acquire and analyze
+    a fresh complete transform on every span; TinyStories reauthors every
+    analytic text scene and analysis plan. A transport span is not a source
+    lifetime. Haar source state must be acquired once after selection and
+    shared by all overlay projections that consume the same prepared source
+    group.
+67. **TEXT-COVER-REAUTHOR-01 — TinyStories is excluded from the shared
+    complete-cover lifetime.** The complete-value cover functional recognizes
+    only Dragon and raster Haar authorities. TinyStories falls through to
+    generic cover materialization, where every cover reauthors the same text
+    scene and recompiles its coefficient-native Haar analysis. Text is not an
+    exceptional model or tensor path; its source-owned analytic acquisition
+    must implement the same retained post-selection projection lifetime as
+    other Haar sources without rasterizing it.
+68. **POPULATION-COVER-DUP-01 — coefficient-population measurement owns a
+    competing row-cover loop.** Independently of the fatal stale call in
+    **VALUE-MATERIALIZE-CALL-01**, the population module divides each document
+    into row covers and calls value materialization itself. Once its call shape
+    is repaired, that loop would still repeat source acquisition and analysis
+    once per cover. Complete-row cover construction and its source lifetime
+    have one owner; population measurement must fold the shared cover stream
+    into per-document moments instead of retaining another cover
+    implementation.
+69. **HAAR-INTERPRETATION-REACQUIRE-01 — terminal interpretation performs a
+    second source acquisition.** After coefficient metric accumulation,
+    `interpret_task_basis_output` calls
+    `_materialize_haar_source_form_target` independently of the acquisition
+    that supplied selected or complete target coefficients. Dragon rerenders,
+    raster repacks or transfers, and TinyStories materializes all analytic
+    coefficients and inverse-synthesizes them again. The result is
+    deterministic but the transport and preparation are duplicated, and the
+    sampled field retained by `PackedHaarTransform` never reaches the
+    source-form metric consumer. One post-selection evaluation acquisition
+    must own both coefficient projections and the terminal source target.
+70. **HAAR-BOUNDED-ACQUISITION-CAPACITY-01 — document count is used as a
+    variable-size Haar allocation bound.** Normal bounded preparation receives
+    both document and row capacities, but partitions value acquisition only by
+    `value_acquisition_document_capacity`. One interval can therefore decode or
+    render 320 arbitrarily large fields and allocate all of their approximation
+    pyramids at once; document cardinality does not bound native rows, scalar
+    storage, bytes, or transform work. Acquisition needs one document-aligned
+    partition derived from retained source geometry and an explicit native
+    scalar or row capacity, with one unavoidable oversized document admitted as
+    its own interval. This is a physical lifetime only and must not shape-
+    bucket, pad, or alter the heterogeneous ragged batch relation.
 
 ### 2026-09-02 second-wave closure record
 

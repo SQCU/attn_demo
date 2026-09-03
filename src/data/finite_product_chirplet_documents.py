@@ -1,7 +1,7 @@
 """Rank-generic finite-product task-basis planning and requested values.
 
-The value-free compiler owns block coordinates, temporal root availability,
-product schedules, literal geometry, causal lowering, and occupied topology.
+The value-free compiler owns implicit block grids, temporal root availability,
+product schedules, literal geometry, causal lowering, and bounded topology.
 After PDF-and-budget selection, one request lowering owns the selected pyramid
 rows, deduplicated source support, terminal padding, and value attachment.
 Sources own only evaluation of the request's unique domain coordinates; the
@@ -49,7 +49,7 @@ from .finite_product_chirplet import (
     FiniteProductChirpletDocumentValueSelection,
     FiniteProductChirpletRequestedValuePlan,
     PackedFiniteProductRequestedSourceBlockPlan,
-    PackedFiniteProductBlockCoordinates,
+    PackedFiniteProductRootGeometry,
     analyze_selected_finite_product_chirplets,
     compile_finite_product_chirplet_requested_values,
     compile_compact_finite_product_chirplet_structure,
@@ -353,51 +353,34 @@ def _finite_product_synthesis_geometry(
     )
 
 
-def _analysis_blocks_and_roots(
+def _finite_product_roots(
     geometry: PackedSampledFieldGeometry,
     block_extents: torch.Tensor,
     chirp_rates_q16: torch.Tensor,
     temporal_axis_count: int,
     temporal_root_block_extents: torch.Tensor,
-) -> tuple[
-    PackedFiniteProductBlockCoordinates,
-    PackedCausalRootSpans,
-    torch.Tensor,
-]:
+) -> PackedFiniteProductRootGeometry:
+    """Author root spans without lowering their complete block products."""
+
     grid_extents = torch.div(
         geometry.domain_extents + block_extents[None] - 1,
         block_extents[None],
         rounding_mode="floor",
     )
-    refinement_parts: list[torch.Tensor] = []
-    block_root_parts: list[torch.Tensor] = []
-    block_counts: list[int] = []
     key_parts: list[torch.Tensor] = []
-    key_offset_parts: list[torch.Tensor] = []
+    root_coordinate_parts: list[torch.Tensor] = []
     root_ordinal_parts: list[torch.Tensor] = []
     root_document_parts: list[torch.Tensor] = []
     root_counts: list[int] = []
     root_extent_parts: list[torch.Tensor] = []
-    root_base = 0
-    key_base = 0
     document_count = geometry.document_offsets.shape[0] - 1
     for document in range(document_count):
         local_grid = grid_extents[document]
-        block_count = int(torch.prod(local_grid))
-        coordinates = mixed_radix_coordinates(
-            torch.arange(
-                block_count,
-                dtype=torch.int64,
-                device=local_grid.device,
-            ),
-            local_grid,
-        )
         match temporal_axis_count:
             case 0:
                 root_count = 1
-                root_keys = coordinates.new_empty((1, 0))
-                local_roots = coordinates.new_zeros(block_count)
-                refinement_coordinates = coordinates
+                root_keys = local_grid.new_empty((1, 0))
+                root_coordinates = local_grid.new_empty((1, 0))
                 root_extents = local_grid
             case _:
                 temporal_grid = local_grid[:temporal_axis_count]
@@ -410,22 +393,6 @@ def _analysis_blocks_and_roots(
                     buffered_temporal_extents,
                     rounding_mode="floor",
                 )
-                temporal_epochs = torch.div(
-                    coordinates[:, :temporal_axis_count],
-                    buffered_temporal_extents,
-                    rounding_mode="floor",
-                )
-                local_temporal = torch.remainder(
-                    coordinates[:, :temporal_axis_count],
-                    buffered_temporal_extents,
-                )
-                refinement_coordinates = torch.cat(
-                    (
-                        local_temporal,
-                        coordinates[:, temporal_axis_count:],
-                    ),
-                    dim=1,
-                )
                 root_count = int(torch.prod(root_grid))
                 root_coordinates = mixed_radix_coordinates(
                     torch.arange(
@@ -433,10 +400,6 @@ def _analysis_blocks_and_roots(
                         dtype=torch.int64,
                         device=root_grid.device,
                     ),
-                    root_grid,
-                )
-                local_roots = mixed_radix_ordinals(
-                    temporal_epochs,
                     root_grid,
                 )
                 root_keys = torch.minimum(
@@ -461,74 +424,42 @@ def _analysis_blocks_and_roots(
             dtype=torch.int64,
             device=geometry.domain_extents.device,
         )
-        refinement_parts.append(refinement_coordinates)
-        block_root_parts.append(local_roots + root_base)
-        block_counts.append(block_count)
         key_parts.append(root_keys.reshape(-1))
-        match temporal_axis_count:
-            case 0:
-                key_offset_parts.append(
-                    torch.zeros(
-                        root_count + 1,
-                        dtype=torch.int64,
-                        device=geometry.domain_extents.device,
-                    )
-                )
-            case _:
-                key_offset_parts.append(
-                    torch.arange(
-                        0,
-                        root_count * temporal_axis_count + 1,
-                        temporal_axis_count,
-                        dtype=torch.int64,
-                        device=geometry.domain_extents.device,
-                    )
-                    + key_base
-                )
+        root_coordinate_parts.append(root_coordinates)
         root_ordinal_parts.append(root_ordinals)
         root_document_parts.append(torch.full_like(root_ordinals, document))
         root_counts.append(root_count)
         root_extent_parts.append(root_extents)
-        root_base += root_count
-        key_base += root_count * temporal_axis_count
     root_count_tensor = torch.tensor(
         root_counts,
         dtype=torch.int64,
         device=geometry.domain_extents.device,
     )
     temporal_keys = torch.cat(key_parts)
+    total_root_count = sum(root_counts)
     match temporal_axis_count:
         case 0:
-            key_offsets = root_count_tensor.new_zeros(int(root_count_tensor.sum()) + 1)
+            key_offsets = root_count_tensor.new_zeros(total_root_count + 1)
         case _:
-            key_offsets = torch.cat(
-                tuple(
-                    offsets[:-1]
-                    for offsets in key_offset_parts
-                )
-                + (key_offset_parts[-1][-1:],)
+            key_offsets = torch.arange(
+                0,
+                total_root_count * temporal_axis_count + 1,
+                temporal_axis_count,
+                dtype=torch.int64,
+                device=geometry.domain_extents.device,
             )
-    return (
-        PackedFiniteProductBlockCoordinates(
-            root_span_positions=torch.cat(block_root_parts),
-            refinement_coordinates=torch.cat(refinement_parts),
-            document_chirp_rates_q16=chirp_rates_q16,
-            document_offsets=exclusive_prefix_offsets(
-                torch.tensor(
-                    block_counts,
-                    dtype=torch.int64,
-                    device=geometry.domain_extents.device,
-                )
-            ),
-        ),
-        PackedCausalRootSpans(
+    return PackedFiniteProductRootGeometry(
+        root_spans=PackedCausalRootSpans(
             temporal_precedence_key_values=temporal_keys,
             temporal_precedence_key_offsets=key_offsets,
             source_root_ordinals=torch.cat(root_ordinal_parts),
             document_ids=torch.cat(root_document_parts),
             document_offsets=exclusive_prefix_offsets(root_count_tensor),
         ),
-        torch.stack(root_extent_parts),
+        root_temporal_coordinates=torch.cat(root_coordinate_parts),
+        document_block_grid_extents=grid_extents,
+        document_root_block_extents=torch.stack(root_extent_parts),
+        document_chirp_rates_q16=chirp_rates_q16,
     )
 
 
@@ -623,13 +554,14 @@ def _compile_finite_product_task_basis_plan_authority(
         dtype=torch.int64,
         device=geometry_device,
     )
-    blocks, root_spans, root_extents = _analysis_blocks_and_roots(
+    roots = _finite_product_roots(
         field_geometry,
         extents,
         rates,
         temporal_axis_count,
         root_block_extents,
     )
+    root_extents = roots.document_root_block_extents
     schedules = []
     event_parts: list[torch.Tensor] = []
     event_counts: list[int] = []
@@ -653,14 +585,14 @@ def _compile_finite_product_task_basis_plan_authority(
         )
     structure = compile_compact_finite_product_chirplet_structure(
         field_geometry,
-        blocks,
+        roots,
         extents,
         tuple(schedules),
         temporal_axis_count,
     )
     return _FiniteProductTaskBasisPlanAuthority(
         compact=structure,
-        root_spans=root_spans,
+        root_spans=roots.root_spans,
         geometry=TaskBasisGeometryLayout(
             temporal_axis_counts=torch.full(
                 (document_count,), temporal_axis_count,

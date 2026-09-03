@@ -19,16 +19,14 @@ from .dataset_service import (
     open_dataset_client,
 )
 from .source_sampling import mix_uint64, unsigned_remainder
-from .header import HaarTaskBasisValueRequest
+from .header import TextHaarTransform
 from .text_scene_artifact import (
     TextSceneArtifact,
     TextSceneAuthority,
     lower_text_scene_artifact,
 )
 from .text_requested_haar import (
-    TextHaarAnalysisPlan,
     compile_text_haar_analysis_plan,
-    materialize_requested_text_haar_values,
 )
 from .text_native_coverage_triton import TextNativeCoverageArena
 from .sparse_renderers.text import (
@@ -679,14 +677,13 @@ def _author_tinystories_text(
     return scene
 
 
-def materialize_requested_tinystories_haar_values(
+def acquire_tinystories_haar_transform(
     source: TinyStoriesSource,
     plan: TinyStoriesHaarSourcePlan,
-    request: HaarTaskBasisValueRequest,
     document_interval: tuple[int, int],
     device: torch.device,
-) -> torch.Tensor:
-    """Read alpha only for selected rows and evaluate exact analytic moments."""
+) -> TextHaarTransform:
+    """Author and analyze one selected coefficient-native interval once."""
 
     begin, limit = document_interval
     match begin, limit:
@@ -700,13 +697,6 @@ def materialize_requested_tinystories_haar_values(
                 begin,
                 limit,
             )
-    local_request = request._replace(
-        addresses=request.addresses.to(device=device),
-        document_ids=request.document_ids.to(
-            dtype=torch.int64,
-            device=device,
-        ) - begin,
-    )
     scene = _author_tinystories_text(source, acquisition_schedule, device)
     query = acquisition_schedule.geometry.initial_query
     analysis = compile_text_haar_analysis_plan(
@@ -723,10 +713,9 @@ def materialize_requested_tinystories_haar_values(
         source.coverage_arena,
         maximum_level_count=int(query.query_depths.max()),
     )
-    return materialize_requested_text_haar_values(
+    return TextHaarTransform(
         scene,
         analysis,
-        local_request,
         tinystories_solid_background_rgb(
             acquisition_schedule.records.sample_ids,
             source.configuration,
@@ -736,9 +725,9 @@ def materialize_requested_tinystories_haar_values(
 
 
 __all__ = [
+    "acquire_tinystories_haar_transform",
     "compile_tinystories_geometry_schedule",
     "compile_tinystories_source_schedule",
-    "materialize_requested_tinystories_haar_values",
     "OpenDyadicConstantBudgetGeometry",
     "open_tinystories_source",
     "plan_tinystories_haar_source",

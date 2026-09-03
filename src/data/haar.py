@@ -193,7 +193,7 @@ def haar_rectangle_interval_weight_tl(
 
 
 class PackedHaarAnalysisSchedule(NamedTuple):
-    """Source-neutral packed low/low layers for heterogeneous Haar depths."""
+    """Source-neutral packed forward/inverse geometry for heterogeneous depths."""
 
     level_counts: torch.Tensor
     layer_document_offsets: torch.Tensor
@@ -203,6 +203,14 @@ class PackedHaarAnalysisSchedule(NamedTuple):
     layer_value_counts: tuple[int, ...]
     maximum_level_count: int
     arena_value_count: int
+
+
+class PackedHaarTransform(NamedTuple):
+    """One retained native field and its shared packed approximation pyramid."""
+
+    sampled_fields: PackedSampledFields
+    schedule: PackedHaarAnalysisSchedule
+    approximation_values: torch.Tensor
 
 
 def packed_haar_analysis_schedule(
@@ -663,7 +671,7 @@ def _selected_packed_haar_values_kernel(
     )
 
 
-def _packed_haar_approximation_pyramid(
+def _analyze_packed_haar_sampled_fields(
     values: torch.Tensor,
     schedule: PackedHaarAnalysisSchedule,
 ) -> torch.Tensor:
@@ -708,11 +716,27 @@ def _packed_haar_approximation_pyramid(
     return pyramid_values
 
 
-def analyze_requested_haar_sampled_fields(
+def packed_haar_transform(
     sampled_fields: PackedSampledFields,
+    schedule: PackedHaarAnalysisSchedule,
+) -> PackedHaarTransform:
+    """Analyze one acquired ragged field once for every later projection."""
+
+    values = sampled_fields.values.contiguous()
+    return PackedHaarTransform(
+        sampled_fields=sampled_fields._replace(values=values),
+        schedule=schedule,
+        approximation_values=_analyze_packed_haar_sampled_fields(
+            values,
+            schedule,
+        ),
+    )
+
+
+def select_packed_haar_transform_values(
+    transform: PackedHaarTransform,
     addresses: torch.Tensor,
     document_ids: torch.Tensor,
-    schedule: PackedHaarAnalysisSchedule,
 ) -> torch.Tensor:
     """Analyze a selected row relation over one ragged sampled-field pack.
 
@@ -722,6 +746,8 @@ def analyze_requested_haar_sampled_fields(
     carrier into singleton transforms, or materializes rejected detail rows.
     """
 
+    sampled_fields = transform.sampled_fields
+    schedule = transform.schedule
     device = sampled_fields.values.device
     request_documents = document_ids.to(
         dtype=torch.int64,
@@ -736,11 +762,7 @@ def analyze_requested_haar_sampled_fields(
             return sampled_fields.values.new_zeros(
                 (0, sampled_fields.values.shape[1])
             )
-    values = sampled_fields.values.contiguous()
-    pyramid_values = _packed_haar_approximation_pyramid(
-        values,
-        schedule,
-    )
+    values = sampled_fields.values
     output = values.new_empty((requested.shape[0], values.shape[1]))
     block_rows = 64
     block_scalars = triton.next_power_of_2(values.shape[1])
@@ -748,7 +770,7 @@ def analyze_requested_haar_sampled_fields(
         (triton.cdiv(requested.shape[0], block_rows),)
     ](
         values,
-        pyramid_values,
+        transform.approximation_values,
         requested,
         request_documents,
         schedule.level_counts,
@@ -1074,9 +1096,11 @@ def synthesize_packed_haar_coefficients_(
 __all__ = [
     "INVERSE_SQRT2",
     "accumulate_packed_haar_coefficients_",
-    "analyze_requested_haar_sampled_fields",
+    "packed_haar_transform",
     "packed_haar_analysis_schedule",
     "PackedHaarAnalysisSchedule",
+    "PackedHaarTransform",
+    "select_packed_haar_transform_values",
     "select_packed_haar_analysis_schedule_documents",
     "butterfly_fold",
     "butterfly_unfold",

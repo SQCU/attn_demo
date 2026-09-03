@@ -51,6 +51,7 @@ import triton.language as tl
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 from .haar import butterfly_fold, butterfly_unfold
 from .product_refinement import (
+    PackedCausalRootSpans,
     ProductRefinementSchedule,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
@@ -146,21 +147,21 @@ def _lower_finite_product_source_blocks_kernel(
     tl.store(boundary_mask + position, inside, mask=live)
 
 
-class PackedFiniteProductBlockCoordinates(NamedTuple):
-    """Source-declared coordinates in dense block-major analysis order.
+class PackedFiniteProductRootGeometry(NamedTuple):
+    """Implicit document grids and source-authored causal root spans.
 
-    ``root_span_positions`` indexes the explicit source-owned causal-root
-    relation. ``refinement_coordinates`` are local block coordinates inside
-    those roots. ``document_chirp_rates_q16`` has one row per document and one
-    column per analyzed domain axis; every block in that document uses the
-    same declared cycles-per-block vector. None of these operands is inferred
-    from coefficient values.
+    This is the complete value-free planning relation. Its storage is one row
+    per document plus one row per causal root; complete block coordinates and
+    their Cartesian coefficient products are never retained. A selected
+    root-local leaf is mapped to its document-local block ordinal directly
+    from these extents.
     """
 
-    root_span_positions: torch.Tensor
-    refinement_coordinates: torch.Tensor
+    root_spans: PackedCausalRootSpans
+    root_temporal_coordinates: torch.Tensor
+    document_block_grid_extents: torch.Tensor
+    document_root_block_extents: torch.Tensor
     document_chirp_rates_q16: torch.Tensor
-    document_offsets: torch.Tensor
 
 
 class FiniteProductPyramidEmission(NamedTuple):
@@ -259,9 +260,10 @@ class FiniteProductPyramidRequestedValueRelation(NamedTuple):
 
 
 class FiniteProductChirpletValueGenerator(NamedTuple):
-    """One root's block-spectrum positions and compiled butterfly topology."""
+    """One root's implicit document-grid placement and butterfly topology."""
 
-    block_spectrum_positions: torch.Tensor
+    block_grid_origin: torch.Tensor
+    document_block_grid_extents: torch.Tensor
     pyramid: FiniteProductPyramidStructure
 
 
@@ -354,13 +356,6 @@ def lower_compact_finite_product_emission_nodes(
         if address_column >= 0:
             addresses[:, address_column] = coordinates[:, axis_position]
     return addresses, coordinates
-
-
-class FiniteProductChirpletStructureCompilation(NamedTuple):
-    """Transient lowering layout plus the compact retained request plan."""
-
-    layout: ExplicitCoefficientDocumentLayout
-    analysis_plan: FiniteProductChirpletAnalysisPlan
 
 
 class FiniteProductChirpletDocumentValueSelection(NamedTuple):
@@ -1285,12 +1280,12 @@ def _analyze_blocks(
 
 def compile_compact_finite_product_chirplet_structure(
     geometry: sampled_fields.PackedSampledFieldGeometry,
-    blocks: PackedFiniteProductBlockCoordinates,
+    roots: PackedFiniteProductRootGeometry,
     block_extents: torch.Tensor,
     schedules: tuple[ProductRefinementSchedule, ...],
     temporal_axis_count: int,
 ) -> CompactFiniteProductChirpletStructure:
-    """Compile generator/emission spans without frequency-expanded rows."""
+    """Compile generator/emission spans without complete block lowering."""
 
     extents = block_extents.to(
         dtype=torch.int64,
@@ -1302,19 +1297,19 @@ def compile_compact_finite_product_chirplet_structure(
     generator_row_offset_parts: list[torch.Tensor] = []
     generator_row_offset_counts: list[int] = []
     document_count = geometry.document_offsets.shape[0] - 1
+    root_document_offsets = roots.root_spans.document_offsets.to(
+        device="cpu"
+    ).tolist()
     for document in range(document_count):
         local_generators: list[FiniteProductChirpletValueGenerator] = []
         local_generator_row_counts: list[int] = []
-        block_begin = int(blocks.document_offsets[document])
-        block_end = int(blocks.document_offsets[document + 1])
-        local_blocks = block_end - block_begin
-        local_root_positions = blocks.root_span_positions[
-            block_begin:block_end
+        root_begin = root_document_offsets[document]
+        root_end = root_document_offsets[document + 1]
+        document_grid_extents = roots.document_block_grid_extents[document]
+        declared_root_extents = roots.document_root_block_extents[document]
+        root_coordinates = roots.root_temporal_coordinates[
+            root_begin:root_end
         ]
-        local_coordinates = blocks.refinement_coordinates[
-            block_begin:block_end
-        ]
-        document_roots = torch.unique(local_root_positions, sorted=True)
         axis_digit_counts = torch.bincount(
             schedules[document].stage_event_axis_ids,
             minlength=geometry.domain_extents.shape[1],
@@ -1322,15 +1317,22 @@ def compile_compact_finite_product_chirplet_structure(
         slot_base = 0
         document_row_count = 0
         local_generator_position = 0
-        for root in document_roots.tolist():
-            member_positions = torch.nonzero(
-                local_root_positions.eq(root)
-            ).flatten()
-            member_coordinates = local_coordinates.index_select(
-                0,
-                member_positions,
+        for root, temporal_root_coordinate in zip(
+            range(root_begin, root_end),
+            root_coordinates,
+            strict=True,
+        ):
+            block_grid_origin = document_grid_extents.new_zeros(
+                document_grid_extents.shape[0]
             )
-            effective_extents = member_coordinates.max(0).values + 1
+            block_grid_origin[:temporal_axis_count] = (
+                temporal_root_coordinate
+                * declared_root_extents[:temporal_axis_count]
+            )
+            effective_extents = torch.minimum(
+                declared_root_extents,
+                document_grid_extents - block_grid_origin,
+            )
             pyramid = compile_finite_product_pyramid_structure(
                 effective_extents,
                 [int(value) for value in axis_digit_counts],
@@ -1338,7 +1340,8 @@ def compile_compact_finite_product_chirplet_structure(
             )
             local_generators.append(
                 FiniteProductChirpletValueGenerator(
-                    block_spectrum_positions=member_positions,
+                    block_grid_origin=block_grid_origin,
+                    document_block_grid_extents=document_grid_extents,
                     pyramid=pyramid,
                 )
             )
@@ -1361,7 +1364,7 @@ def compile_compact_finite_product_chirplet_structure(
                             (
                                 extents.new_tensor((slot_base,)),
                                 extents.new_zeros(extents.shape[0]),
-                                blocks.document_chirp_rates_q16[
+                                roots.document_chirp_rates_q16[
                                     document
                                 ],
                             ),
@@ -1402,7 +1405,7 @@ def compile_compact_finite_product_chirplet_structure(
                     device=geometry.domain_extents.device,
                 )
             ),
-            document_chirp_rates_q16=blocks.document_chirp_rates_q16,
+            document_chirp_rates_q16=roots.document_chirp_rates_q16,
         ),
         emissions=tuple(emissions),
     )
@@ -1492,21 +1495,19 @@ def materialize_compact_finite_product_complete_rows(
     )
 
 
-def compile_finite_product_chirplet_structure(
-    geometry: sampled_fields.PackedSampledFieldGeometry,
-    blocks: PackedFiniteProductBlockCoordinates,
-    block_extents: torch.Tensor,
-    schedules: tuple[ProductRefinementSchedule, ...],
-    temporal_axis_count: int,
-) -> FiniteProductChirpletStructureCompilation:
-    """Expand compact emission spans only for an explicit full frontier."""
+def _finite_product_generator_block_positions(
+    generator: FiniteProductChirpletValueGenerator,
+    root_local_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Map bounded root-local leaves to document-local block ordinals."""
 
-    compact = compile_compact_finite_product_chirplet_structure(
-        geometry, blocks, block_extents, schedules, temporal_axis_count
+    root_local_coordinates = mixed_radix_coordinates(
+        root_local_positions,
+        generator.pyramid.root_extents,
     )
-    return FiniteProductChirpletStructureCompilation(
-        materialize_compact_finite_product_complete_rows(geometry, compact),
-        compact.analysis_plan,
+    return mixed_radix_ordinals(
+        root_local_coordinates + generator.block_grid_origin[None],
+        generator.document_block_grid_extents,
     )
 
 
@@ -1569,8 +1570,8 @@ def compile_finite_product_chirplet_requested_values(
             generator_request_parts.append(request_positions)
             generator_relations.append(relation)
             block_parts.append(
-                generator.block_spectrum_positions.index_select(
-                    0,
+                _finite_product_generator_block_positions(
+                    generator,
                     relation.required_root_positions,
                 )
             )
@@ -1675,8 +1676,8 @@ def analyze_selected_finite_product_chirplets(
             generator = plan.document_generators[document][generator_position]
             spectrum_positions = torch.searchsorted(
                 sorted_block_positions,
-                generator.block_spectrum_positions.index_select(
-                    0,
+                _finite_product_generator_block_positions(
+                    generator,
                     relation.required_root_positions,
                 ),
             )
@@ -2033,7 +2034,6 @@ __all__ = [
     "FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "FiniteProductChirpletAnalysisPlan",
-    "FiniteProductChirpletStructureCompilation",
     "FiniteProductChirpletSynthesisAccumulator",
     "FiniteProductChirpletDocumentValueSelection",
     "FiniteProductChirpletRequestedValuePlan",
@@ -2044,7 +2044,7 @@ __all__ = [
     "FiniteProductPyramidInversePlan",
     "FiniteProductPyramidRequestedValueRelation",
     "FiniteProductPyramidStructure",
-    "PackedFiniteProductBlockCoordinates",
+    "PackedFiniteProductRootGeometry",
     "PackedFiniteProductWindowSupport",
     "PackedFiniteProductWindowPyramidStructure",
     "FiniteProductWindowPyramidGenerator",
@@ -2057,7 +2057,6 @@ __all__ = [
     "apply_finite_product_pyramid_inverse_values",
     "apply_finite_product_pyramid_requested_values",
     "apply_finite_product_pyramid_values",
-    "compile_finite_product_chirplet_structure",
     "compile_compact_finite_product_chirplet_structure",
     "compile_finite_product_chirplet_requested_values",
     "compile_finite_product_pyramid_structure",

@@ -19,12 +19,12 @@ import triton
 import triton.language as tl
 from triton.language.extra.cuda import libdevice
 
-from .header import (
+from .basis_rows import index_basis_complete_row_members
+from .haar_task_basis import HaarTaskBasisValueRequest
+from .selected_haar_rectangle_accumulation import (
     accumulate_selected_dyadic_haar_rectangle_event_tl,
-    exclusive_prefix_offsets,
-    HaarTaskBasisValueRequest,
-    index_basis_complete_row_members,
 )
+from .source_sampling import exclusive_prefix_offsets
 from .sparse_renderers.text import AuthoredTextScene
 from .text_native_coverage_triton import (
     reduce_authored_text_native_cell_densities,
@@ -44,6 +44,14 @@ class TextHaarAnalysisPlan(NamedTuple):
     query_grid_sizes: torch.Tensor
     level_counts: torch.Tensor
     maximum_level_count: int
+
+
+class TextHaarTransform(NamedTuple):
+    """One retained analytic text scene and its coefficient projection plan."""
+
+    scene: AuthoredTextScene
+    analysis: TextHaarAnalysisPlan
+    solid_rgb_uint8: torch.Tensor
 
 
 @triton.jit(
@@ -271,8 +279,8 @@ def compile_text_haar_analysis_plan(
 def materialize_requested_text_haar_values(
     scene: AuthoredTextScene,
     analysis: TextHaarAnalysisPlan,
-    request: HaarTaskBasisValueRequest,
     solid_rgb_uint8: torch.Tensor,
+    request: HaarTaskBasisValueRequest,
 ) -> torch.Tensor:
     """Stream selected sparse-cell moments into requested Haar rows."""
 
@@ -356,8 +364,22 @@ def materialize_requested_text_haar_values(
     return background_scales[:, None] * request_rgb + selected_deltas
 
 
+def select_text_haar_transform_values(
+    transform: TextHaarTransform,
+    request: HaarTaskBasisValueRequest,
+) -> torch.Tensor:
+    """Project requested rows from one retained coefficient-native transform."""
+
+    return materialize_requested_text_haar_values(
+        *transform,
+        request,
+    )
+
+
 __all__ = [
     "compile_text_haar_analysis_plan",
     "materialize_requested_text_haar_values",
+    "select_text_haar_transform_values",
     "TextHaarAnalysisPlan",
+    "TextHaarTransform",
 ]

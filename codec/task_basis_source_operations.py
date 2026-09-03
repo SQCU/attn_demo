@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from bisect import bisect_right
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import NamedTuple
 
 import torch
@@ -66,7 +65,8 @@ from src.data.header import (
     FiniteProductChirpletSynthesisAccumulator,
     FiniteProductSourceDocumentPlan,
     PackedCompactFiniteProductTaskBasisLayout,
-    analyze_requested_haar_sampled_fields,
+    PackedHaarTransform,
+    TextHaarTransform,
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
     compile_finite_product_task_basis_source_blocks,
@@ -93,6 +93,8 @@ from src.data.header import (
     PreparedTaskBasisMicrobatch,
     PreparedTaskBasisSourceGroup,
     PreparedTaskBasisTarget,
+    select_packed_haar_transform_values,
+    select_text_haar_transform_values,
     SelectedTaskBasisDocumentLayout,
     RealizedTaskBasisSource,
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
@@ -171,15 +173,16 @@ from src.data.task_basis_source_case import (
     task_basis_source_member_by_name,
 )
 from src.data.sources.dragon import (
+    acquire_dragon_haar_transform,
     DragonHaarSourcePlan,
     DragonSource,
     dragon_source_configuration_from_mapping,
     materialize_dragon_evaluation_sampled_fields,
-    materialize_requested_dragon_haar_values,
     open_source as open_dragon_source,
     plan_dragon_haar_source,
 )
 from src.data.raster_catalog_source import (
+    acquire_raster_catalog_haar_transform,
     RasterCatalogSchedule,
     RasterCatalogSource,
     compile_raster_catalog_schedule,
@@ -189,9 +192,9 @@ from src.data.raster_catalog_source import (
     select_raster_catalog_schedule_interval,
 )
 from src.data.tinystories_source import (
+    acquire_tinystories_haar_transform,
     TinyStoriesHaarSourcePlan,
     TinyStoriesSource,
-    materialize_requested_tinystories_haar_values,
     open_tinystories_source,
     plan_tinystories_haar_source,
     tinystories_source_configuration_from_mapping,
@@ -1273,14 +1276,22 @@ def _estimator_epsilon_ztc_complete_coefficient_row_pdfs(
 
 def _planned_haar_task_basis_value_request(
     selection: TaskBasisLayoutSelection,
+    document_begin: int = 0,
 ) -> HaarTaskBasisValueRequest:
     """Project one selected relation without re-lowering its row identities."""
 
-    return HaarTaskBasisValueRequest(
+    request = HaarTaskBasisValueRequest(
         addresses=selection.rows.addresses,
         document_ids=selection.rows.document_ids,
         complete_row_positions=selection.rows.complete_row_positions,
     )
+    match document_begin:
+        case 0:
+            return request
+        case _:
+            return request._replace(
+                document_ids=request.document_ids - document_begin,
+            )
 
 
 def materialize_planned_task_basis_source_values(
@@ -1311,89 +1322,19 @@ def materialize_planned_task_basis_source_values(
                 chirplet,
                 device=device,
             )
-        case (
-            HaarTaskBasisConfig(),
-            HaarTaskBasisSourcePlan(
-                source_authority=DragonHaarSourcePlan() as dragon_plan,
-            ) as plan,
-        ):
-            match source:
-                case DragonSource() as dragon:
-                    return materialize_requested_dragon_haar_values(
-                        dragon,
-                        dragon_plan,
-                        _planned_haar_task_basis_value_request(
-                            selection,
-                        ),
-                        acquisition_document_interval,
-                    )
-                case unsupported:
-                    raise TypeError(
-                        "Dragon Haar plan is paired with another source "
-                        f"{unsupported!r}"
-                    )
-        case (
-            HaarTaskBasisConfig(),
-            HaarTaskBasisSourcePlan(
-                source_authority=TinyStoriesHaarSourcePlan() as text_plan,
-            ) as plan,
-        ):
-            match source:
-                case TinyStoriesSource() as text:
-                    return materialize_requested_tinystories_haar_values(
-                        text,
-                        text_plan,
-                        _planned_haar_task_basis_value_request(
-                            selection,
-                        ),
-                        acquisition_document_interval,
-                        device,
-                    )
-                case unsupported:
-                    raise TypeError(
-                        "TinyStories Haar plan is paired with another source "
-                        f"{unsupported!r}"
-                    )
-        case (
-            HaarTaskBasisConfig(),
-            HaarTaskBasisSourcePlan(
-                source_authority=RasterCatalogSchedule() as raster_schedule,
-            ) as plan,
-        ):
-            match source:
-                case RasterCatalogSource() as raster:
-                    pass
-                case unsupported:
-                    raise TypeError(
-                        "raster Haar plan is paired with another source "
-                        f"{unsupported!r}"
-                    )
-            request = _planned_haar_task_basis_value_request(
-                selection,
+        case HaarTaskBasisConfig(), HaarTaskBasisSourcePlan() as plan:
+            transform = _acquire_planned_haar_transform(
+                source,
+                plan,
+                acquisition_document_interval,
+                device,
             )
-            begin, limit = acquisition_document_interval
-            match begin, limit:
-                case 0, full_limit if full_limit == (
-                    raster_schedule.source_identities.shape[0]
-                ):
-                    acquisition_schedule = raster_schedule
-                case _:
-                    acquisition_schedule = (
-                        select_raster_catalog_schedule_interval(
-                            raster_schedule,
-                            begin,
-                            limit,
-                        )
-                    )
-            sampled = materialize_raster_catalog_sampled_fields(
-                raster,
-                acquisition_schedule,
-            )
-            return analyze_requested_haar_sampled_fields(
-                sampled,
-                request.addresses,
-                request.document_ids - begin,
-                acquisition_schedule.analysis_schedule,
+            return _select_planned_haar_transform_values(
+                transform,
+                _planned_haar_task_basis_value_request(
+                    selection,
+                    acquisition_document_interval[0],
+                ),
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),
@@ -1432,13 +1373,72 @@ def materialize_planned_task_basis_source_values(
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
 
 
-def _fold_task_basis_source_complete_values(
+def _acquire_planned_haar_transform(
+    source: object,
+    planned: HaarTaskBasisSourcePlan,
+    document_interval: tuple[int, int],
+    device: torch.device,
+) -> PackedHaarTransform | TextHaarTransform:
+    """Acquire one post-selection interval through its source-owned operation."""
+
+    match source, planned.source_authority:
+        case DragonSource() as dragon, DragonHaarSourcePlan() as dragon_plan:
+            return acquire_dragon_haar_transform(
+                dragon,
+                dragon_plan,
+                document_interval,
+            )
+        case RasterCatalogSource() as raster, RasterCatalogSchedule() as schedule:
+            begin, limit = document_interval
+            match begin, limit:
+                case 0, full_limit if full_limit == (
+                    schedule.source_identities.shape[0]
+                ):
+                    acquisition_schedule = schedule
+                case _:
+                    acquisition_schedule = select_raster_catalog_schedule_interval(
+                        schedule,
+                        begin,
+                        limit,
+                    )
+            return acquire_raster_catalog_haar_transform(
+                raster,
+                acquisition_schedule,
+            )
+        case TinyStoriesSource() as text, TinyStoriesHaarSourcePlan() as text_plan:
+            return acquire_tinystories_haar_transform(
+                text,
+                text_plan,
+                document_interval,
+                device,
+            )
+        case unsupported:
+            raise TypeError(f"unsupported acquired Haar source {unsupported!r}")
+
+
+def _select_planned_haar_transform_values(
+    transform: PackedHaarTransform | TextHaarTransform,
+    request: HaarTaskBasisValueRequest,
+) -> torch.Tensor:
+    """Project one common Haar request through its retained source transform."""
+
+    match transform:
+        case PackedHaarTransform():
+            return select_packed_haar_transform_values(
+                transform,
+                request.addresses,
+                request.document_ids,
+            )
+        case TextHaarTransform():
+            return select_text_haar_transform_values(transform, request)
+
+
+def task_basis_source_complete_value_covers(
     analyzed: AnalyzedTaskBasisSource,
-    retained_complete_row_positions: torch.Tensor,
     device: torch.device,
     maximum_rows_per_cover: int,
-) -> _MeasuredTaskBasisSource:
-    """Read each complete row once, retaining only an explicit row subset."""
+) -> Iterator[tuple[int, int, torch.Tensor, torch.Tensor]]:
+    """Yield bounded covers while retaining each acquired Haar interval once."""
 
     match analyzed:
         case AnalyzedTaskBasisSource(
@@ -1452,37 +1452,130 @@ def _fold_task_basis_source_complete_values(
         ):
             pass
     rows = complete_layout.prepared.rows
+    document_offsets = rows.document_offsets.to(device="cpu").tolist()
+    match planned:
+        case HaarTaskBasisSourcePlan():
+            document_count = len(document_offsets) - 1
+            document_begin = 0
+            while document_begin < document_count:
+                row_begin = document_offsets[document_begin]
+                document_limit = document_begin + 1
+                while (
+                    document_limit < document_count
+                    and document_offsets[document_limit + 1] - row_begin
+                    <= maximum_rows_per_cover
+                ):
+                    document_limit += 1
+                transform = _acquire_planned_haar_transform(
+                    source,
+                    planned,
+                    (document_begin, document_limit),
+                    device,
+                )
+                for document in range(document_begin, document_limit):
+                    for begin in range(
+                        document_offsets[document],
+                        document_offsets[document + 1],
+                        maximum_rows_per_cover,
+                    ):
+                        limit = min(
+                            begin + maximum_rows_per_cover,
+                            document_offsets[document + 1],
+                        )
+                        positions = torch.arange(
+                            begin,
+                            limit,
+                            dtype=torch.int64,
+                            device=rows.addresses.device,
+                        )
+                        cover_rows = select_basis_row_layout_positions(
+                            rows,
+                            positions,
+                        )
+                        cover_selection = TaskBasisLayoutSelection(
+                            rows=cover_rows,
+                            complete_row_storage_positions=positions,
+                        )
+                        yield begin, limit, positions, (
+                            _select_planned_haar_transform_values(
+                                transform,
+                                _planned_haar_task_basis_value_request(
+                                    cover_selection,
+                                    document_begin,
+                                ),
+                            )
+                        )
+                del transform
+                document_begin = document_limit
+        case _:
+            for document, (row_begin, row_limit) in enumerate(zip(
+                document_offsets[:-1],
+                document_offsets[1:],
+                strict=True,
+            )):
+                for begin in range(
+                    row_begin,
+                    row_limit,
+                    maximum_rows_per_cover,
+                ):
+                    limit = min(begin + maximum_rows_per_cover, row_limit)
+                    positions = torch.arange(
+                        begin,
+                        limit,
+                        dtype=torch.int64,
+                        device=rows.addresses.device,
+                    )
+                    yield begin, limit, positions, (
+                        materialize_planned_task_basis_source_values(
+                            source_case,
+                            source,
+                            planned,
+                            TaskBasisLayoutSelection(
+                                rows=select_basis_row_layout_positions(
+                                    rows,
+                                    positions,
+                                ),
+                                complete_row_storage_positions=positions,
+                            ),
+                            (document, document + 1),
+                            device,
+                        )
+                    )
+
+
+def _fold_task_basis_source_complete_values(
+    analyzed: AnalyzedTaskBasisSource,
+    retained_complete_row_positions: torch.Tensor,
+    device: torch.device,
+    maximum_rows_per_cover: int,
+) -> _MeasuredTaskBasisSource:
+    """Read each complete row once, retaining only an explicit row subset."""
+
+    match analyzed:
+        case AnalyzedTaskBasisSource(
+            _,
+            complete_layout,
+            _,
+        ):
+            pass
+    rows = complete_layout.prepared.rows
     row_count = rows.addresses.shape[0]
     row_energy = torch.empty(
         row_count,
         dtype=torch.float32,
         device=rows.addresses.device,
     )
-    retained_values = None
     scalar_capacity = int(rows.valid_counts.max().to(device="cpu"))
-    document_offsets = rows.document_offsets.to(device="cpu").tolist()
-    for begin in range(0, row_count, maximum_rows_per_cover):
-        limit = min(begin + maximum_rows_per_cover, row_count)
-        positions = torch.arange(
-            begin,
-            limit,
-            dtype=torch.int64,
-            device=rows.addresses.device,
-        )
-        values = materialize_planned_task_basis_source_values(
-            source_case,
-            source,
-            planned,
-            TaskBasisLayoutSelection(
-                rows=select_basis_row_layout_positions(rows, positions),
-                complete_row_storage_positions=positions,
-            ),
-            (
-                bisect_right(document_offsets, begin) - 1,
-                bisect_right(document_offsets, limit - 1),
-            ),
-            device,
-        )
+    retained_values = torch.zeros(
+        (retained_complete_row_positions.shape[0], scalar_capacity),
+        dtype=torch.float32,
+        device=rows.addresses.device,
+    )
+    for begin, limit, positions, values in task_basis_source_complete_value_covers(
+        analyzed,
+        device,
+        maximum_rows_per_cover,
+    ):
         row_energy.index_copy_(
             0,
             positions,
@@ -1495,25 +1588,13 @@ def _fold_task_basis_source_complete_values(
             (retained_complete_row_positions >= begin)
             & (retained_complete_row_positions < limit)
         ).flatten()
-        match retained_values:
-            case None:
-                retained_values = values.new_zeros(
-                    (
-                        retained_complete_row_positions.shape[0],
-                        scalar_capacity,
-                    )
-                )
-            case torch.Tensor():
-                pass
         match retained_indices.shape[0]:
             case 0:
                 pass
             case _:
-                requested_positions = (
-                    retained_complete_row_positions.index_select(
-                        0,
-                        retained_indices,
-                    )
+                requested_positions = retained_complete_row_positions.index_select(
+                    0,
+                    retained_indices,
                 )
                 requested_values = values.index_select(
                     0,
@@ -2521,6 +2602,7 @@ __all__ = [
     "interpret_task_basis_output",
     "open_task_basis_source",
     "materialize_planned_task_basis_source_values",
+    "task_basis_source_complete_value_covers",
     "materialize_task_basis_values",
     "pack_prepared_task_basis_autoencodings",
     "plan_task_basis_source",

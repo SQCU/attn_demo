@@ -7,6 +7,7 @@ layout, its source-declared statistical coordinates, and bounded value spans.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
@@ -15,8 +16,8 @@ import torch
 from codec.task_basis_source_operations import (
     CompleteTaskBasisLayoutPreparation,
     analyze_task_basis_source,
-    materialize_planned_task_basis_source_values,
     plan_task_basis_source,
+    task_basis_source_complete_value_covers,
 )
 from src.data.header import (
     PackedCoefficientRowBoundary,
@@ -302,60 +303,49 @@ def measure_task_basis_source_coefficient_population(
             boundary = analyzed.coefficient_row_boundary
             document_offsets = layout.document_offsets.to("cpu").tolist()
             coordinates = boundary.statistical_coordinates
-            for local_document, (document_row_begin, document_row_limit) in (
-                enumerate(zip(
-                    document_offsets[:-1],
-                    document_offsets[1:],
-                    strict=True,
-                ))
-            ):
-                identity_moments = []
-                for row_begin in range(
-                    document_row_begin,
-                    document_row_limit,
+            identity_moment_parts = [
+                [] for _ in range(len(document_offsets) - 1)
+            ]
+            for begin, _limit, positions, values in (
+                task_basis_source_complete_value_covers(
+                    analyzed,
+                    device,
                     maximum_rows_per_cover,
-                ):
-                    row_limit = min(
-                        row_begin + maximum_rows_per_cover,
-                        document_row_limit,
-                    )
-                    positions = torch.arange(
-                        row_begin,
-                        row_limit,
-                        dtype=torch.int64,
-                        device=device,
-                    )
-                    values = materialize_planned_task_basis_source_values(
-                        source_case,
-                        source,
-                        planned,
-                        positions,
-                        device,
-                    )
-                    span_boundary = boundary._replace(
-                        statistical_coordinates=coordinates._replace(
-                            statistical_class_ids=(
-                                coordinates.statistical_class_ids[
-                                    row_begin:row_limit
-                                ]
-                            ),
-                            resolution_band_ids=(
-                                coordinates.resolution_band_ids[
-                                    row_begin:row_limit
-                                ]
-                            ),
+                )
+            ):
+                local_document = bisect_right(document_offsets, begin) - 1
+                span_boundary = boundary._replace(
+                    statistical_coordinates=coordinates._replace(
+                        statistical_class_ids=(
+                            coordinates.statistical_class_ids.index_select(
+                                0,
+                                positions,
+                            )
                         ),
-                        scale_covariant_factors=(
-                            boundary.scale_covariant_factors[row_begin:row_limit]
+                        resolution_band_ids=(
+                            coordinates.resolution_band_ids.index_select(
+                                0,
+                                positions,
+                            )
                         ),
-                    )
-                    identity_moments.append(
-                        _coefficient_population_span_moments(
-                            values,
-                            layout.valid_counts[row_begin:row_limit],
-                            span_boundary,
+                    ),
+                    scale_covariant_factors=(
+                        boundary.scale_covariant_factors.index_select(
+                            0,
+                            positions,
                         )
+                    ),
+                )
+                identity_moment_parts[local_document].append(
+                    _coefficient_population_span_moments(
+                        values,
+                        layout.valid_counts.index_select(0, positions),
+                        span_boundary,
                     )
+                )
+            for local_document, identity_moments in enumerate(
+                identity_moment_parts
+            ):
                 identity_moment = _combine_coefficient_population_moments(
                     identity_moments
                 )

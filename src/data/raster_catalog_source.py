@@ -28,7 +28,9 @@ from .dataset_service import (
 )
 from .header import (
     packed_haar_analysis_schedule,
+    packed_haar_transform,
     PackedHaarAnalysisSchedule,
+    PackedHaarTransform,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
@@ -223,7 +225,7 @@ class RasterCatalogSource(NamedTuple):
 
 
 class RasterCatalogSchedule(NamedTuple):
-    """Source identities and their exact uniform catalog positions."""
+    """Source identities and their value-free Haar acquisition schedule."""
 
     source_identities: torch.Tensor
     catalog_positions: tuple[int, ...]
@@ -811,7 +813,20 @@ def materialize_raster_catalog_sampled_fields(
     )
 
 
+def acquire_raster_catalog_haar_transform(
+    source: RasterCatalogSource,
+    schedule: RasterCatalogSchedule,
+) -> PackedHaarTransform:
+    """Acquire and analyze one already-selected document interval once."""
+
+    return packed_haar_transform(
+        materialize_raster_catalog_sampled_fields(source, schedule),
+        schedule.analysis_schedule,
+    )
+
+
 __all__ = [
+    "acquire_raster_catalog_haar_transform",
     "compile_raster_catalog_schedule",
     "materialize_raster_catalog_sampled_fields",
     "open_raster_catalog_source",
