@@ -1,0 +1,21 @@
+{
+  "imports": [
+    {
+      "merge": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r12.json"
+    }
+  ],
+  "name": "sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r13",
+  "training": {
+    "maximum_training_seconds": 120.0,
+    "telemetry_every_steps": 1
+  },
+  "checkpoint": {
+    "directory": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r13"
+  },
+  "telemetry": {
+    "path": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r13/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r13"
+  }
+}
