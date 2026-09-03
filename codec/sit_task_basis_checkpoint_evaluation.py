@@ -70,12 +70,15 @@ from codec.task_basis_source_operations import (
 from src.data.header import (
     CoefficientRowSelectionPreparation,
     CurrentFullFrontierEpsilonZTCCompleteCoefficientRowPDFProducer,
+    PackedBasisRows,
+    PackedCoefficientPreconditioning,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
     canonical_json_sha256,
     coefficient_population_sigmas,
     restore_coefficient_values,
     select_basis_layout_positions,
+    task_basis_autoembedding_packet,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -153,24 +156,38 @@ def _evaluate_complete_microbatch(
                     packet.content_layout,
                     row_positions,
                 )
-                normalized_rows = autoembed_normalized_task_basis_rows(
+                span_packet = task_basis_autoembedding_packet(
+                    PackedBasisRows(
+                        packet.rows.values.index_select(
+                            0,
+                            row_positions,
+                        ),
+                        span_layout.rows,
+                    ),
+                    PackedCoefficientPreconditioning(
+                        population=span_layout.population_sigma,
+                        complete_row_sigma_positions=(
+                            span_layout.population_sigma_positions
+                        ),
+                    ),
+                )
+                normalized_values = autoembed_normalized_task_basis_rows(
                     model,
-                    packet.rows.values.index_select(0, row_positions),
-                    span_layout,
+                    span_packet,
                 )
                 population_sigmas = coefficient_population_sigmas(
-                    normalized_rows.layout.population_sigma,
-                    normalized_rows.layout.population_sigma_positions,
-                    normalized_rows.values,
+                    span_layout.population_sigma,
+                    span_layout.population_sigma_positions,
+                    normalized_values,
                 )
                 accumulate_packed_conditioned_task_basis_metric_span_(
                     prepared,
                     coefficient_metrics,
                     restore_coefficient_values(
-                        normalized_rows.values,
+                        normalized_values,
                         population_sigmas,
                     ),
-                    normalized_rows.layout,
+                    span_layout,
                 )
     return finalize_packed_conditioned_task_basis_metric_accumulators(
         prepared,

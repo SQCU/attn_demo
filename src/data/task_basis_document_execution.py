@@ -17,8 +17,6 @@ from .local_causal_cones import (
     maximal_capacity_partition,
 )
 from .basis_rows import (
-    PackedBasisLayout,
-    basis_row_layout_document_scalar_counts,
     live_scalar_mask,
 )
 from .coefficient_population_preconditioning import (
@@ -27,14 +25,14 @@ from .coefficient_population_preconditioning import (
     restore_coefficient_values,
 )
 from .grouped_reductions import grouped_sum
-from .task_metric_relation import basis_coefficient_metric_cover
+from .model_tensor_packets import BasisAutoembeddingTensorPacket
+from .task_metric_relation import basis_coefficient_row_squared_error
 
 
 class TaskBasisNormalizedRowError(NamedTuple):
     """The exact normalized-coordinate backward operand."""
 
     differentiable_normalized_squared_error: torch.Tensor
-    target_scalar_counts: torch.Tensor
 
 
 def task_basis_document_continuation_schedule(
@@ -68,85 +66,75 @@ def task_basis_document_continuation_schedule(
 
 
 def task_basis_population_normalized_span_error(
-    target_values: torch.Tensor,
+    packet: BasisAutoembeddingTensorPacket,
     normalized_reconstruction_values: torch.Tensor,
-    span_layout: PackedBasisLayout,
-    target_layout: PackedBasisLayout,
 ) -> TaskBasisNormalizedRowError:
     """Measure one aligned bounded span in normalized coordinates.
 
-    Backbone decoding supplies a complete target layout; standalone
-    autoembedding supplies its selected target layout. Both present only live
-    physical rows; per-row scalar validity remains explicit in the layout.
+    Backbone decoding and standalone autoembedding both project their live
+    target span into the same minimal content packet. Per-row scalar validity
+    and document ownership remain explicit in that product.
     Task-coordinate and float64 reporting metrics are deliberately separate:
     constructing them before backward would retain redundant full-row storage
     on the differentiable path.
     """
 
     population_sigmas = coefficient_population_sigmas(
-        span_layout.population_sigma,
-        span_layout.population_sigma_positions,
-        target_values,
+        packet.population_sigma,
+        packet.population_sigma_positions,
+        packet.values,
     )
     normalized_target = precondition_coefficient_values(
-        target_values,
+        packet.values,
         population_sigmas,
     )
-    scalar_capacity = target_values.shape[1]
-    valid_counts = span_layout.rows.valid_counts
-    live = live_scalar_mask(target_values, valid_counts)
+    scalar_capacity = packet.values.shape[1]
+    live = live_scalar_mask(packet.values, packet.valid_counts)
     normalized_output = normalized_reconstruction_values[:, :scalar_capacity]
     squared_error = torch.where(
         live,
         (normalized_target - normalized_output).square(),
         0.0,
     ).sum(1)
-    matched_documents = span_layout.rows.document_ids
-    document_count = target_layout.rows.document_offsets.shape[0] - 1
+    document_count = packet.document_offsets.shape[0] - 1
     return TaskBasisNormalizedRowError(
         differentiable_normalized_squared_error=grouped_sum(
             squared_error,
-            matched_documents,
+            packet.document_ids,
             document_count,
-        ),
-        target_scalar_counts=basis_row_layout_document_scalar_counts(
-            target_layout.rows
         ),
     )
 
 
 def task_basis_task_coordinate_span_squared_error(
-    target_values: torch.Tensor,
+    packet: BasisAutoembeddingTensorPacket,
     normalized_reconstruction_values: torch.Tensor,
-    span_layout: PackedBasisLayout,
-    target_layout: PackedBasisLayout,
 ) -> torch.Tensor:
     """Measure detached task-coordinate document error for telemetry.
 
     Callers schedule this reporting pass only after the differentiable span has
-    completed backward. The shared metric-cover definition retains its bounded
+    completed backward. The shared row-error definition retains its bounded
     float64 accumulation without placing those tensors on the live graph.
     """
 
     population_sigmas = coefficient_population_sigmas(
-        span_layout.population_sigma,
-        span_layout.population_sigma_positions,
-        target_values,
+        packet.population_sigma,
+        packet.population_sigma_positions,
+        packet.values,
     )
     task_output = restore_coefficient_values(
-        normalized_reconstruction_values[:, : target_values.shape[1]],
+        normalized_reconstruction_values[:, : packet.values.shape[1]],
         population_sigmas,
     )
-    task_cover = basis_coefficient_metric_cover(
-        target_values,
+    row_squared_error = basis_coefficient_row_squared_error(
+        packet.values,
         task_output,
-        span_layout,
-        population_sigmas,
+        packet.valid_counts,
     )
     return grouped_sum(
-        task_cover.squared_error,
-        span_layout.rows.document_ids,
-        target_layout.rows.document_offsets.shape[0] - 1,
+        row_squared_error,
+        packet.document_ids,
+        packet.document_offsets.shape[0] - 1,
     )
 __all__ = [
     "TaskBasisNormalizedRowError",

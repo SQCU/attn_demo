@@ -48,7 +48,7 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
-    basis_row_layout_document_scalar_counts,
+    coefficient_row_document_scalar_counts,
     task_basis_population_normalized_span_error,
     task_basis_task_coordinate_span_squared_error,
 )
@@ -87,24 +87,21 @@ def _train_prepared_microbatch(
 ) -> _MicrobatchTrainingReceipt:
     """Backpropagate one compact graph for a physical ragged microbatch."""
 
-    rows = packet.rows
-    scalar_counts = basis_row_layout_document_scalar_counts(
-        rows.layout
+    normalized_output_values = autoembed_normalized_task_basis_rows(
+        model,
+        packet,
+    )
+    scalar_counts = coefficient_row_document_scalar_counts(
+        packet.valid_counts,
+        packet.document_ids,
+        packet.document_offsets.shape[0] - 1,
+    )
+    coefficient_error = task_basis_population_normalized_span_error(
+        packet,
+        normalized_output_values,
     )
     defined_documents = scalar_counts.gt(0)
     safe_scalar_counts = scalar_counts.clamp_min(1).to(torch.float32)
-    normalized_output_rows = autoembed_normalized_task_basis_rows(
-        model,
-        rows.values,
-        packet.content_layout,
-    )
-    target_values = rows.values.to(torch.float32)
-    coefficient_error = task_basis_population_normalized_span_error(
-        target_values,
-        normalized_output_rows.values,
-        normalized_output_rows.layout,
-        normalized_output_rows.layout,
-    )
     normalized_document_mse = (
         coefficient_error.differentiable_normalized_squared_error
         / safe_scalar_counts
@@ -122,10 +119,8 @@ def _train_prepared_microbatch(
             with torch.no_grad():
                 task_document_mse = (
                     task_basis_task_coordinate_span_squared_error(
-                        target_values,
-                        normalized_output_rows.values.detach(),
-                        normalized_output_rows.layout,
-                        normalized_output_rows.layout,
+                        packet,
+                        normalized_output_values.detach(),
                     )
                     / safe_scalar_counts
                 )

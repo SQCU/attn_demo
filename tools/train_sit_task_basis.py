@@ -36,6 +36,10 @@ from codec.task_basis_source_operations import (
     prepare_task_basis_autoencoding_microbatch,
 )
 from src.data.header import (
+    PackedBasisRows,
+    PackedCoefficientPreconditioning,
+    coefficient_row_document_scalar_counts,
+    task_basis_autoembedding_packet,
     task_basis_population_normalized_span_error,
 )
 from src.dnn.modules.task_basis_operations import (
@@ -352,15 +356,30 @@ def _packed_training_cover_round(
             prepared_microbatch.materialization,
             decoder_output.layout.complete_row_storage_positions,
         )
+        metric_packet = task_basis_autoembedding_packet(
+            PackedBasisRows(target_values, decoder_output.layout.rows),
+            PackedCoefficientPreconditioning(
+                population=decoder_output.layout.population_sigma,
+                complete_row_sigma_positions=(
+                    decoder_output.layout.population_sigma_positions
+                ),
+            ),
+        )
         coefficient_error = task_basis_population_normalized_span_error(
-            target_values,
+            metric_packet,
             decoder_output.normalized_values,
-            decoder_output.layout,
-            span.prepared_encoding.decoded_metadata.complete_layout,
+        )
+        complete_rows = (
+            span.prepared_encoding.decoded_metadata.complete_layout.rows
+        )
+        target_scalar_counts = coefficient_row_document_scalar_counts(
+            complete_rows.valid_counts,
+            complete_rows.document_ids,
+            complete_rows.document_offsets.shape[0] - 1,
         )
         coefficient_objective = (
             coefficient_error.differentiable_normalized_squared_error
-            / coefficient_error.target_scalar_counts.clamp_min(1).to(
+            / target_scalar_counts.clamp_min(1).to(
                 coefficient_error.differentiable_normalized_squared_error.dtype
             )
         ).sum()

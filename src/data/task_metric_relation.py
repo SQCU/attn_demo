@@ -9,7 +9,7 @@ import torch
 from .basis_rows import (
     PackedBasisLayout,
     basis_row_layout_document_runtime_scalar_counts,
-    basis_row_layout_document_scalar_counts,
+    coefficient_row_document_scalar_counts,
 )
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
@@ -213,7 +213,7 @@ def finalize_normalized_group_histogram_kl(
     ).sum(1)
 
 
-def _basis_cover_squared_error(
+def basis_coefficient_row_squared_error(
     target_values: torch.Tensor,
     reconstruction_values: torch.Tensor,
     scalar_counts: torch.Tensor,
@@ -267,7 +267,7 @@ def basis_coefficient_metric_cover(
         layout=reconstruction_layout,
         target_values=target_values,
         reconstruction_values=reconstruction_values,
-        squared_error=_basis_cover_squared_error(
+        squared_error=basis_coefficient_row_squared_error(
             target_values,
             reconstruction_values,
             scalar_counts,
@@ -331,8 +331,10 @@ def allocate_task_basis_coefficient_metric_accumulator(
                 document_count * scalar_capacity,
             ),
         ),
-        complete_scalar_counts=basis_row_layout_document_scalar_counts(
-            complete_row_layout
+        complete_scalar_counts=coefficient_row_document_scalar_counts(
+            complete_row_layout.valid_counts,
+            complete_row_layout.document_ids,
+            document_count,
         ),
         total_squared_error_delta=float64_zeros.clone(),
         population_normalized_total_squared_error_delta=float64_zeros.clone(),
@@ -646,6 +648,7 @@ __all__ = [
     "allocate_task_basis_coefficient_metric_accumulator",
     "allocate_normalized_group_histogram_counts",
     "basis_coefficient_metric_cover",
+    "basis_coefficient_row_squared_error",
     "finalize_task_basis_coefficient_metric_accumulator",
     "finalize_normalized_group_histogram_kl",
     "packed_task_metric_coordinate_rows",

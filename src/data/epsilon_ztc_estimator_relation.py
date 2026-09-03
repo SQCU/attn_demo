@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import torch
 
-from .basis_rows import basis_row_layout_document_scalar_counts
+from .basis_rows import coefficient_row_document_scalar_counts
 from .model_tensor_packets import BasisEncoderTensorPacket
 from .packed_literal_interleave import (
     PackedLiteralPrefixLayout,
@@ -152,11 +152,15 @@ def encoder_conditioning_omission_counts(
     complete_row_counts = packet.complete_layout.rows.document_offsets.diff()
     selected_row_counts = packet.rows.layout.document_offsets.diff()
     skipped_row_counts = complete_row_counts - selected_row_counts
-    complete_scalar_counts = basis_row_layout_document_scalar_counts(
-        packet.complete_layout.rows
+    complete_scalar_counts = coefficient_row_document_scalar_counts(
+        packet.complete_layout.rows.valid_counts,
+        packet.complete_layout.rows.document_ids,
+        document_count,
     )
-    selected_scalar_counts = basis_row_layout_document_scalar_counts(
-        packet.rows.layout
+    selected_scalar_counts = coefficient_row_document_scalar_counts(
+        packet.rows.layout.valid_counts,
+        packet.rows.layout.document_ids,
+        document_count,
     )
     skipped_scalar_counts = complete_scalar_counts - selected_scalar_counts
     return PackedEncoderConditioningOmissionCounts(

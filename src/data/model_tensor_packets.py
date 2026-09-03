@@ -40,6 +40,8 @@ def _right_zero_extend(
     values: torch.Tensor,
     column_count: int,
 ) -> torch.Tensor:
+    if values.shape[1] == column_count:
+        return values
     extended = values.new_zeros(values.shape[0], column_count)
     extended[:, : values.shape[1]] = values
     return extended
@@ -69,9 +71,8 @@ def _pack_basis_rows(
 
 
 def _pack_population_sigma(
-    layouts: tuple[PackedBasisLayout, ...],
+    populations: tuple[PackedCoefficientPopulationSigma, ...],
 ) -> tuple[PackedCoefficientPopulationSigma, tuple[int, ...]]:
-    populations = tuple(layout.population_sigma for layout in layouts)
     population_sizes = tuple(
         population.population_root_mean_squares.shape[0]
         for population in populations
@@ -175,21 +176,29 @@ def _complete_basis_layout(
             dtype=torch.int64,
             device=rows.addresses.device,
         ),
-        projection_family_ids=torch.where(
-            rows.refinement_stages.eq(0),
-            rows.refinement_stages.new_full(
-                rows.refinement_stages.shape,
-                COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-            ),
-            rows.refinement_stages.new_full(
-                rows.refinement_stages.shape,
-                REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
-            ),
-        ),
+        projection_family_ids=_basis_row_projection_family_ids(rows),
         population_sigma_positions=(
             coefficient_preconditioning.complete_row_sigma_positions
         ),
         population_sigma=coefficient_preconditioning.population,
+    )
+
+
+def _basis_row_projection_family_ids(
+    rows: PackedBasisRowLayout,
+) -> torch.Tensor:
+    """Project graph stage to the one coefficient-affine family column."""
+
+    return torch.where(
+        rows.refinement_stages.eq(0),
+        rows.refinement_stages.new_full(
+            rows.refinement_stages.shape,
+            COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+        ),
+        rows.refinement_stages.new_full(
+            rows.refinement_stages.shape,
+            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
+        ),
     )
 
 
@@ -262,16 +271,24 @@ class BasisEncoderTensorPacket(NamedTuple):
 
 
 class BasisAutoembeddingTensorPacket(NamedTuple):
-    """Selected coefficient rows sufficient for production affine replay.
+    """The sole minimal selected-row product for production affine replay.
 
     Standalone autoembedding applies the encoder's actual coefficient-row
     embedding and decoder's actual coefficient-row unembedding to the
-    realized rows.  It therefore retains their enriched content layout, but
-    no complete layout, graph field, metadata image, or lazy source route.
+    realized rows. It retains only operands consumed by affine replay and its
+    document loss: coefficient values and widths, document ownership, graph-
+    stage projection family, and the population-preconditioning foreign key.
+    Source addresses and root, node, complete-row, graph, metadata, and lazy
+    source authorities end at packet construction.
     """
 
-    rows: PackedBasisRows
-    content_layout: PackedBasisLayout
+    values: torch.Tensor
+    valid_counts: torch.Tensor
+    document_ids: torch.Tensor
+    document_offsets: torch.Tensor
+    projection_family_ids: torch.Tensor
+    population_sigma_positions: torch.Tensor
+    population_sigma: PackedCoefficientPopulationSigma
 
 
 class PackedBasisCompleteRowRoute(NamedTuple):
@@ -287,26 +304,14 @@ class PackedBasisEncoderPackets(NamedTuple):
     complete_row_route: PackedBasisCompleteRowRoute
 
 
-def _selected_namespace_size(positions: torch.Tensor) -> int:
-    """Return the compact extent covering one selected foreign-key column."""
-
-    match positions.shape[0]:
-        case 0:
-            return 0
-        case _:
-            return int(positions.max().to(device="cpu")) + 1
-
-
 def pack_basis_autoembedding_packets(
     packets: tuple[BasisAutoembeddingTensorPacket, ...],
 ) -> BasisAutoembeddingTensorPacket:
     """Pack selected affine-replay operands without complete authorities.
 
-    Root, node, complete-row, document, and population namespaces are rebased
-    exactly as for ordinary encoder packets.  Their compact extents derive
-    only from the selected foreign keys; this operation neither reconstructs
-    nor retains any complete layout, graph field, metadata image, or source
-    route.
+    Only document and population namespaces survive this boundary, so only
+    their foreign keys are rebased. No selected source address/layout relation
+    is retained or copied, and no device maximum is transferred to the host.
     """
 
     match packets:
@@ -317,38 +322,44 @@ def pack_basis_autoembedding_packets(
         case ():
             raise ValueError("at least one autoembedding packet is required")
 
-    layouts = tuple(packet.content_layout for packet in packets)
-    root_bases = leading_bases(tuple(
-        _selected_namespace_size(layout.rows.root_span_positions)
-        for layout in layouts
-    ))
-    node_bases = leading_bases(tuple(
-        _selected_namespace_size(layout.rows.refinement_node_positions)
-        for layout in layouts
-    ))
-    complete_row_bases = leading_bases(tuple(
-        _selected_namespace_size(layout.complete_row_storage_positions)
-        for layout in layouts
-    ))
     document_bases = leading_bases(tuple(
-        layout.rows.document_offsets.shape[0] - 1 for layout in layouts
+        packet.document_offsets.shape[0] - 1 for packet in packets
     ))
-    population, population_bases = _pack_population_sigma(layouts)
-    rows = _pack_basis_rows(
-        tuple(packet.rows for packet in packets),
-        root_bases,
-        node_bases,
-        document_bases,
+    population, population_bases = _pack_population_sigma(
+        tuple(packet.population_sigma for packet in packets)
     )
+    value_width = max(packet.values.shape[1] for packet in packets)
     return BasisAutoembeddingTensorPacket(
-        rows=rows,
-        content_layout=_pack_basis_layouts(
-            layouts,
-            rows.layout,
-            complete_row_bases,
-            population,
-            population_bases,
-        ),
+        values=torch.cat(tuple(
+            _right_zero_extend(packet.values, value_width)
+            for packet in packets
+        )),
+        valid_counts=torch.cat(tuple(
+            packet.valid_counts for packet in packets
+        )),
+        document_ids=torch.cat(tuple(
+            packet.document_ids + document_base
+            for packet, document_base in zip(
+                packets,
+                document_bases,
+                strict=True,
+            )
+        )),
+        document_offsets=concatenate_offsets(tuple(
+            packet.document_offsets for packet in packets
+        )),
+        projection_family_ids=torch.cat(tuple(
+            packet.projection_family_ids for packet in packets
+        )),
+        population_sigma_positions=torch.cat(tuple(
+            packet.population_sigma_positions + population_base
+            for packet, population_base in zip(
+                packets,
+                population_bases,
+                strict=True,
+            )
+        )),
+        population_sigma=population,
     )
 
 
@@ -358,12 +369,17 @@ def task_basis_autoembedding_packet(
 ) -> BasisAutoembeddingTensorPacket:
     """Bind selected rows directly to the production affine operands."""
 
+    layout = rows.layout
     return BasisAutoembeddingTensorPacket(
-        rows=rows,
-        content_layout=_complete_basis_layout(
-            rows.layout,
-            coefficient_preconditioning,
+        values=rows.values,
+        valid_counts=layout.valid_counts,
+        document_ids=layout.document_ids,
+        document_offsets=layout.document_offsets,
+        projection_family_ids=_basis_row_projection_family_ids(layout),
+        population_sigma_positions=(
+            coefficient_preconditioning.complete_row_sigma_positions
         ),
+        population_sigma=coefficient_preconditioning.population,
     )
 
 
@@ -418,7 +434,9 @@ def pack_basis_encoder_packets(
     node_bases = leading_bases(original_node_namespace_sizes)
     complete_row_bases = leading_bases(complete_row_sizes)
     document_bases = leading_bases(document_sizes)
-    population, population_bases = _pack_population_sigma(complete_layouts)
+    population, population_bases = _pack_population_sigma(tuple(
+        layout.population_sigma for layout in complete_layouts
+    ))
     metadata_width = max(
         packet.metadata_img.values.shape[1] for packet in packets
     )

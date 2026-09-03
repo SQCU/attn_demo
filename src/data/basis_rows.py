@@ -128,20 +128,21 @@ class PackedBasisRows(NamedTuple):
     layout: PackedBasisRowLayout
 
 
-def basis_row_layout_document_scalar_counts(
-    layout: PackedBasisRowLayout,
+def coefficient_row_document_scalar_counts(
+    valid_counts: torch.Tensor,
+    document_ids: torch.Tensor,
+    document_count: int,
 ) -> torch.Tensor:
-    """Sum each document's runtime scalar cardinality from its owned rows."""
+    """Sum explicit coefficient scalar cardinality by document ownership."""
 
-    document_count = layout.document_offsets.shape[0] - 1
     return torch.zeros(
         document_count,
         dtype=torch.int64,
-        device=layout.valid_counts.device,
+        device=valid_counts.device,
     ).index_add(
         0,
-        layout.document_ids,
-        layout.valid_counts.to(torch.int64),
+        document_ids,
+        valid_counts.to(torch.int64),
     )
 
 
@@ -564,7 +565,7 @@ __all__ = [
     "basis_complete_row_membership",
     "basis_complete_row_storage_positions",
     "basis_row_layout_document_runtime_scalar_counts",
-    "basis_row_layout_document_scalar_counts",
+    "coefficient_row_document_scalar_counts",
     "basis_rows_with_values",
     "index_basis_complete_row_members",
     "prepare_basis_complete_row_value_overlay",
