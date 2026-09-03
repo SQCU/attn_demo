@@ -1805,6 +1805,26 @@ the ledger above:
 - Revision `d36e0aee` closes **HAAR-ALGEBRA-01**. Packed low/low and requested
   analysis call one child-address, odd-tail liveness, normalization, and
   orientation-sign functional; their inlined copies are deleted.
+- Revision `6eb9103a` closes **AUDIO-COMPACT-01**, **CHIRP-SELECT-01**, and
+  **CHIRP-ANCESTRY-02**. Finite-product emissions retain per-axis coordinate
+  domains rather than one row per Cartesian node; bounded closure resolves
+  only selected nodes and actual ancestors, and stage coordinates use the
+  required stage-relative prefix shift.
+- Revision `964aaffb` closes **ANALYSIS-PLAN-DUP-01** and the repeated-schedule
+  component of **HAAR-ANALYSIS-01**. Dragon and raster source plans retain the
+  packed Haar analysis schedule authored with their immutable geometry;
+  acquisition projects or consumes that schedule instead of recompiling it.
+  The packed analyzer itself remains live pending the separately named
+  lifetime work.
+- Revision `ad11b489` closes **TEXT-03**. Source-owned text authoring, layout,
+  glyph-count, candidate, reduction, and reducer-workspace arenas are retained;
+  one CPU-authored per-codepoint coverage bound sizes current views without a
+  terminal device read, while retained high-water capacity no longer expands
+  launches.
+- Revision `69590caa` closes **CHUNK-01**. One document-offset projection now
+  supplies contiguous row spans; chunk acquisition slices the aligned product
+  and copies directly into the packet destination, deleting whole-selection
+  scans, reconstructed selections, and indexed scatter.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
