@@ -4642,3 +4642,44 @@ throughput, training, or acceptance claim.
      Haar geometry once with the exact active axis events, lower the complete
      topology once through the shared document lowerer, derive edge-row
      alignment from that product, and delete the private complete compiler.
+251. **TEXT-GLYPH-OFFSET-STORE-RANK-01 — the retained text arena writes one
+     block mask through a scalar Triton pointer.** The r21 run reached
+     coefficient-native TinyStories acquisition and failed compiling
+     `_count_document_glyphs_kernel`: `document == 0` has `BLOCK` lanes while
+     bare `glyph_offsets` is scalar. Commit `ad11b489` introduced the malformed
+     store while replacing the previously executed zero-plus-prefix tensor
+     construction. Preserve the retained GPU arena and exclusive ragged-prefix
+     semantics by indexing the destination with the same block document
+     coordinate; do not restore per-call tensor concatenation, a CPU fallback,
+     or dense rasterization.
+
+     **Resolved statically on 2026-09-03.** The zero write now addresses
+     `glyph_offsets + document` under `document == 0`, so pointer and mask have
+     the same block rank and only program-zero lane-zero writes offset zero.
+     A repository-wide review of all Triton stores found no other definite
+     pointer/mask rank mismatch. No repository source or configuration was
+     executed.
+252. **HAAR-STATISTICAL-COORDINATE-STRIDE-01 — Haar passes strided address
+     columns into repeated population searches.** The r21 log records
+     PyTorch's `searchsorted` warning that the noncontiguous value tensor is
+     copied internally. Haar statistical class and resolution-band coordinates
+     are immutable row-boundary products, not borrowed matrix views. Materialize
+     those two columns contiguously at their source boundary so both sparse and
+     scale-covariant population programs consume the same owned layout without
+     hidden per-search conversion.
+
+     **Resolved statically on 2026-09-03.** `haar_coefficient_row_boundary`
+     now owns a contiguous basis-round column and, for the orientation law, a
+     contiguous orientation column before constructing the statistical
+     coordinate product. No preconditioner branch or fallback was added. No
+     repository source or configuration was executed.
+253. **EPSILON-EDGE-INTEGRAL-SCALAR-RANK-01 — the epsilon edge integrator has
+     an unexecuted scalar/block-one store ambiguity.** Its program index and
+     output pointer are scalar, while the loop-carried log-sum-exp state is
+     initialized with `tl.full((1,), ...)`. Static Triton review therefore
+     cannot establish that storing the resulting block-one value through the
+     scalar edge pointer is admitted. Uniform-PDF execution does not reach this
+     kernel. Resolve this together with the complete-topology consolidation in
+     item 250 and exercise the actual epsilon PDF deployment path; do not add a
+     speculative alternate kernel or claim runtime evidence from the uniform
+     run.

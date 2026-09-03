@@ -71,12 +71,14 @@ def haar_coefficient_row_boundary(
     population coordinate and never selects a model path.
     """
 
-    basis_rounds = rows.addresses[:, 0].to(torch.int64)
+    basis_rounds = rows.addresses[:, 0].to(torch.int64).contiguous()
     match population_class_law:
         case "approximation_detail_v1":
             statistical_class_ids = basis_rounds.ne(0).to(torch.int64)
         case "orientation_v1":
-            statistical_class_ids = rows.addresses[:, 3].to(torch.int64)
+            statistical_class_ids = (
+                rows.addresses[:, 3].to(torch.int64).contiguous()
+            )
     row_shapes = source_shapes.to(
         dtype=torch.float64,
         device=rows.addresses.device,

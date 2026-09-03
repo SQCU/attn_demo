@@ -139,7 +139,7 @@ def _count_document_glyphs_kernel(
         other=0,
     )
     tl.store(glyph_offsets + document + 1, glyph_count, mask=live)
-    tl.store(glyph_offsets, 0, mask=document == 0)
+    tl.store(glyph_offsets + document, 0, mask=document == 0)
 
 
 @triton.jit(
