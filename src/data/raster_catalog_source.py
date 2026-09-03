@@ -80,6 +80,40 @@ class RasterCatalogMemberEncoding(NamedTuple):
     runtime_scalar_count: int
 
 
+class _RasterCatalogDecodedMemberCache:
+    """Catalog-owned memoization of identity-verified native uint8 members.
+
+    A catalog position has one immutable byte range, SHA-256 identity,
+    geometry, and encoding. The first visit validates and decodes that
+    authority; later visits reuse the exact decoded CPU tensor. The cache is
+    bounded by the finite catalog cardinality and neither changes source
+    identity sampling nor introduces another sampled-field representation.
+    """
+
+    def __init__(self, member_count: int) -> None:
+        self._members: list[torch.Tensor | None] = [None] * member_count
+
+    def find(self, position: int) -> torch.Tensor | None:
+        return self._members[position]
+
+    def retain(self, position: int, values: torch.Tensor) -> torch.Tensor:
+        match self._members[position]:
+            case torch.Tensor() as retained:
+                return retained
+            case None:
+                self._members[position] = values
+                return values
+
+    def resolved(self, position: int) -> torch.Tensor:
+        match self._members[position]:
+            case torch.Tensor() as retained:
+                return retained
+            case None:
+                raise RuntimeError(
+                    f"raster catalog member {position} was not decoded"
+                )
+
+
 class RasterCatalogSource(NamedTuple):
     """One opened immutable catalog with no checkout-relative identities."""
 
@@ -94,6 +128,7 @@ class RasterCatalogSource(NamedTuple):
     encoding_positions: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
+    decoded_members: _RasterCatalogDecodedMemberCache
 
 
 class RasterCatalogSchedule(NamedTuple):
@@ -455,10 +490,12 @@ def open_raster_catalog_source(
         catalog_blob.name,
         maximum_byte_length=catalog_blob.byte_length,
     )
+    columns = _raster_catalog_columns(dataset, catalog_blob, payload)
     return RasterCatalogSource(
         dataset,
         configuration.query_depth,
-        *_raster_catalog_columns(dataset, catalog_blob, payload),
+        *columns,
+        _RasterCatalogDecodedMemberCache(columns[4].shape[0]),
     )
 
 
@@ -577,29 +614,43 @@ def materialize_raster_catalog_sampled_fields(
     )
     target_device = torch.device(device)
     position_values = unique_positions.tolist()
+    missing_positions = tuple(
+        position
+        for position in position_values
+        if source.decoded_members.find(position) is None
+    )
     payloads = tuple(
         torch.empty(
             int(source.byte_lengths[position]),
             dtype=torch.uint8,
             pin_memory=target_device.type == "cuda",
         )
-        for position in position_values
+        for position in missing_positions
     )
-    read_dataset_ranges(
-        source.dataset,
-        tuple(
-            DatasetByteRange(
-                source.payload_blob.name,
-                int(source.byte_offsets[position]),
-                int(source.byte_lengths[position]),
+    match payloads:
+        case ():
+            pass
+        case _:
+            read_dataset_ranges(
+                source.dataset,
+                tuple(
+                    DatasetByteRange(
+                        source.payload_blob.name,
+                        int(source.byte_offsets[position]),
+                        int(source.byte_lengths[position]),
+                    )
+                    for position in missing_positions
+                ),
+                payloads,
             )
-            for position in position_values
-        ),
-        payloads,
-    )
+    for position, payload in zip(missing_positions, payloads, strict=True):
+        source.decoded_members.retain(
+            position,
+            _decode_catalog_member(source, position, payload),
+        )
     unique_decoded = tuple(
-        _decode_catalog_member(source, position, payload)
-        for position, payload in zip(position_values, payloads, strict=True)
+        source.decoded_members.resolved(position)
+        for position in position_values
     )
     decoded = tuple(
         unique_decoded[int(position)] for position in document_to_unique
