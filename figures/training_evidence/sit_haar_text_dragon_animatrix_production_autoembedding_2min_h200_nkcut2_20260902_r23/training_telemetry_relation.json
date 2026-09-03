@@ -1,0 +1,46 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-03T05:14:01.430072+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "5f7126f041bd93b428c7ad38dae2012e16f2aaedd2c25faf0d74b70a9b854d13",
+  "telemetry": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        164.84163477900438
+      ],
+      "mean": [
+        3.8825152022325065
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        164.84163477900438
+      ],
+      "mean": [
+        0.8603357672691345
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        164.84163477900438
+      ],
+      "mean": [
+        0.0
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/training_overview.png",
+  "latest_training_step": 1,
+  "latest_training_seconds": 164.84163477900438
+}

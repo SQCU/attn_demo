@@ -1560,6 +1560,43 @@ workspace, and parameter ownership.  An intervention closes an identifier
 only by replacing all callers with the single shared algebra and deleting its
 old relation, not by adding a fallback or a second path.
 
+### 2026-09-02 first removal-wave execution evidence
+
+Revision `f7228c76` replaced the serial selected-text event/search reduction,
+duplicate selected-layout carriers and PDF checks, complete-before-budget
+finite-product row lowering, and raster-support-expanding Haar synthesis.
+Revision `580c84bb` corrected the separately recorded HAAR-SYNTH-02 scalar
+layer-origin load.  Revision `26a65320` was pushed to a clean detached ws-1
+worktree and executed through the ordinary three-source production-
+autoembedding trainer and its complete initial/middle/final evaluator.
+
+The retained r23 artifact is under
+`figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/`.
+It publishes all eight requested identities for TinyStories, Dragon, and the
+Animatrix raster catalog.  The text target render contains its authored text;
+therefore the coefficient-native text analyzer and the new shared packed
+inverse synthesize a recognizable source target rather than an empty or
+chromatically unrelated field.  The inverse compiled and completed every
+checkpoint presentation.
+
+Cold native and shape-specialized compilation consumed the configured
+two-minute training interval, so this artifact contains one 640-document
+optimizer update and does not establish steady-state throughput.  That one
+update nevertheless moved the same fixed evaluation population as follows:
+
+| source | initial coefficient MSE | final coefficient MSE | initial spatial-correlation error after inverse synthesis | final spatial-correlation error after inverse synthesis |
+|---|---:|---:|---:|---:|
+| TinyStories | 0.8471197041 | 0.7827644649 | 1.1211851767 | 0.5935251519 |
+| Dragon | 0.2565891086 | 0.2378145061 | 1.2013488301 | 0.8051020118 |
+| Animatrix raster | 0.1341409580 | 0.1244007359 | 1.2112074070 | 0.5701278684 |
+
+This evidence closes the compile failure HAAR-SYNTH-02 and establishes the
+functional direction of the first removal wave.  It does not close the
+runtime objective, TEXT-03, CHIRP-REQUEST-01, or the remaining selection and
+source-acquisition errors.  A longer revision-named run with the now-populated
+native/Triton caches is required to measure update throughput and multiple-
+update color/shape behavior.
+
 ## Completed compact series06 production-autoembedding evidence
 
 Revision `3c840a6a40a42fd7beb3c328a8159e5a6879706b` evaluated the immutable

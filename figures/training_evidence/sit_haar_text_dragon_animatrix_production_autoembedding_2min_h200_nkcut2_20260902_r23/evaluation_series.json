@@ -1,0 +1,19 @@
+{
+  "format": "sit_task_basis_evaluation_series_v25_document_row_budget_distribution_model_reconstruction_mse_histogram_kl",
+  "status": "complete",
+  "evaluation_scope": "joint_source",
+  "checkpoint_directory": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23",
+  "configuration": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23.json",
+  "checkpoints": {
+    "initial": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/initial.pt",
+    "middle": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/middle.pt",
+    "final": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/final.pt"
+  },
+  "reports": {
+    "initial": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/initial/eval.json",
+    "middle": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/middle/eval.json",
+    "final": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/final/eval.json"
+  },
+  "training_trajectory": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_2min_h200_nkcut2_20260902_r23/training_trajectory.json",
+  "maximum_training_seconds": 120.0
+}
