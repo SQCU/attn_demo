@@ -1835,6 +1835,12 @@ the ledger above:
   transfers are deleted. Raster already consumes the same full-plan/interval
   contract; its plan-time catalog-member deduplication is not active-document
   rediscovery.
+- Revision `b6403a1a` closes **PACKET-01**. Document-offset tails and population
+  foreign keys are concatenated first and rebased by one packed owner
+  relation; document IDs follow from that one packed offsets authority. The
+  source-group tensor additions and iterative offsets pack are deleted, while
+  the packet boundary retains its one shared packed stage-to-affine-family
+  projection.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
