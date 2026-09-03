@@ -1145,6 +1145,403 @@ Packet composition also attaches enriched layout columns to the already
 packed selected row relation instead of independently packing the same eight
 row columns a second time.
 
+## 2026-09-02 named algorithmic-error inventory before intervention
+
+> "there are multiple algorithmic errors. identify, name, and document all of
+> them before intervening upon any of them."
+>
+> — User, 2026-09-02, current session
+
+This section freezes the source-and-history audit at committed revision
+`46337597`.  That revision has not been executed: its new packed Haar analyzer
+is source-addressed but unverified.  No implementation intervention described
+below is authorized to precede this inventory's commit.  If a later source
+inspection discovers another algorithmic error while correcting one of these,
+the new error is added to this ledger before its implementation is changed.
+
+The word *error* here means that the implementation computes the intended
+relation through an asymptotically larger relation, repeats immutable planning
+as dynamic tensor work, serializes independent documents/generators, creates a
+host synchronization to discover a size or fact already owned by the plan, or
+duplicates an algebra under a source-specific name.  A merely small kernel,
+an irreducible external-record loop, and source-authored terminal rendering are
+not promoted into algorithmic defects without that evidence.
+
+### Measurement frame and corrections
+
+The retained r15 profile completed two updates with 190,889 ordinary kernel
+launches, 7,736 stream synchronizations, and 15,619 asynchronous copies: about
+95,445 launches and 3,868 synchronizations per update.  The retained r18
+profile completed three updates with 29,998 launches, 2,558 synchronizations,
+and 2,739 asynchronous copies: about 9,999 launches, 853 synchronizations, and
+913 copies per update.  Stream synchronization consumed 13.116 seconds, or
+86.1 percent of its CUDA API time.  The selected text-Haar native-cell kernel
+alone consumed 7.187 seconds over seven calls, 81.6 percent of measured GPU
+kernel time.  The intervening commits therefore removed about 89.5 percent of
+launches and 78 percent of synchronizations, but did not remove the dominant
+text algorithm or the remaining preparation barriers.
+
+Two comparison errors are also named so they are not reused as explanations:
+
+1. **MEASURE-01 — update-count denominator conflation.**  The August 23
+   `ed729f46` diagnostic used physical microbatches of four documents.  Its
+   reported 2,059 updates in 120 seconds is about 68.6 documents/second, not
+   thousands of 640-document updates per second.  Its value is proof of the
+   direct rectangular coefficient algebra and of staging preparation once.
+   It is not a like-for-like document-throughput baseline.
+2. **MEASURE-02 — diagnostic telemetry treated as production cadence.**  The
+   r13--r18 profiles publish telemetry every update; the production default is
+   every sixteen updates.  The profiles identify mechanisms and relative
+   costs, not an exact production rate.  This qualification does not erase the
+   real regression: the last retained 320/640-document reference at
+   `9402b989` reports 1,695.521867 documents/second, while the latest executed
+   r17 predecessor aggregated about 79.1 documents/second.
+
+### Present shared preparation, selection, and ordering errors
+
+1. **LAYOUT-01 — dynamic reconstruction of immutable compact-Haar geometry.**
+   `compile_compact_haar_task_basis_layout` rebuilds document planes and
+   63-bit block chunks for every source group in both covers.  It applies
+   separate dynamic boolean compactions to seven plane columns and three block
+   columns.  The ordinary three-Haar-source update therefore compiles the same
+   schedule class six times, paying `O(DL + 63P)` work, allocations, and about
+   ten shape-discovery barriers per compile.  Source-invariant orientation,
+   level, and chunk patterns belong to retained configuration realization;
+   only document-dependent extents belong to the microbatch.
+2. **LAYOUT-02 — duplicate selected-layout products and dead authority.**
+   `CompactHaarTaskBasisSelection` and integration-owned
+   `_TaskBasisLayoutSelection` carry the identical pair of rows and complete
+   positions, yet the integration layer unloads and repacks one into the
+   other.  `PackedCompactHaarTaskBasisLayout.descriptor_width` is unread and
+   `_compact_haar_complete_row_positions` has no callers.  These products make
+   two apparent owners for one relation.
+3. **PDF-01 — draw-time revalidation of construction-owned facts.**
+   `_compact_coefficient_race_operands` recomputes owner IDs, contiguity,
+   power-of-two, exact-limit, positivity, and finiteness predicates on every
+   draw.  `torch.equal` and explicit device-to-host booleans turn immutable
+   layout/PDF facts into synchronization points.  The uniform path separately
+   revalidates equality, and its prefix allocator reads the terminal GPU
+   offset back to the host.
+4. **PDF-02 — bucketed and triply sorted nonuniform race realization.**
+   `_ragged_equal_length_bucket_cumsum` enumerates distinct slot lengths on
+   the host and performs a nonzero/cumsum/index-copy sequence for each length.
+   `compact_coefficient_row_race_prefix` then performs three stable full-row
+   sorts followed by dynamic compaction.  The algebraic PDF is valid, but the
+   realization is `O(K log K + sum(bucket work))` and serial in the number of
+   distinct lengths.
+5. **PDF-03 — block-constant compact PDF mistaken for the complete PDF
+   contract.**  `_selected_only_layout_preparation` admits only uniform and
+   fine-to-coarse block PDFs.  Epsilon-ZTC and any arbitrary PDF over complete
+   rows fall back to complete layout construction and value folding before
+   selection.  The public PDF-plus-budget relation is therefore semantically
+   single, while its bounded pre-read implementation is not producer-complete.
+   A complete-row PDF must be addressable against an implicit layout without
+   requiring the values it will decide whether to read.
+6. **BUDGET-01 — full hash-capacity budget compaction.**
+   `select_activation_rank_node_budget` dynamically compacts several table
+   columns and rereads the terminal race offset.  It processes table capacity
+   rather than the occupied activation relation.  The scalar-budget longest-
+   causal-prefix algebra is correct; its storage reduction is not count-owned.
+7. **CLOSURE-01 — raw-contribution-sized ancestor table followed by empty-slot
+   lowering.**  Compact closure host-synchronizes raw ancestor contribution
+   counts and mandatory terminals, allocates and clears fresh power-of-two hash
+   tables, then applies search, address, stage, and budget operations to every
+   table slot before filtering empties.  Capacity is 2--4 times the raw
+   contribution upper bound, and overlapping ancestors can make it far more
+   than four times the unique closure.  The measured insertion kernel is
+   inexpensive; downstream capacity-wide eager work is the defect.
+8. **ORDER-01 — host-sized 63-bit causal-key packing.**
+   `_compact_haar_causal_radix_key` launches four maxima, copies them to the
+   host, packs a single int64 key, and invokes a full CUB sort.  It fails when
+   otherwise valid lexicographic fields require more than 63 bits.  The
+   generalized Morton rank itself is no longer the eager bottleneck; causal
+   order must remain a tuple/radix relation without a host-derived word-size
+   ceiling.
+9. **PLAN-01 — selection and source planning repeated per cover.**
+   `_compile_haar_task_basis_source_layout` does not use the retained layout
+   template authority for compact layouts.  Every cover repeats layout,
+   policy, and source-plan work.  Document realization can vary; immutable
+   source schedules and policy validation cannot.
+10. **PRECOND-01 — population programs interpreted and validated per group.**
+    `_bind_scale_covariant_coefficient_preconditioning` scans rows once per
+    configured class, evaluates its polynomial, and synchronously revalidates
+    domain and factor predicates.  `_direct_configured_population_positions`
+    scans all rows once per population entry and validates the match count;
+    `_pack_coefficient_population_sigma` recreates tiny tensors.  These are
+    finite configuration programs and should compile once to indexed algebra,
+    while retaining the exact row foreign key and declared population law.
+11. **PACKET-01 — group-fragmented packet construction.**
+    `allocate_basis_autoembedding_packet` issues separate small operations per
+    source group for counts, IDs, projection families, population positions,
+    and offsets.  It re-derives the projection family from a stage predicate
+    already known by selection.  Packet storage is now bounded, but one packed
+    relation is still assembled as `O(G)` launch families.
+12. **CHUNK-01 — whole-selection rescans for each oversized acquisition
+    chunk.**  The cold oversized path applies `nonzero` over every selected row
+    and reindexes every layout column for every chunk.  Document offsets admit
+    direct spans; the current form is `O(number_of_chunks * N)`.
+
+### Present Haar and source-acquisition errors
+
+13. **TEXT-01 — serial selected-Haar event evaluation.**
+    `_accumulate_selected_text_native_cells_kernel` loops every reduced native
+    cell and value lane over `1 + 3L` Haar events.
+    `accumulate_selected_haar_rectangle_event_tl` then loops candidate basis
+    cells and performs a lexicographic binary search through selected keys for
+    every candidate, with nested device loops and atomics.  Its cost is
+    `Theta(native cells * lanes * levels * candidates * log(selected rows))`.
+    Exact-dyadic text cells still execute the general odd-tail interval
+    recurrence.  At 1.027 seconds per call and 81.6 percent of r18 GPU time,
+    this is the measured dominant live error.  Launch fusion in `c90d3e13`
+    fused the enclosure but not the algorithm.
+14. **TEXT-02 — selected identity is sorted and uniqued a second time.**
+    `materialize_requested_text_haar_values` constructs five-column keys and
+    applies `torch.unique(dim=0)` even though selected compact rows already
+    have unique scalar identities and causal order.  Membership should consume
+    that identity, not invent another wide comparison relation.
+15. **TEXT-03 — per-group scene workspace allocation and redundant transport.**
+    TinyStories allocates dozens of CUDA workspace tensors per source group,
+    obtains two output sizes through device-to-host reads, transfers record,
+    identity, scene, query, depth, and background relations in separate
+    directions, and reads the authored integer terminal offset to allocate the
+    scene.  The counted arena is bounded, but it is not run-owned or filled
+    through one packed transport.
+16. **ACTIVE-01 — rediscovery of documents guaranteed active by roots.**
+    TinyStories, Dragon, and raster acquisition unique/sort selected document
+    IDs and copy them to the CPU on the normal full-group path.  Mandatory
+    stage-zero rows already prove every planned document active.  Discovery is
+    needed only after an oversized chunk projection, not for ordinary groups.
+17. **RASTER-01 — duplicate raster document projection and fresh staging.**
+    Integration copies selected raster document IDs to the CPU, and the raster
+    materializer independently copies the same IDs again.  Shapes/counts and
+    later schedule geometry cross back to the device.  A fresh pinned raster
+    staging allocation is also made for every group.  The former per-document
+    pageable transfers are fixed; this duplicate normal-path projection is
+    not.
+18. **HAAR-ANALYSIS-01 — acquisition-owned schedule and pyramid lifetime.**
+    The new `packed_haar_analysis_schedule` rebuilds an `O(DL)` CPU schedule,
+    transfers its tensors, and allocates an approximately one-third-source-size
+    pyramid for every Dragon/raster call or chunk.  Statistics would build the
+    same pyramid again.  Schedule ownership belongs to the plan and the
+    pyramid should be consumed by all selected/statistical projections in its
+    lifetime.
+19. **HAAR-ALGEBRA-01 — duplicated odd-tail child law inside the new analyzer.**
+    `_packed_haar_low_low_kernel` and `_selected_packed_haar_values_kernel`
+    independently encode child-presence weights and signs.  Even if their
+    present formulas agree, this is two authorities for the same boundary law.
+20. **HAAR-SUPPORT-01 — live singleton inverse-support incidence expansion.**
+    `requested_haar_raster_support`, `_requested_haar_axis_weights`, and
+    `requested_haar_point_weights` expand selected coefficients over raster
+    support, perform unique/repeat operations, read a maximum depth to the
+    host, and loop levels.  Their worst cost is `Theta(K * raster area)`.
+    They survive solely under Haar synthesis and must disappear with the
+    incidence consumer, not become an alternate analyzer.
+21. **HAAR-SYNTH-01 — per-document, per-band scatter synthesis.**
+    `haar_source_form.py` reads shape scalars on the host, loops documents and
+    `1 + 3L` bands, applies `nonzero`, expands every coefficient's pixel
+    support, and scatter-adds.  Its work is `Theta(sum selected support area *
+    lanes)` with at least document-plus-band-many dynamic synchronization
+    points.  One packed inverse pyramid is the shared inverse algebra.
+22. **HAAR-STATS-01 — full transform recomputation for statistics.**
+    `haar_population_band_statistics` independently rebuilds the complete
+    approximation pyramid and then creates owner vectors, float64 copies, and
+    per-level reductions.  It currently has no external caller; if restored,
+    it must consume a retained transform rather than create a second analyzer.
+23. **HAAR-COMPLETE-01 — singleton split-and-repack complete lowering.**
+    `compile_haar_task_basis_layout` copies shapes, levels, and widths to the
+    host, compiles one explicit singleton layout per document, and repacks the
+    results.  Compact uniform/fine-to-coarse training avoids it, but
+    epsilon-ZTC and complete-frontier consumers reenter `O(all complete rows)`
+    lowering because of PDF-03.
+24. **DRAGON-01 — acquisition-time plan reconstruction.**
+    Dragon unique/sorts request documents, copies them to the host, rebuilds
+    active tuples, shapes, levels, and the Haar schedule per chunk, and redraws
+    and retransfers document parameters rather than retaining the planned
+    parameters.
+25. **DRAGON-02 — eager coordinate chain before the renderer.**
+    `sample_dragon_packed_raster_positions` chunks points in Python and issues
+    many ordinal-to-row/column/XY tensor operations before each Triton render.
+    Ordinal/document-to-coordinate mapping belongs in the packed renderer.
+26. **DRAGON-03 — GPU terminal offset used to size a known dense field.**
+    `materialize_dragon_evaluation_sampled_fields` reads
+    `raster_offsets[-1]` back to Python to allocate an ordinal range although
+    the plan's Python shapes already determine the total.
+
+### Present finite-product chirplet errors
+
+27. **CHIRP-PLAN-01 — complete coefficient lowering before a bounded budget.**
+    `_analysis_blocks_and_roots`, `_axis_geometry`, and
+    `compile_finite_product_task_basis_document_plan` enumerate every document,
+    block, root, frequency, emitted pyramid node, address, and topology before
+    the 4,096-row selection.  `compile_finite_product_chirplet_structure`
+    additionally loops documents and roots, reads device scalars, and repeats
+    coordinates over all frequencies.  Complexity and storage are
+    `Theta(number of complete coefficient rows * rank)`.  Unlike bounded Haar,
+    audio, motion, and pulse always enter this path.  This is the central
+    four-source acceptance error.
+28. **CHIRP-REQUEST-01 — host-serialized request lowering.**
+    `compile_finite_product_task_basis_value_request` and
+    `compile_finite_product_chirplet_requested_values` unique/sort, copy
+    document/generator sets to the host, and build nested Python relations.
+    Acquisition projection removed full-group value reads but not the dynamic
+    document/generator planner.
+29. **CHIRP-SUPPORT-01 — inverse-butterfly incidence expansion.**
+    `_requested_emission_root_relation` and
+    `compile_finite_product_pyramid_requested_values` enumerate emissions,
+    remaining stages, axes, detail branches, and approximation coordinates,
+    then unique/sort/scatter the resulting relation.  Worst relation size grows
+    as `Theta(K * 2^(refined axes/depth))`.  This is the finite-product analogue
+    of the deleted Haar support-incidence analyzer; it must become a packed
+    approximation pyramid plus selected-row functional.
+30. **CHIRP-BLOCK-01 — dense candidate-coordinate block restoration.**
+    `finite_product_requested_source_block_relation` materializes
+    `unique blocks * block volume * rank` coordinate candidates, filters and
+    uniques them.  `restore_finite_product_requested_source_blocks` then loops
+    documents, reads device counts, and allocates dense zero-padded blocks.
+    Boundary masks belong in one packed block kernel; the candidate relation
+    should not exist.
+31. **CHIRP-ANALYSIS-01 — per-document/per-generator FFT and pyramid replay.**
+    `analyze_selected_finite_product_chirplets` loops host-copied document and
+    generator IDs, analyzes separately, searches roots, and applies a separate
+    reduction.  Independent heterogeneous blocks/windows must share a packed
+    transform and selected-pyramid evaluation.
+32. **CHIRP-VALUE-01 — post-analysis scalar-sized regrouping.**
+    `materialize_requested_finite_product_task_basis_values` reads maximum
+    scalar capacity to Python and pads/copies grouped outputs after analysis,
+    although requested-row layout already owns packed destinations.
+33. **CHIRP-SYNTH-01 — per-document/per-root dense inverse reconstruction.**
+    Finite-product synthesis loops documents and roots, applies `nonzero`,
+    recompiles pyramids, creates dense root coefficient tensors, inverse-
+    transforms them, and slices with GPU extents converted to Python.  It
+    duplicates analysis planning and costs the complete padded source plus
+    root-many dense grids during checkpoint evaluation.
+34. **AUDIO-PLAN-01 — microbatch reconstruction of complete window authority.**
+    `plan_audio_chirplet_source`,
+    `compile_audio_chirplet_window_analysis_authority`, and
+    `compile_audio_chirplet_window_pyramid_structure` nest document, family,
+    generator, emission, window, and epoch loops, read GPU offsets, create many
+    small tensors, and repeatedly compile identical pyramid templates.
+35. **AUDIO-ANALYSIS-01 — generator-serialized window requests and spectra.**
+    `compile_audio_chirplet_pcm_request` constructs an inverse-support relation
+    per generator, and `materialize_audio_chirplet_requested_generator_rows`
+    reconstructs/demodulates windows and launches FFTs separately per
+    generator.  Requested windows/families admit one packed transform.
+36. **AUDIO-SYNTH-01 — source-specialized duplicate finite-product inverse.**
+    `audio_chirplet_synthesis.py` repeats document/window selection, pyramid
+    compilation, dense coefficient slots, and generator inverse transforms.
+    Audio overlap-add is a legitimate terminal source operation; pyramid and
+    block inversion are not audio-specific and must use the shared inverse.
+37. **DONOR-01 — repeated linear catalog and manifest joins.**
+    `audio_opus_donor.py` scans the duration catalog once per document and the
+    full manifest once per bitrate and document, for
+    `Theta(D * catalog + bitrates * D * manifest)` CPU work.  The immutable
+    donor artifact must own indexed joins once.
+38. **MOTION-01 — per-document dispatch plus full-depth support expansion.**
+    Motion acquisition copies active documents to the host and calls the
+    source once per document.  `_motion_clean_field_positions` uniques
+    bilinear supports, then repeats every support across the full volume depth,
+    producing `Theta(requested support * depth)` intermediates rather than a
+    packed document-aware renderer/reduction.
+39. **PULSE-01 — full-volume rendering hidden behind sparse acquisition.**
+    `_scan_pulse_coordinates` renders the full `D x H x W` scene for every
+    unique pulse, constructs receiver-element-by-all-voxel distance and
+    propagation matrices, then applies requested-coordinate waveform halos.
+    Its cost is
+    `Theta(pulses * voxel count * channels + elements * voxel count +
+    requested coordinates * waveform length)`, directly contradicting sparse
+    selected-coordinate acquisition.  Pulse acquisition also copies active
+    documents to the host and dispatches per document.
+
+### Unexecuted revision risks, not yet claimed as confirmed errors
+
+Revision `46337597` replaces the former raster/Dragon analyzer with
+`_packed_haar_low_low_kernel`, `_selected_packed_haar_values_kernel`, and a
+packed approximation pyramid.  Static inspection finds its origins, band
+mapping, roots, and odd-tail masks internally consistent, but there is no JIT,
+behavioral, gradient, or performance evidence at this revision.  The audit
+therefore records these risks without converting them into findings:
+
+- vector fixed-step owner search, two-dimensional accumulator tiles, masked
+  sentinel-arena loads, and variable document-count specialization may fail to
+  compile or may compile pathologically;
+- the empty logical arena allocates one uninitialized sentinel row and depends
+  entirely on correct masks;
+- accumulation is hard-coded to float32 and supplies no differentiable source
+  transform, presently acceptable only because targets are source constants;
+- fused multiply-add/reassociation can change final bits relative to the four
+  sequential eager `index_add` passes;
+- the schedule constructor will silently synchronize/copy if a future caller
+  supplies CUDA shape/level operands, although current callers supply CPU
+  operands.
+
+These risks must be resolved by authorized end-to-end metric evidence after
+the inventory commit, not by describing the revision as already validated.
+
+### Removed algorithmic errors retained as causal history
+
+The following errors were already removed before the current inventory.  They
+remain named so they cannot be accidentally restored or confused with live
+causes:
+
+- **REMOVED-01:** complete dense Haar enumeration and value acquisition before
+  a bounded uniform/fine-to-coarse budget (`326cc515`, `9b45510f`,
+  `44a4c3e6`, `85956c9f`).
+- **REMOVED-02:** replanning, PDF selection, budget closure, preconditioning,
+  and allocation once per acquisition shard rather than once per source group
+  (`0188999f`).
+- **REMOVED-03:** explicit ancestor expansion plus sort/unique and repeated
+  stable row ordering, replaced by bounded activation closure (`67db7fe1`).
+- **REMOVED-04:** shape/stage loops around event-wise Morton scheduling,
+  replaced by the shared heterogeneous dyadic rank (`39834f44`).
+- **REMOVED-05:** full-group selection relowering before value acquisition;
+  selected rows now remain one immutable product (`0b998dd7`).
+- **REMOVED-06:** repeated compact maximum-depth and allocation-capacity host
+  reads (`78cc830c`).
+- **REMOVED-07:** acquisition of documents with no requested rows
+  (`21867fb2`).
+- **REMOVED-08:** dense text rasterization, unbounded text-incidence products,
+  and Python-sharded text Haar evaluation (the counted native-cell path).
+- **REMOVED-09:** Dragon-only Haar support-incidence analysis (`254c9f6b`).
+- **REMOVED-10:** per-document pageable raster transfers (`c3a00676`).
+- **REMOVED-11:** standalone `N x H` carriers, two H-by-H transforms per row,
+  and roughly forty backwards per optimizer update (`856cb2f3`).
+- **REMOVED-12:** duplicate coefficient packets, duplicate normalized-loss
+  masks, and task metrics retained in the differentiable graph (`d27580f1`,
+  `df2492dc`, `7469f5ae`).
+- **REMOVED-13:** BF16 masterless parameter updates and per-parameter unfused
+  optimizer publication (`d881602a` and its preceding FP32-master recovery).
+- **REMOVED-14:** acquisition-time scans of every finite-product generator or
+  document after selection (`7092a357`, `21867fb2`).  Complete preselection
+  planning and per-request generator serialization remain live as
+  CHIRP-PLAN-01 and CHIRP-REQUEST-01.
+
+### Explicit non-errors and responsibility boundaries
+
+External record enumeration in `pack_audio_clips` and
+`read_tinystories_record_batch` describes distinct byte ranges and culminates
+in one packed multi-range read; it is not coefficient-path specialization.
+TinyStories record decoding and hashing remain source-owned CPU work whose
+cost is proportional to documents and bytes; it is not presently isolated as
+the dominant algorithm.  Recomputing population sigma lookup after backward
+is intentional lifetime control, not duplicated differentiable work.
+Document-local terminal presentations and metric reductions are secondary
+evaluation latency; their coefficient synthesis dependencies are already
+named above, while source-authored rendering itself is not a model branch.
+
+The fixed-round keyed swap-or-not permutation is a bijection under the
+repository's finite counter-random replay law.  It is not a literal uniform
+draw over all `N!` permutations.  That distinction is recorded as a
+distribution-law caveat, not declared a repository-contract defect without a
+stronger authoritative sampling law.
+
+This inventory determines intervention order by direct evidence and
+asymptotic severity: TEXT-01 first; CHIRP-PLAN-01 before any four-source run;
+then CHIRP-SUPPORT-01 and CHIRP-BLOCK-01; PULSE-01; shared packed Haar inverse
+synthesis and deletion of HAAR-SUPPORT-01; and finally retained schedule,
+workspace, and parameter ownership.  An intervention closes an identifier
+only by replacing all callers with the single shared algebra and deleting its
+old relation, not by adding a fallback or a second path.
+
 ## Completed compact series06 production-autoembedding evidence
 
 Revision `3c840a6a40a42fd7beb3c328a8159e5a6879706b` evaluated the immutable
