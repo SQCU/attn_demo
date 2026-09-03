@@ -499,25 +499,45 @@ def materialize_requested_dragon_haar_values(
 ) -> torch.Tensor:
     """Evaluate a selected Haar request through one packed Dragon support."""
 
+    request_document_ids = request.document_ids.to(
+        dtype=torch.int64,
+        device=source.execution.device,
+    )
+    match request_document_ids.shape[0]:
+        case 0:
+            return torch.empty(
+                (0, source.authority.channels),
+                dtype=source.execution.dtype,
+                device=source.execution.device,
+            )
+    active_document_ids, local_document_ids = torch.unique(
+        request_document_ids,
+        sorted=True,
+        return_inverse=True,
+    )
+    active_documents = tuple(
+        plan.documents[position]
+        for position in active_document_ids.to(device="cpu").tolist()
+    )
     shapes = torch.tensor(
-        tuple(document.shape for document in plan.documents),
+        tuple(document.shape for document in active_documents),
         dtype=torch.int64,
         device=source.execution.device,
     )
     levels = torch.tensor(
-        tuple(document.levels for document in plan.documents),
+        tuple(document.levels for document in active_documents),
         dtype=torch.int64,
         device=source.execution.device,
     )
     support = requested_packed_haar_raster_support(
         request.addresses.to(device=source.execution.device),
-        request.document_ids.to(device=source.execution.device),
+        local_document_ids,
         shapes,
         levels,
     )
     sampled = sample_dragon_packed_raster_positions(
         source,
-        plan.documents,
+        active_documents,
         support.raster_positions,
         support.raster_document_ids,
     )
