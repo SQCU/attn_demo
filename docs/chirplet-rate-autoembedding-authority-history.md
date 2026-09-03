@@ -3872,3 +3872,648 @@ header, audio donor-prior module, source integration module, and standalone
 autoembedding trainer. The remote worktree was clean and was removed after the
 receipt. This establishes importability only; it makes no numerical,
 throughput, training, or acceptance claim.
+
+199. **TEXT-ODD-TAIL-BACKGROUND-NORMALIZATION-01 — analytic text background
+     uses a full-dyadic root shortcut beside the generalized Haar law.** The
+     revised selected-row functional evaluates glyph rectangles with the
+     shared odd-tail interval weights, but still initializes each root
+     coefficient with `2**level * background`. That scale is valid only when
+     both root axes span exactly `2**level` live leaves. Initialize the
+     constant background through the same two axis interval functionals over
+     the actual document extent; clipped and unary tails must not acquire a
+     second normalization law.
+200. **TEXT-PRIVATE-HAAR-FUNCTIONAL-01 — a source reaches into a private Haar
+     primitive after deleting its duplicate.** The direct text join imports
+     `_haar_axis_interval_weight_sum_tl` from `haar.py`. Give the one shared
+     interval functional a public coefficient-algebra name and export it from
+     the coefficient header; do not retain a text wrapper or a second copy.
+
+201. **FINITE-SPARSE-LEAF-DOMAIN-01 — requested finite-product values unrank a
+     physical rectangle instead of the declared sparse leaf axes.** The value
+     index records `pyramid.leaf_extents`, while executable leaf cardinality
+     and order come from the actual `source_leaf_axes`. Dense motion and pulse
+     happen to make those relations equal; a sparse or permuted axis does not.
+     Retain the declared leaf-axis coordinate product once and use it for
+     generator offsets and source-block ordinals.
+202. **FINITE-TEMPLATE-REPEATED-SCAN-01 — template batching scans every active
+     generator and request once per global template.** Per-template `nonzero`
+     passes make grouping cost `T * (G + K)` and construct empty batches for
+     inactive templates. Build one template order and CSR over active
+     generators, retain request ownership through that order, and dispatch only
+     present template spans.
+203. **FINITE-AUDIO-REQUEST-FORK-01 — audio retains a second implementation of
+     shared finite-product request and pyramid execution.** PCM coordinate
+     realization is source-owned, but audio separately uniques and sorts
+     generators, host-unranks them, constructs per-generator requests, and
+     loops pyramid analysis. Route audio's source-coordinate projection into
+     the same packed generator/request/template functional as motion and pulse,
+     then delete the duplicate grouping and transform loop.
+204. **PYRAMID-TEMPLATE-GPU-EQUALITY-01 — immutable template identity is
+     rediscovered by comparing device tensors in Python.** `same_pyramid`
+     performs repeated `torch.equal` calls during finite value-index
+     construction and audio affine grouping, forcing device-visible control
+     flow for each candidate. Assign template identity at construction and
+     transport its scalar foreign key; do not compare tensor payloads to infer
+     identity later.
+205. **AUDIO-PHASE-TEMPLATE-CARTESIAN-01 — an audio cache miss compiles every
+     window family for every rate-assignment phase.** Only one phase is selected
+     per document, yet the cache retains `window * rate` support and pyramid
+     products, constructed on device through scalar/list readbacks. Retain one
+     phase-independent window topology plus affine phase placement, author its
+     immutable structural indices on CPU, and transfer the packed selected
+     relation once.
+206. **INVERSE-TEMPLATE-GPU-EQUALITY-01 — finite-product inverse dispatch also
+     rediscovers template identity from device tensors.** `invert_pyramids`
+     groups only consecutive blocks by repeated `same_pyramid` calls, adding
+     Python-visible device equality to the serial-dispatch defect already named
+     by item 121. Retain the construction-owned template foreign key through
+     `PyramidInverse`, group all equal disjoint blocks by that key, and invoke
+     each present template once without tensor comparison.
+207. **AUDIO-PYRAMID-TEMPLATE-KEY-COLLISION-01 — the proposed audio template
+     key mistakes sort permutations for coordinate identity.** A
+     `source_leaf_axes` tensor records the ordering permutation applied to an
+     axis, so distinct shifted or parity-sparse coordinate sets can share it.
+     Template identity must include the actual finest coordinate axes together
+     with the permutation/refinement widths that determine the butterfly; a
+     permutation vector alone cannot authorize reuse.
+208. **AUDIO-TOPOLOGY-TRANSFER-DUPLICATION-01 — analysis and synthesis disagree
+     about where immutable audio topology crosses devices.** Analysis owns a
+     private recursive NamedTuple transfer while synthesis constructs the same
+     window topology directly on the accelerator, which both duplicates
+     transport and forces template-key facts back through device tensors.
+     Promote one source-neutral immutable tensor-product transfer through the
+     coefficient header; compile structural topology on CPU and transfer the
+     intact product once in both directions of the audio functional.
+209. **HAAR-ACQUISITION-INTERVAL-ORDER-01 — bounded Haar reuse mistakes
+     canonical storage identities for acquisition order.** Decoder rows are
+     serialized causally, while `complete_row_storage_positions` is a
+     canonical-input permutation and need not be monotone by document or
+     acquisition interval. Applying `searchsorted` and contiguous slicing to
+     those storage positions can omit or misassign target values. Group
+     requests by their actual document interval, retain caller positions, and
+     scatter each interval result back into the original request order; no
+     monotonicity may be inferred from a different coordinate.
+
+     **Withdrawn before intervention.** Although canonical storage identities
+     are permuted within a document, document-prefix storage ranges remain
+     disjoint and ordered. The searched boundaries are exactly those document
+     prefixes, and decoder spans retain contiguous serialized order. The
+     interval boundary predicates are therefore monotone; no source change was
+     made for this withdrawn diagnosis.
+210. **RASTER-DECODED-MEMBER-UNBOUNDED-RETENTION-01 — interval byte charges do
+     not bound the run-owned decoded raster cache.** Raster acquisition retains
+     every decoded catalog member ever visited, so resident host storage grows
+     toward the full corpus even though source planning partitions the current
+     request by encoded/native byte charge. Make decoded-member ownership match
+     the active acquisition interval and release members outside it; immutable
+     dataset blobs remain the durable cache and authority.
+211. **RASTER-ACQUISITION-CHARGE-UNDERCOUNT-01 — the raster byte measure omits
+     simultaneous native staging copies.** Acquisition can hold decoded member
+     bytes, a packed pinned uint8 slab, a device uint8 transfer, and the float32
+     sampled field/pyramid together, while the proposed charge counts only one
+     native uint8 extent beside encoded and float storage. Count every
+     simultaneously live source-authored allocation in the same byte unit, or
+     shorten lifetimes so the omitted copies provably do not overlap.
+212. **HAAR-INTERVAL-TRANSITION-DOUBLE-RESIDENCY-01 — bounded acquisition opens
+     the next transform before releasing the previous interval.** Both complete
+     cover traversal and lazy decoder acquisition retain the old transform
+     while constructing its replacement, so transition peaks can approach two
+     byte-capacity intervals. Clear the old owner before acquiring the next;
+     accelerator allocator stream ordering, not a second live Python reference,
+     owns completion safety.
+213. **AUDIO-AXES-IN-GENERIC-RUN-01 — the generic affine-run carrier contains
+     two fields used only by audio PCM projection.** Generic finite-product
+     construction fills `source_leaf_axes` and `source_leaf_steps` with empty
+     tuples, while audio request lowering alone traverses them. Move the exact
+     affine source-axis relation into `AudioWindowAnalysis`, where PCM support
+     is owned, and delete both fields from `AffineGeneratorRun` and every
+     generic constructor; do not pad or repack source-special coordinates at
+     the shared boundary.
+214. **AUDIO-TEMPLATE-FK-IN-GENERIC-RUN-01 — one audio-only foreign key remains
+     on the generic affine run after moving its source axes.** Generic finite
+     construction writes sentinel `-1` to `source_template_position`, and no
+     shared consumer reads it; audio already retains the real key in its
+     source-owned run projection. Delete the generic field and both constructor
+     arguments rather than preserving an unused modality slot.
+
+     **Items 199–208 and 210–214 resolved statically on 2026-09-03.** For 199
+     and 200, text background and glyph contributions call the one public
+     `haar_axis_interval_weight_sum_tl` with actual axis extents, and the header
+     exports that owner. For 201 and 202, finite source lowering recovers actual
+     source-coordinate axes from each sparse pyramid, while one stable template
+     order and active-template CSR build only present `PyramidBatch` products.
+     For 203, audio compiles the same `FiniteProductValuePlan` as fixed-block
+     sources and sends its PCM-projected leaf spectra through the same evaluator.
+     For 204 and 206, `same_pyramid` is deleted; retained template foreign keys
+     own both forward batches and global inverse grouping.
+
+     For 205, one CPU `_AudioWindowTemplate` per declared shape retains every
+     phase-independent family topology and affine run, and selected document
+     phases only permute its rate assignment during packing. For 207, the shared
+     CPU `audio_window_pyramid_keys` owner uses declared widths, the exact
+     original-order time-coordinate axis, and the window-length/root-epoch pair
+     that determines the frequency axis. For 208, analysis and synthesis both
+     compile topology on CPU and move intact immutable products through the one
+     header-exported `product_to` operation.
+
+     For 210, decoded raster members are local to one interval materialization;
+     durable source state retains identities/ranges and bounded staging, not a
+     decoded corpus cache. For 211, each raster document charge includes both
+     encoded copies, decoded/packed/device byte tensors, and the float32 native
+     plus approximation-pyramid scalar relation. For 212, the sole acquisition
+     workspace releases its old transform before acquiring a different source
+     or interval. For 213 and 214, generic `AffineGeneratorRun` retains only
+     source-neutral placement and its actual pyramid-template key; audio source
+     axes, steps, and source-template identity live in `AudioWindowAnalysis`.
+     No repository source or configuration was executed.
+
+215. **CAUSAL-SCHEDULE-EXECUTION-RECOMPILE-01 — retained causal layout is
+     lowered into an execution schedule repeatedly.** Epsilon iteration,
+     decoder dependency discovery, and model forward each call
+     `prepare_causal_schedule`; packed-span realization then copies every span
+     bound from device to host for Python dispatch. Retain one prepared
+     execution relation beside the causal layout and pass that immutable
+     product to every consumer. Delete repeated schedule compilation and
+     device-to-host span enumeration; do not add a cache or a second schedule
+     representation.
+
+     Resolved statically on 2026-09-03. `CausalSchedule` now retains the sole
+     flat input/output execution relation and immutable host dispatch bounds.
+     Epsilon training/inference and decoder execution consume schedules stored
+     in their prepared products. Each decoder span constructs its one aligned
+     encoder-dependency schedule at the boundary where it is consumed and
+     releases it before the next span, avoiding both recompilation within that
+     span and all-span residency. Capacity validation and one device-to-host
+     bounds transfer occur once while each individual schedule is prepared.
+     Python still dispatches those prepared spans. No cache or parallel
+     schedule representation was added. This is source-inspection evidence
+     only; repository source and configuration were not executed before commit.
+216. **FINITE-VALUE-TEMPLATE-HOST-DISPATCH-01 — the shared finite value plan
+     still exposes dynamic template spans to Python.** Active generators and
+     requests are grouped once, but evaluation copies the active-template CSR
+     bounds to a host list and loops over them. The template relation is
+     construction-owned and finite: retain its dispatch bounds in the plan and
+     execute present template spans without a request-time device readback.
+
+     Still live after static review on 2026-09-03. Construction retains each
+     run's template foreign key and a Python tuple of heterogeneous pyramid
+     products, while the selected active generators, template order, and CSR
+     bounds are request-time device tensors. A retained static bound cannot
+     select a request-dependent Python topology without the same device
+     readback. Looping over every construction template would restore empty
+     dispatch and full-template scans rather than close the defect. The smallest
+     algebraically honest resolution is one packed heterogeneous pyramid
+     topology plus a segmented executor that consumes device template foreign
+     keys and present-generator/request CSR directly; moving request planning to
+     the host would merely relocate the synchronization. No speculative
+     empty-template loop or second evaluator was introduced.
+217. **FINITE-ACQUISITION-CAPACITY-IGNORED-01 — the shared byte capacity is
+     realized only for Haar sources.** Motion, pulse, and audio finite-product
+     paths force one interval covering the entire sampled source and lazy
+     materialization repeats that whole-source acquisition. Partition every
+     source by its declared acquisition-byte measure through one shared
+     interval functional; source integration may supply the byte measure but
+     may not bypass the configured bound.
+
+     Resolved statically on 2026-09-03. `FiniteProductSourcePlan` now retains
+     one source-authored byte count per document, computed by the shared
+     sampled-field measure as row count times live scalar-lane count times
+     scalar byte width. Audio, motion, and pulse construct that same product;
+     the public `contiguous_byte_capacity_intervals` operation applies the sole
+     maximal contiguous byte-capacity partition to both Haar and finite-product
+     plans. Every
+     interval is within capacity unless one indivisible document itself is
+     oversized, in which case the common law admits that document alone.
+     Autoembedding acquisition, epsilon edge-input acquisition, complete-value
+     covers, and lazy decoder/metric acquisition now consume this relation
+     through one interval-to-final-storage operation. The Opus prior also folds
+     one interval-local original PCM pack and one interval-local decoded rate at
+     a time rather than materializing either complete source relation. The
+     complete-cover path passes the declared acquisition interval—not the
+     narrower row-cover document bounds—to the source operation, and lazy finite
+     acquisition releases the sole retained Haar transform before processing
+     its interval-local selections. No source-specific capacity branch or
+     mutable finite cache was introduced. This is source-inspection evidence
+     only; repository source and configuration were not executed before commit.
+218. **HAAR-LAZY-TRANSITION-DOUBLE-RESIDENCY-02 — lazy acquisition keeps a
+     caller reference to the old transform while constructing the next.** The
+     helper clears its retained field, but the caller-local `transform` remains
+     bound during right-hand-side acquisition. Give one execution owner the
+     clear-and-acquire transition and release the prior transform before the
+     next interval is constructed.
+219. **HAAR-LAZY-CROSS-SOURCE-RESIDENCY-01 — acquisition residency is retained
+     independently by every prepared Haar source.** The final interval of each
+     source remains live, so aggregate storage can grow by one configured byte
+     capacity per source. One execution workspace must own the active source,
+     interval, and transform, evicting on either source or interval change and
+     releasing at terminal consumption.
+220. **TASK-BASIS-DOCUMENTS-OPAQUE-MUTABLE-STAGE-01 — an immutable document
+     product carries source-specific mutable execution state.**
+     `TaskBasisSourceDocuments.value_analysis: object` is a Haar cache and an
+     empty tuple for finite sources. Remove the field and its modality-shaped
+     sentinels. Acquisition state belongs to the execution workspace, not the
+     coefficient document contract.
+221. **RASTER-STAGING-POOL-UNBOUNDED-01 — completed pinned slabs accumulate
+     outside the acquisition-byte measure.** The raster storage pool retains
+     every undersized completed slab as request high-water marks grow. Retain
+     at most one reusable high-water slab per actual allocation class plus
+     genuinely in-flight slabs, and discard dominated completed allocations.
+
+     **Resolved statically.** `task_basis_acquisition_workspace` now prepares
+     the immutable source interval partitions once while one execution-owned
+     workspace retains at most one active Haar `(source, interval, transform)`.
+     Source or interval transitions clear that sole owner before acquisition,
+     terminal training/evaluation consumption releases it explicitly, and
+     `TaskBasisSourceDocuments` no longer carries mutable analysis state or a
+     finite-source sentinel. Raster staging now retains one completed
+     high-water slab per pinned/pageable allocation class; construction-owned
+     row and scalar maxima make every later allocation dominate earlier slabs,
+     while only incomplete event-owned transfers remain additionally live.
+
+222. **TEXT-HAAR-MATERIALIZATION-FORWARDER-01 — text retains a public wrapper
+     around its sole value functional.** `select_text_haar_transform_values`
+     only unloads a `TextHaarTransform` into
+     `materialize_requested_text_haar_values`, has one source-integration
+     caller, and is exported through the coefficient header. Replace that
+     caller with the materializer using the immutable product directly, then
+     delete the wrapper and its exports; an alias would preserve the duplicate
+     authority.
+
+     **Resolved statically on 2026-09-03.** The sole source-integration caller
+     now passes the intact `TextHaarTransform` product directly into
+     `materialize_requested_text_haar_values` with `*transform`. The forwarding
+     selector and its module/header exports are deleted, leaving one text Haar
+     value materialization functional. No repository source or configuration
+     was executed.
+223. **COMPLETE-COVER-DOUBLE-RESIDENCY-01 — consecutive complete-value covers
+     overlap in Python ownership.** The cover generator remains suspended with
+     its yielded value tensor bound while the consumer also keeps that tensor
+     as its loop target. On the next iteration both references survive while
+     the generator acquires and constructs the following cover, so the
+     configured row-cover bound can transiently admit two coefficient covers.
+     Release the yielded cover in both frames before requesting its successor;
+     the retained Haar interval transform remains independently owned for
+     reuse within its acquisition interval.
+
+     **Resolved statically on 2026-09-03.** The complete-value consumer now
+     releases its cover-local value and position tensors after folding energy
+     and retained rows, and the generator releases its own yielded value,
+     position, row-layout, and selection references immediately upon resume
+     before advancing. Therefore acquisition of cover `k + 1` begins only
+     after cover `k` has no Python owner in either frame. This is
+     source-inspection evidence only; repository source and configuration were
+     not executed before commit.
+224. **FINITE-ACQUISITION-CAPACITY-UNIT-02 — finite-product byte charges count
+     only the terminal sampled field, not the live acquisition functional.**
+     Audio, motion, and pulse populate `acquisition_byte_counts` with one
+     float32 sampled-field tensor. Their selected-row materializers hold that
+     tensor while allocating boundary-shaped blocks, complex spectra or audio
+     window spectra, pyramid leaves/slots, and request-order values. Haar and
+     raster charges already include their retained analysis relation, so the
+     same configured byte capacity currently has incompatible physical meaning
+     across sources. Replace the finite charge with a construction-owned bound
+     over the actual simultaneously live acquisition relation; do not create a
+     second partitioner or treat the row-cover bound as bytes.
+
+     **Resolved statically on 2026-09-03.** The shared finite-product document
+     module now derives one per-document live-byte bound from the sampled-field
+     geometry and compact coefficient layout. It counts pinned and device
+     sampled fields and separately enumerates the float32 boundary/phase and
+     complex64 analysis operands, fold partitions and scratch, pyramid input,
+     gather, retained partitions, fold scratch, concatenated slots, and
+     request-order result; the charge is the larger of the analysis and pyramid
+     live phases. Audio, motion, and pulse store this identical product on their
+     `FiniteProductSourcePlan`, and the existing shared contiguous interval law
+     remains the only partitioner. The conservative complete-document
+     coefficient cardinality deliberately preserves the existing indivisible
+     oversized-document rule instead of leaking row-cover policy into source
+     planning. This is source-inspection evidence only; repository source and
+     configuration were not executed before commit.
+225. **OPUS-PRIOR-COVER-REDECODE-01 — every coefficient cover decodes the same
+     interval-local donor ladder again.** `audio_chirplet_prior` nests donor
+     rate decode inside the row-cover loop. A document interval with `Q` covers
+     and `K` configured rates therefore performs `Q * K` immutable donor
+     decodes although the decoded waveform depends only on interval and rate.
+     The same nesting partitions on the byte count of the original PCM alone
+     while original PCM, one decoded PCM pack, their pinned transfer buffers,
+     and bounded coefficient work coexist. Reorder the fold so each
+     interval/rate donor is decoded once while retaining only one bounded
+     coefficient cover, and give the interval law an aggregate live-byte
+     charge rather than a one-input charge.
+
+     **Resolved statically on 2026-09-03.** The fold order is now document
+     interval, then rate, then bounded coefficient cover. Each interval/rate
+     donor reconstruction is decoded exactly once and released before the next
+     rate; original PCM remains the immutable reference, while reference and
+     reconstruction coefficient values live for only the current cover. Rate
+     zero initializes each row's zero-reconstruction floor immediately before
+     its first accumulation, preserving the same cumulative-minimum telescope.
+     The sole shared contiguous interval law consumes the dimensionally explicit
+     decode-versus-analysis peak recorded by item 229 below; no unexplained PCM
+     or coefficient-image multiplier remains. An indivisible document may still
+     exceed capacity under the shared singleton law. No repository source or
+     configuration was executed.
+226. **FINITE-EVALUATION-TARGET-DUPLICATE-ACQUISITION-01 — retained motion and
+     pulse targets do not supply complete-cover coefficient acquisition.**
+     Evaluation materializes and retains each complete sampled field before
+     the coefficient-cover stream, but the motion/pulse cover branch ignores
+     that exact field and evaluates the source functional again for every
+     interval request. Audio already projects its covers from the retained PCM
+     target. Give the shared finite block boundary one source-neutral projection
+     from a retained `PackedSampledFields` target, so evaluation acquires the
+     field once and training/population continue using request-local source
+     evaluation. This is distinct from the already documented full-target
+     residency bound.
+
+     **Resolved statically on 2026-09-03.**
+     `project_finite_product_target_rows` now compiles the shared request and
+     block relation once, maps every requested block-local source ordinal into
+     the retained `PackedSampledFields` document offsets, and applies the one
+     finite-product analysis in caller row order. Motion and pulse complete
+     evaluation covers consume this source-neutral projection; only the
+     `None` terminal-target case used by training and population measurement
+     retains request-local source evaluation. Audio continues using its
+     overlapping-window projection from retained PCM. No repository source or
+     configuration was executed.
+227. **OWNER-MODULE-DEAD-EXPORT-01 — internal finite/audio names remain
+     advertised by their owner modules outside the canonical header.**
+     `FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN`, `FiniteProductSynthesis`,
+     `recovered_finite_product_chirplet_functional`, `AudioWindowAnalysis`, and
+     `audio_chirplet_rate_assignment_phases` have no repository consumer
+     outside their defining file and are not part of `src.data.header`.
+     Delete those `__all__` entries while retaining the internally used
+     definitions; a private implementation is not a second public surface.
+
+     **Resolved statically on 2026-09-03.** The five names remain private
+     implementation details used only within their defining modules, and their
+     owner-module `__all__` entries are deleted. None was added to the canonical
+     coefficient header or retained behind an alias. No repository source or
+     configuration was executed.
+
+228. **FINITE-SOURCE-WORKING-SET-OMITTED-01 — the common finite byte measure
+     starts after source evaluation.** Pulse acquisition constructs and
+     simultaneously retains document, coordinate, trace, unique/restore,
+     receiver, pulse, identity, seed, and noise relations before the common
+     sampled-field boundary; their `int64` working set alone can exceed the
+     downstream float/complex charge. Each source must author its exact
+     per-document source-evaluation working-set bytes in the common unit, and
+     the sole finite measure must compose the maximum of that phase with its
+     shared analysis/pyramid phases. This is an operand of one capacity law,
+     not a source-specific partitioner.
+
+     **Resolved statically on 2026-09-03.**
+     `finite_product_acquisition_byte_counts` now reduces only explicit int64
+     per-document phase tensors, while `finite_product_byte_phases` authors the
+     reusable shared value, pyramid, and fixed-block measures. Audio supplies
+     only its compiler/read/FFT/pyramid phases. Motion and pulse compose their
+     source-evaluation peaks with the retained fixed-block relation. Audio
+     authors a bound
+     over request compilation, immutable-corpus PCM packing/transfer, gathered
+     windows, demodulation, FFT, and request projection. Motion authors its
+     renderer and counter-noise relations. Pulse authors the coordinate,
+     unique/restore, trace, renderer, and coordinate-noise relations, including
+     conservative distinct-coordinate and sort workspaces. Padded terminal
+     cells are charged from the complete finite row population rather than the
+     smaller live source extent. The common phases additionally retain the
+     value-plan/block-request int64 and Boolean relations, request-local source
+     values, and boundary-expanded values that coexist during analysis. The
+     shared acquisition partitioner remains the only partition law. No
+     repository source or configuration was executed.
+229. **OPUS-PRIOR-BYTE-MEASURE-SEMANTIC-COLLISION-01 — donor acquisition
+     multiplies an already-composed finite charge as though it were raw PCM.**
+     After the shared finite measure was introduced,
+     `planned.acquisition_byte_counts` denotes a complete acquisition peak,
+     but `_opus_prior_document_byte_counts` calls it `P`, multiplies it by
+     seven, and adds thirty-two coefficient images. Those constants neither
+     identify live tensor relations nor preserve the operand's meaning and can
+     collapse the interval law to pathological singleton documents. Derive the
+     prior peak from explicit reference/donor container, transfer, sampled
+     field, coefficient-result, and shared analysis operands; delete narrative
+     multipliers.
+
+     **Resolved statically on 2026-09-03.** The Opus prior now takes the maximum
+     of two dimensionally explicit phases. The decode phase contains retained
+     reference pinned/device PCM plus donor container storage, subprocess input,
+     decoded stdout, decoded backing buffer, and pinned/device transfer peaks.
+     The coefficient phase contains retained reference pinned/device PCM, its
+     retained float32 real/imag coefficient result, and the intact audio
+     finite-acquisition peak already stored by `FiniteProductSourcePlan`. That
+     composed operand includes the audio-authored request/PCM/window/FFT source
+     phase and the shared analysis/pyramid phases exactly once. Each additional
+     term is derived from the selected catalog container bytes, sampled-field
+     geometry, compact document row counts, runtime scalar counts, and its actual
+     dtype width. The `7x` and `32x` constants and their false interpretation of
+     the composed plan charge are deleted; the shared contiguous interval law is
+     unchanged. No repository source or configuration was executed.
+230. **FINITE-REQUEST-COMPILER-RANK-WORKING-SET-OMITTED-01 — the finite byte
+     measure retains request outputs but omits their rank-wide construction
+     peak.** Row unranking and source-block compilation simultaneously allocate
+     local/source leaf coordinates, block origins, template coordinates, and
+     expanded block-grid extents while the value plan and requested block
+     relations remain live. These `int64` tensors scale with total support rank
+     and can exceed any rank-free row charge for an arbitrary-dimensional
+     document. Include the compiler peak explicitly in the one common finite
+     acquisition measure; do not impose a fixed-rank multiplier or create a
+     document-specific compiler.
+
+     **Resolved statically on 2026-09-03.** The sole finite acquisition measure
+     now derives complete active-generator and source-block counts from each
+     compact run's repeat count and actual pyramid leaf extents. Its compiler
+     phase charges row-unrank coordinate extents, mixed-radix columns, axis
+     positions, packed indices, coordinates, and coordinate widths at the
+     retained emission rank; source-block lowering charges template leaf
+     positions, local/source leaf
+     coordinates, block origins, template coordinates, projected/expanded grid
+     extents, and mixed-radix ordinals at the actual source rank. Item 231
+     refines these cardinalities into their sequential lifetime peaks. No fixed
+     rank, source case, or second compiler was introduced, and no repository
+     source or configuration was executed.
+231. **FINITE-COMPILER-PHASE-CONFLATION-01 — disjoint request-compilation and
+     source-block-lowering workspaces are added as though simultaneously
+     live.** Row unranking unwinds before source-block compilation begins, so
+     summing both rank-wide scratch populations can pathologically shrink
+     acquisition intervals without bounding a real peak. Conversely, the
+     request phase must explicitly include value-plan generator leaf shapes and
+     its sort/unique temporaries. Measure the two actual phases separately and
+     take their maximum: request/unrank/value-plan compilation, then retained
+     request plus source-block lowering. Do not use unrelated retained-vector
+     overbounds as substitutes for a named allocation.
+
+     **Resolved statically on 2026-09-03.** `finite_product_byte_phases`
+     retains explicit byte tensors for row/value compilation, the completed
+     value request, shared pyramid execution, fixed-block compilation, the
+     completed fixed-block request, and fixed-block execution. The sole
+     `finite_product_acquisition_byte_counts(*phases)` operation now only takes
+     their pointwise maximum. Row unranking counts its twelve scalar and three
+     actual-rank outputs once; value-plan storage is the exact shared bases
+     behind its batch views, and serial template lowering uses the maximum
+     present template rather than a sum. No repository source or configuration
+     was executed.
+232. **AUDIO-FINITE-PHASE-COMPOSITION-01 — the audio request is retained into
+     shared pyramid execution but its bytes are placed only in a competing
+     source peak.** `analyze_audio_rows` keeps the complete `AudioPCMRequest`
+     and packed leaf tensor alive while `evaluate_finite_product_value_plan`
+     allocates the shared pyramid/result relations. Split the source operand
+     into its transient peak and retained boundary bytes, then add only the
+     latter to downstream common phases; a maximum cannot represent values
+     that actually coexist.
+
+     **Resolved statically on 2026-09-03.** Audio supplies four complete phase
+     operands to the same reduction: request compilation, dataset read,
+     one-family FFT, and shared pyramid execution. Each downstream operand adds
+     the complete retained PCM request and shared value request; FFT and
+     pyramid operands also retain the packed source-position map, its
+     request-order inverse, and the device PCM field. The shared pyramid work
+     is therefore added to—not placed in competition with—the live audio maps.
+233. **AUDIO-REQUEST-COMPILER-WORKSPACE-OMITTED-01 — audio request lowering
+     charges its returned product but not its construction.** Per-family and
+     per-batch generator/run/repeat selections, source window/frequency grids,
+     concatenations, and unique/sort/inverse work are allocated while the
+     generic value plan remains live. Dataset position-row acquisition also
+     uniques requested positions before range packing. Measure these actual
+     compiler/read phases separately and compose them with retained products;
+     do not hide them under unrelated FFT storage.
+
+     **Resolved statically on 2026-09-03.** The audio compiler phase now names
+     generator/template projection, selected run/repeat axes, affine window and
+     frequency grids, concatenation inputs, window unique/sort/inverse work,
+     live masks, document expansion, and the final source-position
+     concatenation. Row unrank is explicitly released once the shared value
+     plan is built. The dataset-read phase separately includes position
+     unique/sort work and range descriptors. Its packed positions and inverse
+     remain charged through FFT and pyramid consumption.
+234. **AUDIO-CONFIGURED-RATE-PER-DOCUMENT-OVERCOUNT-01 — one interval-global
+     chirp-rate vector is charged once per document.** The analysis constructs
+     a single configured-rate tensor for the active interval, but the byte law
+     multiplies its size by document count. Retain or account for this fixed
+     interval operand once; do not distort per-document additive charges with
+     replicated global overhead.
+
+     **Resolved statically on 2026-09-03.** The configured rate tensor is now
+     authored once in immutable `AudioWindowAnalysis`, transferred with that
+     product, and consumed directly by every interval. The request byte measure
+     no longer replicates its storage across document charges, and the obsolete
+     runtime configuration arguments were deleted from analysis callers.
+235. **AUDIO-FIXED-BLOCK-PHANTOM-CHARGE-01 — the common byte function charges
+     audio for a fixed-block source projection it never executes.** Audio uses
+     `compile_audio_pcm_request` and `analyze_audio_rows`; only motion and pulse
+     execute `compile_finite_product_source_blocks` and fixed-block analysis.
+     A source-neutral capacity reduction may combine byte-valued phase
+     operands, but it may not manufacture every possible source-to-leaf path
+     for every source. Separate reusable phase measures from the one `max`
+     reduction and supply only the phases the selected source actually runs.
+
+     **Resolved statically on 2026-09-03.** Motion and pulse pass the common
+     value compiler, actual fixed-block compiler, source evaluation plus its
+     retained fixed-block request, and fixed-block execution. Audio passes the
+     common value compiler followed only by its four PCM/window phases. The
+     common phase product remains source-neutral, but the reduction never
+     manufactures a source-block compiler or block-analysis phase for audio.
+     No repository source or configuration was executed.
+236. **FINITE-PYRAMID-LEAF-POSITION-OMITTED-01 — shared pyramid execution omits
+     its template-local leaf-position relation.** For each present template,
+     `evaluate_finite_product_value_plan` allocates an `int64` position grid of
+     generator count times actual template leaf count while the retained value
+     plan and complex leaf values remain live. Add that operand at the maximum
+     actual serial-template cardinality to the reusable pyramid phase; do not
+     substitute a coefficient-width or fixed-template bound.
+
+     **Resolved statically on 2026-09-03.** The reusable pyramid phase now adds
+     one `int64` template-local leaf-position relation at the exact maximum
+     active document/template block cardinality already derived from run repeat
+     counts and actual sparse pyramid leaf shapes. Audio and fixed-block paths
+     both consume that same phase measure. No repository source or
+     configuration was executed.
+237. **REMOTE-RETENTION-ACKNOWLEDGEMENT-GATE-01 — the remote producer cannot
+     terminate without a controller acknowledgement.** `remote_experiment` and
+     `remote_session` expose retention contracts, `awaiting_retention`, and
+     acknowledgement state that make workload completion conditional on the
+     controller remaining alive and returning a ceremony token. This violates
+     the quoted no-heartbeat/no-lease rule. The producer must retain one live
+     workload log for continuous mirroring, then atomically publish its terminal
+     manifest and exit marker and terminate; copying, digest verification, and
+     local receipt publication remain independent controller work. Delete the
+     retention contract, awaiting/ack state, and public surfaces rather than
+     renaming them.
+
+     **Resolved statically on 2026-09-03.** The detached producer now runs the
+     workload into the one continuously mirrored `workload.log`, then atomically
+     publishes `producer_exit`, the manifest that hashes that completed log, and
+     the terminal `exit` marker. It terminates without consulting a controller
+     file or process. The controller mirrors outputs while the workload runs;
+     after observing `exited`, it independently performs one final pull,
+     verifies the manifest and declared evidence, and publishes the local
+     receipt. Recovery performs that same receipt operation for an already
+     exited manifested job. `RetentionContract`, `AwaitingRetentionJob`, the
+     acknowledgement transport, their files, environment operands, imports,
+     exports, and the obsolete retention module are deleted. No repository
+     source or configuration was executed.
+238. **DECODER-DEPENDENCY-SCHEDULE-EAGER-RESIDENCY-01 — a schedule reuse edit
+     retains every decoder span's full encoder-dependency schedule at once.**
+     The prior execution compiled one dependency schedule for the current
+     decoder span and released it after consumption; eager tuple retention does
+     not reduce that once-per-span compilation count and makes overlapping
+     input/output/CSR tensors coexist across all spans. Retain the decoder
+     schedule, but compile and consume one encoder-dependency schedule at its
+     decoder-span boundary, unless a future single segmented relation shares
+     storage globally. Delete the eager tuple and carrier field now.
+
+     **Resolved statically on 2026-09-03.** `TaskBasisDocumentDecoding` retains
+     only the decoder schedule. Forward execution now constructs the encoder
+     dependency schedule for the active decoder span, consumes it, and deletes
+     that schedule and its span views before advancing. The eager tuple and its
+     carrier field are deleted, so overlapping dependency tensors no longer
+     coexist across decoder spans. No repository source or configuration was
+     executed.
+239. **AUDIO-REQUEST-DEVICE-USE-AFTER-RELEASE-01 — PCM request lowering reads
+     an unrank product after deleting its local owner.** The function deletes
+     `unranked`, then uses `unranked.document_ids.device` to transfer document
+     sample starts, so every audio value request fails before analysis. Retain
+     the device as a scalar execution operand before releasing the product, or
+     release it after the transfer; do not keep the full product alive through
+     later PCM compilation merely to recover its device.
+
+     **Resolved statically on 2026-09-03.** PCM request lowering now retains
+     only the request device before releasing the row-sized unrank relation and
+     uses that scalar operand for source-start placement. No repository source
+     or configuration was executed.
+240. **TEXT-NATIVE-INTERVAL-LOWER-BOUND-ARITY-01 — text's sparse native-column
+     searches pass each support boundary twice.** The Triton helper accepts
+     one boundary followed by the channel offset, but both lower-bound calls
+     supply an extra duplicate boundary operand. Kernel binding therefore
+     fails before any text coefficient can materialize. Remove the duplicated
+     operands and retain the one shared lower-bound signature; do not add an
+     overload or wrapper matching the erroneous call.
+
+     **Resolved statically on 2026-09-03.** Both native-column searches now
+     pass exactly one support boundary followed by the channel/source geometry
+     operands accepted by the shared lower-bound helper. No repository source
+     or configuration was executed.
+241. **AGENDA-DELETED-SOURCE-CARRIER-01 — the current source-boundary agenda
+     names a carrier absent from live code.** Its checked claim says
+     `RealizedTaskBasisSource` retains the plan, but the live products are
+     `TaskBasisSource` and `TaskBasisSourceDocuments`. Replace the stale current
+     claim with the exact live ownership statement; retain dated occurrences
+     in the historical record as evidence rather than rewriting history.
+
+     **Resolved statically on 2026-09-03.** The checked current agenda claim now
+     names `TaskBasisSource` as the intact source-plan owner and
+     `TaskBasisSourceDocuments` as the compact complete-statistics/PDF owner.
+     Dated `RealizedTaskBasisSource` occurrences remain unchanged in the
+     historical record. No repository source or configuration was executed.
+242. **AUDIO-PYRAMID-TEMPLATE-FOREIGN-KEY-ORDER-01 — analysis and synthesis
+     assign dense template identities in different traversal orders.** Analysis
+     first encounters exact keys family-major then document-major, while
+     synthesis encounters them document-major then family-major. Heterogeneous
+     document extents and odd tails can therefore assign one integer to
+     different pyramid structures, and inverse grouping will treat unequal
+     templates as equal. Dense foreign keys must be derived from one
+     order-independent canonical ordering of the exact immutable pyramid keys
+     in both directions; encounter order is not identity.
+
+     **Withdrawn before intervention.** The dense IDs are construction-local
+     grouping foreign keys. Analysis and synthesis each group their own exact
+     immutable keys and carry the corresponding pyramid object; no numeric ID
+     is compared or transported across the forward/inverse boundary, whose
+     coefficient slot order is owned separately. Traversal-local renumbering is
+     therefore harmless, and no source change was made for this diagnosis.

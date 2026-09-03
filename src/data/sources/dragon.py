@@ -14,6 +14,7 @@ from src.data.header import (
     PackedSampledFields,
     packed_haar_analysis_schedule,
     packed_haar_transform,
+    packed_haar_transform_document_scalar_counts,
     packed_sampled_field_geometry,
     select_packed_haar_analysis_schedule_documents,
 )
@@ -88,6 +89,7 @@ class DragonHaarSourcePlan(NamedTuple):
     analysis_schedule: PackedHaarAnalysisSchedule
     render_execution: dragonviews.PackedDragonLatticeExecution
     parameters: torch.Tensor
+    acquisition_byte_counts: torch.Tensor
 
 
 def dragon_source_configuration_from_mapping(
@@ -332,23 +334,29 @@ def plan_dragon_haar_source(
     )
     shape_values = tuple(document.shape for document in documents)
     shapes = torch.tensor(shape_values, dtype=torch.int64)
+    analysis_schedule = packed_haar_analysis_schedule(
+        shapes,
+        torch.full(
+            (len(documents),),
+            levels,
+            dtype=torch.int64,
+        ),
+        source.execution.device,
+    )
     return DragonHaarSourcePlan(
         documents=documents,
         source_shapes=shapes,
-        analysis_schedule=packed_haar_analysis_schedule(
-            shapes,
-            torch.full(
-                (len(documents),),
-                levels,
-                dtype=torch.int64,
-            ),
-            source.execution.device,
-        ),
+        analysis_schedule=analysis_schedule,
         render_execution=dragonviews.packed_dragon_lattice_execution(
             shape_values,
             source.execution.device,
         ),
         parameters=_dragon_documents_parameters(source, documents),
+        acquisition_byte_counts=(
+            packed_haar_transform_document_scalar_counts(analysis_schedule)
+            * source.authority.channels
+            * torch.empty((), dtype=source.authority.scalar_dtype).element_size()
+        ),
     )
 
 
@@ -458,6 +466,7 @@ def _select_dragon_haar_source_plan_interval(
                     )
                 ),
                 parameters=plan.parameters[begin:limit],
+                acquisition_byte_counts=plan.acquisition_byte_counts[begin:limit],
             )
 
 

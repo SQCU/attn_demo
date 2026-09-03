@@ -11,6 +11,7 @@ from de_fault_transformer.factorized_projection import (
 from torch import nn
 from src.data.header import (
     CausalLayout,
+    CausalSchedule,
     PackedBasisLayout,
     PackedBasisCompleteRowRoute,
     PackedLiteralPrefixLayout,
@@ -34,8 +35,16 @@ class TaskBasisDocumentDecoding(NamedTuple):
     metadata_tokens: PackedTaskBasisMetadataTokens
     sequence_layout: PackedLiteralPrefixLayout
     causal_layout: CausalLayout
+    causal_schedule: CausalSchedule
     complete_row_route: PackedBasisCompleteRowRoute
     value_scalar_capacity: int
+
+
+class TaskBasisEncoderDependency(NamedTuple):
+    """The active encoder schedule and its decoder-body destinations."""
+
+    causal_schedule: CausalSchedule
+    decoder_body_positions: torch.Tensor
 
 
 class TaskBasisDecoderSpanOutput(NamedTuple):

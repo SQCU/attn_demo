@@ -152,6 +152,7 @@ class TinyStoriesHaarSourcePlan(NamedTuple):
     """Value-free schedule behind the common Haar row layout."""
 
     schedule: TinyStoriesSourceSchedule
+    acquisition_byte_counts: torch.Tensor
 
 
 def _rgb(value: object, scope: str) -> RGB:
@@ -595,8 +596,20 @@ def plan_tinystories_haar_source(
 ) -> TinyStoriesHaarSourcePlan:
     """Plan source identity and coefficient geometry without reading values."""
 
+    schedule = compile_tinystories_source_schedule(source, sample_ids)
+    record_byte_counts = (
+        schedule.records.byte_stops - schedule.records.byte_starts
+    ).to(torch.int64)
+    candidate_counts = record_byte_counts.clamp_min(1) * (
+        source.scene_artifact.maximum_codepoint_coverage_count
+    )
     return TinyStoriesHaarSourcePlan(
-        compile_tinystories_source_schedule(source, sample_ids)
+        schedule,
+        # A common byte charge for raw transport, authored-scene integers,
+        # sparse native-cell/index storage, and its radix-reduction workspace.
+        # The 1024-byte candidate charge conservatively covers all retained
+        # int64 triples, RGB densities, doubled arenas, and reduction scratch.
+        4096 + 64 * record_byte_counts + 1024 * candidate_counts,
     )
 
 

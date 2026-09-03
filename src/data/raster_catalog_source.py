@@ -29,6 +29,7 @@ from .dataset_service import (
 from .header import (
     packed_haar_analysis_schedule,
     packed_haar_transform,
+    packed_haar_transform_document_scalar_counts,
     PackedHaarAnalysisSchedule,
     PackedHaarTransform,
     PackedSampledFieldGeometry,
@@ -87,42 +88,31 @@ class RasterCatalogMemberEncoding(NamedTuple):
 
 
 class _RasterCatalogAcquisitionStorage:
-    """Catalog-owned decoded members and reusable host staging capacity.
+    """Reusable host staging for one active decoded-member relation.
 
-    A catalog position has one immutable byte range, SHA-256 identity,
-    geometry, and encoding. The first visit validates and decodes that
-    authority; later visits reuse the exact decoded CPU tensor. Packed staging
-    remains owned here across schedules instead of being allocated afresh by
-    every materialization. CUDA events return a slab to the available set only
-    after its asynchronous transfer has completed.
+    Catalog identities and byte ranges remain on ``RasterCatalogSource``.
+    Decoded member tensors are request-local and disappear after their packed
+    transfer; this storage retains only slabs whose asynchronous transfer is
+    still in flight or which can serve a later request.
     """
 
-    def __init__(self, member_count: int) -> None:
-        self._members: list[torch.Tensor | None] = [None] * member_count
-        self._available_staging: list[torch.Tensor] = []
+    def __init__(self) -> None:
+        self._available_staging: dict[bool, torch.Tensor] = {}
         self._in_flight_staging: list[
             tuple[torch.Tensor, torch.cuda.Event]
         ] = []
+        self._row_capacities = {False: 0, True: 0}
+        self._scalar_capacities = {False: 0, True: 0}
 
-    def find(self, position: int) -> torch.Tensor | None:
-        return self._members[position]
-
-    def retain(self, position: int, values: torch.Tensor) -> torch.Tensor:
-        match self._members[position]:
-            case torch.Tensor() as retained:
-                return retained
+    def _retain_completed_staging(self, storage: torch.Tensor) -> None:
+        allocation_class = storage.is_pinned()
+        match self._available_staging.get(allocation_class):
             case None:
-                self._members[position] = values
-                return values
-
-    def resolved(self, position: int) -> torch.Tensor:
-        match self._members[position]:
-            case torch.Tensor() as retained:
-                return retained
-            case None:
-                raise RuntimeError(
-                    f"raster catalog member {position} was not decoded"
-                )
+                self._available_staging[allocation_class] = storage
+            case torch.Tensor() as retained if storage.numel() > retained.numel():
+                self._available_staging[allocation_class] = storage
+            case torch.Tensor():
+                pass
 
     def _acquire_staging(
         self,
@@ -133,29 +123,31 @@ class _RasterCatalogAcquisitionStorage:
         pending = []
         for storage, completion in self._in_flight_staging:
             if completion.query():
-                self._available_staging.append(storage)
+                self._retain_completed_staging(storage)
             else:
                 pending.append((storage, completion))
         self._in_flight_staging = pending
 
-        candidate_position = None
-        candidate_capacity = None
-        for position, storage in enumerate(self._available_staging):
-            if (
-                storage.is_pinned() == pin_memory
-                and storage.shape[0] >= row_count
+        self._row_capacities[pin_memory] = max(
+            row_count,
+            self._row_capacities[pin_memory],
+        )
+        self._scalar_capacities[pin_memory] = max(
+            scalar_capacity,
+            self._scalar_capacities[pin_memory],
+        )
+        match self._available_staging.pop(pin_memory, None):
+            case torch.Tensor() as storage if (
+                storage.shape[0] >= row_count
                 and storage.shape[1] >= scalar_capacity
             ):
-                capacity = storage.numel()
-                if candidate_capacity is None or capacity < candidate_capacity:
-                    candidate_position = position
-                    candidate_capacity = capacity
-        match candidate_position:
-            case int() as position:
-                storage = self._available_staging.pop(position)
-            case None:
+                pass
+            case None | torch.Tensor():
                 storage = torch.empty(
-                    (row_count, scalar_capacity),
+                    (
+                        self._row_capacities[pin_memory],
+                        self._scalar_capacities[pin_memory],
+                    ),
                     dtype=torch.uint8,
                     pin_memory=pin_memory,
                 )
@@ -163,6 +155,7 @@ class _RasterCatalogAcquisitionStorage:
 
     def packed_values(
         self,
+        decoded_members: Mapping[int, torch.Tensor],
         catalog_positions: tuple[int, ...],
         row_offsets: tuple[int, ...],
         scalar_capacity: int,
@@ -191,7 +184,7 @@ class _RasterCatalogAcquisitionStorage:
             catalog_positions,
             strict=True,
         ):
-            values = self.resolved(catalog_position)
+            values = decoded_members[catalog_position]
             packed[begin:limit, : values.shape[1]].copy_(values)
         result = packed.to(
             device=target,
@@ -203,7 +196,7 @@ class _RasterCatalogAcquisitionStorage:
                 completion.record(torch.cuda.current_stream(target))
                 self._in_flight_staging.append((storage, completion))
             case _:
-                self._available_staging.append(storage)
+                self._retain_completed_staging(storage)
         return result
 
 
@@ -238,6 +231,8 @@ class RasterCatalogSchedule(NamedTuple):
     runtime_scalar_counts: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
     analysis_schedule: PackedHaarAnalysisSchedule
+    encoded_byte_counts: torch.Tensor
+    acquisition_byte_counts: torch.Tensor
 
 
 def raster_catalog_source_configuration_from_mapping(
@@ -593,7 +588,7 @@ def open_raster_catalog_source(
         dataset,
         configuration.query_depth,
         *columns,
-        _RasterCatalogAcquisitionStorage(columns[4].shape[0]),
+        _RasterCatalogAcquisitionStorage(),
     )
 
 
@@ -605,6 +600,7 @@ def _raster_catalog_schedule(
     runtime_scalar_counts: torch.Tensor,
     rgb_presentation: PackedScalarLaneToRGBPresentation,
     analysis_schedule: PackedHaarAnalysisSchedule,
+    encoded_byte_counts: torch.Tensor,
     device: torch.device | str,
 ) -> RasterCatalogSchedule:
     row_offsets = exclusive_prefix_offsets(native_shapes.prod(1))
@@ -613,6 +609,8 @@ def _raster_catalog_schedule(
         if runtime_scalar_counts.shape[0] == 0
         else int(runtime_scalar_counts.max())
     )
+    native_row_counts = native_shapes.prod(1)
+    native_byte_counts = scalar_capacity * native_row_counts
     return RasterCatalogSchedule(
         source_identities=source_identities,
         catalog_positions=catalog_positions,
@@ -628,6 +626,16 @@ def _raster_catalog_schedule(
         runtime_scalar_counts=runtime_scalar_counts,
         rgb_presentation=rgb_presentation,
         analysis_schedule=analysis_schedule,
+        encoded_byte_counts=encoded_byte_counts,
+        acquisition_byte_counts=(
+            # Encoded payload + decoder input; decoded + packed-host +
+            # device uint8; then the retained float32 field and pyramid.
+            2 * encoded_byte_counts.to(dtype=torch.int64, device="cpu")
+            + 3 * native_byte_counts
+            + scalar_capacity
+            * packed_haar_transform_document_scalar_counts(analysis_schedule)
+            * torch.empty((), dtype=torch.float32).element_size()
+        ),
     )
 
 
@@ -691,6 +699,7 @@ def compile_raster_catalog_schedule(
             depths,
             device,
         ),
+        source.byte_lengths.index_select(0, positions),
         device,
     )
 
@@ -716,6 +725,7 @@ def select_raster_catalog_schedule_interval(
             schedule.analysis_schedule,
             tuple(range(begin, limit)),
         ),
+        schedule.encoded_byte_counts[documents],
         schedule.sampled_field_geometry.document_offsets.device,
     )
 
@@ -768,18 +778,14 @@ def materialize_raster_catalog_sampled_fields(
     """Decode one compiled schedule into the sole ragged field carrier."""
 
     target_device = schedule.sampled_field_geometry.document_offsets.device
-    missing_positions = tuple(
-        position
-        for position in schedule.unique_catalog_positions
-        if source.acquisition_storage.find(position) is None
-    )
+    requested_positions = schedule.unique_catalog_positions
     payloads = tuple(
         torch.empty(
             int(source.byte_lengths[position]),
             dtype=torch.uint8,
             pin_memory=target_device.type == "cuda",
         )
-        for position in missing_positions
+        for position in requested_positions
     )
     match payloads:
         case ():
@@ -793,17 +799,17 @@ def materialize_raster_catalog_sampled_fields(
                         int(source.byte_offsets[position]),
                         int(source.byte_lengths[position]),
                     )
-                    for position in missing_positions
+                    for position in requested_positions
                 ),
                 payloads,
             )
-    for position, payload in zip(missing_positions, payloads, strict=True):
-        source.acquisition_storage.retain(
-            position,
-            _decode_catalog_member(source, position, payload),
-        )
+    decoded_members = {
+        position: _decode_catalog_member(source, position, payload)
+        for position, payload in zip(requested_positions, payloads, strict=True)
+    }
     return PackedSampledFields(
         source.acquisition_storage.packed_values(
+            decoded_members,
             schedule.catalog_positions,
             schedule.row_offsets,
             schedule.scalar_capacity,

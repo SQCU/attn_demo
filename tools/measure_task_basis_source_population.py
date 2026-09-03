@@ -107,6 +107,11 @@ def main() -> None:
             source_identities,
             documents_per_pack=arguments.documents_per_pack,
             maximum_rows_per_cover=arguments.maximum_rows_per_cover,
+            value_acquisition_byte_capacity=int(
+                configuration["execution"]
+                ["task_basis_document_continuation"]
+                ["value_acquisition_byte_capacity"]
+            ),
         )
         populations.append(population)
         final_prefix = population.identity_prefixes[-1]

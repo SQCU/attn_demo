@@ -73,9 +73,10 @@
   `PackedBasisRateObservations` product instead of copying its two fields.
   (R10)
 - [x] Planning for every source returns one source-owned value-free plan.
-  `RealizedTaskBasisSource` retains that plan intact with the one compact
-  complete-statistics product and PDF; budget preparation references the
-  realized product instead of repacking source evidence. (R26, R50)
+  `TaskBasisSource` retains that plan intact, and `TaskBasisSourceDocuments`
+  retains the one compact complete-statistics product and PDF; budget
+  preparation references those products instead of repacking source evidence.
+  (R26, R50)
 
 ## Source-owned evidence
 
@@ -216,8 +217,8 @@ feature.
 - [x] Literal configuration parsing refuses duplicate keys, undeclared fields,
   coercive scalar aliases, repository escapes, and import cycles, including
   nested source-specific schemas. (R73, R77, R78)
-- [x] Persisted dataset descriptors, retention contracts, artifact manifests,
-  telemetry relations, and local receipts use the same duplicate-key- and
+- [x] Persisted dataset descriptors, artifact manifests, telemetry relations,
+  and local receipts use the same duplicate-key- and
   non-finite-rejecting literal JSON decoder. (R80)
 - [x] The ignored audio log-Mel configuration surface is deleted and evaluation
   members reject undeclared fields. (R73, R78)
@@ -346,8 +347,8 @@ competing carrier, implementation, configuration, or artifact is deleted.
   transcription path; private archival `_format_v1_*` functions are the only
   uncalled retained storage-format surface. (R85)
 - [x] Codec and tool modules have one checkpoint-policy binder, one
-  configuration binding, one report/evidence path, one retention contract
-  product, and no unused evaluation or telemetry wrapper. (R85)
+  configuration binding, one report/evidence path, and no controller contract,
+  unused evaluation, or telemetry wrapper. (R85)
 - [x] Obsolete competing design notes, an obsolete local post-run skill, an
   empty submodule declaration, and dead Dragon demonstration programs are
   absent; unique user quotations and unique retained evidence remain. (R85)

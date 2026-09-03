@@ -16,7 +16,7 @@ The deleted `.claude/skills/post-run-review/SKILL.md` coupled the following
 user quotation to agent-authored instructions for obsolete
 `figures/evidence_mirror` and route-matrix paths. The quotation is preserved
 here as history; the agent checklist is not. Current run outputs and their
-Mac-side retention closure are defined by `AGENTS.md`,
+independent Mac-side artifact receipt are defined by `AGENTS.md`,
 `docs/training-batch-autoembedding-and-presentation-requirements.md`, and
 `docs/remote-experiment-evidence-durability.md`.
 

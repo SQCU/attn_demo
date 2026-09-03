@@ -63,32 +63,11 @@ class PackedCausalSpan(NamedTuple):
 
 def packed_causal_spans(
     schedule: CausalSchedule,
-    *,
-    physical_row_capacity: int,
 ) -> Iterator[PackedCausalSpan]:
     """Yield the already-compiled CSR slices without rebuilding reachability."""
 
-    bounds = torch.stack((
-        schedule.span_request_offsets[:-1],
-        schedule.span_request_offsets[1:],
-        schedule.span_input_offsets[:-1],
-        schedule.span_input_offsets[1:],
-        schedule.span_output_offsets[:-1],
-        schedule.span_output_offsets[1:],
-        schedule.span_physical_row_counts,
-    ), dim=1).detach().to("cpu").tolist()
     layout = schedule.layout
     document_count = layout.document_offsets.shape[0] - 1
-    for *_, physical_row_count in bounds:
-        match physical_row_count <= physical_row_capacity:
-            case True:
-                pass
-            case False:
-                raise ValueError(
-                    "one causal request and its exact dependency charge "
-                    "exceed the configured physical capacity: required="
-                    f"{physical_row_count}, capacity={physical_row_capacity}"
-                )
     for (
         request_start,
         request_stop,
@@ -96,8 +75,7 @@ def packed_causal_spans(
         input_stop,
         output_start,
         output_stop,
-        _physical_row_count,
-    ) in bounds:
+    ) in schedule.span_bounds:
         input_positions = schedule.input_physical_positions[
             input_start:input_stop
         ]

@@ -1,9 +1,9 @@
 """Run a task-basis experiment whose figures are durably received on the Mac.
 
 The controller continuously mirrors the configured repository-relative run
-and presentation roots. The remote producer cannot exit after training and
-evaluation until the controller verifies every manifested artifact, publishes
-a local receipt beside the figures, and acknowledges the manifest digest.
+and presentation roots.  The remote producer publishes its terminal manifest
+and exits independently; controller receipt and verification never govern the
+accelerator workload's lifetime.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -39,14 +38,8 @@ from codec.task_basis_checkpoint_state import (
     task_basis_telemetry_record_format,
 )
 from src.literal_json import literal_json_loads
-from tools.retention_context import (
-    RetentionContract,
-    retention_contract_from_mapping,
-    retention_contract_mapping,
-)
 from tools.remote_session import (
     AbsentJob,
-    AwaitingRetentionJob,
     ExitedJob,
     IslandUnreachable,
     LostJob,
@@ -54,8 +47,6 @@ from tools.remote_session import (
     RemoteStateTransportError,
     RunningJob,
     UnknownJob,
-    RetentionTransportError,
-    acknowledge_retention,
     job_state,
     local_repository_state,
     remote_repository_state,
@@ -79,7 +70,6 @@ def _retry_detail(
         IslandUnreachable
         | ArtifactTransportError
         | RemoteStateTransportError
-        | RetentionTransportError
     ),
 ) -> str:
     return f"{type(error).__name__}: {error}"[:300]
@@ -486,7 +476,6 @@ def _remote_artifact_manifest(
     job_artifacts = (
         ROOT / job_directory / "workload.log",
         ROOT / job_directory / "producer_exit",
-        ROOT / job_directory / "retention_contract.json",
     )
     artifacts = (
         *_artifact_digests(roots),
@@ -517,17 +506,6 @@ def _workload_command(arguments: Sequence[str]) -> tuple[str, ...]:
             return tuple(command)
 
 
-def _retention_contract(
-    arguments: argparse.Namespace,
-    job_directory: Path,
-) -> RetentionContract:
-    return RetentionContract(
-        arguments.invocation_sha256,
-        job_directory,
-        arguments.source_revision,
-    )
-
-
 def _produce(arguments: argparse.Namespace) -> int:
     job_directory = _repository_relative_path(arguments.job_directory)
     roots = tuple(
@@ -548,33 +526,15 @@ def _produce(arguments: argparse.Namespace) -> int:
         for path in _artifact_paths(ROOT / root)
     )
     repository = local_repository_state(ROOT)
-    write_json_atomic(
-        job_path / "retention_contract.json",
-        retention_contract_mapping(
-            _retention_contract(
-                arguments,
-                job_directory,
-            )
-        ),
-        indent=2,
-    )
     match (
         repository.revision == arguments.source_revision,
         repository.status,
         preexisting,
     ):
         case (True, "", ()):
-            environment = dict(os.environ)
-            environment["ATTN_DEMO_RETENTION_INVOCATION"] = (
-                arguments.invocation_sha256
-            )
-            environment["ATTN_DEMO_RETENTION_JOB_DIRECTORY"] = (
-                job_directory.as_posix()
-            )
             returncode = subprocess.run(
                 command,
                 cwd=ROOT,
-                env=environment,
             ).returncode
         case (False, _, ()):
             print(
@@ -611,22 +571,6 @@ def _produce(arguments: argparse.Namespace) -> int:
     )
     manifest_path = job_path / "artifact_manifest.json"
     write_text_atomic(manifest_path, manifest_payload)
-    manifest_sha256 = hashlib.sha256(manifest_payload.encode()).hexdigest()
-    write_text_atomic(
-        job_path / "awaiting_retention",
-        f"{manifest_sha256}\n",
-    )
-    acknowledgement = job_path / "retention_ack"
-    while True:
-        match acknowledgement.exists():
-            case True:
-                match acknowledgement.read_text().strip() == manifest_sha256:
-                    case True:
-                        break
-                    case False:
-                        time.sleep(0.25)
-            case False:
-                time.sleep(0.25)
     write_text_atomic(job_path / "exit", f"{returncode}\n")
     return returncode
 
@@ -810,31 +754,13 @@ def _verify_manifest_binding(
     job_artifacts = (
         job.log_path,
         f"{job.directory}/producer_exit",
-        f"{job.directory}/retention_contract.json",
     )
     match all(path in artifact_paths for path in job_artifacts):
         case True:
             pass
         case False:
             raise FileNotFoundError(
-                "manifest omits workload log, producer return code, or "
-                "retention contract"
-            )
-    contract = retention_contract_from_mapping(
-        literal_json_loads(
-            (ROOT / job.directory / "retention_contract.json").read_text()
-        )
-    )
-    match (
-        contract.invocation_sha256 == job.invocation_sha256,
-        contract.job_directory.as_posix() == job.directory,
-        contract.source_revision == job.source_revision,
-    ):
-        case (True, True, True):
-            pass
-        case binding:
-            raise ValueError(
-                f"retention contract does not bind this job: {binding!r}"
+                "manifest omits workload log or producer return code"
             )
     outside = []
     for artifact in artifacts:
@@ -1271,6 +1197,38 @@ def _local_receipt_returncode(
             )
 
 
+def _receive_exited_returncode(
+    transport: str,
+    paths: ExperimentPaths,
+    job: RemoteJob,
+    command: tuple[str, ...],
+    expected_machine_identity: str,
+    telemetry_signature: tuple[int, int] | None,
+) -> int:
+    """Verify an existing receipt or independently receive an exited producer."""
+
+    receipt_path = _controller_publication_path(paths, "retention_receipt.json")
+    match receipt_path.is_file():
+        case True:
+            return _local_receipt_returncode(
+                paths,
+                job,
+                command,
+                expected_machine_identity,
+            )
+        case False:
+            _sync_experiment(transport, job, paths.retained_roots)
+            manifest, _ = _retain_final(
+                job,
+                paths,
+                None,
+                telemetry_signature,
+                command,
+                expected_machine_identity,
+            )
+            return manifest.producer_returncode
+
+
 def _run_controller(
     arguments: argparse.Namespace,
     paths: ExperimentPaths,
@@ -1361,14 +1319,14 @@ def _run_controller(
             )
         case RunningJob():
             pass
-        case AwaitingRetentionJob():
-            pass
         case ExitedJob():
-            return _local_receipt_returncode(
+            return _receive_exited_returncode(
+                transport,
                 paths,
                 job,
                 command,
                 arguments.expected_machine_id,
+                None,
             )
         case LostJob():
             _retain_lost_state(
@@ -1434,12 +1392,15 @@ def _run_controller(
                     job.invocation_sha256,
                 )
                 time.sleep(min(interval, 1.0))
-            case AwaitingRetentionJob(expected_manifest_sha256):
+            case ExitedJob():
                 try:
-                    _sync_experiment(
+                    return _receive_exited_returncode(
                         transport,
+                        paths,
                         job,
-                        retained_roots,
+                        command,
+                        arguments.expected_machine_id,
+                        telemetry_signature,
                     )
                 except ArtifactTransportError as error:
                     _write_controller_state(
@@ -1449,38 +1410,6 @@ def _run_controller(
                         _retry_detail(error),
                     )
                     time.sleep(min(interval, 1.0))
-                    continue
-                manifest, manifest_sha256 = _retain_final(
-                    job,
-                    paths,
-                    expected_manifest_sha256,
-                    telemetry_signature,
-                    command,
-                    arguments.expected_machine_id,
-                )
-                try:
-                    acknowledge_retention(
-                        transport,
-                        job,
-                        manifest_sha256,
-                    )
-                except RetentionTransportError as error:
-                    _write_controller_state(
-                        paths,
-                        job,
-                        "acknowledgement_retry",
-                        _retry_detail(error),
-                    )
-                    time.sleep(min(interval, 1.0))
-                    continue
-                return manifest.producer_returncode
-            case ExitedJob():
-                return _local_receipt_returncode(
-                    paths,
-                    job,
-                    command,
-                    arguments.expected_machine_id,
-                )
             case LostJob():
                 _retain_lost_state(
                     transport,
@@ -1513,12 +1442,12 @@ def _recover_controller(
     arguments: argparse.Namespace,
     paths: ExperimentPaths,
 ) -> int:
-    """Retain one completed producer after controller-side receipt repair.
+    """Receive one exited producer after controller-side receipt repair.
 
     Recovery never launches or resumes workload execution.  The caller names
     the original source revision and invocation digest; the current committed
     controller recomputes that digest from the unchanged configuration and
-    command before attaching to the producer's awaiting-retention state.
+    command before receiving its published manifest.
     """
 
     _admit_controller_renderer()
@@ -1566,37 +1495,19 @@ def _recover_controller(
         source_revision,
     )
     match job_state(transport, job):
-        case AwaitingRetentionJob(expected_manifest_sha256):
-            _sync_experiment(
-                transport,
-                job,
-                paths.retained_roots,
-            )
-            manifest, manifest_sha256 = _retain_final(
-                job,
-                paths,
-                expected_manifest_sha256,
-                None,
-                command,
-                arguments.expected_machine_id,
-            )
-            acknowledge_retention(
-                transport,
-                job,
-                manifest_sha256,
-            )
-            return manifest.producer_returncode
         case ExitedJob():
-            return _local_receipt_returncode(
+            return _receive_exited_returncode(
+                transport,
                 paths,
                 job,
                 command,
                 arguments.expected_machine_id,
+                None,
             )
         case state:
             raise RuntimeError(
-                "receipt recovery requires a completed producer awaiting "
-                f"retention or an already retained job, received {state!r}"
+                "receipt recovery requires an exited producer, received "
+                f"{state!r}"
             )
 
 

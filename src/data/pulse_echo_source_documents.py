@@ -16,6 +16,7 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .header import (
+    CompactFiniteProductLayout,
     FiniteProductStructure,
     FiniteProductChirpletFunctional,
     FiniteProductSourcePlan,
@@ -27,6 +28,8 @@ from .header import (
     empty_geometry_payload_rows,
     exclusive_prefix_offsets,
     finite_product_chirplet_functional_from_mapping,
+    finite_product_acquisition_byte_counts,
+    finite_product_byte_phases,
     float_range,
     integer_range,
     mixed_stream_seed,
@@ -304,6 +307,126 @@ def _packed_receiver_coordinates(
     )
 
 
+def _pulse_source_evaluation_byte_counts(
+    geometry: PackedSampledFieldGeometry,
+    coefficient_layout: CompactFiniteProductLayout,
+) -> torch.Tensor:
+    """Conservatively bound packed trace routing, rendering, and noise."""
+
+    int_bytes = torch.int64.itemsize
+    float_bytes = torch.float32.itemsize
+    double_bytes = torch.float64.itemsize
+    bool_bytes = torch.bool.itemsize
+    dense_rows = geometry.document_offsets.diff()
+    rows = coefficient_layout.document_row_offsets.diff()
+    extents = geometry.domain_extents.to(torch.int64)
+    traces = torch.minimum(
+        rows,
+        extents[:, 0] * extents[:, 2] * extents[:, 3],
+    )
+    distinct_coordinates = torch.minimum(rows, dense_rows)
+
+    active_documents = rows * int_bytes
+    documents = rows * int_bytes
+    indexed_extents = rows * extents.shape[1] * int_bytes
+    receiver_columns = rows * int_bytes
+    receiver_rows = rows * int_bytes
+    first_remaining_coordinates = rows * int_bytes
+    second_remaining_coordinates = rows * int_bytes
+    fast_time_coordinates = rows * int_bytes
+    pulse_coordinates = rows * int_bytes
+    packed_coordinates = rows * 3 * int_bytes
+    document_trace_counts = torch.full_like(rows, int_bytes)
+    document_trace_offset_endpoints = torch.full_like(rows, 2 * int_bytes)
+    document_receiver_counts = torch.full_like(rows, int_bytes)
+    trace_keys = rows * int_bytes
+    coordinate_keys = rows * int_bytes
+    coordinate_sort_keys = rows * int_bytes
+    coordinate_sort_positions = rows * int_bytes
+    unique_coordinate_keys = distinct_coordinates * int_bytes
+    coordinate_restore_positions = rows * int_bytes
+    unique_trace_keys = distinct_coordinates * int_bytes
+    distinct_trace_keys = traces * int_bytes
+    trace_row_counts = traces * int_bytes
+    trace_row_offset_endpoints = traces * 2 * int_bytes
+    trace_documents = traces * int_bytes
+    local_traces = traces * int_bytes
+    trace_receiver_counts = traces * int_bytes
+    trace_pulses = traces * int_bytes
+    trace_receivers = traces * int_bytes
+    requested_fast_times = rows * int_bytes
+    source_identities = rows * int_bytes
+    sampling_seeds = rows * int_bytes
+    noise_coordinates = rows * 3 * int_bytes
+    noise_hash_workspace = rows * int_bytes
+    dropout_coordinates = rows * 2 * int_bytes
+    dropout_hash_workspace = rows * int_bytes
+
+    unique_response = distinct_coordinates * float_bytes
+    response = rows * float_bytes
+    first_noise_uniforms = rows * float_bytes
+    second_noise_uniforms = rows * float_bytes
+    uniform_mantissas = rows * double_bytes
+    normal_values = rows * float_bytes
+    noise_standard_deviations = rows * float_bytes
+    noise = rows * float_bytes
+    dropout_uniforms = rows * float_bytes
+    dropout_probabilities = rows * float_bytes
+    receiver_live = rows * bool_bytes
+    noisy_response = rows * float_bytes
+    returned_response = rows * float_bytes
+    return (
+        active_documents
+        + documents
+        + indexed_extents
+        + receiver_columns
+        + receiver_rows
+        + first_remaining_coordinates
+        + second_remaining_coordinates
+        + fast_time_coordinates
+        + pulse_coordinates
+        + packed_coordinates
+        + document_trace_counts
+        + document_trace_offset_endpoints
+        + document_receiver_counts
+        + trace_keys
+        + coordinate_keys
+        + coordinate_sort_keys
+        + coordinate_sort_positions
+        + unique_coordinate_keys
+        + coordinate_restore_positions
+        + unique_trace_keys
+        + distinct_trace_keys
+        + trace_row_counts
+        + trace_row_offset_endpoints
+        + trace_documents
+        + local_traces
+        + trace_receiver_counts
+        + trace_pulses
+        + trace_receivers
+        + requested_fast_times
+        + source_identities
+        + sampling_seeds
+        + noise_coordinates
+        + noise_hash_workspace
+        + dropout_coordinates
+        + dropout_hash_workspace
+        + unique_response
+        + response
+        + first_noise_uniforms
+        + second_noise_uniforms
+        + uniform_mantissas
+        + normal_values
+        + noise_standard_deviations
+        + noise
+        + dropout_uniforms
+        + dropout_probabilities
+        + receiver_live
+        + noisy_response
+        + returned_response
+    )
+
+
 def _packed_pulse_echo_field_positions(
     source: PulseEchoSource,
     authority: PackedPulseEchoSourceAuthority,
@@ -561,6 +684,10 @@ def plan_pulse_echo_source(
         waveform_offsets=exclusive_prefix_offsets(waveform_counts),
         waveforms=torch.cat(waveforms),
     )
+    byte_phases = finite_product_byte_phases(
+        geometry,
+        task_basis.coefficient_layout,
+    )
     return FiniteProductSourcePlan(
         source_authority=source_authority,
         field_geometry=geometry,
@@ -571,6 +698,15 @@ def plan_pulse_echo_source(
             device=device,
         ),
         value_scalar_capacity=PULSE_ECHO_RUNTIME_SCALAR_COUNT * 2,
+        acquisition_byte_counts=finite_product_acquisition_byte_counts(
+            byte_phases.value_compiler,
+            byte_phases.fixed_block_compiler,
+            _pulse_source_evaluation_byte_counts(
+                geometry,
+                task_basis.coefficient_layout,
+            ) + byte_phases.retained_fixed_block_request,
+            byte_phases.fixed_block_execution,
+        ),
     )
 
 

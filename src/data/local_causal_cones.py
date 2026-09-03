@@ -29,16 +29,13 @@ class CausalLayout(NamedTuple):
 
 
 class CausalSchedule(NamedTuple):
-    """Capacity covers and their precompiled exact input/output CSR."""
+    """Capacity covers and their precompiled exact input/output relation."""
 
     layout: CausalLayout
-    span_request_offsets: torch.Tensor
     input_physical_positions: torch.Tensor
-    span_input_offsets: torch.Tensor
     output_physical_positions: torch.Tensor
-    span_output_offsets: torch.Tensor
     output_input_positions: torch.Tensor
-    span_physical_row_counts: torch.Tensor
+    span_bounds: tuple[tuple[int, int, int, int, int, int], ...]
 
 
 def prepare_causal_layout(
@@ -115,17 +112,13 @@ def prepare_causal_schedule(
     request_count = request_end_positions.shape[0]
     match request_count:
         case 0:
-            zero = request_end_positions.new_zeros(1)
             empty = request_end_positions.new_empty(0)
             return CausalSchedule(
                 layout,
-                zero,
-                empty,
-                zero,
-                empty,
-                zero,
                 empty,
                 empty,
+                empty,
+                (),
             )
         case _:
             pass
@@ -276,15 +269,45 @@ def prepare_causal_schedule(
             span_request_offsets[:-1],
         )
     )
+    dispatch = torch.stack((
+        span_request_offsets[:-1],
+        span_request_offsets[1:],
+        span_input_offsets[:-1],
+        span_input_offsets[1:],
+        span_output_offsets[:-1],
+        span_output_offsets[1:],
+        span_physical_row_counts,
+    ), dim=1).detach().to(device="cpu").tolist()
+    span_bounds = []
+    for (
+        request_start,
+        request_stop,
+        input_start,
+        input_stop,
+        output_start,
+        output_stop,
+        physical_row_count,
+    ) in dispatch:
+        if physical_row_count > physical_row_capacity:
+            raise ValueError(
+                "one causal request and its exact dependency charge "
+                "exceed the configured physical capacity: required="
+                f"{physical_row_count}, capacity={physical_row_capacity}"
+            )
+        span_bounds.append((
+            request_start,
+            request_stop,
+            input_start,
+            input_stop,
+            output_start,
+            output_stop,
+        ))
     return CausalSchedule(
         layout,
-        span_request_offsets,
         input_physical_positions,
-        span_input_offsets,
         output_physical_positions,
-        span_output_offsets,
         output_input_positions,
-        span_physical_row_counts,
+        tuple(span_bounds),
     )
 
 

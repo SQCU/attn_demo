@@ -33,6 +33,8 @@ from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
     materialize_task_basis_values,
     prepare_task_basis_autoencoding_microbatch,
+    release_task_basis_acquisition_workspace_,
+    task_basis_acquisition_workspace,
 )
 from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
@@ -159,7 +161,6 @@ def _train_epsilon_ztc(
     workspace,
     gradient_accumulator,
     *,
-    physical_row_capacity: int,
     objective_scale: float,
 ) -> _EpsilonZTCTraining:
     """Backpropagate bounded covers of one packed present-edge field."""
@@ -167,11 +168,7 @@ def _train_epsilon_ztc(
     relation = encoding.epsilon_ztc.relation
     scaled_objective = relation.targets.log_critical_epsilon.new_zeros(())
     backbone_call_count = 0
-    spans = epsilon_ztc_candidate_spans(
-        model,
-        encoding,
-        physical_row_capacity=physical_row_capacity,
-    )
+    spans = epsilon_ztc_candidate_spans(encoding)
     for span in spans:
         with torch.no_grad():
             deep_states = encode_deep_epsilon_ztc_span(
@@ -251,6 +248,7 @@ def _packed_training_cover_round(
     prepared_microbatch,
     gradient_accumulator,
     optimizer_batch_size: int,
+    value_acquisition_byte_capacity: int,
     physical_row_capacity: int,
     optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts,
     coefficient_value_weight: float,
@@ -263,7 +261,11 @@ def _packed_training_cover_round(
 
     packed = prepared_microbatch.packed
     packet = packed.encoder
-    encoding = prepare_task_basis_document_encoding(model, packed)
+    encoding = prepare_task_basis_document_encoding(
+        model,
+        packed,
+        physical_row_capacity=physical_row_capacity,
+    )
     prepared_encoding = encoding.document
     objective_parts = []
     objective_denominator = float(optimizer_batch_size)
@@ -299,22 +301,25 @@ def _packed_training_cover_round(
         encoding,
         workspace.epsilon_ztc_encoder,
         gradient_accumulator,
-        physical_row_capacity=physical_row_capacity,
         objective_scale=epsilon_ztc_estimator_weight / objective_denominator,
     )
     objective_parts.append(field.scaled_objective)
-    del encoding
     complete_rows = prepared_encoding.complete_layout.rows
     target_scalar_counts = coefficient_row_document_scalar_counts(
         complete_rows.valid_counts,
         complete_rows.document_ids,
         complete_rows.document_offsets.shape[0] - 1,
     )
+    acquisition_workspace = task_basis_acquisition_workspace(
+        prepared_microbatch,
+        value_acquisition_byte_capacity,
+    )
 
     def train_terminal(span: TaskBasisPackedForwardSpan) -> int:
         decoder_output = span.output
         target_values = materialize_task_basis_values(
             prepared_microbatch,
+            acquisition_workspace,
             decoder_output.layout.complete_row_storage_positions,
         )
         coefficient_error = task_basis_population_normalized_span_error(
@@ -370,7 +375,7 @@ def _packed_training_cover_round(
 
     execution = execute_packed_task_basis_forward(
         model,
-        prepared_encoding,
+        encoding,
         workspace,
         field.backbone_call_count,
         train_terminal,
@@ -380,6 +385,7 @@ def _packed_training_cover_round(
         optimizer_router_load_counts,
         execution.workspace,
     )
+    release_task_basis_acquisition_workspace_(acquisition_workspace)
     return (
         torch.stack(tuple(objective_parts)).sum(),
         execution.physical_backbone_call_count,
@@ -399,6 +405,7 @@ def _gradient_accumulation_update(
     selection_replay_seed: int,
     pdf_runtime,
     layout_template_cache,
+    value_acquisition_byte_capacity: int,
     physical_row_capacity: int,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -428,12 +435,14 @@ def _gradient_accumulation_update(
             pdf_runtime,
             layout_template_cache,
             maximum_rows_per_cover=physical_row_capacity,
+            value_acquisition_byte_capacity=value_acquisition_byte_capacity,
         )
         objective_part, model_call_count = _packed_training_cover_round(
             model,
             packed_cover,
             gradient_accumulator,
             optimizer_batch_size,
+            value_acquisition_byte_capacity,
             physical_row_capacity,
             optimizer_router_load_counts,
             coefficient_value_weight,
@@ -592,6 +601,11 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     selection.pdf,
                 ),
                 layout_template_cache,
+                int(
+                    configuration["execution"]
+                    ["task_basis_document_continuation"]
+                    ["value_acquisition_byte_capacity"]
+                ),
                 batch_geometry.physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,

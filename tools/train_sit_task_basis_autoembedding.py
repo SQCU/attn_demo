@@ -298,10 +298,10 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         (experiment.pdf_runtime,),
                         selection.pdf,
                     ),
-                    maximum_documents_per_value_acquisition=int(
+                    value_acquisition_byte_capacity=int(
                         configuration["execution"]
                         ["task_basis_document_continuation"]
-                        ["value_acquisition_document_capacity"]
+                        ["value_acquisition_byte_capacity"]
                     ),
                     maximum_rows_per_cover=(
                         batch_geometry.physical_row_capacity

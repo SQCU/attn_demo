@@ -295,10 +295,15 @@ def measure_task_basis_source_coefficient_population(
     *,
     documents_per_pack: int,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
 ) -> RetainedSourceCoefficientPopulation:
     """Measure cumulative complete-row moments along one identity stream."""
 
-    if documents_per_pack <= 0 or maximum_rows_per_cover <= 0:
+    if (
+        documents_per_pack <= 0
+        or maximum_rows_per_cover <= 0
+        or value_acquisition_byte_capacity <= 0
+    ):
         raise ValueError("population measurement capacities must be positive")
     identities = tuple(int(value) for value in source_identities)
     if not identities:
@@ -344,6 +349,7 @@ def measure_task_basis_source_coefficient_population(
                     complete_layout,
                     device,
                     maximum_rows_per_cover,
+                    value_acquisition_byte_capacity,
                     None,
                 )
             ):

@@ -9,6 +9,7 @@ from torch import nn
 
 from src.data.header import (
     CausalLayout,
+    CausalSchedule,
     PackedBasisLayout,
     PackedBasisCompleteRowRoute,
     PackedBasisRows,
@@ -19,6 +20,7 @@ from src.data.header import (
 from .coefficient_projection import initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator
+from .task_basis_decoder import TaskBasisDocumentDecoding
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
@@ -45,6 +47,7 @@ class PreparedEpsilonZTCEncoding(NamedTuple):
     relation: PreparedEpsilonZTCRelation
     geometry_token_ids: torch.Tensor
     causal_layout: CausalLayout
+    causal_schedule: CausalSchedule
 
 
 class TaskBasisEncoding(NamedTuple):
@@ -52,6 +55,7 @@ class TaskBasisEncoding(NamedTuple):
 
     document: PreparedTaskBasisEncoding
     epsilon_ztc: PreparedEpsilonZTCEncoding
+    decoding: TaskBasisDocumentDecoding
 
 
 class TaskBasisEncoder(nn.Module):

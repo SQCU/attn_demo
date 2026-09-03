@@ -9,6 +9,8 @@ from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRow
 
 from . import basis_geometry as geometry_schema
 from .audio_chirplet_frame import (
+    audio_chirplet_root_time_extent,
+    audio_window_pyramid_keys,
     compile_audio_chirplet_window_support,
     compile_audio_window_plan,
 )
@@ -33,6 +35,7 @@ from .sampled_fields import (
     packed_sampled_field_geometry,
 )
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
+from .tensor_product import product_to
 
 
 class RecoveredAudioChirpletFunctional(NamedTuple):
@@ -166,16 +169,18 @@ def allocate_audio_chirplet_synthesis_accumulator(
     """Allocate geometry-owned dual state before decoder span consumption."""
 
     functional = recovered_audio_chirplet_functional(recovered_geometry)
+    construction = product_to(functional, "cpu")
     output_offsets = exclusive_prefix_offsets(functional.sample_counts)
-    channel_capacity = int(functional.channel_counts.max())
+    channel_capacity = int(construction.channel_counts.max())
     denominator = torch.zeros(
-        int(output_offsets[-1]),
+        int(construction.sample_counts.sum()),
         dtype=torch.float32,
         device=recovered_geometry.values.device,
     )
     document_count = functional.sample_counts.shape[0]
     document_slot_counts: list[int] = []
     inverse_blocks: list[PyramidInverseBlock] = []
+    pyramid_template_positions: dict[tuple[object, ...], int] = {}
     overlap_adds: list[_AudioChirpletOverlapAdd] = []
     coefficient_slot_count = 0
     leaf_count = 0
@@ -183,10 +188,10 @@ def allocate_audio_chirplet_synthesis_accumulator(
     for document in range(document_count):
         document_slot_begin = coefficient_slot_count
         match (
-            int(functional.time_boundary_identifiers[document]),
-            int(functional.frequency_boundary_identifiers[document]),
+            int(construction.time_boundary_identifiers[document]),
+            int(construction.frequency_boundary_identifiers[document]),
             int(
-                functional.chirp_rate_assignment_law_identifiers[document]
+                construction.chirp_rate_assignment_law_identifiers[document]
             ),
         ):
             case (1, 2, 1):
@@ -195,10 +200,10 @@ def allocate_audio_chirplet_synthesis_accumulator(
                 raise TypeError(
                     f"unsupported recovered chirplet boundary {unsupported!r}"
                 )
-        window_begin = int(functional.window_document_offsets[document])
-        window_end = int(functional.window_document_offsets[document + 1])
-        rate_begin = int(functional.chirp_rate_document_offsets[document])
-        rate_end = int(functional.chirp_rate_document_offsets[document + 1])
+        window_begin = int(construction.window_document_offsets[document])
+        window_end = int(construction.window_document_offsets[document + 1])
+        rate_begin = int(construction.chirp_rate_document_offsets[document])
+        rate_end = int(construction.chirp_rate_document_offsets[document + 1])
         rate_count = rate_end - rate_begin
         rate_ordinals = functional.chirp_rate_ordinals[rate_begin:rate_end]
         rate_values = torch.zeros(
@@ -213,44 +218,62 @@ def allocate_audio_chirplet_synthesis_accumulator(
         )
         for window_position in range(window_begin, window_end):
             window_family = int(
-                functional.window_family_ordinals[window_position]
+                construction.window_family_ordinals[window_position]
             )
-            length = int(functional.window_lengths[window_position])
-            support = compile_audio_chirplet_window_support(
+            length = int(construction.window_lengths[window_position])
+            root_epoch_samples = int(
+                construction.root_epoch_samples[document]
+            )
+            common_time_quantum = int(
+                construction.common_time_quantum_samples[document]
+            )
+            cpu_support = compile_audio_chirplet_window_support(
                 packed_sampled_field_geometry(
-                    functional.sample_counts[document : document + 1, None],
-                    functional.channel_counts[document : document + 1],
+                    construction.sample_counts[
+                        document : document + 1, None
+                    ],
+                    construction.channel_counts[document : document + 1],
                 ),
-                functional.chirp_rate_assignment_phases[
+                construction.chirp_rate_assignment_phases[
                     document : document + 1
                 ],
                 window_family=window_family,
                 length=length,
-                hop=int(functional.hop_lengths[window_position]),
+                hop=int(construction.hop_lengths[window_position]),
                 first_window_start=int(
-                    functional.first_window_start_samples[window_position]
+                    construction.first_window_start_samples[window_position]
                 ),
                 window_law_identifier=int(
-                    functional.window_law_identifiers[window_position]
+                    construction.window_law_identifiers[window_position]
                 ),
                 rate_count=rate_count,
-                root_epoch_samples=int(
-                    functional.root_epoch_samples[document]
-                ),
-                common_time_quantum=int(
-                    functional.common_time_quantum_samples[document]
-                ),
+                root_epoch_samples=root_epoch_samples,
+                common_time_quantum=common_time_quantum,
             )
-            pyramid = compile_audio_window_plan(
-                support,
+            cpu_pyramid = compile_audio_window_plan(
+                cpu_support,
                 rate_count=rate_count,
-                root_epoch_samples=int(
-                    functional.root_epoch_samples[document]
-                ),
-                common_time_quantum=int(
-                    functional.common_time_quantum_samples[document]
-                ),
+                root_epoch_samples=root_epoch_samples,
+                common_time_quantum=common_time_quantum,
             )
+            axis_widths = (
+                max(
+                    audio_chirplet_root_time_extent(
+                        root_epoch_samples,
+                        common_time_quantum,
+                    )
+                    - 1,
+                    0,
+                ).bit_length(),
+                max(root_epoch_samples - 1, 0).bit_length(),
+            )
+            pyramid_keys = audio_window_pyramid_keys(
+                cpu_pyramid,
+                axis_widths,
+                root_epoch_samples,
+            )
+            pyramid = product_to(cpu_pyramid, denominator.device)
+            support = pyramid.support
             window = audio_chirplet_window_values(
                 length,
                 support.window_law_identifier,
@@ -269,7 +292,19 @@ def allocate_audio_chirplet_synthesis_accumulator(
                     support.source_live
                 ],
             )
-            for generator in pyramid.blocks:
+            for generator, pyramid_key in zip(
+                pyramid.blocks, pyramid_keys, strict=True
+            ):
+                match pyramid_template_positions.get(pyramid_key):
+                    case None:
+                        pyramid_template_position = len(
+                            pyramid_template_positions
+                        )
+                        pyramid_template_positions[pyramid_key] = (
+                            pyramid_template_position
+                        )
+                    case pyramid_template_position:
+                        pass
                 inverse_blocks.append(
                     PyramidInverseBlock(
                         leaf_positions=(
@@ -277,6 +312,7 @@ def allocate_audio_chirplet_synthesis_accumulator(
                             + generator.coefficient_positions[:, None] * length
                             + generator.frequency_positions[None, :]
                         ).reshape(-1),
+                        pyramid_template_position=pyramid_template_position,
                         pyramid=generator.pyramid,
                     )
                 )
@@ -299,7 +335,7 @@ def allocate_audio_chirplet_synthesis_accumulator(
                             rate_values.index_select(
                                 0, support.assigned_rate_indices
                             ),
-                            int(functional.sample_rates[document]),
+                            int(construction.sample_rates[document]),
                             device=denominator.device,
                         ).conj()
                         * window[None, :]

@@ -3,7 +3,7 @@
   "execution": {
     "task_basis_document_continuation": {
       "physical_row_capacity": 65536,
-      "value_acquisition_document_capacity": 320,
+      "value_acquisition_byte_capacity": 536870912,
       "layout_template_capacity": 320,
       "backbone_activation_recomputation": false
     }

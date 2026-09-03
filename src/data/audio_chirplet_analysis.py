@@ -22,29 +22,33 @@ from .audio_chirplet_types import (
     audio_chirplet_window_values,
 )
 from .audio_chirplet_frame import (
+    AudioWindowPlan,
     AudioWindowSupport,
     audio_chirplet_root_time_extent,
+    audio_window_pyramid_keys,
     compile_audio_chirplet_window_support,
     compile_audio_window_plan,
 )
 from .header import (
     FiniteProductStructure,
     FiniteProductEmission,
+    FiniteProductValuePlan,
     AffineGeneratorRun,
-    PyramidRead,
     PackedCausalRootSpans,
     PackedGeometryPayloadRows,
     CompactFiniteProductLayout,
     PackedSampledFieldGeometry,
+    TaskBasisDocumentLayoutTemplateCache,
+    TaskBasisDocumentLayoutTemplateKey,
     TaskBasisGeometryLayout,
-    compile_pyramid_read,
+    compile_finite_product_value_plan,
     compile_compact_finite_product_emission_layout,
     dyadic_product_schedule,
+    evaluate_finite_product_value_plan,
     exclusive_prefix_offsets,
     mix_uint64,
+    product_to,
     refinement_schedule_event_rows,
-    read_pyramid,
-    same_pyramid,
     stacked_axis_records,
     unsigned_remainder,
     unrank_finite_product_rows,
@@ -67,6 +71,16 @@ class _AudioCompleteFrameStructure(NamedTuple):
     root_time_extent: int
 
 
+class _AudioRunProjection(NamedTuple):
+    """Affine source axes aligned with shared finite-product run positions."""
+
+    source_template_positions: torch.Tensor
+    window_axes: torch.Tensor
+    window_steps: torch.Tensor
+    frequency_axes: torch.Tensor
+    frequency_steps: torch.Tensor
+
+
 class AudioWindowAnalysis(NamedTuple):
     """Source-owned window operands retained after shared row lowering.
 
@@ -78,6 +92,8 @@ class AudioWindowAnalysis(NamedTuple):
 
     structure: _AudioCompleteFrameStructure
     window_supports: tuple[AudioWindowSupport, ...]
+    source_runs: _AudioRunProjection
+    configured_rates: torch.Tensor
 
 
 class _AudioBlockPlacement(NamedTuple):
@@ -90,6 +106,8 @@ class _AudioBlockPlacement(NamedTuple):
     root_epoch: int
     complete_row_origin: int
     node_address_origin: int
+    pyramid_template_position: int
+    affine_run_position: int
 
 
 class _AudioCompleteFrameCompilation(NamedTuple):
@@ -99,12 +117,28 @@ class _AudioCompleteFrameCompilation(NamedTuple):
     compact: FiniteProductStructure
 
 
-class AudioPCMRead(NamedTuple):
-    """One affine-run repetition and its exact PCM support."""
+class _AudioWindowTemplate(NamedTuple):
+    """One phase-independent CPU window topology retained by the run cache."""
+
+    plans: tuple[AudioWindowPlan, ...]
+    window_counts: tuple[int, ...]
+    pyramid_keys: tuple[tuple[tuple[object, ...], ...], ...]
+    affine_run_positions: tuple[tuple[int, ...], ...]
+
+
+class _PackedWindows(NamedTuple):
+    """Selected window relations and their construction-owned foreign keys."""
+
+    plans: tuple[AudioWindowPlan, ...]
+    pyramid_template_positions: tuple[tuple[int, ...], ...]
+    affine_run_positions: tuple[tuple[int, ...], ...]
+
+
+class _PCMWindows(NamedTuple):
+    """One window-family projection from packed generator leaves to PCM."""
 
     source_template_position: int
-    output_request_positions: torch.Tensor
-    pyramid_read: PyramidRead
+    leaf_positions: torch.Tensor
     window_positions: torch.Tensor
     window_live_positions: torch.Tensor
     leaf_window_positions: torch.Tensor
@@ -122,8 +156,22 @@ class AudioPCMRequest(NamedTuple):
     """
 
     source_sample_positions: torch.Tensor
-    reads: tuple[AudioPCMRead, ...]
-    request_count: int
+    windows: tuple[_PCMWindows, ...]
+    coefficient_values: FiniteProductValuePlan
+
+
+def _pack_audio_run_axes(axes: tuple[torch.Tensor, ...]) -> torch.Tensor:
+    """Pack one ragged affine axis once at source-plan construction."""
+
+    maximum_count = max(axis.shape[0] for axis in axes)
+    return torch.stack(
+        tuple(
+            torch.cat(
+                (axis, axis.new_zeros(maximum_count - axis.shape[0]))
+            )
+            for axis in axes
+        )
+    )
 
 
 def _window_law_identifier(law: str) -> int:
@@ -233,7 +281,7 @@ def _frame_lattice(config: AudioChirpletConfig) -> tuple[int, int, int]:
 
 def _compile_complete_frame_structure(
     geometry: PackedSampledFieldGeometry,
-    sample_ids: torch.Tensor,
+    assignment_phases: torch.Tensor,
     config: AudioChirpletConfig,
 ) -> _AudioCompleteFrameStructure:
     """Compile frame-wide operands without reading PCM."""
@@ -246,38 +294,138 @@ def _compile_complete_frame_structure(
         runtime_scalar_counts=(
             geometry.runtime_scalar_counts.to(torch.int64) * 2
         ),
-        assignment_phases=audio_chirplet_rate_assignment_phases(
-            sample_ids,
-            len(config.chirp_rates_hz_per_second),
-        ),
+        assignment_phases=assignment_phases,
         root_epoch_samples=root_epoch_samples,
         common_time_quantum=common_time_quantum,
         root_time_extent=root_time_extent,
     )
 
 
-def compile_audio_frame(
-    geometry: PackedSampledFieldGeometry,
-    sample_ids: torch.Tensor,
+def _audio_window_template_key(
+    sample_count: int,
     config: AudioChirpletConfig,
-) -> _AudioCompleteFrameCompilation:
-    """Compile compact shared emissions and audio value operands without PCM."""
+) -> TaskBasisDocumentLayoutTemplateKey:
+    """Name one audio window declaration without an identity projection."""
 
-    structure = _compile_complete_frame_structure(geometry, sample_ids, config)
-    window_structures = tuple(
+    return TaskBasisDocumentLayoutTemplateKey(
+        geometry=(
+            SOURCE_ASSIGNED_COMPLEX_CHIRPLET_FRAME_RECORD,
+            sample_count,
+            len(config.window_lengths),
+            *config.window_lengths,
+            *config.hop_lengths,
+        ),
+        refinement=(
+            SAMPLE_IDENTITY_PHASE_WINDOW_ROUND_ROBIN_IDENTIFIER,
+            len(config.chirp_rates_hz_per_second),
+        ),
+        boundary=(
+            _window_law_identifier(config.window_law),
+            *tuple(
+                _first_window_start(length, config.window_law)
+                for length in config.window_lengths
+            ),
+        ),
+        device=torch.device("cpu"),
+    )
+
+
+def _affine_runs(
+    plan: AudioWindowPlan,
+    pyramid_keys: tuple[tuple[object, ...], ...],
+) -> tuple[int, ...]:
+    """Assign maximal affine block runs from immutable CPU coordinates."""
+
+    block_positions = tuple(
+        tuple(int(value) for value in block.coefficient_positions)
+        for block in plan.blocks
+    )
+    positions = [-1] * len(plan.blocks)
+    run_position = 0
+    block_position = 0
+    while block_position < len(plan.blocks):
+        positions[block_position] = run_position
+        run_limit = block_position + 1
+        if run_limit < len(plan.blocks):
+            block = plan.blocks[block_position]
+            candidate = plan.blocks[run_limit]
+            if (
+                candidate.rate_ordinal == block.rate_ordinal
+                and pyramid_keys[run_limit] == pyramid_keys[block_position]
+                and candidate.root_epoch > block.root_epoch
+            ):
+                epoch_stride = candidate.root_epoch - block.root_epoch
+                position_steps = tuple(
+                    right_value - left_value
+                    for left_value, right_value in zip(
+                        block_positions[block_position],
+                        block_positions[run_limit],
+                        strict=True,
+                    )
+                )
+                positions[run_limit] = run_position
+                run_limit += 1
+                while run_limit < len(plan.blocks):
+                    candidate = plan.blocks[run_limit]
+                    if (
+                        candidate.rate_ordinal != block.rate_ordinal
+                        or pyramid_keys[run_limit] != pyramid_keys[block_position]
+                        or candidate.root_epoch
+                        != block.root_epoch
+                        + (run_limit - block_position) * epoch_stride
+                        or block_positions[run_limit]
+                        != tuple(
+                            base_value
+                            + (run_limit - block_position) * step_value
+                            for base_value, step_value in zip(
+                                block_positions[block_position],
+                                position_steps,
+                                strict=True,
+                            )
+                        )
+                    ):
+                        break
+                    positions[run_limit] = run_position
+                    run_limit += 1
+        block_position = run_limit
+        run_position += 1
+    return tuple(positions)
+
+
+def _compile_audio_window_template(
+    sample_count: int,
+    config: AudioChirpletConfig,
+) -> _AudioWindowTemplate:
+    """Compile every window family once on CPU for one declared shape."""
+
+    root_epoch_samples, common_time_quantum, root_time_extent = _frame_lattice(
+        config
+    )
+    geometry = PackedSampledFieldGeometry(
+        document_offsets=torch.tensor(
+            (0, sample_count), dtype=torch.int64
+        ),
+        domain_extents=torch.tensor(
+            ((sample_count,),), dtype=torch.int64
+        ),
+        runtime_scalar_counts=torch.tensor(
+            (1,), dtype=torch.int64
+        ),
+    )
+    plans = tuple(
         compile_audio_window_plan(
-            window,
+            support,
             rate_count=len(config.chirp_rates_hz_per_second),
-            root_epoch_samples=structure.root_epoch_samples,
-            common_time_quantum=structure.common_time_quantum,
+            root_epoch_samples=root_epoch_samples,
+            common_time_quantum=common_time_quantum,
         )
         for window_family, (length, hop) in enumerate(
-            zip(config.window_lengths, config.hop_lengths)
+            zip(config.window_lengths, config.hop_lengths, strict=True)
         )
-        for window in (
+        for support in (
             compile_audio_chirplet_window_support(
-                structure.geometry,
-                structure.assignment_phases,
+                geometry,
+                torch.zeros(1, dtype=torch.int64),
                 window_family=window_family,
                 length=length,
                 hop=hop,
@@ -289,11 +437,261 @@ def compile_audio_frame(
                     config.window_law,
                 ),
                 rate_count=len(config.chirp_rates_hz_per_second),
-                root_epoch_samples=structure.root_epoch_samples,
-                common_time_quantum=structure.common_time_quantum,
+                root_epoch_samples=root_epoch_samples,
+                common_time_quantum=common_time_quantum,
             ),
         )
     )
+    axis_widths = (
+        max(root_time_extent - 1, 0).bit_length(),
+        max(root_epoch_samples - 1, 0).bit_length(),
+    )
+    pyramid_keys = tuple(
+        audio_window_pyramid_keys(plan, axis_widths, root_epoch_samples)
+        for plan in plans
+    )
+    return _AudioWindowTemplate(
+        plans=plans,
+        window_counts=tuple(
+            (sample_count - first_window_start + hop - 1) // hop
+            for length, hop in zip(
+                config.window_lengths,
+                config.hop_lengths,
+                strict=True,
+            )
+            for first_window_start in (
+                _first_window_start(length, config.window_law),
+            )
+        ),
+        pyramid_keys=pyramid_keys,
+        affine_run_positions=tuple(
+            _affine_runs(plan, keys)
+            for plan, keys in zip(plans, pyramid_keys, strict=True)
+        ),
+    )
+
+
+def _pack_audio_window_plans(
+    selections: tuple[tuple[_AudioWindowTemplate, int], ...],
+    rate_count: int,
+) -> _PackedWindows:
+    """Bind phases and pack selected CPU window relations exactly once."""
+
+    if not selections:
+        raise ValueError("at least one audio window template is required")
+    family_count = len(selections[0][0].plans)
+    packed_plans = []
+    packed_pyramid_positions = []
+    packed_run_positions = []
+    pyramid_templates: dict[
+        tuple[object, ...],
+        tuple[int, object],
+    ] = {}
+    next_affine_run_position = 0
+    for family_position in range(family_count):
+        plans = tuple(
+            template.plans[family_position] for template, _phase in selections
+        )
+        supports = tuple(plan.support for plan in plans)
+        window_counts = tuple(
+            template.window_counts[family_position]
+            for template, _phase in selections
+        )
+        device = supports[0].window_ordinals.device
+        window_count_tensor = torch.tensor(
+            window_counts, dtype=torch.int64, device=device
+        )
+        window_bases = []
+        window_cursor = 0
+        for count in window_counts:
+            window_bases.append(window_cursor)
+            window_cursor += count
+        support = supports[0]._replace(
+            window_offsets=exclusive_prefix_offsets(window_count_tensor),
+            window_documents=torch.arange(
+                len(selections), dtype=torch.int64, device=device
+            ).repeat_interleave(
+                window_count_tensor,
+                output_size=window_cursor,
+            ),
+            window_ordinals=torch.cat(
+                tuple(item.window_ordinals for item in supports)
+            ),
+            local_samples=torch.cat(
+                tuple(item.local_samples for item in supports)
+            ),
+            source_live=torch.cat(
+                tuple(item.source_live for item in supports)
+            ),
+            root_epochs=torch.cat(
+                tuple(item.root_epochs for item in supports)
+            ),
+            time_coordinates=torch.cat(
+                tuple(item.time_coordinates for item in supports)
+            ),
+            assigned_rate_indices=torch.cat(
+                tuple(
+                    torch.remainder(
+                        item.assigned_rate_indices + phase,
+                        rate_count,
+                    )
+                    for item, (_template, phase) in zip(
+                        supports,
+                        selections,
+                        strict=True,
+                    )
+                )
+            ),
+        )
+        blocks = []
+        pyramid_template_positions = []
+        affine_run_positions = []
+        block_counts = []
+        for plan, window_base, (template, phase) in zip(
+            plans,
+            window_bases,
+            selections,
+            strict=True,
+        ):
+            source_block_positions = sorted(
+                range(len(plan.blocks)),
+                key=lambda position: (
+                    (plan.blocks[position].rate_ordinal + phase) % rate_count,
+                    plan.blocks[position].root_epoch,
+                ),
+            )
+            local_run_positions: dict[int, int] = {}
+            block_counts.append(len(source_block_positions))
+            for source_block_position in source_block_positions:
+                block = plan.blocks[source_block_position]
+                pyramid_key = template.pyramid_keys[family_position][
+                    source_block_position
+                ]
+                match pyramid_templates.get(pyramid_key):
+                    case (pyramid_template_position, pyramid):
+                        pass
+                    case None:
+                        pyramid_template_position = len(pyramid_templates)
+                        pyramid = block.pyramid
+                        pyramid_templates[pyramid_key] = (
+                            pyramid_template_position,
+                            pyramid,
+                        )
+                source_run_position = template.affine_run_positions[
+                    family_position
+                ][source_block_position]
+                match local_run_positions.get(source_run_position):
+                    case int() as affine_run_position:
+                        pass
+                    case None:
+                        affine_run_position = next_affine_run_position
+                        next_affine_run_position += 1
+                        local_run_positions[source_run_position] = (
+                            affine_run_position
+                        )
+                blocks.append(
+                    block._replace(
+                        rate_ordinal=(block.rate_ordinal + phase) % rate_count,
+                        coefficient_positions=(
+                            block.coefficient_positions + window_base
+                        ),
+                        pyramid=pyramid,
+                    )
+                )
+                pyramid_template_positions.append(pyramid_template_position)
+                affine_run_positions.append(affine_run_position)
+        packed_plans.append(
+            AudioWindowPlan(
+                support=support,
+                blocks=tuple(blocks),
+                document_offsets=exclusive_prefix_offsets(
+                    torch.tensor(
+                        block_counts, dtype=torch.int64, device=device
+                    )
+                ),
+            )
+        )
+        packed_pyramid_positions.append(tuple(pyramid_template_positions))
+        packed_run_positions.append(tuple(affine_run_positions))
+    return _PackedWindows(
+        plans=tuple(packed_plans),
+        pyramid_template_positions=tuple(packed_pyramid_positions),
+        affine_run_positions=tuple(packed_run_positions),
+    )
+
+
+def _audio_window_plans(
+    declarations: tuple[tuple[int, int], ...],
+    config: AudioChirpletConfig,
+    template_cache: TaskBasisDocumentLayoutTemplateCache,
+) -> _PackedWindows:
+    """Resolve each document's immutable windows through the run cache."""
+
+    selections = []
+    for sample_count, assignment_phase in declarations:
+        key = _audio_window_template_key(
+            sample_count,
+            config,
+        )
+        match template_cache.find(key, _AudioWindowTemplate):
+            case _AudioWindowTemplate() as template:
+                pass
+            case None:
+                template = template_cache.retain(
+                    key,
+                    _compile_audio_window_template(
+                        sample_count,
+                        config,
+                    ),
+                )
+            case unsupported:
+                raise TypeError(
+                    f"unsupported cached audio window template {unsupported!r}"
+                )
+        selections.append((template, assignment_phase))
+    return _pack_audio_window_plans(
+        tuple(selections),
+        len(config.chirp_rates_hz_per_second),
+    )
+
+
+def compile_audio_frame(
+    geometry: PackedSampledFieldGeometry,
+    sample_ids: torch.Tensor,
+    config: AudioChirpletConfig,
+    template_cache: TaskBasisDocumentLayoutTemplateCache,
+    *,
+    device: torch.device,
+) -> _AudioCompleteFrameCompilation:
+    """Pack cached window plans into shared emissions without reading PCM."""
+
+    target_device = torch.device(device)
+    geometry = geometry._replace(
+        document_offsets=geometry.document_offsets.to(device="cpu"),
+        domain_extents=geometry.domain_extents.to(device="cpu"),
+        runtime_scalar_counts=geometry.runtime_scalar_counts.to(device="cpu"),
+    )
+    sample_counts = geometry.domain_extents[:, 0].tolist()
+    assignment_phases = audio_chirplet_rate_assignment_phases(
+        sample_ids.to(device="cpu"),
+        len(config.chirp_rates_hz_per_second),
+    )
+    declarations = tuple(zip(
+        sample_counts,
+        assignment_phases.tolist(),
+        strict=True,
+    ))
+    structure = _compile_complete_frame_structure(
+        geometry,
+        assignment_phases,
+        config,
+    )
+    packed_windows = _audio_window_plans(
+        declarations,
+        config,
+        template_cache,
+    )
+    window_structures = packed_windows.plans
     placements: list[_AudioBlockPlacement] = []
     document_count = geometry.domain_extents.shape[0]
     selected_schedule = dyadic_product_schedule(
@@ -336,6 +734,16 @@ def compile_audio_frame(
                         root_epoch=generator.root_epoch,
                         complete_row_origin=document_row_count,
                         node_address_origin=slot_base,
+                        pyramid_template_position=(
+                            packed_windows.pyramid_template_positions[
+                                window_structure_position
+                            ][window_block_position]
+                        ),
+                        affine_run_position=(
+                            packed_windows.affine_run_positions[
+                                window_structure_position
+                            ][window_block_position]
+                        ),
                     )
                 )
                 slot_base += row_count
@@ -372,15 +780,23 @@ def compile_audio_frame(
         document_ids=root_documents,
         document_offsets=root_offsets,
     )
-    analysis = AudioWindowAnalysis(
-        structure=structure,
-        window_supports=tuple(
-            window_structure.support
-            for window_structure in window_structures
-        ),
-    )
     emissions: list[FiniteProductEmission] = []
     document_groups: list[list[AffineGeneratorRun]] = [
+        [] for _ in range(document_count)
+    ]
+    run_source_templates: list[list[int]] = [
+        [] for _ in range(document_count)
+    ]
+    run_window_axes: list[list[torch.Tensor]] = [
+        [] for _ in range(document_count)
+    ]
+    run_window_steps: list[list[torch.Tensor]] = [
+        [] for _ in range(document_count)
+    ]
+    run_frequency_axes: list[list[torch.Tensor]] = [
+        [] for _ in range(document_count)
+    ]
+    run_frequency_steps: list[list[torch.Tensor]] = [
         [] for _ in range(document_count)
     ]
     placement_position = 0
@@ -415,10 +831,8 @@ def compile_audio_frame(
                 next_placement.document == placement.document
                 and next_placement.source_template_position
                 == placement.source_template_position
-                and next_generator.rate_ordinal == generator.rate_ordinal
-                and same_pyramid(
-                    generator.pyramid, next_generator.pyramid
-                )
+                and next_placement.affine_run_position
+                == placement.affine_run_position
                 and next_placement.complete_row_origin
                 == placement.complete_row_origin + row_count
                 and next_placement.node_address_origin
@@ -455,17 +869,12 @@ def compile_audio_frame(
                         candidate_placement.document != placement.document
                         or candidate_placement.source_template_position
                         != placement.source_template_position
+                        or candidate_placement.affine_run_position
+                        != placement.affine_run_position
                     ):
                         break
-                    candidate_generator = window_structure.blocks[
-                        candidate_placement.block_position
-                    ]
                     if (
-                        candidate_generator.rate_ordinal != generator.rate_ordinal
-                        or not same_pyramid(
-                            generator.pyramid, candidate_generator.pyramid
-                        )
-                        or candidate_placement.root_epoch
+                        candidate_placement.root_epoch
                         != placement.root_epoch + repeat_count * epoch_stride
                         or int(
                             placement_root_positions[
@@ -477,24 +886,6 @@ def compile_audio_frame(
                         != placement.complete_row_origin + repeat_count * row_count
                         or candidate_placement.node_address_origin
                         != placement.node_address_origin + repeat_count * row_count
-                        or any(
-                            not torch.equal(
-                                candidate_axis,
-                                base_axis + repeat_count * step,
-                            )
-                            for candidate_axis, base_axis, step in zip(
-                                (
-                                    candidate_generator.coefficient_positions,
-                                    candidate_generator.frequency_positions,
-                                ),
-                                (
-                                    generator.coefficient_positions,
-                                    generator.frequency_positions,
-                                ),
-                                source_leaf_steps,
-                                strict=True,
-                            )
-                        )
                     ):
                         break
                     repeat_count += 1
@@ -559,7 +950,6 @@ def compile_audio_frame(
         document_groups[placement.document].append(
             AffineGeneratorRun(
                 document_position=placement.document,
-                source_template_position=placement.source_template_position,
                 generator_origin=placement.local_block_position,
                 root_span_origin=root_position,
                 repeat_count=repeat_count,
@@ -570,16 +960,67 @@ def compile_audio_frame(
                 node_count_per_root=generator_row_origin,
                 emission_begin=emission_begin,
                 emission_limit=len(emissions),
-                pyramid=generator.pyramid,
-                source_leaf_axes=(
-                    generator.coefficient_positions,
-                    generator.frequency_positions,
+                pyramid_template_position=(
+                    placement.pyramid_template_position
                 ),
-                source_leaf_steps=source_leaf_steps,
+                pyramid=generator.pyramid,
             )
         )
+        run_source_templates[placement.document].append(
+            placement.source_template_position
+        )
+        run_window_axes[placement.document].append(
+            generator.coefficient_positions
+        )
+        run_window_steps[placement.document].append(source_leaf_steps[0])
+        run_frequency_axes[placement.document].append(
+            generator.frequency_positions
+        )
+        run_frequency_steps[placement.document].append(source_leaf_steps[1])
         placement_position += repeat_count
-    return _AudioCompleteFrameCompilation(
+    flattened_run_source_templates = tuple(
+        position
+        for document_positions in run_source_templates
+        for position in document_positions
+    )
+    flattened_run_window_axes = tuple(
+        axis for document_axes in run_window_axes for axis in document_axes
+    )
+    flattened_run_window_steps = tuple(
+        axis for document_axes in run_window_steps for axis in document_axes
+    )
+    flattened_run_frequency_axes = tuple(
+        axis for document_axes in run_frequency_axes for axis in document_axes
+    )
+    flattened_run_frequency_steps = tuple(
+        axis for document_axes in run_frequency_steps for axis in document_axes
+    )
+    analysis = AudioWindowAnalysis(
+        structure=structure,
+        window_supports=tuple(
+            window_structure.support
+            for window_structure in window_structures
+        ),
+        source_runs=_AudioRunProjection(
+            source_template_positions=torch.tensor(
+                flattened_run_source_templates,
+                dtype=torch.int64,
+                device=geometry.domain_extents.device,
+            ),
+            window_axes=_pack_audio_run_axes(flattened_run_window_axes),
+            window_steps=_pack_audio_run_axes(flattened_run_window_steps),
+            frequency_axes=_pack_audio_run_axes(flattened_run_frequency_axes),
+            frequency_steps=_pack_audio_run_axes(
+                flattened_run_frequency_steps
+            ),
+        ),
+        configured_rates=torch.tensor(
+            config.chirp_rates_hz_per_second,
+            dtype=torch.float32,
+            device=geometry.domain_extents.device,
+        ),
+    )
+    compilation = _AudioCompleteFrameCompilation(
         analysis=analysis,
         compact=FiniteProductStructure(
             analysis_plan=analysis,
@@ -588,6 +1029,7 @@ def compile_audio_frame(
             emissions=tuple(emissions),
         ),
     )
+    return product_to(compilation, target_device)
 
 
 def compile_audio_pcm_request(
@@ -604,10 +1046,10 @@ def compile_audio_pcm_request(
     corpus blob or a decoded donor pack; zero-extension positions are absent
     from acquisition.
 
-    The active affine-run projection is formed once from the caller's request;
-    only those repetitions compile an exact-dual relation and PCM support. The
-    relation is carried intact into value materialization. No complete pyramid
-    support matrix, complete coefficient tensor, or PCM value is formed.
+    The shared finite-product value plan owns active generators, distinct
+    pyramid batches, and caller-order coefficient projection. Audio contributes
+    only the affine map from those packed generator leaves to source windows and
+    PCM samples. No complete coefficient tensor or PCM value is formed.
     """
 
     match compact.analysis_plan:
@@ -619,72 +1061,95 @@ def compile_audio_pcm_request(
         coefficient_layout,
         complete_row_storage_positions,
     )
-    requested_document_positions = unranked.document_ids
+    value_plan = compile_finite_product_value_plan(
+        coefficient_layout.value_index,
+        unranked.run_indices,
+        unranked.coefficient_values.repeat_positions,
+        unranked.coefficient_values.generator_row_positions,
+        1,
+    )
+    request_device = unranked.document_ids.device
+    del unranked
     document_source_sample_starts = document_source_sample_starts.to(
         dtype=torch.int64,
-        device=requested_document_positions.device,
+        device=request_device,
     )
-    selection = unranked.coefficient_values
-    generator_keys = torch.stack(
-        (requested_document_positions, selection.generator_positions), dim=1
+    source_runs = plan.source_runs
+    generator_runs = value_plan.generator_run_positions
+    generator_repeats = value_plan.generator_repeat_positions
+    generator_source_templates = (
+        source_runs.source_template_positions.index_select(0, generator_runs)
     )
-    active_generator_keys, request_generator_positions = torch.unique(
-        generator_keys,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    generator_request_counts = torch.bincount(
-        request_generator_positions,
-        minlength=active_generator_keys.shape[0],
-    )
-    generator_request_offsets = exclusive_prefix_offsets(
-        generator_request_counts
-    )
-    grouped_request_positions = torch.argsort(
-        request_generator_positions,
-        stable=True,
-    )
-    reads: list[AudioPCMRead] = []
+
+    windows: list[_PCMWindows] = []
     source_position_parts: list[torch.Tensor] = []
     source_value_cursor = 0
-    for active_generator, (document, _generator_position) in enumerate(
-        active_generator_keys.to(device="cpu").tolist()
-    ):
-        output_request_positions = grouped_request_positions[
-            generator_request_offsets[active_generator]:
-            generator_request_offsets[active_generator + 1]
-        ]
-        first_request = int(output_request_positions[0])
-        run = compact.document_groups[document][
-            int(selection.run_positions[first_request])
-        ]
-        repeat = int(selection.repeat_positions[first_request])
-        support = plan.window_supports[run.source_template_position]
-        generator_row_positions = selection.generator_row_positions.index_select(
-            0,
-            output_request_positions,
-        )
-        pyramid_read = compile_pyramid_read(
-            run.pyramid,
-            generator_row_positions,
-            1,
-        )
-        local_window_positions = torch.div(
-            pyramid_read.required_leaf_positions,
-            support.length,
-            rounding_mode="floor",
-        )
-        requested_local_windows = torch.unique(
-            local_window_positions,
+    for source_template_position, support in enumerate(plan.window_supports):
+        leaf_position_parts = []
+        source_window_parts = []
+        source_frequency_parts = []
+        for batch in value_plan.pyramid_batches:
+            batch_generators = batch.generator_positions
+            generators = batch_generators[
+                generator_source_templates.index_select(
+                    0, batch_generators
+                ).eq(source_template_position)
+            ]
+            window_count, frequency_count = (
+                axis.shape[0] for axis in batch.pyramid.source_leaf_axes
+            )
+            local_leaf_positions = torch.arange(
+                window_count * frequency_count,
+                dtype=torch.int64,
+                device=generator_runs.device,
+            )
+            selected_runs = generator_runs.index_select(0, generators)
+            selected_repeats = generator_repeats.index_select(
+                0, generators
+            )[:, None]
+            source_windows = (
+                source_runs.window_axes.index_select(0, selected_runs)[
+                    :, :window_count
+                ]
+                + selected_repeats
+                * source_runs.window_steps.index_select(0, selected_runs)[
+                    :, :window_count
+                ]
+            )
+            source_frequencies = (
+                source_runs.frequency_axes.index_select(0, selected_runs)[
+                    :, :frequency_count
+                ]
+                + selected_repeats
+                * source_runs.frequency_steps.index_select(0, selected_runs)[
+                    :, :frequency_count
+                ]
+            )
+            leaf_position_parts.append(
+                (
+                    value_plan.generator_leaf_offsets.index_select(
+                        0, generators
+                    )[:, None]
+                    + local_leaf_positions[None]
+                ).reshape(-1)
+            )
+            source_window_parts.append(
+                source_windows[:, :, None]
+                .expand(-1, -1, frequency_count)
+                .reshape(-1)
+            )
+            source_frequency_parts.append(
+                source_frequencies[:, None]
+                .expand(-1, window_count, -1)
+                .reshape(-1)
+            )
+        leaf_positions = torch.cat(tuple(leaf_position_parts))
+        source_windows = torch.cat(tuple(source_window_parts))
+        source_frequencies = torch.cat(tuple(source_frequency_parts))
+        window_positions, leaf_window_positions = torch.unique(
+            source_windows,
             sorted=True,
-        )
-        source_window_axis = (
-            run.source_leaf_axes[0]
-            + repeat * run.source_leaf_steps[0]
-        )
-        window_positions = source_window_axis.index_select(
-            0, requested_local_windows
+            return_inverse=True,
         )
         window_live = support.source_live.index_select(
             0,
@@ -695,35 +1160,29 @@ def compile_audio_pcm_request(
             0,
             window_positions,
         ).reshape(-1)
+        window_documents = support.window_documents.index_select(
+            0, window_positions
+        )
         source_sample_positions = (
-            document_source_sample_starts[document]
-            + local_samples.index_select(0, window_live_positions)
+            document_source_sample_starts.index_select(
+                0, window_documents
+            ).repeat_interleave(support.length)
+            + local_samples
+        ).index_select(
+            0, window_live_positions
         )
         source_value_end = (
             source_value_cursor + source_sample_positions.shape[0]
         )
         source_position_parts.append(source_sample_positions)
-        reads.append(
-            AudioPCMRead(
-                source_template_position=run.source_template_position,
-                output_request_positions=output_request_positions,
-                pyramid_read=pyramid_read,
+        windows.append(
+            _PCMWindows(
+                source_template_position=source_template_position,
+                leaf_positions=leaf_positions,
                 window_positions=window_positions,
                 window_live_positions=window_live_positions,
-                leaf_window_positions=torch.searchsorted(
-                    requested_local_windows,
-                    local_window_positions,
-                ),
-                leaf_frequencies=(
-                    run.source_leaf_axes[1]
-                    + repeat * run.source_leaf_steps[1]
-                ).index_select(
-                    0,
-                    torch.remainder(
-                        pyramid_read.required_leaf_positions,
-                        support.length,
-                    ),
-                ),
+                leaf_window_positions=leaf_window_positions,
+                leaf_frequencies=source_frequencies,
                 source_value_begin=source_value_cursor,
                 source_value_end=source_value_end,
             )
@@ -731,15 +1190,14 @@ def compile_audio_pcm_request(
         source_value_cursor = source_value_end
     return AudioPCMRequest(
         source_sample_positions=torch.cat(source_position_parts),
-        reads=tuple(reads),
-        request_count=selection.generator_row_positions.shape[0],
+        windows=tuple(windows),
+        coefficient_values=value_plan,
     )
 
 
 def analyze_audio_rows(
     source: tuple[torch.Tensor, torch.Tensor],
     sample_rate: int,
-    config: AudioChirpletConfig,
     compact: FiniteProductStructure,
     request_plan: AudioPCMRequest,
 ) -> torch.Tensor:
@@ -763,41 +1221,41 @@ def analyze_audio_rows(
         case unsupported:
             raise TypeError(f"unsupported audio analysis {unsupported!r}")
     source_values, source_request_positions = source
-    selected = source_values.new_empty(
-        request_plan.request_count,
-        source_values.shape[1] * 2,
+    leaf_count = sum(
+        batch.generator_positions.shape[0]
+        * math.prod(axis.shape[0] for axis in batch.pyramid.source_leaf_axes)
+        for batch in request_plan.coefficient_values.pyramid_batches
     )
-    configured_rates = torch.tensor(
-        config.chirp_rates_hz_per_second,
-        dtype=torch.float32,
+    leaf_values = torch.empty(
+        (leaf_count, 1, source_values.shape[1]),
+        dtype=torch.complex64,
         device=source_values.device,
     )
-    for request in request_plan.reads:
-        support = plan.window_supports[request.source_template_position]
+    for windows in request_plan.windows:
+        support = plan.window_supports[windows.source_template_position]
         window_spectra = _audio_chirplet_window_spectra(
             source_values,
             source_request_positions[
-                request.source_value_begin : request.source_value_end
+                windows.source_value_begin : windows.source_value_end
             ],
             support,
-            request.window_positions,
-            request.window_live_positions,
-            configured_rates,
+            windows.window_positions,
+            windows.window_live_positions,
+            plan.configured_rates,
             sample_rate,
         )
-        leaf_values = window_spectra[
-            request.leaf_window_positions,
-            request.leaf_frequencies,
-        ][:, None, :]
-        selected.index_copy_(
+        leaf_values.index_copy_(
             0,
-            request.output_request_positions,
-            read_pyramid(
-                leaf_values,
-                request.pyramid_read,
-            ),
+            windows.leaf_positions,
+            window_spectra[
+                windows.leaf_window_positions,
+                windows.leaf_frequencies,
+            ][:, None, :],
         )
-    return selected
+    return evaluate_finite_product_value_plan(
+        leaf_values,
+        request_plan.coefficient_values,
+    )
 
 
 def _axis_geometry(
@@ -1090,11 +1548,10 @@ def compile_audio_compact_frame_document_layout(
         ),
         compilation.analysis.structure.runtime_scalar_counts,
     )
+
+
 __all__ = [
-    "AudioPCMRead",
     "AudioPCMRequest",
-    "AudioWindowAnalysis",
-    "audio_chirplet_rate_assignment_phases",
     "compile_audio_pcm_request",
     "compile_audio_frame",
     "compile_audio_compact_frame_document_layout",

@@ -33,6 +33,41 @@ class PackedScalarLaneToRGBPresentation(NamedTuple):
     scalar_lane_positions: torch.Tensor
 
 
+def sampled_field_document_byte_counts(
+    geometry: PackedSampledFieldGeometry,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Measure each document's complete sampled-field value storage."""
+
+    return (
+        geometry.document_offsets.diff()
+        * geometry.runtime_scalar_counts.to(torch.int64)
+        * dtype.itemsize
+    )
+
+
+def contiguous_byte_capacity_intervals(
+    document_byte_counts: torch.Tensor,
+    byte_capacity: int,
+) -> tuple[tuple[int, int], ...]:
+    """Partition ordered documents maximally, admitting an oversized singleton."""
+
+    if byte_capacity <= 0:
+        raise ValueError("value acquisition byte capacity must be positive")
+    counts = document_byte_counts.to(dtype=torch.int64, device="cpu").tolist()
+    intervals = []
+    begin = 0
+    while begin < len(counts):
+        limit = begin + 1
+        used = counts[begin]
+        while limit < len(counts) and used + counts[limit] <= byte_capacity:
+            used += counts[limit]
+            limit += 1
+        intervals.append((begin, limit))
+        begin = limit
+    return tuple(intervals)
+
+
 def identity_scalar_lane_to_rgb_presentation(
     document_count: int,
     device: torch.device | str,
@@ -206,10 +241,12 @@ __all__ = [
     "PackedSampledFieldGeometry",
     "PackedSampledFields",
     "PackedScalarLaneToRGBPresentation",
+    "contiguous_byte_capacity_intervals",
     "identity_scalar_lane_to_rgb_presentation",
     "SampledFieldDocumentErrorEnergy",
     "packed_sampled_field_geometry",
     "sampled_field_domains_equal",
+    "sampled_field_document_byte_counts",
     "sampled_field_document_error_energy",
     "sampled_field_live_row_squared_error",
 ]

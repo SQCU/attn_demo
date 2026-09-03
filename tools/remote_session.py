@@ -1,10 +1,9 @@
-"""Remote execution whose terminal state requires controller-side receipt.
+"""Detached remote execution with independently mirrored artifact receipt.
 
-A node may be reinitialized without warning immediately after a workload is
-reported complete. Consequently the remote producer is not allowed to report
-completion first. It publishes an artifact manifest and remains alive in
-``awaiting_retention`` until the controller has verified the same repository-
-relative artifacts on the MacBook and acknowledges that manifest digest.
+The producer publishes its artifact manifest and terminal return code without
+depending on controller or transport liveness.  The controller mirrors and
+verifies repository-relative artifacts while the workload runs and after it
+exits.
 
 Machine identity and transport remain separate: a logical island may be
 reached through several addresses, but an address is used only when it answers
@@ -33,10 +32,6 @@ _SSH_BASE = (
 
 class IslandUnreachable(RuntimeError):
     """No candidate transport answered as the expected machine."""
-
-
-class RetentionTransportError(RuntimeError):
-    """A terminal retention acknowledgement failed in transport."""
 
 
 class RemoteStateTransportError(RuntimeError):
@@ -96,10 +91,6 @@ class RunningJob(NamedTuple):
     pid: int
 
 
-class AwaitingRetentionJob(NamedTuple):
-    manifest_sha256: str
-
-
 class ExitedJob(NamedTuple):
     returncode: int
 
@@ -118,7 +109,6 @@ class UnknownJob(NamedTuple):
 
 RemoteJobState: TypeAlias = (
     RunningJob
-    | AwaitingRetentionJob
     | ExitedJob
     | LostJob
     | AbsentJob
@@ -231,7 +221,7 @@ def _launch_script(
     job: RemoteJob,
     command: Sequence[str],
 ) -> str:
-    """Start the receipt-blocked producer under its own session leader."""
+    """Start the producer under its own session leader."""
 
     directory = shlex.quote(job.directory)
     log_path = shlex.quote(job.log_path)
@@ -244,9 +234,6 @@ def _launch_script(
         (
             f"{job.directory}/exit",
             f"{job.directory}/producer_exit",
-            f"{job.directory}/awaiting_retention",
-            f"{job.directory}/retention_ack",
-            f"{job.directory}/retention_contract.json",
             f"{job.directory}/artifact_manifest.json",
             f"{job.directory}/pid",
         )
@@ -268,7 +255,7 @@ def start_detached(
     job: RemoteJob,
     command: Sequence[str],
 ) -> None:
-    """Start work that cannot terminate before its retention acknowledgement."""
+    """Start work whose lifetime is independent of its controller."""
 
     completed = _ssh(
         transport,
@@ -285,22 +272,19 @@ def start_detached(
 
 
 def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
-    """Observe running, awaiting-retention, exited, lost, or absent work."""
+    """Observe running, exited, lost, or absent work."""
 
     directory = shlex.quote(f"{job.remote_root}/{job.directory}")
     completed = _ssh(
         transport,
         f"code=$(cat {directory}/exit 2>/dev/null); "
-        f"digest=$(cat {directory}/awaiting_retention 2>/dev/null); "
         f"pid=$(cat {directory}/pid 2>/dev/null); "
         f"claim=$(test -d {directory}/launch.claim && echo claimed); "
         f'alive=$(test -n "$pid" && kill -0 "$pid" 2>/dev/null && echo alive); '
         f'case "$code" in ?*) echo "exited $code" ;; *) '
-        f'case "$digest:$alive" in ?*:alive) '
-        f'echo "awaiting_retention $digest" ;; ?*:*) echo "lost" ;; *) '
         f'case "$pid:$alive:$claim" in ?*:alive:*) '
         f'echo "running $pid" ;; ?*:*:*|*:*:claimed) echo "lost" ;; *) '
-        f'echo "absent" ;; esac ;; esac ;; esac',
+        f'echo "absent" ;; esac ;; esac',
     )
     match completed.returncode:
         case 0:
@@ -313,8 +297,6 @@ def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
     match completed.stdout.split():
         case ("exited", returncode):
             return ExitedJob(int(returncode))
-        case ("awaiting_retention", digest):
-            return AwaitingRetentionJob(digest)
         case ("running", pid):
             return RunningJob(int(pid))
         case ("lost",):
@@ -323,32 +305,6 @@ def job_state(transport: str, job: RemoteJob) -> RemoteJobState:
             return AbsentJob()
         case response:
             return UnknownJob(" ".join(response))
-
-
-def acknowledge_retention(
-    transport: str,
-    job: RemoteJob,
-    manifest_sha256: str,
-) -> None:
-    """Acknowledge only the manifest digest verified by the controller."""
-
-    directory = shlex.quote(f"{job.remote_root}/{job.directory}")
-    digest = shlex.quote(manifest_sha256)
-    completed = _ssh(
-        transport,
-        f"printf '%s\\n' {digest} > {directory}/.retention_ack.pending && "
-        f"mv {directory}/.retention_ack.pending "
-        f"{directory}/retention_ack",
-    )
-    match completed.returncode:
-        case 0:
-            pass
-        case _:
-            raise RetentionTransportError(
-                f"island {job.island}: retention acknowledgement failed: "
-                f"{completed.stderr.strip()}"
-            )
-
 
 def remote_repository_state(
     transport: str,
@@ -410,17 +366,14 @@ def remote_retained_files(
 
 __all__ = [
     "AbsentJob",
-    "AwaitingRetentionJob",
     "ExitedJob",
     "IslandUnreachable",
     "LostJob",
     "RemoteJob",
     "RemoteRepositoryState",
     "RemoteStateTransportError",
-    "RetentionTransportError",
     "RunningJob",
     "UnknownJob",
-    "acknowledge_retention",
     "job_state",
     "local_repository_state",
     "resolve_transport",

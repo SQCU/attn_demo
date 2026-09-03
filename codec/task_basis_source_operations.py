@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import accumulate
 from typing import NamedTuple
@@ -96,6 +96,7 @@ from src.data.header import (
     PackedAudioChirpletSynthesis,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
+    contiguous_byte_capacity_intervals,
     packed_sampled_field_geometry,
     TaskBasisMicrobatch,
     TaskBasisSource,
@@ -103,7 +104,7 @@ from src.data.header import (
     TaskBasisSourceSpan,
     TaskBasisTarget,
     select_packed_haar_transform_values,
-    select_text_haar_transform_values,
+    materialize_requested_text_haar_values,
     SelectedTaskBasisDocumentLayout,
     FrozenEpsilonPDF,
     PriorPDF,
@@ -139,11 +140,11 @@ from src.data.header import (
     coefficient_support,
     pack_support_geometry,
     pack_epsilon_ztc_inference_relations,
-    prepare_causal_layout,
     prepare_epsilon_ztc_inference_relation,
     materialize_selected_task_basis_documents,
     materialize_basis_complete_row_value_overlay_,
     materialize_requested_finite_product_task_basis_values,
+    project_finite_product_target_rows,
     allocate_basis_autoembedding_packet,
     pack_basis_encoder_packets,
     prepare_basis_complete_row_value_overlay,
@@ -205,10 +206,10 @@ from src.data.tinystories_source import (
     tinystories_source_configuration_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
-    EpsilonZTCInferenceInput,
     encode_epsilon_ztc_geometry,
     epsilon_ztc_execution_workspace,
     execute_epsilon_ztc_field,
+    prepare_epsilon_ztc_inference_input,
 )
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
@@ -320,6 +321,7 @@ def prepare_task_basis_autoencoding_microbatch(
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     *,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
 ) -> TaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
@@ -339,6 +341,7 @@ def prepare_task_basis_autoencoding_microbatch(
         pdf_runtime,
         device,
         maximum_rows_per_cover=maximum_rows_per_cover,
+        value_acquisition_byte_capacity=value_acquisition_byte_capacity,
         retain_terminal_source_form=False,
     )
     return pack_task_basis_sources(prepared)
@@ -361,6 +364,114 @@ class _EdgeInputSource(NamedTuple):
     preconditioning: PackedCoefficientPreconditioning
 
 
+class _AcquisitionWorkspace:
+    """Immutable interval facts and the one active bounded Haar transform."""
+
+    __slots__ = (
+        "source_intervals",
+        "source_position",
+        "interval",
+        "transform",
+    )
+
+    def __init__(
+        self,
+        source_intervals: tuple[tuple[tuple[int, int], ...], ...],
+    ) -> None:
+        self.source_intervals = source_intervals
+        self.source_position: int | None = None
+        self.interval: tuple[int, int] | None = None
+        self.transform: PackedHaarTransform | TextHaarTransform | None = None
+
+
+def _source_acquisition_intervals(
+    plan: HaarTaskBasisSourcePlan | FiniteProductSourcePlan,
+    byte_capacity: int,
+) -> tuple[tuple[int, int], ...]:
+    """Realize one byte-capacity partition from a source-authored measure."""
+
+    match plan:
+        case (
+            HaarTaskBasisSourcePlan(acquisition_byte_counts=byte_counts)
+            | FiniteProductSourcePlan(acquisition_byte_counts=byte_counts)
+        ):
+            return contiguous_byte_capacity_intervals(
+                byte_counts,
+                byte_capacity,
+            )
+        case unsupported:
+            raise TypeError(
+                f"unsupported acquisition measure {unsupported!r}"
+            )
+
+
+def task_basis_acquisition_workspace(
+    microbatch: TaskBasisMicrobatch,
+    byte_capacity: int,
+) -> _AcquisitionWorkspace:
+    """Prepare immutable interval facts for one execution-owned value workspace."""
+
+    source_intervals = tuple(
+        _source_acquisition_intervals(
+            source_span.source.source.plan,
+            byte_capacity,
+        )
+        for source_span in microbatch.sources
+    )
+    return _AcquisitionWorkspace(source_intervals)
+
+
+def release_task_basis_acquisition_workspace_(
+    workspace: _AcquisitionWorkspace,
+) -> None:
+    """Release the active source interval at terminal execution consumption."""
+
+    workspace.source_position = None
+    workspace.interval = None
+    workspace.transform = None
+
+
+def _acquire_selected_source_values_(
+    destination: torch.Tensor,
+    source_case: TaskBasisSourceCase,
+    source: object,
+    plan: HaarTaskBasisSourcePlan | FiniteProductSourcePlan,
+    selection: TaskBasisLayoutSelection,
+    acquisition_intervals: tuple[tuple[int, int], ...],
+    device: torch.device,
+) -> None:
+    """Acquire one selection into final storage through bounded intervals."""
+
+    document_row_offsets = selection.rows.document_offsets.to(
+        device="cpu"
+    ).tolist()
+    for begin, limit in acquisition_intervals:
+        row_begin = document_row_offsets[begin]
+        row_limit = document_row_offsets[limit]
+        match row_begin == row_limit:
+            case True:
+                pass
+            case False:
+                chunk = slice_basis_layout_selection_document_span(
+                    selection,
+                    (begin, limit),
+                    (row_begin, row_limit),
+                )
+                values = materialize_planned_task_basis_source_values(
+                    source_case,
+                    source,
+                    plan,
+                    chunk,
+                    (begin, limit),
+                    device,
+                )
+                destination[
+                    row_begin:row_limit,
+                    : values.shape[1],
+                ].copy_(values)
+                del values
+
+
 def prepare_task_basis_autoembedding_microbatch(
     source_members: tuple[TaskBasisSourceMember, ...],
     sources: Mapping[str, object],
@@ -372,7 +483,7 @@ def prepare_task_basis_autoembedding_microbatch(
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     pdf_runtime: object,
     *,
-    maximum_documents_per_value_acquisition: int,
+    value_acquisition_byte_capacity: int,
     maximum_rows_per_cover: int,
 ) -> AutoembeddingMicrobatch:
     """Prepare one selection per full group, then acquire only its values in chunks.
@@ -385,8 +496,8 @@ def prepare_task_basis_autoembedding_microbatch(
     manufacturing shard identities.
     """
 
-    if maximum_documents_per_value_acquisition <= 0:
-        raise ValueError("value acquisition document capacity must be positive")
+    if value_acquisition_byte_capacity <= 0:
+        raise ValueError("value acquisition byte capacity must be positive")
     planned_groups = _plan_sources(
         source_members,
         sources,
@@ -413,6 +524,7 @@ def prepare_task_basis_autoembedding_microbatch(
             pdf_runtime,
             device,
             maximum_rows_per_cover,
+            value_acquisition_byte_capacity,
         )
     )
     preconditionings = tuple(
@@ -445,63 +557,21 @@ def prepare_task_basis_autoembedding_microbatch(
         selected_layouts,
         strict=True,
     )):
-        rows = selected.rows
-        document_count = rows.document_offsets.shape[0] - 1
-        if document_count <= maximum_documents_per_value_acquisition:
-            selected_values = materialize_planned_task_basis_source_values(
-                group.member.source_case,
-                group.source,
-                group.plan,
-                selected,
-                (0, document_count),
-                device,
-            )
-            destination = slice(
-                allocation.group_row_offsets[group_position],
-                allocation.group_row_offsets[group_position + 1],
-            )
+        _acquire_selected_source_values_(
             allocation.packet.values[
-                destination,
-                : selected_values.shape[1],
-            ].copy_(selected_values)
-            del selected_values
-            continue
-        document_row_offsets = rows.document_offsets.to(
-            device="cpu"
-        ).tolist()
-        for begin in range(
-            0,
-            document_count,
-            maximum_documents_per_value_acquisition,
-        ):
-            limit = min(
-                begin + maximum_documents_per_value_acquisition,
-                document_count,
-            )
-            row_begin = document_row_offsets[begin]
-            row_limit = document_row_offsets[limit]
-            chunk_selection = slice_basis_layout_selection_document_span(
-                selected,
-                (begin, limit),
-                (row_begin, row_limit),
-            )
-            selected_values = materialize_planned_task_basis_source_values(
-                group.member.source_case,
-                group.source,
+                allocation.group_row_offsets[group_position]
+                : allocation.group_row_offsets[group_position + 1]
+            ],
+            group.member.source_case,
+            group.source,
+            group.plan,
+            selected,
+            _source_acquisition_intervals(
                 group.plan,
-                chunk_selection,
-                (begin, limit),
-                device,
-            )
-            destination = slice(
-                allocation.group_row_offsets[group_position] + row_begin,
-                allocation.group_row_offsets[group_position] + row_limit,
-            )
-            allocation.packet.values[
-                destination,
-                : selected_values.shape[1],
-            ].copy_(selected_values)
-            del selected_values
+                value_acquisition_byte_capacity,
+            ),
+            device,
+        )
     return AutoembeddingMicrobatch(
         packet=allocation.packet,
         member_names=tuple(member_names),
@@ -572,6 +642,7 @@ def plan_task_basis_source(
                 source_configuration,
                 device,
                 sample_ids,
+                layout_template_cache,
             )
         case HaarTaskBasisConfig(), DragonSource() as dragon:
             identities = tuple(int(value) for value in sample_ids)
@@ -602,6 +673,7 @@ def plan_task_basis_source(
                 ),
                 value_scalar_capacity=dragon.authority.channels,
                 descriptor_width=descriptor_width,
+                acquisition_byte_counts=dragon_plan.acquisition_byte_counts,
             )
         case HaarTaskBasisConfig(), TinyStoriesSource() as text:
             identities = torch.as_tensor(
@@ -630,6 +702,7 @@ def plan_task_basis_source(
                 ),
                 value_scalar_capacity=3,
                 descriptor_width=descriptor_width,
+                acquisition_byte_counts=text_plan.acquisition_byte_counts,
             )
         case HaarTaskBasisConfig(), RasterCatalogSource() as raster:
             identities = torch.as_tensor(
@@ -661,6 +734,7 @@ def plan_task_basis_source(
                     schedule.runtime_scalar_counts.max()
                 ),
                 descriptor_width=descriptor_width,
+                acquisition_byte_counts=schedule.acquisition_byte_counts,
             )
         case MotionChirpletConfig(), motion:
             return plan_motion_chirplet_source(
@@ -912,6 +986,7 @@ def _prepare_edge_inputs(
     preconditionings: tuple[CoefficientPopulationPreconditioning, ...],
     descriptor_width: int,
     device: torch.device,
+    value_acquisition_byte_capacity: int,
 ) -> tuple[_EdgeInputSource, ...]:
     """Acquire the real causal coefficient inputs without target folding."""
 
@@ -924,13 +999,23 @@ def _prepare_edge_inputs(
             descriptor_width,
         )
         input_layout = _edge_input_layout(group.plan, domain)
-        document_count = input_layout.rows.document_offsets.shape[0] - 1
-        values = materialize_planned_task_basis_source_values(
+        values = input_layout.rows.addresses.new_empty(
+            (
+                input_layout.rows.addresses.shape[0],
+                _value_scalar_capacity(group.plan),
+            ),
+            dtype=torch.float32,
+        )
+        _acquire_selected_source_values_(
+            values,
             group.member.source_case,
             group.source,
             group.plan,
             input_layout,
-            (0, document_count),
+            _source_acquisition_intervals(
+                group.plan,
+                value_acquisition_byte_capacity,
+            ),
             device,
         )
         preconditioning = bind_configured_coefficient_preconditioning(
@@ -1001,19 +1086,12 @@ def _epsilon_ztc_pdfs(
         edge_counts.append(edge_count)
         document_base += document_count
     sequence = pack_epsilon_ztc_inference_relations(tuple(relations))
-    inference = EpsilonZTCInferenceInput(
-        sequence=sequence,
-        geometry_token_ids=geometry_tokens.token_ids,
-        coefficient_rows=allocation.packet,
-        causal_layout=prepare_causal_layout(
-            sequence.document_ids,
-            sequence.document_offsets,
-            sequence.sequence_positions,
-            layer_count=estimator_model.encoder.backbone.config.num_layers,
-            local_window=(
-                estimator_model.encoder.backbone.config.attention.context_length
-            ),
-        ),
+    inference = prepare_epsilon_ztc_inference_input(
+        estimator_model,
+        sequence,
+        geometry_tokens.token_ids,
+        allocation.packet,
+        physical_row_capacity=physical_row_capacity,
     )
     with torch.no_grad():
         execution = execute_epsilon_ztc_field(
@@ -1024,7 +1102,6 @@ def _epsilon_ztc_pdfs(
                 inference,
                 physical_row_capacity=physical_row_capacity,
             ),
-            physical_row_capacity=physical_row_capacity,
         )
     fields = tuple(torch.split(
         torch.stack((
@@ -1051,6 +1128,7 @@ def _select_source(
     replay_seed: int,
     device: torch.device,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
     pdf_spec: object,
 ) -> tuple[Selection, TaskBasisLayoutSelection]:
     """Realize one PDF and budget, then lower its sole compact race."""
@@ -1077,16 +1155,18 @@ def _select_source(
         case (
             PriorPDF(),
             CompactFiniteProductLayout(),
-            AudioChirpletConfig() as chirplet,
+            AudioChirpletConfig(),
             AudioRatePopulation() as population,
             FiniteProductSourcePlan() as audio,
         ):
             pdf = audio_chirplet_prior(
                 population,
                 audio,
-                chirplet,
                 device=device,
                 maximum_rows_per_cover=maximum_rows_per_cover,
+                value_acquisition_byte_capacity=(
+                    value_acquisition_byte_capacity
+                ),
             )
         case unsupported:
             raise TypeError(f"unsupported compact selection {unsupported!r}")
@@ -1126,6 +1206,7 @@ def _select_sources(
     pdf_runtime: object,
     device: torch.device,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
 ) -> tuple[tuple[Selection, TaskBasisLayoutSelection], ...]:
     """Resolve one PDF policy and apply the shared compact selector."""
 
@@ -1140,6 +1221,7 @@ def _select_sources(
                 preconditionings,
                 _descriptor_width(groups[0].plan),
                 device,
+                value_acquisition_byte_capacity,
             )
             pdfs = _epsilon_ztc_pdfs(
                 model,
@@ -1160,6 +1242,7 @@ def _select_sources(
             replay_seed,
             device,
             maximum_rows_per_cover,
+            value_acquisition_byte_capacity,
             pdf,
         )
         for group, pdf in zip(groups, pdfs, strict=True)
@@ -1247,13 +1330,12 @@ def materialize_planned_task_basis_source_values(
 
     match source_case, planned:
         case (
-            AudioChirpletConfig() as chirplet,
+            AudioChirpletConfig(),
             FiniteProductSourcePlan() as plan,
         ):
             return materialize_audio_source_rows(
                 plan,
                 complete_row_storage_positions,
-                chirplet,
                 device=device,
             )
         case HaarTaskBasisConfig(), HaarTaskBasisSourcePlan() as plan:
@@ -1364,7 +1446,7 @@ def _select_planned_haar_transform_values(
                 request.document_ids,
             )
         case TextHaarTransform():
-            return select_text_haar_transform_values(transform, request)
+            return materialize_requested_text_haar_values(*transform, request)
 
 
 class _HaarTerminalSourceFormAccumulator(NamedTuple):
@@ -1599,6 +1681,7 @@ def task_basis_source_complete_value_covers(
     complete_layout: CompleteTaskBasisDocumentLayout,
     device: torch.device,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
     terminal_source_form_accumulator: (
         _HaarTerminalSourceFormAccumulator
         | PackedSampledFields
@@ -1617,17 +1700,31 @@ def task_basis_source_complete_value_covers(
     rows = complete_layout.prepared.rows
     document_offsets = rows.document_offsets.to(device="cpu").tolist()
     row_count = document_offsets[-1]
+    acquisition_intervals = _source_acquisition_intervals(
+        planned,
+        value_acquisition_byte_capacity,
+    )
+    acquisition_position = 0
     begin = 0
     retained_haar_interval = None
     retained_haar_transform = None
     while begin < row_count:
+        while begin >= document_offsets[
+            acquisition_intervals[acquisition_position][1]
+        ]:
+            acquisition_position += 1
+        acquisition_document_begin, acquisition_document_limit = (
+            acquisition_intervals[acquisition_position]
+        )
+        acquisition_row_limit = document_offsets[acquisition_document_limit]
         capacity_limit = min(begin + maximum_rows_per_cover, row_count)
         boundary = document_offsets[
             bisect_right(document_offsets, capacity_limit) - 1
         ]
-        limit = boundary if boundary > begin else capacity_limit
-        document_begin = bisect_right(document_offsets, begin) - 1
-        document_limit = bisect_left(document_offsets, limit)
+        limit = min(
+            boundary if boundary > begin else capacity_limit,
+            acquisition_row_limit,
+        )
         positions = torch.arange(
             begin,
             limit,
@@ -1650,11 +1747,17 @@ def task_basis_source_complete_value_covers(
                 HaarTaskBasisSourcePlan(),
                 _,
             ):
-                acquisition_interval = (document_begin, document_limit)
+                acquisition_interval = (
+                    acquisition_document_begin,
+                    acquisition_document_limit,
+                )
                 match acquisition_interval == retained_haar_interval:
                     case True:
                         transform = retained_haar_transform
                     case False:
+                        retained_haar_interval = None
+                        retained_haar_transform = None
+                        transform = None
                         transform = _acquire_planned_haar_transform(
                             source,
                             planned,
@@ -1674,7 +1777,7 @@ def task_basis_source_complete_value_covers(
                             transform,
                             _planned_haar_task_basis_value_request(
                                 cover_selection,
-                                document_begin,
+                                acquisition_document_begin,
                             ),
                         )
                         _accumulate_terminal_source_form_cover_(
@@ -1688,29 +1791,41 @@ def task_basis_source_complete_value_covers(
                             f"unsupported retained Haar transform {unsupported!r}"
                         )
             case (
-                AudioChirpletConfig() as chirplet,
+                AudioChirpletConfig(),
                 FiniteProductSourcePlan() as plan,
                 PackedSampledFields() as clips,
             ):
                 values = materialize_audio_clip_rows(
                     plan,
                     cover_selection.complete_row_storage_positions,
-                    chirplet,
                     clips,
+                )
+            case (
+                MotionChirpletConfig() | PulseEchoConfig(),
+                FiniteProductSourcePlan() as plan,
+                PackedSampledFields() as target,
+            ):
+                values = project_finite_product_target_rows(
+                    plan,
+                    cover_selection.complete_row_storage_positions,
+                    target,
                 )
             case (
                 AudioChirpletConfig()
                 | MotionChirpletConfig()
                 | PulseEchoConfig(),
                 FiniteProductSourcePlan(),
-                None | PackedSampledFields(),
+                None,
             ):
                 values = materialize_planned_task_basis_source_values(
                     source_case,
                     source,
                     planned,
                     cover_selection,
-                    (document_begin, document_limit),
+                    (
+                        acquisition_document_begin,
+                        acquisition_document_limit,
+                    ),
                     device,
                 )
             case unsupported:
@@ -1718,6 +1833,7 @@ def task_basis_source_complete_value_covers(
                     f"unsupported complete source cover {unsupported!r}"
                 )
         yield begin, limit, positions, values
+        del positions, values, cover_rows, cover_selection
         begin = limit
     del retained_haar_transform
 
@@ -1728,6 +1844,7 @@ def _complete_source_values(
     retained_complete_row_positions: torch.Tensor,
     device: torch.device,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
     retain_terminal_source_form: bool,
 ) -> tuple[
     CompleteTaskBasisDocuments,
@@ -1761,6 +1878,7 @@ def _complete_source_values(
         complete_layout,
         device,
         maximum_rows_per_cover,
+        value_acquisition_byte_capacity,
         terminal_source_form_accumulator,
     ):
         row_energy.index_copy_(
@@ -1794,6 +1912,8 @@ def _complete_source_values(
                     retained_begin:retained_limit,
                     : requested_values.shape[1],
                 ] = requested_values
+                del requested_positions, requested_values
+        del positions, values
     return (
         complete_task_basis_documents_from_row_energy(
             complete_layout,
@@ -1814,6 +1934,7 @@ def prepare_task_basis_sources(
     device: torch.device,
     *,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
     retain_terminal_source_form: bool,
 ) -> tuple[TaskBasisSourceDocuments, ...]:
     """Lower compact source plans directly into final encoder authorities."""
@@ -1825,6 +1946,7 @@ def prepare_task_basis_sources(
         pdf_runtime,
         device,
         maximum_rows_per_cover,
+        value_acquisition_byte_capacity,
     )
     prepared_sources = []
     for group, (selection, compact_selection) in zip(
@@ -1861,6 +1983,7 @@ def prepare_task_basis_sources(
                 selected_layout.complete_row_storage_positions,
                 device,
                 maximum_rows_per_cover,
+                value_acquisition_byte_capacity,
                 retain_terminal_source_form,
             )
         )
@@ -1907,8 +2030,186 @@ def _source_interval_bounds(
     )
 
 
+def _haar_interval_transform(
+    workspace: _AcquisitionWorkspace,
+    source_position: int,
+    source: object,
+    plan: HaarTaskBasisSourcePlan,
+    interval: tuple[int, int],
+    device: torch.device,
+) -> PackedHaarTransform | TextHaarTransform:
+    """Release then acquire through the sole active source/interval owner."""
+
+    match (
+        workspace.source_position == source_position
+        and workspace.interval == interval
+    ), workspace.transform:
+        case True, (PackedHaarTransform() | TextHaarTransform()) as transform:
+            return transform
+        case False, _:
+            release_task_basis_acquisition_workspace_(workspace)
+            transform = _acquire_planned_haar_transform(
+                source,
+                plan,
+                interval,
+                device,
+            )
+            workspace.source_position = source_position
+            workspace.interval = interval
+            workspace.transform = transform
+            return transform
+        case unsupported:
+            raise TypeError(f"unsupported Haar acquisition state {unsupported!r}")
+
+
+def _materialize_haar_values(
+    workspace: _AcquisitionWorkspace,
+    source_position: int,
+    source: object,
+    plan: HaarTaskBasisSourcePlan,
+    source_layout: CompleteTaskBasisDocumentLayout,
+    complete_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Project ordered sparse rows through bounded monotone transform lifetimes."""
+
+    rows = source_layout.prepared.rows
+    values = rows.addresses.new_zeros(
+        (complete_positions.shape[0], plan.value_scalar_capacity),
+        dtype=torch.float32,
+    )
+    for interval, request_begin, request_limit, selection in (
+        _source_interval_requests(
+            workspace,
+            source_position,
+            source_layout,
+            complete_positions,
+        )
+    ):
+        interval_values = _select_planned_haar_transform_values(
+            _haar_interval_transform(
+                workspace,
+                source_position,
+                source,
+                plan,
+                interval,
+                device,
+            ),
+            _planned_haar_task_basis_value_request(
+                selection,
+                interval[0],
+            ),
+        )
+        values[
+            request_begin:request_limit,
+            : interval_values.shape[1],
+        ].copy_(interval_values)
+        del interval_values
+    return values
+
+
+def _source_interval_requests(
+    workspace: _AcquisitionWorkspace,
+    source_position: int,
+    source_layout: CompleteTaskBasisDocumentLayout,
+    complete_positions: torch.Tensor,
+) -> Iterator[
+    tuple[tuple[int, int], int, int, TaskBasisLayoutSelection]
+]:
+    """Yield each nonempty request projection under one shared interval law."""
+
+    rows = source_layout.prepared.rows
+    document_row_offsets = rows.document_offsets.to(device="cpu").tolist()
+    intervals = workspace.source_intervals[source_position]
+    interval_row_boundaries = complete_positions.new_tensor(
+        tuple(
+            boundary
+            for document_begin, document_limit in intervals
+            for boundary in (
+                document_row_offsets[document_begin],
+                document_row_offsets[document_limit],
+            )
+        )
+    )
+    request_bounds = torch.searchsorted(
+        complete_positions,
+        interval_row_boundaries,
+    ).to(device="cpu").tolist()
+    for interval, request_begin, request_limit in zip(
+        intervals,
+        request_bounds[0::2],
+        request_bounds[1::2],
+        strict=True,
+    ):
+        match request_begin == request_limit:
+            case True:
+                pass
+            case False:
+                interval_positions = complete_positions[
+                    request_begin:request_limit
+                ]
+                yield (
+                    interval,
+                    request_begin,
+                    request_limit,
+                    TaskBasisLayoutSelection(
+                        rows=select_basis_row_layout_positions(
+                            rows,
+                            interval_positions,
+                        ),
+                        complete_row_storage_positions=(
+                            source_layout.prepared.serialized_input_row_positions
+                            .index_select(0, interval_positions)
+                        ),
+                    ),
+                )
+
+
+def _materialize_finite_values(
+    workspace: _AcquisitionWorkspace,
+    source_position: int,
+    source_case: TaskBasisSourceCase,
+    source: object,
+    plan: FiniteProductSourcePlan,
+    source_layout: CompleteTaskBasisDocumentLayout,
+    complete_positions: torch.Tensor,
+    device: torch.device,
+) -> torch.Tensor:
+    """Acquire finite-product requests through the shared byte partition."""
+
+    release_task_basis_acquisition_workspace_(workspace)
+    rows = source_layout.prepared.rows
+    values = rows.addresses.new_zeros(
+        (complete_positions.shape[0], plan.value_scalar_capacity),
+        dtype=torch.float32,
+    )
+    for interval, request_begin, request_limit, selection in (
+        _source_interval_requests(
+            workspace,
+            source_position,
+            source_layout,
+            complete_positions,
+        )
+    ):
+        interval_values = materialize_planned_task_basis_source_values(
+            source_case,
+            source,
+            plan,
+            selection,
+            interval,
+            device,
+        )
+        values[
+            request_begin:request_limit,
+            : interval_values.shape[1],
+        ].copy_(interval_values)
+        del interval_values
+    return values
+
+
 def materialize_task_basis_values(
     microbatch: TaskBasisMicrobatch,
+    workspace: _AcquisitionWorkspace,
     complete_row_storage_positions: torch.Tensor,
 ) -> torch.Tensor:
     """Reuse selected rows and acquire only absent bounded request positions."""
@@ -1962,25 +2263,40 @@ def materialize_task_basis_values(
                     absent_positions[member_begin:member_limit]
                     - source_complete_row_offsets[source_position]
                 )
-                source_rows = source_layout.prepared.rows
-                member_values = materialize_planned_task_basis_source_values(
-                    source_case,
-                    source,
-                    source_plan,
-                    TaskBasisLayoutSelection(
-                        rows=select_basis_row_layout_positions(
-                            source_rows,
+                match source_case, source_plan:
+                    case (
+                        HaarTaskBasisConfig(),
+                        HaarTaskBasisSourcePlan() as haar_plan,
+                    ):
+                        member_values = _materialize_haar_values(
+                            workspace,
+                            source_position,
+                            source,
+                            haar_plan,
+                            source_layout,
                             member_complete_positions,
-                        ),
-                        complete_row_storage_positions=(
-                            source_layout.prepared
-                            .serialized_input_row_positions
-                            .index_select(0, member_complete_positions)
-                        ),
-                    ),
-                    (0, source_rows.document_offsets.shape[0] - 1),
-                    device,
-                )
+                            device,
+                        )
+                    case (
+                        AudioChirpletConfig()
+                        | MotionChirpletConfig()
+                        | PulseEchoConfig(),
+                        FiniteProductSourcePlan() as finite_plan,
+                    ):
+                        member_values = _materialize_finite_values(
+                            workspace,
+                            source_position,
+                            source_case,
+                            source,
+                            finite_plan,
+                            source_layout,
+                            member_complete_positions,
+                            device,
+                        )
+                    case unsupported:
+                        raise TypeError(
+                            f"unsupported retained source analysis {unsupported!r}"
+                        )
                 absent_values[
                     member_begin:member_limit,
                     : member_values.shape[1],
@@ -2068,6 +2384,7 @@ def _allocate_task_basis_metric_accumulator(
 def _accumulate_task_basis_metric_span_(
     source_span: TaskBasisSourceSpan,
     microbatch: TaskBasisMicrobatch,
+    acquisition_workspace: _AcquisitionWorkspace,
     accumulator: TaskBasisMetricAccumulator,
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
@@ -2077,6 +2394,7 @@ def _accumulate_task_basis_metric_span_(
 
     target_values = materialize_task_basis_values(
         microbatch,
+        acquisition_workspace,
         global_complete_row_storage_positions,
     )[:, : source_span.source.target.scalar_capacity]
     accumulate_task_basis_coefficient_metric_baseline_cover_(
@@ -2225,6 +2543,7 @@ def allocate_task_basis_metric_accumulators(
 
 def accumulate_task_basis_metric_span_(
     microbatch: TaskBasisMicrobatch,
+    acquisition_workspace: _AcquisitionWorkspace,
     accumulators: tuple[TaskBasisMetricAccumulator, ...],
     reconstruction_values: torch.Tensor,
     reconstruction_layout: PackedBasisLayout,
@@ -2266,6 +2585,7 @@ def accumulate_task_basis_metric_span_(
                 _accumulate_task_basis_metric_span_(
                     source_span,
                     microbatch,
+                    acquisition_workspace,
                     accumulator,
                     reconstruction_values[
                         span_begin:span_limit,
@@ -2500,6 +2820,8 @@ __all__ = [
     "prepare_task_basis_autoembedding_microbatch",
     "prepare_task_basis_autoencoding_microbatch",
     "publish_task_basis_evaluation_artifacts",
+    "release_task_basis_acquisition_workspace_",
+    "task_basis_acquisition_workspace",
     "task_basis_evaluation_context",
     "task_basis_metric_relation",
     "task_basis_source_coefficient_row_boundary",

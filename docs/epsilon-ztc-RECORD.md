@@ -702,8 +702,8 @@ publishes the dataset descriptor last.
 Static evidence boundary — the catalog parser/serializer, range decoder,
 publishers, digest checks, positive-precision validation, and model-runtime
 opener were inspected as working-tree source. Remote publication remains
-unauthorized until it owns the controller retention contract and Mac-side
-receipt closure. No source or configuration was executed, no persistent test
+unauthorized until its artifacts are copied and verified by the independent
+Mac-side receipt path. No source or configuration was executed, no persistent test
 or fixture was added, pytest was not invoked, and no runtime selector,
 numerical-quality, evaluation, training, or four-source acceptance claim is
 made.

@@ -3,7 +3,7 @@
 Status: historical physical-topology and outage record only. It does not make
 a workstation checkout a source, artifact, or dataset authority and does not
 authorize writing or retaining dirty code there. Current accelerator execution
-and artifact retention are governed by
+and independent artifact receipt are governed by
 `docs/remote-experiment-evidence-durability.md`; dataset replicas are governed
 by `docs/dataset-service-and-replica-authority.md`.
 

@@ -14,7 +14,6 @@ from .audio_chirplet_analysis import (
     analyze_audio_rows,
     compile_audio_pcm_request,
 )
-from .audio_chirplet_types import AudioChirpletConfig
 from .audio_opus_donor import (
     AudioOpusDonorPopulation,
     AudioOpusDonorSourceSelection,
@@ -34,9 +33,11 @@ from .header import (
     FiniteProductSourcePlan,
     CompactFiniteProductLayout,
     accumulate_rate_,
+    contiguous_byte_capacity_intervals,
     open_rate_distortion_fold,
     packed_owner_ids,
     rate_distortion_pdf,
+    sampled_field_document_byte_counts,
     set_reference_,
 )
 from .dataset_service import (
@@ -187,7 +188,6 @@ def sample_audio_chirplet_source_clips(
 
 
 def _rate_rows(
-    chirplet: AudioChirpletConfig,
     observation: PackedAudioClips,
     compact: FiniteProductStructure,
     request: AudioPCMRequest,
@@ -203,7 +203,6 @@ def _rate_rows(
             source_request_positions,
         ),
         observation.sample_rate,
-        chirplet,
         compact,
         request,
     )
@@ -216,41 +215,128 @@ def _cover_widths(
     return layout.runtime_scalar_counts.index_select(0, documents)
 
 
+def _audio_rate_interval(
+    selected: AudioRateSelection,
+    interval: tuple[int, int],
+) -> AudioRateSelection:
+    """Project one bounded document interval without transcribing its schedule."""
+
+    begin, limit = interval
+    span = slice(begin, limit)
+    source = selected.donor_source
+    return selected._replace(
+        donor_source=source._replace(
+            schedule=source.schedule._make(
+                value[span] for value in source.schedule
+            ),
+            tile_identities=source.tile_identities[span],
+        )
+    )
+
+
+def _opus_prior_document_byte_counts(
+    population: AudioRatePopulation,
+    planned: FiniteProductSourcePlan[
+        AudioRateSelection,
+        FiniteProductStructure,
+    ],
+) -> torch.Tensor:
+    """Bound the larger of donor decode and coefficient-analysis residency."""
+
+    selected = planned.source_authority
+    donor = select_audio_opus_donor_tiles(
+        population.donor,
+        selected.donor_source,
+        configured_bitrates=population.config.configured_bitrates,
+    )
+    document_count = selected.donor_source.schedule.sample_ids.shape[0]
+    bitrate_count = len(population.config.configured_bitrates)
+    container_bytes = torch.tensor(
+        tuple(
+            population.donor.manifest.tiles[int(position)].container_byte_length
+            for position in donor.record_positions
+        ),
+        dtype=torch.int64,
+        device=planned.acquisition_byte_counts.device,
+    ).reshape(bitrate_count, document_count).max(0).values
+    sampled_field_bytes = sampled_field_document_byte_counts(
+        planned.field_geometry,
+        torch.float32,
+    )
+    container_storage = container_bytes
+    decoder_input_containers = container_bytes
+    decoder_stdout_fields = sampled_field_bytes
+    decoder_buffer_fields = sampled_field_bytes
+    pinned_donor_fields = sampled_field_bytes
+    device_donor_fields = sampled_field_bytes
+    donor_decode_peak = (
+        container_storage
+        + decoder_input_containers
+        + decoder_stdout_fields
+        + decoder_buffer_fields
+        + pinned_donor_fields
+    )
+    donor_transfer_peak = (
+        container_storage
+        + decoder_buffer_fields
+        + pinned_donor_fields
+        + device_donor_fields
+    )
+    donor_source_peak = torch.maximum(
+        donor_decode_peak,
+        donor_transfer_peak,
+    )
+
+    pinned_reference_fields = sampled_field_bytes
+    device_reference_fields = sampled_field_bytes
+    retained_reference_results = (
+        planned.task_basis.coefficient_layout.document_row_offsets.diff()
+        * planned.task_basis.coefficient_layout.runtime_scalar_counts
+        * torch.float32.itemsize
+    )
+    decode_peak = (
+        pinned_reference_fields
+        + device_reference_fields
+        + donor_source_peak
+    )
+    coefficient_peak = (
+        pinned_reference_fields
+        + device_reference_fields
+        + retained_reference_results
+        + planned.acquisition_byte_counts
+    )
+    return torch.maximum(decode_peak, coefficient_peak)
+
+
 def audio_chirplet_prior(
     population: AudioRatePopulation,
     planned: FiniteProductSourcePlan[
         AudioRateSelection,
         FiniteProductStructure,
     ],
-    chirplet: AudioChirpletConfig,
     *,
     device: torch.device | str,
     maximum_rows_per_cover: int,
+    value_acquisition_byte_capacity: int,
 ) -> torch.Tensor:
     """Stream an immutable Opus telescope to one complete-row PDF operand.
 
     Original PCM supplies ``C`` for the zero-reconstruction floor and every
-    Opus rate supplies one ``C_hat[k]``. Original PCM is consumed once. Each
-    bounded request and its reference coefficients remain live only while the
-    Opus ladder is folded through that cover; exactly one decoded Opus pack is
-    live beside it. Disjoint covers therefore bound aggregate request and
-    coefficient residency by ``maximum_rows_per_cover``.
+    Opus rate supplies one ``C_hat[k]``. One byte-bounded document interval of
+    original PCM is consumed at a time. Each rate is decoded once per interval,
+    and one bounded coefficient cover at a time is folded through that rate;
+    exactly one interval-local decoded Opus pack is live beside the reference.
     """
 
     compact_layout = planned.task_basis.coefficient_layout
     compact = planned.task_basis.analysis_plan
     selected = planned.source_authority
     donor_population = population.donor
-    selection = select_audio_opus_donor_tiles(
-        donor_population,
-        selected.donor_source,
-        configured_bitrates=population.config.configured_bitrates,
-    )
     document_count = compact_layout.document_row_offsets.shape[0] - 1
     row_count = compact_layout.row_index.row_count
     target_device = compact_layout.document_row_offsets.device
     row_documents = packed_owner_ids(compact_layout.document_row_offsets)
-    bitrate_count = selection.record_positions.shape[0] // document_count
+    bitrate_count = len(population.config.configured_bitrates)
     rate_coordinates = torch.tensor(
         population.config.configured_bitrates,
         dtype=torch.int64,
@@ -260,81 +346,116 @@ def audio_chirplet_prior(
         row_count,
         rate_coordinates,
     )
-    reference = sample_audio_chirplet_source_clips(selected, device=device)
-    for begin in range(0, row_count, maximum_rows_per_cover):
-        limit = min(begin + maximum_rows_per_cover, row_count)
-        positions = torch.arange(
-            begin,
-            limit,
+    document_row_offsets = compact_layout.document_row_offsets.to(
+        device="cpu"
+    ).tolist()
+    for document_begin, document_limit in contiguous_byte_capacity_intervals(
+        _opus_prior_document_byte_counts(population, planned),
+        value_acquisition_byte_capacity,
+    ):
+        interval_source = _audio_rate_interval(
+            selected,
+            (document_begin, document_limit),
+        )
+        selection = select_audio_opus_donor_tiles(
+            donor_population,
+            interval_source.donor_source,
+            configured_bitrates=population.config.configured_bitrates,
+        )
+        reference = sample_audio_chirplet_source_clips(
+            interval_source,
+            device=device,
+        )
+        document_source_starts = torch.zeros(
+            document_count,
             dtype=torch.int64,
             device=target_device,
         )
-        document_positions = row_documents[begin:limit]
-        request = compile_audio_pcm_request(
-            compact,
-            compact_layout,
-            reference.samples.geometry.document_offsets,
-            positions,
+        document_source_starts[document_begin:document_limit] = (
+            reference.samples.geometry.document_offsets[:-1]
         )
-        source_positions, source_request_positions = torch.unique(
-            request.source_sample_positions,
-            sorted=True,
-            return_inverse=True,
-        )
-        reference_values = _rate_rows(
-            chirplet,
-            reference,
-            compact,
-            request,
-            source_positions,
-            source_request_positions,
-        )
-        widths = _cover_widths(
-            compact_layout,
-            document_positions,
-        )
-        set_reference_(
-            fold,
-            positions,
-            reference_values,
-            widths,
-        )
+        row_begin = document_row_offsets[document_begin]
+        row_limit = document_row_offsets[document_limit]
         for rate_position in range(bitrate_count):
             reconstruction = decode_audio_opus_donor_selection(
                 donor_population,
                 audio_opus_donor_rate_selection(selection, rate_position),
                 device=device,
             )
-            reconstruction_values = (
-                _rate_rows(
-                    chirplet,
+            for begin in range(row_begin, row_limit, maximum_rows_per_cover):
+                limit = min(begin + maximum_rows_per_cover, row_limit)
+                positions = torch.arange(
+                    begin,
+                    limit,
+                    dtype=torch.int64,
+                    device=target_device,
+                )
+                document_positions = row_documents[begin:limit]
+                request = compile_audio_pcm_request(
+                    compact,
+                    compact_layout,
+                    document_source_starts,
+                    positions,
+                )
+                source_positions, source_request_positions = torch.unique(
+                    request.source_sample_positions,
+                    sorted=True,
+                    return_inverse=True,
+                )
+                reference_values = _rate_rows(
+                    reference,
+                    compact,
+                    request,
+                    source_positions,
+                    source_request_positions,
+                )
+                widths = _cover_widths(
+                    compact_layout,
+                    document_positions,
+                )
+                match rate_position:
+                    case 0:
+                        set_reference_(
+                            fold,
+                            positions,
+                            reference_values,
+                            widths,
+                        )
+                    case _:
+                        pass
+                reconstruction_values = _rate_rows(
                     reconstruction,
                     compact,
                     request,
                     source_positions,
                     source_request_positions,
                 )
-            )
-            accumulate_rate_(
-                fold,
-                rate_position,
-                positions,
-                document_positions,
-                reference_values,
-                reconstruction_values,
-                widths,
-            )
-            del reconstruction, reconstruction_values
+                accumulate_rate_(
+                    fold,
+                    rate_position,
+                    positions,
+                    document_positions,
+                    reference_values,
+                    reconstruction_values,
+                    widths,
+                )
+                del (
+                    positions,
+                    document_positions,
+                    request,
+                    source_positions,
+                    source_request_positions,
+                    reference_values,
+                    reconstruction_values,
+                    widths,
+                )
+            del reconstruction
         del (
-            positions,
-            document_positions,
-            request,
-            source_positions,
-            source_request_positions,
-            reference_values,
-            widths,
+            interval_source,
+            selection,
+            reference,
+            document_source_starts,
         )
-    del reference
 
     return rate_distortion_pdf(
         fold,

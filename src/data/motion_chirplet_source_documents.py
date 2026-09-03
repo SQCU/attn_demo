@@ -10,6 +10,7 @@ import torch
 from codec.literal_numeric import literal_integer
 
 from .header import (
+    CompactFiniteProductLayout,
     FiniteProductSourcePlan,
     FiniteProductChirpletFunctional,
     FiniteProductStructure,
@@ -21,6 +22,8 @@ from .header import (
     counter_uniforms,
     empty_geometry_payload_rows,
     finite_product_chirplet_functional_from_mapping,
+    finite_product_acquisition_byte_counts,
+    finite_product_byte_phases,
     integer_range,
     packed_owner_ids,
     packed_owner_local_positions,
@@ -123,6 +126,57 @@ def open_motion_chirplet_source(
             return _motion_source_from_mapping(source_configuration)
         case unsupported:
             raise TypeError(f"unsupported motion dataset {unsupported!r}")
+
+
+def _motion_source_evaluation_byte_counts(
+    geometry: PackedSampledFieldGeometry,
+    coefficient_layout: CompactFiniteProductLayout,
+) -> torch.Tensor:
+    """Bound the packed renderer and counter-noise tensors per document."""
+
+    int_bytes = torch.int64.itemsize
+    float_bytes = torch.float32.itemsize
+    double_bytes = torch.float64.itemsize
+    bool_bytes = torch.bool.itemsize
+    rows = coefficient_layout.document_row_offsets.diff()
+    scalar_counts = rows * geometry.runtime_scalar_counts.to(torch.int64)
+
+    active_documents = rows * int_bytes
+    selected_documents = rows * int_bytes
+    rendered_field = scalar_counts * float_bytes
+    lane_counters = scalar_counts * int_bytes
+    source_identities = rows * int_bytes
+    sampling_seeds = rows * int_bytes
+    counter_hash_workspace = scalar_counts * int_bytes
+    first_uniforms = scalar_counts * double_bytes
+    second_uniforms = scalar_counts * double_bytes
+    normal_values = scalar_counts * double_bytes
+    noise_values = scalar_counts * float_bytes
+    dropout_hash_workspace = rows * int_bytes
+    dropout_uniforms = rows * double_bytes
+    receiver_live = rows * bool_bytes
+    noisy_field = scalar_counts * float_bytes
+    clamped_field = scalar_counts * float_bytes
+    returned_field = scalar_counts * float_bytes
+    return (
+        active_documents
+        + selected_documents
+        + rendered_field
+        + lane_counters
+        + source_identities
+        + sampling_seeds
+        + counter_hash_workspace
+        + first_uniforms
+        + second_uniforms
+        + normal_values
+        + noise_values
+        + dropout_hash_workspace
+        + dropout_uniforms
+        + receiver_live
+        + noisy_field
+        + clamped_field
+        + returned_field
+    )
 
 
 def _packed_motion_field_positions(
@@ -300,6 +354,10 @@ def plan_motion_chirplet_source(
     task_basis = compile_compact_finite_product_task_basis_document_plan(
         *planning_operands, descriptor_width=descriptor_width
     )
+    byte_phases = finite_product_byte_phases(
+        geometry,
+        task_basis.coefficient_layout,
+    )
     return FiniteProductSourcePlan(
         source_authority=pack_parametric_scene_samples(
             samples,
@@ -317,6 +375,15 @@ def plan_motion_chirplet_source(
             device=device,
         ),
         value_scalar_capacity=MOTION_RUNTIME_SCALAR_COUNT * 2,
+        acquisition_byte_counts=finite_product_acquisition_byte_counts(
+            byte_phases.value_compiler,
+            byte_phases.fixed_block_compiler,
+            _motion_source_evaluation_byte_counts(
+                geometry,
+                task_basis.coefficient_layout,
+            ) + byte_phases.retained_fixed_block_request,
+            byte_phases.fixed_block_execution,
+        ),
     )
 
 

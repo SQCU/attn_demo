@@ -3,14 +3,11 @@
 ## External condition
 
 An accelerator node may be deleted and restored from another image without any
-repository-visible, scheduler-visible, or environment-visible warning. The only
-assumption available to this project is that the producer may remain alive while
-the run is active. Post-run access is not part of the execution contract; even a
-ten-second interval after producer completion is already too late to begin
-collection.
-
-This is not a recoverable deployment warning. It determines what `complete`
-means.
+repository-visible, scheduler-visible, or environment-visible warning. The
+controller therefore mirrors declared outputs while the workload is active
+instead of assuming a post-run grace period. Loss of the runtime after producer
+exit can make evidence unreceiptable, but controller liveness never changes the
+workload's execution or terminal state.
 
 ## Literal artifact mapping
 
@@ -62,7 +59,7 @@ through evaluation and evidence materialization, and autoembedding checkpoints
 are not reinterpreted as ordinary autoencoder evidence.
 
 Training time remains the configured optimizer wallclock. Artifact transport,
-figure rendering, checkpoint evaluation, and the terminal receipt barrier are
+figure rendering, checkpoint evaluation, and controller-side receipt are
 outside that optimizer wallclock and may not be subtracted from it or used to
 make a shorter run appear matched.
 
@@ -89,11 +86,6 @@ uv run --extra viz python tools/remote_experiment.py run <experiment-config> \
   --cuda-visible-device 0
 ```
 
-The trainer, complete-series evaluator, and their composition refuse execution
-at their public function boundaries without the controller-issued retention
-contract. The contract binds the invocation digest, source revision, and remote
-job directory; setting an arbitrary environment string is not an invocation.
-
 The detached remote producer itself starts through `uv run --frozen python`,
 not the workstation's system `python3`. The producer imports the evidence
 closure before it launches the separately frozen workload, so both layers must
@@ -118,8 +110,8 @@ largest newline-terminated training telemetry prefix
 Synchronization is an independent best-effort consumer of committed runtime
 outputs. Controller, transport, or unrelated-machine liveness never changes
 the lifetime of the accelerator workload. The producer finishes its configured
-training and evaluation, publishes its manifest, and then waits for terminal
-retention acknowledgement.
+training and evaluation, publishes its manifest and terminal return code, and
+exits.
 
 Checkpoint publication uses a flushed sibling followed by an atomic rename.
 Metric figures and local JSON receipts use the same publish-last rule. Rsync
@@ -131,29 +123,24 @@ file under the retained roots and atomically publishes:
 
 ```text
 runs/remote_experiments/<experiment>-<invocation>/artifact_manifest.json
-runs/remote_experiments/<experiment>-<invocation>/awaiting_retention
+runs/remote_experiments/<experiment>-<invocation>/exit
 ```
 
-The producer then waits indefinitely. It does not publish its terminal `exit`
-state. The controller performs one terminal pull, verifies the manifest digest,
-then verifies every artifact's repository-relative path, byte count, and SHA-256
-on the MacBook. It also verifies the machine identity, invocation, workload
-command, retained roots, and workload log. A zero-return producer additionally
-requires the three checkpoints and telemetry, then walks the finite declared
-evaluation relation: initial/middle/final aggregate reports, every member
-report, every structurally declared representative PNG/MP4/WAV, trajectory and
-rate-quality figures, and the final training overview. Every current-run
-reference must be inside the configured presentation/run mapping, present in
-the manifest, and byte-identical on this Mac. This is explicit schema traversal,
-not recursive string inference or an extension-based directory scan.
+The controller performs a terminal pull after observing `exited`, verifies the
+manifest digest, then verifies every artifact's repository-relative path, byte
+count, and SHA-256 on the MacBook. It also verifies the machine identity,
+invocation, workload command, retained roots, and workload log. A zero-return
+producer additionally requires the three checkpoints and telemetry, then walks
+the finite declared evaluation relation: initial/middle/final aggregate reports,
+every member report, every structurally declared representative PNG/MP4/WAV,
+trajectory and rate-quality figures, and the final training overview. Every
+current-run reference must be inside the configured presentation/run mapping,
+present in the manifest, and byte-identical on this Mac. This is explicit schema
+traversal, not recursive string inference or an extension-based directory scan.
 Any received training telemetry requires its Mac-local overview even when the
-producer failed later.
-
-Only after verification does the controller atomically publish
-`remote_execution/retention_receipt.json` and write the verified manifest digest
-to the remote acknowledgement. The producer accepts only that exact digest,
-publishes its terminal return code, and exits. The operator may destroy the node
-at that point without changing the evidence relation.
+producer failed later. After verification the controller independently
+publishes `remote_execution/retention_receipt.json`; no message is sent back to
+the exited producer.
 
 The receipt also hashes the Mac-rendered live overview and telemetry relation.
 The source revision is captured in the immutable invocation at launch; later
@@ -168,17 +155,14 @@ The terminal states have literal meanings:
 running
     producer and continuous receipt are active
 
-awaiting_retention
-    producer has stopped changing declared artifacts but remains alive
-
 exited
-    a controller already acknowledged a verified local receipt
+    producer published its manifest and return code and terminated
 
 lost_without_receipt
-    the node or producer disappeared before acknowledgement
+    the node or producer disappeared without a receivable terminal manifest
 ```
 
-A failed workload follows the same manifest and acknowledgement path so its
+A failed workload follows the same manifest and independent receipt path so its
 partial metric receipts, figures, log, and return code survive. It is labeled
 `failed_evidence_retained`, never successful. `lost_without_receipt` is not
 silently restarted under the same experiment identity and is not evidence. A
@@ -186,5 +170,5 @@ repeat requires a new configuration name and therefore new literal output
 mappings.
 
 No branch attempts to detect an operator's policy, impending cutoff, or grace
-period. The receipt barrier is unconditional because no such warning channel is
-assumed to exist.
+period. Continuous mirroring improves evidence durability but never gates or
+extends accelerator execution.

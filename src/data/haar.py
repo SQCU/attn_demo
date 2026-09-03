@@ -86,7 +86,7 @@ def _haar_detail_prefix_weight_sum_tl(
 
 
 @triton.jit
-def _haar_axis_interval_weight_sum_tl(
+def haar_axis_interval_weight_sum_tl(
     basis_round,
     node_coordinate,
     detail,
@@ -168,6 +168,24 @@ class PackedHaarTransform(NamedTuple):
     sampled_fields: PackedSampledFields
     schedule: PackedHaarAnalysisSchedule
     approximation_values: torch.Tensor
+
+
+def packed_haar_transform_document_scalar_counts(
+    schedule: PackedHaarAnalysisSchedule,
+) -> torch.Tensor:
+    """Count native, approximation, and interval-additive analyzer scalar rows."""
+
+    counts = torch.tensor(
+        tuple(
+            sum(layer[document] for layer in schedule.layer_document_value_counts)
+            for document in range(schedule.level_counts.shape[0])
+        ),
+        dtype=torch.int64,
+    )
+    return counts + schedule.level_counts.eq(0).to(
+        dtype=torch.int64,
+        device="cpu",
+    )
 
 
 def packed_haar_analysis_schedule(
@@ -1053,10 +1071,12 @@ def synthesize_packed_haar_coefficients_(
 __all__ = [
     "INVERSE_SQRT2",
     "accumulate_packed_haar_coefficients_",
+    "haar_axis_interval_weight_sum_tl",
     "packed_haar_transform",
     "packed_haar_analysis_schedule",
     "PackedHaarAnalysisSchedule",
     "PackedHaarTransform",
+    "packed_haar_transform_document_scalar_counts",
     "select_packed_haar_transform_values",
     "select_packed_haar_analysis_schedule_documents",
     "butterfly_fold",

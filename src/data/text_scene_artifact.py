@@ -43,6 +43,7 @@ class TextSceneArtifact(NamedTuple):
     chromatic_probability: torch.Tensor
     chromatic_contrast: torch.Tensor
     maximum_codepoint_coverage_counts: torch.Tensor
+    maximum_codepoint_coverage_count: int
 
 
 def lower_text_scene_artifact(
@@ -121,6 +122,9 @@ def lower_text_scene_artifact(
             device=device,
         ),
         maximum_codepoint_coverage_counts=maximum_codepoint_coverage_counts,
+        maximum_codepoint_coverage_count=int(
+            maximum_codepoint_coverage_counts.max()
+        ),
     )
 
 

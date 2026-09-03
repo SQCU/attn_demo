@@ -65,6 +65,8 @@ from codec.task_basis_source_operations import (
     plan_task_basis_source,
     prepare_task_basis_sources,
     publish_task_basis_evaluation_artifacts,
+    release_task_basis_acquisition_workspace_,
+    task_basis_acquisition_workspace,
     task_basis_metric_relation,
     task_basis_evaluation_context,
 )
@@ -107,13 +109,22 @@ def _evaluate_task_basis_microbatch(
     model,
     prepared: TaskBasisMicrobatch,
     physical_row_capacity: int,
+    value_acquisition_byte_capacity: int,
     policy: TaskBasisCheckpointPolicy,
 ) -> tuple[TaskBasisMetricResult, ...]:
     packed = prepared.packed
     packet = packed.encoder
+    acquisition_workspace = task_basis_acquisition_workspace(
+        prepared,
+        value_acquisition_byte_capacity,
+    )
     match policy:
         case "complete_autoencoder":
-            encoding = prepare_task_basis_document_encoding(model, packed)
+            encoding = prepare_task_basis_document_encoding(
+                model,
+                packed,
+                physical_row_capacity=physical_row_capacity,
+            )
             document_encoding = encoding.document
             metric_accumulators = (
                 allocate_task_basis_metric_accumulators(
@@ -135,10 +146,9 @@ def _evaluate_task_basis_microbatch(
                 model,
                 encoding,
                 workspace.epsilon_ztc_encoder,
-                physical_row_capacity=physical_row_capacity,
             )
             epsilon_backbone_call_count = epsilon_ztc.backbone_call_count
-            del epsilon_ztc, encoding
+            del epsilon_ztc
 
             def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
                 output = span.output
@@ -149,6 +159,7 @@ def _evaluate_task_basis_microbatch(
                 )
                 accumulate_task_basis_metric_span_(
                     prepared,
+                    acquisition_workspace,
                     metric_accumulators,
                     restore_coefficient_values(
                         output.normalized_values,
@@ -160,7 +171,7 @@ def _evaluate_task_basis_microbatch(
 
             execute_packed_task_basis_forward(
                 model,
-                document_encoding,
+                encoding,
                 workspace,
                 epsilon_backbone_call_count,
                 accumulate_metrics,
@@ -206,10 +217,12 @@ def _evaluate_task_basis_microbatch(
                 )
                 accumulate_task_basis_metric_span_(
                     prepared,
+                    acquisition_workspace,
                     metric_accumulators,
                     task_basis_task_coordinate_span_values(execution),
                     span_layout,
                 )
+    release_task_basis_acquisition_workspace_(acquisition_workspace)
     return finalize_task_basis_metric_accumulators(
         metric_accumulators,
     )
@@ -630,6 +643,7 @@ def _evaluate_selection(
     device: torch.device,
     publish_artifacts: bool,
     physical_row_capacity: int,
+    value_acquisition_byte_capacity: int,
     policy: TaskBasisCheckpointPolicy,
 ) -> None:
     active_members = tuple(
@@ -655,6 +669,7 @@ def _evaluate_selection(
         runtime,
         device,
         maximum_rows_per_cover=physical_row_capacity,
+        value_acquisition_byte_capacity=value_acquisition_byte_capacity,
         retain_terminal_source_form=True,
     )
     prepared = pack_task_basis_sources(prepared_sources)
@@ -662,6 +677,7 @@ def _evaluate_selection(
         model,
         prepared,
         physical_row_capacity,
+        value_acquisition_byte_capacity,
         policy,
     )
     for state, source_span, result in zip(
@@ -748,6 +764,7 @@ class TaskBasisCheckpointEvaluationSession(NamedTuple):
     pdf_runtimes: tuple
     evaluation_scope: str
     physical_row_capacity: int
+    value_acquisition_byte_capacity: int
     training_contract_sha256: str
     model_configuration_sha256: str
     policy: TaskBasisCheckpointPolicy
@@ -816,6 +833,11 @@ def open_task_basis_checkpoint_evaluation_session(
             "physical_row_capacity"
         ]
     )
+    value_acquisition_byte_capacity = int(
+        configuration["execution"]["task_basis_document_continuation"][
+            "value_acquisition_byte_capacity"
+        ]
+    )
     layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
         int(
             configuration["execution"]
@@ -855,6 +877,7 @@ def open_task_basis_checkpoint_evaluation_session(
         pdf_runtimes,
         evaluation_scope,
         physical_row_capacity,
+        value_acquisition_byte_capacity,
         checkpoint.training_contract_sha256,
         checkpoint.model_configuration_sha256,
         checkpoint.policy,
@@ -928,6 +951,7 @@ def evaluate_checkpoint_in_session(
                 device,
                 publish_artifacts,
                 session.physical_row_capacity,
+                session.value_acquisition_byte_capacity,
                 session.policy,
             )
         member_reports = tuple(

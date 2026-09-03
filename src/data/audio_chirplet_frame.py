@@ -51,6 +51,29 @@ class AudioWindowPlan(NamedTuple):
     document_offsets: torch.Tensor
 
 
+def audio_window_pyramid_keys(
+    plan: AudioWindowPlan,
+    axis_widths: tuple[int, int],
+    root_epoch_samples: int,
+) -> tuple[tuple[object, ...], ...]:
+    """Name each exact pyramid from its CPU-authored construction inputs."""
+
+    return tuple(
+        (
+            axis_widths,
+            tuple(
+                int(value)
+                for value in plan.support.time_coordinates.index_select(
+                    0,
+                    block.coefficient_positions,
+                )
+            ),
+            (plan.support.length, root_epoch_samples),
+        )
+        for block in plan.blocks
+    )
+
+
 def audio_chirplet_root_time_extent(
     root_epoch_samples: int,
     common_time_quantum: int,
@@ -241,6 +264,7 @@ def compile_audio_window_plan(
 
 __all__ = [
     "audio_chirplet_root_time_extent",
+    "audio_window_pyramid_keys",
     "compile_audio_window_plan",
     "compile_audio_chirplet_window_support",
 ]
