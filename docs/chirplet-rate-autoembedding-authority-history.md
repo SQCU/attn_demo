@@ -1830,6 +1830,28 @@ layout was connected and is frozen here before intervention:
     selection by **HAAR-ANCESTRY-02**. Explicit rows must project stages and
     source-root identities from the same present-plane/block authority, and
     the duplicate unconditional closure implementation must be deleted.
+62. **HAAR-PREACQUIRE-01 — retained transform placed before selection.** The
+    first attempted **HAAR-ANALYSIS-01** repair moved complete Dragon raster
+    rendering and the full approximation pyramid into
+    `plan_dragon_haar_source`. Source planning precedes PDF-plus-budget
+    selection, so this eagerly reads/renders every coefficient source document
+    and builds its transform even before the selected-row request exists. The
+    correct lifetime begins after selection and before cover chunking: acquire
+    the selected planned interval once, retain one transform for that realized
+    source group, and project every cover from it. Plan retention must remain
+    value-free; moving repeated acquisition earlier is not eliminating it.
+63. **PULSE-SPARSE-02 — requested outputs crossed with every voxel.** The
+    first packed **PULSE-01** intervention launches one voxel-tile grid for
+    every requested `(pulse, fast-time, receiver)` output. Its waveform mask
+    avoids the expensive scene evaluation for irrelevant bins, but propagation
+    range and bin geometry still scan the complete volume independently for
+    every requested fast-time row, and its partial arena has
+    `Theta(requested rows * voxel tiles)` entries. This destroys sharing among
+    rows on the same `(pulse, receiver)` trace and can be asymptotically worse
+    than the removed implementation. The packed sparse authority must group
+    requested rows by trace, evaluate each trace/voxel relation once, and
+    reduce only into that trace's requested waveform-supported fast-time rows;
+    it may not materialize either a full trace or an output-by-volume product.
 
 ### 2026-09-02 second-wave closure record
 

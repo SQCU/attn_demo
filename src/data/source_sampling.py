@@ -147,26 +147,40 @@ def right_closed_counter_uniforms(
 
 
 def coordinate_uniforms(
-    source_identity: int,
-    sampling_seed: int,
+    source_identity: int | torch.Tensor,
+    sampling_seed: int | torch.Tensor,
     stream_ordinal: int,
     coordinates: torch.Tensor,
 ) -> torch.Tensor:
     """Return one float32 U(0,1) value per explicit coordinate row.
 
-    Coordinate rank is an operand, not a source case.  Axis positions are
-    folded in order, so the same coordinate row and immutable stream identity
-    always produce the same value independently of request order or batching.
+    Coordinate rank is an operand, not a source case. Scalar or row-aligned
+    packed identities and seeds use the same fold, so the same coordinate row
+    and immutable stream identity produce the same value independently of
+    request order or batching.
     """
 
-    key = coordinates.new_full(
-        (coordinates.shape[0],),
-        mixed_stream_seed(
-            source_identity,
-            sampling_seed,
-            stream_ordinal,
-        ),
+    identity = torch.as_tensor(
+        source_identity,
+        dtype=coordinates.dtype,
+        device=coordinates.device,
     )
+    seed = torch.as_tensor(
+        sampling_seed,
+        dtype=coordinates.dtype,
+        device=coordinates.device,
+    )
+    stream = coordinates.new_tensor(stream_ordinal)
+    key = torch.remainder(
+        mix_uint64(
+            mix_uint64(
+                mix_uint64(identity ^ _signed64(0x243F6A8885A308D3))
+                ^ (seed ^ _signed64(0x13198A2E03707344))
+            )
+            ^ (stream ^ _signed64(0xA4093822299F31D0))
+        ),
+        torch.iinfo(torch.int64).max,
+    ) + coordinates.new_zeros(coordinates.shape[0])
     for axis in range(coordinates.shape[1]):
         key = mix_uint64(
             key

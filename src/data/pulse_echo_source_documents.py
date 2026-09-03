@@ -1,11 +1,8 @@
 """Parametric ``R=4,T=2`` pulse-echo chirplet source.
 
-Pulse acquisition is the only source-owned behavior here. Parametric target,
-trajectory, emitter/receiver, background, noise, and dropout sampling lives in
-``parametric_scenegraph``. Rank-generic block/root/schedule/geometry analysis
-and causal lowering lives in ``finite_product_chirplet_documents``. The model
-therefore receives the same packed coefficient rows and graph fields as every
-other basis source; it never receives a pulse or modality value.
+Pulse acquisition owns only its scene-to-receiver functional. The shared
+finite-product machinery receives the resulting ``PackedSampledFields`` and
+never branches on pulse geometry or source identity.
 """
 
 from __future__ import annotations
@@ -19,31 +16,37 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .header import (
-    FiniteProductSourceDocumentPlan,
-    FiniteProductChirpletFunctional,
     FiniteProductChirpletAnalysisPlan,
+    FiniteProductChirpletFunctional,
+    FiniteProductSourceDocumentPlan,
     PackedFiniteProductRequestedSourceBlockPlan,
     PackedSampledFields,
     box_muller_normal,
-    compile_finite_product_task_basis_document_plan,
     compile_compact_finite_product_task_basis_document_plan,
+    compile_finite_product_task_basis_document_plan,
     coordinate_uniforms,
     empty_geometry_payload_rows,
+    exclusive_prefix_offsets,
     finite_product_chirplet_functional_from_mapping,
     float_range,
     integer_range,
     mixed_stream_seed,
+    packed_owner_ids,
+    packed_owner_local_positions,
     packed_sampled_field_geometry,
 )
 from .parametric_scenegraph import (
+    PackedParametricSceneSamples,
     ParametricSceneConfig,
     ParametricSceneSample,
-    cell_centres,
+    pack_parametric_scene_samples,
     parametric_scene_config_from_mapping,
-    render_parametric_volume_at_times,
     sample_float,
     sample_parametric_scene,
 )
+from .pulse_echo_triton import render_packed_pulse_echo_traces
+
+
 PULSE_ECHO_AXIS_COUNT = 4
 PULSE_ECHO_TEMPORAL_AXIS_COUNT = 2
 PULSE_ECHO_RUNTIME_SCALAR_COUNT = 1
@@ -86,6 +89,16 @@ class PulseEchoSample(NamedTuple):
     fast_time_sample_interval_seconds: float
     elevation_pitch: float
     azimuth_pitch: float
+
+
+class PackedPulseEchoSourceAuthority(NamedTuple):
+    """Packed source operands retained before shared coefficient analysis."""
+
+    scenes: PackedParametricSceneSamples
+    elevation_pitches: torch.Tensor
+    azimuth_pitches: torch.Tensor
+    waveform_offsets: torch.Tensor
+    waveforms: torch.Tensor
 
 
 def pulse_echo_config_from_mapping(
@@ -264,340 +277,208 @@ def _transmit_waveform(
     )
 
 
-def _scan_pulse_coordinates(
-    sample: PulseEchoSample,
-    source: PulseEchoSource,
-    output_coordinates: torch.Tensor,
-    device: torch.device,
+def _packed_receiver_coordinates(
+    field_extents: torch.Tensor,
+    documents: torch.Tensor,
+    field_positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Acquire exactly the requested ``(pulse, fast, element)`` coordinates.
+    """Lower packed C-order rows to ``(pulse, fast, receiver)`` coordinates."""
 
-    An output at fast-time ``f`` consumes only impulse bins in the causal
-    waveform halo ``[f - W + 1, f]``. Voxel interpolation is applied directly
-    against that support, so no unrequested receiver coordinate or complete
-    fast-time trace is materialized.
-    """
-
-    if output_coordinates.shape[0] == 0:
-        return torch.empty(0, dtype=torch.float32, device=device)
-
-    pulse_positions, pulse_inverse = torch.unique(
-        output_coordinates[:, 0],
-        sorted=True,
-        return_inverse=True,
-    )
-    element_positions, element_inverse = torch.unique(
-        output_coordinates[:, 2],
-        sorted=True,
-        return_inverse=True,
-    )
-
-    moving_scene = render_parametric_volume_at_times(
-        sample.scene,
-        pulse_positions,
-        device,
-    )
-    _, depth, height, width, _ = moving_scene.shape
-    _, fast_count, elevation_count, azimuth_count = sample.scene.support_extents
-    z, y, x = torch.meshgrid(
-        0.25 + cell_centres(depth, device),
-        cell_centres(height, device) - 0.5,
-        cell_centres(width, device) - 0.5,
-        indexing="ij",
-    )
-    elevation_positions = torch.div(
-        element_positions,
-        azimuth_count,
+    extents = field_extents.index_select(0, documents)
+    receiver_columns = torch.remainder(field_positions, extents[:, 3])
+    remaining = torch.div(
+        field_positions,
+        extents[:, 3],
         rounding_mode="floor",
     )
-    azimuth_positions = torch.remainder(element_positions, azimuth_count)
-    elevation = (
-        elevation_positions.to(torch.float32)
-        - 0.5 * (elevation_count - 1)
-    ) * sample.elevation_pitch
-    azimuth = (
-        azimuth_positions.to(torch.float32)
-        - 0.5 * (azimuth_count - 1)
-    ) * sample.azimuth_pitch
-    receiver = sample.scene.receiver_translation
-    emitter = sample.scene.emitter_translation
-    voxel_x, voxel_y, voxel_z = x.reshape(-1), y.reshape(-1), z.reshape(-1)
-    emitter_distance = torch.sqrt(
-        (voxel_x - emitter[0]).square()
-        + (voxel_y - emitter[1]).square()
-        + (voxel_z - emitter[2]).square()
+    receiver_rows = torch.remainder(remaining, extents[:, 2])
+    remaining = torch.div(remaining, extents[:, 2], rounding_mode="floor")
+    fast_time = torch.remainder(remaining, extents[:, 1])
+    pulses = torch.div(remaining, extents[:, 1], rounding_mode="floor")
+    return torch.stack(
+        (
+            pulses,
+            fast_time,
+            receiver_rows * extents[:, 3] + receiver_columns,
+        ),
+        dim=1,
     )
-    receiver_distance = torch.sqrt(
-        (voxel_x[None] - (receiver[0] + azimuth[:, None])).square()
-        + (voxel_y[None] - (receiver[1] + elevation[:, None])).square()
-        + (voxel_z[None] - receiver[2]).square()
+
+
+def _packed_pulse_echo_field_positions(
+    source: PulseEchoSource,
+    authority: PackedPulseEchoSourceAuthority,
+    field_extents: torch.Tensor,
+    document_offsets: torch.Tensor,
+    document_positions: torch.Tensor,
+    field_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate one packed relation of selected pulse receiver coordinates."""
+
+    positions = field_positions.to(dtype=torch.int64)
+    selected_offsets = document_offsets.to(
+        dtype=torch.int64,
+        device=positions.device,
     )
-    propagation_range = 0.5 * (receiver_distance + emitter_distance[None])
-    bin_position = (
-        (propagation_range - source.range_minimum)
-        / (source.range_maximum - source.range_minimum)
-        * (fast_count - 1)
+    selected_document_positions = document_positions.to(
+        dtype=torch.int64,
+        device=positions.device,
     )
-    live = (bin_position >= 0.0) & (bin_position <= fast_count - 1)
-    lower = torch.floor(bin_position).to(torch.int64).clamp(0, fast_count - 1)
-    upper = (lower + 1).clamp_max(fast_count - 1)
-    upper_weight = bin_position - lower.to(torch.float32)
-    propagation = (
-        torch.cos(
-            2.0
-            * math.pi
-            * source.carrier_cycles_per_range_unit
-            * propagation_range
-        )
-        / (propagation_range.square() + 0.05)
-        / propagation_range.shape[1]
+    active_documents = packed_owner_ids(selected_offsets)
+    documents = selected_document_positions.index_select(0, active_documents)
+    coordinates = _packed_receiver_coordinates(
+        field_extents,
+        documents,
+        positions,
     )
-    sensor_response = torch.tensor(
-        source.sensor_rgb_response,
-        dtype=moving_scene.dtype,
-        device=device,
+    document_trace_counts = (
+        field_extents[:, 0] * field_extents[:, 2] * field_extents[:, 3]
     )
-    reflectivity = torch.einsum(
-        "tdhwc,c->tdhw",
-        moving_scene,
-        sensor_response,
-    ).reshape(pulse_positions.shape[0], -1)
-    waveform = _transmit_waveform(source, fast_count, device)
+    document_trace_offsets = exclusive_prefix_offsets(document_trace_counts)
+    document_receiver_counts = field_extents[:, 2] * field_extents[:, 3]
     trace_keys = (
-        pulse_inverse * element_positions.shape[0] + element_inverse
+        document_trace_offsets.index_select(0, documents)
+        + coordinates[:, 0]
+        * document_receiver_counts.index_select(0, documents)
+        + coordinates[:, 2]
     )
-    unique_trace_keys, output_trace_inverse = torch.unique(
-        trace_keys,
+    fast_time_capacity = source.support_extent_ranges[1][1]
+    coordinate_keys = trace_keys * fast_time_capacity + coordinates[:, 1]
+    unique_coordinate_keys, coordinate_restore_positions = torch.unique(
+        coordinate_keys,
         sorted=True,
         return_inverse=True,
+    )
+    unique_trace_keys = torch.div(
+        unique_coordinate_keys,
+        fast_time_capacity,
+        rounding_mode="floor",
+    )
+    trace_keys, trace_row_counts = torch.unique_consecutive(
+        unique_trace_keys,
+        return_counts=True,
+    )
+    trace_row_offsets = exclusive_prefix_offsets(trace_row_counts)
+    trace_documents = torch.searchsorted(
+        document_trace_offsets[1:],
+        trace_keys,
+        right=True,
+    )
+    local_traces = trace_keys - document_trace_offsets.index_select(
+        0, trace_documents
+    )
+    trace_receiver_counts = document_receiver_counts.index_select(
+        0, trace_documents
     )
     trace_pulses = torch.div(
-        unique_trace_keys,
-        element_positions.shape[0],
+        local_traces,
+        trace_receiver_counts,
         rounding_mode="floor",
     )
-    trace_elements = torch.remainder(
-        unique_trace_keys,
-        element_positions.shape[0],
+    trace_receivers = torch.remainder(local_traces, trace_receiver_counts)
+    unique_response = render_packed_pulse_echo_traces(
+        authority.scenes,
+        trace_documents,
+        trace_pulses,
+        trace_receivers,
+        trace_row_offsets,
+        torch.remainder(unique_coordinate_keys, fast_time_capacity),
+        field_extents,
+        authority.elevation_pitches,
+        authority.azimuth_pitches,
+        authority.waveform_offsets,
+        authority.waveforms,
+        range_minimum=source.range_minimum,
+        range_maximum=source.range_maximum,
+        carrier_cycles_per_range_unit=source.carrier_cycles_per_range_unit,
+        sensor_rgb_response=source.sensor_rgb_response,
+        fast_time_capacity=fast_time_capacity,
+        voxel_capacity=math.prod(
+            extent_range[1] for extent_range in source.scene.volume_extent_ranges
+        ),
     )
-    convolution_delays = torch.arange(
-        waveform.shape[0],
-        dtype=torch.int64,
-        device=device,
+    response = unique_response.index_select(0, coordinate_restore_positions)
+    source_identities = authority.scenes.source_identities.index_select(
+        0, documents
     )
-    required_input_positions = (
-        output_coordinates[:, 1, None] - convolution_delays[None]
-    )
-    required_input_live = (
-        required_input_positions.ge(0)
-        & required_input_positions.lt(fast_count)
-    )
-    required_input_keys = torch.unique(
-        (
-            output_trace_inverse[:, None] * fast_count
-            + required_input_positions
-        )[required_input_live],
-        sorted=True,
-    )
-    impulse_values = moving_scene.new_zeros(required_input_keys.shape[0])
-    trace_contribution = (
-        reflectivity.index_select(0, trace_pulses)
-        * propagation.index_select(0, trace_elements)
-        * live.index_select(0, trace_elements)
-    )
-    trace_ordinals = torch.arange(
-        unique_trace_keys.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )[:, None]
-    for bin_positions, interpolation_weights in (
-        (lower, 1.0 - upper_weight),
-        (upper, upper_weight),
-    ):
-        selected_bins = bin_positions.index_select(0, trace_elements)
-        deposit_keys = trace_ordinals * fast_count + selected_bins
-        local_positions = torch.searchsorted(
-            required_input_keys,
-            deposit_keys,
-        )
-        bounded_positions = local_positions.clamp_max(
-            required_input_keys.shape[0] - 1
-        )
-        retained = (
-            local_positions.lt(required_input_keys.shape[0])
-            & required_input_keys.index_select(
-                0, bounded_positions.reshape(-1)
-            ).reshape(deposit_keys.shape).eq(deposit_keys)
-        )
-        impulse_values.index_add_(
-            0,
-            bounded_positions.reshape(-1),
-            (
-                trace_contribution
-                * interpolation_weights.index_select(0, trace_elements)
-                * retained
-            ).reshape(-1),
-        )
-    candidate_required_keys = (
-        output_trace_inverse[:, None] * fast_count
-        + required_input_positions.clamp(0, fast_count - 1)
-    )
-    masked_required_keys = (
-        output_trace_inverse * fast_count + output_coordinates[:, 1]
-    )[:, None]
-    required_keys = torch.where(
-        required_input_live,
-        candidate_required_keys,
-        masked_required_keys,
-    )
-    required_local = torch.searchsorted(
-        required_input_keys,
-        required_keys,
-    )
-    response = (
-        impulse_values.index_select(0, required_local.reshape(-1)).reshape(
-            required_local.shape
-        )
-        * waveform[None]
-        * required_input_live
-    ).sum(-1)
-    noise_coordinates = output_coordinates[:, (0, 2, 1)]
+    sampling_seeds = authority.scenes.sampling_seeds.index_select(0, documents)
+    noise_coordinates = coordinates[:, (0, 2, 1)]
     noise = box_muller_normal(
         coordinate_uniforms(
-            sample.scene.source_identity,
-            sample.scene.sampling_seed,
+            source_identities,
+            sampling_seeds,
             130363,
             noise_coordinates,
         ),
         coordinate_uniforms(
-            sample.scene.source_identity,
-            sample.scene.sampling_seed,
+            source_identities,
+            sampling_seeds,
             130364,
             noise_coordinates,
         ),
-    ) * sample.scene.noise_standard_deviation
-    dropout_coordinates = output_coordinates[:, (0, 2)]
+    ) * authority.scenes.noise_standard_deviations.index_select(0, documents)
     receiver_live = coordinate_uniforms(
-        sample.scene.source_identity,
-        sample.scene.sampling_seed,
+        source_identities,
+        sampling_seeds,
         130365,
-        dropout_coordinates,
-    ) >= sample.scene.receiver_dropout_probability
+        coordinates[:, (0, 2)],
+    ).ge(
+        authority.scenes.receiver_dropout_probabilities.index_select(0, documents)
+    )
     return (response + noise) * receiver_live
-
-
-def _pulse_echo_receiver_positions(
-    domain_extents: torch.Tensor,
-    positions: torch.Tensor,
-) -> torch.Tensor:
-    """Lower C-order field positions without a rank-four coordinate carrier."""
-
-    receiver_elements = torch.remainder(positions, domain_extents[3])
-    remaining = torch.div(
-        positions,
-        domain_extents[3],
-        rounding_mode="floor",
-    )
-    receiver_rows = torch.remainder(remaining, domain_extents[2])
-    remaining = torch.div(
-        remaining,
-        domain_extents[2],
-        rounding_mode="floor",
-    )
-    fast_time = torch.remainder(remaining, domain_extents[1])
-    pulses = torch.div(
-        remaining,
-        domain_extents[1],
-        rounding_mode="floor",
-    )
-    return torch.stack((
-        pulses,
-        fast_time,
-        receiver_rows * domain_extents[3] + receiver_elements,
-    ), dim=1)
 
 
 def acquire_requested_pulse_echo_source_values(
     source: PulseEchoSource,
     planned: FiniteProductSourceDocumentPlan[
-        tuple[PulseEchoSample, ...],
+        PackedPulseEchoSourceAuthority,
         FiniteProductChirpletAnalysisPlan,
     ],
     relation: PackedFiniteProductRequestedSourceBlockPlan,
     device: torch.device,
 ) -> PackedSampledFields:
-    """Scan the request's packed block-local pulse positions."""
+    """Acquire the request's packed block-local pulse positions."""
 
-    values = torch.empty(
-        (
-            relation.source_domain_ordinals.shape[0],
-            PULSE_ECHO_RUNTIME_SCALAR_COUNT,
-        ),
-        dtype=torch.float32,
-        device=device,
+    values = _packed_pulse_echo_field_positions(
+        source,
+        planned.source_authority,
+        planned.field_geometry.domain_extents,
+        relation.geometry.document_offsets,
+        relation.document_positions,
+        relation.source_domain_ordinals.to(device=device),
     )
-    for active_document, document in enumerate(
-        relation.document_positions.to(device="cpu").tolist()
-    ):
-        sample = planned.source_authority[document]
-        start = relation.geometry.document_offsets[active_document]
-        stop = relation.geometry.document_offsets[active_document + 1]
-        domain_extents = torch.tensor(
-            sample.scene.support_extents,
-            dtype=torch.int64,
-            device=device,
-        )
-        positions = relation.source_domain_ordinals[start:stop].to(
-            dtype=torch.int64,
-            device=device,
-        )
-        values[start:stop] = _scan_pulse_coordinates(
-            sample,
-            source,
-            _pulse_echo_receiver_positions(domain_extents, positions),
-            device,
-        )[:, None]
-    return PackedSampledFields(
-        values=values,
-        geometry=relation.geometry,
-    )
+    return PackedSampledFields(values[:, None], relation.geometry)
 
 
 def materialize_pulse_echo_evaluation_sampled_fields(
     source: PulseEchoSource,
     planned: FiniteProductSourceDocumentPlan[
-        tuple[PulseEchoSample, ...],
+        PackedPulseEchoSourceAuthority,
         FiniteProductChirpletAnalysisPlan,
     ],
     device: torch.device,
 ) -> PackedSampledFields:
-    """Acquire the complete pulse field at an explicit interpretation boundary."""
+    """Acquire the complete field through the same packed source operation."""
 
-    counts = tuple(
-        math.prod(sample.scene.support_extents)
-        for sample in planned.source_authority
-    )
-    values = torch.empty(
-        (sum(counts), PULSE_ECHO_RUNTIME_SCALAR_COUNT),
-        dtype=torch.float32,
+    document_positions = torch.arange(
+        planned.field_geometry.domain_extents.shape[0],
+        dtype=torch.int64,
         device=device,
     )
-    start = 0
-    for sample, extents, count in zip(
+    documents = packed_owner_ids(planned.field_geometry.document_offsets)
+    ordinals = packed_owner_local_positions(
+        planned.field_geometry.document_offsets,
+        documents,
+    )
+    values = _packed_pulse_echo_field_positions(
+        source,
         planned.source_authority,
         planned.field_geometry.domain_extents,
-        counts,
-        strict=True,
-    ):
-        ordinals = torch.arange(count, dtype=torch.int64, device=device)
-        values[start:start + count] = _scan_pulse_coordinates(
-            sample,
-            source,
-            _pulse_echo_receiver_positions(extents, ordinals),
-            device,
-        )[:, None]
-        start += count
-    return PackedSampledFields(values, planned.field_geometry)
+        planned.field_geometry.document_offsets,
+        document_positions,
+        ordinals.to(device=device),
+    )
+    return PackedSampledFields(values[:, None], planned.field_geometry)
 
 
 def plan_pulse_echo_source(
@@ -609,10 +490,10 @@ def plan_pulse_echo_source(
     *,
     complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
-    tuple[PulseEchoSample, ...],
+    PackedPulseEchoSourceAuthority,
     FiniteProductChirpletAnalysisPlan,
 ]:
-    """Sample deterministic pulse authority and compile structure only."""
+    """Sample deterministic source authority and compile structure only."""
 
     samples = tuple(
         _pulse_sample(source, int(value), device) for value in sample_ids
@@ -666,8 +547,31 @@ def plan_pulse_echo_source(
             task_basis = compile_compact_finite_product_task_basis_document_plan(
                 *planning_operands, descriptor_width=descriptor_width
             )
+    waveforms = tuple(
+        _transmit_waveform(source, sample.scene.support_extents[1], device)
+        for sample in samples
+    )
+    waveform_counts = torch.tensor(
+        tuple(waveform.shape[0] for waveform in waveforms),
+        dtype=torch.int64,
+        device=device,
+    )
+    source_authority = PackedPulseEchoSourceAuthority(
+        scenes=pack_parametric_scene_samples(
+            tuple(sample.scene for sample in samples),
+            device,
+            volume_depth_capacity=source.scene.volume_extent_ranges[0][1],
+            background_count_capacity=(
+                source.scene.background_scatterer_count_range[1]
+            ),
+        ),
+        elevation_pitches=axis_spacings[:, 2],
+        azimuth_pitches=axis_spacings[:, 3],
+        waveform_offsets=exclusive_prefix_offsets(waveform_counts),
+        waveforms=torch.cat(waveforms),
+    )
     return FiniteProductSourceDocumentPlan(
-        source_authority=samples,
+        source_authority=source_authority,
         field_geometry=geometry,
         task_basis=task_basis,
         source_identities=torch.as_tensor(

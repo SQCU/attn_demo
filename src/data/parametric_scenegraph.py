@@ -26,7 +26,6 @@ from .header import (
 )
 from .parametric_scenegraph_triton import (
     render_packed_motion_depth_max,
-    render_packed_parametric_positions,
 )
 
 
@@ -75,8 +74,6 @@ class ParametricSceneSample(NamedTuple):
     noise_standard_deviation: float
     receiver_dropout_probability: float
     sampling_seed: int
-    volume_depth_capacity: int
-    background_count_capacity: int
 
 
 class PackedParametricSceneSamples(NamedTuple):
@@ -89,6 +86,8 @@ class PackedParametricSceneSamples(NamedTuple):
     volume_reflectivities: torch.Tensor
     inverse_target_rotations: torch.Tensor
     target_translations: torch.Tensor
+    emitter_translations: torch.Tensor
+    receiver_translations: torch.Tensor
     target_scales: torch.Tensor
     trajectory_phases: torch.Tensor
     trajectory_amplitudes: torch.Tensor
@@ -377,8 +376,6 @@ def sample_parametric_scene(
             device,
         ),
         sampling_seed=seed,
-        volume_depth_capacity=config.volume_extent_ranges[0][1],
-        background_count_capacity=config.background_scatterer_count_range[1],
     )
 
 
@@ -705,6 +702,12 @@ def pack_parametric_scene_samples(
         target_translations=torch.stack(
             tuple(sample.target_translation for sample in samples)
         ),
+        emitter_translations=torch.stack(
+            tuple(sample.emitter_translation for sample in samples)
+        ),
+        receiver_translations=torch.stack(
+            tuple(sample.receiver_translation for sample in samples)
+        ),
         target_scales=torch.stack(tuple(sample.target_scale for sample in samples)),
         trajectory_phases=torch.stack(
             tuple(sample.trajectory_phases for sample in samples)
@@ -754,79 +757,12 @@ def pack_parametric_scene_samples(
     )
 
 
-def render_packed_parametric_volume_positions(
-    scenes: PackedParametricSceneSamples,
-    documents: torch.Tensor,
-    time_positions: torch.Tensor,
-    volume_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Render one device-packed relation of document/native-volume positions."""
-
-    return render_packed_parametric_positions(
-        scenes,
-        documents.to(dtype=torch.int64, device=volume_positions.device),
-        time_positions.to(dtype=torch.int64, device=volume_positions.device),
-        volume_positions,
-    )
-
-
-def render_parametric_volume_positions(
-    sample: ParametricSceneSample,
-    time_positions: torch.Tensor,
-    volume_positions: torch.Tensor,
-    device: torch.device,
-) -> torch.Tensor:
-    """Render aligned time/native-volume positions of one procedural scene.
-
-    ``volume_positions`` are C-order ordinals in ``sample.volume_extents``.
-    This is the one coordinate-addressable renderer used by complete and sparse
-    acquisition; request order and repeated coordinates are preserved.
-    """
-
-    positions = volume_positions.to(dtype=torch.int64, device=device)
-    return render_packed_parametric_volume_positions(
-        pack_parametric_scene_samples(
-            (sample,),
-            device,
-            volume_depth_capacity=sample.volume_depth_capacity,
-            background_count_capacity=sample.background_count_capacity,
-        ),
-        torch.zeros_like(positions),
-        time_positions,
-        positions,
-    )
-
-
-def render_parametric_volume_at_times(
-    sample: ParametricSceneSample,
-    time_positions: torch.Tensor,
-    device: torch.device,
-) -> torch.Tensor:
-    """Project requested times through the one coordinate renderer."""
-
-    times = time_positions.to(dtype=torch.int64, device=device)
-    volume_count = math.prod(sample.volume_extents)
-    return render_parametric_volume_positions(
-        sample,
-        times.repeat_interleave(volume_count),
-        torch.arange(
-            volume_count,
-            dtype=torch.int64,
-            device=device,
-        ).repeat(times.shape[0]),
-        device,
-    ).reshape(times.shape[0], *sample.volume_extents, 3)
-
-
 __all__ = [
     "PackedParametricSceneSamples",
     "ParametricSceneConfig",
     "ParametricSceneSample",
     "pack_parametric_scene_samples",
     "parametric_scene_config_from_mapping",
-    "render_packed_parametric_volume_positions",
     "render_packed_motion_depth_max",
-    "render_parametric_volume_at_times",
-    "render_parametric_volume_positions",
     "sample_parametric_scene",
 ]

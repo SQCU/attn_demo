@@ -10,7 +10,7 @@ from .ragged_search_triton import find_ragged_segment
 
 
 @triton.jit
-def _render_scene_coordinate(
+def render_scene_coordinate(
     document,
     time,
     x,
@@ -259,77 +259,6 @@ def _render_scene_coordinate(
     return tl.maximum(red, 0.0), tl.maximum(green, 0.0), tl.maximum(blue, 0.0)
 
 
-@triton.jit(do_not_specialize=["position_count"])
-def _render_packed_parametric_positions_kernel(
-    documents,
-    time_positions,
-    volume_positions,
-    volume_extents,
-    volume_offsets,
-    volume_reflectivities,
-    inverse_target_rotations,
-    target_translations,
-    target_scales,
-    trajectory_phases,
-    trajectory_amplitudes,
-    trajectory_periods,
-    pivot_ys,
-    target_gains,
-    target_rgbs,
-    background_offsets,
-    background_positions,
-    background_scales,
-    background_reflectivities,
-    background_rgbs,
-    output,
-    position_count,
-    BACKGROUND_CAPACITY: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    position = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = position < position_count
-    document = tl.load(documents + position, mask=live, other=0)
-    volume_position = tl.load(volume_positions + position, mask=live, other=0)
-    parameter = document * 3
-    depth = tl.load(volume_extents + parameter, mask=live, other=1)
-    height = tl.load(volume_extents + parameter + 1, mask=live, other=1)
-    width = tl.load(volume_extents + parameter + 2, mask=live, other=1)
-    plane_extent = height * width
-    z_ordinal = volume_position // plane_extent
-    plane_position = volume_position % plane_extent
-    y_ordinal = plane_position // width
-    x_ordinal = plane_position % width
-    red, green, blue = _render_scene_coordinate(
-        document,
-        tl.load(time_positions + position, mask=live, other=0).to(tl.float32),
-        (x_ordinal.to(tl.float32) + 0.5) / width,
-        (y_ordinal.to(tl.float32) + 0.5) / height,
-        (z_ordinal.to(tl.float32) + 0.5) / depth,
-        live,
-        volume_extents,
-        volume_offsets,
-        volume_reflectivities,
-        inverse_target_rotations,
-        target_translations,
-        target_scales,
-        trajectory_phases,
-        trajectory_amplitudes,
-        trajectory_periods,
-        pivot_ys,
-        target_gains,
-        target_rgbs,
-        background_offsets,
-        background_positions,
-        background_scales,
-        background_reflectivities,
-        background_rgbs,
-        BACKGROUND_CAPACITY,
-    )
-    tl.store(output + position * 3, red, mask=live)
-    tl.store(output + position * 3 + 1, green, mask=live)
-    tl.store(output + position * 3 + 2, blue, mask=live)
-
-
 @triton.jit(do_not_specialize=["active_document_count", "position_count"])
 def _render_packed_motion_depth_max_kernel(
     active_document_offsets,
@@ -434,7 +363,7 @@ def _render_packed_motion_depth_max_kernel(
                 & (depth_ordinal < VOLUME_DEPTH_CAPACITY)
                 & (depth_ordinal < volume_depth[:, None])
             )
-            red, green, blue = _render_scene_coordinate(
+            red, green, blue = render_scene_coordinate(
                 depth_document,
                 time[:, None].to(tl.float32) + depth_broadcast,
                 (column[:, None].to(tl.float32) + depth_broadcast + 0.5)
@@ -492,48 +421,6 @@ def _render_packed_motion_depth_max_kernel(
     )
 
 
-def render_packed_parametric_positions(
-    scenes,
-    documents: torch.Tensor,
-    time_positions: torch.Tensor,
-    volume_positions: torch.Tensor,
-) -> torch.Tensor:
-    positions = volume_positions.to(dtype=torch.int64)
-    output = torch.empty(
-        (positions.shape[0], 3), dtype=torch.float32, device=positions.device
-    )
-    if positions.shape[0] == 0:
-        return output
-    block = 128
-    _render_packed_parametric_positions_kernel[(triton.cdiv(positions.shape[0], block),)](
-        documents,
-        time_positions,
-        positions,
-        scenes.volume_extents,
-        scenes.volume_offsets,
-        scenes.volume_reflectivities,
-        scenes.inverse_target_rotations,
-        scenes.target_translations,
-        scenes.target_scales,
-        scenes.trajectory_phases,
-        scenes.trajectory_amplitudes,
-        scenes.trajectory_periods,
-        scenes.pivot_ys,
-        scenes.target_gains,
-        scenes.target_rgbs,
-        scenes.background_offsets,
-        scenes.background_positions,
-        scenes.background_scales,
-        scenes.background_reflectivities,
-        scenes.background_rgbs,
-        output,
-        positions.shape[0],
-        BACKGROUND_CAPACITY=scenes.background_count_capacity,
-        BLOCK=block,
-    )
-    return output
-
-
 def render_packed_motion_depth_max(
     scenes,
     active_document_offsets: torch.Tensor,
@@ -584,6 +471,6 @@ def render_packed_motion_depth_max(
 
 
 __all__ = [
+    "render_scene_coordinate",
     "render_packed_motion_depth_max",
-    "render_packed_parametric_positions",
 ]
