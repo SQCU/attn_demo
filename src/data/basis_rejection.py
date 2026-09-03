@@ -3,6 +3,8 @@
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .basis_refinement_graph import (
     _refinement_log_epsilon_rate_curve,
@@ -37,6 +39,7 @@ from .task_basis_types import (
 
 
 _EPSILON_ZTC_PAIR_COVER_CAPACITY = 1 << 18
+_SWAP_OR_NOT_BLOCK = 256
 
 
 class CoefficientRowPDFSelection(NamedTuple):
@@ -447,6 +450,74 @@ def _compact_coefficient_race_operands(
     return weights, identities, budgets, floors
 
 
+@triton.jit
+def _swap_or_not_mix_uint64(values):
+    additive = tl.full(
+        values.shape, -7046029254386353131, tl.int64
+    ).to(tl.uint64)
+    multiplier_a = tl.full(
+        values.shape, -4658895280553007687, tl.int64
+    ).to(tl.uint64)
+    multiplier_b = tl.full(
+        values.shape, -7723592293110705685, tl.int64
+    ).to(tl.uint64)
+    values += additive
+    values = (values ^ (values >> 30)) * multiplier_a
+    values = (values ^ (values >> 27)) * multiplier_b
+    return values ^ (values >> 31)
+
+
+@triton.jit(do_not_specialize=["position_count"])
+def _arbitrary_domain_swap_or_not_permutation_kernel(
+    positions,
+    cardinalities,
+    document_keys,
+    output,
+    position_count,
+    BLOCK: tl.constexpr,
+):
+    offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = offsets < position_count
+    values = tl.load(positions + offsets, mask=live, other=0).to(tl.uint64)
+    cardinality = tl.load(
+        cardinalities + offsets, mask=live, other=1
+    ).to(tl.uint64)
+    document_key = tl.load(
+        document_keys + offsets, mask=live, other=0
+    ).to(tl.uint64)
+    round_salt = tl.full(values.shape, 0x535741500000, tl.uint64)
+    pair_salt = tl.full(values.shape, 0x5041495253574150, tl.uint64)
+
+    for round_ordinal in tl.static_range(0, 16):
+        round_key = _swap_or_not_mix_uint64(
+            document_key ^ (round_salt + round_ordinal)
+        )
+        pivot = round_key % cardinality
+        partner = tl.where(
+            pivot >= values,
+            pivot - values,
+            cardinality - (values - pivot),
+        )
+        pair_key = tl.minimum(values, partner)
+        swap = (
+            _swap_or_not_mix_uint64(
+                round_key ^ _swap_or_not_mix_uint64(pair_key) ^ pair_salt
+            )
+            & 1
+        ) != 0
+        values = tl.where(swap & (values != partner), partner, values)
+
+    shift_salt = tl.full(values.shape, 0x53484946545F5052, tl.uint64)
+    shift = _swap_or_not_mix_uint64(document_key ^ shift_salt) % cardinality
+    wrap_threshold = cardinality - shift
+    values = tl.where(
+        values >= wrap_threshold,
+        values - wrap_threshold,
+        values + shift,
+    )
+    tl.store(output + offsets, values, mask=live)
+
+
 def _arbitrary_domain_swap_or_not_permutation(
     positions: torch.Tensor,
     cardinalities: torch.Tensor,
@@ -454,36 +525,21 @@ def _arbitrary_domain_swap_or_not_permutation(
 ) -> torch.Tensor:
     """Apply a fixed counter-keyed bijection to arbitrary finite domains."""
 
-    values = positions
-    for round_ordinal in range(16):
-        round_keys = mix_uint64(
-            document_keys
-            ^ document_keys.new_tensor(0x535741500000 + round_ordinal)
-        )
-        pivots = unsigned_remainder(round_keys, cardinalities)
-        partners = torch.remainder(pivots - values, cardinalities)
-        pair_keys = torch.minimum(values, partners)
-        swaps = torch.bitwise_and(
-            mix_uint64(
-                round_keys
-                ^ mix_uint64(pair_keys)
-                ^ round_keys.new_tensor(0x5041495253574150)
-            ),
-            1,
-        ).to(torch.bool)
-        values = torch.where(swaps & values.ne(partners), partners, values)
-    shifts = unsigned_remainder(
-        mix_uint64(
-            document_keys ^ document_keys.new_tensor(0x53484946545F5052)
-        ),
+    result = torch.empty_like(positions)
+    position_count = positions.numel()
+    if position_count == 0:
+        return result
+    _arbitrary_domain_swap_or_not_permutation_kernel[
+        (triton.cdiv(position_count, _SWAP_OR_NOT_BLOCK),)
+    ](
+        positions,
         cardinalities,
+        document_keys,
+        result,
+        position_count,
+        BLOCK=_SWAP_OR_NOT_BLOCK,
     )
-    wrap_thresholds = cardinalities - shifts
-    return torch.where(
-        values >= wrap_thresholds,
-        values - wrap_thresholds,
-        values + shifts,
-    )
+    return result
 
 
 def uniform_compact_coefficient_row_race_prefix(
