@@ -2240,6 +2240,17 @@ layout was connected and is frozen here before intervention:
     before the source-neutral telescope. Until those catalogs exist,
     `PriorPDF` is not total and joint prior training/evaluation is not a
     supported claim.
+100. **PRIOR-FINALIZATION-OWNERSHIP-01 — zero-gain totalization is inlined in
+    the audio integration after the algebraic repair.** Revision `6367ee65`
+    correctly restores original-source reference coefficients, one-rate donor
+    residency, and uniform raw weights for a zero-gain document. The last
+    operation is nevertheless the source-neutral terminal law of every
+    rate/distortion telescope, while the implementation reduces document mass
+    and applies it inside `audio_chirplet_donor_prior`. Move that operation to
+    the shared fold and replace the sentence-length allocator/initializer/
+    accumulator names with one short product and short fold operations. Replace
+    the only caller and delete the old exports; do not add forwarding aliases
+    or another audio-named PDF finalizer.
 
 ### 2026-09-02 second-wave closure record
 
@@ -2279,6 +2290,27 @@ the ledger above:
   **PRIOR-REFERENCE-SUBSTITUTION-01**, **PRIOR-ZERO-MASS-01**,
   **PRIOR-LADDER-RESIDENCY-01**, and **PRIOR-CATALOG-COVERAGE-01**; none has
   yet been intervened upon.
+- Revision `6367ee65` closes **PDF-STAGE-MAX-01** and
+  **COMPACT-PREFIX-SECOND-IDENTITY-01**. Exact maximum-present-stage vectors
+  are retained by the shared complete and compact row domains, computed once
+  from rows or effective compiler declarations. The log-linear PDF gathers
+  that vector and no longer scatter-reduces its input relation. The race prefix
+  now contains only document offsets/identities, canonical document-local
+  complete-row positions, and race ranks. Compact Haar and finite-product
+  selectors unrank those canonical positions through their source-selected
+  layout authorities; block/local prefix identities and the redundant
+  block-to-plane/block-to-emission maps are deleted.
+- Revision `6367ee65` also closes the functional behavior in
+  **PRIOR-REFERENCE-SUBSTITUTION-01**, **PRIOR-ZERO-MASS-01**, and
+  **PRIOR-LADDER-RESIDENCY-01**. Original selected PCM is the reference, every
+  Opus rate remains a reconstruction, zero-total-gain documents receive raw
+  uniform weights, and only one decoded rate is resident. The correction
+  introduces no new selector or donor layout. The exact revision compiled
+  locally, was pushed to `runtime/6367ee65`, and imported the shared header,
+  Haar, finite-product, and audio-prior modules from a clean disposable ws-2
+  worktree using Torch 2.13.0/CUDA 13.0; that worktree was removed after the
+  receipt. **PRIOR-FINALIZATION-OWNERSHIP-01** remains open because the generic
+  zero-gain terminal law still resides in audio integration.
 - Revision `3d9b1a07` closes **CHIRP-BLOCK-02** by deleting the second
   uniqueness, inverse, and replay relation for already disjoint fixed blocks.
 - Revision `f1c619ad` closes **LOSS-ACTIVE-01** by reducing the
