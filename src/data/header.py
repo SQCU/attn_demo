@@ -62,8 +62,8 @@ The one concept-per-definition map:
   `TaskBasisCoefficientMetricAccumulator`.
   `task_basis_population_normalized_span_error` is the one loss-bearing span
   reduction for both complete-target backbone decoding and selected-target
-  standalone autoembedding; target layout and physical row validity are
-  explicit operands.
+  standalone autoembedding; its immutable execution product carries the one
+  realized normalized target and aligned normalized output.
 """
 
 from __future__ import annotations
@@ -295,6 +295,7 @@ from .model_tensor_packets import (
     BasisEncoderTensorPacket,
     PackedBasisCompleteRowRoute,
     PackedBasisEncoderPackets,
+    TaskBasisNormalizedSpanExecution,
     allocate_basis_autoembedding_packet,
     pack_basis_encoder_packets,
     task_basis_autoembedding_packet,
@@ -352,6 +353,7 @@ from .product_refinement import (
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
     task_basis_task_coordinate_span_squared_error,
+    task_basis_task_coordinate_span_values,
     task_basis_document_continuation_schedule,
 )
 from .task_basis_microbatch_sampling import (
@@ -454,6 +456,7 @@ __all__ = [
     "CHIRP_RATE_Q16_DENOMINATOR",
     "BasisAutoembeddingTensorPacket",
     "BasisEncoderTensorPacket",
+    "TaskBasisNormalizedSpanExecution",
     "AudioChirpletSynthesisAccumulator",
     "BasisCompleteRowMembershipIndex",
     "BasisCoefficientMetricCover",
@@ -682,6 +685,7 @@ __all__ = [
     "task_basis_encoder_packet",
     "task_basis_population_normalized_span_error",
     "task_basis_task_coordinate_span_squared_error",
+    "task_basis_task_coordinate_span_values",
     "task_basis_document_continuation_schedule",
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",

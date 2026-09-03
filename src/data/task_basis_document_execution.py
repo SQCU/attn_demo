@@ -21,11 +21,10 @@ from .basis_rows import (
 )
 from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
-    precondition_coefficient_values,
     restore_coefficient_values,
 )
 from .grouped_reductions import grouped_sum
-from .model_tensor_packets import BasisAutoembeddingTensorPacket
+from .model_tensor_packets import TaskBasisNormalizedSpanExecution
 from .task_metric_relation import basis_coefficient_row_squared_error
 
 
@@ -66,8 +65,7 @@ def task_basis_document_continuation_schedule(
 
 
 def task_basis_population_normalized_span_error(
-    packet: BasisAutoembeddingTensorPacket,
-    normalized_reconstruction_values: torch.Tensor,
+    execution: TaskBasisNormalizedSpanExecution,
 ) -> TaskBasisNormalizedRowError:
     """Measure one aligned bounded span in normalized coordinates.
 
@@ -79,21 +77,18 @@ def task_basis_population_normalized_span_error(
     on the differentiable path.
     """
 
-    population_sigmas = coefficient_population_sigmas(
-        packet.population_sigma,
-        packet.population_sigma_positions,
-        packet.values,
-    )
-    normalized_target = precondition_coefficient_values(
-        packet.values,
-        population_sigmas,
-    )
+    packet = execution.packet
     scalar_capacity = packet.values.shape[1]
     live = live_scalar_mask(packet.values, packet.valid_counts)
-    normalized_output = normalized_reconstruction_values[:, :scalar_capacity]
+    normalized_output = execution.normalized_output_values[
+        :, :scalar_capacity
+    ]
     squared_error = torch.where(
         live,
-        (normalized_target - normalized_output).square(),
+        (
+            execution.normalized_target_values[:, :scalar_capacity]
+            - normalized_output
+        ).square(),
         0.0,
     ).sum(1)
     document_count = packet.document_offsets.shape[0] - 1
@@ -106,9 +101,25 @@ def task_basis_population_normalized_span_error(
     )
 
 
+def task_basis_task_coordinate_span_values(
+    execution: TaskBasisNormalizedSpanExecution,
+) -> torch.Tensor:
+    """Apply the exact matching ``c_out`` to one normalized execution."""
+
+    packet = execution.packet
+    population_sigmas = coefficient_population_sigmas(
+        packet.population_sigma,
+        packet.population_sigma_positions,
+        packet.values,
+    )
+    return restore_coefficient_values(
+        execution.normalized_output_values[:, : packet.values.shape[1]],
+        population_sigmas,
+    )
+
+
 def task_basis_task_coordinate_span_squared_error(
-    packet: BasisAutoembeddingTensorPacket,
-    normalized_reconstruction_values: torch.Tensor,
+    execution: TaskBasisNormalizedSpanExecution,
 ) -> torch.Tensor:
     """Measure detached task-coordinate document error for telemetry.
 
@@ -117,18 +128,10 @@ def task_basis_task_coordinate_span_squared_error(
     float64 accumulation without placing those tensors on the live graph.
     """
 
-    population_sigmas = coefficient_population_sigmas(
-        packet.population_sigma,
-        packet.population_sigma_positions,
-        packet.values,
-    )
-    task_output = restore_coefficient_values(
-        normalized_reconstruction_values[:, : packet.values.shape[1]],
-        population_sigmas,
-    )
+    packet = execution.packet
     row_squared_error = basis_coefficient_row_squared_error(
         packet.values,
-        task_output,
+        task_basis_task_coordinate_span_values(execution),
         packet.valid_counts,
     )
     return grouped_sum(
@@ -138,6 +141,7 @@ def task_basis_task_coordinate_span_squared_error(
     )
 __all__ = [
     "TaskBasisNormalizedRowError",
+    "task_basis_task_coordinate_span_values",
     "task_basis_task_coordinate_span_squared_error",
     "task_basis_population_normalized_span_error",
     "task_basis_document_continuation_schedule",

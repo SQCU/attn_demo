@@ -56,6 +56,7 @@ from src.dnn.modules.task_basis_operations import (
     execute_shallow_epsilon_ztc_candidate_span,
     prepare_task_basis_document_encoding,
     install_task_basis_optimizer_router_loads_,
+    task_basis_normalized_span_execution,
 )
 from src.dnn.modules.epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
@@ -366,8 +367,10 @@ def _packed_training_cover_round(
             ),
         )
         coefficient_error = task_basis_population_normalized_span_error(
-            metric_packet,
-            decoder_output.normalized_values,
+            task_basis_normalized_span_execution(
+                metric_packet,
+                decoder_output.normalized_values,
+            ),
         )
         complete_rows = (
             span.prepared_encoding.decoded_metadata.complete_layout.rows

@@ -24,6 +24,7 @@ from src.data.header import (
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
     SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
+    TaskBasisNormalizedSpanExecution,
     align_basis_rows,
     basis_complete_row_membership,
     basis_graph_field_document_relation,
@@ -254,19 +255,41 @@ def _select_task_basis_scalar_lanes(
     return torch.where(live, selected, torch.zeros_like(selected))
 
 
-def autoembed_normalized_task_basis_rows(
-    model: "TaskBasisSpectralTokenizer",
+def task_basis_normalized_span_execution(
     packet: BasisAutoembeddingTensorPacket,
-) -> torch.Tensor:
-    """Compose production ingress/egress over the minimal affine packet."""
+    normalized_output_values: torch.Tensor,
+) -> TaskBasisNormalizedSpanExecution:
+    """Bind one backbone output to its singly realized normalized target."""
 
-    normalized = autoembed_coefficient_row_live_prefixes(
-        _normalized_task_basis_values(
+    return TaskBasisNormalizedSpanExecution(
+        packet=packet,
+        normalized_target_values=_normalized_task_basis_values(
             packet.values,
             packet.valid_counts,
             packet.population_sigma_positions,
             packet.population_sigma,
-            model.encoder.coarsest_basis_row_embedding.weight.dtype,
+            torch.float32,
+        ),
+        normalized_output_values=normalized_output_values,
+    )
+
+
+def execute_task_basis_autoembedding(
+    model: "TaskBasisSpectralTokenizer",
+    packet: BasisAutoembeddingTensorPacket,
+) -> TaskBasisNormalizedSpanExecution:
+    """Compose production affines and retain their one normalized target."""
+
+    normalized_target_values = _normalized_task_basis_values(
+        packet.values,
+        packet.valid_counts,
+        packet.population_sigma_positions,
+        packet.population_sigma,
+        torch.float32,
+    )
+    normalized = autoembed_coefficient_row_live_prefixes(
+        normalized_target_values.to(
+            dtype=model.encoder.coarsest_basis_row_embedding.weight.dtype,
         ),
         packet.projection_family_ids,
         model.encoder.coarsest_basis_row_embedding,
@@ -274,10 +297,14 @@ def autoembed_normalized_task_basis_rows(
         model.decoder.coarsest_basis_row_unembedding,
         model.decoder.refined_basis_row_unembedding,
     )
-    return _select_task_basis_scalar_lanes(
-        normalized,
-        packet.valid_counts,
-        torch.arange(packet.values.shape[1], device=normalized.device),
+    return TaskBasisNormalizedSpanExecution(
+        packet=packet,
+        normalized_target_values=normalized_target_values,
+        normalized_output_values=_select_task_basis_scalar_lanes(
+            normalized,
+            packet.valid_counts,
+            torch.arange(packet.values.shape[1], device=normalized.device),
+        ),
     )
 
 
@@ -1889,7 +1916,7 @@ __all__ = [
     "TaskBasisPackedForwardSpan",
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
-    "autoembed_normalized_task_basis_rows",
+    "execute_task_basis_autoembedding",
     "decode_task_basis_document_span",
     "embed_task_basis_rows",
     "encode_deep_epsilon_ztc_candidate_span",
@@ -1902,6 +1929,7 @@ __all__ = [
     "prepare_task_basis_document_decoding",
     "prepare_task_basis_document_encoding",
     "reset_task_basis_execution_router_load_counts_",
+    "task_basis_normalized_span_execution",
     "task_basis_document_execution_workspace",
     "task_basis_decoder_encoder_dependency_spans",
     "install_task_basis_optimizer_router_loads_",

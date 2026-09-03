@@ -75,10 +75,9 @@ from src.data.header import (
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisSourceGroup,
     canonical_json_sha256,
-    coefficient_population_sigmas,
-    restore_coefficient_values,
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
+    task_basis_task_coordinate_span_values,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -87,7 +86,7 @@ from src.data.task_basis_source_case import (
 )
 from src.dnn.modules.task_basis_operations import (
     TaskBasisPackedForwardSpan,
-    autoembed_normalized_task_basis_rows,
+    execute_task_basis_autoembedding,
     execute_epsilon_ztc_candidate_spans,
     execute_packed_task_basis_forward,
     prepare_task_basis_document_encoding,
@@ -171,22 +170,14 @@ def _evaluate_complete_microbatch(
                         ),
                     ),
                 )
-                normalized_values = autoembed_normalized_task_basis_rows(
+                execution = execute_task_basis_autoembedding(
                     model,
                     span_packet,
-                )
-                population_sigmas = coefficient_population_sigmas(
-                    span_layout.population_sigma,
-                    span_layout.population_sigma_positions,
-                    normalized_values,
                 )
                 accumulate_packed_conditioned_task_basis_metric_span_(
                     prepared,
                     coefficient_metrics,
-                    restore_coefficient_values(
-                        normalized_values,
-                        population_sigmas,
-                    ),
+                    task_basis_task_coordinate_span_values(execution),
                     span_layout,
                 )
     return finalize_packed_conditioned_task_basis_metric_accumulators(

@@ -291,6 +291,20 @@ class BasisAutoembeddingTensorPacket(NamedTuple):
     population_sigma: PackedCoefficientPopulationSigma
 
 
+class TaskBasisNormalizedSpanExecution(NamedTuple):
+    """One aligned normalized target/output execution relation.
+
+    The packet retains row ownership, scalar validity, and the population-law
+    foreign key. ``normalized_target_values`` is the single realized ``c_in``
+    image used by the standalone affine path and its loss; the output remains
+    before the matching ``c_out`` transform.
+    """
+
+    packet: BasisAutoembeddingTensorPacket
+    normalized_target_values: torch.Tensor
+    normalized_output_values: torch.Tensor
+
+
 class BasisAutoembeddingPacketAllocation(NamedTuple):
     """Final packet storage plus temporary full-group value destinations."""
 
@@ -577,6 +591,7 @@ __all__ = [
     "PackedBasisCompleteRowRoute",
     "PackedBasisEncoderPackets",
     "PackedBasisRateObservations",
+    "TaskBasisNormalizedSpanExecution",
     "allocate_basis_autoembedding_packet",
     "pack_basis_encoder_packets",
     "task_basis_autoembedding_packet",

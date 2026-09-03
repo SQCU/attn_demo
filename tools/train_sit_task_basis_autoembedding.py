@@ -56,7 +56,7 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
 )
 from src.dnn.modules.task_basis_operations import (
-    autoembed_normalized_task_basis_rows,
+    execute_task_basis_autoembedding,
 )
 from tools.task_basis_training_runtime import (
     apply_fp32_training_optimizer_step_,
@@ -87,7 +87,7 @@ def _train_prepared_microbatch(
 ) -> _MicrobatchTrainingReceipt:
     """Backpropagate one compact graph for a physical ragged microbatch."""
 
-    normalized_output_values = autoembed_normalized_task_basis_rows(
+    execution = execute_task_basis_autoembedding(
         model,
         packet,
     )
@@ -97,8 +97,7 @@ def _train_prepared_microbatch(
         packet.document_offsets.shape[0] - 1,
     )
     coefficient_error = task_basis_population_normalized_span_error(
-        packet,
-        normalized_output_values,
+        execution,
     )
     defined_documents = scalar_counts.gt(0)
     safe_scalar_counts = scalar_counts.clamp_min(1).to(torch.float32)
@@ -119,8 +118,11 @@ def _train_prepared_microbatch(
             with torch.no_grad():
                 task_document_mse = (
                     task_basis_task_coordinate_span_squared_error(
-                        packet,
-                        normalized_output_values.detach(),
+                        execution._replace(
+                            normalized_output_values=(
+                                execution.normalized_output_values.detach()
+                            )
+                        ),
                     )
                     / safe_scalar_counts
                 )
