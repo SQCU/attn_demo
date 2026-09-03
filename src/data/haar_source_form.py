@@ -8,7 +8,7 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from . import basis_geometry as geometry_schema
-from .basis_rows import PackedBasisLayout
+from .basis_rows import PackedBasisRowLayout
 from .haar import (
     PackedHaarAnalysisSchedule,
     accumulate_packed_haar_coefficients_,
@@ -178,7 +178,7 @@ def allocate_haar_raster_synthesis_accumulator(
 def accumulate_haar_raster_synthesis_span_(
     accumulator: HaarRasterSynthesisAccumulator,
     values: torch.Tensor,
-    layout: PackedBasisLayout,
+    rows: PackedBasisRowLayout,
 ) -> None:
     """Fold one source-authored coefficient layout into the raster state."""
 
@@ -186,9 +186,9 @@ def accumulate_haar_raster_synthesis_span_(
         accumulator.samples,
         accumulator.coefficient_values,
         values,
-        layout.rows.addresses,
-        layout.rows.document_ids,
-        layout.rows.valid_counts,
+        rows.addresses,
+        rows.document_ids,
+        rows.valid_counts,
         accumulator.schedule,
     )
 

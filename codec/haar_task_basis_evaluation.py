@@ -104,7 +104,7 @@ def accumulate_haar_task_basis_reconstruction_span_(
             accumulate_haar_raster_synthesis_span_(
                 reconstruction,
                 reconstruction_values,
-                reconstruction_layout,
+                reconstruction_layout.rows,
             )
 
 

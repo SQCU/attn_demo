@@ -311,6 +311,7 @@ def measure_task_basis_source_coefficient_population(
                     analyzed,
                     device,
                     maximum_rows_per_cover,
+                    None,
                 )
             ):
                 local_document = bisect_right(document_offsets, begin) - 1

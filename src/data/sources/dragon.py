@@ -192,6 +192,11 @@ def dragon_source_configuration_from_mapping(
         "dragon crinkle resolution",
     )
     channels = literal_integer(channels_value, "dragon channel count")
+    if channels != 3:
+        raise ValueError(
+            "Dragon sampled fields have exactly three rendered RGB lanes, "
+            f"got {channels}"
+        )
     sampling_seed = literal_integer(sampling_seed_value, "dragon sampling seed")
     levels = literal_integer(levels_value, "Dragon Haar level count")
     explicit_shapes = []

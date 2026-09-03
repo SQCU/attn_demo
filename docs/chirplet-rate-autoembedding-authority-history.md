@@ -1984,6 +1984,82 @@ layout was connected and is frozen here before intervention:
     `TextHaarTransform` without an inverse-then-forward detour. Terminal target
     retention closes interpretation transport only; overlay coefficients must
     consume a separately retained or correctly bounded analysis lifetime.
+77. **RASTER-PACKED-CHARGE-01 — live raster scalars are mistaken for packed
+    interval allocation.** Raster acquisition allocates
+    `(sum native rows) * (maximum interval lane count)` for both staging and
+    device output. The sum of `rows_i * lanes_i` can therefore understate a
+    mixed-lane interval. A safe additive document charge uses the plan-wide
+    lane capacity, or the one partitioner must maintain row sum and running
+    lane maximum explicitly. Haar transform footprint must also include the
+    retained low/low pyramid value counts from the analysis schedule.
+78. **TEXT-ARENA-CHARGE-01 — a source-native text work bound is mislabeled as
+    exact allocation bytes.** The record schedule supplies raw byte spans and
+    thus an upper bound on sanitized codepoints; glyph coverage can be bounded
+    by that count times the artifact's maximum codepoint coverage. Exact
+    phase/glyph coverage and native reduction workspace are known only after
+    authoring, however, and their tensor dtypes and multiplicities differ.
+    TinyStories may author a conservative declared capacity unit, but planning
+    must not claim it is an exact byte footprint or sum heterogeneous counts as
+    though they shared a storage unit.
+79. **HAAR-FOOTPRINT-PROJECTION-01 — interval plan projection can retain the
+    full group's acquisition footprint.** Dragon interval selection constructs
+    a projected plan with `_replace`; any newly aligned per-document footprint
+    must be sliced alongside documents, shapes, schedules, render execution,
+    and parameters. Otherwise interval-local acquisition carries unrelated
+    full-group charges and can no longer prove its bound. Raster reconstructs
+    its interval schedule from sliced geometry; TinyStories currently slices
+    its acquisition schedule without constructing a projected outer plan, so
+    the integration boundary must consume the full plan footprint before that
+    source operation.
+80. **DRAGON-CHANNEL-AUTHORITY-01 — declared channel cardinality disagrees
+    with the renderer.** Dragon configuration accepts an arbitrary channel
+    count, and planning, sampled geometry, and acquisition-footprint code use
+    that value. `sample_packed_lattices`, however, allocates exactly three
+    lanes and its kernel iterates `range(3)`. A non-three declaration therefore
+    makes storage, geometry, and acquisition charge inconsistent. The source
+    must either declare and validate RGB as its fixed terminal codomain or the
+    renderer must implement the declared arbitrary lane law before footprint
+    accounting can use it.
+81. **HAAR-FOOTPRINT-PYRAMID-01 — acquisition charge counts only native
+    samples.** A retained `PackedHaarTransform` owns the native sampled field
+    and every low/low approximation layer. Charging only `H * W * C` does not
+    bound the live transform. For dense Haar sources, a safe aligned additive
+    charge is the plan-wide scalar capacity times each document's sum of
+    `layer_document_value_counts` across native layer zero and all retained
+    approximation layers. This also safely accounts for mixed-lane raster
+    interval padding.
+82. **TEXT-FOOTPRINT-REDUCTION-01 — text planning recomputes an invariant
+    artifact maximum.** The first TinyStories footprint draft calls the CPU
+    `maximum_codepoint_coverage_counts.max()` and converts it to a Python
+    integer for every plan. That maximum is artifact-invariant and must be
+    retained once beside the CPU vector when the source artifact is lowered.
+    Repeated plan-time reduction and scalar extraction are not part of a
+    source-authored value-free capacity law.
+83. **HAAR-TARGET-RESIDENCY-01 — retained interpretation targets span the
+    entire evaluation lifetime as one dense group allocation.** The first
+    terminal-target transport intervention correctly reuses each bounded
+    acquisition interval, but copies or synthesizes every document into one
+    group-wide `PackedSampledFields` before model execution and retains it until
+    publication. This removes duplicate source work while lengthening the
+    lifetime of the complete dense target and leaves peak storage proportional
+    to the whole heterogeneous evaluation group. Terminal image metrics and
+    artifacts ultimately need sampled interpretations, but their publication
+    lifetime must not silently become the coefficient execution lifetime;
+    future source-neutral metric streaming must consume bounded document
+    intervals if evaluation groups cease to be explicitly bounded artifacts.
+84. **ACQUISITION-CAPACITY-UNIT-01 — one scalar capacity is compared with
+    incomparable source-native charges.** The first acquisition-footprint
+    draft counts dense raster and Dragon float lanes, but counts TinyStories
+    raw bytes plus a glyph-coverage proxy whose elements have different tensor
+    widths and omit the authoring and reduction arenas. No live partitioner
+    consumes any of those counts. Calling all three `document_storage_counts`
+    would make one configured scalar mean different physical quantities by
+    source and would preserve the old document-count partition beside a dead
+    second policy. A shared physical bound must use one declared unit and cover
+    every allocation in the bounded lifetime before the sole partitioner can
+    replace document-count grouping. The unconsumed, dimensionally invalid
+    footprint product and partitioner must not be retained as a speculative
+    API.
 
 ### 2026-09-02 second-wave closure record
 

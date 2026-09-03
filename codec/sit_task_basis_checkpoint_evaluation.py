@@ -631,6 +631,7 @@ def _evaluate_selection_product(
         runtime,
         device,
         maximum_rows_per_cover=physical_row_capacity,
+        retain_terminal_source_form=True,
     )
     prepared_groups = []
     for state, realized_source in zip(

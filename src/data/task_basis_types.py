@@ -6,12 +6,12 @@ import torch
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from .basis_rows import PackedBasisLayout
+from .audio_media import PackedAudioClips
 from .document_lowering import (
     CompleteTaskBasisCoefficientStatistics,
     CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
     SelectedTaskBasisDocumentLayout,
-    SelectedTaskBasisDocuments,
 )
 from .model_tensor_packets import (
     BasisEncoderTensorPacket,
@@ -22,6 +22,7 @@ from .coefficient_population_preconditioning import PackedCoefficientRowBoundary
 from .frozen_epsilon_ztc_model_artifact import (
     FrozenEpsilonZTCModelArtifactReference,
 )
+from .sampled_fields import PackedSampledFields
 
 
 _MAXIMUM_EXACT_BUDGET_CARDINALITY = 1 << 53
@@ -114,6 +115,8 @@ CompleteCoefficientRowPDFProducer: TypeAlias = (
     | FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer
 )
 
+TaskBasisTerminalSourceForm: TypeAlias = PackedAudioClips | PackedSampledFields
+
 
 class CoefficientRowSelectionPreparation(NamedTuple):
     """Configuration-bound PDF producer and scalar budget law."""
@@ -149,6 +152,7 @@ class RealizedTaskBasisSource(NamedTuple):
     selected_layout: SelectedTaskBasisDocumentLayout
     coefficient_row_budgets: torch.Tensor
     selected_values: torch.Tensor
+    terminal_source_form: TaskBasisTerminalSourceForm | None
 
 
 class TaskBasisValueMaterializationAuthority(NamedTuple):
@@ -163,20 +167,21 @@ class TaskBasisValueMaterializationAuthority(NamedTuple):
     packed: PackedBasisEncoderPackets
 
 
+class PreparedTaskBasisTarget(NamedTuple):
+    """Source-local target facts and optionally retained terminal source form."""
+
+    geometry: PackedIntegerDescriptorRows
+    scalar_capacity: int
+    terminal_source_form: TaskBasisTerminalSourceForm | None
+
+
 class PreparedTaskBasisAutoencoding(NamedTuple):
     """Transient singleton operands consumed by the sole packet packer."""
 
     source_authority: TaskBasisSourceValueAuthority
     encoder: BasisEncoderTensorPacket
     complete_statistics: CompleteTaskBasisCoefficientStatistics
-    target: SelectedTaskBasisDocuments
-
-
-class PreparedTaskBasisTarget(NamedTuple):
-    """Value-free source-local target facts needed by terminal metrics."""
-
-    geometry: PackedIntegerDescriptorRows
-    scalar_capacity: int
+    target: PreparedTaskBasisTarget
 
 
 class PreparedTaskBasisSourceGroup(NamedTuple):
@@ -215,6 +220,7 @@ __all__ = [
     "PreparedTaskBasisTarget",
     "RealizedTaskBasisSource",
     "TaskBasisSourceValueAuthority",
+    "TaskBasisTerminalSourceForm",
     "TaskBasisValueMaterializationAuthority",
     "CoefficientRowSelectionPreparation",
     "CompleteCoefficientRowPDFProducer",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from itertools import accumulate
 from typing import NamedTuple
 
 import torch
@@ -88,6 +89,7 @@ from src.data.header import (
     PackedAudioChirpletSynthesis,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
+    packed_sampled_field_geometry,
     PreparedTaskBasisAutoencoding,
     PreparedTaskBasisEvaluationMicrobatch,
     PreparedTaskBasisMicrobatch,
@@ -100,6 +102,7 @@ from src.data.header import (
     FrozenOnlineEpsilonZTCCompleteCoefficientRowPDFProducer,
     SourceOwnedCompleteCoefficientRowPDFProducer,
     TaskBasisSourceValueAuthority,
+    TaskBasisTerminalSourceForm,
     TaskBasisDocumentLayoutTemplateCache,
     TaskBasisValueMaterializationAuthority,
     TaskBasisMicrobatchSelection,
@@ -127,7 +130,6 @@ from src.data.header import (
     finite_product_chirplet_coefficient_row_boundary,
     fine_to_coarse_log_linear_complete_coefficient_row_pdf,
     haar_coefficient_row_boundary,
-    haar_synthesis_geometry,
     HaarSynthesisGeometry,
     HaarTaskBasisConfig,
     HaarTaskBasisSourcePlan,
@@ -177,7 +179,6 @@ from src.data.sources.dragon import (
     DragonHaarSourcePlan,
     DragonSource,
     dragon_source_configuration_from_mapping,
-    materialize_dragon_evaluation_sampled_fields,
     open_source as open_dragon_source,
     plan_dragon_haar_source,
 )
@@ -186,7 +187,6 @@ from src.data.raster_catalog_source import (
     RasterCatalogSchedule,
     RasterCatalogSource,
     compile_raster_catalog_schedule,
-    materialize_raster_catalog_sampled_fields,
     open_raster_catalog_source,
     raster_catalog_source_configuration_from_mapping,
     select_raster_catalog_schedule_interval,
@@ -318,6 +318,7 @@ def prepare_task_basis_autoencoding_microbatch(
                 complete_coefficient_pdf_runtime,
                 device,
                 maximum_rows_per_cover=maximum_rows_per_cover,
+                retain_terminal_source_form=False,
             ),
             strict=True,
         )
@@ -574,10 +575,7 @@ def pack_prepared_task_basis_autoencodings(
             source_authority=prepared.source_authority,
             complete_layout=prepared.encoder.complete_layout,
             complete_statistics=prepared.complete_statistics,
-            target=PreparedTaskBasisTarget(
-                geometry=prepared.target.geometry,
-                scalar_capacity=prepared.target.rows.values.shape[1],
-            ),
+            target=prepared.target,
             document_begin=document_begin,
             document_limit=document_limit,
         )
@@ -1045,6 +1043,7 @@ class _MeasuredTaskBasisSource(NamedTuple):
     complete: CompleteTaskBasisDocuments
     retained_complete_row_positions: torch.Tensor
     retained_values: torch.Tensor
+    terminal_source_form: TaskBasisTerminalSourceForm | None
 
 
 def _complete_frontier_task_basis_encoder_packet(
@@ -1063,6 +1062,7 @@ def _complete_frontier_task_basis_encoder_packet(
             complete,
             complete_row_positions,
             complete_values,
+            _,
         ):
             pass
     rows = complete.layout.prepared.rows
@@ -1433,10 +1433,186 @@ def _select_planned_haar_transform_values(
             return select_text_haar_transform_values(transform, request)
 
 
+class _HaarTerminalSourceFormAccumulator(NamedTuple):
+    """One packed target populated during the existing bounded acquisition."""
+
+    source_form: PackedSampledFields
+    document_value_offsets: tuple[int, ...]
+    synthesis: HaarRasterSynthesisAccumulator | None
+
+
+def _allocate_terminal_source_form_accumulator(
+    analyzed: AnalyzedTaskBasisSource,
+    retain_terminal_source_form: bool,
+    device: torch.device,
+) -> _HaarTerminalSourceFormAccumulator | None:
+    """Allocate the optional Haar terminal target from source-declared geometry."""
+
+    match retain_terminal_source_form, analyzed:
+        case False, _:
+            return None
+        case (
+            True,
+            AnalyzedTaskBasisSource(
+                TaskBasisSourceValueAuthority(
+                    HaarTaskBasisConfig(),
+                    _,
+                    HaarTaskBasisSourcePlan(
+                        source_authority=source_plan,
+                        source_shapes=source_shapes,
+                        value_scalar_capacity=value_scalar_capacity,
+                    ),
+                ),
+                complete_layout,
+                _,
+            ),
+        ):
+            sampled_geometry = packed_sampled_field_geometry(
+                source_shapes.to(device=device),
+                complete_layout.prepared.runtime_scalar_counts.to(
+                    device=device,
+                ),
+            )
+        case True, _:
+            return None
+    document_value_counts = tuple(
+        source_shapes.to(dtype=torch.int64, device="cpu").prod(1).tolist()
+    )
+    document_value_offsets = tuple(accumulate(document_value_counts, initial=0))
+    match source_plan:
+        case DragonHaarSourcePlan() | RasterCatalogSchedule():
+            source_form = PackedSampledFields(
+                values=torch.zeros(
+                    document_value_offsets[-1],
+                    value_scalar_capacity,
+                    dtype=torch.float32,
+                    device=device,
+                ),
+                geometry=sampled_geometry,
+            )
+            synthesis = None
+        case TinyStoriesHaarSourcePlan() as text_plan:
+            synthesis = allocate_haar_raster_synthesis_accumulator(
+                HaarSynthesisGeometry(
+                    sampled_field=sampled_geometry,
+                    levels=(
+                        text_plan.schedule.geometry.initial_query.query_depths.to(
+                            device=device,
+                        )
+                    ),
+                )
+            )
+            source_form = synthesis.samples
+        case unsupported:
+            raise TypeError(
+                "unsupported retained Haar terminal source form "
+                f"{unsupported!r}"
+            )
+    return _HaarTerminalSourceFormAccumulator(
+        source_form,
+        document_value_offsets,
+        synthesis,
+    )
+
+
+def _retain_terminal_source_form_interval_(
+    accumulator: _HaarTerminalSourceFormAccumulator | None,
+    transform: PackedHaarTransform | TextHaarTransform,
+    document_interval: tuple[int, int],
+) -> None:
+    """Copy a native interval once; analytic text is folded cover by cover."""
+
+    match accumulator, transform:
+        case None, _:
+            pass
+        case (
+            _HaarTerminalSourceFormAccumulator(
+                source_form,
+                document_value_offsets,
+                None,
+            ),
+            PackedHaarTransform(sampled_fields=sampled_fields),
+        ):
+            begin, limit = document_interval
+            destination = slice(
+                document_value_offsets[begin],
+                document_value_offsets[limit],
+            )
+            source_form.values[
+                destination,
+                : sampled_fields.values.shape[1],
+            ].copy_(sampled_fields.values)
+        case (
+            _HaarTerminalSourceFormAccumulator(
+                synthesis=HaarRasterSynthesisAccumulator(),
+            ),
+            TextHaarTransform(),
+        ):
+            pass
+        case unsupported:
+            raise TypeError(
+                "terminal source-form retention does not match acquisition "
+                f"{unsupported!r}"
+            )
+
+
+def _accumulate_terminal_source_form_cover_(
+    accumulator: _HaarTerminalSourceFormAccumulator | None,
+    transform: PackedHaarTransform | TextHaarTransform,
+    values: torch.Tensor,
+    rows: PackedBasisRowLayout,
+) -> None:
+    """Synthesize analytic text from the complete values already produced."""
+
+    match accumulator, transform:
+        case None, _:
+            pass
+        case (
+            _HaarTerminalSourceFormAccumulator(synthesis=None),
+            PackedHaarTransform(),
+        ):
+            pass
+        case (
+            _HaarTerminalSourceFormAccumulator(
+                synthesis=HaarRasterSynthesisAccumulator() as synthesis,
+            ),
+            TextHaarTransform(),
+        ):
+            accumulate_haar_raster_synthesis_span_(
+                synthesis,
+                values,
+                rows,
+            )
+        case unsupported:
+            raise TypeError(
+                "terminal source-form cover does not match acquisition "
+                f"{unsupported!r}"
+            )
+
+
+def _finalize_terminal_source_form_accumulator(
+    accumulator: _HaarTerminalSourceFormAccumulator | None,
+) -> PackedSampledFields | None:
+    """Return the native target or finish the one analytic text inverse."""
+
+    match accumulator:
+        case None:
+            return None
+        case _HaarTerminalSourceFormAccumulator(source_form, _, None):
+            return source_form
+        case _HaarTerminalSourceFormAccumulator(
+            synthesis=HaarRasterSynthesisAccumulator() as synthesis,
+        ):
+            return finalize_haar_raster_synthesis_accumulator(synthesis)
+
+
 def task_basis_source_complete_value_covers(
     analyzed: AnalyzedTaskBasisSource,
     device: torch.device,
     maximum_rows_per_cover: int,
+    terminal_source_form_accumulator: (
+        _HaarTerminalSourceFormAccumulator | None
+    ),
 ) -> Iterator[tuple[int, int, torch.Tensor, torch.Tensor]]:
     """Yield bounded covers while retaining each acquired Haar interval once."""
 
@@ -1472,6 +1648,11 @@ def task_basis_source_complete_value_covers(
                     (document_begin, document_limit),
                     device,
                 )
+                _retain_terminal_source_form_interval_(
+                    terminal_source_form_accumulator,
+                    transform,
+                    (document_begin, document_limit),
+                )
                 for document in range(document_begin, document_limit):
                     for begin in range(
                         document_offsets[document],
@@ -1496,15 +1677,20 @@ def task_basis_source_complete_value_covers(
                             rows=cover_rows,
                             complete_row_storage_positions=positions,
                         )
-                        yield begin, limit, positions, (
-                            _select_planned_haar_transform_values(
-                                transform,
-                                _planned_haar_task_basis_value_request(
-                                    cover_selection,
-                                    document_begin,
-                                ),
-                            )
+                        values = _select_planned_haar_transform_values(
+                            transform,
+                            _planned_haar_task_basis_value_request(
+                                cover_selection,
+                                document_begin,
+                            ),
                         )
+                        _accumulate_terminal_source_form_cover_(
+                            terminal_source_form_accumulator,
+                            transform,
+                            values,
+                            cover_rows,
+                        )
+                        yield begin, limit, positions, values
                 del transform
                 document_begin = document_limit
         case _:
@@ -1548,6 +1734,7 @@ def _fold_task_basis_source_complete_values(
     retained_complete_row_positions: torch.Tensor,
     device: torch.device,
     maximum_rows_per_cover: int,
+    retain_terminal_source_form: bool,
 ) -> _MeasuredTaskBasisSource:
     """Read each complete row once, retaining only an explicit row subset."""
 
@@ -1571,10 +1758,18 @@ def _fold_task_basis_source_complete_values(
         dtype=torch.float32,
         device=rows.addresses.device,
     )
+    terminal_source_form_accumulator = (
+        _allocate_terminal_source_form_accumulator(
+            analyzed,
+            retain_terminal_source_form,
+            device,
+        )
+    )
     for begin, limit, positions, values in task_basis_source_complete_value_covers(
         analyzed,
         device,
         maximum_rows_per_cover,
+        terminal_source_form_accumulator,
     ):
         row_energy.index_copy_(
             0,
@@ -1612,6 +1807,9 @@ def _fold_task_basis_source_complete_values(
         ),
         retained_complete_row_positions=retained_complete_row_positions,
         retained_values=retained_values,
+        terminal_source_form=_finalize_terminal_source_form_accumulator(
+            terminal_source_form_accumulator,
+        ),
     )
 
 
@@ -1784,6 +1982,7 @@ def _realized_task_basis_source(
             0,
             retained_indices,
         ),
+        terminal_source_form=measured.terminal_source_form,
     )
 
 
@@ -1796,6 +1995,7 @@ def realize_analyzed_task_basis_sources(
     device: torch.device,
     *,
     maximum_rows_per_cover: int,
+    retain_terminal_source_form: bool,
 ) -> tuple[RealizedTaskBasisSource, ...]:
     """Select layouts, then perform each source's sole complete-value fold."""
 
@@ -1819,6 +2019,7 @@ def realize_analyzed_task_basis_sources(
                     ),
                     device,
                     maximum_rows_per_cover,
+                    retain_terminal_source_form,
                 )
                 for analyzed in analyzed_sources
             )
@@ -1872,6 +2073,7 @@ def realize_analyzed_task_basis_sources(
                     selected_layout.complete_row_storage_positions,
                     device,
                     maximum_rows_per_cover,
+                    retain_terminal_source_form,
                 )
                 realized.append(
                     _realized_task_basis_source(
@@ -1902,6 +2104,7 @@ def prepare_realized_task_basis_source_autoencoding(
             selected_layout,
             coefficient_row_budgets,
             selected_values,
+            terminal_source_form,
         ):
             pass
     target, rate_observations = materialize_selected_task_basis_documents(
@@ -1924,7 +2127,11 @@ def prepare_realized_task_basis_source_autoencoding(
         source_authority=source_authority,
         encoder=encoder,
         complete_statistics=complete.statistics,
-        target=target,
+        target=PreparedTaskBasisTarget(
+            geometry=target.geometry,
+            scalar_capacity=target.rows.values.shape[1],
+            terminal_source_form=terminal_source_form,
+        ),
     )
 
 
@@ -2188,72 +2395,6 @@ def _finalize_conditioned_task_basis_metric_accumulator(
     )
 
 
-def _materialize_haar_source_form_target(
-    source_group: PreparedTaskBasisSourceGroup,
-    device: torch.device,
-) -> PackedSampledFields:
-    """Materialize the complete source-authored terminal field, never a selection."""
-
-    match source_group.source_authority:
-        case TaskBasisSourceValueAuthority(
-            HaarTaskBasisConfig() as source_case,
-            source,
-            HaarTaskBasisSourcePlan(source_authority=source_plan) as plan,
-        ):
-            pass
-        case unsupported:
-            raise TypeError(f"unsupported Haar source authority {unsupported!r}")
-    match source, source_plan:
-        case (
-            RasterCatalogSource() as raster,
-            RasterCatalogSchedule() as schedule,
-        ):
-            return materialize_raster_catalog_sampled_fields(
-                raster,
-                schedule,
-            )
-        case DragonSource() as dragon, DragonHaarSourcePlan() as dragon_plan:
-            return materialize_dragon_evaluation_sampled_fields(
-                dragon,
-                dragon_plan,
-                device,
-            )
-        case TinyStoriesSource(), TinyStoriesHaarSourcePlan():
-            synthesis_geometry = haar_synthesis_geometry(
-                source_group.target.geometry
-            )
-            match synthesis_geometry:
-                case HaarSynthesisGeometry() as geometry:
-                    state = allocate_haar_raster_synthesis_accumulator(geometry)
-                case malformed:
-                    raise ValueError(
-                        "TinyStories source-authored terminal geometry is not "
-                        f"a complete Haar synthesis domain: {malformed!r}"
-                    )
-            complete_layout = source_group.complete_layout
-            values = materialize_planned_task_basis_source_values(
-                source_case,
-                source,
-                plan,
-                TaskBasisLayoutSelection(
-                    rows=complete_layout.rows,
-                    complete_row_storage_positions=(
-                        complete_layout.complete_row_storage_positions
-                    ),
-                ),
-                (0, complete_layout.rows.document_offsets.shape[0] - 1),
-                device,
-            )
-            accumulate_haar_raster_synthesis_span_(
-                state,
-                values,
-                complete_layout,
-            )
-            return finalize_haar_raster_synthesis_accumulator(state)
-        case unsupported:
-            raise TypeError(f"unsupported Haar terminal source {unsupported!r}")
-
-
 def _prepared_source_case(
     source_group: PreparedTaskBasisSourceGroup,
 ) -> TaskBasisSourceCase:
@@ -2492,16 +2633,22 @@ def interpret_task_basis_output(
                 source,
             )
         case HaarTaskBasisConfig(), PackedSampledFields() as reconstruction:
-            target = _materialize_haar_source_form_target(
-                source_group,
-                reconstruction.values.device,
-            )
-            return interpret_haar_task_basis_output(
-                evaluation.source_identities,
-                target,
-                reconstruction,
-                source_group.source_authority.source_plan.rgb_presentation,
-            )
+            match source_group.target.terminal_source_form:
+                case PackedSampledFields() as target:
+                    return interpret_haar_task_basis_output(
+                        evaluation.source_identities,
+                        target,
+                        reconstruction,
+                        (
+                            source_group.source_authority.source_plan
+                            .rgb_presentation
+                        ),
+                    )
+                case unsupported:
+                    raise TypeError(
+                        "Haar evaluation has no retained terminal source form "
+                        f"{unsupported!r}"
+                    )
         case (
             MotionChirpletConfig(),
             PackedSampledFields() as source,
