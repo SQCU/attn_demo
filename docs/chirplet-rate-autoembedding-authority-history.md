@@ -2068,6 +2068,37 @@ the ledger above:
   The briefly staged redundant mandatory-emission product was removed before
   commit after review reached the pre-existing unconditional stage-zero
   lowering.
+- Revision `3bbfa95d` closes **PULSE-01** and **PULSE-SPARSE-02**. Requested
+  pulse rows are grouped by `(document, pulse, receiver)` trace; unique sorted
+  fast-time requests share one trace/voxel evaluation and receive only
+  waveform-supported contributions. The full voxel volume, full trace, and
+  requested-row-by-voxel partial arenas are absent, and complete evaluation
+  calls the same packed acquisition functional.
+- Revision `9f8eb950` closes **HAAR-ANALYSIS-01**,
+  **HAAR-PREACQUIRE-01**, **HAAR-COVER-DISPATCH-01**,
+  **VALUE-MATERIALIZE-CALL-01**, **TEXT-COVER-REAUTHOR-01**, and
+  **POPULATION-COVER-DUP-01**. Dragon and raster retain one native sampled
+  field plus approximation pyramid after selection for every document-aligned
+  acquisition interval. TinyStories retains its coefficient-native authored
+  scene and analytic Haar projection plan over the same lifetime without
+  rasterization. Complete measurement and coefficient-population measurement
+  consume one shared document-local cover stream; the unreachable inner-plan
+  match, deleted positional call contract, competing population cover loop,
+  and transform-per-cover rebuilds are gone.
+- Revision `9f8eb950` also removes the complete-block-coordinate component of
+  **CHIRP-PLAN-01**. A finite-product plan retains document block-grid extents,
+  temporal root coordinates, tail-aware root extents, and causal root spans;
+  selected root-local leaves map algebraically to document-local C-order block
+  ordinals. This mapping is identical for temporal rank zero, multiple leading
+  temporal axes, and tail roots. **CHIRP-PLAN-01** remains open for any
+  prebudget per-root pyramid or emission products still retained by compact
+  planning; this revision does not claim their removal.
+- **HAAR-OVERLAY-REACQUIRE-01**, **HAAR-INTERPRETATION-REACQUIRE-01**, and
+  **HAAR-BOUNDED-ACQUISITION-CAPACITY-01** remain open. Revision `9f8eb950`
+  corrects cover-local lifetime ownership but does not retain acquisition
+  across decoder evaluation spans, pass the acquired terminal target into
+  interpretation, or replace document-count acquisition partitioning with a
+  geometry-derived physical bound.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
