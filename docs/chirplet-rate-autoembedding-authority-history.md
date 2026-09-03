@@ -4559,3 +4559,86 @@ throughput, training, or acceptance claim.
      failed r19 receipt is retained as evidence; the next launch uses a fresh
      r20 configuration and output identity. No repository source or
      configuration was executed after this edit.
+245. **HAAR-ADJACENT-BREAK-PAIRING-01 — every nontrivial compact Haar cold
+     compile zips unequal breakpoint sequences under `strict=True`.** The
+     present-parent block constructor introduced in `a1e529eb` pairs each
+     complete row- or column-break sequence of length `N` with its shifted
+     suffix of length `N - 1`. Strict zip therefore raises after emitting the
+     intended adjacent intervals. Both axes contain this error; repairing only
+     the inner column traversal merely exposes the outer row failure. Express
+     the literal adjacent-pair operation once on each ordered breakpoint
+     sequence and retain the corrected bounded/odd-tail parent law.
+
+     **Resolved statically on 2026-09-03.** Both traversals now use
+     `itertools.pairwise`, the literal `N` breakpoints to `N - 1` adjacent
+     intervals operation. The present-parent stage construction is otherwise
+     unchanged. No repository source or configuration was executed.
+246. **HAAR-MANDATORY-UNRANK-STALE-CALL-01 — compact selection calls a
+     deleted private unranker.** Commit `3ef8702c` replaced
+     `_compact_haar_complete_rows` with the public shared `unrank_haar_rows`
+     product but missed the mandatory-floor caller. Every compact Haar
+     selection which gets past cold compilation consequently reaches an
+     undefined name. Replace the caller with the current product and consume
+     its address and root-span fields intact; do not restore an alias or
+     forwarding wrapper.
+
+     **Resolved statically on 2026-09-03.** Mandatory rows now pass through
+     `unrank_haar_rows` and consume its row product. The deleted private name
+     remains absent. No repository source or configuration was executed.
+247. **HAAR-ROOT-SPAN-IDENTITY-01 — compact selection discards the exact
+     ragged root-span ordinal and substitutes a complete-row position.**
+     `unrank_haar_rows` already computes the packed root-span foreign key, but
+     the selector ignores it and reconstructs
+     `document_row_offset + root_complete_row_position`. These coordinates
+     agree only when stage-zero roots form a complete canonical prefix. For a
+     bounded `2 x 4`, two-level layout, root complete positions
+     `{0, 1, 4, 5, 6, 7}` map to dense root-span positions `{0..5}`; the
+     reconstruction emits invalid identities `6` and `7`. Preserve the exact
+     prefix field through ancestor ownership and mandatory-row unranking.
+
+     **Resolved statically on 2026-09-03.** Prefix rows retain their unranked
+     root-span positions, present ancestors inherit that foreign key from
+     their owning prefix row, and mandatory rows retain their independently
+     unranked root-span positions. The complete-position reconstruction and
+     its now-dead root-coordinate intermediates are deleted. No repository
+     source or configuration was executed.
+248. **HAAR-MANDATORY-FLOOR-DENSE-RETENTION-01 — the compact layout retains
+     every mandatory complete-row position separately.** Stage-zero compact
+     blocks already own exactly the same floor relation. The duplicated dense
+     tuple is retained in every cached template and repacked into every
+     physical microbatch before selection. Expand stage-zero block intervals
+     only into the selected output relation and delete the dense layout and
+     template fields.
+
+     **Resolved statically on 2026-09-03.** The layout now retains only one
+     mandatory row count per document. Selection expands stage-zero compact
+     block descriptors directly into the mandatory output rows and passes
+     those identities through `unrank_haar_rows`. Dense mandatory identity and
+     template-slice fields are deleted. No repository source or configuration
+     was executed.
+249. **HAAR-BLOCK-DECLARATION-DOUBLE-COMPILE-01 — cold template planning
+     computes the same present-parent block partition twice.** The uncached
+     compiler constructs the declarations, then
+     `_compact_haar_document_relation_counts` invokes the whole constructor
+     again merely to recover block and mandatory counts. The five-scalar tuple
+     additionally retains plane and local origins that no live tensor
+     consumes. Construct the compact relation once, derive slice counts from
+     that result, and delete the second producer and dead coordinates.
+
+     **Resolved statically on 2026-09-03.** One `_HaarDeclaration` containing
+     short `_HaarBlock` products is constructed for each missing template key
+     and passed intact to uncached compilation and template slicing. The
+     second declaration producer and its unused plane/local block coordinates
+     are deleted. No repository source or configuration was executed.
+250. **HAAR-COMPLETE-TOPOLOGY-FORK-01 — Haar owns two independent complete
+     graph and schedule compilers.** `compile_haar_edge_domain` expands all
+     rows, reconstructs roots and parents, and synthesizes geometry for epsilon
+     inference. `compile_explicit_haar_task_basis_layout` expands all rows
+     again, independently synthesizes geometry, and sends a second graph
+     declaration through the shared lowerer. Both schedule paths assume every
+     stage refines both axes even after a bounded axis has stopped, and the
+     private edge compiler relies on unchecked parent-plane `searchsorted`
+     protected only by agreement with the separate block constructor. Author
+     Haar geometry once with the exact active axis events, lower the complete
+     topology once through the shared document lowerer, derive edge-row
+     alignment from that product, and delete the private complete compiler.
