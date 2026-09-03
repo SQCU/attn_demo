@@ -31,12 +31,23 @@ from .audio_media import (
 )
 from .dataset_service import read_dataset_position_rows
 from .header import (
+    CompactFiniteProductChirpletStructure,
     FiniteProductSourceDocumentPlan,
     FiniteProductTaskBasisDocumentPlan,
     PackedBasisRowLayout,
     PackedCoefficientRowBoundary,
     PackedCoefficientRowStatisticalCoordinates,
 )
+
+
+def _audio_analysis(
+    compact: CompactFiniteProductChirpletStructure,
+) -> AudioChirpletWindowAnalysisAuthority:
+    match compact.analysis_plan:
+        case AudioChirpletWindowAnalysisAuthority() as analysis:
+            return analysis
+        case unsupported:
+            raise TypeError(f"unsupported audio analysis {unsupported!r}")
 
 
 def audio_chirplet_coefficient_row_boundary(
@@ -98,7 +109,7 @@ def plan_audio_chirplet_source(
     complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
     AudioChirpletRateAuthoritySelection,
-    AudioChirpletWindowAnalysisAuthority,
+    CompactFiniteProductChirpletStructure,
 ]:
     """Compile immutable coefficient geometry without reading source PCM."""
 
@@ -140,7 +151,7 @@ def plan_audio_chirplet_source(
         source_authority=selected,
         field_geometry=compilation.analysis.structure.geometry,
         task_basis=FiniteProductTaskBasisDocumentPlan(
-            analysis_plan=compilation.analysis,
+            analysis_plan=compilation.compact,
             coefficient_layout=coefficient_layout,
         ),
         source_identities=selected.donor_source.schedule.sample_ids.to(
@@ -154,7 +165,7 @@ def realize_audio_chirplet_complete_coefficient_pdf(
     population: AudioChirpletRateAuthorityPopulation,
     planned: FiniteProductSourceDocumentPlan[
         AudioChirpletRateAuthoritySelection,
-        AudioChirpletWindowAnalysisAuthority,
+        CompactFiniteProductChirpletStructure,
     ],
     chirplet: AudioChirpletConfig,
     device: torch.device,
@@ -176,14 +187,14 @@ def realize_audio_chirplet_complete_coefficient_pdf(
 def compile_requested_audio_chirplet_task_basis_values(
     planned: FiniteProductSourceDocumentPlan[
         AudioChirpletRateAuthoritySelection,
-        AudioChirpletWindowAnalysisAuthority,
+        CompactFiniteProductChirpletStructure,
     ],
     complete_row_storage_positions: torch.Tensor,
 ) -> AudioChirpletPCMRequest:
     """Lower stable complete storage positions to an exact pre-read request."""
 
     return compile_audio_chirplet_pcm_request(
-        planned.task_basis.analysis_plan,
+        _audio_analysis(planned.task_basis.analysis_plan),
         planned.task_basis.coefficient_layout,
         planned.source_authority.donor_source.schedule.corpus_start_samples,
         complete_row_storage_positions,
@@ -193,7 +204,7 @@ def compile_requested_audio_chirplet_task_basis_values(
 def materialize_requested_audio_chirplet_task_basis_values(
     planned: FiniteProductSourceDocumentPlan[
         AudioChirpletRateAuthoritySelection,
-        AudioChirpletWindowAnalysisAuthority,
+        CompactFiniteProductChirpletStructure,
     ],
     requested: AudioChirpletPCMRequest,
     chirplet: AudioChirpletConfig,
@@ -214,7 +225,7 @@ def materialize_requested_audio_chirplet_task_basis_values(
         source,
         planned.source_authority.media.sample_rate,
         chirplet,
-        planned.task_basis.analysis_plan,
+        _audio_analysis(planned.task_basis.analysis_plan),
         requested,
     )
 

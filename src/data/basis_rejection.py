@@ -44,7 +44,16 @@ _RAGGED_RACE_BLOCK = 256
 
 
 class PackedCompactCoefficientRowBlocks(NamedTuple):
-    """Power-of-two implicit row intervals for packed documents."""
+    """Power-of-two row segments, including algebraic strided repeats.
+
+    Descriptor ``g`` denotes the canonical document-local rows
+
+    ``complete_row_origins[g] + i * repeat_strides[g] + j``
+
+    where ``0 <= i < repeat_counts[g]`` and
+    ``0 <= j < row_counts[g]``. The refinement stage and compact PDF weight
+    are constant across the descriptor.
+    """
 
     document_offsets: torch.Tensor
     document_row_counts: torch.Tensor
@@ -53,6 +62,8 @@ class PackedCompactCoefficientRowBlocks(NamedTuple):
     row_counts: torch.Tensor
     complete_row_origins: torch.Tensor
     refinement_stages: torch.Tensor
+    repeat_counts: torch.Tensor
+    repeat_strides: torch.Tensor
 
 
 class PackedCompactCoefficientRowPDF(NamedTuple):
@@ -328,6 +339,58 @@ def _compact_dyadic_permutation(
     return torch.bitwise_and(values ^ (values >> shifts), masks)
 
 
+def _compact_product_permutation(
+    positions: torch.Tensor,
+    segment_widths: torch.Tensor,
+    repeat_counts: torch.Tensor,
+    keys: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Biject counters onto arbitrary-repeat, dyadic-width coordinates.
+
+    The first dyadic permutation maps the segment coordinate. A keyed modular
+    translation then shears the arbitrary-size repeat coordinate by that
+    permuted segment coordinate. The second dyadic permutation is keyed by the
+    translated repeat coordinate. Each step is reversible while holding its
+    other coordinate fixed, so their composition is a bijection on the exact
+    Cartesian product without masking by its non-dyadic cardinality, collision
+    repair, cycle walking, or serial proposal.
+    """
+
+    repeat_positions = torch.div(
+        positions,
+        segment_widths,
+        rounding_mode="floor",
+    )
+    segment_positions = torch.remainder(positions, segment_widths)
+    permuted_segments = _compact_dyadic_permutation(
+        segment_positions,
+        segment_widths,
+        mix_uint64(keys ^ keys.new_tensor(0x50524F445F534547)),
+    )
+    repeat_translations = unsigned_remainder(
+        mix_uint64(
+            keys
+            ^ mix_uint64(permuted_segments)
+            ^ keys.new_tensor(0x50524F445F524550)
+        ),
+        repeat_counts,
+    )
+    permuted_repeats = torch.remainder(
+        repeat_positions - (repeat_counts - repeat_translations),
+        repeat_counts,
+    )
+    permuted_segments = _compact_dyadic_permutation(
+        permuted_segments,
+        segment_widths,
+        mix_uint64(
+            keys
+            ^ mix_uint64(permuted_repeats)
+            ^ keys.new_tensor(0x50524F445F534852)
+        ),
+    )
+    return permuted_repeats, permuted_segments
+
+
 @triton.jit(do_not_specialize=["position_count", "stride"])
 def _ragged_prefix_scan_step_kernel(
     source,
@@ -529,10 +592,11 @@ def _compact_coefficient_row_race_prefix(
 
     ceilings = torch.maximum(budgets, floors)
     block_ceilings = ceilings.index_select(0, blocks.document_ids)
-    bounded_slots = torch.minimum(blocks.row_counts, block_ceilings)
+    block_populations = blocks.row_counts * blocks.repeat_counts
+    bounded_slots = torch.minimum(block_populations, block_ceilings)
     slot_counts = torch.where(
         weights.gt(0),
-        bounded_slots + bounded_slots.lt(blocks.row_counts).to(torch.int64),
+        bounded_slots + bounded_slots.lt(block_populations).to(torch.int64),
         torch.zeros_like(blocks.row_counts),
     )
     slot_offsets = exclusive_prefix_offsets(slot_counts)
@@ -544,7 +608,7 @@ def _compact_coefficient_row_race_prefix(
     )
     local_ranks = slots - slot_offsets.index_select(0, slot_blocks)
     documents = blocks.document_ids.index_select(0, slot_blocks)
-    counts = blocks.row_counts.index_select(0, slot_blocks)
+    counts = block_populations.index_select(0, slot_blocks)
     origins = blocks.complete_row_origins.index_select(0, slot_blocks)
     block_keys = mix_uint64(
         mix_uint64(identities.index_select(0, documents))
@@ -568,12 +632,18 @@ def _compact_coefficient_row_race_prefix(
         * weights.index_select(0, slot_blocks)
     )
     arrivals = _ragged_prefix_sum(gaps, local_ranks)
-    block_local_positions = _compact_dyadic_permutation(
+    repeat_positions, segment_positions = _compact_product_permutation(
         local_ranks,
-        counts,
+        blocks.row_counts.index_select(0, slot_blocks),
+        blocks.repeat_counts.index_select(0, slot_blocks),
         mix_uint64(block_keys ^ block_keys.new_tensor(0x5052505F5354524D)),
     )
-    complete_positions = origins + block_local_positions
+    complete_positions = (
+        origins
+        + repeat_positions
+        * blocks.repeat_strides.index_select(0, slot_blocks)
+        + segment_positions
+    )
     candidate_document_offsets = slot_offsets.index_select(
         0, blocks.document_offsets
     )
@@ -590,7 +660,7 @@ def _compact_coefficient_row_race_prefix(
         blocks.document_ids,
         torch.where(
             weights.gt(0),
-            blocks.row_counts,
+            block_populations,
             torch.zeros_like(blocks.row_counts),
         ),
     )

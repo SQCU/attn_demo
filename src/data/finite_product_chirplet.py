@@ -147,8 +147,17 @@ def _lower_finite_product_source_blocks_kernel(
     tl.store(boundary_mask + position, inside, mask=live)
 
 
+class FiniteProductRootPlacement(NamedTuple):
+    """Implicit document grids and the placement of each causal root."""
+
+    root_temporal_coordinates: torch.Tensor
+    document_block_grid_extents: torch.Tensor
+    document_root_block_extents: torch.Tensor
+    document_chirp_rates_q16: torch.Tensor
+
+
 class PackedFiniteProductRootGeometry(NamedTuple):
-    """Implicit document grids and source-authored causal root spans.
+    """Source-authored causal spans and their intact placement product.
 
     This is the complete value-free planning relation. Its storage is one row
     per document plus one row per causal root; complete block coordinates and
@@ -158,10 +167,7 @@ class PackedFiniteProductRootGeometry(NamedTuple):
     """
 
     root_spans: PackedCausalRootSpans
-    root_temporal_coordinates: torch.Tensor
-    document_block_grid_extents: torch.Tensor
-    document_root_block_extents: torch.Tensor
-    document_chirp_rates_q16: torch.Tensor
+    placement: FiniteProductRootPlacement
 
 
 class FiniteProductPyramidEmission(NamedTuple):
@@ -259,11 +265,26 @@ class FiniteProductPyramidRequestedValueRelation(NamedTuple):
     request_count: int
 
 
-class FiniteProductChirpletValueGenerator(NamedTuple):
-    """One root's implicit document-grid placement and butterfly topology."""
+class GeneratorGroup(NamedTuple):
+    """One pyramid template shared by a consecutive run of causal roots.
 
-    block_grid_origin: torch.Tensor
-    document_block_grid_extents: torch.Tensor
+    Complete rows remain root-major.  A row in this group is addressed by
+    ``complete_row_origin + root_local * row_count_per_root + row_in_root``;
+    node addresses use the corresponding ``node_address_origin`` relation.
+    Thus neither the pyramid nor any of its emission products is copied once
+    per root.
+    """
+
+    document_position: int
+    generator_origin: int
+    root_span_origin: int
+    root_count: int
+    complete_row_origin: int
+    row_count_per_root: int
+    node_address_origin: int
+    node_count_per_root: int
+    emission_begin: int
+    emission_limit: int
     pyramid: FiniteProductPyramidStructure
 
 
@@ -272,14 +293,11 @@ class FiniteProductChirpletAnalysisPlan(NamedTuple):
 
     block_extents: torch.Tensor
     temporal_axis_count: int
-    document_generators: tuple[tuple[FiniteProductChirpletValueGenerator, ...], ...]
-    generator_row_offsets: torch.Tensor
-    document_generator_offset_offsets: torch.Tensor
-    document_chirp_rates_q16: torch.Tensor
+    root_placement: FiniteProductRootPlacement
 
 
 class CompactFiniteProductCoefficientEmission(NamedTuple):
-    """One implicit Cartesian coefficient span over pyramid coordinate axes.
+    """One implicit Cartesian coefficient span in a shared root template.
 
     ``node_address`` contains the address columns fixed across the emission.
     The selected node ordinal and any explicitly mapped coordinate columns are
@@ -291,11 +309,8 @@ class CompactFiniteProductCoefficientEmission(NamedTuple):
     repeated over every pyramid node.
     """
 
-    document_position: int
-    generator_position: int
     generator_row_origin: int
-    complete_row_origin: int
-    root_span_position: int
+    node_address_origin: int
     stage: int
     axis_digit_counts: torch.Tensor
     coordinate_axes: tuple[torch.Tensor, ...]
@@ -311,6 +326,8 @@ class CompactFiniteProductChirpletStructure(NamedTuple):
     """Analysis authority plus emission spans, without complete row lowering."""
 
     analysis_plan: object
+    root_spans: PackedCausalRootSpans
+    document_groups: tuple[tuple[GeneratorGroup, ...], ...]
     emissions: tuple[CompactFiniteProductCoefficientEmission, ...]
 
 
@@ -339,6 +356,7 @@ def unrank_compact_finite_product_emission_coordinates(
 def lower_compact_finite_product_emission_nodes(
     emission: CompactFiniteProductCoefficientEmission,
     local_node_ordinals: torch.Tensor,
+    node_address_origins: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Unrank requested node coordinates and their explicit address projection."""
 
@@ -349,7 +367,9 @@ def lower_compact_finite_product_emission_nodes(
     addresses = emission.node_address[None].expand(
         local_node_ordinals.shape[0], -1
     ).clone()
-    addresses[:, emission.node_ordinal_address_column] += local_node_ordinals
+    addresses[:, emission.node_ordinal_address_column] += (
+        node_address_origins + local_node_ordinals
+    )
     for axis_position, address_column in enumerate(
         emission.coordinate_address_columns
     ):
@@ -1285,7 +1305,7 @@ def compile_compact_finite_product_chirplet_structure(
     schedules: tuple[ProductRefinementSchedule, ...],
     temporal_axis_count: int,
 ) -> CompactFiniteProductChirpletStructure:
-    """Compile generator/emission spans without complete block lowering."""
+    """Compile one pyramid template per consecutive equal-layout root run."""
 
     extents = block_extents.to(
         dtype=torch.int64,
@@ -1293,78 +1313,79 @@ def compile_compact_finite_product_chirplet_structure(
     )
     frequency_count = int(torch.prod(extents))
     emissions: list[CompactFiniteProductCoefficientEmission] = []
-    document_generators: list[tuple[FiniteProductChirpletValueGenerator, ...]] = []
-    generator_row_offset_parts: list[torch.Tensor] = []
-    generator_row_offset_counts: list[int] = []
+    document_groups: list[tuple[GeneratorGroup, ...]] = []
     document_count = geometry.document_offsets.shape[0] - 1
     root_document_offsets = roots.root_spans.document_offsets.to(
         device="cpu"
     ).tolist()
     for document in range(document_count):
-        local_generators: list[FiniteProductChirpletValueGenerator] = []
-        local_generator_row_counts: list[int] = []
+        local_groups: list[GeneratorGroup] = []
         root_begin = root_document_offsets[document]
         root_end = root_document_offsets[document + 1]
-        document_grid_extents = roots.document_block_grid_extents[document]
-        declared_root_extents = roots.document_root_block_extents[document]
-        root_coordinates = roots.root_temporal_coordinates[
+        document_grid_extents = roots.placement.document_block_grid_extents[
+            document
+        ]
+        declared_root_extents = roots.placement.document_root_block_extents[
+            document
+        ]
+        root_coordinates = roots.placement.root_temporal_coordinates[
             root_begin:root_end
         ]
+        block_grid_origins = document_grid_extents.new_zeros(
+            (root_end - root_begin, document_grid_extents.shape[0])
+        )
+        block_grid_origins[:, :temporal_axis_count] = (
+            root_coordinates
+            * declared_root_extents[None, :temporal_axis_count]
+        )
+        effective_extent_values = torch.minimum(
+            declared_root_extents[None],
+            document_grid_extents[None] - block_grid_origins,
+        ).to(device="cpu").tolist()
         axis_digit_counts = torch.bincount(
             schedules[document].stage_event_axis_ids,
             minlength=geometry.domain_extents.shape[1],
         )
         slot_base = 0
         document_row_count = 0
-        local_generator_position = 0
-        for root, temporal_root_coordinate in zip(
-            range(root_begin, root_end),
-            root_coordinates,
-            strict=True,
-        ):
-            block_grid_origin = document_grid_extents.new_zeros(
-                document_grid_extents.shape[0]
+        local_root = 0
+        while local_root < root_end - root_begin:
+            effective_extent_tuple = tuple(
+                effective_extent_values[local_root]
             )
-            block_grid_origin[:temporal_axis_count] = (
-                temporal_root_coordinate
-                * declared_root_extents[:temporal_axis_count]
-            )
-            effective_extents = torch.minimum(
-                declared_root_extents,
-                document_grid_extents - block_grid_origin,
-            )
+            group_limit = local_root + 1
+            while (
+                group_limit < root_end - root_begin
+                and tuple(effective_extent_values[group_limit])
+                == effective_extent_tuple
+            ):
+                group_limit += 1
+            repeat_count = group_limit - local_root
+            effective_extents = extents.new_tensor(effective_extent_tuple)
             pyramid = compile_finite_product_pyramid_structure(
                 effective_extents,
                 [int(value) for value in axis_digit_counts],
                 torch.zeros_like(effective_extents),
             )
-            local_generators.append(
-                FiniteProductChirpletValueGenerator(
-                    block_grid_origin=block_grid_origin,
-                    document_block_grid_extents=document_grid_extents,
-                    pyramid=pyramid,
-                )
-            )
+            emission_begin = len(emissions)
             generator_row_count = 0
+            generator_node_count = 0
             for emission in pyramid.emissions:
                 node_count = math.prod(
                     axis.shape[0] for axis in emission.coordinate_axes
                 )
                 emissions.append(
                     CompactFiniteProductCoefficientEmission(
-                        document_position=document,
-                        generator_position=local_generator_position,
                         generator_row_origin=generator_row_count,
-                        complete_row_origin=document_row_count,
-                        root_span_position=root,
+                        node_address_origin=generator_node_count,
                         stage=emission.stage,
                         axis_digit_counts=axis_digit_counts,
                         coordinate_axes=emission.coordinate_axes,
                         node_address=torch.cat(
                             (
-                                extents.new_tensor((slot_base,)),
+                                extents.new_zeros(1),
                                 extents.new_zeros(extents.shape[0]),
-                                roots.document_chirp_rates_q16[
+                                roots.placement.document_chirp_rates_q16[
                                     document
                                 ],
                             ),
@@ -1377,36 +1398,35 @@ def compile_compact_finite_product_chirplet_structure(
                         within_node_row_count=frequency_count,
                     )
                 )
-                slot_base += node_count
-                document_row_count += node_count * frequency_count
+                generator_node_count += node_count
                 generator_row_count += node_count * frequency_count
-            local_generator_row_counts.append(generator_row_count)
-            local_generator_position += 1
-        document_generators.append(tuple(local_generators))
-        local_generator_offsets = exclusive_prefix_offsets(
-            torch.tensor(
-                local_generator_row_counts,
-                dtype=torch.int64,
-                device=geometry.domain_extents.device,
+            local_groups.append(
+                GeneratorGroup(
+                    document_position=document,
+                    generator_origin=local_root,
+                    root_span_origin=root_begin + local_root,
+                    root_count=repeat_count,
+                    complete_row_origin=document_row_count,
+                    row_count_per_root=generator_row_count,
+                    node_address_origin=slot_base,
+                    node_count_per_root=generator_node_count,
+                    emission_begin=emission_begin,
+                    emission_limit=len(emissions),
+                    pyramid=pyramid,
+                )
             )
-        )
-        generator_row_offset_parts.append(local_generator_offsets)
-        generator_row_offset_counts.append(local_generator_offsets.shape[0])
+            slot_base += repeat_count * generator_node_count
+            document_row_count += repeat_count * generator_row_count
+            local_root = group_limit
+        document_groups.append(tuple(local_groups))
     return CompactFiniteProductChirpletStructure(
         analysis_plan=FiniteProductChirpletAnalysisPlan(
             block_extents=extents,
             temporal_axis_count=temporal_axis_count,
-            document_generators=tuple(document_generators),
-            generator_row_offsets=torch.cat(generator_row_offset_parts),
-            document_generator_offset_offsets=exclusive_prefix_offsets(
-                torch.tensor(
-                    generator_row_offset_counts,
-                    dtype=torch.int64,
-                    device=geometry.domain_extents.device,
-                )
-            ),
-            document_chirp_rates_q16=roots.document_chirp_rates_q16,
+            root_placement=roots.placement,
         ),
+        root_spans=roots.root_spans,
+        document_groups=tuple(document_groups),
         emissions=tuple(emissions),
     )
 
@@ -1422,50 +1442,68 @@ def materialize_compact_finite_product_complete_rows(
     root_parts: list[torch.Tensor] = []
     stage_parts: list[torch.Tensor] = []
     document_counts = [0] * (geometry.document_offsets.shape[0] - 1)
-    for emission in compact.emissions:
-        frequency_count = emission.within_node_row_count
-        node_count = math.prod(
-            axis.shape[0] for axis in emission.coordinate_axes
-        )
-        node_ordinals = torch.arange(
-            node_count,
-            dtype=torch.int64,
-            device=emission.node_address.device,
-        )
-        node_addresses, node_coordinates = (
-            lower_compact_finite_product_emission_nodes(
-                emission,
-                node_ordinals,
-            )
-        )
-        local = torch.arange(
-            frequency_count,
-            dtype=torch.int64,
-            device=emission.node_address.device,
-        )
-        addresses = node_addresses.repeat_interleave(
-            frequency_count,
-            dim=0,
-        )
-        addresses[
-            :,
-            emission.within_node_address_column:
-            emission.within_node_address_column
-            + emission.within_node_address_extents.shape[0],
-        ] = mixed_radix_coordinates(
-            local,
-            emission.within_node_address_extents,
-        ).repeat(node_count, 1)
-        row_count = node_count * frequency_count
-        address_parts.append(addresses)
-        coordinate_parts.append(
-            node_coordinates.repeat_interleave(
-                frequency_count, dim=0
-            )
-        )
-        root_parts.append(addresses.new_full((row_count,), emission.root_span_position))
-        stage_parts.append(addresses.new_full((row_count,), emission.stage))
-        document_counts[emission.document_position] += row_count
+    for local_groups in compact.document_groups:
+        for group in local_groups:
+            for root_local in range(group.root_count):
+                root_span_position = group.root_span_origin + root_local
+                root_node_origin = (
+                    group.node_address_origin
+                    + root_local * group.node_count_per_root
+                )
+                for emission in compact.emissions[
+                    group.emission_begin:group.emission_limit
+                ]:
+                    frequency_count = emission.within_node_row_count
+                    node_count = math.prod(
+                        axis.shape[0] for axis in emission.coordinate_axes
+                    )
+                    node_ordinals = torch.arange(
+                        node_count,
+                        dtype=torch.int64,
+                        device=emission.node_address.device,
+                    )
+                    node_addresses, node_coordinates = (
+                        lower_compact_finite_product_emission_nodes(
+                            emission,
+                            node_ordinals,
+                            node_ordinals.new_full(
+                                (node_count,),
+                                root_node_origin + emission.node_address_origin,
+                            ),
+                        )
+                    )
+                    local = torch.arange(
+                        frequency_count,
+                        dtype=torch.int64,
+                        device=emission.node_address.device,
+                    )
+                    addresses = node_addresses.repeat_interleave(
+                        frequency_count,
+                        dim=0,
+                    )
+                    addresses[
+                        :,
+                        emission.within_node_address_column:
+                        emission.within_node_address_column
+                        + emission.within_node_address_extents.shape[0],
+                    ] = mixed_radix_coordinates(
+                        local,
+                        emission.within_node_address_extents,
+                    ).repeat(node_count, 1)
+                    row_count = node_count * frequency_count
+                    address_parts.append(addresses)
+                    coordinate_parts.append(
+                        node_coordinates.repeat_interleave(
+                            frequency_count, dim=0
+                        )
+                    )
+                    root_parts.append(
+                        addresses.new_full((row_count,), root_span_position)
+                    )
+                    stage_parts.append(
+                        addresses.new_full((row_count,), emission.stage)
+                    )
+                    document_counts[group.document_position] += row_count
     refinement_coordinates = torch.cat(coordinate_parts)
     device = geometry.domain_extents.device
     rank = geometry.domain_extents.shape[1]
@@ -1495,28 +1533,115 @@ def materialize_compact_finite_product_complete_rows(
     )
 
 
+def _generator_group(
+    compact: CompactFiniteProductChirpletStructure,
+    document: int,
+    generator_position: int,
+) -> GeneratorGroup:
+    """Resolve one document-local root through compact consecutive groups."""
+
+    for group in compact.document_groups[document]:
+        if (
+            group.generator_origin
+            <= generator_position
+            < group.generator_origin + group.root_count
+        ):
+            return group
+    raise IndexError(
+        f"generator {generator_position} is outside document {document}"
+    )
+
+
+def unrank_generator_rows(
+    compact: CompactFiniteProductChirpletStructure,
+    document: int,
+    document_local_rows: torch.Tensor,
+) -> FiniteProductChirpletDocumentValueSelection:
+    """Unrank canonical root-major rows without a complete inverse table."""
+
+    generator_positions = torch.empty_like(document_local_rows)
+    generator_rows = torch.empty_like(document_local_rows)
+    for group in compact.document_groups[document]:
+        group_row_limit = (
+            group.complete_row_origin
+            + group.root_count * group.row_count_per_root
+        )
+        positions = torch.nonzero(
+            document_local_rows.ge(group.complete_row_origin)
+            & document_local_rows.lt(group_row_limit)
+        ).flatten()
+        group_rows = (
+            document_local_rows.index_select(0, positions)
+            - group.complete_row_origin
+        )
+        generator_positions.index_copy_(
+            0,
+            positions,
+            torch.div(
+                group_rows,
+                group.row_count_per_root,
+                rounding_mode="floor",
+            ) + group.generator_origin,
+        )
+        generator_rows.index_copy_(
+            0,
+            positions,
+            torch.remainder(group_rows, group.row_count_per_root),
+        )
+    return FiniteProductChirpletDocumentValueSelection(
+        generator_positions,
+        generator_rows,
+    )
+
+
 def _finite_product_generator_block_positions(
-    generator: FiniteProductChirpletValueGenerator,
+    plan: FiniteProductChirpletAnalysisPlan,
+    group: GeneratorGroup,
+    generator_position: int,
     root_local_positions: torch.Tensor,
 ) -> torch.Tensor:
     """Map bounded root-local leaves to document-local block ordinals."""
 
     root_local_coordinates = mixed_radix_coordinates(
         root_local_positions,
-        generator.pyramid.root_extents,
+        group.pyramid.root_extents,
+    )
+    global_root = (
+        group.root_span_origin
+        + generator_position
+        - group.generator_origin
+    )
+    block_grid_origin = plan.root_placement.document_block_grid_extents.new_zeros(
+        plan.root_placement.document_block_grid_extents.shape[1]
+    )
+    block_grid_origin[:plan.temporal_axis_count] = (
+        plan.root_placement.root_temporal_coordinates[global_root]
+        * plan.root_placement.document_root_block_extents[
+            group.document_position, :plan.temporal_axis_count
+        ]
     )
     return mixed_radix_ordinals(
-        root_local_coordinates + generator.block_grid_origin[None],
-        generator.document_block_grid_extents,
+        root_local_coordinates + block_grid_origin[None],
+        plan.root_placement.document_block_grid_extents[
+            group.document_position
+        ],
     )
 
 
 def compile_finite_product_chirplet_requested_values(
-    plan: FiniteProductChirpletAnalysisPlan,
+    compact: CompactFiniteProductChirpletStructure,
     document_positions: torch.Tensor,
     selections: tuple[FiniteProductChirpletDocumentValueSelection, ...],
 ) -> FiniteProductChirpletRequestedValuePlan:
     """Compile active source blocks and generator reductions once per request."""
+
+    match compact.analysis_plan:
+        case FiniteProductChirpletAnalysisPlan() as plan:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported finite-product analysis {unsupported!r}"
+            )
 
     required: list[torch.Tensor] = []
     document_generator_positions: list[torch.Tensor] = []
@@ -1554,7 +1679,9 @@ def compile_finite_product_chirplet_requested_values(
         for active_generator, local_generator in enumerate(
             active_generator_positions.to(device="cpu").tolist()
         ):
-            generator = plan.document_generators[document][local_generator]
+            group = _generator_group(
+                compact, document, local_generator
+            )
             request_positions = grouped_request_positions[
                 generator_request_offsets[active_generator]:
                 generator_request_offsets[active_generator + 1]
@@ -1563,7 +1690,7 @@ def compile_finite_product_chirplet_requested_values(
                 0, request_positions
             )
             relation = compile_finite_product_pyramid_requested_values(
-                generator.pyramid,
+                group.pyramid,
                 requested_rows,
                 frequency_count,
             )
@@ -1571,7 +1698,9 @@ def compile_finite_product_chirplet_requested_values(
             generator_relations.append(relation)
             block_parts.append(
                 _finite_product_generator_block_positions(
-                    generator,
+                    plan,
+                    group,
+                    local_generator,
                     relation.required_root_positions,
                 )
             )
@@ -1582,11 +1711,15 @@ def compile_finite_product_chirplet_requested_values(
         document_generator_relations.append(tuple(generator_relations))
         document_generator_positions.append(active_generator_positions)
         document_request_counts.append(selection.generator_positions.shape[0])
-    request_count_tensor = plan.document_chirp_rates_q16.new_tensor(
-        document_request_counts
+    request_count_tensor = (
+        plan.root_placement.document_chirp_rates_q16.new_tensor(
+            document_request_counts
+        )
     )
-    block_count_tensor = plan.document_chirp_rates_q16.new_tensor(
-        tuple(part.shape[0] for part in required)
+    block_count_tensor = (
+        plan.root_placement.document_chirp_rates_q16.new_tensor(
+            tuple(part.shape[0] for part in required)
+        )
     )
     return FiniteProductChirpletRequestedValuePlan(
         document_positions=document_positions,
@@ -1606,7 +1739,7 @@ def compile_finite_product_chirplet_requested_values(
 def analyze_selected_finite_product_chirplets(
     block_values: torch.Tensor,
     block_offsets: torch.Tensor,
-    plan: FiniteProductChirpletAnalysisPlan,
+    compact: CompactFiniteProductChirpletStructure,
     request_plan: FiniteProductChirpletRequestedValuePlan,
     request_count: int,
 ) -> torch.Tensor:
@@ -1618,6 +1751,14 @@ def analyze_selected_finite_product_chirplets(
     complete-document source operand and cannot be inferred from requested
     coefficients.
     """
+
+    match compact.analysis_plan:
+        case FiniteProductChirpletAnalysisPlan() as plan:
+            pass
+        case unsupported:
+            raise TypeError(
+                f"unsupported finite-product analysis {unsupported!r}"
+            )
 
     frequency_count = int(torch.prod(plan.block_extents))
     runtime_scalar_count = block_values.shape[-1]
@@ -1647,7 +1788,7 @@ def analyze_selected_finite_product_chirplets(
         block_spectra = _analyze_blocks(
             sorted_block_values,
             plan.block_extents,
-            plan.document_chirp_rates_q16[document][None].expand(
+            plan.root_placement.document_chirp_rates_q16[document][None].expand(
                 sorted_block_positions.shape[0],
                 -1,
             ),
@@ -1673,11 +1814,15 @@ def analyze_selected_finite_product_chirplets(
             request_plan.document_generator_relations[active_document],
             strict=True,
         ):
-            generator = plan.document_generators[document][generator_position]
+            group = _generator_group(
+                compact, document, generator_position
+            )
             spectrum_positions = torch.searchsorted(
                 sorted_block_positions,
                 _finite_product_generator_block_positions(
-                    generator,
+                    plan,
+                    group,
+                    generator_position,
                     relation.required_root_positions,
                 ),
             )
@@ -2034,16 +2179,17 @@ __all__ = [
     "FINITE_PRODUCT_BLOCK_ORDINAL_ADDRESS_COLUMN",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",
     "FiniteProductChirpletAnalysisPlan",
+    "GeneratorGroup",
     "FiniteProductChirpletSynthesisAccumulator",
     "FiniteProductChirpletDocumentValueSelection",
     "FiniteProductChirpletRequestedValuePlan",
     "PackedFiniteProductRequestedSourceBlockPlan",
-    "FiniteProductChirpletValueGenerator",
     "FiniteProductPyramidEmission",
     "FiniteProductPyramidInverseBlock",
     "FiniteProductPyramidInversePlan",
     "FiniteProductPyramidRequestedValueRelation",
     "FiniteProductPyramidStructure",
+    "FiniteProductRootPlacement",
     "PackedFiniteProductRootGeometry",
     "PackedFiniteProductWindowSupport",
     "PackedFiniteProductWindowPyramidStructure",
@@ -2067,4 +2213,5 @@ __all__ = [
     "recovered_finite_product_chirplet_functional",
     "apply_finite_product_pyramid_inverse_plan",
     "unrank_compact_finite_product_emission_coordinates",
+    "unrank_generator_rows",
 ]

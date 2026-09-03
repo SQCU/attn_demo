@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import math
 from typing import NamedTuple
 
 import torch
@@ -31,12 +30,14 @@ from .audio_media import (
     pack_audio_clips,
 )
 from .header import (
+    CompactFiniteProductChirpletStructure,
     CompleteTaskBasisDocumentLayout,
     PackedCompactFiniteProductTaskBasisLayout,
-    accumulate_rate_distortion_prior_cover_,
-    allocate_rate_distortion_prior_accumulator,
-    initialize_rate_distortion_prior_reference_cover_,
+    accumulate_rate_,
+    open_rate_distortion_fold,
     packed_owner_ids,
+    rate_distortion_pdf,
+    set_reference_,
 )
 from .dataset_service import (
     DatasetDiscoveryConfig,
@@ -243,7 +244,7 @@ def audio_chirplet_donor_prior(
         CompleteTaskBasisDocumentLayout
         | PackedCompactFiniteProductTaskBasisLayout
     ),
-    plan: AudioChirpletWindowAnalysisAuthority,
+    compact: CompactFiniteProductChirpletStructure,
     chirplet: AudioChirpletConfig,
     population: AudioChirpletRateAuthorityPopulation,
     selected: AudioChirpletRateAuthoritySelection,
@@ -260,6 +261,11 @@ def audio_chirplet_donor_prior(
     """
 
     donor_population = population.donor
+    match compact.analysis_plan:
+        case AudioChirpletWindowAnalysisAuthority() as plan:
+            pass
+        case unsupported:
+            raise TypeError(f"unsupported audio analysis {unsupported!r}")
     selection = select_audio_opus_donor_tiles(
         donor_population,
         selected.donor_source,
@@ -275,9 +281,9 @@ def audio_chirplet_donor_prior(
         case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
             document_count = compact_layout.document_row_offsets.shape[0] - 1
             row_count = sum(
-                math.prod(axis.shape[0] for axis in emission.coordinate_axes)
-                * emission.within_node_row_count
-                for emission in compact_layout.emissions
+                group.root_count * group.row_count_per_root
+                for groups in compact.document_groups
+                for group in groups
             )
             target_device = compact_layout.document_row_offsets.device
             row_documents = packed_owner_ids(
@@ -289,7 +295,7 @@ def audio_chirplet_donor_prior(
         dtype=torch.int64,
         device=target_device,
     )[:, None].expand(bitrate_count, document_count)
-    accumulator = allocate_rate_distortion_prior_accumulator(
+    fold = open_rate_distortion_fold(
         row_count,
         rate_coordinates,
     )
@@ -310,8 +316,8 @@ def audio_chirplet_donor_prior(
             complete_layout,
             positions,
         )
-        initialize_rate_distortion_prior_reference_cover_(
-            accumulator,
+        set_reference_(
+            fold,
             positions,
             reference_values,
             _cover_widths(
@@ -352,8 +358,8 @@ def audio_chirplet_donor_prior(
                     positions,
                 )
             )
-            accumulate_rate_distortion_prior_cover_(
-                accumulator,
+            accumulate_rate_(
+                fold,
                 rate_position,
                 positions,
                 document_positions,
@@ -367,19 +373,10 @@ def audio_chirplet_donor_prior(
             )
         del reconstruction
 
-    weights = accumulator.raw_complete_coefficient_row_weights
-    document_mass = weights.new_zeros(document_count).index_add(
-        0,
+    return rate_distortion_pdf(
+        fold,
         row_documents,
-        weights,
-    )
-    return torch.where(
-        document_mass.index_select(
-            0,
-            row_documents,
-        ) > 0,
-        weights,
-        torch.ones_like(weights),
+        document_count,
     )
 
 

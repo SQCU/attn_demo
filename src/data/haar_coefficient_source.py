@@ -697,6 +697,8 @@ def _compile_uncached_compact_haar_task_basis_layout(
             document_maximum_refinement_stages=(
                 document_maximum_refinement_stages
             ),
+            repeat_counts=torch.ones_like(block_counts),
+            repeat_strides=block_counts,
         ),
     )
 
@@ -751,6 +753,14 @@ def _pack_compact_haar_task_basis_layout_templates(
     block_document_ids = document_positions.repeat_interleave(
         block_counts_tensor,
         output_size=sum(block_counts),
+    )
+    packed_block_row_counts = torch.cat(
+        tuple(
+            template.layout.blocks.row_counts[
+                template.block_begin : template.block_limit
+            ]
+            for template in templates
+        )
     )
     return first._replace(
         source_shapes=torch.cat(
@@ -847,14 +857,7 @@ def _pack_compact_haar_task_basis_layout_templates(
             ),
             document_row_counts=document_row_counts,
             document_ids=block_document_ids,
-            row_counts=torch.cat(
-                tuple(
-                    template.layout.blocks.row_counts[
-                        template.block_begin : template.block_limit
-                    ]
-                    for template in templates
-                )
-            ),
+            row_counts=packed_block_row_counts,
             complete_row_origins=torch.cat(
                 tuple(
                     template.layout.blocks.complete_row_origins[
@@ -879,6 +882,8 @@ def _pack_compact_haar_task_basis_layout_templates(
                     for template in templates
                 )
             ),
+            repeat_counts=torch.ones_like(packed_block_row_counts),
+            repeat_strides=packed_block_row_counts,
         ),
     )
 

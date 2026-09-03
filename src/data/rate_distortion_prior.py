@@ -22,39 +22,39 @@ import torch
 from .basis_rows import live_scalar_mask
 
 
-class RateDistortionPriorAccumulator(NamedTuple):
+class RateDistortionFold(NamedTuple):
     """Bounded row-cover fold over one rate-ordered codec telescope."""
 
-    row_distortion_envelope: torch.Tensor
-    raw_complete_coefficient_row_weights: torch.Tensor
-    rate_increments_by_document: torch.Tensor
+    envelope: torch.Tensor
+    weights: torch.Tensor
+    rate_steps: torch.Tensor
 
 
-def allocate_rate_distortion_prior_accumulator(
-    complete_row_count: int,
-    rate_coordinates_by_document: torch.Tensor,
-) -> RateDistortionPriorAccumulator:
+def open_rate_distortion_fold(
+    row_count: int,
+    rates: torch.Tensor,
+) -> RateDistortionFold:
     """Allocate scalar state; no coefficient or codec payload is retained."""
 
-    _, document_count = rate_coordinates_by_document.shape
-    return RateDistortionPriorAccumulator(
-        row_distortion_envelope=torch.empty(
-            complete_row_count,
+    _, document_count = rates.shape
+    return RateDistortionFold(
+        envelope=torch.empty(
+            row_count,
             dtype=torch.float32,
-            device=rate_coordinates_by_document.device,
+            device=rates.device,
         ),
-        raw_complete_coefficient_row_weights=torch.zeros(
-            complete_row_count,
+        weights=torch.zeros(
+            row_count,
             dtype=torch.float32,
-            device=rate_coordinates_by_document.device,
+            device=rates.device,
         ),
-        rate_increments_by_document=torch.diff(
+        rate_steps=torch.diff(
             torch.cat(
                 (
-                    rate_coordinates_by_document.new_zeros(
+                    rates.new_zeros(
                         (1, document_count)
                     ),
-                    rate_coordinates_by_document,
+                    rates,
                 ),
                 dim=0,
             ).to(torch.float32),
@@ -63,72 +63,97 @@ def allocate_rate_distortion_prior_accumulator(
     )
 
 
-def initialize_rate_distortion_prior_reference_cover_(
-    accumulator: RateDistortionPriorAccumulator,
-    complete_row_positions: torch.Tensor,
-    reference_values: torch.Tensor,
-    valid_counts: torch.Tensor,
+def set_reference_(
+    fold: RateDistortionFold,
+    rows: torch.Tensor,
+    reference: torch.Tensor,
+    widths: torch.Tensor,
 ) -> None:
-    """Bind one terminal-reference cover as the zero-reconstruction floor."""
+    """Bind one reference cover as the zero-reconstruction floor."""
 
     live = live_scalar_mask(
-        reference_values,
-        valid_counts,
+        reference,
+        widths,
     ).to(torch.float32)
     row_distortion = (
-        reference_values.to(torch.float32).square() * live
+        reference.to(torch.float32).square() * live
     ).sum(1)
-    accumulator.row_distortion_envelope.index_copy_(
+    fold.envelope.index_copy_(
         0,
-        complete_row_positions,
+        rows,
         row_distortion,
     )
 
 
-def accumulate_rate_distortion_prior_cover_(
-    accumulator: RateDistortionPriorAccumulator,
-    rate_position: int,
-    complete_row_positions: torch.Tensor,
-    document_positions: torch.Tensor,
-    reference_values: torch.Tensor,
-    reconstruction_values: torch.Tensor,
-    valid_counts: torch.Tensor,
+def accumulate_rate_(
+    fold: RateDistortionFold,
+    rate: int,
+    rows: torch.Tensor,
+    documents: torch.Tensor,
+    reference: torch.Tensor,
+    reconstruction: torch.Tensor,
+    widths: torch.Tensor,
 ) -> None:
     """Fold one rate/row cover through the cumulative-minimum telescope."""
 
-    live = live_scalar_mask(reference_values, valid_counts).to(torch.float32)
+    live = live_scalar_mask(reference, widths).to(torch.float32)
     row_distortion = (
-        (reference_values - reconstruction_values)
+        (reference - reconstruction)
         .to(torch.float32)
         .square()
         .mul(live)
         .sum(1)
     )
-    prior_envelope = accumulator.row_distortion_envelope.index_select(
+    prior_envelope = fold.envelope.index_select(
         0,
-        complete_row_positions,
+        rows,
     )
     next_envelope = torch.minimum(prior_envelope, row_distortion)
     positive_reduction = prior_envelope - next_envelope
-    accumulator.row_distortion_envelope.index_copy_(
+    fold.envelope.index_copy_(
         0,
-        complete_row_positions,
+        rows,
         next_envelope,
     )
-    accumulator.raw_complete_coefficient_row_weights.index_add_(
+    fold.weights.index_add_(
         0,
-        complete_row_positions,
+        rows,
         positive_reduction
-        / accumulator.rate_increments_by_document[rate_position].index_select(
+        / fold.rate_steps[rate].index_select(
             0,
-            document_positions,
+            documents,
         ),
     )
 
 
+def rate_distortion_pdf(
+    fold: RateDistortionFold,
+    documents: torch.Tensor,
+    document_count: int,
+) -> torch.Tensor:
+    """Return total nonnegative weights for the shared PDF selector.
+
+    A codec ladder with no positive distortion reduction in one document has
+    no preference among that document's rows. Raw unit weights express that
+    uniform distribution; the shared selector remains the sole normalizer.
+    """
+
+    mass = fold.weights.new_zeros(document_count).index_add(
+        0,
+        documents,
+        fold.weights,
+    )
+    return torch.where(
+        mass.index_select(0, documents) > 0,
+        fold.weights,
+        torch.ones_like(fold.weights),
+    )
+
+
 __all__ = [
-    "RateDistortionPriorAccumulator",
-    "accumulate_rate_distortion_prior_cover_",
-    "allocate_rate_distortion_prior_accumulator",
-    "initialize_rate_distortion_prior_reference_cover_",
+    "RateDistortionFold",
+    "accumulate_rate_",
+    "open_rate_distortion_fold",
+    "rate_distortion_pdf",
+    "set_reference_",
 ]

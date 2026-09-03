@@ -12,7 +12,7 @@ from codec.literal_numeric import literal_integer
 from .header import (
     FiniteProductSourceDocumentPlan,
     FiniteProductChirpletFunctional,
-    FiniteProductChirpletAnalysisPlan,
+    CompactFiniteProductChirpletStructure,
     PackedFiniteProductRequestedSourceBlockPlan,
     PackedSampledFieldGeometry,
     PackedSampledFields,
@@ -201,7 +201,7 @@ def _packed_motion_field_positions(
 def acquire_requested_motion_source_values(
     planned: FiniteProductSourceDocumentPlan[
         PackedParametricSceneSamples,
-        FiniteProductChirpletAnalysisPlan,
+        CompactFiniteProductChirpletStructure,
     ],
     relation: PackedFiniteProductRequestedSourceBlockPlan,
     device: torch.device,
@@ -224,7 +224,7 @@ def acquire_requested_motion_source_values(
 def materialize_motion_evaluation_sampled_fields(
     planned: FiniteProductSourceDocumentPlan[
         PackedParametricSceneSamples,
-        FiniteProductChirpletAnalysisPlan,
+        CompactFiniteProductChirpletStructure,
     ],
     device: torch.device,
 ) -> PackedSampledFields:
@@ -260,7 +260,7 @@ def plan_motion_chirplet_source(
     complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
     PackedParametricSceneSamples,
-    FiniteProductChirpletAnalysisPlan,
+    CompactFiniteProductChirpletStructure,
 ]:
     """Sample deterministic source authority and compile structure only."""
 

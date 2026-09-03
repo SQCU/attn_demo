@@ -16,7 +16,7 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 
 from .header import (
-    FiniteProductChirpletAnalysisPlan,
+    CompactFiniteProductChirpletStructure,
     FiniteProductChirpletFunctional,
     FiniteProductSourceDocumentPlan,
     PackedFiniteProductRequestedSourceBlockPlan,
@@ -432,7 +432,7 @@ def acquire_requested_pulse_echo_source_values(
     source: PulseEchoSource,
     planned: FiniteProductSourceDocumentPlan[
         PackedPulseEchoSourceAuthority,
-        FiniteProductChirpletAnalysisPlan,
+        CompactFiniteProductChirpletStructure,
     ],
     relation: PackedFiniteProductRequestedSourceBlockPlan,
     device: torch.device,
@@ -454,7 +454,7 @@ def materialize_pulse_echo_evaluation_sampled_fields(
     source: PulseEchoSource,
     planned: FiniteProductSourceDocumentPlan[
         PackedPulseEchoSourceAuthority,
-        FiniteProductChirpletAnalysisPlan,
+        CompactFiniteProductChirpletStructure,
     ],
     device: torch.device,
 ) -> PackedSampledFields:
@@ -491,7 +491,7 @@ def plan_pulse_echo_source(
     complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
     PackedPulseEchoSourceAuthority,
-    FiniteProductChirpletAnalysisPlan,
+    CompactFiniteProductChirpletStructure,
 ]:
     """Sample deterministic source authority and compile structure only."""
 

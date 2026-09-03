@@ -58,6 +58,7 @@ from src.data.header import (
     CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
     CoefficientPopulationPreconditioning,
+    CompactFiniteProductChirpletStructure,
     Selection,
     CurrentEpsilonPDF,
     LogLinearPDF,
@@ -932,6 +933,14 @@ def _select_planned_task_basis_source_layout(
             )
             return compact_selection
         case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
+            match planned.task_basis.analysis_plan:
+                case CompactFiniteProductChirpletStructure() as compact:
+                    pass
+                case unsupported:
+                    raise TypeError(
+                        "compact finite-product selection requires its shared "
+                        f"analysis product, got {unsupported!r}"
+                    )
             budgets = document_coefficient_row_budgets(
                 source_identities,
                 selection.budget,
@@ -986,7 +995,10 @@ def _select_planned_task_basis_source_layout(
                 replay_seed=replay_seed,
             )
             return select_compact_finite_product_task_basis_layout(
-                compact_layout, race_prefix, realized_selection.budget
+                compact,
+                compact_layout,
+                race_prefix,
+                realized_selection.budget,
             )
 
 
