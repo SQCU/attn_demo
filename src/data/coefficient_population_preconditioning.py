@@ -51,14 +51,32 @@ class CoefficientPopulationScaleFunctionEntry(NamedTuple):
     ]
 
 
+class _SparsePopulationProgram(NamedTuple):
+    """Configuration-realized indexed sparse population relation."""
+
+    population_statistical_class_ids: torch.Tensor
+    population_resolution_band_ids: torch.Tensor
+    population_root_mean_squares: torch.Tensor
+    lookup_statistical_class_ids: torch.Tensor
+    lookup_class_offsets: torch.Tensor
+    lookup_resolution_band_ids: torch.Tensor
+    lookup_population_positions: torch.Tensor
+    maximum_band_search_steps: int
+
+
+class _ScaleFunctionPopulationProgram(NamedTuple):
+    """Configuration-realized class index and rectangular polynomial."""
+
+    statistical_class_ids: torch.Tensor
+    coefficient_rows: torch.Tensor
+    maximum_coefficient_count: int
+
+
 class CoefficientPopulationPreconditioning(NamedTuple):
-    """One fixed source-population conditioning relation."""
+    """One compiled fixed source-population conditioning relation."""
 
     law: CoefficientPopulationPreconditioningLaw
-    entries: tuple[
-        CoefficientPopulationSigmaEntry | CoefficientPopulationScaleFunctionEntry,
-        ...,
-    ]
+    program: _SparsePopulationProgram | _ScaleFunctionPopulationProgram
 
 
 class PackedCoefficientPopulationSigma(NamedTuple):
@@ -182,10 +200,99 @@ def _population_scale_function_entry(
     )
 
 
+def _compile_sparse_population_program(
+    entries: tuple[CoefficientPopulationSigmaEntry, ...],
+) -> _SparsePopulationProgram:
+    """Compile config order plus a class-segmented band search on the CPU."""
+
+    indexed = tuple(enumerate(entries))
+    ordered = tuple(
+        sorted(
+            indexed,
+            key=lambda item: (
+                item[1].statistical_class_id,
+                item[1].resolution_band_id,
+            ),
+        )
+    )
+    class_ids = tuple(
+        sorted({entry.statistical_class_id for entry in entries})
+    )
+    class_counts = {
+        class_id: sum(
+            entry.statistical_class_id == class_id for entry in entries
+        )
+        for class_id in class_ids
+    }
+    class_offsets = [0]
+    for class_id in class_ids:
+        class_offsets.append(class_offsets[-1] + class_counts[class_id])
+    maximum_band_count = max(class_counts.values())
+    return _SparsePopulationProgram(
+        population_statistical_class_ids=torch.tensor(
+            tuple(entry.statistical_class_id for entry in entries),
+            dtype=torch.int64,
+        ),
+        population_resolution_band_ids=torch.tensor(
+            tuple(entry.resolution_band_id for entry in entries),
+            dtype=torch.int64,
+        ),
+        population_root_mean_squares=torch.tensor(
+            tuple(entry.population_root_mean_square for entry in entries),
+            dtype=torch.float64,
+        ),
+        lookup_statistical_class_ids=torch.tensor(class_ids, dtype=torch.int64),
+        lookup_class_offsets=torch.tensor(class_offsets, dtype=torch.int64),
+        lookup_resolution_band_ids=torch.tensor(
+            tuple(entry.resolution_band_id for _, entry in ordered),
+            dtype=torch.int64,
+        ),
+        lookup_population_positions=torch.tensor(
+            tuple(position for position, _ in ordered),
+            dtype=torch.int64,
+        ),
+        maximum_band_search_steps=max(1, maximum_band_count.bit_length()),
+    )
+
+
+def _compile_scale_function_population_program(
+    entries: tuple[CoefficientPopulationScaleFunctionEntry, ...],
+) -> _ScaleFunctionPopulationProgram:
+    """Compile class order and zero-padded Chebyshev rows on the CPU."""
+
+    ordered = tuple(sorted(entries, key=lambda entry: entry.statistical_class_id))
+    width = max(
+        len(
+            entry.log_scale_covariant_population_root_mean_square_chebyshev_coefficients
+        )
+        for entry in ordered
+    )
+    return _ScaleFunctionPopulationProgram(
+        statistical_class_ids=torch.tensor(
+            tuple(entry.statistical_class_id for entry in ordered),
+            dtype=torch.int64,
+        ),
+        coefficient_rows=torch.tensor(
+            tuple(
+                entry.log_scale_covariant_population_root_mean_square_chebyshev_coefficients
+                + (0.0,) * (
+                    width
+                    - len(
+                        entry.log_scale_covariant_population_root_mean_square_chebyshev_coefficients
+                    )
+                )
+                for entry in ordered
+            ),
+            dtype=torch.float64,
+        ),
+        maximum_coefficient_count=width,
+    )
+
+
 def coefficient_population_preconditioning_from_mapping(
     values: Mapping[str, object],
 ) -> CoefficientPopulationPreconditioning:
-    """Parse one exact sparse population relation without implicit entries."""
+    """Compile one declared population law without implicit entries."""
 
     match values:
         case {
@@ -195,7 +302,11 @@ def coefficient_population_preconditioning_from_mapping(
             "entries": list() as entry_values,
             **remaining,
         } if not remaining:
-            entries = tuple(
+            entries: tuple[
+                CoefficientPopulationSigmaEntry
+                | CoefficientPopulationScaleFunctionEntry,
+                ...,
+            ] = tuple(
                 _population_sigma_entry(entry) for entry in entry_values
             )
             law: CoefficientPopulationPreconditioningLaw = (
@@ -237,89 +348,36 @@ def coefficient_population_preconditioning_from_mapping(
 
     match len(keys) == len(set(keys)):
         case True:
-            return CoefficientPopulationPreconditioning(
-                law=law,
-                entries=entries,
-            )
+            pass
         case False:
             raise ValueError(
                 "coefficient population preconditioning contains duplicate "
                 f"statistical-class/resolution-band rows: {keys!r}"
             )
 
-
-def _pack_coefficient_population_sigma(
-    preconditioning: CoefficientPopulationPreconditioning,
-    device: torch.device,
-) -> PackedCoefficientPopulationSigma:
-    """Lower configured entry order verbatim onto the coefficient device."""
-
-    return PackedCoefficientPopulationSigma(
-        statistical_class_ids=torch.tensor(
-            tuple(
-                entry.statistical_class_id
-                for entry in preconditioning.entries
-            ),
-            dtype=torch.int64,
-            device=device,
-        ),
-        resolution_band_ids=torch.tensor(
-            tuple(entry.resolution_band_id for entry in preconditioning.entries),
-            dtype=torch.int64,
-            device=device,
-        ),
-        population_root_mean_squares=torch.tensor(
-            tuple(
-                entry.population_root_mean_square
-                for entry in preconditioning.entries
-            ),
-            dtype=torch.float64,
-            device=device,
-        ),
-    )
-
-
-def _chebyshev_log_population_scale(
-    bands: torch.Tensor,
-    coefficients: tuple[float, ...],
-) -> torch.Tensor:
-    """Evaluate one bounded-basis log scale by the Clenshaw recurrence."""
-
-    if len(coefficients) > 1 and bool(torch.any(bands < 1)):
-        raise ValueError(
-            "nonconstant dyadic Chebyshev population functions require "
-            "resolution bands >= 1"
-        )
-    coordinates = torch.exp2(2.0 - bands.to(torch.float64)) - 1.0
-    coefficient_values = torch.tensor(
-        coefficients,
-        dtype=torch.float64,
-        device=bands.device,
-    )
-    following = torch.zeros_like(coordinates)
-    second_following = torch.zeros_like(coordinates)
-    for index in range(len(coefficients) - 1, 0, -1):
-        coefficient = coefficient_values[index]
-        current = (
-            2.0 * coordinates * following
-            - second_following
-            + coefficient
-        )
-        second_following = following
-        following = current
-    return (
-        coordinates * following
-        - second_following
-        + coefficient_values[0]
+    match law, entries:
+        case (
+            "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+            tuple() as sparse_entries,
+        ):
+            program = _compile_sparse_population_program(sparse_entries)
+        case (
+            "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
+            tuple() as scale_entries,
+        ):
+            program = _compile_scale_function_population_program(scale_entries)
+    return CoefficientPopulationPreconditioning(
+        law=law,
+        program=program,
     )
 
 
 def _bind_scale_covariant_coefficient_preconditioning(
-    configuration: CoefficientPopulationPreconditioning,
+    program: _ScaleFunctionPopulationProgram,
     boundary: PackedCoefficientRowBoundary,
     device: torch.device,
 ) -> PackedCoefficientPreconditioning:
-    """Evaluate the configured class/band functional directly on every row."""
+    """Evaluate one indexed rectangular Chebyshev program over every row."""
 
     coordinates = boundary.statistical_coordinates
     class_ids = coordinates.statistical_class_ids.to(
@@ -334,53 +392,33 @@ def _bind_scale_covariant_coefficient_preconditioning(
         dtype=torch.float64,
         device=device,
     )
-    # The named source boundary constructs these three aligned columns and
-    # owns the positivity/finiteness law for its analytic scale factors.
-    log_scales = torch.empty_like(factors)
-    match_counts = torch.zeros_like(class_ids)
-    for entry in configuration.entries:
-        match entry:
-            case CoefficientPopulationScaleFunctionEntry(
-                statistical_class_id=class_id,
-                log_scale_covariant_population_root_mean_square_chebyshev_coefficients=(
-                    coefficients
-                ),
-            ):
-                positions = torch.nonzero(class_ids.eq(class_id)).flatten()
-                match_counts.index_add_(
-                    0,
-                    positions,
-                    torch.ones_like(positions),
-                )
-                log_scales.index_copy_(
-                    0,
-                    positions,
-                    _chebyshev_log_population_scale(
-                        bands.index_select(0, positions),
-                        coefficients,
-                    ),
-                )
-            case malformed:
-                raise TypeError(
-                    "scale-covariant population law received a sparse-table "
-                    f"entry {malformed!r}"
-                )
-    if not bool(match_counts.eq(1).all().item()):
-        missing = torch.nonzero(match_counts.eq(0)).flatten().to("cpu").tolist()
-        duplicated = (
-            torch.nonzero(match_counts.gt(1)).flatten().to("cpu").tolist()
+    program_class_ids = program.statistical_class_ids.to(device=device)
+    coefficient_rows = program.coefficient_rows.to(device=device)
+    class_positions = torch.searchsorted(program_class_ids, class_ids)
+    coordinates_1d = torch.exp2(2.0 - bands.to(torch.float64)) - 1.0
+    following = torch.zeros_like(coordinates_1d)
+    second_following = torch.zeros_like(coordinates_1d)
+    for coefficient_position in range(
+        program.maximum_coefficient_count - 1,
+        0,
+        -1,
+    ):
+        coefficients = coefficient_rows[
+            :, coefficient_position
+        ].index_select(0, class_positions)
+        current = (
+            2.0 * coordinates_1d * following
+            - second_following
+            + coefficients
         )
-        raise ValueError(
-            "complete coefficient rows do not have exactly one population "
-            "scale function; "
-            f"missing row positions={missing!r}, "
-            f"duplicate row positions={duplicated!r}"
-        )
+        second_following = following
+        following = current
+    log_scales = (
+        coordinates_1d * following
+        - second_following
+        + coefficient_rows[:, 0].index_select(0, class_positions)
+    )
     sigmas = torch.exp(log_scales) * factors
-    if not bool((torch.isfinite(sigmas) & sigmas.gt(0.0)).all().item()):
-        raise ValueError(
-            "realized coefficient population sigmas must be finite and positive"
-        )
     return PackedCoefficientPreconditioning(
         population=PackedCoefficientPopulationSigma(
             statistical_class_ids=class_ids,
@@ -395,12 +433,12 @@ def _bind_scale_covariant_coefficient_preconditioning(
     )
 
 
-def _direct_configured_population_positions(
-    population: PackedCoefficientPopulationSigma,
+def _bind_sparse_coefficient_preconditioning(
+    program: _SparsePopulationProgram,
     coordinates: PackedCoefficientRowStatisticalCoordinates,
     device: torch.device,
-) -> torch.Tensor:
-    """Bind rows to one tiny configured class/band relation without sorting."""
+) -> PackedCoefficientPreconditioning:
+    """Bind rows through one class search and one segmented band search."""
 
     row_classes = coordinates.statistical_class_ids.to(
         dtype=torch.int64,
@@ -410,28 +448,41 @@ def _direct_configured_population_positions(
         dtype=torch.int64,
         device=device,
     )
-    sigma_positions = torch.zeros_like(row_classes)
-    match_counts = torch.zeros_like(row_classes)
-    for population_position in range(
-        population.statistical_class_ids.shape[0]
-    ):
-        matched = row_classes.eq(
-            population.statistical_class_ids[population_position]
-        ) & row_bands.eq(population.resolution_band_ids[population_position])
-        sigma_positions.masked_fill_(matched, population_position)
-        match_counts.add_(matched.to(torch.int64))
-    if not bool(match_counts.eq(1).all().item()):
-        missing = torch.nonzero(match_counts.eq(0)).flatten().to("cpu").tolist()
-        duplicated = (
-            torch.nonzero(match_counts.gt(1)).flatten().to("cpu").tolist()
+    lookup_class_ids = program.lookup_statistical_class_ids.to(device=device)
+    class_offsets = program.lookup_class_offsets.to(device=device)
+    lookup_bands = program.lookup_resolution_band_ids.to(device=device)
+    lookup_population_positions = program.lookup_population_positions.to(
+        device=device
+    )
+    class_positions = torch.searchsorted(lookup_class_ids, row_classes)
+    lower = class_offsets.index_select(0, class_positions)
+    upper = class_offsets.index_select(0, class_positions + 1)
+    for _ in range(program.maximum_band_search_steps):
+        middle = torch.div(lower + upper, 2, rounding_mode="floor")
+        middle_bands = lookup_bands.index_select(
+            0,
+            middle.clamp_max(lookup_bands.shape[0] - 1),
         )
-        raise ValueError(
-            "complete coefficient rows do not have exactly one population "
-            "sigma relation; "
-            f"missing row positions={missing!r}, "
-            f"duplicate row positions={duplicated!r}"
-        )
-    return sigma_positions
+        advance = middle_bands.lt(row_bands) & lower.lt(upper)
+        lower = torch.where(advance, middle + 1, lower)
+        upper = torch.where(advance, upper, middle)
+    population = PackedCoefficientPopulationSigma(
+        statistical_class_ids=(
+            program.population_statistical_class_ids.to(device=device)
+        ),
+        resolution_band_ids=(
+            program.population_resolution_band_ids.to(device=device)
+        ),
+        population_root_mean_squares=(
+            program.population_root_mean_squares.to(device=device)
+        ),
+    )
+    return PackedCoefficientPreconditioning(
+        population=population,
+        complete_row_sigma_positions=(
+            lookup_population_positions.index_select(0, lower)
+        ),
+    )
 
 
 def bind_configured_coefficient_preconditioning(
@@ -439,36 +490,38 @@ def bind_configured_coefficient_preconditioning(
     boundary: PackedCoefficientRowBoundary,
     device: torch.device,
 ) -> PackedCoefficientPreconditioning:
-    """Bind configured corpus RMS to every complete row exactly once.
+    """Bind a construction-validated population program to its row coordinates.
 
-    Missing and duplicate matches are rejected at this source-side lowering
-    boundary.  There is no identity sigma, nearest band, source-name branch,
-    graph-stage inference, or other fallback.
+    Configuration realization owns unique program keys and source boundary
+    construction owns the program's exact coordinate domain and covariant
+    factors. Binding therefore performs only indexed algebra: there is no
+    draw-time match validation, identity sigma, nearest band, source-name
+    branch, graph-stage inference, or other fallback.
     """
 
-    match configuration.law:
-        case "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1":
+    match configuration.law, configuration.program:
+        case (
+            "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
+            _ScaleFunctionPopulationProgram() as program,
+        ):
             return _bind_scale_covariant_coefficient_preconditioning(
-                configuration,
+                program,
                 boundary,
                 device,
             )
-        case "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1":
-            pass
+        case (
+            "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+            _SparsePopulationProgram() as program,
+        ):
+            return _bind_sparse_coefficient_preconditioning(
+                program,
+                boundary.statistical_coordinates,
+                device,
+            )
         case unsupported:
             raise ValueError(
-                f"unsupported coefficient population law {unsupported!r}"
+                f"unsupported coefficient population program {unsupported!r}"
             )
-
-    population = _pack_coefficient_population_sigma(configuration, device)
-    return PackedCoefficientPreconditioning(
-        population=population,
-        complete_row_sigma_positions=_direct_configured_population_positions(
-            population,
-            boundary.statistical_coordinates,
-            device,
-        ),
-    )
 
 
 def coefficient_population_sigmas(
