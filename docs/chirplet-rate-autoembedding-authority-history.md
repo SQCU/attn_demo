@@ -2231,12 +2231,23 @@ the ledger above:
   temporal axes, and tail roots. **CHIRP-PLAN-01** remains open for any
   prebudget per-root pyramid or emission products still retained by compact
   planning; this revision does not claim their removal.
-- **HAAR-OVERLAY-REACQUIRE-01**, **HAAR-INTERPRETATION-REACQUIRE-01**, and
-  **HAAR-BOUNDED-ACQUISITION-CAPACITY-01** remain open. Revision `9f8eb950`
-  corrects cover-local lifetime ownership but does not retain acquisition
-  across decoder evaluation spans, pass the acquired terminal target into
-  interpretation, or replace document-count acquisition partitioning with a
-  geometry-derived physical bound.
+- Revision `6ccb0f31` closes **HAAR-INTERPRETATION-REACQUIRE-01** and
+  **PREPARED-TARGET-REPACK-01**. Checkpoint evaluation retains each Haar
+  terminal target during its existing acquisition; Dragon and raster copy the
+  native interval, while coefficient-native text folds the already-produced
+  complete cover values into one inverse. The prepared target product crosses
+  packet composition intact, and the competing late Haar target materializer
+  is deleted. Training and population measurement do not retain terminal
+  forms. **TERMINAL-TARGET-REACQUIRE-01** remains open for audio, motion, and
+  pulse; **HAAR-TARGET-RESIDENCY-01** remains an explicit bound on larger
+  future evaluation groups.
+- Revision `6ccb0f31` also discards the first unconsumed acquisition-footprint
+  draft after naming **ACQUISITION-CAPACITY-UNIT-01**. No dimensionally mixed
+  source charge, dead partitioner, or second acquisition policy is retained.
+  **HAAR-OVERLAY-REACQUIRE-01** and
+  **HAAR-BOUNDED-ACQUISITION-CAPACITY-01** remain open: coefficient overlays
+  still need a bounded analysis lifetime, and document-count acquisition has
+  not yet been replaced by one physically meaningful capacity law.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
