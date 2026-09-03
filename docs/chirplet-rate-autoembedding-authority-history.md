@@ -1765,6 +1765,22 @@ the ledger above:
   once into immutable indexed programs; row binding performs direct sparse
   lookup or one rectangular float64 Clenshaw evaluation. The per-entry
   complete-row scans and draw-time host synchronizations are deleted.
+- Revision `87faf7e5` closes **PDF-02**. The compact weighted race now uses one
+  segmented device prefix scan and one document-bounded lexicographic merge;
+  host enumeration of equal segment lengths, three global stable sorts,
+  regrouping, and retained-mask compaction are deleted.
+- Revision `289cdcea` closes **LAYOUT-01**. Structurally distinct cold compact
+  Haar declarations retain the original single vectorized compile, while
+  recurring declarations reuse the run-owned immutable layout-template cache.
+  The former bounded-branch cache bypass no longer exists.
+- Revision `ccf8c1bf` closes **RASTER-01**. A raster schedule now owns its one
+  transport relation and terminal sampled-field geometry; normal acquisition
+  consumes it intact, while bounded chunks consume the caller-known interval.
+  The duplicate active-document uniqueness/inverse relation, CPU projections,
+  decoded-tuple reconstruction, and fresh pinned slab allocation are deleted.
+- Revision `d36e0aee` closes **HAAR-ALGEBRA-01**. Packed low/low and requested
+  analysis call one child-address, odd-tail liveness, normalization, and
+  orientation-sign functional; their inlined copies are deleted.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
