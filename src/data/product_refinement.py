@@ -19,6 +19,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .source_sampling import (
     exclusive_prefix_offsets,
@@ -1178,6 +1180,178 @@ def schedule_morton_ranks(
     return ranks
 
 
+@triton.jit
+def _dyadic_product_morton_ranks_kernel(
+    coordinates,
+    axis_extents,
+    ranks,
+    row_count,
+    coordinate_row_stride: tl.constexpr,
+    coordinate_axis_stride: tl.constexpr,
+    extent_row_stride: tl.constexpr,
+    extent_axis_stride: tl.constexpr,
+    ROW_EXTENTS: tl.constexpr,
+    AXIS_COUNT: tl.constexpr,
+    AXIS_BLOCK: tl.constexpr,
+    MAXIMUM_DIGIT_COUNT: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live_rows = rows < row_count
+    axes = tl.arange(0, AXIS_BLOCK)
+    live_axes = axes < AXIS_COUNT
+    coordinates_by_axis = tl.load(
+        coordinates
+        + rows[:, None] * coordinate_row_stride
+        + axes[None, :] * coordinate_axis_stride,
+        mask=live_rows[:, None] & live_axes[None, :],
+        other=0,
+    ).to(tl.int64)
+    if ROW_EXTENTS:
+        extent_row_offsets = rows[:, None] * extent_row_stride
+    else:
+        extent_row_offsets = 0
+    extents_by_axis = tl.load(
+        axis_extents
+        + extent_row_offsets
+        + axes[None, :] * extent_axis_stride,
+        mask=live_rows[:, None] & live_axes[None, :],
+        other=1,
+    ).to(tl.int64)
+
+    remaining = extents_by_axis - 1
+    digit_counts = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
+    for _ in range(MAXIMUM_DIGIT_COUNT):
+        digit_counts += remaining > 0
+        remaining = remaining >> 1
+
+    prefix_lower_bounds = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
+    compatible_axis_counts = extents_by_axis
+    compatible_product_counts = tl.full((BLOCK,), 1, tl.int64)
+    for axis in range(AXIS_COUNT):
+        compatible_product_counts *= tl.sum(
+            tl.where(axes[None, :] == axis, extents_by_axis, 0),
+            axis=1,
+        )
+    morton_ranks = tl.zeros((BLOCK,), tl.int64)
+
+    for digit_ordinal in range(MAXIMUM_DIGIT_COUNT):
+        for axis in range(AXIS_COUNT):
+            selected_axis = axes[None, :] == axis
+            extent = tl.sum(
+                tl.where(selected_axis, extents_by_axis, 0), axis=1
+            )
+            coordinate = tl.sum(
+                tl.where(selected_axis, coordinates_by_axis, 0), axis=1
+            )
+            digit_count = tl.sum(
+                tl.where(selected_axis, digit_counts, 0), axis=1
+            )
+            active = digit_ordinal < digit_count
+            digit_shift = tl.maximum(
+                digit_count - digit_ordinal - 1,
+                0,
+            )
+            child_extent = 1 << digit_shift
+            digit = (coordinate // child_extent) & 1
+            parent_lower = tl.sum(
+                tl.where(selected_axis, prefix_lower_bounds, 0), axis=1
+            )
+            child_lower = parent_lower + digit * child_extent
+            smaller_axis_count = tl.maximum(
+                tl.minimum(extent, child_lower) - parent_lower,
+                0,
+            )
+            parent_axis_count = tl.sum(
+                tl.where(selected_axis, compatible_axis_counts, 0), axis=1
+            )
+            other_axis_count = compatible_product_counts // parent_axis_count
+            morton_ranks += tl.where(
+                active,
+                smaller_axis_count * other_axis_count,
+                0,
+            )
+            child_axis_count = tl.maximum(
+                tl.minimum(extent, child_lower + child_extent) - child_lower,
+                0,
+            )
+            compatible_axis_counts = tl.where(
+                selected_axis & active[:, None],
+                child_axis_count[:, None],
+                compatible_axis_counts,
+            )
+            prefix_lower_bounds = tl.where(
+                selected_axis & active[:, None],
+                child_lower[:, None],
+                prefix_lower_bounds,
+            )
+            compatible_product_counts = tl.where(
+                active,
+                other_axis_count * child_axis_count,
+                compatible_product_counts,
+            )
+
+    tl.store(ranks + rows, morton_ranks, mask=live_rows)
+
+
+def dyadic_product_morton_ranks(
+    coordinates: torch.Tensor,
+    axis_extents: torch.Tensor,
+) -> torch.Tensor:
+    """Rank rows in row-varying rectangular dyadic product schedules.
+
+    This is the packed execution form of ``schedule_morton_ranks`` for the
+    canonical MSB-first schedule authored by ``dyadic_product_schedule``.
+    Axes remain arbitrary and extents may be shared ``[R]`` data or a
+    row-aligned ``[N, R]`` relation. The kernel evaluates all literal digit
+    events in registers, so heterogeneous rectangles do not require grouping,
+    host scalar reads, or per-event tensor programs.
+    """
+
+    values = torch.as_tensor(coordinates, dtype=torch.int64)
+    extents = torch.as_tensor(
+        axis_extents,
+        dtype=torch.int64,
+        device=values.device,
+    )
+    if values.ndim != 2 or values.shape[1] == 0:
+        raise TypeError("dyadic product coordinates must have shape [N, R>0]")
+    match extents.ndim:
+        case 1 if extents.shape == (values.shape[1],):
+            row_extents = False
+            extent_row_stride = 0
+            extent_axis_stride = extents.stride(0)
+        case 2 if extents.shape == values.shape:
+            row_extents = True
+            extent_row_stride = extents.stride(0)
+            extent_axis_stride = extents.stride(1)
+        case _:
+            raise TypeError(
+                "dyadic product extents must have shape [R] or [N, R]"
+            )
+    ranks = values.new_empty(values.shape[0])
+    if values.shape[0] == 0:
+        return ranks
+    block = 128
+    _dyadic_product_morton_ranks_kernel[(triton.cdiv(values.shape[0], block),)](
+        values,
+        extents,
+        ranks,
+        values.shape[0],
+        coordinate_row_stride=values.stride(0),
+        coordinate_axis_stride=values.stride(1),
+        extent_row_stride=extent_row_stride,
+        extent_axis_stride=extent_axis_stride,
+        ROW_EXTENTS=row_extents,
+        AXIS_COUNT=values.shape[1],
+        AXIS_BLOCK=triton.next_power_of_2(values.shape[1]),
+        MAXIMUM_DIGIT_COUNT=63,
+        BLOCK=block,
+        num_warps=4,
+    )
+    return ranks
+
+
 def plane_morton_order(
     height: int,
     width: int,
@@ -1517,6 +1691,7 @@ __all__ = [
     "ProductRefinementIndex",
     "ProductRefinementSchedule",
     "construct_product_refinement_index",
+    "dyadic_product_morton_ranks",
     "dyadic_product_schedule",
     "lexicographic_relation_order",
     "pack_product_refinement_indices",

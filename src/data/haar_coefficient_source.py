@@ -29,10 +29,10 @@ from .document_lowering import (
 from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 from .product_refinement import (
     PackedCausalRootSpans,
+    dyadic_product_morton_ranks,
     dyadic_product_schedule,
     plane_morton_order,
     refinement_schedule_event_rows,
-    schedule_morton_ranks,
 )
 from .ragged_search_triton import find_ragged_segment
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
@@ -1046,21 +1046,11 @@ def select_compact_haar_task_basis_layout(
         torch.bitwise_right_shift(addresses[:, 1], stages),
         torch.bitwise_right_shift(addresses[:, 2], stages),
     ), dim=1)
-    root_ranks = torch.empty_like(documents)
     root_shapes = torch.stack((root_heights, root_widths), dim=1)
-    for root_shape in torch.unique(root_shapes, dim=0).tolist():
-        root_shape_tensor = root_shapes.new_tensor(root_shape)
-        shape_rows = torch.nonzero(
-            root_shapes.eq(root_shape_tensor).all(1)
-        ).flatten()
-        root_ranks.index_copy_(
-            0,
-            shape_rows,
-            schedule_morton_ranks(
-                root_coordinates.index_select(0, shape_rows),
-                dyadic_product_schedule(root_shape_tensor, 0),
-            ),
-        )
+    root_ranks = dyadic_product_morton_ranks(
+        root_coordinates,
+        root_shapes,
+    )
 
     root_counts = root_heights * root_widths
     document_root_divisors = torch.bitwise_left_shift(
@@ -1088,26 +1078,21 @@ def select_compact_haar_task_basis_layout(
         + local_root_span_positions
     )
 
-    refinement_ranks = torch.zeros_like(stages)
-    for stage in torch.unique(stages[stages > 0], sorted=True).tolist():
-        stage_rows = torch.nonzero(stages.eq(stage)).flatten()
-        extent = 1 << int(stage)
-        mask = extent - 1
-        coordinates = torch.bitwise_and(
-            addresses.index_select(0, stage_rows)[:, 1:3],
-            mask,
-        )
-        refinement_ranks.index_copy_(
-            0,
-            stage_rows,
-            schedule_morton_ranks(
-                coordinates,
-                dyadic_product_schedule(
-                    coordinates.new_full((2,), extent),
-                    0,
-                ),
-            ),
-        )
+    refinement_extents = torch.bitwise_left_shift(
+        torch.ones_like(stages),
+        stages,
+    )
+    refinement_shapes = refinement_extents[:, None].expand(
+        -1,
+        HAAR_SUPPORT_AXIS_COUNT,
+    )
+    refinement_ranks = dyadic_product_morton_ranks(
+        torch.bitwise_and(
+            addresses[:, 1:3],
+            refinement_extents[:, None] - 1,
+        ),
+        refinement_shapes,
+    )
     causal_key = _compact_haar_causal_radix_key(
         documents,
         stages,
