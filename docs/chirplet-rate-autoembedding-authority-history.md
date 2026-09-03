@@ -1237,6 +1237,15 @@ Two comparison errors are also named so they are not reused as explanations:
    single, while its bounded pre-read implementation is not producer-complete.
    A complete-row PDF must be addressable against an implicit layout without
    requiring the values it will decide whether to read.
+
+   Here “pre-read” means before coefficient-value acquisition, not sublinear
+   inspection of an arbitrary probability tensor. Exact weighted-without-
+   replacement sampling from an opaque dense `N`-row PDF necessarily consumes
+   its `N` masses. A structured producer may instead publish an indexed or
+   factorized sampler whose induced mass relation covers the same complete row
+   domain. These are two physical representations of the same PDF operand;
+   they are not different selectors or permission to restrict arbitrary PDFs
+   to the currently admitted block-constant families.
 6. **BUDGET-01 — full hash-capacity budget compaction.**
    `select_activation_rank_node_budget` dynamically compacts several table
    columns and rereads the terminal race offset.  It processes table capacity
