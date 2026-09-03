@@ -3043,6 +3043,35 @@ the ledger above:
   **HAAR-BOUNDED-ACQUISITION-CAPACITY-01** remain open: coefficient overlays
   still need a bounded analysis lifetime, and document-count acquisition has
   not yet been replaced by one physically meaningful capacity law.
+- Revision `3ef8702c` closes **PDF-PRODUCT-NOMENCLATURE-01**,
+  **SOURCE-SELECTION-ORCHESTRATION-01**, **EPSILON-SYNTHETIC-RACE-01**,
+  **NON-EPSILON-EXPLICIT-PREPARATION-01**,
+  **LAYOUT-STAGING-BOOLEAN-01**, **EDGE-GEOMETRY-REPACK-01**,
+  **DEAD-COMPLETE-SELECTION-01**, **EPSILON-CALLBACK-INDIRECTION-01**,
+  **INFERENCE-PRODUCT-REPACK-01**, **AUDIO-FREQUENCY-WIDTH-01**,
+  **SPARSE-AXIS-ORDER-01**, **AUDIO-COMPLETE-POSITION-DUPLICATION-01**,
+  **AUDIO-TYPES-IN-SHARED-CORE-01**, **FINITE-LEAF-NOMENCLATURE-01**,
+  **EMISSION-COORDINATE-RECOMPUTATION-01**, **DEAD-PYRAMID-API-01**,
+  **AUDIO-FORWARDING-WRAPPERS-01**, **AUDIO-EVALUATION-NONE-FALLBACK-01**,
+  **EPSILON-MEASURE-NOMENCLATURE-01**, **ROOT-SPAN-DENSE-EPOCH-01**,
+  **COMPACT-EXPLICIT-ROW-IDENTITY-01**, **LAZY-DECODER-LAYOUT-AUTHORITY-01**,
+  **EDGE-INPUT-ROW-ORDER-01**, **FINITE-COMPLETE-COVER-NAMESPACE-01**, and
+  **HAAR-UNRANK-ROOT-NAMESPACE-01**. The producer hierarchy and pipeline-long
+  epsilon names are absent; `Selection(pdf, budget)`, `EdgeDomain`, and
+  `LogEpsilonMeasure` name the remaining relations. Compact Haar and
+  finite-product selection share one policy orchestrator, current/frozen
+  epsilon executes one packed causal edge field, and explicit decoder layouts
+  cross the sole canonical-to-serialized swizzle. Audio's sparse common-scale
+  hierarchy, affine runs, present roots, request lowering, and inverse dual use
+  the shared finite-product representation without audio-only core products.
+  Whole-tree bytecode compilation succeeded locally. The committed revision
+  was pushed to `origin/main` and `ws2hub/runtime/3ef8702c-static-import` before
+  a clean detached ws-2 worktree compiled and imported `src.data.header`,
+  `codec.task_basis_source_operations`, and
+  `codec.sit_task_basis_checkpoint_evaluation` with its Torch/Triton runtime.
+  The disposable worktree was removed after collection. Local runtime import
+  was unavailable because that interpreter has no Torch installation; this is
+  an environment fact, not source evidence.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
