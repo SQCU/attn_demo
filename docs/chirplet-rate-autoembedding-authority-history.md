@@ -1693,6 +1693,49 @@ layout was connected and is frozen here before intervention:
     uniques those coordinates, and carries an inverse index that only restores
     the original block order.  Distinct fixed blocks are disjoint; the second
     uniqueness and inverse relation have no semantic work.
+48. **JIT-CARDINALITY-01 — randomly varying group sizes embedded in compiled
+    kernel types.**  Packed Haar analysis declares document count as a Triton
+    `constexpr`; text BVH authoring does the same; selected-text lookup embeds
+    its freshly sized hash mask as a `constexpr`.  Independent source sampling
+    changes group cardinalities between covers, so ordinary training generates
+    new native programs for data cardinalities instead of reusing one bounded
+    kernel.  The r23 update's 164.8416 seconds are compile-contaminated, but the
+    recurrent specialization is a source-level defect independent of that
+    single timing observation.
+49. **TEXT-BVH-01 — dead spatial index built during coefficient acquisition.**
+    Training text authoring unconditionally allocates storage for and builds a
+    full glyph BVH.  The coefficient-native cell-density and selected-Haar
+    analyzers consume glyph records and counts but never read the BVH nodes;
+    the scene is discarded after acquisition.  BVH construction belongs only
+    to a terminal renderer that actually queries it, not to coefficient
+    preparation.
+50. **LOSS-ACTIVE-01 — roots re-proved by dynamic loss compaction.**  Mandatory
+    roots guarantee one defined coefficient population for every planned
+    document.  The standalone trainer nevertheless computes
+    `scalar_counts.gt(0)`, dynamically compacts the normalized objective and
+    detached loss, then repeats per-source boolean compactions for diagnostic
+    telemetry.  The loss must reduce the already complete planned document
+    relation directly; telemetry must use offsets/count reductions without
+    manufacturing active subsets.
+51. **TEXT-TRANSPORT-02 — CPU-owned text sizes round-trip through the device.**
+    Text acquisition transfers selected record offsets from CPU to GPU;
+    workspace allocation immediately copies their differences back to CPU,
+    and scene allocation reads a GPU terminal integer offset to size storage.
+    Record byte counts and authored integer capacity are already owned by the
+    selected CPU record/schedule product and must flow directly into retained
+    allocation geometry.
+
+The historical throughput comparison is also bounded precisely.  The August
+23 direct-affine run at `ed729f46` performed `2,059 * 4 / 120`, or about 68.6
+documents/second.  The r18 pre-wave profile reached 50.19 documents/second, a
+1.37-times difference rather than an orders-of-magnitude learned-affine
+regression.  The 1,695.521867 documents/second record at `9402b989` used a
+different fixed 128-by-128, 1--727-token dense/VQ workload.  Its transferable
+evidence is one staged effective-batch preparation and no unconditional
+per-update global synchronization, not a coefficient-normalized throughput
+denominator.  These corrections do not excuse the preparation errors above;
+they locate them without attributing their time to negligible affine,
+backward, or optimizer kernels.
 
 ## Completed compact series06 production-autoembedding evidence
 
