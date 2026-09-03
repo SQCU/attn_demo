@@ -22,8 +22,8 @@ from .sparse_renderers.text import AuthoredTextScene
 from .text_scene_artifact import TextSceneArtifact
 
 
-_TEXT_OPTICAL_DENSITY_MASK = tl.constexpr((1 << 21) - 1)
-_TEXT_OPTICAL_DENSITY_SCALE = tl.constexpr(4096.0)
+_TEXT_OPTICAL_DENSITY_MASK = (1 << 21) - 1
+_TEXT_OPTICAL_DENSITY_SCALE = 4096.0
 
 
 class TextNativeCellDensityRelation(NamedTuple):
@@ -102,6 +102,8 @@ def _emit_native_cell_density_kernel(
     documents,
     glyphs,
     candidates,
+    OPTICAL_DENSITY_MASK: tl.constexpr,
+    OPTICAL_DENSITY_SCALE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -150,9 +152,9 @@ def _emit_native_cell_density_kernel(
     )
     density = tl.where(
         alpha == 255,
-        _TEXT_OPTICAL_DENSITY_MASK,
+        OPTICAL_DENSITY_MASK,
         tl.floor(
-            -libdevice.log(transmittance) * _TEXT_OPTICAL_DENSITY_SCALE + 0.5
+            -libdevice.log(transmittance) * OPTICAL_DENSITY_SCALE + 0.5
         ).to(tl.int64),
     )
     tl.store(output_documents + candidate, document, mask=live)
@@ -243,6 +245,8 @@ def reduce_authored_text_native_cell_densities(
         documents,
         glyphs,
         candidates,
+        OPTICAL_DENSITY_MASK=_TEXT_OPTICAL_DENSITY_MASK,
+        OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
         BLOCK=256,
         num_warps=8,
     )
