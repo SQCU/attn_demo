@@ -72,7 +72,6 @@ from src.data.header import (
     compile_finite_product_task_basis_value_request,
     compile_compact_haar_task_basis_layout,
     compact_coefficient_row_race_prefix,
-    compile_explicit_haar_task_basis_layout,
     compile_haar_task_basis_layout,
     fine_to_coarse_log_linear_compact_coefficient_row_pdf,
     PackedCompactHaarTaskBasisLayout,
