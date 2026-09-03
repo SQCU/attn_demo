@@ -5,7 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from codec.literal_numeric import literal_integer
-from src.data.header import (
+from src.data.dataset_service import (
+    dataset_discovery_config_from_mapping,
+    dataset_discovery_config_mapping,
+)
+from src.data.frozen_epsilon_ztc_model_artifact import (
+    frozen_epsilon_ztc_model_artifact_reference_from_mapping,
+    frozen_epsilon_ztc_model_artifact_reference_mapping,
+)
+from src.data.immutable_artifact_identity import canonical_json_sha256
+from src.data.task_basis_types import (
     Budget,
     FrozenEpsilonPDF,
     PDF,
@@ -15,12 +24,7 @@ from src.data.header import (
     PriorPDF,
     UniformPDF,
     UniformBudget,
-    canonical_json_sha256,
     budget_interval,
-    dataset_discovery_config_from_mapping,
-    dataset_discovery_config_mapping,
-    frozen_epsilon_ztc_model_artifact_reference_from_mapping,
-    frozen_epsilon_ztc_model_artifact_reference_mapping,
 )
 
 

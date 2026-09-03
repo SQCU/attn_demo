@@ -5,22 +5,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Generic, NamedTuple, TypeAlias, TypeVar
 
 import torch
-from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
-
-from .document_lowering import (
-    CompleteTaskBasisDocuments,
-)
-from .model_tensor_packets import (
-    BasisEncoderTensorPacket,
-    PackedBasisEncoderPackets,
-)
-from .dataset_service import DatasetDiscoveryConfig
-from .frozen_epsilon_ztc_model_artifact import (
-    FrozenEpsilonZTCModelArtifactReference,
-)
-from .sampled_fields import PackedSampledFields
 
 if TYPE_CHECKING:
+    from de_fault_transformer.integer_metadata_rvq import (
+        PackedIntegerDescriptorRows,
+    )
+
+    from .dataset_service import DatasetDiscoveryConfig
+    from .document_lowering import CompleteTaskBasisDocuments
+    from .frozen_epsilon_ztc_model_artifact import (
+        FrozenEpsilonZTCModelArtifactReference,
+    )
+    from .model_tensor_packets import (
+        BasisEncoderTensorPacket,
+        PackedBasisEncoderPackets,
+    )
+    from .sampled_fields import PackedSampledFields
     from .task_basis_source_case import TaskBasisSourceMember
 
 

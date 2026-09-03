@@ -16,14 +16,10 @@ import re
 import shutil
 import statistics
 import subprocess
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from PIL import Image
 
-from codec.document_presentation import (
-    SourceFormArtifactArrival,
-    consume_source_form_artifacts,
-)
 from codec.literal_numeric import (
     literal_boolean,
     literal_integer,
@@ -32,6 +28,9 @@ from codec.literal_numeric import (
 )
 from codec.repository_paths import ROOT
 from src.artifact_publication import file_sha256
+
+if TYPE_CHECKING:
+    from codec.document_presentation import SourceFormArtifactArrival
 
 
 class TextTerminalOCRConfiguration(NamedTuple):
@@ -324,6 +323,8 @@ def consume_text_terminal_artifacts(
     output_directory: str | Path,
 ) -> dict[str, object]:
     """Consume the one shared arrival, then OCR its retained terminal pages."""
+
+    from codec.document_presentation import consume_source_form_artifacts
 
     receipt = consume_source_form_artifacts(arrival, output_directory)
     match receipt:

@@ -19,13 +19,13 @@ from codec.task_basis_selection_serialization import (
     budget_mapping,
     pdf_from_value,
 )
-from src.data.header import (
+from src.data.immutable_artifact_identity import canonical_json_sha256
+from src.data.task_basis_types import (
     Budget,
     PDF,
     Selection,
 )
 from src.literal_json import literal_json_loads
-from src.data.header import canonical_json_sha256
 
 
 EVALUATION_SERIES_CHECKPOINT_NAMES = ("initial", "middle", "final")

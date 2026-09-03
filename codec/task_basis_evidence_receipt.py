@@ -30,7 +30,7 @@ from codec.text_terminal_evaluation import (
     TextTerminalMetricsReceipt,
     text_terminal_metrics_receipt,
 )
-from src.data.header import (
+from src.data.task_basis_types import (
     Budget,
     PDF,
     Selection,

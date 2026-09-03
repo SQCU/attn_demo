@@ -4517,3 +4517,26 @@ throughput, training, or acceptance claim.
      is compared or transported across the forward/inverse boundary, whose
      coefficient slot order is owned separately. Traversal-local renumbering is
      therefore harmless, and no source change was made for this diagnosis.
+243. **CONTROLLER-ACCELERATOR-IMPORT-COUPLING-01 — the Mac artifact controller
+     imports GPU coefficient kernels before launching remote work.** The
+     documented `uv run --extra viz ... remote_experiment.py run` path imports
+     the evidence parser, then selection serialization, then `src.data.header`,
+     which imports Triton. A controller that only resolves configuration,
+     launches, mirrors, and verifies artifacts must not require accelerator
+     kernels on the Mac. Move receipt-schema parsing onto literal
+     transport/evidence products that do not import the coefficient runtime;
+     do not install Triton locally or add a missing-dependency fallback.
+
+     **Resolved statically on 2026-09-03.** Evidence, evaluation-report,
+     selection, presentation, training-trajectory, and checkpoint receipt
+     parsing now import their literal policy, discovery, artifact-identity, and
+     digest owners directly rather than the coefficient header.
+     `task_basis_types` keeps coefficient packet/layout
+     annotations under `TYPE_CHECKING`, so importing the literal PDF/budget
+     products does not load product-refinement kernels. Text OCR receipt parsing
+     likewise keeps the renderer arrival type under `TYPE_CHECKING` and imports
+     the renderer consumer only inside the actual artifact-consumption operation.
+     The `remote_experiment` controller import closure therefore contains no
+     `src.data.header` or Triton edge, with no dependency fallback or local
+     accelerator installation. No repository source or configuration was
+     executed.

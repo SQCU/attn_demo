@@ -23,7 +23,7 @@ from codec.task_basis_autoembedding import (
 from codec.task_basis_training_contract import (
     task_basis_training_contract,
 )
-from src.data.header import canonical_json_sha256
+from src.data.immutable_artifact_identity import canonical_json_sha256
 
 
 TaskBasisCheckpointPolicy: TypeAlias = Literal[

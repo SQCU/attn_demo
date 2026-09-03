@@ -9,7 +9,7 @@ from codec.task_basis_selection_serialization import (
     budget_from_value,
     pdf_from_value,
 )
-from src.data.header import (
+from src.data.task_basis_types import (
     Selection,
 )
 
