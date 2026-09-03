@@ -55,7 +55,6 @@
           },
           "dragon_curve_order": 10,
           "crinkle_resolution": 1024,
-          "maximum_sampling_points_per_call": 1048576,
           "channels": 3,
           "sampling_seed": 20260826,
           "dtype": "float32",

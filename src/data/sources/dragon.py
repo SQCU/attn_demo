@@ -2,7 +2,6 @@
 
 import math
 from collections.abc import Mapping
-from itertools import accumulate
 from typing import NamedTuple
 
 import torch
@@ -55,14 +54,12 @@ class DragonSourceConfiguration(NamedTuple):
 
     authority: DragonAcquisitionAuthority
     haar: FixedDragonHaarLevelLaw
-    maximum_sampling_points_per_call: int
 
 
 class DragonExecutionContext(NamedTuple):
     """Disposable renderer state which has no source-identity authority."""
 
     geometry: dragonviews.DragonExecutionGeometry
-    maximum_sampling_points_per_call: int
     device: torch.device
     dtype: torch.dtype
 
@@ -138,7 +135,6 @@ def dragon_source_configuration_from_mapping(
             },
             "dragon_curve_order": dragon_curve_order_value,
             "crinkle_resolution": crinkle_resolution_value,
-            "maximum_sampling_points_per_call": maximum_points_value,
             "channels": channels_value,
             "sampling_seed": sampling_seed_value,
             "dtype": "float32",
@@ -192,10 +188,6 @@ def dragon_source_configuration_from_mapping(
     crinkle_resolution = literal_integer(
         crinkle_resolution_value,
         "dragon crinkle resolution",
-    )
-    maximum_points = literal_integer(
-        maximum_points_value,
-        "dragon maximum sampling points per call",
     )
     channels = literal_integer(channels_value, "dragon channel count")
     sampling_seed = literal_integer(sampling_seed_value, "dragon sampling seed")
@@ -291,7 +283,6 @@ def dragon_source_configuration_from_mapping(
             geometry=geometry,
         ),
         haar=FixedDragonHaarLevelLaw(levels),
-        maximum_sampling_points_per_call=maximum_points,
     )
 
 
@@ -313,9 +304,6 @@ def open_source(
                 dragon_curve_order=authority.dragon_curve_order,
                 crinkle_resolution=authority.crinkle_resolution,
                 dtype=authority.scalar_dtype,
-            ),
-            maximum_sampling_points_per_call=(
-                configuration.maximum_sampling_points_per_call
             ),
             device=device,
             dtype=authority.scalar_dtype,
@@ -397,70 +385,6 @@ def dragon_document_shape(
             return shapes[int(source_identity) % len(shapes)]
 
 
-def sample_dragon_packed_raster_positions(
-    source: DragonSource,
-    documents: tuple[DragonHaarDocumentAuthority, ...],
-    flat_positions: torch.Tensor,
-    document_ids: torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate one packed relation of document-local raster positions."""
-
-    parameters = _dragon_documents_parameters(source, documents)
-    shapes = torch.tensor(
-        tuple(document.shape for document in documents),
-        dtype=torch.int64,
-        device=source.execution.device,
-    )
-    sampled_spans = []
-    point_count = flat_positions.shape[0]
-    maximum_points = source.execution.maximum_sampling_points_per_call
-    for start in range(0, point_count, maximum_points):
-        stop = min(point_count, start + maximum_points)
-        ordinals = flat_positions[start:stop].to(
-            dtype=torch.int64,
-            device=source.execution.device,
-        )
-        span_documents = document_ids[start:stop].to(
-            dtype=torch.int64,
-            device=source.execution.device,
-        )
-        span_shapes = shapes.index_select(0, span_documents)
-        heights = span_shapes[:, 0]
-        widths = span_shapes[:, 1]
-        columns = torch.remainder(ordinals, widths).to(source.execution.dtype)
-        rows = torch.div(ordinals, widths, rounding_mode="floor").to(
-            source.execution.dtype
-        )
-        height_values = heights.to(source.execution.dtype)
-        width_values = widths.to(source.execution.dtype)
-        xy = torch.stack(
-            (
-                (-1.0 + 2.0 * columns / (width_values - 1.0))
-                * (width_values / height_values).sqrt(),
-                (-1.0 + 2.0 * rows / (height_values - 1.0))
-                * (height_values / width_values).sqrt(),
-            ),
-            dim=1,
-        )
-        sampled_spans.append(
-            sample_dragon_points(
-                source,
-                parameters,
-                xy,
-                span_documents,
-            )
-        )
-    match sampled_spans:
-        case []:
-            return torch.empty(
-                (0, source.authority.channels),
-                dtype=source.execution.dtype,
-                device=source.execution.device,
-            )
-        case _:
-            return torch.cat(sampled_spans)
-
-
 def materialize_dragon_evaluation_sampled_fields(
     source: DragonSource,
     plan: DragonHaarSourcePlan,
@@ -469,38 +393,16 @@ def materialize_dragon_evaluation_sampled_fields(
     """Evaluate each complete procedural document in its terminal raster domain."""
 
     target_device = torch.device(device)
-    document_value_counts = plan.analysis_schedule.layer_document_value_counts[0]
     shapes = plan.source_shapes.to(
         dtype=torch.int64,
         device=target_device,
     )
-    raster_offsets = torch.tensor(
-        tuple(accumulate(document_value_counts, initial=0)),
-        dtype=torch.int64,
-        device=target_device,
-    )
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            len(plan.documents),
-            dtype=torch.int64,
-            device=target_device,
-        ),
-        torch.tensor(
-            document_value_counts,
-            dtype=torch.int64,
-            device=target_device,
-        ),
-    )
-    global_positions = torch.arange(
-        sum(document_value_counts),
-        dtype=torch.int64,
-        device=target_device,
-    )
-    values = sample_dragon_packed_raster_positions(
-        source,
-        plan.documents,
-        global_positions - raster_offsets.index_select(0, document_ids),
-        document_ids,
+    from src.data.dragon_field_triton import sample_packed_lattices
+
+    values = sample_packed_lattices(
+        source.execution.geometry,
+        _dragon_documents_parameters(source, plan.documents),
+        tuple(document.shape for document in plan.documents),
     )
     return PackedSampledFields(
         values.to(
@@ -554,24 +456,6 @@ def materialize_requested_dragon_haar_values(
             device=source.execution.device,
         ) - begin,
         acquisition_plan.analysis_schedule,
-    )
-
-
-def sample_dragon_points(
-    source: DragonSource,
-    parameters: torch.Tensor,
-    xy: torch.Tensor,
-    document_ids: torch.Tensor,
-) -> torch.Tensor:
-    """Evaluate packed points through the sole Triton device renderer."""
-
-    from src.data.dragon_field_triton import sample_at_packed
-
-    return sample_at_packed(
-        source.execution.geometry,
-        parameters,
-        xy,
-        document_ids,
     )
 
 
