@@ -1374,6 +1374,16 @@ Two comparison errors are also named so they are not reused as explanations:
     sorts instead of producing a selection.  The document cardinality is
     already immutable shape metadata on `blocks.document_offsets`; it must be
     read there without a tensor reduction or host synchronization.
+28. **HAAR-SYNTH-02 — vector-masked load from a scalar inverse-layer
+    origin.**  The first pushed execution of the packed inverse at revision
+    `cde9750a` completed one training update and reached checkpoint synthesis,
+    where Triton rejected `_unfold_packed_haar_layer_kernel`.  Its parent layer
+    step is one scalar shared by the launch, so
+    `layer_value_offsets + parent_step` is a scalar pointer; supplying the
+    per-output-row `live_rows & refined` block mask is ill-typed.  The origin
+    must be loaded once without a block mask and broadcast into the parent
+    arena row calculation.  This is a confirmed compile error, not numerical
+    or performance evidence for the inverse.
 
 ### Present finite-product chirplet errors
 
