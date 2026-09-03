@@ -1,0 +1,10 @@
+{
+  "schema": "attn-demo.lost-without-receipt/v1",
+  "time": "2026-09-03T23:07:13.281720+00:00",
+  "island": "nkcut2",
+  "run_name": "sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r19-797ddee9895d4249",
+  "invocation_sha256": "797ddee9895d4249b5ec37ed1c3a4702c360279e503c1309a57e9d1b70317173",
+  "configuration": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260903_r19.json",
+  "state": "lost_without_receipt",
+  "sync_error": null
+}

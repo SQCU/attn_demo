@@ -4540,3 +4540,22 @@ throughput, training, or acceptance claim.
      `src.data.header` or Triton edge, with no dependency fallback or local
      accelerator installation. No repository source or configuration was
      executed.
+244. **DETACHED-RUNTIME-ENVIRONMENT-PATH-01 — remote launch names `uv` but
+     does not place its installed directory on the detached process PATH.**
+     The exact `63605162` r19 launch reached the H200, created its immutable
+     job directory, and then exited before entering the producer with
+     `nohup: failed to run command 'uv': No such file or directory`. The
+     noninteractive transport PATH omits the user-local `uv` installation,
+     while the prepared project environment is already present at
+     `.venv/bin/python`. Both the producer and its workload must execute with
+     that one project-local interpreter. Do not encode a workstation user's
+     home directory, depend on interactive shell initialization, or add a
+     fallback interpreter search.
+
+     **Resolved statically on 2026-09-03.** Detached producer launch and the
+     nested accelerator workload now name `.venv/bin/python` directly. The
+     two command levels therefore use the same prepared runtime environment
+     without PATH discovery or a second dependency realization path. The
+     failed r19 receipt is retained as evidence; the next launch uses a fresh
+     r20 configuration and output identity. No repository source or
+     configuration was executed after this edit.

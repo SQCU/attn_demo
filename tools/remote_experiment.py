@@ -43,6 +43,7 @@ from tools.remote_session import (
     ExitedJob,
     IslandUnreachable,
     LostJob,
+    PROJECT_PYTHON,
     RemoteJob,
     RemoteStateTransportError,
     RunningJob,
@@ -674,12 +675,7 @@ def _controller_command(
     return (
         "env",
         f"CUDA_VISIBLE_DEVICES={cuda_visible_device}",
-        "uv",
-        "run",
-        "--frozen",
-        "--extra",
-        "viz",
-        "python",
+        PROJECT_PYTHON,
         _WORKLOAD_TOOL,
         repository_reference(paths.configuration.path),
     )

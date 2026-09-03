@@ -21,6 +21,7 @@ from typing import NamedTuple, Sequence, TypeAlias
 _IDENTITY_PATH = "/etc/machine-id"
 _JOB_ROOT = "runs/remote_experiments"
 _PROBE_TIMEOUT_SECONDS = 6
+PROJECT_PYTHON = ".venv/bin/python"
 _SSH_BASE = (
     "ssh",
     "-o",
@@ -199,10 +200,7 @@ def _producer_launch_command(
         for argument in ("--retained-root", root)
     )
     return (
-        "uv",
-        "run",
-        "--frozen",
-        "python",
+        PROJECT_PYTHON,
         "tools/remote_experiment.py",
         "produce",
         "--job-directory",
