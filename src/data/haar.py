@@ -192,43 +192,6 @@ def haar_rectangle_interval_weight_tl(
     return row_weight * column_weight
 
 
-@triton.jit
-def _requested_haar_rectangle_weights_kernel(
-    addresses,
-    row_starts,
-    row_stops,
-    column_starts,
-    column_stops,
-    raster_heights,
-    raster_widths,
-    level_counts,
-    output,
-    count,
-    INVERSE_SQRT2_TL: tl.constexpr,
-    MAXIMUM_LEVEL_COUNT: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    position = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = position < count
-    address = addresses + position * 4
-    weight = haar_rectangle_interval_weight_tl(
-        tl.load(address, mask=live, other=0).to(tl.int64),
-        tl.load(address + 1, mask=live, other=0).to(tl.int64),
-        tl.load(address + 2, mask=live, other=0).to(tl.int64),
-        tl.load(address + 3, mask=live, other=0).to(tl.int64),
-        tl.load(row_starts + position, mask=live, other=0).to(tl.int64),
-        tl.load(row_stops + position, mask=live, other=0).to(tl.int64),
-        tl.load(column_starts + position, mask=live, other=0).to(tl.int64),
-        tl.load(column_stops + position, mask=live, other=0).to(tl.int64),
-        tl.load(raster_heights + position, mask=live, other=1).to(tl.int64),
-        tl.load(raster_widths + position, mask=live, other=1).to(tl.int64),
-        tl.load(level_counts + position, mask=live, other=0).to(tl.int64),
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    tl.store(output + position, weight, mask=live)
-
-
 class PackedHaarAnalysisSchedule(NamedTuple):
     """Source-neutral packed low/low layers for heterogeneous Haar depths."""
 
@@ -1009,64 +972,6 @@ def synthesize_packed_haar_coefficients_(
         )
 
 
-def requested_haar_rectangle_weights(
-    addresses: torch.Tensor,
-    row_starts: torch.Tensor,
-    row_stops: torch.Tensor,
-    column_starts: torch.Tensor,
-    column_stops: torch.Tensor,
-    *,
-    raster_height: int | torch.Tensor,
-    raster_width: int | torch.Tensor,
-    levels: int | torch.Tensor,
-    maximum_level_count: int,
-) -> torch.Tensor:
-    """Sum exact Haar weights over aligned half-open raster rectangles.
-
-    The reduction follows unary odd-tail carries algebraically and never
-    expands rectangle area. Each input row is one explicit address/rectangle
-    incidence; rectangles outside that address's support contribute zero.
-    """
-
-    count = addresses.shape[0]
-    output = torch.empty(count, dtype=torch.float32, device=addresses.device)
-    if count == 0:
-        return output
-    address_values = addresses.to(torch.int64).contiguous()
-    row_start_values = row_starts.to(torch.int64).contiguous()
-    row_stop_values = row_stops.to(torch.int64).contiguous()
-    column_start_values = column_starts.to(torch.int64).contiguous()
-    column_stop_values = column_stops.to(torch.int64).contiguous()
-    basis_rounds = address_values[:, 0]
-    heights = torch.as_tensor(
-        raster_height, dtype=torch.int64, device=addresses.device
-    ).expand_as(basis_rounds).contiguous()
-    widths = torch.as_tensor(
-        raster_width, dtype=torch.int64, device=addresses.device
-    ).expand_as(basis_rounds).contiguous()
-    level_values = torch.as_tensor(
-        levels, dtype=torch.int64, device=addresses.device
-    ).expand_as(basis_rounds).contiguous()
-    block = 256
-    _requested_haar_rectangle_weights_kernel[(triton.cdiv(count, block),)](
-        address_values,
-        row_start_values,
-        row_stop_values,
-        column_start_values,
-        column_stop_values,
-        heights,
-        widths,
-        level_values,
-        output,
-        count,
-        INVERSE_SQRT2_TL=INVERSE_SQRT2,
-        MAXIMUM_LEVEL_COUNT=maximum_level_count,
-        BLOCK=block,
-        num_warps=8,
-    )
-    return output
-
-
 __all__ = [
     "INVERSE_SQRT2",
     "accumulate_packed_haar_coefficients_",
@@ -1075,6 +980,5 @@ __all__ = [
     "PackedHaarAnalysisSchedule",
     "butterfly_fold",
     "butterfly_unfold",
-    "requested_haar_rectangle_weights",
     "synthesize_packed_haar_coefficients_",
 ]

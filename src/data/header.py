@@ -76,7 +76,6 @@ from .haar import (
     INVERSE_SQRT2,
     packed_haar_analysis_schedule,
     PackedHaarAnalysisSchedule,
-    requested_haar_rectangle_weights,
     synthesize_packed_haar_coefficients_,
 )
 from .selected_haar_rectangle_accumulation import (
@@ -666,7 +665,6 @@ __all__ = [
     "restore_finite_product_requested_source_blocks",
     "accumulate_packed_haar_coefficients_",
     "accumulate_selected_dyadic_haar_rectangle_event_tl",
-    "requested_haar_rectangle_weights",
     "synthesize_packed_haar_coefficients_",
     "critical_epsilon_field",
     "refinement_topology",
