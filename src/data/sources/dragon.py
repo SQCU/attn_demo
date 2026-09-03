@@ -9,11 +9,10 @@ import torch
 from codec.literal_numeric import literal_integer, literal_real
 from src.data.sources import dragonviews
 from src.data.header import (
-    analyze_requested_haar_support,
+    analyze_requested_haar_sampled_fields,
     HaarTaskBasisValueRequest,
     PackedSampledFields,
     packed_sampled_field_geometry,
-    requested_packed_haar_raster_support,
 )
 
 
@@ -497,7 +496,14 @@ def materialize_requested_dragon_haar_values(
     plan: DragonHaarSourcePlan,
     request: HaarTaskBasisValueRequest,
 ) -> torch.Tensor:
-    """Evaluate a selected Haar request through one packed Dragon support."""
+    """Analyze selected rows from one dense request-active Dragon field pack.
+
+    A complete compact selection contains the mandatory stage-zero floor for
+    every planned document. Bounded acquisition chunks and value overlays may
+    nevertheless present only a document subset here, so the source projects
+    that active subset before materializing its necessarily complete native
+    fields for the shared selected-row Haar reduction.
+    """
 
     request_document_ids = request.document_ids.to(
         dtype=torch.int64,
@@ -519,34 +525,21 @@ def materialize_requested_dragon_haar_values(
         plan.documents[position]
         for position in active_document_ids.to(device="cpu").tolist()
     )
-    shapes = torch.tensor(
-        tuple(document.shape for document in active_documents),
-        dtype=torch.int64,
-        device=source.execution.device,
-    )
     levels = torch.tensor(
         tuple(document.levels for document in active_documents),
         dtype=torch.int64,
         device=source.execution.device,
     )
-    support = requested_packed_haar_raster_support(
-        request.addresses.to(device=source.execution.device),
-        local_document_ids,
-        shapes,
-        levels,
-    )
-    sampled = sample_dragon_packed_raster_positions(
+    sampled_fields = materialize_dragon_evaluation_sampled_fields(
         source,
-        active_documents,
-        support.raster_positions,
-        support.raster_document_ids,
+        DragonHaarSourcePlan(active_documents),
+        source.execution.device,
     )
-    return analyze_requested_haar_support(
-        sampled.index_select(0, support.support_raster_positions),
-        support.support_row_ids,
-        support.support_weights,
-        support.support_offsets,
-        support.requested_row_inverse,
+    return analyze_requested_haar_sampled_fields(
+        sampled_fields,
+        request.addresses,
+        local_document_ids,
+        levels,
     )
 
 
