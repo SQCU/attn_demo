@@ -2174,6 +2174,34 @@ layout was connected and is frozen here before intervention:
 The interventions below were made only after their algorithms were named in
 the ledger above:
 
+- Revision `b241be52` closes **COMPLETE-VALUE-CAPACITY-01**. The complete
+  value fold consumes the source plan's declared scalar capacity and no longer
+  reduces coefficient-row validity or synchronizes a device maximum to size
+  its allocation.
+- Revision `d31ecb04` closes **EPSILON-PDF-DRAW-VALIDATION-01**,
+  **BUDGET-CARDINALITY-01**, **EPSILON-MEASURE-COMPACTION-01**, and
+  **PDF-PRODUCT-NOMENCLATURE-01**. One generic immutable
+  `Selection(pdf, budget)` crosses configuration, compact and explicit race,
+  realized-source, evaluation, artifact, and trajectory boundaries. The five
+  policy cases have short names, and the producer hierarchy, second realized
+  selection carrier, parallel report fields, staging field names, old JSON
+  keys, old case literals, aliases, and fallbacks are deleted. Budget
+  allocation consumes its retained race shape. The budget pushforward retains
+  device-side compact logical offsets inside a host-known maximum-capacity
+  allocation, with absent atoms bijected to unread physical slack. Epsilon
+  integration uses one stride-aware fp64 ragged fold per present edge; it does
+  not materialize edge/atom pairs, host-size a cover loop, or revalidate
+  construction-owned graph and measure facts on each draw. Evaluation,
+  trajectory, and source-form wire identities advance to v26, v30, and v5.
+  The exact pushed revision compiled locally; a clean disposable ws-2 worktree
+  imported Torch 2.13.0, Triton 3.7.1, the shared header and configuration
+  path, and round-tripped both uniform and log-linear `pdf`/`budget` policies.
+  The worktree was removed after collection.
+- **PDF-STAGE-MAX-01**, **DENSE-PDF-DISCONNECTED-01**,
+  **SOURCE-OWNED-PDF-DOMAIN-01**, and
+  **COMPACT-REPEATED-SEGMENT-01** remain open. `PriorPDF` is only the short
+  policy name; this revision does not claim that the still-audio-only external
+  prior is total over a joint source population.
 - Revision `3d9b1a07` closes **CHIRP-BLOCK-02** by deleting the second
   uniqueness, inverse, and replay relation for already disjoint fixed blocks.
 - Revision `f1c619ad` closes **LOSS-ACTIVE-01** by reducing the
