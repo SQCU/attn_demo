@@ -256,13 +256,13 @@ def reduce_authored_text_native_cell_densities(
     scene_bases = scene.integer_offsets[:documents]
     glyph_counts = scene.integer_values.index_select(0, scene_bases + 2)
     glyph_offsets = torch.cat((glyph_counts.new_zeros(1), glyph_counts.cumsum(0)))
-    # Authored scene allocation reserves ``15 + 3G + 8P`` integers per
-    # document with ``P >= G``.  The tensor's physical extent therefore gives
-    # a host-known upper bound on glyph rows without reading the authored
-    # device count.  Artifact construction similarly retains the maximum
-    # sparse coverage extent of one glyph.
+    # Authored scene allocation reserves ``15 + 3G`` integers per document.
+    # The tensor's physical extent therefore gives a host-known upper bound on
+    # glyph rows without reading the authored device count. Artifact
+    # construction similarly retains the maximum sparse coverage extent of one
+    # glyph.
     glyph_capacity = max(
-        (scene.integer_values.shape[0] - 15 * documents) // 11,
+        (scene.integer_values.shape[0] - 15 * documents) // 3,
         1,
     )
     maximum_candidate_capacity = max(

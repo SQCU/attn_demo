@@ -1,9 +1,9 @@
-"""Public text authoring composed from explicit tensor relations.
+"""Public coefficient-native text authoring from explicit tensor relations.
 
 Recovered from e2f3a8c7.  Only the obsolete torch-library shader binding was
-removed: callers now invoke this text-owned operation with explicit artifact
-and workspace slabs.  The segmented layout and BVH construction are otherwise
-the reviewed implementation.
+removed: callers invoke this text-owned operation with explicit artifact and
+workspace slabs.  The authored relation contains only layout and glyph records;
+spatial acceleration belongs to a terminal renderer that consumes it.
 """
 
 from typing import NamedTuple
@@ -12,7 +12,6 @@ import torch
 import triton
 
 from ..text_scene_artifact import TextSceneArtifact
-from .text_bvh_triton import build_text_bvh_out
 from .text_layout_segments_triton import (
     measure_text_characters_out,
     measure_text_glyphs_out,
@@ -49,7 +48,7 @@ class TextSceneAuthoringContext(NamedTuple):
 
 
 class AuthoredTextScene(NamedTuple):
-    """Preallocated exact glyph-layout and BVH relation."""
+    """Preallocated exact text-layout and glyph relation."""
 
     integer_values: torch.Tensor
     integer_offsets: torch.Tensor
@@ -58,15 +57,11 @@ class AuthoredTextScene(NamedTuple):
 def allocate_authored_text_scene(
     records: PackedTextRecords,
 ) -> AuthoredTextScene:
-    """Allocate a lossless page/BVH bound derived from selected record bytes."""
+    """Allocate a lossless layout/glyph bound from selected record bytes."""
 
     documents = records.source_identities.shape[0]
     glyph_capacities = records.offsets.diff().to(torch.int64).clamp_min(1)
-    leaf_capacities = glyph_capacities - 1
-    for shift in (1, 2, 4, 8, 16, 32):
-        leaf_capacities |= torch.bitwise_right_shift(leaf_capacities, shift)
-    leaf_capacities += 1
-    document_capacities = 15 + glyph_capacities * 3 + leaf_capacities * 8
+    document_capacities = 15 + glyph_capacities * 3
     integer_offsets = torch.cat((
         document_capacities.new_zeros(1), document_capacities.cumsum(0)
     ))
@@ -85,7 +80,7 @@ def author_text_scene(
     context: TextSceneAuthoringContext,
     output: AuthoredTextScene,
 ):
-    """Author complete-content text layout and its BVH into ``output``."""
+    """Author complete-content text layout and glyphs into ``output``."""
 
     artifact = context.artifact
     workspace = context.workspace
@@ -348,14 +343,6 @@ def author_text_scene(
         documents,
         BLOCK=document_block,
         num_warps=4,
-    )
-    build_text_bvh_out[(documents,)](
-        artifact.glyph_phase_boxes,
-        document_integer_values,
-        document_integer_offsets,
-        documents=documents,
-        BLOCK=256,
-        num_warps=8,
     )
 
 
