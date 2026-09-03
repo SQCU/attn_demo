@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-import math
 from typing import NamedTuple
 
 import torch
@@ -24,13 +23,16 @@ from .header import (
     empty_geometry_payload_rows,
     finite_product_chirplet_functional_from_mapping,
     integer_range,
+    packed_owner_ids,
+    packed_owner_local_positions,
     packed_sampled_field_geometry,
 )
 from .parametric_scenegraph import (
+    PackedParametricSceneSamples,
     ParametricSceneConfig,
-    ParametricSceneSample,
+    pack_parametric_scene_samples,
     parametric_scene_config_from_mapping,
-    render_parametric_volume_positions,
+    render_packed_motion_depth_max,
     sample_parametric_scene,
 )
 
@@ -124,162 +126,81 @@ def open_motion_chirplet_source(
             raise TypeError(f"unsupported motion dataset {unsupported!r}")
 
 
-def _motion_clean_field_positions(
-    sample: ParametricSceneSample,
+def _packed_motion_field_positions(
+    scenes: PackedParametricSceneSamples,
+    field_domain_extents: torch.Tensor,
+    document_offsets: torch.Tensor,
+    document_positions: torch.Tensor,
     field_positions: torch.Tensor,
-    device: torch.device,
 ) -> torch.Tensor:
-    """Evaluate the exact depth-max/bilinear field at selected coordinates."""
+    """Render the exact packed depth-max/bilinear acquisition functional."""
 
-    positions = field_positions.to(dtype=torch.int64, device=device)
-    match positions.shape[0]:
-        case 0:
-            return torch.empty(
-                (0, MOTION_RUNTIME_SCALAR_COUNT),
-                dtype=torch.float32,
-                device=device,
-            )
-        case _:
-            pass
-    _, field_height, field_width = sample.support_extents
-    volume_depth, volume_height, volume_width = sample.volume_extents
-    field_plane_extent = field_height * field_width
-    time_positions = torch.div(
-        positions,
-        field_plane_extent,
-        rounding_mode="floor",
-    )
-    field_plane_positions = torch.remainder(positions, field_plane_extent)
-    field_rows = torch.div(
-        field_plane_positions,
-        field_width,
-        rounding_mode="floor",
-    )
-    field_columns = torch.remainder(field_plane_positions, field_width)
-    source_rows = (
-        (field_rows.to(torch.float32) + 0.5)
-        * (float(volume_height) / float(field_height))
-        - 0.5
-    )
-    source_columns = (
-        (field_columns.to(torch.float32) + 0.5)
-        * (float(volume_width) / float(field_width))
-        - 0.5
-    )
-    upper_rows = torch.floor(source_rows).to(torch.int64)
-    left_columns = torch.floor(source_columns).to(torch.int64)
-    lower_rows = upper_rows + 1
-    right_columns = left_columns + 1
-    lower_weights = source_rows - upper_rows.to(source_rows.dtype)
-    right_weights = source_columns - left_columns.to(source_columns.dtype)
-    upper_weights = 1.0 - lower_weights
-    left_weights = 1.0 - right_weights
-    support_rows = torch.stack(
-        (upper_rows, upper_rows, lower_rows, lower_rows),
-        dim=1,
-    ).clamp(0, volume_height - 1)
-    support_columns = torch.stack(
-        (left_columns, right_columns, left_columns, right_columns),
-        dim=1,
-    ).clamp(0, volume_width - 1)
-    support_weights = torch.stack(
-        (
-            upper_weights * left_weights,
-            upper_weights * right_weights,
-            lower_weights * left_weights,
-            lower_weights * right_weights,
-        ),
-        dim=1,
-    )
-    native_plane_extent = volume_height * volume_width
-    support_keys = (
-        time_positions[:, None] * native_plane_extent
-        + support_rows * volume_width
-        + support_columns
-    )
-    unique_support_keys, support_inverse = torch.unique(
-        support_keys.reshape(-1),
-        sorted=True,
-        return_inverse=True,
-    )
-    support_times = torch.div(
-        unique_support_keys,
-        native_plane_extent,
-        rounding_mode="floor",
-    )
-    native_positions = torch.remainder(
-        unique_support_keys,
-        native_plane_extent,
-    )
-    depth_positions = torch.arange(
-        volume_depth,
+    positions = field_positions.to(dtype=torch.int64)
+    selected_document_positions = document_positions.to(
         dtype=torch.int64,
-        device=device,
+        device=positions.device,
     )
-    rendered = render_parametric_volume_positions(
-        sample,
-        support_times.repeat_interleave(volume_depth),
-        (
-            native_positions.repeat_interleave(volume_depth)
-            + depth_positions.repeat(unique_support_keys.shape[0])
-            * native_plane_extent
-        ),
-        device,
-    ).reshape(unique_support_keys.shape[0], volume_depth, 3).amax(1)
-    support_values = rendered.index_select(
-        0,
-        support_inverse,
-    ).reshape(positions.shape[0], 4, MOTION_RUNTIME_SCALAR_COUNT)
-    return (
-        support_values * support_weights[:, :, None]
-    ).sum(1).clamp(0.0, 1.0)
-
-
-def _motion_field_positions(
-    sample: ParametricSceneSample,
-    field_positions: torch.Tensor,
-    device: torch.device,
-) -> torch.Tensor:
-    """Apply the one coordinate-addressable motion acquisition functional."""
-
-    positions = field_positions.to(dtype=torch.int64, device=device)
-    field = _motion_clean_field_positions(sample, positions, device)
+    selected_document_offsets = document_offsets.to(
+        dtype=torch.int64,
+        device=positions.device,
+    )
+    field = render_packed_motion_depth_max(
+        scenes,
+        selected_document_offsets,
+        selected_document_positions,
+        positions,
+        field_domain_extents,
+    )
+    active_documents = packed_owner_ids(selected_document_offsets)
+    selected_documents = selected_document_positions.index_select(
+        0, active_documents
+    )
     lane_counters = (
         positions[:, None] * MOTION_RUNTIME_SCALAR_COUNT
         + torch.arange(
             MOTION_RUNTIME_SCALAR_COUNT,
             dtype=torch.int64,
-            device=device,
+            device=positions.device,
         )[None]
     )
+    source_identities = scenes.source_identities.index_select(
+        0, selected_documents
+    )
+    sampling_seeds = scenes.sampling_seeds.index_select(0, selected_documents)
     first_uniforms = counter_uniforms(
-        sample.source_identity,
-        sample.sampling_seed,
+        source_identities[:, None],
+        sampling_seeds[:, None],
         7407,
         lane_counters,
     )
     second_uniforms = counter_uniforms(
-        sample.source_identity,
-        sample.sampling_seed,
+        source_identities[:, None],
+        sampling_seeds[:, None],
         7408,
         lane_counters,
     )
     noise = box_muller_normal(
         first_uniforms,
         second_uniforms,
-    ).to(field.dtype) * sample.noise_standard_deviation
+    ).to(field.dtype) * scenes.noise_standard_deviations.index_select(
+        0, selected_documents
+    )[:, None]
     receiver_live = counter_uniforms(
-        sample.source_identity,
-        sample.sampling_seed,
+        source_identities,
+        sampling_seeds,
         7409,
         positions,
-    ).ge(sample.receiver_dropout_probability)
+    ).ge(
+        scenes.receiver_dropout_probabilities.index_select(
+            0, selected_documents
+        )
+    )
     return (field + noise).clamp(0.0, 1.0) * receiver_live[:, None]
 
 
 def acquire_requested_motion_source_values(
     planned: FiniteProductSourceDocumentPlan[
-        tuple[ParametricSceneSample, ...],
+        PackedParametricSceneSamples,
         FiniteProductChirpletAnalysisPlan,
     ],
     relation: PackedFiniteProductRequestedSourceBlockPlan,
@@ -287,25 +208,13 @@ def acquire_requested_motion_source_values(
 ) -> PackedSampledFields:
     """Render the request's packed block-local motion positions."""
 
-    values = torch.empty(
-        (
-            relation.source_domain_ordinals.shape[0],
-            MOTION_RUNTIME_SCALAR_COUNT,
-        ),
-        dtype=torch.float32,
-        device=device,
+    values = _packed_motion_field_positions(
+        planned.source_authority,
+        planned.field_geometry.domain_extents,
+        relation.geometry.document_offsets,
+        relation.document_positions,
+        relation.source_domain_ordinals.to(device=device),
     )
-    for active_document, document in enumerate(
-        relation.document_positions.to(device="cpu").tolist()
-    ):
-        sample = planned.source_authority[document]
-        start = relation.geometry.document_offsets[active_document]
-        stop = relation.geometry.document_offsets[active_document + 1]
-        values[start:stop] = _motion_field_positions(
-            sample,
-            relation.source_domain_ordinals[start:stop],
-            device,
-        )
     return PackedSampledFields(
         values=values,
         geometry=relation.geometry,
@@ -314,30 +223,30 @@ def acquire_requested_motion_source_values(
 
 def materialize_motion_evaluation_sampled_fields(
     planned: FiniteProductSourceDocumentPlan[
-        tuple[ParametricSceneSample, ...],
+        PackedParametricSceneSamples,
         FiniteProductChirpletAnalysisPlan,
     ],
     device: torch.device,
 ) -> PackedSampledFields:
     """Acquire the complete motion field at an explicit interpretation boundary."""
 
-    counts = tuple(
-        math.prod(sample.support_extents)
-        for sample in planned.source_authority
-    )
-    values = torch.empty(
-        (sum(counts), MOTION_RUNTIME_SCALAR_COUNT),
-        dtype=torch.float32,
+    document_positions = torch.arange(
+        planned.field_geometry.domain_extents.shape[0],
+        dtype=torch.int64,
         device=device,
     )
-    start = 0
-    for sample, count in zip(planned.source_authority, counts, strict=True):
-        values[start:start + count] = _motion_field_positions(
-            sample,
-            torch.arange(count, dtype=torch.int64, device=device),
-            device,
-        )
-        start += count
+    documents = packed_owner_ids(planned.field_geometry.document_offsets)
+    ordinals = packed_owner_local_positions(
+        planned.field_geometry.document_offsets,
+        documents,
+    )
+    values = _packed_motion_field_positions(
+        planned.source_authority,
+        planned.field_geometry.domain_extents,
+        planned.field_geometry.document_offsets,
+        document_positions,
+        ordinals.to(device=device),
+    )
     return PackedSampledFields(values, planned.field_geometry)
 
 
@@ -350,7 +259,7 @@ def plan_motion_chirplet_source(
     *,
     complete_frontier: bool,
 ) -> FiniteProductSourceDocumentPlan[
-    tuple[ParametricSceneSample, ...],
+    PackedParametricSceneSamples,
     FiniteProductChirpletAnalysisPlan,
 ]:
     """Sample deterministic source authority and compile structure only."""
@@ -401,7 +310,14 @@ def plan_motion_chirplet_source(
                 *planning_operands, descriptor_width=descriptor_width
             )
     return FiniteProductSourceDocumentPlan(
-        source_authority=samples,
+        source_authority=pack_parametric_scene_samples(
+            samples,
+            device,
+            volume_depth_capacity=source.scene.volume_extent_ranges[0][1],
+            background_count_capacity=(
+                source.scene.background_scatterer_count_range[1]
+            ),
+        ),
         field_geometry=geometry,
         task_basis=task_basis,
         source_identities=torch.as_tensor(

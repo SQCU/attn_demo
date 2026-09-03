@@ -15,12 +15,19 @@ import math
 from typing import NamedTuple
 
 import torch
-
 from codec.literal_numeric import literal_integer
-import torch.nn.functional as torch_functional
 
 from data.amongus_volumes import opus_a_volume, opus_b_volume
-from .header import float_range, integer_range, mixed_stream_seed
+from .header import (
+    exclusive_prefix_offsets,
+    float_range,
+    integer_range,
+    mixed_stream_seed,
+)
+from .parametric_scenegraph_triton import (
+    render_packed_motion_depth_max,
+    render_packed_parametric_positions,
+)
 
 
 class ParametricSceneConfig(NamedTuple):
@@ -68,6 +75,36 @@ class ParametricSceneSample(NamedTuple):
     noise_standard_deviation: float
     receiver_dropout_probability: float
     sampling_seed: int
+    volume_depth_capacity: int
+    background_count_capacity: int
+
+
+class PackedParametricSceneSamples(NamedTuple):
+    """Immutable device operands for document-aware coordinate rendering."""
+
+    source_identities: torch.Tensor
+    sampling_seeds: torch.Tensor
+    volume_extents: torch.Tensor
+    volume_offsets: torch.Tensor
+    volume_reflectivities: torch.Tensor
+    inverse_target_rotations: torch.Tensor
+    target_translations: torch.Tensor
+    target_scales: torch.Tensor
+    trajectory_phases: torch.Tensor
+    trajectory_amplitudes: torch.Tensor
+    trajectory_periods: torch.Tensor
+    pivot_ys: torch.Tensor
+    target_gains: torch.Tensor
+    target_rgbs: torch.Tensor
+    background_offsets: torch.Tensor
+    background_positions: torch.Tensor
+    background_scales: torch.Tensor
+    background_reflectivities: torch.Tensor
+    background_rgbs: torch.Tensor
+    noise_standard_deviations: torch.Tensor
+    receiver_dropout_probabilities: torch.Tensor
+    volume_depth_capacity: int
+    background_count_capacity: int
 
 
 
@@ -340,6 +377,8 @@ def sample_parametric_scene(
             device,
         ),
         sampling_seed=seed,
+        volume_depth_capacity=config.volume_extent_ranges[0][1],
+        background_count_capacity=config.background_scatterer_count_range[1],
     )
 
 
@@ -617,22 +656,118 @@ def _rotation_matrix(angles: torch.Tensor) -> torch.Tensor:
     return rz @ ry @ rx
 
 
-def _background_values(
-    sample: ParametricSceneSample,
-    coordinates: torch.Tensor,
-) -> torch.Tensor:
-    difference = (
-        coordinates[..., None, :]
-        - sample.background_positions
-    ) / sample.background_scales
-    weights = (
-        torch.exp(-0.5 * difference.square().sum(-1))
-        * sample.background_reflectivities
+def pack_parametric_scene_samples(
+    samples: tuple[ParametricSceneSample, ...],
+    device: torch.device,
+    *,
+    volume_depth_capacity: int,
+    background_count_capacity: int,
+) -> PackedParametricSceneSamples:
+    """Resolve variable scene relations once into one packed render product."""
+
+    volume_extents = torch.tensor(
+        tuple(sample.volume_extents for sample in samples),
+        dtype=torch.int64,
+        device=device,
     )
-    return (
-        weights[..., None]
-        * sample.background_rgb
-    ).sum(-2)
+    volume_offsets = exclusive_prefix_offsets(torch.prod(volume_extents, dim=1))
+    background_counts = torch.tensor(
+        tuple(sample.background_positions.shape[0] for sample in samples),
+        dtype=torch.int64,
+        device=device,
+    )
+    background_offsets = exclusive_prefix_offsets(background_counts)
+    return PackedParametricSceneSamples(
+        source_identities=torch.tensor(
+            tuple(sample.source_identity for sample in samples),
+            dtype=torch.int64,
+            device=device,
+        ),
+        sampling_seeds=torch.tensor(
+            tuple(sample.sampling_seed for sample in samples),
+            dtype=torch.int64,
+            device=device,
+        ),
+        volume_extents=volume_extents,
+        volume_offsets=volume_offsets,
+        volume_reflectivities=torch.cat(
+            tuple(
+                _reflectivity_volume(sample, device).reshape(-1)
+                for sample in samples
+            )
+        ),
+        inverse_target_rotations=torch.stack(
+            tuple(
+                _rotation_matrix(sample.target_rotation).transpose(0, 1)
+                for sample in samples
+            )
+        ),
+        target_translations=torch.stack(
+            tuple(sample.target_translation for sample in samples)
+        ),
+        target_scales=torch.stack(tuple(sample.target_scale for sample in samples)),
+        trajectory_phases=torch.stack(
+            tuple(sample.trajectory_phases for sample in samples)
+        ),
+        trajectory_amplitudes=torch.stack(
+            tuple(sample.trajectory_amplitudes for sample in samples)
+        ),
+        trajectory_periods=torch.stack(
+            tuple(sample.trajectory_periods for sample in samples)
+        ),
+        pivot_ys=torch.tensor(
+            tuple(sample.pivot_y for sample in samples),
+            dtype=torch.float32,
+            device=device,
+        ),
+        target_gains=torch.tensor(
+            tuple(sample.target_gain for sample in samples),
+            dtype=torch.float32,
+            device=device,
+        ),
+        target_rgbs=torch.stack(tuple(sample.target_rgb for sample in samples)),
+        background_offsets=background_offsets,
+        background_positions=torch.cat(
+            tuple(sample.background_positions for sample in samples)
+        ),
+        background_scales=torch.cat(
+            tuple(sample.background_scales for sample in samples)
+        ),
+        background_reflectivities=torch.cat(
+            tuple(sample.background_reflectivities for sample in samples)
+        ),
+        background_rgbs=torch.cat(
+            tuple(sample.background_rgb for sample in samples)
+        ),
+        noise_standard_deviations=torch.tensor(
+            tuple(sample.noise_standard_deviation for sample in samples),
+            dtype=torch.float32,
+            device=device,
+        ),
+        receiver_dropout_probabilities=torch.tensor(
+            tuple(sample.receiver_dropout_probability for sample in samples),
+            dtype=torch.float32,
+            device=device,
+        ),
+        volume_depth_capacity=volume_depth_capacity,
+        background_count_capacity=background_count_capacity,
+    )
+
+
+def render_packed_parametric_volume_positions(
+    scenes: PackedParametricSceneSamples,
+    documents: torch.Tensor,
+    time_positions: torch.Tensor,
+    volume_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Render one device-packed relation of document/native-volume positions."""
+
+    return render_packed_parametric_positions(
+        scenes,
+        documents.to(dtype=torch.int64, device=volume_positions.device),
+        time_positions.to(dtype=torch.int64, device=volume_positions.device),
+        volume_positions,
+    )
 
 
 def render_parametric_volume_positions(
@@ -649,52 +784,17 @@ def render_parametric_volume_positions(
     """
 
     positions = volume_positions.to(dtype=torch.int64, device=device)
-    times = time_positions.to(dtype=torch.int64, device=device)
-    match positions.shape[0]:
-        case 0:
-            return torch.empty((0, 3), dtype=torch.float32, device=device)
-        case _:
-            pass
-
-    volume = _reflectivity_volume(sample, device)
-    depth, height, width = sample.volume_extents
-    plane_extent = height * width
-    z_ordinals = torch.div(positions, plane_extent, rounding_mode="floor")
-    plane_positions = torch.remainder(positions, plane_extent)
-    y_ordinals = torch.div(plane_positions, width, rounding_mode="floor")
-    x_ordinals = torch.remainder(plane_positions, width)
-    coordinates = torch.stack(
-        (
-            (x_ordinals.to(torch.float32) + 0.5) / width,
-            (y_ordinals.to(torch.float32) + 0.5) / height,
-            (z_ordinals.to(torch.float32) + 0.5) / depth,
+    return render_packed_parametric_volume_positions(
+        pack_parametric_scene_samples(
+            (sample,),
+            device,
+            volume_depth_capacity=sample.volume_depth_capacity,
+            background_count_capacity=sample.background_count_capacity,
         ),
-        dim=1,
+        torch.zeros_like(positions),
+        time_positions,
+        positions,
     )
-    time = times.to(torch.float32)
-    angle = (
-        2.0 * math.pi * time[:, None] / sample.trajectory_periods[None]
-        + sample.trajectory_phases[None]
-    )
-    displacement = sample.trajectory_amplitudes[None] * angle.sin()
-    displacement[:, 1] = sample.trajectory_amplitudes[1] * angle[:, 1].sin().abs()
-    world = coordinates - 0.5 - sample.target_translation[None] - displacement
-    centred_y = world[..., 1] - sample.pivot_y
-    world[..., 0] = world[..., 0] - sample.trajectory_amplitudes[0] * angle[:, 0].sin() * centred_y
-    world[..., 2] = world[..., 2] - sample.trajectory_amplitudes[2] * angle[:, 2].sin() * centred_y
-    inverse_rotation = _rotation_matrix(sample.target_rotation).transpose(0, 1)
-    source_coordinates = torch.einsum("ij,nj->ni", inverse_rotation, world)
-    source_coordinates = source_coordinates / sample.target_scale[None] + 0.5
-    grid = source_coordinates[..., (0, 1, 2)] * 2.0 - 1.0
-    target_reflectivity = torch_functional.grid_sample(
-        volume[None, None],
-        grid[None, None, None],
-        mode="bilinear",
-        padding_mode="zeros",
-        align_corners=False,
-    )[0, 0, 0, 0] * sample.target_gain
-    target = target_reflectivity[:, None] * sample.target_rgb
-    return (target + _background_values(sample, coordinates)).clamp_min(0.0)
 
 
 def render_parametric_volume_at_times(
@@ -719,9 +819,13 @@ def render_parametric_volume_at_times(
 
 
 __all__ = [
+    "PackedParametricSceneSamples",
     "ParametricSceneConfig",
     "ParametricSceneSample",
+    "pack_parametric_scene_samples",
     "parametric_scene_config_from_mapping",
+    "render_packed_parametric_volume_positions",
+    "render_packed_motion_depth_max",
     "render_parametric_volume_at_times",
     "render_parametric_volume_positions",
     "sample_parametric_scene",

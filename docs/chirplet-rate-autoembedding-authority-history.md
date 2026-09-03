@@ -1775,15 +1775,49 @@ layout was connected and is frozen here before intervention:
     standalone bounded autoembedding trainer. They are not duplicate Python
     definitions. No implementation intervention was made; the mistaken
     deletion agenda is withdrawn.
-56. **CHIRP-MANDATORY-01 — mandatory cardinality substituted for mandatory
-    identity.** `select_compact_finite_product_task_basis_layout` seeds closure
-    only with coefficient rows present in the sampled PDF race prefix.
-    `mandatory_row_counts` increases the prefix bound but never contributes the
-    actual stage-zero emission identities. A zero-mass or late-proposed source
-    root can therefore be absent from both closure and the selected layout.
-    Compact finite-product layout must retain the source-owned mandatory root
-    relation and union those identities with proposals before ancestor closure;
-    a count is allocation geometry, not membership.
+56. **WITHDRAWN-CHIRP-MANDATORY-01 — unconditional stage-zero lowering was
+    overlooked.** The earlier diagnosis claimed that
+    `mandatory_row_counts` was the only mechanism preserving mandatory
+    stage-zero rows. That reading stopped before
+    `_compact_emission_closure_nodes`: for every stage-zero emission, that
+    function already returns its entire Cartesian node domain independently of
+    the sampled prefix. The later emission-lowering loop visits every emission
+    and expands every within-node row. Therefore zero-mass and late-proposed
+    stage-zero rows were already present. Adding a second mandatory-emission
+    identity product would duplicate membership rather than repair it. The
+    diagnosis and its proposed intervention are withdrawn.
+57. **PDF-05 — dense complete-row race fully sorted for a bounded prefix.**
+    `_dense_complete_coefficient_row_pdf_race_prefix` correctly must inspect
+    every mass of an arbitrary opaque dense PDF, but it passes all complete
+    rows through the full ragged merge ordering even though only
+    `max(budget, mandatory_floor) + 1` arrivals per document cross the closure
+    boundary. Exact inspection is `Theta(N)`; exact full ordering is not
+    necessary. The dense implementation needs a document-segmented bounded
+    selection/order statistic whose storage and ordering work are bounded by
+    the requested prefix while retaining arbitrary complete-row PDF semantics.
+58. **MOTION-KERNEL-01 — malformed duplicate kernel operand.** The first
+    packed motion intervention declares `background_positions` twice in
+    `_render_packed_parametric_positions_kernel`. This is an invalid Python
+    function signature and prevents the new module from importing at all. It
+    is a direct implementation error in the unexecuted intervention, not a
+    historical runtime finding.
+59. **MOTION-DEPTH-01 — full depth moved from materialized expansion into a
+    scalar device loop.** `_render_packed_motion_depth_max_kernel` removes the
+    host-side `requested support * depth` tensor, but each output/support lane
+    then iterates depth serially with a one-element `while` induction variable.
+    The reduction is independent across depth and must use a bounded parallel
+    depth lane followed by a reduction. Moving the same dimension into scalar
+    control flow removes allocation without removing the algorithmic
+    serialization.
+60. **AUDIO-SYNTH-02 — complete inverse replayed for every decoder span.**
+    The first shared-inverse intervention maps each disjoint decoder span into
+    a fresh complete coefficient-slot tensor and then executes every retained
+    pyramid block plus every overlap-add group, including groups with no row in
+    that span. Linearity permits the accumulator to retain one coefficient-slot
+    arena, add each disjoint span into it, and execute the shared inverse and
+    audio-terminal overlap-add exactly once at finalization. Replaying the
+    complete synthesis plan per transport span couples compute to arbitrary
+    publication chunking and can cost `Theta(span count * complete inverse)`.
 
 ### 2026-09-02 second-wave closure record
 

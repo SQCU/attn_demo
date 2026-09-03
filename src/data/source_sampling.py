@@ -67,13 +67,21 @@ def mixed_stream_seed(
 
 
 def _counter_mixed_uint64(
-    source_identity: int,
-    sampling_seed: int,
+    source_identity: int | torch.Tensor,
+    sampling_seed: int | torch.Tensor,
     stream_ordinal: int,
     counters: torch.Tensor,
 ) -> torch.Tensor:
-    identity = counters.new_tensor(source_identity)
-    seed = counters.new_tensor(sampling_seed)
+    identity = torch.as_tensor(
+        source_identity,
+        dtype=counters.dtype,
+        device=counters.device,
+    )
+    seed = torch.as_tensor(
+        sampling_seed,
+        dtype=counters.dtype,
+        device=counters.device,
+    )
     stream = counters.new_tensor(stream_ordinal)
     return mix_uint64(mix_uint64(counters ^ identity) ^ seed ^ stream)
 
@@ -95,18 +103,17 @@ def _uint64_unit_uniforms(
 
 
 def counter_uniforms(
-    source_identity: int,
-    sampling_seed: int,
+    source_identity: int | torch.Tensor,
+    sampling_seed: int | torch.Tensor,
     stream_ordinal: int,
     counters: torch.Tensor,
 ) -> torch.Tensor:
     """Return counter-keyed U(0,1) values without sequential RNG state.
 
-    The counter is already the complete coordinate identity.  This is the
-    source-neutral owner of the scalar-counter mixing law used by procedural
-    sampled fields; sources choose only their identity, seed, stream, and
-    explicit counters. Its midpoint convention is unchanged; coefficient
-    replay uses the separately named right-closed convention below.
+    The counter is already the complete coordinate identity. Scalar or aligned
+    packed identity and seed operands select the same source-neutral mixing
+    law. Its midpoint convention is unchanged; coefficient replay uses the
+    separately named right-closed convention below.
     """
 
     return _uint64_unit_uniforms(
@@ -121,8 +128,8 @@ def counter_uniforms(
 
 
 def right_closed_counter_uniforms(
-    source_identity: int,
-    sampling_seed: int,
+    source_identity: int | torch.Tensor,
+    sampling_seed: int | torch.Tensor,
     stream_ordinal: int,
     counters: torch.Tensor,
 ) -> torch.Tensor:
