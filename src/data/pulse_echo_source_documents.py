@@ -664,6 +664,7 @@ def plan_pulse_echo_source(
             dtype=torch.int64,
             device=device,
         ),
+        value_scalar_capacity=PULSE_ECHO_RUNTIME_SCALAR_COUNT * 2,
     )
 
 

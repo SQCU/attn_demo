@@ -103,6 +103,7 @@ class FiniteProductSourceDocumentPlan(
     field_geometry: PackedSampledFieldGeometry
     task_basis: FiniteProductTaskBasisDocumentPlan[AnalysisPlanT]
     source_identities: torch.Tensor
+    value_scalar_capacity: int
 
 
 class FiniteProductTaskBasisValueRequest(NamedTuple):
@@ -1124,7 +1125,7 @@ def materialize_requested_finite_product_task_basis_values(
         request.coefficient_values,
         request.complete_row_storage_positions.shape[0],
     )
-    scalar_capacity = int(plan.field_geometry.runtime_scalar_counts.max()) * 2
+    scalar_capacity = plan.value_scalar_capacity
     values = grouped_values.new_empty(
         request.complete_row_storage_positions.shape[0],
         scalar_capacity,

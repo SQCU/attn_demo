@@ -409,6 +409,7 @@ def plan_motion_chirplet_source(
             dtype=torch.int64,
             device=device,
         ),
+        value_scalar_capacity=MOTION_RUNTIME_SCALAR_COUNT * 2,
     )
 
 

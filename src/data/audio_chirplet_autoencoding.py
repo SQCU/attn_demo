@@ -146,6 +146,7 @@ def plan_audio_chirplet_source(
         source_identities=selected.source_schedule.sample_ids.to(
             device=device
         ),
+        value_scalar_capacity=selected.media.channel_count * 2,
     )
 
 

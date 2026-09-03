@@ -693,6 +693,7 @@ def plan_task_basis_source(
                     len(documents),
                     device,
                 ),
+                value_scalar_capacity=dragon.authority.channels,
             )
         case HaarTaskBasisConfig(), TinyStoriesSource() as text:
             identities = torch.as_tensor(
@@ -721,6 +722,7 @@ def plan_task_basis_source(
                     identities.shape[0],
                     device,
                 ),
+                value_scalar_capacity=3,
             )
         case HaarTaskBasisConfig(), RasterCatalogSource() as raster:
             identities = torch.as_tensor(
@@ -745,6 +747,9 @@ def plan_task_basis_source(
                     schedule.rgb_presentation.scalar_lane_positions.to(
                         device=device,
                     )
+                ),
+                value_scalar_capacity=int(
+                    schedule.runtime_scalar_counts.max()
                 ),
             )
         case MotionChirpletConfig(), motion:
@@ -801,24 +806,26 @@ def _task_basis_source_value_scalar_capacity(
 ) -> int:
     """Return the planning-owned physical coefficient value width once."""
 
-    match _task_basis_source_layout_authority(source_case, planned):
-        case PackedCompactHaarTaskBasisLayout(
-            runtime_scalar_capacity=runtime_scalar_capacity,
+    match source_case, planned:
+        case (
+            AudioChirpletConfig()
+            | MotionChirpletConfig()
+            | PulseEchoConfig(),
+            FiniteProductSourceDocumentPlan(
+                value_scalar_capacity=value_scalar_capacity,
+            ),
         ):
-            return runtime_scalar_capacity
-        case PackedCompactFiniteProductTaskBasisLayout() as compact_layout:
-            return int(
-                compact_layout.runtime_scalar_counts.max().to(device="cpu")
-            )
-        case CompleteTaskBasisDocumentLayout() as complete_layout:
-            return int(
-                complete_layout.prepared.runtime_scalar_counts.max().to(
-                    device="cpu"
-                )
-            )
+            return value_scalar_capacity
+        case (
+            HaarTaskBasisConfig(),
+            HaarTaskBasisSourcePlan(
+                value_scalar_capacity=value_scalar_capacity,
+            ),
+        ):
+            return value_scalar_capacity
         case unsupported:
             raise TypeError(
-                "coefficient value capacity requires one planned layout, got "
+                "coefficient value capacity requires one planned source, got "
                 f"{unsupported!r}"
             )
 

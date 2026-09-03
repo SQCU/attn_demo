@@ -40,6 +40,7 @@ class HaarTaskBasisSourcePlan(NamedTuple):
     source_identities: torch.Tensor
     source_shapes: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
+    value_scalar_capacity: int
 
 
 class HaarTaskBasisValueRequest(NamedTuple):
