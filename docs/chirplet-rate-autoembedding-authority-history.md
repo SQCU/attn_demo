@@ -1956,6 +1956,26 @@ the ledger above:
   audio-terminal inverse FFT, fixed dual modulation/window, and overlap-add
   remain in the audio module. No per-span complete inverse replay or
   audio-local pyramid inverse survives.
+- Revision `6d7b0a76` closes **PDF-05**, **HAAR-COMPLETE-01**, and
+  **HAAR-ANCESTRY-03**. Arbitrary dense complete-row PDFs are joined to the
+  implicit layout by complete-row ordinal; eight fixed packed byte-radix
+  passes select each document's exact bounded threshold, and only the bounded
+  winners enter ragged ordering. Complete Haar lowering is one batched
+  projection through the same present compact plane/block authority used by
+  bounded selection. Singleton split/repack lowering, unconditional sparse
+  ancestor expansion, and the competing raw stage/root formula are deleted.
+  **PDF-03** is closed for uniform, fine-to-coarse, arbitrary dense, and the
+  source-owned Opus prior; frozen/online epsilon artifact publication remains
+  separate unfinished producer work and is not misreported as closed.
+- Revisions `a8fb9e93` and `6d7b0a76` close **DONOR-01**. The immutable donor
+  population owns duration buckets, stable tile-identity joins, and its
+  rate-by-catalog record matrix once; draw and rate selection are indexed
+  projections. The last stale schedule caller is replaced with the retained
+  donor-source product.
+- **WITHDRAWN-CHIRP-MANDATORY-01** caused no retained implementation change.
+  The briefly staged redundant mandatory-emission product was removed before
+  commit after review reached the pre-existing unconditional stage-zero
+  lowering.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
