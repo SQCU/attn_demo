@@ -1828,6 +1828,13 @@ the ledger above:
   supplies contiguous row spans; chunk acquisition slices the aligned product
   and copies directly into the packet destination, deleting whole-selection
   scans, reconstructed selections, and indexed scatter.
+- Revision `da930e66` closes **ACTIVE-01**. TinyStories and Dragon consume the
+  caller-owned planned document interval directly; full groups borrow their
+  plans intact and bounded chunks slice that interval once. The redundant
+  selected-document unique/sort/inverse relations and device-to-host identity
+  transfers are deleted. Raster already consumes the same full-plan/interval
+  contract; its plan-time catalog-member deduplication is not active-document
+  rediscovery.
 
 No new runtime experiment was needed to choose these interventions. They
 remove relations and synchronizations directly named by the retained r18
