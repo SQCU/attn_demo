@@ -1070,6 +1070,32 @@ def refinement_schedule_event_rows(
     )
 
 
+def _schedule_event_suffix_divisors(
+    schedule: ProductRefinementSchedule,
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Resolve one schedule's event operands without a dense child product."""
+
+    axes = schedule.stage_event_axis_ids.to(device)
+    radices = schedule.stage_event_radices.to(device)
+    divisors = torch.ones_like(radices)
+    running = torch.ones(
+        schedule.axis_extents.shape[0],
+        dtype=torch.int64,
+        device=device,
+    )
+    for event in reversed(range(axes.shape[0])):
+        axis = axes[event : event + 1]
+        suffix = running.index_select(0, axis)
+        divisors[event : event + 1] = suffix
+        running.index_copy_(
+            0,
+            axis,
+            suffix * radices[event : event + 1],
+        )
+    return axes, radices, divisors
+
+
 def schedule_morton_digits(
     coordinates: torch.Tensor,
     schedule: ProductRefinementSchedule,
@@ -1077,48 +1103,70 @@ def schedule_morton_digits(
     """Decode one schedule's full-depth generalized-Morton digit relation."""
 
     values = torch.as_tensor(coordinates, dtype=torch.int64)
-    event_offsets = schedule.stage_event_offsets.to(values.device)
-    event_count = schedule.stage_event_axis_ids.shape[0]
-    maximum_stage = event_offsets.shape[0] - 1
-    schedules = PackedProductRefinementSchedules(
-        event_stages=packed_owner_ids(event_offsets),
-        event_axis_ids=schedule.stage_event_axis_ids.to(values.device),
-        event_axis_digit_ordinals=(
-            schedule.stage_event_axis_digit_ordinals.to(values.device)
-        ),
-        event_radices=schedule.stage_event_radices.to(values.device),
-        document_event_offsets=torch.tensor(
-            (0, event_count),
-            dtype=torch.int64,
-            device=values.device,
-        ),
-    )
-    digit_ordinal_count = _packed_schedule_working_shape(
-        values.new_tensor((values.shape[1],)),
-        values.new_tensor((maximum_stage,)),
-        schedules,
-    )[3]
-    divisors, _, _ = _packed_schedule_suffix_divisors(
-        schedules,
-        document_count=1,
-        maximum_axis_count=values.shape[1],
-        maximum_stage=maximum_stage,
-        event_capacity=event_count,
-        digit_ordinal_count=digit_ordinal_count,
-    )
-    event_positions = torch.arange(
-        event_count,
-        dtype=torch.int64,
-        device=values.device,
+    axes, radices, divisors = _schedule_event_suffix_divisors(
+        schedule,
+        values.device,
     )
     return torch.remainder(
         torch.div(
-            values[:, schedules.event_axis_ids],
-            divisors[0, maximum_stage, event_positions][None, :],
+            values[:, axes],
+            divisors[None, :],
             rounding_mode="floor",
         ),
-        schedules.event_radices[None, :],
+        radices[None, :],
     )
+
+
+def schedule_morton_ranks(
+    coordinates: torch.Tensor,
+    schedule: ProductRefinementSchedule,
+) -> torch.Tensor:
+    """Rank rows in one finite rectangular generalized-Morton domain.
+
+    The result is the contiguous position among coordinates inside
+    ``schedule.axis_extents``, not a packed representation of a graph path.
+    At each literal schedule event, the reduction counts only rectangular
+    suffixes compatible with the already-fixed prefix.  It therefore handles
+    non-power-of-radix extents without enumerating absent children or the
+    complete coordinate product.
+    """
+
+    values = torch.as_tensor(coordinates, dtype=torch.int64)
+    extents = schedule.axis_extents.to(values.device)
+    axes, _, divisors = _schedule_event_suffix_divisors(
+        schedule,
+        values.device,
+    )
+    digits = schedule_morton_digits(values, schedule)
+    prefix_lower_bounds = torch.zeros_like(values)
+    compatible_axis_counts = extents[None, :].expand_as(values).clone()
+    compatible_product_counts = extents.prod().expand(values.shape[0]).clone()
+    ranks = values.new_zeros(values.shape[0])
+    event_axes = axes.to(device="cpu").tolist()
+    for event, axis in enumerate(event_axes):
+        parent_lower = prefix_lower_bounds[:, axis]
+        child_extent = divisors[event]
+        child_lower = (
+            parent_lower + digits[:, event] * child_extent
+        )
+        smaller_axis_count = (
+            torch.minimum(extents[axis], child_lower) - parent_lower
+        ).clamp_min(0)
+        parent_axis_count = compatible_axis_counts[:, axis]
+        other_axis_count = torch.div(
+            compatible_product_counts,
+            parent_axis_count,
+            rounding_mode="floor",
+        )
+        ranks = ranks + smaller_axis_count * other_axis_count
+        child_axis_count = (
+            torch.minimum(extents[axis], child_lower + child_extent)
+            - child_lower
+        ).clamp_min(0)
+        compatible_axis_counts[:, axis] = child_axis_count
+        compatible_product_counts = other_axis_count * child_axis_count
+        prefix_lower_bounds[:, axis] = child_lower
+    return ranks
 
 
 def plane_morton_order(
@@ -1138,14 +1186,16 @@ def plane_morton_order(
         (rows.reshape(-1), columns.reshape(-1)),
         dim=1,
     )
-    order = lexicographic_relation_order(
-        schedule_morton_digits(coordinates, schedule)
-    )
-    inverse = torch.empty_like(order)
-    inverse.scatter_(
+    inverse = schedule_morton_ranks(coordinates, schedule)
+    order = torch.empty_like(inverse)
+    order.scatter_(
         0,
-        order,
-        torch.arange(order.shape[0], dtype=torch.int64, device=order.device),
+        inverse,
+        torch.arange(
+            inverse.shape[0],
+            dtype=torch.int64,
+            device=inverse.device,
+        ),
     )
     return order, inverse
 
@@ -1465,5 +1515,6 @@ __all__ = [
     "refinement_schedule_event_rows",
     "reindex_product_refinement",
     "schedule_morton_digits",
+    "schedule_morton_ranks",
     "select_ragged_rows",
 ]

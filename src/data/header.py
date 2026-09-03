@@ -339,6 +339,7 @@ from .product_refinement import (
     plane_morton_order,
     refinement_schedule_event_rows,
     schedule_morton_digits,
+    schedule_morton_ranks,
 )
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
@@ -643,6 +644,7 @@ __all__ = [
     "refinement_topology",
     "right_closed_counter_uniforms",
     "refinement_schedule_event_rows",
+    "schedule_morton_ranks",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "UniformIntegerCoefficientRowBudgetDistribution",
     "accumulate_rate_distortion_prior_cover_",
