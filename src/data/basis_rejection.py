@@ -516,13 +516,9 @@ def compact_coefficient_row_race_prefix(
     complete_positions = origins + block_local_positions
 
     order = torch.arange(slots.shape[0], dtype=torch.int64, device=slots.device)
-    for key in (
-        block_local_positions,
-        slot_blocks,
-        complete_positions,
-        arrivals,
-        documents,
-    ):
+    # ``complete_positions`` is unique within each document, so it already
+    # subsumes the block/local tie-break pair used to construct it.
+    for key in (complete_positions, arrivals, documents):
         order = order.index_select(
             0,
             torch.argsort(key.index_select(0, order), stable=True),

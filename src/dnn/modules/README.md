@@ -35,6 +35,10 @@ coefficient-specific embedding path.
   row encoding modules.
 - `task_basis_decoder.py` owns literal-prefix decoding and coefficient-row
   unembedding.
+- `coefficient_projection.py` owns zero-intercept initialization and compact
+  live-rectangle composition of the two shared production affine pairs during
+  standalone autoembedding. This functional is explicitly Torch-BF16-only;
+  input-quantizing projection backends are not affine substitutes.
 - `task_basis_operations.py` owns named preparation and execution
   transformations, including bounded continuation, epsilon-ZTC spans, and the
   production embedding/unembedding path.

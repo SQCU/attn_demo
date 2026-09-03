@@ -40,6 +40,7 @@ from src.data.header import (
     select_basis_layout_positions,
     task_basis_document_continuation_schedule,
 )
+from .coefficient_projection import autoembed_coefficient_row_live_prefixes
 from .packed_causal_transformer import (
     PackedCausalRecomputeSpan,
     PackedCausalTransformerWorkspace,
@@ -184,6 +185,26 @@ def _project_basis_rows(
     return projected
 
 
+def _normalized_task_basis_values(
+    values: torch.Tensor,
+    layout: PackedBasisLayout,
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """Apply row ``c_in`` and mask nonsemantic carrier lanes once."""
+
+    live = live_scalar_mask(values, layout.rows.valid_counts)
+    population_sigmas = coefficient_population_sigmas(
+        layout.population_sigma,
+        layout.population_sigma_positions,
+        values,
+    )
+    return torch.where(
+        live,
+        precondition_coefficient_values(values, population_sigmas),
+        torch.zeros_like(values),
+    ).to(dtype=dtype)
+
+
 def embed_task_basis_rows(
     model: "TaskBasisSpectralTokenizer",
     values: torch.Tensor,
@@ -192,23 +213,11 @@ def embed_task_basis_rows(
     """Apply explicit row ``c_in`` and shared graph-stage projection scatter."""
 
     coarsest_projection = model.encoder.coarsest_basis_row_embedding
-    live = live_scalar_mask(values, layout.rows.valid_counts)
-    population_sigmas = coefficient_population_sigmas(
-        layout.population_sigma,
-        layout.population_sigma_positions,
-        values,
-    )
-    normalized_values = precondition_coefficient_values(
-        values,
-        population_sigmas,
-    )
     padded = F.pad(
-        torch.where(
-            live,
-            normalized_values,
-            torch.zeros_like(normalized_values),
-        ).to(
-            dtype=coarsest_projection.weight.dtype
+        _normalized_task_basis_values(
+            values,
+            layout,
+            coarsest_projection.weight.dtype,
         ),
         (0, model.config.hidden_dim - values.shape[1]),
     )
@@ -246,22 +255,23 @@ def _select_task_basis_scalar_lanes(
     return torch.where(live, selected, torch.zeros_like(selected))
 
 
-def autoembed_normalized_task_basis_row_span(
+def autoembed_normalized_task_basis_rows(
     model: "TaskBasisSpectralTokenizer",
-    packet: BasisEncoderTensorPacket,
-    row_positions: torch.Tensor,
+    values: torch.Tensor,
+    layout: PackedBasisLayout,
 ) -> NormalizedTaskBasisRows:
-    """Apply production ingress/egress to one bounded coefficient row span."""
-
-    layout = select_basis_layout_positions(
-        packet.content_layout,
-        row_positions,
-    )
-    values = packet.rows.values.index_select(0, row_positions)
-    normalized = _unembed_normalized_task_basis_rows(
-        model,
-        embed_task_basis_rows(model, values, layout),
-        layout,
+    """Compose Torch-BF16 production ingress/egress over one row relation."""
+    normalized = autoembed_coefficient_row_live_prefixes(
+        _normalized_task_basis_values(
+            values,
+            layout,
+            model.encoder.coarsest_basis_row_embedding.weight.dtype,
+        ),
+        layout.projection_family_ids,
+        model.encoder.coarsest_basis_row_embedding,
+        model.encoder.refined_basis_row_embedding,
+        model.decoder.coarsest_basis_row_unembedding,
+        model.decoder.refined_basis_row_unembedding,
     )
     return NormalizedTaskBasisRows(
         values=_select_task_basis_scalar_lanes(
@@ -1881,7 +1891,7 @@ __all__ = [
     "TaskBasisPackedForwardSpan",
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
-    "autoembed_normalized_task_basis_row_span",
+    "autoembed_normalized_task_basis_rows",
     "NormalizedTaskBasisRows",
     "decode_task_basis_document_span",
     "embed_task_basis_rows",

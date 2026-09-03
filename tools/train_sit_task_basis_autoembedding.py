@@ -2,10 +2,11 @@
 
 The configured source population is sampled independently per document. Each
 physical microbatch groups those draws only for vectorized source analysis,
-then composes every result into one heterogeneous ragged relation. The network
-path is exactly ``c_in -> production embedding -> production unembedding ->
-c_out``; neither transformer backbone, latent path, metadata path, nor
-epsilon-ZTC network participates in that trainable path or backward. A
+then composes every result into one heterogeneous ragged relation. The
+Torch-BF16 production embedding and unembedding parameters are composed over
+their live coefficient rectangle between ``c_in`` and ``c_out``; neither
+transformer backbone, latent path, metadata path, nor epsilon-ZTC network
+participates in that trainable path or backward. A
 configured current or frozen epsilon-ZTC PDF producer may evaluate its
 full-frontier estimator under ``no_grad`` during source preparation.
 """
@@ -54,7 +55,7 @@ from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
 )
 from src.dnn.modules.task_basis_operations import (
-    autoembed_normalized_task_basis_row_span,
+    autoembed_normalized_task_basis_rows,
 )
 from tools.task_basis_training_runtime import (
     apply_fp32_training_optimizer_step_,
@@ -81,78 +82,49 @@ def _train_prepared_microbatch(
     gradient_accumulator,
     *,
     optimizer_batch_size: int,
-    row_capacity: int,
 ) -> _MicrobatchTrainingReceipt:
-    """Backpropagate the exact production affine pair over bounded row spans."""
+    """Backpropagate one compact graph for a physical ragged microbatch."""
 
     rows = packet.rows
-    document_count = rows.layout.document_offsets.shape[0] - 1
     scalar_counts = basis_row_layout_document_scalar_counts(
         rows.layout
     )
     defined_documents = scalar_counts.gt(0)
     safe_scalar_counts = scalar_counts.clamp_min(1).to(torch.float32)
-    normalized_document_mse = rows.values.new_zeros(
-        document_count, dtype=torch.float32
+    normalized_output_rows = autoembed_normalized_task_basis_rows(
+        model,
+        rows.values,
+        packet.content_layout,
     )
-    task_document_mse = rows.values.new_zeros(
-        document_count, dtype=torch.float32
+    target_values = rows.values.to(torch.float32)
+    coefficient_error = task_basis_population_normalized_span_error(
+        target_values,
+        normalized_output_rows.values,
+        normalized_output_rows.layout,
+        normalized_output_rows.layout,
+        torch.ones(
+            rows.values.shape[0],
+            dtype=torch.bool,
+            device=rows.values.device,
+        ),
     )
-    row_count = rows.values.shape[0]
-    for row_start in range(0, row_count, row_capacity):
-        row_stop = min(row_count, row_start + row_capacity)
-        # fixed-capacity span: the tail repeats the final row so kernel
-        # shapes never depend on the data; validity masks the repeats out
-        # of every loss and metric reduction below
-        row_positions = torch.arange(
-            row_start,
-            row_start + row_capacity,
-            dtype=torch.int64,
-            device=rows.values.device,
-        ).clamp_(max=row_count - 1)
-        row_validity = torch.arange(
-            row_capacity,
-            device=rows.values.device,
-        ).lt(row_stop - row_start)
-        normalized_output_rows = autoembed_normalized_task_basis_row_span(
-            model,
-            packet,
-            row_positions,
-        )
-        target_values = rows.values.index_select(0, row_positions).to(
-            torch.float32
-        )
-        coefficient_error = task_basis_population_normalized_span_error(
-            target_values,
-            normalized_output_rows.values,
-            normalized_output_rows.layout,
-            normalized_output_rows.layout,
-            row_validity,
-        )
-        normalized_document_contribution = (
-            coefficient_error.normalized_squared_error / safe_scalar_counts
-        )
-        task_document_contribution = (
-            coefficient_error.task_squared_error / safe_scalar_counts
-        )
-        objective = (
-            (
-                coefficient_error.differentiable_normalized_squared_error
-                / safe_scalar_counts
-            )[defined_documents].sum()
-            / optimizer_batch_size
-        )
-        gradient_accumulator.begin_microbatch(final=False)
-        objective.backward()
-        gradient_accumulator.accumulate()
-        normalized_document_mse = (
-            normalized_document_mse
-            + normalized_document_contribution.detach()
-        )
-        task_document_mse = (
-            task_document_mse
-            + task_document_contribution.detach()
-        )
+    normalized_document_mse = (
+        coefficient_error.normalized_squared_error / safe_scalar_counts
+    ).detach()
+    task_document_mse = (
+        coefficient_error.task_squared_error / safe_scalar_counts
+    ).detach()
+    objective = (
+        (
+            coefficient_error.differentiable_normalized_squared_error
+            / safe_scalar_counts
+        )[defined_documents].sum()
+        / optimizer_batch_size
+    )
+
+    gradient_accumulator.begin_microbatch(final=False)
+    objective.backward()
+    gradient_accumulator.accumulate()
 
     return _MicrobatchTrainingReceipt(
         normalized_document_mse=normalized_document_mse,
@@ -336,7 +308,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     prepared_microbatch.packet,
                     gradient_accumulator,
                     optimizer_batch_size=batch_geometry.batch_size,
-                    row_capacity=batch_geometry.physical_row_capacity,
                 )
                 normalized_mse_sum = (
                     normalized_mse_sum

@@ -1037,6 +1037,62 @@ evaluate the one-cycle rate at elapsed-wallclock fraction.  Do not use a
 larger learning rate to jump BF16 ULPs and do not introduce a new coefficient
 transform under the name of historical recovery.
 
+## 2026-09-02 coefficient-autoembedding execution RCA
+
+> "why is the 'current implementation 6 orders of magnitude slower than the
+> august 23 path? answer this by fixing this by identifying the relevant soruce
+> code in the commit history and using it verbatim and refactored where
+> refactoring is necessary."
+>
+> — User, 2026-09-02, current session
+
+The rapid-fit implementation is located by Git objects `ed729f46`,
+`c6cb50c4`, and `b7b20b50`. Its reusable numerical construction is a
+rectangular coefficient-row embedding from the live scalar lanes to H,
+followed by a rectangular unembedding from H to the live scalar lanes. One
+physical batch contributes one backward call. Its obsolete source carrier,
+fixed coefficient-width configuration, old renderer, and old evaluation
+surface are not restored.
+
+The task-basis rewrite at `765e3750` changed the production coefficient maps
+to H-by-H affines and right-zero-extended every coefficient row to H. That is
+the correct shared full-model boundary, but the later standalone-autoembedding
+trainer also executed both H-by-H maps over every selected row even though no
+transformer state consumed the hidden carrier. It then partitioned each
+320-document physical microbatch into 65,536-row spans and called backward for
+every span. The retained three-source run consequently made about forty
+backward calls per 640-document optimizer update and completed only three
+updates in 810.461 seconds.
+
+For the explicitly selected Torch-BF16 coefficient backend, the pinned
+`ConfiguredProjection` implementation is exactly one `F.linear` owned by its
+public `weight` and `bias`. The standalone policy now composes the live input
+columns and live output rows of those same four production parameters:
+
+```text
+A_C = W_out[:C, :] W_in[:, :C]
+b_C = W_out[:C, :] b_in + b_out[:C]
+y_C = A_C x_C + b_C
+```
+
+This is the August 23 rectangular execution algebra refactored onto the current
+shared H-rank parameter ownership. It allocates neither an N-by-H coefficient
+carrier nor a second projection bank, and one ragged physical microbatch again
+contributes one backward call. Input-quantizing projection backends are not
+affine maps and are therefore rejected by the standalone binding instead of
+being approximated or routed through a fallback. Coefficient projection biases
+start at zero, as in the recovered implementation, while both independently
+learned weight matrices retain their configured random initialization.
+
+The same correction wave removes repeated per-document explicit-Haar ancestor
+closure, constructs its exact packed ancestor relation in one ragged tensor
+reduction, removes redundant race sorts whose key is already uniquely
+subsumed by complete row position, and keeps task-coordinate reporting outside
+the differentiable normalized-loss graph. These are execution changes only;
+the selected coefficient relation, ancestor closure, source-authored complete
+row alignment, population `c_in`/`c_out`, and per-document objective remain
+unchanged.
+
 ## Completed compact series06 production-autoembedding evidence
 
 Revision `3c840a6a40a42fd7beb3c328a8159e5a6879706b` evaluated the immutable

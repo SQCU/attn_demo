@@ -11,6 +11,7 @@ from de_fault_transformer.factorized_projection import (
 from torch import nn
 from src.data.header import PackedBasisLayout, PackedLiteralPrefixLayout
 
+from .coefficient_projection import initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
@@ -88,6 +89,12 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
+        initialize_coefficient_projection_biases_(
+            self.coarsest_basis_row_unembedding,
+            self.refined_basis_row_unembedding,
+        )
+
+
 __all__ = [
     "TaskBasisDecoder",
 ]

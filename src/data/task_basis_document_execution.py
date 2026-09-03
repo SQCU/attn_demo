@@ -97,7 +97,7 @@ def task_basis_population_normalized_span_error(
     live = live_scalar_mask(target_values, valid_counts) & row_validity[:, None]
     normalized_output = normalized_reconstruction_values[:, :scalar_capacity]
     task_output = restore_coefficient_values(
-        normalized_output,
+        normalized_output.detach(),
         population_sigmas,
     )
     task_cover = basis_coefficient_metric_cover(

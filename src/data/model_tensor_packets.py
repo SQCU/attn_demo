@@ -246,9 +246,11 @@ def task_basis_encoder_packet(
 class BasisEncoderTensorPacket(NamedTuple):
     """Literal metadata-img prefix followed by compact coefficient rows.
 
-    The shared encoder zero-extends ``values`` to H immediately before its
-    ordinary coefficient projection.  The packet therefore does not make
-    source storage scale with model hidden rank. ``content_layout`` and
+    The shared encoder realizes the algebraic right-zero-extension of
+    ``values`` only at its ordinary H-rank coefficient projection boundary.
+    Standalone autoembedding composes the live rectangle of the configured
+    Torch-BF16 production affine parameters, so neither packet makes source
+    storage scale with model hidden rank. ``content_layout`` and
     ``complete_layout`` are selections of one source-owned complete relation:
     the former aligns encoder rows and the latter aligns decoder-output and
     synthesis rows.  Both reuse one compact population-sigma relation.  They

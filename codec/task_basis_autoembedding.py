@@ -14,6 +14,7 @@ PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES = (
     "decoder.coarsest_basis_row_unembedding",
     "decoder.refined_basis_row_unembedding",
 )
+PRODUCTION_AUTOEMBEDDING_PROJECTION_BACKEND = "torch_bf16"
 
 
 class ProductionAutoembeddingBinding(NamedTuple):
@@ -26,7 +27,23 @@ def production_autoembedding_binding(
     *,
     trainable: bool,
 ) -> ProductionAutoembeddingBinding:
-    """Bind exactly the four production affine modules by stable state prefix."""
+    """Bind the four Torch-BF16 production affines by stable state prefix."""
+
+    configured_backends = (
+        model.config.basis_row_embedding.backend,
+        model.config.basis_row_unembedding.backend,
+    )
+    required_backends = (
+        PRODUCTION_AUTOEMBEDDING_PROJECTION_BACKEND,
+        PRODUCTION_AUTOEMBEDDING_PROJECTION_BACKEND,
+    )
+    if configured_backends != required_backends:
+        raise ValueError(
+            "standalone autoembedding requires torch_bf16 coefficient "
+            "embedding and unembedding because its compact execution is an "
+            "affine composition; input-quantizing projection backends are "
+            f"not affine: got {configured_backends!r}"
+        )
 
     modules = torch.nn.ModuleList(
         (
@@ -89,6 +106,7 @@ def load_production_autoembedding_state_(
 
 
 __all__ = [
+    "PRODUCTION_AUTOEMBEDDING_PROJECTION_BACKEND",
     "PRODUCTION_AUTOEMBEDDING_STATE_PREFIXES",
     "ProductionAutoembeddingBinding",
     "load_production_autoembedding_state_",

@@ -13,6 +13,7 @@ from src.data.header import (
     PreparedEpsilonZTCRelation,
 )
 
+from .coefficient_projection import initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
@@ -85,6 +86,10 @@ class TaskBasisEncoder(nn.Module):
             seed_offset=1,
             device=device,
             dtype=dtype,
+        )
+        initialize_coefficient_projection_biases_(
+            self.coarsest_basis_row_embedding,
+            self.refined_basis_row_embedding,
         )
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,

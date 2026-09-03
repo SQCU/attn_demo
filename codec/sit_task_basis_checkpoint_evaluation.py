@@ -75,6 +75,7 @@ from src.data.header import (
     canonical_json_sha256,
     coefficient_population_sigmas,
     restore_coefficient_values,
+    select_basis_layout_positions,
 )
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
@@ -83,7 +84,7 @@ from src.data.task_basis_source_case import (
 )
 from src.dnn.modules.task_basis_operations import (
     TaskBasisPackedForwardSpan,
-    autoembed_normalized_task_basis_row_span,
+    autoembed_normalized_task_basis_rows,
     execute_epsilon_ztc_candidate_spans,
     execute_packed_task_basis_forward,
     prepare_task_basis_document_encoding,
@@ -148,10 +149,14 @@ def _evaluate_complete_microbatch(
                     dtype=torch.int64,
                     device=packet.rows.values.device,
                 )
-                normalized_rows = autoembed_normalized_task_basis_row_span(
-                    model,
-                    packet,
+                span_layout = select_basis_layout_positions(
+                    packet.content_layout,
                     row_positions,
+                )
+                normalized_rows = autoembed_normalized_task_basis_rows(
+                    model,
+                    packet.rows.values.index_select(0, row_positions),
+                    span_layout,
                 )
                 population_sigmas = coefficient_population_sigmas(
                     normalized_rows.layout.population_sigma,
