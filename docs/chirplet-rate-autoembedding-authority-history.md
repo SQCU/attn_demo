@@ -4708,3 +4708,16 @@ throughput, training, or acceptance claim.
      recurrence body and odd-tail normalization law are unchanged. No caller
      branch, text-local functional, raster path, or fallback was added. No
      repository source or configuration was executed after this edit.
+255. **TRITON-SHAPE-ALIAS-MATERIALIZATION-01 — the first mixed-rank repair
+     stored a tensor shape in a local before passing it to Triton constructors.**
+     The r23 run at revision `6a7070f5` reached the same coefficient-native text
+     acquisition path, then failed compiling `tl.zeros(recurrence_shape, ...)`:
+     Triton 3.7.1 received a tensor-valued shape element where `constexpr[int]`
+     was required. The frontend preserves `prefix_count.shape` as a constexpr
+     tuple when the attribute expression is passed directly to `tl.zeros` or
+     `tl.full`, but assignment through an unannotated local materializes its
+     elements as tensors. Delete the local shape alias and use the direct shape
+     expression at the three constructors. Retain the shared recurrence-local
+     int64 broadcasts from item 254; do not move normalization into callers or
+     derive rank by arithmetic on coefficient values. A repository-wide scan
+     found no second Triton constructor fed by a local `.shape` alias.
