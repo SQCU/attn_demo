@@ -23,6 +23,23 @@ class TaskBasisSourceDocumentGroup(NamedTuple):
     source_identities: tuple[int, ...]
 
 
+class TaskBasisSourceIdentityPopulation(NamedTuple):
+    """One source's already-realized open or finite identity progression."""
+
+    member_name: str
+    first_source_identity: int
+    source_identity_period: int | None
+    permutation_multiplier: int
+    permutation_offset: int
+
+
+class TaskBasisMicrobatchPopulation(NamedTuple):
+    """One validated uniform population with invariant permutations bound."""
+
+    sampling_seed: int
+    members: tuple[TaskBasisSourceIdentityPopulation, ...]
+
+
 class _TaskBasisSourceDrawScore(NamedTuple):
     """One order-independent score in the configured source sample space."""
 
@@ -47,68 +64,19 @@ def _source_draw_score(
     )
 
 
-def _task_basis_source_identity_for_visit(
-    population: Mapping[str, object],
-    member_name: str,
-    visit_ordinal: int,
-    sampling_seed: int,
-) -> int:
-    match population:
-        case {
-            "case": "uniform_task_basis_source_microbatches_v1",
-            "members": Mapping() as population_members,
-        }:
-            population_member = population_members[member_name]
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis microbatch population {unsupported!r}"
-            )
-    match population_member:
-        case {
-            "first_source_identity": int() as first,
-            "source_identity_period": None,
-        }:
-            return first + visit_ordinal
-        case {
-            "first_source_identity": int() as first,
-            "source_identity_period": int() as period,
-        }:
-            if period <= 0:
-                raise ValueError("source identity period must be positive")
-            permutation_key = hashlib.sha256(
-                (
-                    "task_basis_finite_population_permutation_v1\0"
-                    f"{sampling_seed}\0{member_name}"
-                ).encode("utf-8")
-            ).digest()
-            multiplier = int.from_bytes(permutation_key[:16], "big") % period
-            while math.gcd(multiplier, period) != 1:
-                multiplier = (multiplier + 1) % period
-            offset = int.from_bytes(permutation_key[16:], "big") % period
-            return first + (multiplier * (visit_ordinal % period) + offset) % period
-        case unsupported:
-            raise TypeError(
-                f"unsupported source identity population {unsupported!r}"
-            )
-
-
-def _uniform_task_basis_microbatch(
+def task_basis_microbatch_population_from_mapping(
     population: Mapping[str, object],
     member_names: tuple[str, ...],
     presented_documents_by_source: Mapping[str, int],
-    microbatch_ordinal: int,
-) -> TaskBasisMicrobatchSelection:
-    """Select one source uniformly without constructing a source sequence."""
+) -> TaskBasisMicrobatchPopulation:
+    """Bind invariant finite-population permutations once per draw cover."""
 
     match population, member_names:
-        case (
-            {
-                "case": "uniform_task_basis_source_microbatches_v1",
-                "sampling_seed": int() as sampling_seed,
-                "members": Mapping() as population_members,
-            },
-            (_first, *_rest) as declared_names,
-        ):
+        case {
+            "case": "uniform_task_basis_source_microbatches_v1",
+            "sampling_seed": int() as sampling_seed,
+            "members": Mapping() as population_members,
+        }, (_first, *_rest) as declared_names:
             declared_name_set = frozenset(declared_names)
             binding = (
                 frozenset(str(name) for name in population_members),
@@ -122,30 +90,112 @@ def _uniform_task_basis_microbatch(
                         "task-basis sampler operands name different source sets: "
                         f"declared={declared_name_set!r}, operands={binding!r}"
                     )
-            selected_score = min(
-                _source_draw_score(
-                    sampling_seed,
-                    microbatch_ordinal,
-                    member_name,
-                )
-                for member_name in declared_names
+        case unsupported:
+            raise TypeError(
+                f"unsupported task-basis microbatch population {unsupported!r}"
             )
+
+    members = []
+    for member_name in declared_names:
+        match population_members[member_name]:
+            case {
+                "first_source_identity": int() as first,
+                "source_identity_period": None,
+            }:
+                members.append(
+                    TaskBasisSourceIdentityPopulation(
+                        member_name,
+                        first,
+                        None,
+                        1,
+                        0,
+                    )
+                )
+            case {
+                "first_source_identity": int() as first,
+                "source_identity_period": int() as period,
+            }:
+                if period <= 0:
+                    raise ValueError("source identity period must be positive")
+                permutation_key = hashlib.sha256(
+                    (
+                        "task_basis_finite_population_permutation_v1\0"
+                        f"{sampling_seed}\0{member_name}"
+                    ).encode("utf-8")
+                ).digest()
+                multiplier = (
+                    int.from_bytes(permutation_key[:16], "big") % period
+                )
+                while math.gcd(multiplier, period) != 1:
+                    multiplier = (multiplier + 1) % period
+                members.append(
+                    TaskBasisSourceIdentityPopulation(
+                        member_name,
+                        first,
+                        period,
+                        multiplier,
+                        int.from_bytes(permutation_key[16:], "big") % period,
+                    )
+                )
+            case unsupported:
+                raise TypeError(
+                    "unsupported source identity population "
+                    f"{unsupported!r}"
+                )
+    return TaskBasisMicrobatchPopulation(sampling_seed, tuple(members))
+
+
+def _task_basis_source_identity_for_visit(
+    population: TaskBasisSourceIdentityPopulation,
+    visit_ordinal: int,
+) -> int:
+    match population:
+        case TaskBasisSourceIdentityPopulation(_, first, None, _, _):
+            return first + visit_ordinal
+        case TaskBasisSourceIdentityPopulation(
+            _, first, int() as period, multiplier, offset
+        ):
+            return first + (
+                multiplier * (visit_ordinal % period) + offset
+            ) % period
+
+
+def _uniform_task_basis_microbatch(
+    population: TaskBasisMicrobatchPopulation,
+    presented_documents_by_source: Mapping[str, int],
+    microbatch_ordinal: int,
+) -> TaskBasisMicrobatchSelection:
+    """Select one source uniformly without constructing a source sequence."""
+
+    selected_score = min(
+        _source_draw_score(
+            population.sampling_seed,
+            microbatch_ordinal,
+            member.member_name,
+        )
+        for member in population.members
+    )
+    match tuple(
+        member
+        for member in population.members
+        if member.member_name == selected_score.member_name
+    ):
+        case (selected_population,):
             visit_ordinal = int(
                 presented_documents_by_source[selected_score.member_name]
             )
             return TaskBasisMicrobatchSelection(
-                microbatch_ordinal=microbatch_ordinal,
-                member_name=selected_score.member_name,
-                source_identity=_task_basis_source_identity_for_visit(
-                    population,
-                    selected_score.member_name,
+                microbatch_ordinal,
+                selected_score.member_name,
+                _task_basis_source_identity_for_visit(
+                    selected_population,
                     visit_ordinal,
-                    sampling_seed,
                 ),
             )
-        case unsupported:
-            raise TypeError(
-                f"unsupported task-basis microbatch population {unsupported!r}"
+        case malformed:
+            raise RuntimeError(
+                "realized task-basis population member is not singular: "
+                f"{malformed!r}"
             )
 
 
@@ -158,12 +208,16 @@ def uniform_task_basis_microbatch_selections(
 ) -> tuple[TaskBasisMicrobatchSelection, ...]:
     """Draw a complete physical or optimizer batch before source grouping."""
 
+    realized_population = task_basis_microbatch_population_from_mapping(
+        population,
+        member_names,
+        presented_documents_by_source,
+    )
     sampled_counts = dict(presented_documents_by_source)
     selections = []
     for local_ordinal in range(document_count):
         selection = _uniform_task_basis_microbatch(
-            population,
-            member_names,
+            realized_population,
             sampled_counts,
             first_microbatch_ordinal + local_ordinal,
         )
@@ -204,8 +258,11 @@ def task_basis_microbatch_source_groups(
 
 
 __all__ = [
+    "TaskBasisMicrobatchPopulation",
     "TaskBasisMicrobatchSelection",
+    "TaskBasisSourceIdentityPopulation",
     "TaskBasisSourceDocumentGroup",
     "task_basis_microbatch_source_groups",
+    "task_basis_microbatch_population_from_mapping",
     "uniform_task_basis_microbatch_selections",
 ]
