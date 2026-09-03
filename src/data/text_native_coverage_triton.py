@@ -22,8 +22,8 @@ from .sparse_renderers.text import AuthoredTextScene
 from .text_scene_artifact import TextSceneArtifact
 
 
-_TEXT_OPTICAL_DENSITY_MASK = (1 << 21) - 1
-_TEXT_OPTICAL_DENSITY_SCALE = 4096.0
+_TEXT_OPTICAL_DENSITY_MASK = tl.constexpr((1 << 21) - 1)
+_TEXT_OPTICAL_DENSITY_SCALE = tl.constexpr(4096.0)
 
 
 class TextNativeCellDensityRelation(NamedTuple):
