@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
@@ -185,6 +186,7 @@ from src.data.raster_catalog_source import (
     materialize_raster_catalog_sampled_fields,
     open_raster_catalog_source,
     raster_catalog_source_configuration_from_mapping,
+    select_raster_catalog_schedule_interval,
 )
 from src.data.tinystories_source import (
     TinyStoriesHaarSourcePlan,
@@ -475,6 +477,7 @@ def prepare_task_basis_autoembedding_microbatch(
                 sources[prepared.member.name],
                 prepared.planned,
                 prepared.selection,
+                (0, document_count),
                 device,
             )
             destination = slice(
@@ -513,6 +516,7 @@ def prepare_task_basis_autoembedding_microbatch(
                 sources[prepared.member.name],
                 prepared.planned,
                 chunk_selection,
+                (begin, limit),
                 device,
             )
             allocation.packet.values[
@@ -738,7 +742,11 @@ def plan_task_basis_source(
                 tuple(int(value) for value in sample_ids),
                 dtype=torch.int64,
             )
-            schedule = compile_raster_catalog_schedule(raster, identities)
+            schedule = compile_raster_catalog_schedule(
+                raster,
+                identities,
+                device,
+            )
             return HaarTaskBasisSourcePlan(
                 source_authority=schedule,
                 coefficient_layout=_compile_haar_task_basis_source_layout(
@@ -1263,6 +1271,7 @@ def materialize_planned_task_basis_source_values(
     source: object,
     planned: object,
     selection: TaskBasisLayoutSelection,
+    acquisition_document_interval: tuple[int, int],
     device: torch.device,
 ) -> torch.Tensor:
     """Acquire one immutable selected-row product at the source boundary."""
@@ -1343,31 +1352,31 @@ def materialize_planned_task_basis_source_values(
             request = _planned_haar_task_basis_value_request(
                 selection,
             )
-            documents = torch.unique(request.document_ids, sorted=True)
+            begin, limit = acquisition_document_interval
+            match begin, limit:
+                case 0, full_limit if full_limit == (
+                    raster_schedule.source_identities.shape[0]
+                ):
+                    acquisition_schedule = raster_schedule
+                case _:
+                    acquisition_schedule = (
+                        select_raster_catalog_schedule_interval(
+                            raster_schedule,
+                            begin,
+                            limit,
+                        )
+                    )
             sampled = materialize_raster_catalog_sampled_fields(
                 raster,
-                raster_schedule,
-                documents,
-                device,
+                acquisition_schedule,
             )
-            local_document_ids = torch.searchsorted(
-                documents,
-                request.document_ids,
-            )
-            cpu_documents = documents.to(device="cpu")
             return analyze_requested_haar_sampled_fields(
                 sampled,
                 request.addresses,
-                local_document_ids,
+                request.document_ids - begin,
                 packed_haar_analysis_schedule(
-                    raster_schedule.native_shapes.index_select(
-                        0,
-                        cpu_documents,
-                    ),
-                    raster_schedule.query_depths.index_select(
-                        0,
-                        cpu_documents,
-                    ),
+                    acquisition_schedule.native_shapes,
+                    acquisition_schedule.query_depths,
                     device,
                 ),
             )
@@ -1436,6 +1445,7 @@ def _fold_task_basis_source_complete_values(
     )
     retained_values = None
     scalar_capacity = int(rows.valid_counts.max().to(device="cpu"))
+    document_offsets = rows.document_offsets.to(device="cpu").tolist()
     for begin in range(0, row_count, maximum_rows_per_cover):
         limit = min(begin + maximum_rows_per_cover, row_count)
         positions = torch.arange(
@@ -1451,6 +1461,10 @@ def _fold_task_basis_source_complete_values(
             TaskBasisLayoutSelection(
                 rows=select_basis_row_layout_positions(rows, positions),
                 complete_row_storage_positions=positions,
+            ),
+            (
+                bisect_right(document_offsets, begin) - 1,
+                bisect_right(document_offsets, limit - 1),
             ),
             device,
         )
@@ -1892,6 +1906,7 @@ def materialize_task_basis_values(
                             member_complete_positions
                         ),
                     ),
+                    (0, source_rows.document_offsets.shape[0] - 1),
                     device,
                 )
                 absent_values[
@@ -2100,11 +2115,6 @@ def _materialize_haar_source_form_target(
             return materialize_raster_catalog_sampled_fields(
                 raster,
                 schedule,
-                torch.arange(
-                    schedule.source_identities.shape[0],
-                    dtype=torch.int64,
-                ),
-                device,
             )
         case DragonSource() as dragon, DragonHaarSourcePlan() as dragon_plan:
             return materialize_dragon_evaluation_sampled_fields(
@@ -2135,6 +2145,7 @@ def _materialize_haar_source_form_target(
                         complete_layout.complete_row_storage_positions
                     ),
                 ),
+                (0, complete_layout.rows.document_offsets.shape[0] - 1),
                 device,
             )
             accumulate_haar_raster_synthesis_span_(
