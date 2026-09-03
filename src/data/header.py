@@ -76,6 +76,7 @@ from .haar import (
     INVERSE_SQRT2,
     packed_haar_analysis_schedule,
     PackedHaarAnalysisSchedule,
+    select_packed_haar_analysis_schedule_documents,
     synthesize_packed_haar_coefficients_,
 )
 from .selected_haar_rectangle_accumulation import (
@@ -444,6 +445,7 @@ __all__ = [
     "HaarTaskBasisValueRequest",
     "packed_haar_analysis_schedule",
     "PackedHaarAnalysisSchedule",
+    "select_packed_haar_analysis_schedule_documents",
     "INVERSE_SQRT2",
     "haar_synthesis_geometry",
     "concatenate_offsets",

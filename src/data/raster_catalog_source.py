@@ -27,11 +27,14 @@ from .dataset_service import (
     read_dataset_ranges,
 )
 from .header import (
+    packed_haar_analysis_schedule,
+    PackedHaarAnalysisSchedule,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
     exclusive_prefix_offsets,
     packed_sampled_field_geometry,
+    select_packed_haar_analysis_schedule_documents,
     unsigned_remainder,
 )
 from .immutable_artifact_identity import valid_sha256_identity
@@ -232,6 +235,7 @@ class RasterCatalogSchedule(NamedTuple):
     query_depths: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
+    analysis_schedule: PackedHaarAnalysisSchedule
 
 
 def raster_catalog_source_configuration_from_mapping(
@@ -598,6 +602,7 @@ def _raster_catalog_schedule(
     query_depths: torch.Tensor,
     runtime_scalar_counts: torch.Tensor,
     rgb_presentation: PackedScalarLaneToRGBPresentation,
+    analysis_schedule: PackedHaarAnalysisSchedule,
     device: torch.device | str,
 ) -> RasterCatalogSchedule:
     row_offsets = exclusive_prefix_offsets(native_shapes.prod(1))
@@ -620,6 +625,7 @@ def _raster_catalog_schedule(
         query_depths=query_depths,
         runtime_scalar_counts=runtime_scalar_counts,
         rgb_presentation=rgb_presentation,
+        analysis_schedule=analysis_schedule,
     )
 
 
@@ -678,6 +684,11 @@ def compile_raster_catalog_schedule(
                 positions,
             )
         ),
+        packed_haar_analysis_schedule(
+            shapes,
+            depths,
+            device,
+        ),
         device,
     )
 
@@ -698,6 +709,10 @@ def select_raster_catalog_schedule_interval(
         schedule.runtime_scalar_counts[documents],
         PackedScalarLaneToRGBPresentation(
             schedule.rgb_presentation.scalar_lane_positions[documents]
+        ),
+        select_packed_haar_analysis_schedule_documents(
+            schedule.analysis_schedule,
+            tuple(range(begin, limit)),
         ),
         schedule.sampled_field_geometry.document_offsets.device,
     )

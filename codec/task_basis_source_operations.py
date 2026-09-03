@@ -67,7 +67,6 @@ from src.data.header import (
     FiniteProductSourceDocumentPlan,
     PackedCompactFiniteProductTaskBasisLayout,
     analyze_requested_haar_sampled_fields,
-    packed_haar_analysis_schedule,
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
     compile_finite_product_task_basis_source_blocks,
@@ -173,11 +172,11 @@ from src.data.task_basis_source_case import (
 from src.data.sources.dragon import (
     DragonHaarSourcePlan,
     DragonSource,
-    dragon_haar_document_authorities,
     dragon_source_configuration_from_mapping,
     materialize_dragon_evaluation_sampled_fields,
     materialize_requested_dragon_haar_values,
     open_source as open_dragon_source,
+    plan_dragon_haar_source,
 )
 from src.data.raster_catalog_source import (
     RasterCatalogSchedule,
@@ -676,17 +675,14 @@ def plan_task_basis_source(
             )
         case HaarTaskBasisConfig(), DragonSource() as dragon:
             identities = tuple(int(value) for value in sample_ids)
-            documents = dragon_haar_document_authorities(
+            dragon_plan = plan_dragon_haar_source(
                 dragon,
                 identities,
                 levels=dragon.haar.levels,
             )
-            source_shapes = torch.tensor(
-                tuple(document.shape for document in documents),
-                dtype=torch.int64,
-            )
+            source_shapes = dragon_plan.source_shapes
             return HaarTaskBasisSourcePlan(
-                source_authority=DragonHaarSourcePlan(documents),
+                source_authority=dragon_plan,
                 coefficient_layout=_compile_haar_task_basis_source_layout(
                     layout_preparation,
                     source_shapes,
@@ -703,7 +699,7 @@ def plan_task_basis_source(
                 ),
                 source_shapes=source_shapes,
                 rgb_presentation=identity_scalar_lane_to_rgb_presentation(
-                    len(documents),
+                    len(dragon_plan.documents),
                     device,
                 ),
                 value_scalar_capacity=dragon.authority.channels,
@@ -1374,11 +1370,7 @@ def materialize_planned_task_basis_source_values(
                 sampled,
                 request.addresses,
                 request.document_ids - begin,
-                packed_haar_analysis_schedule(
-                    acquisition_schedule.native_shapes,
-                    acquisition_schedule.query_depths,
-                    device,
-                ),
+                acquisition_schedule.analysis_schedule,
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),

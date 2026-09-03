@@ -15,6 +15,8 @@ from src.data.header import (
     PackedSampledFields,
     packed_haar_analysis_schedule,
     packed_sampled_field_geometry,
+    PackedHaarAnalysisSchedule,
+    select_packed_haar_analysis_schedule_documents,
 )
 
 
@@ -85,6 +87,8 @@ class DragonHaarSourcePlan(NamedTuple):
     """Aligned procedural documents behind the common Haar source plan."""
 
     documents: tuple[DragonHaarDocumentAuthority, ...]
+    source_shapes: torch.Tensor
+    analysis_schedule: PackedHaarAnalysisSchedule
 
 
 def dragon_source_configuration_from_mapping(
@@ -319,17 +323,34 @@ def open_source(
     )
 
 
-def dragon_haar_document_authorities(
+def plan_dragon_haar_source(
     source: DragonSource,
     source_identities: tuple[int, ...],
     *,
     levels: int,
-) -> tuple[DragonHaarDocumentAuthority, ...]:
-    """Resolve source identity and shape for each Haar document."""
+) -> DragonHaarSourcePlan:
+    """Resolve document authorities and their sole packed analysis schedule."""
 
-    return tuple(
+    documents = tuple(
         _dragon_haar_document_authority(source, source_identity, levels)
         for source_identity in source_identities
+    )
+    shapes = torch.tensor(
+        tuple(document.shape for document in documents),
+        dtype=torch.int64,
+    )
+    return DragonHaarSourcePlan(
+        documents=documents,
+        source_shapes=shapes,
+        analysis_schedule=packed_haar_analysis_schedule(
+            shapes,
+            torch.full(
+                (len(documents),),
+                levels,
+                dtype=torch.int64,
+            ),
+            source.execution.device,
+        ),
     )
 
 
@@ -448,10 +469,8 @@ def materialize_dragon_evaluation_sampled_fields(
     """Evaluate each complete procedural document in its terminal raster domain."""
 
     target_device = torch.device(device)
-    document_shapes = tuple(document.shape for document in plan.documents)
-    document_value_counts = tuple(math.prod(shape) for shape in document_shapes)
-    shapes = torch.tensor(
-        document_shapes,
+    document_value_counts = plan.analysis_schedule.layer_document_value_counts[0]
+    shapes = plan.source_shapes.to(
         dtype=torch.int64,
         device=target_device,
     )
@@ -530,32 +549,33 @@ def materialize_requested_dragon_haar_values(
         sorted=True,
         return_inverse=True,
     )
+    active_document_ids_cpu = active_document_ids.to(device="cpu")
+    active_document_positions = tuple(active_document_ids_cpu.tolist())
     active_documents = tuple(
         plan.documents[position]
-        for position in active_document_ids.to(device="cpu").tolist()
+        for position in active_document_positions
     )
-    shapes = torch.tensor(
-        tuple(document.shape for document in active_documents),
-        dtype=torch.int64,
-    )
-    levels = torch.tensor(
-        tuple(document.levels for document in active_documents),
-        dtype=torch.int64,
+    active_schedule = select_packed_haar_analysis_schedule_documents(
+        plan.analysis_schedule,
+        active_document_positions,
     )
     sampled_fields = materialize_dragon_evaluation_sampled_fields(
         source,
-        DragonHaarSourcePlan(active_documents),
+        plan._replace(
+            documents=active_documents,
+            source_shapes=plan.source_shapes.index_select(
+                0,
+                active_document_ids_cpu,
+            ),
+            analysis_schedule=active_schedule,
+        ),
         source.execution.device,
     )
     return analyze_requested_haar_sampled_fields(
         sampled_fields,
         request.addresses,
         local_document_ids,
-        packed_haar_analysis_schedule(
-            shapes,
-            levels,
-            source.execution.device,
-        ),
+        active_schedule,
     )
 
 

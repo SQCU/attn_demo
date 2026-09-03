@@ -199,6 +199,7 @@ class PackedHaarAnalysisSchedule(NamedTuple):
     layer_document_offsets: torch.Tensor
     layer_shapes: torch.Tensor
     layer_value_offsets: torch.Tensor
+    layer_document_value_counts: tuple[tuple[int, ...], ...]
     layer_value_counts: tuple[int, ...]
     maximum_level_count: int
     arena_value_count: int
@@ -225,6 +226,7 @@ def packed_haar_analysis_schedule(
     )
     layer_shapes = []
     layer_document_offsets = []
+    layer_document_value_counts = []
     layer_value_counts = []
     current_shapes = shapes
     for analysis_step in range(maximum_level_count + 1):
@@ -242,6 +244,7 @@ def packed_haar_analysis_schedule(
         torch.cumsum(counts, dim=0, out=offsets[1:])
         layer_shapes.append(current_shapes)
         layer_document_offsets.append(offsets)
+        layer_document_value_counts.append(tuple(counts.tolist()))
         layer_value_counts.append(int(offsets[-1]))
         current_shapes = torch.div(
             current_shapes + 1,
@@ -266,7 +269,78 @@ def packed_haar_analysis_schedule(
             dtype=torch.int64,
             device=target_device,
         ),
+        layer_document_value_counts=tuple(layer_document_value_counts),
         layer_value_counts=tuple(layer_value_counts),
+        maximum_level_count=maximum_level_count,
+        arena_value_count=arena_value_count,
+    )
+
+
+def select_packed_haar_analysis_schedule_documents(
+    schedule: PackedHaarAnalysisSchedule,
+    document_positions: tuple[int, ...],
+) -> PackedHaarAnalysisSchedule:
+    """Project one planning-owned schedule through an ordered document relation."""
+
+    document_count = schedule.level_counts.shape[0]
+    if document_positions == tuple(range(document_count)):
+        return schedule
+    if any(
+        position < 0 or position >= document_count
+        for position in document_positions
+    ):
+        raise IndexError(
+            "Haar analysis schedule document position is outside plan"
+        )
+
+    projected_counts = tuple(
+        tuple(layer[position] for position in document_positions)
+        for layer in schedule.layer_document_value_counts
+    )
+    maximum_level_count = max(
+        (
+            layer_position
+            for layer_position, counts in enumerate(projected_counts)
+            if any(counts)
+        ),
+        default=0,
+    )
+    projected_counts = projected_counts[: maximum_level_count + 1]
+    layer_value_counts = tuple(sum(counts) for counts in projected_counts)
+    layer_document_offsets = []
+    for counts in projected_counts:
+        offsets = [0]
+        for count in counts:
+            offsets.append(offsets[-1] + count)
+        layer_document_offsets.append(offsets)
+    arena_offsets = [0]
+    arena_value_count = 0
+    for count in layer_value_counts[1:]:
+        arena_offsets.append(arena_value_count)
+        arena_value_count += count
+
+    positions = torch.tensor(
+        document_positions,
+        dtype=torch.int64,
+        device=schedule.level_counts.device,
+    )
+    return PackedHaarAnalysisSchedule(
+        level_counts=schedule.level_counts.index_select(0, positions),
+        layer_document_offsets=torch.tensor(
+            layer_document_offsets,
+            dtype=torch.int64,
+            device=schedule.layer_document_offsets.device,
+        ),
+        layer_shapes=schedule.layer_shapes[
+            : maximum_level_count + 1
+        ].index_select(1, positions),
+        layer_value_offsets=torch.tensor(
+            arena_offsets,
+            dtype=torch.int64,
+            device=schedule.layer_value_offsets.device,
+        ),
+        layer_document_value_counts=projected_counts,
+        layer_value_counts=layer_value_counts,
         maximum_level_count=maximum_level_count,
         arena_value_count=arena_value_count,
     )
@@ -1003,6 +1077,7 @@ __all__ = [
     "analyze_requested_haar_sampled_fields",
     "packed_haar_analysis_schedule",
     "PackedHaarAnalysisSchedule",
+    "select_packed_haar_analysis_schedule_documents",
     "butterfly_fold",
     "butterfly_unfold",
     "synthesize_packed_haar_coefficients_",
