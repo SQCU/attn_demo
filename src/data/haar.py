@@ -314,6 +314,49 @@ def _packed_haar_offset_owner_tl(
     return tl.minimum(lower, document_count - 1)
 
 
+@triton.jit
+def _haar_rectangle_child_tl(
+    row,
+    column,
+    orientation,
+    height,
+    width,
+    row_child: tl.constexpr,
+    column_child: tl.constexpr,
+    INVERSE_SQRT2_TL: tl.constexpr,
+):
+    """One odd-tail separable Haar child address and analysis weight."""
+
+    row_base = row * 2
+    column_base = column * 2
+    source_row = row_base + row_child
+    source_column = column_base + column_child
+    child_live = (source_row < height) & (source_column < width)
+    row_weight = tl.where(
+        row_base + 1 < height,
+        INVERSE_SQRT2_TL,
+        1.0,
+    )
+    column_weight = tl.where(
+        column_base + 1 < width,
+        INVERSE_SQRT2_TL,
+        1.0,
+    )
+    if row_child == 1:
+        row_weight = tl.where(
+            (orientation & 2) != 0,
+            -row_weight,
+            row_weight,
+        )
+    if column_child == 1:
+        column_weight = tl.where(
+            (orientation & 1) != 0,
+            -column_weight,
+            column_weight,
+        )
+    return source_row, source_column, child_live, row_weight * column_weight
+
+
 @triton.jit(
     do_not_specialize=["document_count", "document_search_steps"],
 )
@@ -360,22 +403,20 @@ def _packed_haar_low_low_kernel(
     current_shape_positions = current_shape_offset + 2 * documents
     current_heights = tl.load(layer_shapes + current_shape_positions)
     current_widths = tl.load(layer_shapes + current_shape_positions + 1)
-    row_bases = output_rows * 2
-    column_bases = output_columns * 2
-    row_paired = row_bases + 1 < current_heights
-    column_paired = column_bases + 1 < current_widths
     accumulated = tl.zeros((BLOCK_ROWS, BLOCK_SCALARS), tl.float32)
     for row_child in range(2):
-        source_rows = row_bases + row_child
-        row_live = source_rows < current_heights
-        row_weights = tl.where(row_paired, INVERSE_SQRT2_TL, 1.0)
         for column_child in range(2):
-            source_columns = column_bases + column_child
-            child_live = row_live & (source_columns < current_widths)
-            column_weights = tl.where(
-                column_paired,
-                INVERSE_SQRT2_TL,
-                1.0,
+            source_rows, source_columns, child_live, child_weights = (
+                _haar_rectangle_child_tl(
+                    output_rows,
+                    output_columns,
+                    tl.zeros(output_rows.shape, tl.int64),
+                    current_heights,
+                    current_widths,
+                    row_child,
+                    column_child,
+                    INVERSE_SQRT2_TL,
+                )
             )
             source_positions = (
                 current_origins
@@ -405,9 +446,7 @@ def _packed_haar_low_low_kernel(
                     mask=load_mask,
                     other=0.0,
                 )
-            accumulated += child_values * (
-                row_weights * column_weights
-            )[:, None]
+            accumulated += child_values * child_weights[:, None]
     output_offsets = (
         (next_layer_value_offset + output_positions)[:, None]
         * SCALAR_CAPACITY
@@ -495,33 +534,19 @@ def _selected_packed_haar_values_kernel(
     )
     accumulated += native_roots + pyramid_roots
 
-    row_bases = rows * 2
-    column_bases = columns * 2
-    row_paired = row_bases + 1 < heights
-    column_paired = column_bases + 1 < widths
-    row_detail = (orientations & 2) != 0
-    column_detail = (orientations & 1) != 0
     for row_child in range(2):
-        source_rows = row_bases + row_child
-        row_live = source_rows < heights
-        row_signs = tl.full(row_detail.shape, 1.0, tl.float32)
-        if row_child == 1:
-            row_signs = tl.where(row_detail, -1.0, 1.0)
-        row_weights = row_signs * tl.where(
-            row_paired,
-            INVERSE_SQRT2_TL,
-            1.0,
-        )
         for column_child in range(2):
-            source_columns = column_bases + column_child
-            child_live = row_live & (source_columns < widths)
-            column_signs = tl.full(column_detail.shape, 1.0, tl.float32)
-            if column_child == 1:
-                column_signs = tl.where(column_detail, -1.0, 1.0)
-            column_weights = column_signs * tl.where(
-                column_paired,
-                INVERSE_SQRT2_TL,
-                1.0,
+            source_rows, source_columns, child_live, child_weights = (
+                _haar_rectangle_child_tl(
+                    rows,
+                    columns,
+                    orientations,
+                    heights,
+                    widths,
+                    row_child,
+                    column_child,
+                    INVERSE_SQRT2_TL,
+                )
             )
             source_positions = (
                 document_origins
@@ -550,9 +575,9 @@ def _selected_packed_haar_values_kernel(
                 mask=detail_mask & (analysis_steps[:, None] > 0),
                 other=0.0,
             )
-            accumulated += (native_children + pyramid_children) * (
-                row_weights * column_weights
-            )[:, None]
+            accumulated += (
+                native_children + pyramid_children
+            ) * child_weights[:, None]
     output_offsets = (
         request_positions[:, None] * SCALAR_CAPACITY
         + scalar_positions[None, :]
