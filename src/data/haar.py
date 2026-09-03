@@ -906,12 +906,8 @@ def _unfold_packed_haar_layer_kernel(
         other=1,
     )
     parent_positions = parent_origins + parent_rows * parent_widths + parent_columns
-    parent_arena_origins = tl.load(
-        layer_value_offsets + parent_step,
-        mask=live_rows & refined,
-        other=0,
-    )
-    parent_arena_rows = (parent_arena_origins + parent_positions) * 4
+    parent_arena_origin = tl.load(layer_value_offsets + parent_step)
+    parent_arena_rows = (parent_arena_origin + parent_positions) * 4
     coefficient_offsets = (
         parent_arena_rows[:, None] * SCALAR_CAPACITY
         + scalar_positions[None, :]
