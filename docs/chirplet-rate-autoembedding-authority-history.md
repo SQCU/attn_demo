@@ -1634,12 +1634,11 @@ layout was connected and is frozen here before intervention:
     own the width before any document is sampled.  Packet allocation must
     consume that scalar authority directly; it must not infer allocation
     geometry from a live device relation.
-40. **LAYOUT-03 — duplicate block-to-plane width gather.**
-    `_compact_haar_block_addresses` performs the identical
-    `plane_widths.index_select(0, planes)` operation twice in succession and
-    discards the first result.  This is a literal duplicated device operation
-    in the selected-row lowering path, not a second semantic projection; it
-    must be deleted rather than explained as harmless source specialization.
+40. **WITHDRAWN-LAYOUT-03 — overlapping source-excerpt artifact.**  Two
+    adjacent `sed` excerpts both included the boundary line containing
+    `plane_widths.index_select(0, planes)`.  The source contains that operation
+    once.  No implementation intervention was made.  This retained correction
+    prevents the audit transcript itself from becoming false authority.
 
 ## Completed compact series06 production-autoembedding evidence
 
