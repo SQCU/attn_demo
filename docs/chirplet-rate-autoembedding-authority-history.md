@@ -3864,3 +3864,11 @@ source intervention:
      rates in increasing order and released before the next disjoint cover;
      only one decoded donor pack and one reference cover are live. Repository
      source was not executed.
+
+Static execution receipt — commit `bdcdf7bc` was pushed to
+`ws2hub/runtime/bdcdf7bc-static` before execution. A clean detached ws-2
+worktree compiled `src`, `codec`, and `tools` and imported the coefficient
+header, audio donor-prior module, source integration module, and standalone
+autoembedding trainer. The remote worktree was clean and was removed after the
+receipt. This establishes importability only; it makes no numerical,
+throughput, training, or acceptance claim.
