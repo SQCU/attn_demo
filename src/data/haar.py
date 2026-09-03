@@ -334,22 +334,26 @@ def butterfly_unfold(
 def _packed_haar_offset_owner_tl(
     positions,
     document_offsets,
-    DOCUMENT_COUNT: tl.constexpr,
-    DOCUMENT_SEARCH_STEPS: tl.constexpr,
+    document_count,
+    document_search_steps,
 ):
     lower = tl.zeros(positions.shape, tl.int64)
-    upper = tl.full(positions.shape, DOCUMENT_COUNT, tl.int64)
-    for _ in range(DOCUMENT_SEARCH_STEPS):
+    upper = tl.zeros(positions.shape, tl.int64) + document_count
+    step = 0
+    while step < document_search_steps:
         middle = (lower + upper) // 2
-        safe_middle = tl.minimum(middle, DOCUMENT_COUNT - 1)
+        safe_middle = tl.minimum(middle, document_count - 1)
         ends = tl.load(document_offsets + safe_middle + 1)
         advances = positions >= ends
         lower = tl.where(advances, middle + 1, lower)
         upper = tl.where(advances, upper, middle)
-    return tl.minimum(lower, DOCUMENT_COUNT - 1)
+        step += 1
+    return tl.minimum(lower, document_count - 1)
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["document_count", "document_search_steps"],
+)
 def _packed_haar_low_low_kernel(
     native_values,
     pyramid_values,
@@ -364,8 +368,8 @@ def _packed_haar_low_low_kernel(
     next_layer_value_offset,
     INVERSE_SQRT2_TL: tl.constexpr,
     INPUT_IS_NATIVE: tl.constexpr,
-    DOCUMENT_COUNT: tl.constexpr,
-    DOCUMENT_SEARCH_STEPS: tl.constexpr,
+    document_count,
+    document_search_steps,
     SCALAR_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_SCALARS: tl.constexpr,
@@ -378,8 +382,8 @@ def _packed_haar_low_low_kernel(
     documents = _packed_haar_offset_owner_tl(
         output_positions,
         next_offsets,
-        DOCUMENT_COUNT,
-        DOCUMENT_SEARCH_STEPS,
+        document_count,
+        document_search_steps,
     )
     next_origins = tl.load(next_offsets + documents)
     local_positions = output_positions - next_origins
@@ -453,7 +457,7 @@ def _packed_haar_low_low_kernel(
     )
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["document_count"])
 def _selected_packed_haar_values_kernel(
     native_values,
     pyramid_values,
@@ -466,7 +470,7 @@ def _selected_packed_haar_values_kernel(
     output,
     request_count,
     INVERSE_SQRT2_TL: tl.constexpr,
-    DOCUMENT_COUNT: tl.constexpr,
+    document_count,
     SCALAR_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_SCALARS: tl.constexpr,
@@ -489,7 +493,7 @@ def _selected_packed_haar_values_kernel(
         document_levels - basis_rounds,
     )
     document_offset_positions = (
-        analysis_steps * (DOCUMENT_COUNT + 1) + documents
+        analysis_steps * (document_count + 1) + documents
     )
     document_origins = tl.load(
         layer_document_offsets + document_offset_positions,
@@ -497,7 +501,7 @@ def _selected_packed_haar_values_kernel(
         other=0,
     )
     shape_positions = 2 * (
-        analysis_steps * DOCUMENT_COUNT + documents
+        analysis_steps * document_count + documents
     )
     heights = tl.load(layer_shapes + shape_positions, mask=live_rows, other=1)
     widths = tl.load(layer_shapes + shape_positions + 1, mask=live_rows, other=1)
@@ -632,8 +636,8 @@ def _packed_haar_approximation_pyramid(
             sum(schedule.layer_value_counts[1:analysis_step + 1]),
             INVERSE_SQRT2_TL=INVERSE_SQRT2,
             INPUT_IS_NATIVE=analysis_step == 0,
-            DOCUMENT_COUNT=document_count,
-            DOCUMENT_SEARCH_STEPS=document_search_steps,
+            document_count=document_count,
+            document_search_steps=document_search_steps,
             SCALAR_CAPACITY=scalar_capacity,
             BLOCK_ROWS=block_rows,
             BLOCK_SCALARS=block_scalars,
@@ -692,7 +696,7 @@ def analyze_requested_haar_sampled_fields(
         output,
         requested.shape[0],
         INVERSE_SQRT2_TL=INVERSE_SQRT2,
-        DOCUMENT_COUNT=schedule.level_counts.shape[0],
+        document_count=schedule.level_counts.shape[0],
         SCALAR_CAPACITY=values.shape[1],
         BLOCK_ROWS=block_rows,
         BLOCK_SCALARS=block_scalars,
@@ -701,7 +705,7 @@ def analyze_requested_haar_sampled_fields(
     return output
 
 
-@triton.jit
+@triton.jit(do_not_specialize=["document_count"])
 def _accumulate_packed_haar_coefficients_kernel(
     native_values,
     coefficient_values,
@@ -714,7 +718,7 @@ def _accumulate_packed_haar_coefficients_kernel(
     layer_shapes,
     layer_value_offsets,
     row_count,
-    DOCUMENT_COUNT: tl.constexpr,
+    document_count,
     SCALAR_CAPACITY: tl.constexpr,
     VALUE_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
@@ -743,14 +747,14 @@ def _accumulate_packed_haar_coefficients_kernel(
     )
     document_origins = tl.load(
         layer_document_offsets
-        + layer_steps * (DOCUMENT_COUNT + 1)
+        + layer_steps * (document_count + 1)
         + documents,
         mask=live_rows,
         other=0,
     )
     widths = tl.load(
         layer_shapes
-        + 2 * (layer_steps * DOCUMENT_COUNT + documents)
+        + 2 * (layer_steps * document_count + documents)
         + 1,
         mask=live_rows,
         other=1,
@@ -826,7 +830,7 @@ def accumulate_packed_haar_coefficients_(
         schedule.layer_shapes,
         schedule.layer_value_offsets,
         values.shape[0],
-        DOCUMENT_COUNT=schedule.level_counts.shape[0],
+        schedule.level_counts.shape[0],
         SCALAR_CAPACITY=scalar_capacity,
         VALUE_CAPACITY=values.shape[1],
         BLOCK_ROWS=block_rows,
@@ -835,7 +839,9 @@ def accumulate_packed_haar_coefficients_(
     )
 
 
-@triton.jit
+@triton.jit(
+    do_not_specialize=["document_count", "document_search_steps"],
+)
 def _unfold_packed_haar_layer_kernel(
     native_values,
     coefficient_values,
@@ -847,8 +853,8 @@ def _unfold_packed_haar_layer_kernel(
     output_layer_step,
     INVERSE_SQRT2_TL: tl.constexpr,
     OUTPUT_IS_NATIVE: tl.constexpr,
-    DOCUMENT_COUNT: tl.constexpr,
-    DOCUMENT_SEARCH_STEPS: tl.constexpr,
+    document_count,
+    document_search_steps,
     SCALAR_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_SCALARS: tl.constexpr,
@@ -860,20 +866,20 @@ def _unfold_packed_haar_layer_kernel(
     live_rows = output_positions < output_value_count
     live_scalars = scalar_positions < SCALAR_CAPACITY
     output_offsets = layer_document_offsets + output_layer_step * (
-        DOCUMENT_COUNT + 1
+        document_count + 1
     )
     documents = _packed_haar_offset_owner_tl(
         output_positions,
         output_offsets,
-        DOCUMENT_COUNT,
-        DOCUMENT_SEARCH_STEPS,
+        document_count,
+        document_search_steps,
     )
     levels = tl.load(level_counts + documents, mask=live_rows, other=0)
     refined = levels > output_layer_step
     output_origins = tl.load(output_offsets + documents, mask=live_rows, other=0)
     local_positions = output_positions - output_origins
     output_shape_positions = 2 * (
-        output_layer_step * DOCUMENT_COUNT + documents
+        output_layer_step * document_count + documents
     )
     output_heights = tl.load(
         layer_shapes + output_shape_positions,
@@ -890,9 +896,9 @@ def _unfold_packed_haar_layer_kernel(
     parent_rows = output_rows // 2
     parent_columns = output_columns // 2
     parent_step = output_layer_step + 1
-    parent_offsets = layer_document_offsets + parent_step * (DOCUMENT_COUNT + 1)
+    parent_offsets = layer_document_offsets + parent_step * (document_count + 1)
     parent_origins = tl.load(parent_offsets + documents, mask=live_rows, other=0)
-    parent_shape_positions = 2 * (parent_step * DOCUMENT_COUNT + documents)
+    parent_shape_positions = 2 * (parent_step * document_count + documents)
     parent_widths = tl.load(
         layer_shapes + parent_shape_positions + 1,
         mask=live_rows,
@@ -994,8 +1000,8 @@ def synthesize_packed_haar_coefficients_(
             output_layer_step,
             INVERSE_SQRT2_TL=INVERSE_SQRT2,
             OUTPUT_IS_NATIVE=output_layer_step == 0,
-            DOCUMENT_COUNT=document_count,
-            DOCUMENT_SEARCH_STEPS=document_search_steps,
+            document_count=document_count,
+            document_search_steps=document_search_steps,
             SCALAR_CAPACITY=scalar_capacity,
             BLOCK_ROWS=block_rows,
             BLOCK_SCALARS=block_scalars,
