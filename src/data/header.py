@@ -117,6 +117,7 @@ from .basis_rejection import (
     select_bounded_coefficient_row_race_prefix_budget,
     uniform_complete_coefficient_row_pdf,
     uniform_compact_coefficient_row_pdf,
+    uniform_compact_coefficient_row_race_prefix,
 )
 from .source_sampling import (
     aligned_ragged_cartesian_product_positions,
@@ -664,6 +665,7 @@ __all__ = [
     "uniform_task_basis_microbatch_selections",
     "uniform_complete_coefficient_row_pdf",
     "uniform_compact_coefficient_row_pdf",
+    "uniform_compact_coefficient_row_race_prefix",
     "open_frozen_epsilon_ztc_model_artifact_catalog",
     "grouped_mean",
     "grouped_sum",

@@ -1093,6 +1093,56 @@ the selected coefficient relation, ancestor closure, source-authored complete
 row alignment, population `c_in`/`c_out`, and per-document objective remain
 unchanged.
 
+> "\" Step 1 completed in 109.2 seconds: 5.86 documents/s.\" this is still
+> literally 1000x slower than it should be. so loko deeper into the code and
+> figure out what else you did that's pathological in the most recent week of
+> refactoring and debloating"
+>
+> — User, 2026-09-02, current session
+
+The 109-second update falsified the claim that compact affine replay was the
+whole regression. Revision `856cb2f3` reached a 94.6-GiB allocator high-water
+and attempted one additional 5.57-GB allocation. The affine path contains only
+selected N-by-C activations with C at most three; it cannot own that shape.
+
+The source was the September 2 coefficient-preparation rewrite. TinyStories
+ignored `BoundedTaskBasisLayoutPreparation`, expanded every glyph coverage
+occurrence across channel, Haar event, row cell, and column cell, sorted a wide
+complete address relation, built its transitive graph, and only then applied
+the 4,096-row PDF/budget. The bounded raster path had a second inversion: its
+uniform compact race produced up to budget-plus-one arrivals independently in
+every dyadic block, so a representative 802-by-1912 image allocated 181,768
+proposal slots to retain approximately 4,096 rows. The historical counted
+sparse text producer at `b7b20b50` and `59fce01b` measured about 9,000 text
+documents per second; its counted emission and bounded scratch discipline are
+the recovered implementation evidence, while its obsolete carrier, packed
+channel/orientation rows, modality dispatch, and preselection value read are
+not restored.
+
+TinyStories now declares the same implicit complete Haar tensor as every other
+Haar source. Uniform selection occurs from that compact geometry before corpus
+record acquisition, scene authoring, glyph alpha reads, or coefficient value
+evaluation. Selected values are evaluated by linearity from half-open sparse
+native-cell rectangles and the existing exact odd-tail Haar rectangle
+functional; candidate incidences are accumulated into the bounded selected
+row result and discarded shard by shard. No text-owned coefficient catalog,
+graph, persistent incidence relation, or dense raster exists.
+
+For a uniform PDF, equal-rate exponential race order is a permutation. The
+compact selector therefore maps only each document's first `E + 1` counters
+through a keyed arbitrary-domain swap-or-not permutation and un-ranks those
+positions into compact blocks. Storage is proportional to the required prefix,
+not dyadic-block-count times budget. Each swap-or-not round and their
+composition are exact bijections; "uniform" retains the repository's finite
+counter-random replay meaning rather than claiming an information-theoretic
+uniform draw from all N-factorial permutations, which finite fixed-width bits
+cannot supply for arbitrary N. Nonuniform PDFs continue through the weighted
+block race until its stage-coalesced replacement is implemented.
+
+Packet composition also attaches enriched layout columns to the already
+packed selected row relation instead of independently packing the same eight
+row columns a second time.
+
 ## Completed compact series06 production-autoembedding evidence
 
 Revision `3c840a6a40a42fd7beb3c328a8159e5a6879706b` evaluated the immutable

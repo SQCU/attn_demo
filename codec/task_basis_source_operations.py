@@ -71,6 +71,7 @@ from src.data.header import (
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
     compile_compact_haar_task_basis_layout,
+    compact_coefficient_row_race_prefix,
     compile_explicit_haar_task_basis_layout,
     compile_haar_task_basis_layout,
     fine_to_coarse_log_linear_compact_coefficient_row_pdf,
@@ -138,6 +139,7 @@ from src.data.header import (
     task_basis_microbatch_source_groups,
     uniform_complete_coefficient_row_pdf,
     uniform_compact_coefficient_row_pdf,
+    uniform_compact_coefficient_row_race_prefix,
     UniformCompleteCoefficientRowPDFProducer,
     UniformIntegerCoefficientRowBudgetDistribution,
 )
@@ -634,16 +636,18 @@ def plan_task_basis_source(
             text_plan = plan_tinystories_haar_source(
                 text,
                 identities,
-                device,
             )
             query = text_plan.schedule.geometry.initial_query
             return HaarTaskBasisSourcePlan(
                 source_authority=text_plan,
-                coefficient_layout=compile_explicit_haar_task_basis_layout(
-                    text_plan.addresses.support,
+                coefficient_layout=_compile_haar_task_basis_source_layout(
+                    layout_preparation,
+                    query.query_grid_sizes,
+                    query.query_depths,
                     3,
                     descriptor_width,
                     device,
+                    layout_template_cache,
                 ),
                 source_identities=identities.to(device=device),
                 source_shapes=query.query_grid_sizes,
@@ -767,6 +771,14 @@ def _select_planned_task_basis_source_layout(
                     compact_pdf = uniform_compact_coefficient_row_pdf(
                         compact_layout.blocks
                     )
+                    race_prefix = uniform_compact_coefficient_row_race_prefix(
+                        compact_layout.blocks,
+                        compact_pdf,
+                        source_identities,
+                        budgets,
+                        compact_layout.mandatory_row_counts,
+                        replay_seed=replay_seed,
+                    )
                 case FineToCoarseLogLinearCompleteCoefficientRowPDFProducer():
                     compact_pdf = (
                         fine_to_coarse_log_linear_compact_coefficient_row_pdf(
@@ -775,6 +787,14 @@ def _select_planned_task_basis_source_layout(
                             replay_seed=replay_seed,
                         )
                     )
+                    race_prefix = compact_coefficient_row_race_prefix(
+                        compact_layout.blocks,
+                        compact_pdf,
+                        source_identities,
+                        budgets,
+                        compact_layout.mandatory_row_counts,
+                        replay_seed=replay_seed,
+                    )
                 case unsupported:
                     raise TypeError(
                         "compact coefficient selection requires a block-PDF "
@@ -782,10 +802,8 @@ def _select_planned_task_basis_source_layout(
                     )
             compact_selection = select_compact_haar_task_basis_layout(
                 compact_layout,
-                compact_pdf,
-                source_identities,
+                race_prefix,
                 budgets,
-                replay_seed=replay_seed,
             )
             return _TaskBasisLayoutSelection(
                 budgets,

@@ -18,7 +18,6 @@ from .header import (
     aligned_ragged_cartesian_product_positions,
     exclusive_prefix_offsets,
     packed_owner_ids,
-    PackedHaarDocumentSupport,
     HaarTaskBasisValueRequest,
     requested_haar_rectangle_weights,
 )
@@ -51,43 +50,14 @@ class TextNativeCellRectangles(NamedTuple):
     column_stops: torch.Tensor
 
 
-class TextHaarAddressPlan(NamedTuple):
-    """Value-free text support retained across shared PDF/budget selection."""
+class TextHaarAnalysisPlan(NamedTuple):
+    """Sparse authored cells retained behind the common Haar tensor."""
 
     coverage: TextNativeCoverageRelation
     coverage_cell_inverse: torch.Tensor
     rectangles: TextNativeCellRectangles
-    support: PackedHaarDocumentSupport
-    incidence_cell_positions: torch.Tensor
-    incidence_address_positions: torch.Tensor
-
-
-class TextSelectedCellPlan(NamedTuple):
-    """Value-free sparse native-cell plan for all selected request rows."""
-
-    request_addresses: torch.Tensor
-    request_document_ids: torch.Tensor
-    unique_address_keys: torch.Tensor
-    request_to_unique: torch.Tensor
-    coverage_indices: torch.Tensor
-    coverage_to_live_cell: torch.Tensor
-    live_cell_document_ids: torch.Tensor
-    live_cell_channels: torch.Tensor
-    row_starts: torch.Tensor
-    row_stops: torch.Tensor
-    column_starts: torch.Tensor
-    column_stops: torch.Tensor
-    incidence_live_cell_positions: torch.Tensor
-    incidence_unique_address_positions: torch.Tensor
     query_grid_sizes: torch.Tensor
     level_counts: torch.Tensor
-
-
-class TextBackgroundHaarEvaluation(NamedTuple):
-    """Named background moments aligned to one packed selected-cell plan."""
-
-    requested_values: torch.Tensor
-    incidence_values: torch.Tensor
 
 
 def _authored_native_coverage_relation(
@@ -333,13 +303,13 @@ def _document_rectangles(
     ))
 
 
-def compile_text_candidate_haar_addresses(
+def compile_text_haar_analysis_plan(
     scene: AuthoredTextScene,
     artifact: TextSceneArtifact,
     query_grid_sizes: torch.Tensor,
     levels: torch.Tensor,
-) -> TextHaarAddressPlan:
-    """Compile nonzero native-cell and analytic-solid address support."""
+) -> TextHaarAnalysisPlan:
+    """Lower glyph coverage to cells without enumerating coefficients."""
 
     coverage = _authored_native_coverage_relation(scene, artifact)
     native_keys, coverage_cell_inverse = _native_cells(coverage)
@@ -352,64 +322,35 @@ def compile_text_candidate_haar_addresses(
     level_values = levels.to(
         device=scene.integer_values.device, dtype=torch.int64
     )
-    document_count = sizes.shape[0]
-    documents = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=sizes.device,
+    return TextHaarAnalysisPlan(
+        coverage,
+        coverage_cell_inverse,
+        rectangles,
+        sizes,
+        level_values,
     )
 
-    native_cell_positions = torch.arange(
-        rectangles.document_ids.shape[0],
-        dtype=torch.int64,
-        device=sizes.device,
+
+def _rectangle_haar_address_incidences(
+    rectangles: TextNativeCellRectangles,
+    source_cell_positions: torch.Tensor,
+    query_grid_sizes: torch.Tensor,
+    level_counts: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Enumerate one bounded rectangle shard's possible Haar incidences."""
+
+    sizes = query_grid_sizes
+    document_count = sizes.shape[0]
+    documents = torch.arange(
+        document_count, dtype=torch.int64, device=sizes.device
     )
-    combined_document_ids = torch.cat((
-        rectangles.document_ids,
-        documents,
-    ))
-    combined_cell_positions = torch.cat((
-        native_cell_positions,
-        native_cell_positions.new_full((document_count,), -1),
-    ))
-    combined_channels = torch.cat((
-        rectangles.channels,
-        documents.new_zeros(document_count),
-    ))
-    combined_row_starts = torch.cat((
-        rectangles.row_starts,
-        documents.new_zeros(document_count),
-    ))
-    combined_row_stops = torch.cat((
-        rectangles.row_stops,
-        sizes[:, 0],
-    ))
-    combined_column_starts = torch.cat((
-        rectangles.column_starts,
-        documents.new_zeros(document_count),
-    ))
-    combined_column_stops = torch.cat((
-        rectangles.column_stops,
-        sizes[:, 1],
-    ))
-    rectangle_order = torch.argsort(combined_document_ids, stable=True)
-    combined = TextNativeCellRectangles(
-        combined_document_ids.index_select(0, rectangle_order),
-        combined_channels.index_select(0, rectangle_order),
-        combined_row_starts.index_select(0, rectangle_order),
-        combined_row_stops.index_select(0, rectangle_order),
-        combined_column_starts.index_select(0, rectangle_order),
-        combined_column_stops.index_select(0, rectangle_order),
-    )
-    combined_cell_positions = combined_cell_positions.index_select(
-        0, rectangle_order
-    )
+
     rectangle_offsets = exclusive_prefix_offsets(torch.bincount(
-        combined.document_ids,
+        rectangles.document_ids,
         minlength=document_count,
     ))
 
-    event_counts = 1 + 3 * level_values
+    event_counts = 1 + 3 * level_counts
     event_offsets = exclusive_prefix_offsets(event_counts)
     event_documents = packed_owner_ids(event_offsets)
     event_ordinals = torch.arange(
@@ -428,7 +369,7 @@ def compile_text_candidate_haar_addresses(
         torch.zeros_like(event_ordinals),
         (event_ordinals - 1).remainder(3) + 1,
     )
-    event_levels = level_values.index_select(0, event_documents)
+    event_levels = level_counts.index_select(0, event_documents)
     depths = torch.where(
         roots,
         event_levels,
@@ -447,15 +388,15 @@ def compile_text_candidate_haar_addresses(
     pair_spans = spans.index_select(0, event_positions)
     pair_sizes = sizes.index_select(0, pair_documents)
     row_owners, row_cells = _event_axis_cells(
-        combined.row_starts.index_select(0, rectangle_positions),
-        combined.row_stops.index_select(0, rectangle_positions),
+        rectangles.row_starts.index_select(0, rectangle_positions),
+        rectangles.row_stops.index_select(0, rectangle_positions),
         pair_spans,
         pair_sizes[:, 0],
         torch.bitwise_and(pair_orientations, 2).ne(0),
     )
     column_owners, column_cells = _event_axis_cells(
-        combined.column_starts.index_select(0, rectangle_positions),
-        combined.column_stops.index_select(0, rectangle_positions),
+        rectangles.column_starts.index_select(0, rectangle_positions),
+        rectangles.column_stops.index_select(0, rectangle_positions),
         pair_spans,
         pair_sizes[:, 1],
         torch.bitwise_and(pair_orientations, 1).ne(0),
@@ -478,7 +419,6 @@ def compile_text_candidate_haar_addresses(
     rows = row_cells.index_select(0, row_positions)
     columns = column_cells.index_select(0, column_positions)
     live_events = event_positions.index_select(0, pair_owners)
-    live_rectangles = rectangle_positions.index_select(0, pair_owners)
     live_documents = event_documents.index_select(0, live_events)
     live_orientations = orientations.index_select(0, live_events)
     live_spans = spans.index_select(0, live_events)
@@ -518,7 +458,6 @@ def compile_text_candidate_haar_addresses(
     rows = rows[valid]
     columns = columns[valid]
     live_events = live_events[valid]
-    live_rectangles = live_rectangles[valid]
     live_documents = live_documents[valid]
     candidate_addresses = torch.stack((
         basis_rounds.index_select(0, live_events),
@@ -526,188 +465,11 @@ def compile_text_candidate_haar_addresses(
         columns,
         orientations.index_select(0, live_events),
     ), dim=1)
-    live_sizes = sizes.index_select(0, live_documents)
-    moments = requested_haar_rectangle_weights(
+    return (
+        live_documents,
         candidate_addresses,
-        combined.row_starts.index_select(0, live_rectangles),
-        combined.row_stops.index_select(0, live_rectangles),
-        combined.column_starts.index_select(0, live_rectangles),
-        combined.column_stops.index_select(0, live_rectangles),
-        raster_height=live_sizes[:, 0],
-        raster_width=live_sizes[:, 1],
-        levels=level_values.index_select(0, live_documents),
-    )
-    nonzero = moments.ne(0.0)
-    live_rectangles = live_rectangles[nonzero]
-    cell_positions = combined_cell_positions.index_select(
-        0, live_rectangles
-    )
-    address_keys, incidence_address_positions = torch.unique(
-        torch.cat((
-            live_documents[nonzero, None],
-            candidate_addresses[nonzero],
-        ), dim=1),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    native = cell_positions.ge(0)
-    address_documents = address_keys[:, 0]
-    return TextHaarAddressPlan(
-        coverage=coverage,
-        coverage_cell_inverse=coverage_cell_inverse,
-        rectangles=rectangles,
-        support=PackedHaarDocumentSupport(
-            source_shapes=sizes,
-            level_counts=level_values,
-            addresses=address_keys[:, 1:],
-            address_offsets=exclusive_prefix_offsets(
-                torch.bincount(
-                    address_documents,
-                    minlength=document_count,
-                )
-            ),
-        ),
-        incidence_cell_positions=cell_positions[native],
-        incidence_address_positions=incidence_address_positions[native],
-    )
-
-
-def compile_text_selected_cell_plan(
-    address_plan: TextHaarAddressPlan,
-    request: HaarTaskBasisValueRequest,
-) -> TextSelectedCellPlan:
-    """Join selected addresses to native cells without reading coverage alpha."""
-
-    request_keys = torch.cat((
-        request.document_ids[:, None],
-        request.addresses,
-    ), dim=1)
-    unique_keys, request_to_unique = torch.unique(
-        request_keys,
-        dim=0,
-        sorted=True,
-        return_inverse=True,
-    )
-    candidate_documents = packed_owner_ids(
-        address_plan.support.address_offsets
-    )
-    candidate_keys = torch.cat((
-        candidate_documents[:, None],
-        address_plan.support.addresses,
-    ), dim=1)
-    candidate_present, candidate_to_unique = _address_matches(
-        candidate_keys,
-        unique_keys,
-    )
-    incidence_present = candidate_present.index_select(
-        0, address_plan.incidence_address_positions
-    )
-    incidence_cells = address_plan.incidence_cell_positions[
-        incidence_present
-    ]
-    incidence_unique_addresses = candidate_to_unique.index_select(
-        0,
-        address_plan.incidence_address_positions[incidence_present],
-    )
-    live_cells = torch.unique(incidence_cells, sorted=True)
-    global_to_live = incidence_cells.new_full(
-        (address_plan.rectangles.document_ids.shape[0],), -1
-    )
-    global_to_live.index_copy_(
-        0,
-        live_cells,
-        torch.arange(
-            live_cells.shape[0],
-            dtype=torch.int64,
-            device=live_cells.device,
-        ),
-    )
-    coverage_to_live = global_to_live.index_select(
-        0, address_plan.coverage_cell_inverse
-    )
-    coverage_positions = torch.nonzero(coverage_to_live.ge(0)).flatten()
-    rectangles = _document_rectangles(address_plan.rectangles, live_cells)
-    return TextSelectedCellPlan(
-        request_addresses=request.addresses,
-        request_document_ids=request.document_ids,
-        unique_address_keys=unique_keys,
-        request_to_unique=request_to_unique,
-        coverage_indices=address_plan.coverage.coverage_indices.index_select(
-            0, coverage_positions
-        ),
-        coverage_to_live_cell=coverage_to_live.index_select(
-            0, coverage_positions
-        ),
-        live_cell_document_ids=rectangles.document_ids,
-        live_cell_channels=rectangles.channels,
-        row_starts=rectangles.row_starts,
-        row_stops=rectangles.row_stops,
-        column_starts=rectangles.column_starts,
-        column_stops=rectangles.column_stops,
-        incidence_live_cell_positions=global_to_live.index_select(
-            0, incidence_cells
-        ),
-        incidence_unique_address_positions=incidence_unique_addresses,
-        query_grid_sizes=address_plan.support.source_shapes,
-        level_counts=address_plan.support.level_counts,
-    )
-
-
-def _packed_incidence_weights(plan: TextSelectedCellPlan) -> torch.Tensor:
-    cells = plan.incidence_live_cell_positions
-    address_positions = plan.incidence_unique_address_positions
-    keys = plan.unique_address_keys.index_select(0, address_positions)
-    documents = keys[:, 0]
-    sizes = plan.query_grid_sizes.index_select(0, documents)
-    return requested_haar_rectangle_weights(
-        keys[:, 1:],
-        plan.row_starts.index_select(0, cells),
-        plan.row_stops.index_select(0, cells),
-        plan.column_starts.index_select(0, cells),
-        plan.column_stops.index_select(0, cells),
-        raster_height=sizes[:, 0],
-        raster_width=sizes[:, 1],
-        levels=plan.level_counts.index_select(0, documents),
-    )
-
-
-def evaluate_solid_text_background(
-    plan: TextSelectedCellPlan,
-    solid_rgb_uint8: torch.Tensor,
-) -> TextBackgroundHaarEvaluation:
-    """Evaluate an explicitly selected constant RGB background analytically."""
-
-    request_documents = plan.request_document_ids
-    request_sizes = plan.query_grid_sizes.index_select(0, request_documents)
-    request_rgb = solid_rgb_uint8.index_select(
-        0, request_documents
-    ).to(torch.float32) * (1.0 / 255.0)
-    background_scales = requested_haar_rectangle_weights(
-        plan.request_addresses,
-        plan.request_addresses.new_zeros(plan.request_addresses.shape[0]),
-        request_sizes[:, 0],
-        plan.request_addresses.new_zeros(plan.request_addresses.shape[0]),
-        request_sizes[:, 1],
-        raster_height=request_sizes[:, 0],
-        raster_width=request_sizes[:, 1],
-        levels=plan.level_counts.index_select(0, request_documents),
-    )
-    incidence_cells = plan.incidence_live_cell_positions
-    incidence_documents = plan.live_cell_document_ids.index_select(
-        0, incidence_cells
-    )
-    incidence_channels = plan.live_cell_channels.index_select(
-        0, incidence_cells
-    )
-    incidence_rgb = solid_rgb_uint8.index_select(
-        0, incidence_documents
-    ).to(torch.float32) * (1.0 / 255.0)
-    return TextBackgroundHaarEvaluation(
-        requested_values=background_scales[:, None] * request_rgb,
-        incidence_values=(
-            _packed_incidence_weights(plan)
-            * incidence_rgb.gather(1, incidence_channels[:, None]).flatten()
+        source_cell_positions.index_select(
+            0, rectangle_positions.index_select(0, pair_owners)
         ),
     )
 
@@ -715,14 +477,38 @@ def evaluate_solid_text_background(
 def materialize_requested_text_haar_values(
     scene: AuthoredTextScene,
     artifact: TextSceneArtifact,
-    plan: TextSelectedCellPlan,
-    background: TextBackgroundHaarEvaluation,
+    analysis: TextHaarAnalysisPlan,
+    request: HaarTaskBasisValueRequest,
+    solid_rgb_uint8: torch.Tensor,
 ) -> torch.Tensor:
-    """Reduce sparse native glyph cells and add named background moments."""
+    """Stream selected sparse-cell moments into requested Haar rows."""
+
+    request_keys = torch.cat(
+        (request.document_ids[:, None], request.addresses), dim=1
+    )
+    unique_keys, request_to_unique = torch.unique(
+        request_keys, dim=0, sorted=True, return_inverse=True
+    )
+    request_sizes = analysis.query_grid_sizes.index_select(
+        0, request.document_ids
+    )
+    request_rgb = solid_rgb_uint8.index_select(
+        0, request.document_ids
+    ).to(torch.float32) * (1.0 / 255.0)
+    background_scales = requested_haar_rectangle_weights(
+        request.addresses,
+        request.addresses.new_zeros(request.addresses.shape[0]),
+        request_sizes[:, 0],
+        request.addresses.new_zeros(request.addresses.shape[0]),
+        request_sizes[:, 1],
+        raster_height=request_sizes[:, 0],
+        raster_width=request_sizes[:, 1],
+        levels=analysis.level_counts.index_select(0, request.document_ids),
+    )
 
     contrast = artifact.chromatic_contrast.to(torch.float32)
     source_alpha = artifact.coverage_alpha.index_select(
-        0, plan.coverage_indices
+        0, analysis.coverage.coverage_indices
     ).to(torch.float32) * contrast
     alpha = torch.minimum(
         source_alpha.new_full((), 255.0), torch.floor(source_alpha + 0.5)
@@ -738,9 +524,10 @@ def materialize_requested_text_haar_values(
             -torch.log(transmittance) * _TEXT_OPTICAL_DENSITY_SCALE + 0.5
         ),
     ).to(torch.int64)
-    cell_densities = plan.live_cell_channels.new_zeros(
-        plan.live_cell_channels.shape[0]
-    ).index_add(0, plan.coverage_to_live_cell, densities)
+    rectangles = analysis.rectangles
+    cell_densities = rectangles.channels.new_zeros(
+        rectangles.channels.shape[0]
+    ).index_add(0, analysis.coverage_cell_inverse, densities)
     cell_densities.clamp_max_(_TEXT_OPTICAL_DENSITY_MASK)
     scalar_densities = cell_densities.to(torch.float32)
     cell_alpha = torch.where(
@@ -749,7 +536,7 @@ def materialize_requested_text_haar_values(
         1.0 - torch.exp(-scalar_densities / _TEXT_OPTICAL_DENSITY_SCALE),
     )
     foreground_bases = scene.integer_offsets.index_select(
-        0, plan.live_cell_document_ids
+        0, rectangles.document_ids
     )
     foreground = scene.integer_values.index_select(0, foreground_bases + 1)
     foreground_rgb = torch.stack((
@@ -757,36 +544,80 @@ def materialize_requested_text_haar_values(
         torch.bitwise_and(torch.bitwise_right_shift(foreground, 8), 255),
         torch.bitwise_and(torch.bitwise_right_shift(foreground, 16), 255),
     ), dim=1).to(torch.float32) * (1.0 / 255.0)
-    incidence_cells = plan.incidence_live_cell_positions
-    incidence_channels = plan.live_cell_channels.index_select(
-        0, incidence_cells
+    foreground_channels = foreground_rgb.gather(
+        1, rectangles.channels[:, None]
+    ).flatten()
+    background_channels = (
+        solid_rgb_uint8.index_select(0, rectangles.document_ids)
+        .gather(1, rectangles.channels[:, None])
+        .flatten()
+        .to(torch.float32)
+        * (1.0 / 255.0)
     )
-    incidence_deltas = cell_alpha.index_select(0, incidence_cells) * (
-        foreground_rgb.index_select(0, incidence_cells).gather(
-            1, incidence_channels[:, None]
-        ).flatten()
-        * _packed_incidence_weights(plan)
-        - background.incidence_values
-    )
-    flat_positions = (
-        plan.incidence_unique_address_positions * 3 + incidence_channels
-    )
-    unique_deltas = incidence_deltas.new_zeros(
-        plan.unique_address_keys.shape[0] * 3
-    ).index_add(0, flat_positions, incidence_deltas).reshape(-1, 3)
-    return background.requested_values + unique_deltas.index_select(
-        0, plan.request_to_unique
+    cell_deltas = cell_alpha * (foreground_channels - background_channels)
+    unique_deltas = foreground_rgb.new_zeros((unique_keys.shape[0], 3))
+    rectangle_count = rectangles.document_ids.shape[0]
+    for begin in range(0, rectangle_count, 4096):
+        cell_positions = torch.arange(
+            begin,
+            min(begin + 4096, rectangle_count),
+            dtype=torch.int64,
+            device=rectangles.document_ids.device,
+        )
+        shard = _document_rectangles(rectangles, cell_positions)
+        candidate_documents, candidate_addresses, candidate_cells = (
+            _rectangle_haar_address_incidences(
+                shard,
+                cell_positions,
+                analysis.query_grid_sizes,
+                analysis.level_counts,
+            )
+        )
+        present, selected_positions = _address_matches(
+            torch.cat(
+                (candidate_documents[:, None], candidate_addresses), dim=1
+            ),
+            unique_keys,
+        )
+        selected_documents = candidate_documents[present]
+        selected_addresses = candidate_addresses[present]
+        selected_cells = candidate_cells[present]
+        selected_rectangles = _document_rectangles(
+            rectangles, selected_cells
+        )
+        selected_sizes = analysis.query_grid_sizes.index_select(
+            0, selected_documents
+        )
+        weights = requested_haar_rectangle_weights(
+            selected_addresses,
+            selected_rectangles.row_starts,
+            selected_rectangles.row_stops,
+            selected_rectangles.column_starts,
+            selected_rectangles.column_stops,
+            raster_height=selected_sizes[:, 0],
+            raster_width=selected_sizes[:, 1],
+            levels=analysis.level_counts.index_select(
+                0, selected_documents
+            ),
+        )
+        flat_positions = (
+            selected_positions[present] * 3
+            + selected_rectangles.channels
+        )
+        unique_deltas.view(-1).index_add_(
+            0,
+            flat_positions,
+            cell_deltas.index_select(0, selected_cells) * weights,
+        )
+    return background_scales[:, None] * request_rgb + unique_deltas.index_select(
+        0, request_to_unique
     )
 
 
 __all__ = [
-    "compile_text_candidate_haar_addresses",
-    "compile_text_selected_cell_plan",
-    "evaluate_solid_text_background",
+    "compile_text_haar_analysis_plan",
     "materialize_requested_text_haar_values",
-    "TextBackgroundHaarEvaluation",
-    "TextHaarAddressPlan",
+    "TextHaarAnalysisPlan",
     "TextNativeCellRectangles",
     "TextNativeCoverageRelation",
-    "TextSelectedCellPlan",
 ]

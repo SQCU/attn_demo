@@ -1,0 +1,993 @@
+{
+  "format": "sit_task_basis_evaluation_v25_document_row_budget_distribution_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms",
+  "checkpoint": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/final.pt",
+  "checkpoint_configuration_reference": "configs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3.json",
+  "training_contract_sha256": "5eb8295b3d8aa6fc978d9eb9f2c1b616be245bcb9fb442d635dca55df8a49467",
+  "training_state": {
+    "label": "final",
+    "next_document_ordinal": 3840,
+    "step": 6,
+    "training_seconds": 677.9436809266917,
+    "presented_documents": 3840,
+    "presented_documents_by_source": {
+      "haar_tinystories": 1251,
+      "haar_dragon": 1311,
+      "haar_animatrix_raster": 1278
+    }
+  },
+  "basis_execution": "production_coefficient_affine_autoembedding",
+  "basis": "task_basis_source_set_v1",
+  "evaluation_scope": "joint_source",
+  "source_member_names": [
+    "haar_tinystories",
+    "haar_dragon",
+    "haar_animatrix_raster"
+  ],
+  "source_member_count": 3,
+  "model_contract": {
+    "dtype": "bfloat16",
+    "initialization_seed": 73471,
+    "hidden_dim": 512,
+    "latent_dim": 512,
+    "task_basis_loss": {
+      "coefficient_value": 1.0,
+      "realized_support": 1.0,
+      "intrinsic_sparsity_field": 1.0,
+      "epsilon_ztc_estimator": 1.0,
+      "metadata_rvq": 1.0
+    },
+    "basis_row_embedding": {
+      "backend": "torch_bf16",
+      "bias": true,
+      "seed": 83401,
+      "rht_seed": 83402,
+      "regularization_weight": 0.0,
+      "row_plan_growth_factor": 1.5
+    },
+    "basis_row_unembedding": {
+      "backend": "torch_bf16",
+      "bias": true,
+      "seed": 84401,
+      "rht_seed": 84402,
+      "regularization_weight": 0.0,
+      "row_plan_growth_factor": 1.5
+    },
+    "metadata_rvq": {
+      "dtype": "float32",
+      "descriptor_width": 16,
+      "codebook_sizes": [
+        2048,
+        2048
+      ],
+      "active_stage_count": 2,
+      "exact_residual_radix": 16,
+      "token_id_base": 0,
+      "codebook_initial_span": 8.0
+    },
+    "metadata_sparsity_rvq": {
+      "intrinsic_field": {
+        "field_width": 1,
+        "block_width": 512,
+        "stage_count": 4,
+        "codebook_size": 256
+      },
+      "realized_graph": {
+        "field_width": 1,
+        "block_width": 512,
+        "stage_count": 4,
+        "codebook_size": 256
+      }
+    },
+    "epsilon_ztc_estimator": {
+      "num_heads": 8,
+      "normalization_eps": 1e-06,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "rope_dims": [
+        8
+      ],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125,
+      "query_block_size": 128,
+      "key_block_size": 128,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 85401,
+        "rht_seed": 85402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      }
+    },
+    "encoder_backbone": {
+      "num_layers": 8,
+      "num_heads": 8,
+      "hidden_dim": 512,
+      "normalization_eps": 1e-06,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "ffn_native_kernel_target": null,
+      "rope_dims": [
+        8
+      ],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 81401,
+        "rht_seed": 81402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "ffn": {
+        "intermediate_dim": 2048,
+        "activation": "gelu_mul",
+        "num_experts": 8,
+        "top_k": 2,
+        "num_shared_experts": 0,
+        "n_group": 1,
+        "topk_group": 1,
+        "expert_intermediate_dim": 704,
+        "training_precision": "configured",
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "moe_activation": "gelu_mul",
+        "parallel_dense_moe": false,
+        "residual_dense_gelu": false,
+        "model_execution_mode": "native",
+        "portable_expert_kernel": "quack_bf16",
+        "portable_expert_precision": "bf16",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 4,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 268435456,
+        "sm120_static_fp8_weight_shadows": false,
+        "router_bias_update_rate": 0.001,
+        "quack_dynamic_scheduler": true
+      }
+    },
+    "decoder_backbone": {
+      "num_layers": 8,
+      "num_heads": 8,
+      "hidden_dim": 512,
+      "normalization_eps": 1e-06,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "ffn_native_kernel_target": null,
+      "rope_dims": [
+        8
+      ],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 82401,
+        "rht_seed": 82402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "ffn": {
+        "intermediate_dim": 2048,
+        "activation": "gelu_mul",
+        "num_experts": 8,
+        "top_k": 2,
+        "num_shared_experts": 0,
+        "n_group": 1,
+        "topk_group": 1,
+        "expert_intermediate_dim": 704,
+        "training_precision": "configured",
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "moe_activation": "gelu_mul",
+        "parallel_dense_moe": false,
+        "residual_dense_gelu": false,
+        "model_execution_mode": "native",
+        "portable_expert_kernel": "quack_bf16",
+        "portable_expert_precision": "bf16",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 4,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 268435456,
+        "sm120_static_fp8_weight_shadows": false,
+        "router_bias_update_rate": 0.001,
+        "quack_dynamic_scheduler": true
+      }
+    },
+    "execution_recipe": {
+      "schema": "sit.execution-recipe/v3",
+      "name": "sit_bf16_portable",
+      "projection_backend": "torch_bf16",
+      "training_precision": "configured",
+      "portable_expert_kernel": "quack_bf16",
+      "portable_expert_precision": "bf16",
+      "model_execution_mode": "native",
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "ffn_native_kernel_target": null,
+      "row_plan_growth_factor": 1.5
+    }
+  },
+  "training_contract": {
+    "microbatch_size": 320,
+    "batch_size": 640,
+    "coefficient_selection": {
+      "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+      "coefficient_row_budget": 4096
+    },
+    "coefficient_selection_replay_seed": 92756,
+    "maximum_training_seconds": 600.0,
+    "telemetry_every_steps": 1,
+    "optimizer": {
+      "learning_rate": 0.001,
+      "betas": [
+        0.9,
+        0.95
+      ],
+      "epsilon": 1e-08,
+      "weight_decay": 0.0,
+      "fp32_gradient_bucket_megabytes": 32,
+      "maximum_gradient_norm": 8.0
+    }
+  },
+  "resolved_training_contract": {
+    "name": "sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3",
+    "model": {
+      "dtype": "bfloat16",
+      "initialization_seed": 73471,
+      "hidden_dim": 512,
+      "latent_dim": 512,
+      "task_basis_loss": {
+        "coefficient_value": 1.0,
+        "realized_support": 1.0,
+        "intrinsic_sparsity_field": 1.0,
+        "epsilon_ztc_estimator": 1.0,
+        "metadata_rvq": 1.0
+      },
+      "basis_row_embedding": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 83401,
+        "rht_seed": 83402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "basis_row_unembedding": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 84401,
+        "rht_seed": 84402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "metadata_rvq": {
+        "dtype": "float32",
+        "descriptor_width": 16,
+        "codebook_sizes": [
+          2048,
+          2048
+        ],
+        "active_stage_count": 2,
+        "exact_residual_radix": 16,
+        "token_id_base": 0,
+        "codebook_initial_span": 8.0
+      },
+      "metadata_sparsity_rvq": {
+        "intrinsic_field": {
+          "field_width": 1,
+          "block_width": 512,
+          "stage_count": 4,
+          "codebook_size": 256
+        },
+        "realized_graph": {
+          "field_width": 1,
+          "block_width": 512,
+          "stage_count": 4,
+          "codebook_size": 256
+        }
+      },
+      "epsilon_ztc_estimator": {
+        "num_heads": 8,
+        "normalization_eps": 1e-06,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "rope_dims": [
+          8
+        ],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16,
+        "minimum_precision": 0.03125,
+        "query_block_size": 128,
+        "key_block_size": 128,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 85401,
+          "rht_seed": 85402,
+          "regularization_weight": 0.0,
+          "row_plan_growth_factor": 1.5
+        }
+      },
+      "encoder_backbone": {
+        "num_layers": 8,
+        "num_heads": 8,
+        "hidden_dim": 512,
+        "normalization_eps": 1e-06,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "ffn_native_kernel_target": null,
+        "rope_dims": [
+          8
+        ],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 81401,
+          "rht_seed": 81402,
+          "regularization_weight": 0.0,
+          "row_plan_growth_factor": 1.5
+        },
+        "ffn": {
+          "intermediate_dim": 2048,
+          "activation": "gelu_mul",
+          "num_experts": 8,
+          "top_k": 2,
+          "num_shared_experts": 0,
+          "n_group": 1,
+          "topk_group": 1,
+          "expert_intermediate_dim": 704,
+          "training_precision": "configured",
+          "scoring_func": "sigmoid",
+          "normalize_top_k": true,
+          "router_compute_dtype": "fp32",
+          "moe_activation": "gelu_mul",
+          "parallel_dense_moe": false,
+          "residual_dense_gelu": false,
+          "model_execution_mode": "native",
+          "portable_expert_kernel": "quack_bf16",
+          "portable_expert_precision": "bf16",
+          "sm120_weight_gradient_policy": "auto",
+          "sm120_weight_gradient_row_tiles_per_split": 4,
+          "sm120_weight_gradient_max_splits": 16,
+          "sm120_weight_gradient_workspace_bytes": 268435456,
+          "sm120_static_fp8_weight_shadows": false,
+          "router_bias_update_rate": 0.001,
+          "quack_dynamic_scheduler": true
+        }
+      },
+      "decoder_backbone": {
+        "num_layers": 8,
+        "num_heads": 8,
+        "hidden_dim": 512,
+        "normalization_eps": 1e-06,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "ffn_native_kernel_target": null,
+        "rope_dims": [
+          8
+        ],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 82401,
+          "rht_seed": 82402,
+          "regularization_weight": 0.0,
+          "row_plan_growth_factor": 1.5
+        },
+        "ffn": {
+          "intermediate_dim": 2048,
+          "activation": "gelu_mul",
+          "num_experts": 8,
+          "top_k": 2,
+          "num_shared_experts": 0,
+          "n_group": 1,
+          "topk_group": 1,
+          "expert_intermediate_dim": 704,
+          "training_precision": "configured",
+          "scoring_func": "sigmoid",
+          "normalize_top_k": true,
+          "router_compute_dtype": "fp32",
+          "moe_activation": "gelu_mul",
+          "parallel_dense_moe": false,
+          "residual_dense_gelu": false,
+          "model_execution_mode": "native",
+          "portable_expert_kernel": "quack_bf16",
+          "portable_expert_precision": "bf16",
+          "sm120_weight_gradient_policy": "auto",
+          "sm120_weight_gradient_row_tiles_per_split": 4,
+          "sm120_weight_gradient_max_splits": 16,
+          "sm120_weight_gradient_workspace_bytes": 268435456,
+          "sm120_static_fp8_weight_shadows": false,
+          "router_bias_update_rate": 0.001,
+          "quack_dynamic_scheduler": true
+        }
+      },
+      "execution_recipe": {
+        "schema": "sit.execution-recipe/v3",
+        "name": "sit_bf16_portable",
+        "projection_backend": "torch_bf16",
+        "training_precision": "configured",
+        "portable_expert_kernel": "quack_bf16",
+        "portable_expert_precision": "bf16",
+        "model_execution_mode": "native",
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "ffn_native_kernel_target": null,
+        "row_plan_growth_factor": 1.5
+      }
+    },
+    "training": {
+      "microbatch_size": 320,
+      "batch_size": 640,
+      "coefficient_selection": {
+        "complete_coefficient_pdf": "uniform_complete_coefficient_rows_v1",
+        "coefficient_row_budget": 4096
+      },
+      "coefficient_selection_replay_seed": 92756,
+      "maximum_training_seconds": 600.0,
+      "telemetry_every_steps": 1,
+      "optimizer": {
+        "learning_rate": 0.001,
+        "betas": [
+          0.9,
+          0.95
+        ],
+        "epsilon": 1e-08,
+        "weight_decay": 0.0,
+        "fp32_gradient_bucket_megabytes": 32,
+        "maximum_gradient_norm": 8.0
+      }
+    },
+    "execution": {
+      "task_basis_document_continuation": {
+        "physical_row_capacity": 65536,
+        "source_preparation_document_capacity": 32,
+        "backbone_activation_recomputation": false
+      }
+    },
+    "task_basis_source_members": {
+      "haar_tinystories": {
+        "dataset": {
+          "case": "content_addressed_blobs_v1",
+          "descriptor": {
+            "format": "attn_demo_dataset_v1",
+            "identity": "attn_demo_tinystories_text_source_v1",
+            "digest": "56d83264beed8f059972e7ea8ab807c76713e58c44b1ed8ee5ac831a2eb9b8e5",
+            "blobs": [
+              {
+                "name": "tinystories_train_byte_spans_v4_manifest.json",
+                "sha256": "b3749368b3789ec78299758ceb21dd8603591e69c143bf3d13e3b4399137dc2d",
+                "byte_length": 1965
+              },
+              {
+                "name": "tinystories_glyph_coverage_pillow_basic_v1_manifest.json",
+                "sha256": "8f3ba451dd0416efd831f123fff4d3065d40156c10fbde13a815cb3552e8453d",
+                "byte_length": 3399
+              },
+              {
+                "name": "TinyStories-train.txt",
+                "sha256": "c5cf5e22ff13614e830afbe61a99fbcbe8bcb7dd72252b989fa1117a368d401f",
+                "byte_length": 1924281556
+              },
+              {
+                "name": "mirror.spans.i64",
+                "sha256": "65a2e2e312d6074bd14ffaf862909178e85006897d204e2a66f11d3b9db6619c",
+                "byte_length": 33911824
+              },
+              {
+                "name": "mirror.identities.u8",
+                "sha256": "124f82807d0514d7d7f6092ea2ab4445da232fa2e2822b5e0b49540f01607478",
+                "byte_length": 67823648
+              },
+              {
+                "name": "mirror.variants.i32",
+                "sha256": "9a4d344e83ec4ec2e16de60787414a5f15f543fc8c6d849e3cc0f917a2a922b7",
+                "byte_length": 8477956
+              },
+              {
+                "name": "mirror.depths.i32",
+                "sha256": "9a4d344e83ec4ec2e16de60787414a5f15f543fc8c6d849e3cc0f917a2a922b7",
+                "byte_length": 8477956
+              },
+              {
+                "name": "scheherazade.jsonl",
+                "sha256": "2a5c39510f9be1211af81a625dd2ad2bc9fb8689f8329d9970b0364f55e24621",
+                "byte_length": 12361835
+              },
+              {
+                "name": "rewrite.spans.i64",
+                "sha256": "ab864a71f90b8bd3a1267756662516ab74af6c467dff9e9628637a19f3299946",
+                "byte_length": 96000
+              },
+              {
+                "name": "rewrite.identities.u8",
+                "sha256": "fb37c6f56b0559163aafbe4ba161659d6aa819b9f1180e433f1e619b740b2b73",
+                "byte_length": 192000
+              },
+              {
+                "name": "rewrite.variants.i32",
+                "sha256": "7f0c75d1f1f8509bcacb4e67e6a9f17b6e952d2658c15b1dc40c3aed27cb7352",
+                "byte_length": 24000
+              },
+              {
+                "name": "rewrite.depths.i32",
+                "sha256": "9b56f1fb9ab65a39102ed9989b8bccda88d62f65cbc58ea063f273b82b837cb9",
+                "byte_length": 24000
+              },
+              {
+                "name": "coverage_alpha.uint8",
+                "sha256": "14d5717d9d43ef193f43f00e609c2c21c89198485b3de39126dee5150cb350ee",
+                "byte_length": 11975232
+              },
+              {
+                "name": "coverage_x.int16",
+                "sha256": "bdd96f73d1f57f3dd8f64c65751d8b2fee063e0e70a4fcd95dc2ddff8aeddedb",
+                "byte_length": 23950464
+              },
+              {
+                "name": "coverage_y.int16",
+                "sha256": "d905d19b1db1a755098e12488b569ad94c634d4accba552b10aba874a887ecd9",
+                "byte_length": 23950464
+              },
+              {
+                "name": "font_sizes.int32",
+                "sha256": "368c6afbc38c1d8ea4fcb2592b96891805808bee31d5d6a8c91a3600c0369e1e",
+                "byte_length": 12
+              },
+              {
+                "name": "glyph_advances_q6.int32",
+                "sha256": "58e74c129f5fae699e96a683a0727019042b625b06595cadd6344d221420b6d7",
+                "byte_length": 4560
+              },
+              {
+                "name": "glyph_layout_boxes.int16",
+                "sha256": "defd2bdcda32fe6c7cb2fa2c4745e4953e916dfc4c805c0d987d594d186b83bd",
+                "byte_length": 9120
+              },
+              {
+                "name": "glyph_phase_boxes.int16",
+                "sha256": "88c91b5f9d8c1b05aaced1813cdfaa503c9503812be10a343191291e8a0d8c27",
+                "byte_length": 875520
+              },
+              {
+                "name": "glyph_phase_coverage_offsets.int64",
+                "sha256": "9f803aca57d359dd3b69d85dba39f9b1cf444c288f79d2fcfa59833c9dd667a3",
+                "byte_length": 583688
+              },
+              {
+                "name": "pair_advances_q6.int32",
+                "sha256": "a90d5d53b4a438c65cb823999d85e754f0436eb1df85fe7082bbfb77859aa367",
+                "byte_length": 433200
+              }
+            ]
+          }
+        },
+        "task_basis_source": {
+          "name": "orthonormal_haar_2d_v1",
+          "haar": {
+            "support_rms_law": "document_coefficient_row_l2_rms_v1",
+            "population_class_law": "orientation_v1"
+          }
+        },
+        "coefficient_preconditioning": {
+          "law": "edm_scale_covariant_dyadic_chebyshev_log_population_root_mean_square_by_statistical_class_v1",
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [
+                -2.5806307907893284
+              ]
+            },
+            {
+              "statistical_class_id": 1,
+              "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [
+                -4.656413899413325,
+                -0.27531562978715396,
+                0.09823212252833793,
+                -0.4245017674345906,
+                -0.6228671948342224
+              ]
+            },
+            {
+              "statistical_class_id": 2,
+              "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [
+                -4.5793225322702416,
+                -0.3239495936065581,
+                -0.1292079592598693,
+                -0.21455245492196556,
+                -0.3112254012358533
+              ]
+            },
+            {
+              "statistical_class_id": 3,
+              "log_scale_covariant_population_root_mean_square_chebyshev_coefficients": [
+                -4.873944646034739,
+                0.19451809029270348,
+                -0.18176078635725262,
+                -0.4733344956755489,
+                -0.8666093704691579
+              ]
+            }
+          ]
+        },
+        "source": {
+          "case": "tinystories_text_source_v1",
+          "discovery": {
+            "multicast_group": "239.77.12.1",
+            "multicast_port": 49750,
+            "discovery_timeout_seconds": 2.0,
+            "range_timeout_seconds": 120.0,
+            "range_retry_count": 5,
+            "desired_replica_count": 1,
+            "range_worker_count": 8,
+            "seed_endpoints": [
+              "127.0.0.1:49763"
+            ]
+          },
+          "corpus": {
+            "manifest_blob": "tinystories_train_byte_spans_v4_manifest.json",
+            "mirror_blob": "TinyStories-train.txt",
+            "rewrite_blob": "scheherazade.jsonl"
+          },
+          "glyphs": {
+            "manifest_blob": "tinystories_glyph_coverage_pillow_basic_v1_manifest.json"
+          },
+          "sampling_seed": 20260803,
+          "layout": {
+            "policies": [
+              {
+                "name": "complete_column",
+                "mass": 1.0,
+                "origin": "pinned",
+                "wrapping": "greedy_words",
+                "content": "fit_complete",
+                "scale": "continuous_max_fit",
+                "coordinates": "scene",
+                "text_div": "column_count",
+                "padding": "domain_fraction",
+                "padding_fraction": 0.055,
+                "padding_units": 0.0,
+                "line_spacing": 1.25,
+                "text_area_fraction_range": [
+                  1.0,
+                  1.0
+                ],
+                "minimum_line_em_count": 0.0,
+                "candidate_scales": [],
+                "candidate_column_counts": [
+                  1
+                ]
+              },
+              {
+                "name": "complete_story_negative_space",
+                "mass": 1.0,
+                "origin": "uniform_within_div",
+                "wrapping": "greedy_words",
+                "content": "fit_complete",
+                "scale": "continuous_max_fit",
+                "coordinates": "scene",
+                "text_div": "area_fraction",
+                "padding": "domain_fraction",
+                "padding_fraction": 0.055,
+                "padding_units": 0.0,
+                "line_spacing": 1.25,
+                "text_area_fraction_range": [
+                  0.05,
+                  0.35
+                ],
+                "minimum_line_em_count": 0.0,
+                "candidate_scales": [],
+                "candidate_column_counts": [
+                  1
+                ]
+              },
+              {
+                "name": "complete_story_full_div",
+                "mass": 1.0,
+                "origin": "pinned",
+                "wrapping": "greedy_words",
+                "content": "fit_complete",
+                "scale": "continuous_max_fit",
+                "coordinates": "scene",
+                "text_div": "inset_domain",
+                "padding": "domain_fraction",
+                "padding_fraction": 0.055,
+                "padding_units": 0.0,
+                "line_spacing": 1.25,
+                "text_area_fraction_range": [
+                  1.0,
+                  1.0
+                ],
+                "minimum_line_em_count": 0.0,
+                "candidate_scales": [],
+                "candidate_column_counts": [
+                  1
+                ]
+              }
+            ]
+          },
+          "geometry": {
+            "case": "open_dyadic_constant_budget_v1",
+            "minimum_aspect_ratio": 0.25,
+            "maximum_aspect_ratio": 4.0,
+            "depth_step_probability": 0.5
+          },
+          "query_depth": {
+            "case": "target_coarsest_minimum_levels_v1",
+            "target_coarsest_dimension": 16,
+            "minimum_levels": 3
+          },
+          "foreground_rgb": [
+            [
+              12,
+              18,
+              25
+            ],
+            [
+              25,
+              12,
+              31
+            ],
+            [
+              8,
+              31,
+              24
+            ]
+          ],
+          "chromatic": {
+            "probability": 0.25,
+            "contrast": 1.5,
+            "delay_pixels": [
+              0.75,
+              1.5,
+              3.0,
+              6.0
+            ]
+          },
+          "background": {
+            "case": "solid_v1",
+            "mass": 1.0,
+            "rgb": [
+              [
+                250,
+                248,
+                242
+              ],
+              [
+                238,
+                246,
+                252
+              ],
+              [
+                247,
+                241,
+                252
+              ]
+            ]
+          }
+        }
+      },
+      "haar_dragon": {
+        "dataset": {
+          "case": "procedural_source_v1",
+          "identity": "procedural_dragon_continuous_sheet_v2"
+        },
+        "task_basis_source": {
+          "name": "orthonormal_haar_2d_v1",
+          "haar": {
+            "support_rms_law": "document_coefficient_row_l2_rms_v1",
+            "population_class_law": "approximation_detail_v1"
+          }
+        },
+        "coefficient_preconditioning": {
+          "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 4.476907119483739
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.27194335227744065
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.1062520718685909
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.044935617752554745
+            }
+          ]
+        },
+        "source": {
+          "case": "procedural_dragon_continuous_sheet_sampled_field_v2",
+          "parameters": {
+            "sheet_parameters": {
+              "turns": {
+                "sampling": "continuous_uniform_v1",
+                "minimum": 1.6,
+                "maximum": 3.2
+              },
+              "amplitude": {
+                "sampling": "continuous_uniform_v1",
+                "minimum": 0.05,
+                "maximum": 0.14
+              }
+            },
+            "dragon_curve_order": 10,
+            "crinkle_resolution": 1024,
+            "maximum_sampling_points_per_call": 1048576,
+            "channels": 3,
+            "sampling_seed": 20260826,
+            "dtype": "float32",
+            "haar": {
+              "levels": 3
+            },
+            "geometry": {
+              "sampling": "bounded_log_area_v1",
+              "shapes": [],
+              "minimum_coefficients": 16384,
+              "maximum_coefficients": 65536,
+              "minimum_aspect_ratio": 0.25,
+              "maximum_aspect_ratio": 4.0,
+              "dimension_quantum": 8
+            }
+          }
+        }
+      },
+      "haar_animatrix_raster": {
+        "dataset": {
+          "case": "content_addressed_blobs_v1",
+          "descriptor": {
+            "format": "attn_demo_dataset_v1",
+            "identity": "attn_demo_animatrix_raster_catalog_v3",
+            "digest": "0af415e32599bd20b267b0777f594b7438336d2672781000d624ed15e8eff796",
+            "blobs": [
+              {
+                "name": "raster_catalog.json",
+                "sha256": "caa66d21afa984bb50a881d67f8b60e133f42d337ad601ac0b321c74370592f9",
+                "byte_length": 861598
+              },
+              {
+                "name": "raster_payload.bin",
+                "sha256": "b6537672d8ac874e7398fa5e022ca031b1cb16ef24e7653c9027307088d8a32f",
+                "byte_length": 1274502188
+              }
+            ]
+          }
+        },
+        "task_basis_source": {
+          "name": "orthonormal_haar_2d_v1",
+          "haar": {
+            "support_rms_law": "document_coefficient_row_l2_rms_v1",
+            "population_class_law": "approximation_detail_v1"
+          }
+        },
+        "coefficient_preconditioning": {
+          "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 25.133351227144782
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 2.7676649506157784
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 1.0350213761105043
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.43739301394739016
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 4,
+              "population_root_mean_square": 0.17758943312797365
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 5,
+              "population_root_mean_square": 0.06620582966929235
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 6,
+              "population_root_mean_square": 0.02000711339944162
+            }
+          ]
+        },
+        "source": {
+          "case": "immutable_raster_catalog_v3",
+          "catalog_blob": "raster_catalog.json",
+          "discovery": {
+            "multicast_group": "239.77.12.1",
+            "multicast_port": 49750,
+            "discovery_timeout_seconds": 2.0,
+            "range_timeout_seconds": 30.0,
+            "range_retry_count": 5,
+            "desired_replica_count": 1,
+            "range_worker_count": 4,
+            "seed_endpoints": [
+              "127.0.0.1:49762"
+            ]
+          },
+          "query_depth": {
+            "case": "native_target_coarsest_minimum_levels_v1",
+            "target_coarsest_dimension": 32,
+            "minimum_levels": 4
+          }
+        }
+      }
+    },
+    "population": {
+      "case": "uniform_task_basis_source_microbatches_v1",
+      "sampling_seed": 92757,
+      "members": {
+        "haar_tinystories": {
+          "first_source_identity": 0,
+          "source_identity_period": null
+        },
+        "haar_dragon": {
+          "first_source_identity": 5000000,
+          "source_identity_period": null
+        },
+        "haar_animatrix_raster": {
+          "first_source_identity": 0,
+          "source_identity_period": 1152
+        }
+      }
+    }
+  },
+  "checkpoint_model_state_finiteness": {
+    "floating_tensor_count": 8,
+    "floating_element_count": 1050624,
+    "nonfinite_tensor_count": 0,
+    "nonfinite_element_count": 0
+  },
+  "member_reports": {
+    "haar_tinystories": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/haar_tinystories/final/eval.json",
+    "haar_dragon": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/haar_dragon/final/eval.json",
+    "haar_animatrix_raster": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/haar_animatrix_raster/final/eval.json"
+  }
+}

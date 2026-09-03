@@ -103,20 +103,15 @@ def _pack_population_sigma(
 
 def _pack_basis_layouts(
     layouts: tuple[PackedBasisLayout, ...],
-    root_bases: tuple[int, ...],
-    node_bases: tuple[int, ...],
+    rows: PackedBasisRowLayout,
     complete_row_bases: tuple[int, ...],
-    document_bases: tuple[int, ...],
     population: PackedCoefficientPopulationSigma,
     population_bases: tuple[int, ...],
 ) -> PackedBasisLayout:
+    """Attach enriched columns to an already packed row relation once."""
+
     return layouts[0]._replace(
-        rows=pack_basis_row_layouts(
-            tuple(layout.rows for layout in layouts),
-            root_bases,
-            node_bases,
-            document_bases,
-        ),
+        rows=rows,
         complete_row_storage_positions=torch.cat(
             tuple(
                 layout.complete_row_storage_positions + complete_row_base
@@ -349,10 +344,8 @@ def pack_basis_autoembedding_packets(
         rows=rows,
         content_layout=_pack_basis_layouts(
             layouts,
-            root_bases,
-            node_bases,
+            rows.layout,
             complete_row_bases,
-            document_bases,
             population,
             population_bases,
         ),
@@ -435,12 +428,16 @@ def pack_basis_encoder_packets(
         node_bases,
         document_bases,
     )
-    packed_complete_layout = _pack_basis_layouts(
-        complete_layouts,
+    packed_complete_rows = pack_basis_row_layouts(
+        tuple(layout.rows for layout in complete_layouts),
         root_bases,
         node_bases,
-        complete_row_bases,
         document_bases,
+    )
+    packed_complete_layout = _pack_basis_layouts(
+        complete_layouts,
+        packed_complete_rows,
+        complete_row_bases,
         population,
         population_bases,
     )

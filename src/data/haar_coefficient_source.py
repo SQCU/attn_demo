@@ -8,9 +8,8 @@ import torch
 
 from .basis_geometry import stacked_axis_records
 from .basis_rejection import (
+    PackedCompactCoefficientRacePrefix,
     PackedCompactCoefficientRowBlocks,
-    PackedCompactCoefficientRowPDF,
-    compact_coefficient_row_race_prefix,
     select_bounded_coefficient_row_race_prefix_budget,
 )
 from .document_lowering import (
@@ -613,22 +612,10 @@ def _compact_haar_block_addresses(
 
 def select_compact_haar_task_basis_layout(
     layout: PackedCompactHaarTaskBasisLayout,
-    pdf: PackedCompactCoefficientRowPDF,
-    source_identities: torch.Tensor,
+    prefix: PackedCompactCoefficientRacePrefix,
     coefficient_row_budgets: torch.Tensor,
-    *,
-    replay_seed: int,
 ) -> CompactHaarTaskBasisSelection:
     """Unrank a bounded Haar candidate frontier, then apply the shared cut."""
-
-    prefix = compact_coefficient_row_race_prefix(
-        layout.blocks,
-        pdf,
-        source_identities,
-        coefficient_row_budgets,
-        layout.mandatory_row_counts,
-        replay_seed=replay_seed,
-    )
     prefix_addresses, prefix_documents = _compact_haar_block_addresses(
         layout, prefix.block_positions, prefix.block_local_positions
     )

@@ -357,30 +357,14 @@ def _ragged_equal_length_bucket_cumsum(
     return result
 
 
-def compact_coefficient_row_race_prefix(
+def _compact_coefficient_race_operands(
     blocks: PackedCompactCoefficientRowBlocks,
     pdf: PackedCompactCoefficientRowPDF,
     source_identities: torch.Tensor,
     coefficient_row_budgets: torch.Tensor,
     mandatory_row_counts: torch.Tensor,
-    *,
-    replay_seed: int,
-) -> PackedCompactCoefficientRacePrefix:
-    """Materialize only the sufficient prefix of an implicit weighted race.
-
-    For block ``g`` this constructs ``min(n_g, E_d + 1)`` exponential order
-    statistics by one segmented prefix sum of independent order-statistic gaps.
-    A separate counter stream drives a direct dyadic permutation, hence every
-    emitted block-local row is distinct without random state, collision repair,
-    cycle walking, a heap, or a per-arrival loop. Stable tensor sorts merge the
-    arrivals by document before retaining the first ``E_d + 1`` ranks, where
-    ``E_d = max(mandatory_floor_d, budget_d)``.
-
-    Replay equivalence is to the repository counter-random abstraction, not
-    literal equality with the old fully materialized row-hash order. Equal-
-    length ragged buckets isolate each block scan while retaining storage
-    proportional to ``sum_g min(n_g, E_document(g) + 1)``.
-    """
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Validate and place the shared compact PDF/budget operands once."""
 
     block_count = blocks.row_counts.shape[0]
     document_count = blocks.document_offsets.shape[0] - 1
@@ -406,8 +390,7 @@ def compact_coefficient_row_race_prefix(
     ):
         raise ValueError("compact coefficient-row blocks must be document-major")
     invalid_counts = blocks.row_counts.le(0) | torch.bitwise_and(
-        blocks.row_counts,
-        blocks.row_counts - 1,
+        blocks.row_counts, blocks.row_counts - 1
     ).ne(0)
     if bool(invalid_counts.any().to(device="cpu")):
         raise ValueError("compact coefficient-row block sizes must be powers of two")
@@ -441,31 +424,196 @@ def compact_coefficient_row_race_prefix(
         raise ValueError(
             "compact blocks must ordered-disjointly cover each row domain"
         )
-
     weights = pdf.block_weights.to(
-        dtype=torch.float64,
-        device=blocks.row_counts.device,
+        dtype=torch.float64, device=blocks.row_counts.device
     )
     if weights.shape != (block_count,) or bool(
         (~torch.isfinite(weights) | weights.lt(0)).any().to(device="cpu")
     ):
         raise ValueError("compact coefficient-row PDF weights are invalid")
     identities = source_identities.to(
-        dtype=torch.int64,
-        device=blocks.row_counts.device,
+        dtype=torch.int64, device=blocks.row_counts.device
     )
     budgets = coefficient_row_budgets.to(
-        dtype=torch.int64,
-        device=blocks.row_counts.device,
+        dtype=torch.int64, device=blocks.row_counts.device
     )
     floors = mandatory_row_counts.to(
-        dtype=torch.int64,
-        device=blocks.row_counts.device,
+        dtype=torch.int64, device=blocks.row_counts.device
     )
     if identities.shape != (document_count,) or not (
         budgets.shape == floors.shape == identities.shape
     ):
         raise ValueError("compact selection operands are not document-aligned")
+    return weights, identities, budgets, floors
+
+
+def _arbitrary_domain_swap_or_not_permutation(
+    positions: torch.Tensor,
+    cardinalities: torch.Tensor,
+    document_keys: torch.Tensor,
+) -> torch.Tensor:
+    """Apply a fixed counter-keyed bijection to arbitrary finite domains."""
+
+    values = positions
+    for round_ordinal in range(16):
+        round_keys = mix_uint64(
+            document_keys
+            ^ document_keys.new_tensor(0x535741500000 + round_ordinal)
+        )
+        pivots = unsigned_remainder(round_keys, cardinalities)
+        partners = torch.remainder(pivots - values, cardinalities)
+        pair_keys = torch.minimum(values, partners)
+        swaps = torch.bitwise_and(
+            mix_uint64(
+                round_keys
+                ^ mix_uint64(pair_keys)
+                ^ round_keys.new_tensor(0x5041495253574150)
+            ),
+            1,
+        ).to(torch.bool)
+        values = torch.where(swaps & values.ne(partners), partners, values)
+    shifts = unsigned_remainder(
+        mix_uint64(
+            document_keys ^ document_keys.new_tensor(0x53484946545F5052)
+        ),
+        cardinalities,
+    )
+    wrap_thresholds = cardinalities - shifts
+    return torch.where(
+        values >= wrap_thresholds,
+        values - wrap_thresholds,
+        values + shifts,
+    )
+
+
+def uniform_compact_coefficient_row_race_prefix(
+    blocks: PackedCompactCoefficientRowBlocks,
+    pdf: PackedCompactCoefficientRowPDF,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    mandatory_row_counts: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> PackedCompactCoefficientRacePrefix:
+    """Realize an equal-weight race in storage linear in its needed prefix.
+
+    Equal row weights make race order a random permutation. A fixed-depth
+    swap-or-not composition maps the first ``E + 1`` counters directly into
+    each arbitrary document domain. Every round is an involution because both
+    members of the pair ``(x, pivot - x mod N)`` obtain the same keyed bit;
+    their composition is therefore collision-free without domain
+    materialization, cycle walking, or collision repair. Replay equivalence is
+    the repository's finite counter-random abstraction, as for the compact
+    dyadic permutation used by the nonuniform block race.
+    """
+
+    weights, identities, budgets, floors = _compact_coefficient_race_operands(
+        blocks,
+        pdf,
+        source_identities,
+        coefficient_row_budgets,
+        mandatory_row_counts,
+    )
+    document_weights = weights.index_select(0, blocks.document_offsets[:-1])
+    if bool(
+        (
+            document_weights.le(0).any()
+            | weights.ne(
+                document_weights.index_select(0, blocks.document_ids)
+            ).any()
+        ).to(device="cpu")
+    ):
+        raise ValueError(
+            "uniform compact selection requires one positive equal row weight "
+            "within each document"
+        )
+    prefix_counts = torch.minimum(
+        blocks.document_row_counts,
+        torch.maximum(budgets, floors) + 1,
+    )
+    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
+    prefix_documents = packed_owner_ids(prefix_offsets)
+    prefix_positions = torch.arange(
+        int(prefix_offsets[-1].to(device="cpu")),
+        dtype=torch.int64,
+        device=blocks.row_counts.device,
+    )
+    race_ranks = prefix_positions - prefix_offsets.index_select(
+        0, prefix_documents
+    )
+    row_cardinalities = blocks.document_row_counts.index_select(
+        0, prefix_documents
+    )
+    identity_keys = mix_uint64(
+        mix_uint64(identities)
+        ^ identities.new_tensor(replay_seed)
+        ^ identities.new_tensor(0x554E49464F524D)
+    ).index_select(0, prefix_documents)
+    complete_row_positions = _arbitrary_domain_swap_or_not_permutation(
+        race_ranks,
+        row_cardinalities,
+        identity_keys,
+    )
+    document_row_offsets = exclusive_prefix_offsets(
+        blocks.document_row_counts
+    )
+    global_positions = (
+        document_row_offsets.index_select(0, prefix_documents)
+        + complete_row_positions
+    )
+    block_ends = (
+        document_row_offsets.index_select(0, blocks.document_ids)
+        + blocks.complete_row_origins
+        + blocks.row_counts
+    )
+    block_positions = torch.searchsorted(
+        block_ends, global_positions, right=True
+    )
+    return PackedCompactCoefficientRacePrefix(
+        document_offsets=prefix_offsets,
+        document_ids=prefix_documents,
+        block_positions=block_positions,
+        block_local_positions=(
+            complete_row_positions
+            - blocks.complete_row_origins.index_select(0, block_positions)
+        ),
+        complete_row_positions=complete_row_positions,
+        race_ranks=race_ranks,
+    )
+
+
+def compact_coefficient_row_race_prefix(
+    blocks: PackedCompactCoefficientRowBlocks,
+    pdf: PackedCompactCoefficientRowPDF,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    mandatory_row_counts: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> PackedCompactCoefficientRacePrefix:
+    """Materialize only the sufficient prefix of an implicit weighted race.
+
+    For block ``g`` this constructs ``min(n_g, E_d + 1)`` exponential order
+    statistics by one segmented prefix sum of independent order-statistic gaps.
+    A separate counter stream drives a direct dyadic permutation, hence every
+    emitted block-local row is distinct without random state, collision repair,
+    cycle walking, a heap, or a per-arrival loop. Stable tensor sorts merge the
+    arrivals by document before retaining the first ``E_d + 1`` ranks, where
+    ``E_d = max(mandatory_floor_d, budget_d)``.
+
+    Replay equivalence is to the repository counter-random abstraction, not
+    literal equality with the old fully materialized row-hash order. Equal-
+    length ragged buckets isolate each block scan while retaining storage
+    proportional to ``sum_g min(n_g, E_document(g) + 1)``.
+    """
+
+    weights, identities, budgets, floors = _compact_coefficient_race_operands(
+        blocks,
+        pdf,
+        source_identities,
+        coefficient_row_budgets,
+        mandatory_row_counts,
+    )
 
     ceilings = torch.maximum(budgets, floors)
     block_ceilings = ceilings.index_select(0, blocks.document_ids)
@@ -1308,4 +1456,5 @@ __all__ = [
     "select_bounded_coefficient_row_race_prefix_budget",
     "uniform_complete_coefficient_row_pdf",
     "uniform_compact_coefficient_row_pdf",
+    "uniform_compact_coefficient_row_race_prefix",
 ]

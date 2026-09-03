@@ -1,0 +1,76 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-03T00:25:49.789021+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "c72b94c0362e2c23aa5e8cca033f493730aba92a804aba899f58839efbe4922d",
+  "telemetry": "runs/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        109.19167729187757,
+        223.06331018265337,
+        326.92390254186466,
+        444.9617144977674,
+        562.646707134787,
+        677.9310422390699
+      ],
+      "mean": [
+        5.861257732373699,
+        5.621017299732885,
+        6.162856178946427,
+        5.42395661068375,
+        5.438774732395613,
+        5.552122521852138
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        109.19167729187757,
+        223.06331018265337,
+        326.92390254186466,
+        444.9617144977674,
+        562.646707134787,
+        677.9310422390699
+      ],
+      "mean": [
+        1.1013199007848253,
+        1.060156675224798,
+        0.9741382995690477,
+        0.9200918737846223,
+        0.8641334984361455,
+        0.8150798207984971
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        109.19167729187757,
+        223.06331018265337,
+        326.92390254186466,
+        444.9617144977674,
+        562.646707134787,
+        677.9310422390699
+      ],
+      "mean": [
+        0.0,
+        -0.00036148797127999926,
+        -0.0008282099466393167,
+        -0.0004578738362637255,
+        -0.0004754928737691423,
+        -0.0004255016745620806
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/sit_haar_text_dragon_animatrix_production_autoembedding_10min_h200_nkcut2_20260902_r3/training_overview.png",
+  "latest_training_step": 6,
+  "latest_training_seconds": 677.9310422390699
+}

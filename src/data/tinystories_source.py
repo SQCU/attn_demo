@@ -26,10 +26,8 @@ from .text_scene_artifact import (
     lower_text_scene_artifact,
 )
 from .text_requested_haar import (
-    TextHaarAddressPlan,
-    compile_text_candidate_haar_addresses,
-    compile_text_selected_cell_plan,
-    evaluate_solid_text_background,
+    TextHaarAnalysisPlan,
+    compile_text_haar_analysis_plan,
     materialize_requested_text_haar_values,
 )
 from .sparse_renderers.text import (
@@ -153,11 +151,9 @@ class TinyStoriesSourceSchedule(NamedTuple):
 
 
 class TinyStoriesHaarSourcePlan(NamedTuple):
-    """Authored sparse text support behind the common Haar row layout."""
+    """Value-free schedule behind the common Haar row layout."""
 
     schedule: TinyStoriesSourceSchedule
-    scene: AuthoredTextScene
-    addresses: TextHaarAddressPlan
 
 
 def _rgb(value: object, scope: str) -> RGB:
@@ -591,14 +587,21 @@ def compile_tinystories_source_schedule(
 def plan_tinystories_haar_source(
     source: TinyStoriesSource,
     sample_ids: torch.Tensor,
-    device: torch.device,
 ) -> TinyStoriesHaarSourcePlan:
-    """Author immutable text once and compile its value-free Haar support."""
+    """Plan source identity and coefficient geometry without reading values."""
 
-    schedule = compile_tinystories_source_schedule(
-        source,
-        sample_ids,
+    return TinyStoriesHaarSourcePlan(
+        compile_tinystories_source_schedule(source, sample_ids)
     )
+
+
+def _author_tinystories_text(
+    source: TinyStoriesSource,
+    schedule: TinyStoriesSourceSchedule,
+    device: torch.device,
+) -> AuthoredTextScene:
+    """Read and author text after the shared coefficient selection."""
+
     selected = read_tinystories_records(
         source.dataset,
         source.corpus,
@@ -636,8 +639,20 @@ def plan_tinystories_haar_source(
         ),
         scene,
     )
-    query = schedule.geometry.initial_query
-    addresses = compile_text_candidate_haar_addresses(
+    return scene
+
+
+def materialize_requested_tinystories_haar_values(
+    source: TinyStoriesSource,
+    plan: TinyStoriesHaarSourcePlan,
+    request: HaarTaskBasisValueRequest,
+    device: torch.device,
+) -> torch.Tensor:
+    """Read alpha only for selected rows and evaluate exact analytic moments."""
+
+    scene = _author_tinystories_text(source, plan.schedule, device)
+    query = plan.schedule.geometry.initial_query
+    analysis = compile_text_haar_analysis_plan(
         scene,
         source.scene_artifact,
         query.query_grid_sizes.to(
@@ -649,31 +664,16 @@ def plan_tinystories_haar_source(
             non_blocking=device.type == "cuda",
         ),
     )
-    return TinyStoriesHaarSourcePlan(schedule, scene, addresses)
-
-
-def materialize_requested_tinystories_haar_values(
-    source: TinyStoriesSource,
-    plan: TinyStoriesHaarSourcePlan,
-    request: HaarTaskBasisValueRequest,
-    device: torch.device,
-) -> torch.Tensor:
-    """Read alpha only for selected rows and evaluate exact analytic moments."""
-
-    selected = compile_text_selected_cell_plan(plan.addresses, request)
-    background = evaluate_solid_text_background(
-        selected,
+    return materialize_requested_text_haar_values(
+        scene,
+        source.scene_artifact,
+        analysis,
+        request,
         tinystories_solid_background_rgb(
             plan.schedule.records.sample_ids,
             source.configuration,
             device,
         ),
-    )
-    return materialize_requested_text_haar_values(
-        plan.scene,
-        source.scene_artifact,
-        selected,
-        background,
     )
 
 
