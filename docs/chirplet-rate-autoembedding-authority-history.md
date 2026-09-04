@@ -5036,14 +5036,22 @@ must not be used alone to contradict that visual and color evidence.
      complete-cover, complete-layout, and audio-prior offset copies were
      deleted. Python still dispatches the retained bounded spans. Repository
      source and configuration were not executed after this edit.
-268. **TEXT-ROW-CHANNEL-GEOMETRY-REPLAY-01 — selected text evaluation repeats
-     the same spatial search once per value lane.** The current direct kernel
-     launches one program for each selected row and channel, then each lane
-     serially walks intersecting native rows and cell blocks. RGB density and
-     foreground/background values differ by lane, but interval bounds and Haar
-     weights do not. Compute shared geometry once per selected row and apply it
-     to all value lanes without restoring rasterization or a persistent
-     incidence table.
+268. **TEXT-ROW-LANE-TRAVERSAL-DUPLICATION-01 — selected text evaluation
+     repeats common row setup and traversal once per value lane, while native
+     optical density is stored and reduced three times.** Chromatic delay is
+     live configuration: the three RGB lanes use offsets `-1, 0, +1`, so their
+     query intervals, lower-bound results, and Haar weights can differ and must
+     not be shared or broadcast. The current direct kernel nevertheless
+     launches three programs per selected coefficient row, replaying the same
+     address, scene, support, document-index, and traversal-envelope work.
+     `_emit_native_cell_density_kernel` also writes the same scalar optical
+     density into three columns, and the sparse reduction carries all three
+     identical columns even though chromaticity enters only the later spatial
+     translation and RGB foreground/background values. Use one selected-row
+     program whose vector lanes retain their exact shifted searches and weights
+     while walking the union of their native row/cell intervals, and carry
+     native density once as `[N, 1]`. Do not restore dense rasterization, a
+     coefficient incidence table, or a resolution cap.
 269. **OPTIMIZER-BATCH-COVER-PLAN-SERIALIZATION-01 — the trainer plans each
      320-document cover only after the preceding cover has executed and been
      released.** The two covers are bounded physical execution tranches of one
