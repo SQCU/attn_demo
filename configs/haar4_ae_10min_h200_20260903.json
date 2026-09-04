@@ -1,0 +1,68 @@
+{
+  "imports": [
+    {
+      "merge": "configs/training/sit_task_basis_10min.json"
+    },
+    {
+      "merge": "configs/sit_continuous_model_default.json"
+    },
+    {
+      "merge": "configs/data/haar_text_dragon_animatrix_control_population.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_utena_raster.json"
+    },
+    {
+      "merge": "configs/data/populations/haar_utena_raster_uniform_v1.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_tinystories_task_basis.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_task_basis.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_animatrix_raster_task_basis.json"
+    },
+    {
+      "merge": "configs/evaluation/haar_utena_raster_task_basis.json"
+    },
+    {
+      "merge": "configs/presentation/task_basis_metric_figures.json"
+    },
+    {
+      "merge": "configs/presentation/haar_tinystories_training_evidence.json"
+    },
+    {
+      "merge": "configs/presentation/haar_task_basis_training_evidence.json"
+    },
+    {
+      "merge": "configs/presentation/haar_animatrix_raster_training_evidence.json"
+    },
+    {
+      "merge": "configs/presentation/haar_utena_raster_training_evidence.json"
+    },
+    {
+      "merge": "configs/deployment/nkcut2_tinystories_dataset_loopback_seed.json"
+    },
+    {
+      "merge": "configs/deployment/nkcut2_animatrix_raster_dataset_loopback_seed.json"
+    },
+    {
+      "merge": "configs/deployment/nkcut2_utena_raster_dataset_loopback_seed.json"
+    },
+    {
+      "apply_execution_recipe": "configs/execution/sit_bf16_portable.json"
+    }
+  ],
+  "name": "haar4_ae_10min_h200_20260903",
+  "checkpoint": {
+    "directory": "runs/haar4_ae_10min_h200_20260903"
+  },
+  "telemetry": {
+    "path": "runs/haar4_ae_10min_h200_20260903/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/haar4_ae_10min_h200_20260903"
+  }
+}
