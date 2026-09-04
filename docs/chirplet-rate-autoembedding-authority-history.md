@@ -5186,6 +5186,18 @@ must not be used alone to contradict that visual and color evidence.
      is also the value authority required by item 277. This agenda is not yet
      implemented.
 
+279. **COMPLETE-FOLD-RETAINED-BOUNDARY-HOST-FENCE-01 — the complete-value fold
+     host-reads two retained-row bounds for every bounded cover.** After
+     `RowRoute` has already retained concrete acquisition and row intervals,
+     `_complete_source_values` calls `torch.searchsorted` for each cover and
+     copies the two device results through `.to("cpu").tolist()` merely to slice
+     its retained destination. This is a surviving repeated fence omitted by
+     item 267's earlier resolution. A complete epsilon destination is already
+     aligned with `[begin:limit]` and must be written directly. A sparse
+     retained destination must consume an already-owned row route or one
+     device-side compact/index relation; neither case needs Python to rediscover
+     device bounds. This agenda is not yet implemented.
+
 R24 averaged 43.484 seconds per 640-document update. Its second seven updates
 still averaged 42.027 seconds, excluding cold compilation as the principal
 cause. The resulting 14.718 documents/second is contended by unrelated H200
