@@ -120,7 +120,6 @@ from .basis_rejection import (
     log_epsilon_measure,
     select_activation_rank_node_budget,
     select_nodes,
-    uniform_row_pdf,
 )
 from .source_sampling import (
     aligned_ragged_cartesian_product_positions,
@@ -711,7 +710,6 @@ __all__ = [
     "task_basis_task_coordinate_span_values",
     "task_basis_microbatch_source_groups",
     "uniform_task_basis_microbatch_selections",
-    "uniform_row_pdf",
     "open_frozen_epsilon_ztc_model_artifact_catalog",
     "grouped_mean",
     "grouped_sum",

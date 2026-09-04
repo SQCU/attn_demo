@@ -4911,6 +4911,17 @@ must not be used alone to contradict that visual and color evidence.
      one-block-per-plane count. Restore the exact document-domain permutation
      inside the single shared race owner and emit exactly `min(N, E + 1)` rows;
      do not restore an alternate selector or branch in source integration.
+
+     **Resolved statically on 2026-09-03.** `UniformPDF` now crosses source
+     integration intact into the sole `race_prefix` operation. That owner uses
+     one private counter-keyed swap-or-not bijection over each arbitrary
+     complete document domain and emits exactly
+     `min(N, max(budget, mandatory floor) + 1)` canonical rows. Compact block
+     segmentation is irrelevant to this equal-weight relation; the all-ones
+     block-PDF constructor and export were deleted. Compact log-linear stage
+     weights continue through `BlockPDF`; donor and epsilon weights remain
+     dense complete-row tensors. Repository source and configuration were not
+     executed after this edit.
 264. **HAAR-CLOSURE-PREFIX-BY-DEPTH-MATERIALIZATION-01 — ancestor closure
      expands every proposal across maximum depth before recovering present
      ancestry.** `select_compact_haar_task_basis_layout` constructs a dense
@@ -5038,6 +5049,18 @@ must not be used alone to contradict that visual and color evidence.
      multiset, so non-applicable members are absent while missing, extra, and
      duplicated applicable series fail. Repository source and configuration
      were not executed after this edit.
+274. **RACE-PREFIX-INT64-SUCCESSOR-OVERFLOW-01 — nonuniform prefix sizing adds
+     one to a possibly maximal budget.** Both the compact block race and dense
+     row race compute `min(positive rows, max(budget, floor) + 1)`. The budget
+     contract admits int64 maximum, so that addition can wrap negative before
+     the minimum. Use the shared saturation identity
+     `min(N,E) + [E < N]`, which equals `min(N,E+1)` without forming the
+     overflowing successor, in every race-prefix realization.
+
+     **Resolved statically on 2026-09-03.** Uniform, compact-block, and dense
+     race paths now call one private saturation relation implementing
+     `min(N,E) + [E < N]`; no path forms the possibly overflowing successor.
+     Repository source and configuration were not executed after this edit.
 
 R24 averaged 43.484 seconds per 640-document update. Its second seven updates
 still averaged 42.027 seconds, excluding cold compilation as the principal

@@ -25,13 +25,13 @@
 - [x] Every source contributes document-aligned epsilon-rate observations from
   its configured budget sampling through the same shared realization
   operation. (R3)
-- [x] Selection is represented by exactly one complete-row PDF plus one scalar
-  row budget per document; the uniform producer reaches the same general
-  selector and is not exported as a competing selector. (R8)
-- [x] The realized selector operand contains only the complete-row-aligned PDF
-  tensor and scalar-per-document budget tensor. Budget-law realization and
-  replay identity remain outside that operand; uniform weighting is one named
-  producer of the PDF tensor. (R15)
+- [x] Selection is represented by exactly `Selection(pdf, budget)`, with one
+  scalar row budget per document and one PDF over the complete row domain; no
+  producer is exported as a competing selector. (R8)
+- [x] The PDF remains a structured `UniformPDF` or compact `BlockPDF` when that
+  is its actual relation, and a dense complete-row tensor for donor or epsilon
+  weights. Budget-law realization and replay identity remain outside the
+  selector operand. (R15)
 - [x] A source-neutral, value-free fine-to-coarse log-linear producer draws one
   right-closed uniform finest-stage retention endpoint per immutable document
   identity and replay seed, interpolates row weights linearly in log space over

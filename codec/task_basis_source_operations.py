@@ -161,7 +161,6 @@ from src.data.header import (
     task_basis_autoembedding_packet,
     task_basis_coordinate_metric_relation,
     task_basis_microbatch_source_groups,
-    uniform_row_pdf,
     UniformPDF,
     UniformBudget,
 )
@@ -1134,7 +1133,7 @@ def _select_source(
     device: torch.device,
     maximum_rows_per_cover: int,
     value_acquisition_byte_capacity: int,
-    pdf_spec: object,
+    pdf: object,
 ) -> tuple[Selection, TaskBasisLayoutSelection]:
     """Realize one PDF and budget, then lower its sole compact race."""
 
@@ -1146,11 +1145,11 @@ def _select_source(
         replay_seed=replay_seed,
         device=layout.blocks.row_counts.device,
     )
-    match pdf_spec, layout, source_case, source, planned:
+    match pdf, layout, source_case, source, planned:
         case torch.Tensor() as pdf, _, _, _, _:
             pass
-        case UniformPDF(), _, _, _, _:
-            pdf = uniform_row_pdf(layout.blocks)
+        case UniformPDF() as pdf, _, _, _, _:
+            pass
         case LogLinearPDF(), _, _, _, _:
             pdf = log_linear_row_pdf(
                 layout.blocks,

@@ -32,6 +32,7 @@ from .source_sampling import (
 )
 from .task_basis_types import (
     Selection,
+    UniformPDF,
     UniformBudget,
     budget_interval,
 )
@@ -39,6 +40,7 @@ from .task_basis_types import (
 
 _EPSILON_ZTC_ATOM_BLOCK = 256
 _RAGGED_RACE_BLOCK = 256
+_SWAP_BLOCK = 256
 
 
 class PackedCompactCoefficientRowBlocks(NamedTuple):
@@ -591,6 +593,156 @@ def _ragged_lexicographic_order(
     return source_positions
 
 
+@triton.jit
+def _swap_mix(values):
+    additive = tl.full(
+        values.shape, -7046029254386353131, tl.int64
+    ).to(tl.uint64)
+    multiplier_a = tl.full(
+        values.shape, -4658895280553007687, tl.int64
+    ).to(tl.uint64)
+    multiplier_b = tl.full(
+        values.shape, -7723592293110705685, tl.int64
+    ).to(tl.uint64)
+    values += additive
+    values = (values ^ (values >> 30)) * multiplier_a
+    values = (values ^ (values >> 27)) * multiplier_b
+    return values ^ (values >> 31)
+
+
+@triton.jit(do_not_specialize=["position_count"])
+def _swap_permute_kernel(
+    positions,
+    cardinalities,
+    document_keys,
+    output,
+    position_count,
+    BLOCK: tl.constexpr,
+):
+    offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = offsets < position_count
+    values = tl.load(positions + offsets, mask=live, other=0).to(tl.uint64)
+    cardinality = tl.load(
+        cardinalities + offsets, mask=live, other=1
+    ).to(tl.uint64)
+    document_key = tl.load(
+        document_keys + offsets, mask=live, other=0
+    ).to(tl.uint64)
+    round_salt = tl.full(values.shape, 0x535741500000, tl.uint64)
+    pair_salt = tl.full(values.shape, 0x5041495253574150, tl.uint64)
+
+    for round_ordinal in tl.static_range(0, 16):
+        round_key = _swap_mix(
+            document_key ^ (round_salt + round_ordinal)
+        )
+        pivot = round_key % cardinality
+        partner = tl.where(
+            pivot >= values,
+            pivot - values,
+            cardinality - (values - pivot),
+        )
+        pair_key = tl.minimum(values, partner)
+        swap = (
+            _swap_mix(
+                round_key ^ _swap_mix(pair_key) ^ pair_salt
+            )
+            & 1
+        ) != 0
+        values = tl.where(swap & (values != partner), partner, values)
+
+    shift_salt = tl.full(values.shape, 0x53484946545F5052, tl.uint64)
+    shift = _swap_mix(document_key ^ shift_salt) % cardinality
+    wrap_threshold = cardinality - shift
+    values = tl.where(
+        values >= wrap_threshold,
+        values - wrap_threshold,
+        values + shift,
+    )
+    tl.store(output + offsets, values, mask=live)
+
+
+def _swap_permute(
+    positions: torch.Tensor,
+    cardinalities: torch.Tensor,
+    document_keys: torch.Tensor,
+) -> torch.Tensor:
+    """Apply a fixed counter-keyed bijection to arbitrary finite domains."""
+
+    result = torch.empty_like(positions)
+    position_count = positions.numel()
+    if position_count == 0:
+        return result
+    _swap_permute_kernel[
+        (triton.cdiv(position_count, _SWAP_BLOCK),)
+    ](
+        positions,
+        cardinalities,
+        document_keys,
+        result,
+        position_count,
+        BLOCK=_SWAP_BLOCK,
+    )
+    return result
+
+
+def _race_counts(
+    populations: torch.Tensor,
+    budgets: torch.Tensor,
+    floors: torch.Tensor,
+) -> torch.Tensor:
+    """Saturate ``min(population, max(budget, floor) + 1)`` exactly."""
+
+    bounded = torch.minimum(populations, torch.maximum(budgets, floors))
+    return bounded + bounded.lt(populations).to(torch.int64)
+
+
+def _uniform_race_prefix(
+    document_row_counts: torch.Tensor,
+    source_identities: torch.Tensor,
+    coefficient_row_budgets: torch.Tensor,
+    mandatory_row_counts: torch.Tensor,
+    *,
+    replay_seed: int,
+) -> RacePrefix:
+    """Unrank the sufficient equal-weight prefix in each complete domain."""
+
+    device = document_row_counts.device
+    identities = source_identities.to(dtype=torch.int64, device=device)
+    budgets = coefficient_row_budgets.to(dtype=torch.int64, device=device)
+    floors = mandatory_row_counts.to(dtype=torch.int64, device=device)
+    prefix_counts = _race_counts(document_row_counts, budgets, floors)
+    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
+    prefix_documents = packed_owner_ids(prefix_offsets)
+    prefix_positions = torch.arange(
+        prefix_documents.shape[0],
+        dtype=torch.int64,
+        device=device,
+    )
+    race_ranks = prefix_positions - prefix_offsets.index_select(
+        0,
+        prefix_documents,
+    )
+    row_cardinalities = document_row_counts.index_select(
+        0,
+        prefix_documents,
+    )
+    identity_keys = mix_uint64(
+        mix_uint64(identities)
+        ^ identities.new_tensor(replay_seed)
+        ^ identities.new_tensor(0x554E49464F524D)
+    ).index_select(0, prefix_documents)
+    return RacePrefix(
+        document_offsets=prefix_offsets,
+        document_ids=prefix_documents,
+        complete_row_positions=_swap_permute(
+            race_ranks,
+            row_cardinalities,
+            identity_keys,
+        ),
+        race_ranks=race_ranks,
+    )
+
+
 def _block_race_prefix(
     blocks: PackedCompactCoefficientRowBlocks,
     pdf: BlockPDF,
@@ -696,7 +848,11 @@ def _block_race_prefix(
             torch.zeros_like(blocks.row_counts),
         ),
     )
-    prefix_counts = torch.minimum(positive_document_rows, ceilings + 1)
+    prefix_counts = _race_counts(
+        positive_document_rows,
+        budgets,
+        floors,
+    )
     prefix_offsets = exclusive_prefix_offsets(prefix_counts)
     prefix_documents = packed_owner_ids(prefix_offsets)
     prefix_positions = torch.arange(
@@ -943,11 +1099,13 @@ def _dense_race_prefix(
         complete_documents,
         weights.gt(0).to(torch.int64),
     )
-    ceilings = torch.maximum(
-        coefficient_row_budgets.to(dtype=torch.int64, device=device),
-        mandatory_row_counts.to(dtype=torch.int64, device=device),
+    budgets = coefficient_row_budgets.to(dtype=torch.int64, device=device)
+    floors = mandatory_row_counts.to(dtype=torch.int64, device=device)
+    prefix_counts = _race_counts(
+        positive_counts,
+        budgets,
+        floors,
     )
-    prefix_counts = torch.minimum(positive_counts, ceilings + 1)
     prefix_offsets = exclusive_prefix_offsets(prefix_counts)
     prefix_documents = packed_owner_ids(prefix_offsets)
     prefix_positions = torch.arange(
@@ -982,7 +1140,7 @@ def _dense_race_prefix(
 def race_prefix(
     domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
     selection: Selection[
-        BlockPDF | torch.Tensor,
+        UniformPDF | BlockPDF | torch.Tensor,
         torch.Tensor,
     ],
     source_identities: torch.Tensor,
@@ -993,6 +1151,28 @@ def race_prefix(
     """Realize one bounded PDF race in canonical complete-row identity."""
 
     match domain, selection:
+        case (
+            PackedCompactCoefficientRowBlocks() as blocks,
+            Selection(UniformPDF(), budgets),
+        ):
+            return _uniform_race_prefix(
+                blocks.document_row_counts,
+                source_identities,
+                budgets,
+                mandatory_row_counts,
+                replay_seed=replay_seed,
+            )
+        case (
+            PackedBasisRowLayout() as rows,
+            Selection(UniformPDF(), budgets),
+        ):
+            return _uniform_race_prefix(
+                rows.document_offsets.diff(),
+                source_identities,
+                budgets,
+                mandatory_row_counts,
+                replay_seed=replay_seed,
+            )
         case (
             PackedCompactCoefficientRowBlocks() as blocks,
             Selection(BlockPDF() as pdf, budgets),
@@ -1134,39 +1314,6 @@ def select_activation_rank_node_budget(
         activation_ranks
         < accepted_prefix_lengths.index_select(0, node_documents)
     )
-
-
-def _uniform_coefficient_row_weights(
-    document_ids: torch.Tensor,
-    *,
-    dtype: torch.dtype = torch.float32,
-) -> torch.Tensor:
-    """Evaluate the sole equal row-weight functional on one packed relation."""
-
-    return torch.ones(
-        document_ids.shape[0],
-        dtype=dtype,
-        device=document_ids.device,
-    )
-
-
-def uniform_row_pdf(
-    domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
-) -> BlockPDF | torch.Tensor:
-    """Package uniform weights in the supplied canonical row domain."""
-
-    match domain:
-        case PackedCompactCoefficientRowBlocks() as blocks:
-            return BlockPDF(
-                _uniform_coefficient_row_weights(
-                    blocks.document_ids,
-                    dtype=torch.float64,
-                )
-            )
-        case PackedBasisRowLayout() as rows:
-            return _uniform_coefficient_row_weights(rows.document_ids)
-        case unsupported:
-            raise TypeError(f"unsupported coefficient-row domain {unsupported!r}")
 
 
 def _fine_to_coarse_log_linear_coefficient_row_weights(
@@ -1597,5 +1744,4 @@ __all__ = [
     "log_linear_row_pdf",
     "select_activation_rank_node_budget",
     "select_nodes",
-    "uniform_row_pdf",
 ]
