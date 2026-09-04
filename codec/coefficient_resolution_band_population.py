@@ -13,7 +13,8 @@ from typing import NamedTuple
 import torch
 
 from codec.task_basis_source_operations import (
-    complete_task_basis_source_layout,
+    acquisition_partitions,
+    complete_source_layouts,
     plan_task_basis_source,
     task_basis_source_coefficient_row_boundary,
     task_basis_source_complete_value_covers,
@@ -333,7 +334,15 @@ def measure_task_basis_source_coefficient_population(
                 identities[document_begin:document_limit],
                 layout_template_cache=layout_template_cache,
             )
-            complete_layout = complete_task_basis_source_layout(planned)
+            routed_layout = complete_source_layouts(
+                (planned,),
+                acquisition_partitions(
+                    (planned,),
+                    value_acquisition_byte_capacity,
+                    device,
+                ),
+            )[0]
+            complete_layout = routed_layout.complete
             task_source = TaskBasisSource(member, source, planned)
             layout = complete_layout.prepared.rows
             boundary = task_basis_source_coefficient_row_boundary(
@@ -349,7 +358,7 @@ def measure_task_basis_source_coefficient_population(
                     complete_layout,
                     device,
                     maximum_rows_per_cover,
-                    value_acquisition_byte_capacity,
+                    routed_layout.row_route,
                     None,
                 )
             ):

@@ -56,8 +56,11 @@ from codec.task_basis_selection_serialization import (
 )
 from codec.task_basis_source_operations import (
     TaskBasisMetricResult,
+    RoutedLayout,
+    acquisition_partitions,
     accumulate_task_basis_metric_span_,
     allocate_task_basis_metric_accumulators,
+    complete_source_layouts,
     interpret_task_basis_output,
     finalize_task_basis_metric_accumulators,
     open_task_basis_source,
@@ -110,14 +113,12 @@ def _evaluate_task_basis_microbatch(
     model,
     prepared: TaskBasisMicrobatch,
     physical_row_capacity: int,
-    value_acquisition_byte_capacity: int,
     policy: TaskBasisCheckpointPolicy,
 ) -> tuple[TaskBasisMetricResult, ...]:
     packed = prepared.packed
     packet = packed.encoder
     acquisition_workspace = task_basis_acquisition_workspace(
         prepared,
-        value_acquisition_byte_capacity,
     )
     match policy:
         case "complete_autoencoder":
@@ -495,6 +496,7 @@ class MemberEvaluationPopulation(NamedTuple):
 
 class MemberEvaluationState(NamedTuple):
     population: MemberEvaluationPopulation
+    layout: RoutedLayout
     output_directory: Path
     folds: tuple[_SelectionFold, ...]
 
@@ -599,6 +601,7 @@ def _prepare_member_evaluation_population(
 
 def _member_evaluation_state(
     population: MemberEvaluationPopulation,
+    layout: RoutedLayout,
     configuration: Mapping[str, object],
     output_name: str,
     device: torch.device,
@@ -612,6 +615,7 @@ def _member_evaluation_state(
     output_directory.mkdir(parents=True, exist_ok=True)
     return MemberEvaluationState(
         population,
+        layout,
         output_directory,
         tuple(
             _selection_fold(
@@ -668,6 +672,7 @@ def _evaluate_selection(
     )
     prepared_sources = prepare_task_basis_sources(
         sources,
+        tuple(state.layout for state in active_members),
         *coordinate,
         runtime,
         device,
@@ -680,7 +685,6 @@ def _evaluate_selection(
         model,
         prepared,
         physical_row_capacity,
-        value_acquisition_byte_capacity,
         policy,
     )
     for state, source_span, result in zip(
@@ -764,6 +768,7 @@ class TaskBasisCheckpointEvaluationSession(NamedTuple):
     device: torch.device
     model: object
     populations: tuple[MemberEvaluationPopulation, ...]
+    layouts: tuple[RoutedLayout, ...]
     pdf_runtimes: tuple
     evaluation_scope: str
     physical_row_capacity: int
@@ -865,6 +870,15 @@ def open_task_basis_checkpoint_evaluation_session(
             )
             for member in members
         )
+    partitions = acquisition_partitions(
+        tuple(population.plan for population in populations),
+        value_acquisition_byte_capacity,
+        device,
+    )
+    layouts = complete_source_layouts(
+        tuple(population.plan for population in populations),
+        partitions,
+    )
     pdfs = []
     for population in populations:
         for coordinate in population.selection_coordinates:
@@ -883,6 +897,7 @@ def open_task_basis_checkpoint_evaluation_session(
         device,
         model,
         populations,
+        layouts,
         pdf_runtimes,
         evaluation_scope,
         physical_row_capacity,
@@ -943,11 +958,16 @@ def evaluate_checkpoint_in_session(
         evaluation_members = tuple(
             _member_evaluation_state(
                 population,
+                layout,
                 session.configuration,
                 output_name,
                 device,
             )
-            for population in session.populations
+            for population, layout in zip(
+                session.populations,
+                session.layouts,
+                strict=True,
+            )
         )
         for coordinate in _distinct_selection_coordinates(
             evaluation_members

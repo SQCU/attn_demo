@@ -4079,7 +4079,7 @@ throughput, training, or acceptance claim.
      one source-authored byte count per document, computed by the shared
      sampled-field measure as row count times live scalar-lane count times
      scalar byte width. Audio, motion, and pulse construct that same product;
-     the public `contiguous_byte_capacity_intervals` operation applies the sole
+     the public `byte_partitions` operation applies the sole
      maximal contiguous byte-capacity partition to both Haar and finite-product
      plans. Every
      interval is within capacity unless one indivisible document itself is
@@ -4968,6 +4968,19 @@ must not be used alone to contradict that visual and color evidence.
      at least eight ordinary host fences. Carry the already plan-owned group and
      row interval bounds through the shared packed request; do not infer them
      again from device output.
+
+     **Resolved statically on 2026-09-03.** `BytePartition` now performs one
+     bulk construction-time transfer of every source group's int64 byte
+     measure, and `RowRoute` lowers the retained document intervals to their
+     concrete selected or complete row layouts with one bulk bounds transfer.
+     Selected acquisition, complete target covers, epsilon input, population
+     measurement, and the Opus prior consume the same direct contiguous spans.
+     Prepared complete routes cross packing on the physical
+     `TaskBasisSourceSpan`; the execution workspace reuses them without
+     recopying byte counts or document offsets. The per-source selected,
+     complete-cover, complete-layout, and audio-prior offset copies were
+     deleted. Python still dispatches the retained bounded spans. Repository
+     source and configuration were not executed after this edit.
 268. **TEXT-ROW-CHANNEL-GEOMETRY-REPLAY-01 — selected text evaluation repeats
      the same spatial search once per value lane.** The current direct kernel
      launches one program for each selected row and channel, then each lane
@@ -5073,6 +5086,24 @@ must not be used alone to contradict that visual and color evidence.
      race paths now call one private saturation relation implementing
      `min(N,E) + [E < N]`; no path forms the possibly overflowing successor.
      Repository source and configuration were not executed after this edit.
+
+275. **ACQUISITION-REQUEST-ROUTE-HOST-SPLIT-01 — sparse decoder requests still
+     project retained row routes to Python dispatch bounds.** The physical
+     document and complete-row interval authority is now retained once, but
+     `_source_interval_bounds` and `_source_interval_requests` still transfer
+     request-dependent `searchsorted` results for Python source dispatch. A
+     complete removal requires one packed request-route binder or a segmented
+     source executor; moving these reads into another wrapper would only hide
+     the synchronization. This remains live after the item-267 repair.
+
+276. **OPUS-PRIOR-ROUTE-RECOMPILE-01 — checkpoint selection coordinates
+     recompute one plan-invariant donor PDF.** `audio_chirplet_prior` rebuilds
+     the donor byte partition and compact row route, reacquires reference and
+     donor values, and refolds the same PDF for each applicable selection
+     coordinate even though the source plan, donor authority, capacity, and
+     row layout are unchanged. Retain that immutable PDF in the evaluation
+     runtime keyed by those actual operands; do not mix donor caching into the
+     common source acquisition route or add a source-specialized selector.
 
 R24 averaged 43.484 seconds per 640-document update. Its second seven updates
 still averaged 42.027 seconds, excluding cold compilation as the principal

@@ -33,6 +33,20 @@ class PackedScalarLaneToRGBPresentation(NamedTuple):
     scalar_lane_positions: torch.Tensor
 
 
+class BytePartition(NamedTuple):
+    """One capacity-bounded ordered document partition."""
+
+    document_intervals: tuple[tuple[int, int], ...]
+
+
+class RowRoute(NamedTuple):
+    """One document partition lowered to a concrete row layout."""
+
+    partition: BytePartition
+    row_intervals: torch.Tensor
+    row_offsets: tuple[int, ...]
+
+
 def sampled_field_document_byte_counts(
     geometry: PackedSampledFieldGeometry,
     dtype: torch.dtype,
@@ -46,26 +60,75 @@ def sampled_field_document_byte_counts(
     )
 
 
-def contiguous_byte_capacity_intervals(
-    document_byte_counts: torch.Tensor,
+def byte_partitions(
+    document_byte_counts: tuple[torch.Tensor, ...],
     byte_capacity: int,
-) -> tuple[tuple[int, int], ...]:
-    """Partition ordered documents maximally, admitting an oversized singleton."""
+    device: torch.device | str,
+) -> tuple[BytePartition, ...]:
+    """Partition source groups through one construction-time host transfer."""
 
     if byte_capacity <= 0:
         raise ValueError("value acquisition byte capacity must be positive")
-    counts = document_byte_counts.to(dtype=torch.int64, device="cpu").tolist()
-    intervals = []
-    begin = 0
-    while begin < len(counts):
-        limit = begin + 1
-        used = counts[begin]
-        while limit < len(counts) and used + counts[limit] <= byte_capacity:
-            used += counts[limit]
-            limit += 1
-        intervals.append((begin, limit))
-        begin = limit
-    return tuple(intervals)
+    counts = torch.cat(tuple(
+        values.to(dtype=torch.int64, device=device)
+        for values in document_byte_counts
+    )).to(device="cpu").tolist()
+    partitions = []
+    count_begin = 0
+    for values in document_byte_counts:
+        group_counts = counts[count_begin:count_begin + values.shape[0]]
+        intervals = []
+        begin = 0
+        while begin < len(group_counts):
+            limit = begin + 1
+            used = group_counts[begin]
+            while (
+                limit < len(group_counts)
+                and used + group_counts[limit] <= byte_capacity
+            ):
+                used += group_counts[limit]
+                limit += 1
+            intervals.append((begin, limit))
+            begin = limit
+        partitions.append(BytePartition(tuple(intervals)))
+        count_begin += values.shape[0]
+    return tuple(partitions)
+
+
+def row_routes(
+    partitions: tuple[BytePartition, ...],
+    document_row_offsets: tuple[torch.Tensor, ...],
+) -> tuple[RowRoute, ...]:
+    """Lower source partitions and retain one bulk host dispatch projection."""
+
+    row_intervals = tuple(
+        offsets.index_select(
+            0,
+            offsets.new_tensor(partition.document_intervals).reshape(-1),
+        ).reshape(-1, 2)
+        for partition, offsets in zip(
+            partitions,
+            document_row_offsets,
+            strict=True,
+        )
+    )
+    dispatch = torch.cat(document_row_offsets).to(device="cpu").tolist()
+    routes = []
+    dispatch_begin = 0
+    for partition, intervals, offsets in zip(
+        partitions,
+        row_intervals,
+        document_row_offsets,
+        strict=True,
+    ):
+        dispatch_limit = dispatch_begin + offsets.shape[0]
+        routes.append(RowRoute(
+            partition,
+            intervals,
+            tuple(dispatch[dispatch_begin:dispatch_limit]),
+        ))
+        dispatch_begin = dispatch_limit
+    return tuple(routes)
 
 
 def identity_scalar_lane_to_rgb_presentation(
@@ -238,10 +301,12 @@ def sampled_field_domains_equal(
 
 
 __all__ = [
+    "BytePartition",
     "PackedSampledFieldGeometry",
     "PackedSampledFields",
     "PackedScalarLaneToRGBPresentation",
-    "contiguous_byte_capacity_intervals",
+    "RowRoute",
+    "byte_partitions",
     "identity_scalar_lane_to_rgb_presentation",
     "SampledFieldDocumentErrorEnergy",
     "packed_sampled_field_geometry",
@@ -249,4 +314,5 @@ __all__ = [
     "sampled_field_document_byte_counts",
     "sampled_field_document_error_energy",
     "sampled_field_live_row_squared_error",
+    "row_routes",
 ]

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
         BasisEncoderTensorPacket,
         PackedBasisEncoderPackets,
     )
-    from .sampled_fields import PackedSampledFields
+    from .sampled_fields import PackedSampledFields, RowRoute
     from .task_metric_relation import TaskBasisCoefficientMetricBaseline
     from .task_basis_source_case import TaskBasisSourceMember
 
@@ -154,6 +154,7 @@ class TaskBasisSourceSpan(NamedTuple):
     source: TaskBasisSourceDocuments
     document_begin: int
     document_limit: int
+    row_route: RowRoute
 
 
 class TaskBasisMicrobatch(NamedTuple):

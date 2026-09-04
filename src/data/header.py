@@ -233,17 +233,20 @@ from .coefficient_population_preconditioning import (
     SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW,
 )
 from .sampled_fields import (
+    BytePartition,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
     SampledFieldDocumentErrorEnergy,
-    contiguous_byte_capacity_intervals,
+    RowRoute,
+    byte_partitions,
     identity_scalar_lane_to_rgb_presentation,
     packed_sampled_field_geometry,
     sampled_field_document_byte_counts,
     sampled_field_domains_equal,
     sampled_field_document_error_energy,
     sampled_field_live_row_squared_error,
+    row_routes,
 )
 from .finite_product_chirplet import (
     CHIRP_RATE_Q16_DENOMINATOR,
@@ -537,7 +540,10 @@ __all__ = [
     "PackedSampledFieldGeometry",
     "PackedSampledFields",
     "PackedScalarLaneToRGBPresentation",
-    "contiguous_byte_capacity_intervals",
+    "BytePartition",
+    "RowRoute",
+    "byte_partitions",
+    "row_routes",
     "identity_scalar_lane_to_rgb_presentation",
     "SampledFieldDocumentErrorEnergy",
     "PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY",

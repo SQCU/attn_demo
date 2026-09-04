@@ -249,7 +249,6 @@ def _packed_training_cover_round(
     prepared_microbatch,
     gradient_accumulator,
     optimizer_batch_size: int,
-    value_acquisition_byte_capacity: int,
     physical_row_capacity: int,
     optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts,
     coefficient_value_weight: float,
@@ -313,7 +312,6 @@ def _packed_training_cover_round(
     )
     acquisition_workspace = task_basis_acquisition_workspace(
         prepared_microbatch,
-        value_acquisition_byte_capacity,
     )
 
     def train_terminal(span: TaskBasisPackedForwardSpan) -> int:
@@ -443,7 +441,6 @@ def _gradient_accumulation_update(
             packed_cover,
             gradient_accumulator,
             optimizer_batch_size,
-            value_acquisition_byte_capacity,
             physical_row_capacity,
             optimizer_router_load_counts,
             coefficient_value_weight,

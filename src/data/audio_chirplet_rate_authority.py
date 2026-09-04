@@ -33,10 +33,11 @@ from .header import (
     FiniteProductSourcePlan,
     CompactFiniteProductLayout,
     accumulate_rate_,
-    contiguous_byte_capacity_intervals,
+    byte_partitions,
     open_rate_distortion_fold,
     packed_owner_ids,
     rate_distortion_pdf,
+    row_routes,
     sampled_field_document_byte_counts,
     set_reference_,
 )
@@ -346,13 +347,17 @@ def audio_chirplet_prior(
         row_count,
         rate_coordinates,
     )
-    document_row_offsets = compact_layout.document_row_offsets.to(
-        device="cpu"
-    ).tolist()
-    for document_begin, document_limit in contiguous_byte_capacity_intervals(
-        _opus_prior_document_byte_counts(population, planned),
-        value_acquisition_byte_capacity,
-    ):
+    route = row_routes(
+        byte_partitions(
+            (_opus_prior_document_byte_counts(population, planned),),
+            value_acquisition_byte_capacity,
+            target_device,
+        ),
+        (compact_layout.document_row_offsets,),
+    )[0]
+    for document_begin, document_limit in route.partition.document_intervals:
+        row_begin = route.row_offsets[document_begin]
+        row_limit = route.row_offsets[document_limit]
         interval_source = _audio_rate_interval(
             selected,
             (document_begin, document_limit),
@@ -374,8 +379,6 @@ def audio_chirplet_prior(
         document_source_starts[document_begin:document_limit] = (
             reference.samples.geometry.document_offsets[:-1]
         )
-        row_begin = document_row_offsets[document_begin]
-        row_limit = document_row_offsets[document_limit]
         for rate_position in range(bitrate_count):
             reconstruction = decode_audio_opus_donor_selection(
                 donor_population,
