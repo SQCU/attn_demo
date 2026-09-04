@@ -4940,6 +4940,18 @@ must not be used alone to contradict that visual and color evidence.
      service or plan, with explicit byte capacity; do not restore the prior
      unbounded multi-gigabyte process dictionary or add a source-specific
      trainer cache.
+
+     **Resolved statically on 2026-09-03.** One dataset-service-owned decoded
+     tensor LRU is constructed from the required run configuration and shared
+     by every source opened for training, checkpoint evaluation, or population
+     measurement. Its key contains the complete immutable dataset and payload-
+     blob descriptors, member byte range and digest, and decoder law, format,
+     mode, scalar width, and shape. Retained tensors are charged by exact
+     storage bytes, hits promote recency, and eviction stays within the single
+     configured byte capacity; an oversized member remains request-local
+     without evicting residents. Both raster catalogs use this authority and
+     retain no member cache of their own. Repository source and configuration
+     were not executed after this edit.
 266. **RASTER-SELECTED-ROW-FULL-PYRAMID-01 — raster acquisition computes every
      native sample and the full low-low pyramid to return a 4,096-row
      selection.** Typical r24 catalog documents contain roughly 1.5 million

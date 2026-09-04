@@ -90,6 +90,7 @@ from src.data.task_basis_source_case import (
     task_basis_source_case_name,
     task_basis_source_members_from_mapping,
 )
+from src.data.dataset_service import DecodedTensorCache
 from src.dnn.modules.task_basis_operations import (
     TaskBasisPackedForwardSpan,
     decode_task_basis_geometry,
@@ -504,6 +505,7 @@ def _prepare_member_evaluation_population(
     model_values: Mapping[str, object],
     device: torch.device,
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
+    decoded_cache: DecodedTensorCache,
 ) -> MemberEvaluationPopulation:
     match configuration:
         case {
@@ -562,6 +564,7 @@ def _prepare_member_evaluation_population(
         dataset_configuration=member.dataset_configuration,
         source_configuration=member.source_configuration,
         device=device,
+        decoded_cache=decoded_cache,
     )
     replay_seed = literal_integer(
         evaluation["selection_replay_seed"],
@@ -838,6 +841,11 @@ def open_task_basis_checkpoint_evaluation_session(
             "value_acquisition_byte_capacity"
         ]
     )
+    decoded_cache = DecodedTensorCache(literal_integer(
+        configuration["execution"]["task_basis_document_continuation"]
+        ["decoded_cache_byte_capacity"],
+        "decoded tensor cache byte capacity",
+    ))
     layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
         int(
             configuration["execution"]
@@ -853,6 +861,7 @@ def open_task_basis_checkpoint_evaluation_session(
                 model_values,
                 device,
                 layout_template_cache,
+                decoded_cache,
             )
             for member in members
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
@@ -71,6 +72,82 @@ class DatasetClient(NamedTuple):
     counters: dict[str, float | int]
     counter_lock: object
     next_replica: list[int]
+
+
+class DatasetMemberKey(NamedTuple):
+    """Immutable dataset, member, and decoder identity for decoded storage."""
+
+    dataset: DatasetDescriptor
+    blob: DatasetBlobDescriptor
+    byte_offset: int
+    byte_length: int
+    member_sha256: str
+    decoder: tuple[str | int, ...]
+
+
+def _decoded_tensor_bytes(values: torch.Tensor) -> int:
+    """Measure the complete CPU storage retained by one decoded tensor."""
+
+    match values.device.type:
+        case "cpu":
+            return values.untyped_storage().nbytes()
+        case unsupported:
+            raise ValueError(
+                "decoded tensor cache requires CPU storage, got "
+                f"{unsupported!r}"
+            )
+
+
+class DecodedTensorCache:
+    """One run-scoped byte-bounded LRU of immutable decoded CPU tensors."""
+
+    def __init__(self, byte_capacity: int) -> None:
+        if type(byte_capacity) is not int or byte_capacity <= 0:
+            raise ValueError(
+                "decoded tensor cache byte capacity must be positive"
+            )
+        self.byte_capacity = byte_capacity
+        self._byte_count = 0
+        self._members: OrderedDict[
+            DatasetMemberKey,
+            torch.Tensor,
+        ] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def find(self, key: DatasetMemberKey) -> torch.Tensor | None:
+        """Return and promote one retained tensor, or the literal cache miss."""
+
+        with self._lock:
+            match self._members.get(key):
+                case torch.Tensor() as values:
+                    self._members.move_to_end(key)
+                    return values
+                case None:
+                    return None
+
+    def retain(
+        self,
+        key: DatasetMemberKey,
+        values: torch.Tensor,
+    ) -> torch.Tensor:
+        """Retain one fitting tensor, leaving oversized values request-local."""
+
+        byte_count = _decoded_tensor_bytes(values)
+        with self._lock:
+            match self._members.get(key):
+                case torch.Tensor() as retained:
+                    self._members.move_to_end(key)
+                    return retained
+                case None:
+                    pass
+            if byte_count > self.byte_capacity:
+                return values
+            while self._byte_count + byte_count > self.byte_capacity:
+                _, evicted = self._members.popitem(last=False)
+                self._byte_count -= _decoded_tensor_bytes(evicted)
+            self._members[key] = values
+            self._byte_count += byte_count
+            return values
 
 
 class LocalDatasetReplica(NamedTuple):
@@ -979,6 +1056,8 @@ __all__ = [
     "DatasetBlobDescriptor",
     "DatasetByteRange",
     "DatasetClient",
+    "DatasetMemberKey",
+    "DecodedTensorCache",
     "DatasetDescriptor",
     "DatasetDiscoveryConfig",
     "DatasetReplicaEndpoint",

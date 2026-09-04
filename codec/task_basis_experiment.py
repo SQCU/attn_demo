@@ -21,6 +21,7 @@ from src.data.header import (
     PriorPDF,
     UniformPDF,
 )
+from src.data.dataset_service import DecodedTensorCache
 from src.data.task_basis_source_case import (
     TaskBasisSourceMember,
     task_basis_source_members_from_mapping,
@@ -157,6 +158,11 @@ def open_task_basis_training_experiment(
             pass
     match configuration:
         case {
+            "execution": {
+                "task_basis_document_continuation": {
+                    "decoded_cache_byte_capacity": decoded_cache_capacity,
+                },
+            },
             "model": Mapping() as model_configuration,
             "training": Mapping() as training,
             "population": {"training": Mapping()},
@@ -180,6 +186,10 @@ def open_task_basis_training_experiment(
         model,
         device,
     )
+    decoded_cache = DecodedTensorCache(literal_integer(
+        decoded_cache_capacity,
+        "decoded tensor cache byte capacity",
+    ))
     sources: dict[str, object] = {}
     for member in source_members:
         match member:
@@ -194,6 +204,7 @@ def open_task_basis_training_experiment(
                     dataset_configuration=dataset_configuration,
                     source_configuration=source_configuration,
                     device=device,
+                    decoded_cache=decoded_cache,
                 )
     return OpenTaskBasisTrainingExperiment(
         configuration=loaded_configuration,

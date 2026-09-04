@@ -19,6 +19,7 @@ from codec.coefficient_resolution_band_population import (  # noqa: E402
     measure_task_basis_source_coefficient_population,
 )
 from codec.sit_configuration_io import load_configuration  # noqa: E402
+from codec.literal_numeric import literal_integer  # noqa: E402
 from codec.task_basis_source_operations import (  # noqa: E402
     open_task_basis_source,
 )
@@ -27,6 +28,7 @@ from src.data.task_basis_source_case import (  # noqa: E402
     TaskBasisSourceMember,
     task_basis_source_members_from_mapping,
 )
+from src.data.dataset_service import DecodedTensorCache  # noqa: E402
 
 
 def _measurement_source_identities(values: object) -> tuple[int, ...]:
@@ -91,6 +93,12 @@ def main() -> None:
         raise FileExistsError(f"population measurement already exists: {output}")
     configuration = load_configuration(arguments.configuration).values
     device = torch.device(arguments.device)
+    decoded_cache = DecodedTensorCache(literal_integer(
+        configuration["execution"]
+        ["task_basis_document_continuation"]
+        ["decoded_cache_byte_capacity"],
+        "decoded tensor cache byte capacity",
+    ))
     populations = []
     for member, source_identities in _measurement_members(configuration):
         source = open_task_basis_source(
@@ -98,6 +106,7 @@ def main() -> None:
             dataset_configuration=member.dataset_configuration,
             source_configuration=member.source_configuration,
             device=device,
+            decoded_cache=decoded_cache,
         )
         population = measure_task_basis_source_coefficient_population(
             member,

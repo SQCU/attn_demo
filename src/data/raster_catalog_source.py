@@ -20,6 +20,8 @@ from .dataset_service import (
     DatasetClient,
     DatasetDescriptor,
     DatasetDiscoveryConfig,
+    DatasetMemberKey,
+    DecodedTensorCache,
     content_addressed_dataset_descriptor_from_mapping,
     dataset_discovery_config_from_mapping,
     open_dataset_client,
@@ -88,11 +90,10 @@ class RasterCatalogMemberEncoding(NamedTuple):
 
 
 class _RasterCatalogAcquisitionStorage:
-    """Reusable host staging for one active decoded-member relation.
+    """Reusable packed-transfer staging for one active member relation.
 
-    Catalog identities and byte ranges remain on ``RasterCatalogSource``.
-    Decoded member tensors are request-local and disappear after their packed
-    transfer; this storage retains only slabs whose asynchronous transfer is
+    Decoded-member lifetime belongs to the shared dataset cache, not this
+    source. This storage retains only slabs whose asynchronous transfer is
     still in flight or which can serve a later request.
     """
 
@@ -214,6 +215,7 @@ class RasterCatalogSource(NamedTuple):
     encoding_positions: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
+    decoded_cache: DecodedTensorCache
     acquisition_storage: _RasterCatalogAcquisitionStorage
 
 
@@ -570,6 +572,7 @@ def _raster_catalog_columns(
 
 def open_raster_catalog_source(
     configuration: RasterCatalogSourceConfiguration,
+    decoded_cache: DecodedTensorCache,
 ) -> RasterCatalogSource:
     """Open and validate one exact immutable raster catalog."""
 
@@ -588,6 +591,7 @@ def open_raster_catalog_source(
         dataset,
         configuration.query_depth,
         *columns,
+        decoded_cache,
         _RasterCatalogAcquisitionStorage(),
     )
 
@@ -771,6 +775,32 @@ def _decode_catalog_member(
         return values.reshape(height * width, encoding.runtime_scalar_count)
 
 
+def _member_key(
+    source: RasterCatalogSource,
+    position: int,
+) -> DatasetMemberKey:
+    """Return the full immutable transport and decoder identity."""
+
+    height, width = source.native_shapes[position].tolist()
+    encoding = source.encodings[int(source.encoding_positions[position])]
+    return DatasetMemberKey(
+        dataset=source.dataset.descriptor,
+        blob=source.payload_blob,
+        byte_offset=int(source.byte_offsets[position]),
+        byte_length=int(source.byte_lengths[position]),
+        member_sha256=source.member_sha256[position],
+        decoder=(
+            RASTER_CATALOG_MEMBER_ENCODING,
+            encoding.image_format,
+            encoding.image_mode,
+            encoding.amplitude_law,
+            encoding.runtime_scalar_count,
+            height,
+            width,
+        ),
+    )
+
+
 def materialize_raster_catalog_sampled_fields(
     source: RasterCatalogSource,
     schedule: RasterCatalogSchedule,
@@ -779,13 +809,25 @@ def materialize_raster_catalog_sampled_fields(
 
     target_device = schedule.sampled_field_geometry.document_offsets.device
     requested_positions = schedule.unique_catalog_positions
+    keys = {
+        position: _member_key(source, position)
+        for position in requested_positions
+    }
+    decoded_members = {}
+    missing_positions = []
+    for position in requested_positions:
+        match source.decoded_cache.find(keys[position]):
+            case torch.Tensor() as values:
+                decoded_members[position] = values
+            case None:
+                missing_positions.append(position)
     payloads = tuple(
         torch.empty(
             int(source.byte_lengths[position]),
             dtype=torch.uint8,
             pin_memory=target_device.type == "cuda",
         )
-        for position in requested_positions
+        for position in missing_positions
     )
     match payloads:
         case ():
@@ -799,14 +841,15 @@ def materialize_raster_catalog_sampled_fields(
                         int(source.byte_offsets[position]),
                         int(source.byte_lengths[position]),
                     )
-                    for position in requested_positions
+                    for position in missing_positions
                 ),
                 payloads,
             )
-    decoded_members = {
-        position: _decode_catalog_member(source, position, payload)
-        for position, payload in zip(requested_positions, payloads, strict=True)
-    }
+    for position, payload in zip(missing_positions, payloads, strict=True):
+        decoded_members[position] = source.decoded_cache.retain(
+            keys[position],
+            _decode_catalog_member(source, position, payload),
+        )
     return PackedSampledFields(
         source.acquisition_storage.packed_values(
             decoded_members,

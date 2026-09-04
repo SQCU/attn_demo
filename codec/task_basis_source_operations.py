@@ -53,6 +53,7 @@ from src.data.audio_chirplet_rate_authority import (
 from src.data.audio_chirplet_types import (
     AudioChirpletConfig,
 )
+from src.data.dataset_service import DecodedTensorCache
 from src.data.header import (
     BasisAutoembeddingTensorPacket,
     CompleteTaskBasisDocuments,
@@ -224,6 +225,7 @@ def open_task_basis_source(
     dataset_configuration: Mapping[str, object],
     source_configuration: Mapping[str, object],
     device: torch.device,
+    decoded_cache: DecodedTensorCache,
 ) -> object:
     match source_case:
         case AudioChirpletConfig():
@@ -263,7 +265,10 @@ def open_task_basis_source(
                             source_configuration,
                         )
                     )
-                    return open_raster_catalog_source(configuration)
+                    return open_raster_catalog_source(
+                        configuration,
+                        decoded_cache,
+                    )
                 case unsupported:
                     raise TypeError(
                         f"unsupported Haar source configuration {unsupported!r}"
