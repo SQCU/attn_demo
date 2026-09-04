@@ -220,6 +220,8 @@ may publish:
 - `d_loss/d_sec`;
 - the channel-histogram KL-divergence generalization report;
 - the MSE report;
+- the spatial source-form quality report;
+- the color source-form quality report;
 - false-colour `4x * (input - reconstruction)` reports; and
 - autoencoded outputs in the source's time/type-bearing form: images, audio,
   videos, or the corresponding declared source form.

@@ -4721,3 +4721,85 @@ throughput, training, or acceptance claim.
      int64 broadcasts from item 254; do not move normalization into callers or
      derive rank by arithmetic on coefficient values. A repository-wide scan
      found no second Triton constructor fed by a local `.shape` alias.
+
+     **Resolved and exercised on 2026-09-03.** The local alias was deleted and
+     all three constructors consume `prefix_count.shape` directly. The r24
+     workload subsequently passed coefficient-native text acquisition and
+     completed 14 joint-source optimizer updates, exercising the mixed-rank
+     interval recurrence that had stopped r22 and r23.
+256. **EVALUATION-SYNTHESIS-IMPORT-OMISSION-01 — the one source integration
+     module calls three shared synthesis operations without importing them.**
+     The r24 run completed training, then evaluation failed when the
+     TinyStories terminal-target path evaluated the class pattern
+     `HaarRasterSynthesisAccumulator()`. Commit `6ccb0f31` introduced four such
+     references without importing the already header-exported accumulator;
+     postponed annotation evaluation hid the first occurrence until the class
+     pattern executed. Commit `3ec401f6` likewise changed motion and pulse
+     evaluation to the shared finite-product synthesis allocator and span
+     accumulator but omitted both imports. Import
+     `HaarRasterSynthesisAccumulator`,
+     `allocate_finite_product_chirplet_synthesis_accumulator`, and
+     `accumulate_finite_product_chirplet_synthesis_span_` from the sole
+     coefficient header. Do not restore deleted evaluation helpers or add
+     source-local wrappers. A lexical sweep of the integration and evaluation
+     modules found no fourth unresolved called or class-pattern symbol.
+
+     **Resolved statically on 2026-09-03.** The integration module now imports
+     the three existing shared names from `src.data.header`. No implementation,
+     wrapper, or source case was added. Repository source was not executed after
+     this edit.
+257. **REMOTE-POSTRUN-WORKTREE-REJECTION-01 — the artifact producer mistakes
+     declared output for uncommitted source after execution.** The controller
+     and producer both proved exact clean revision `36c081a4` and empty output
+     roots before r24 executed. After the workload returned, the manifest
+     builder re-ran Git status and recorded the intentionally nonignored r24
+     figure directory. The receiver then rejected the manifest because that
+     post-run status was nonempty, preventing even the failed-evidence receipt.
+     Capture the producer's one pre-execution repository product and carry that
+     immutable provenance into the manifest; never reclassify declared output
+     as source state after execution. Receipt recovery must likewise not demand
+     a clean current controller checkout after artifacts have been received.
+     Invocation digest, exact revision, machine, command, retained roots,
+     artifact scope, byte sizes, hashes, and exit binding remain the terminal
+     receipt proof. No other post-run Git-status consumer survives.
+
+     **Resolved statically on 2026-09-03.** The producer passes its admitted
+     pre-execution `RemoteRepositoryState` intact to the manifest builder, which
+     no longer reads Git after the workload. Recovery no longer inspects the
+     current controller worktree; every invocation and artifact binding remains
+     unchanged. Repository source was not executed after this edit.
+258. **TERMINAL-TELEMETRY-OMISSION-01 — a run ending before its first cadence
+     boundary publishes no training observation.** The immutable r24 middle
+     checkpoint records step 7 at 314.593 seconds and 4,480 documents; final
+     records step 14 at 608.782 seconds and 8,960 documents. Telemetry cadence
+     was 16, so `training.jsonl` is exactly empty despite completed training,
+     and the series writer would reject it while producing the training
+     overview. The one telemetry law for both trainers is every configured
+     cadence boundary plus the final completed optimizer update, de-duplicated
+     when they coincide. Retain the last update's ordinary training observation
+     without a publication fence; at termination, synchronize and publish it
+     only when it has not already been published. A zero-update run has no
+     observation and must not manufacture one. Source-specific checkpoint
+     quality belongs to evaluation rather than the common telemetry row.
+
+     **Resolved statically on 2026-09-03.** One shared `telemetry_due` functional
+     now realizes cadence-or-terminal publication with step de-duplication for
+     both trainers. The autoembedding-only per-source task-MSE branch, carrier,
+     position reconstruction, and payload were deleted; checkpoint evaluation
+     remains their one owner. Ordinary updates acquire no publication fence or
+     scalarization. Repository source was not executed after this edit.
+259. **JOINT-ACCEPTANCE-TRAJECTORY-DOCUMENT-DRIFT-01 — the acceptance plan
+     still names only two trajectory figures.** Current evaluation and the
+     user's behavioral requirement include coefficient MSE, coefficient
+     histogram KL, spatial source-form quality, and color source-form quality.
+     The executable presentation path therefore requires four figures, while
+     `docs/joint-source-acceptance-revision-plan.md` lines 64–65 and 72–77 and
+     the published-output list in
+     `docs/training-batch-autoembedding-and-presentation-requirements.md` still
+     describe only MSE and channel-histogram KL. Amend those stale summaries to
+     enumerate the four existing shared trajectory outputs; do not create
+     another presentation path.
+
+     **Resolved on 2026-09-03.** Both acceptance summaries and the published
+     output list now name the existing MSE, coefficient-histogram-KL, spatial,
+     and color trajectory reports. No presentation implementation was added.

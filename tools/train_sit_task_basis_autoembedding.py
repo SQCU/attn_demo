@@ -13,11 +13,9 @@ present-edge field under ``no_grad`` during source preparation.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 import sys
 import time
-from typing import NamedTuple
 
 import torch
 
@@ -52,10 +50,6 @@ from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
     coefficient_row_document_scalar_counts,
     task_basis_population_normalized_span_error,
-    task_basis_task_coordinate_span_squared_error,
-)
-from src.data.task_basis_source_case import (
-    TaskBasisSourceMember,
 )
 from src.dnn.modules.task_basis_operations import (
     execute_task_basis_autoembedding,
@@ -68,14 +62,10 @@ from tools.task_basis_training_runtime import (
     finalize_fp32_training_gradients_,
     middle_checkpoint_due,
     prepare_training_output_paths,
+    telemetry_due,
     training_batch_geometry,
     training_telemetry_record,
 )
-
-
-class _MicrobatchTrainingReceipt(NamedTuple):
-    normalized_document_mse: torch.Tensor
-    task_document_mse: torch.Tensor | None
 
 
 def _train_prepared_microbatch(
@@ -84,8 +74,7 @@ def _train_prepared_microbatch(
     gradient_accumulator,
     *,
     optimizer_batch_size: int,
-    measure_task_mse: bool,
-) -> _MicrobatchTrainingReceipt:
+) -> torch.Tensor:
     """Backpropagate one compact graph for a physical ragged microbatch."""
 
     execution = execute_task_basis_autoembedding(
@@ -111,69 +100,7 @@ def _train_prepared_microbatch(
     objective.backward()
     gradient_accumulator.accumulate()
 
-    match measure_task_mse:
-        case True:
-            with torch.no_grad():
-                task_document_mse = (
-                    task_basis_task_coordinate_span_squared_error(
-                        execution._replace(
-                            normalized_output_values=(
-                                execution.normalized_output_values.detach()
-                            )
-                        ),
-                    )
-                    / safe_scalar_counts
-                )
-        case False:
-            task_document_mse = None
-
-    return _MicrobatchTrainingReceipt(
-        normalized_document_mse=normalized_document_mse.detach(),
-        task_document_mse=task_document_mse,
-    )
-
-
-def _source_document_positions(
-    member_names: tuple[str, ...],
-    member_document_offsets: tuple[int, ...],
-    member_name: str,
-    device: torch.device,
-) -> torch.Tensor:
-    ranges = tuple(
-        torch.arange(begin, limit, dtype=torch.int64, device=device)
-        for name, begin, limit in zip(
-            member_names,
-            member_document_offsets[:-1],
-            member_document_offsets[1:],
-            strict=True,
-        )
-        if name == member_name
-    )
-    match ranges:
-        case ():
-            return torch.empty(0, dtype=torch.int64, device=device)
-        case (positions,):
-            return positions
-        case _:
-            return torch.cat(ranges)
-
-
-def _source_mse_values(
-    members: tuple[TaskBasisSourceMember, ...],
-    sums: Mapping[str, torch.Tensor],
-    counts: Mapping[str, int],
-) -> dict[str, float | None]:
-    result = {}
-    for member in members:
-        count = counts[member.name]
-        match count:
-            case 0:
-                result[member.name] = None
-            case _:
-                result[member.name] = float(
-                    (sums[member.name] / count).item()
-                )
-    return result
+    return normalized_document_mse.detach()
 
 
 def train(loaded_configuration: LoadedConfiguration) -> Path:
@@ -233,10 +160,14 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     telemetry_every_steps = int(training["telemetry_every_steps"])
     torch.cuda.synchronize(device)
     started = time.perf_counter()
+    observation_started = started
     step = 0
     presented_documents = 0
+    observation_presented_documents = 0
     middle_saved = False
     previous_loss = None
+    last_telemetry_step = None
+    elapsed = 0.0
     layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
         int(
             configuration["execution"]
@@ -246,31 +177,16 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     )
     with output_paths.telemetry_path.open("w") as telemetry:
         while True:
-            elapsed = time.perf_counter() - started
             match elapsed >= maximum_training_seconds:
                 case True:
                     break
                 case False:
                     pass
 
-            update_started = time.perf_counter()
             gradient_accumulator.zero()
             normalized_mse_sum = torch.zeros(
                 (), dtype=torch.float32, device=device
             )
-            telemetry_due = (step + 1) % telemetry_every_steps == 0
-            match telemetry_due:
-                case True:
-                    task_mse_sums = {
-                        member.name: torch.zeros(
-                            (), dtype=torch.float64, device=device
-                        )
-                        for member in members
-                    }
-                    sampled_counts = {member.name: 0 for member in members}
-                case False:
-                    task_mse_sums = None
-                    sampled_counts = None
             selection, selection_replay_seed = (
                 task_basis_selection_for_step(
                     training,
@@ -307,45 +223,17 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         batch_geometry.physical_row_capacity
                     ),
                 )
-                receipt = _train_prepared_microbatch(
+                normalized_document_mse = _train_prepared_microbatch(
                     model,
                     prepared_microbatch.packet,
                     gradient_accumulator,
                     optimizer_batch_size=batch_geometry.batch_size,
-                    measure_task_mse=telemetry_due,
                 )
                 normalized_mse_sum = (
                     normalized_mse_sum
-                    + receipt.normalized_document_mse.sum()
+                    + normalized_document_mse.sum()
                 )
-                match (
-                    receipt.task_document_mse,
-                    task_mse_sums,
-                    sampled_counts,
-                ):
-                    case (
-                        torch.Tensor() as task_document_mse,
-                        dict() as task_sums,
-                        dict() as task_counts,
-                    ):
-                        for member in members:
-                            source_positions = _source_document_positions(
-                                prepared_microbatch.member_names,
-                                prepared_microbatch.member_document_offsets,
-                                member.name,
-                                device,
-                            )
-                            task_sums[member.name] = (
-                                task_sums[member.name]
-                                + task_document_mse.index_select(
-                                    0,
-                                    source_positions,
-                                ).sum()
-                            )
-                            task_counts[member.name] += source_positions.shape[0]
-                    case (None, None, None):
-                        pass
-                del prepared_microbatch, receipt
+                del prepared_microbatch, normalized_document_mse
 
             found_inf = finalize_fp32_training_gradients_(
                 training_optimizer
@@ -354,12 +242,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 training_optimizer,
                 found_inf,
             )
-            match telemetry_due:
-                case True:
-                    torch.cuda.synchronize(device)
-                    update_seconds = time.perf_counter() - update_started
-                case False:
-                    update_seconds = None
             step += 1
             presented_documents += batch_geometry.batch_size
             for member_name, count in (
@@ -372,35 +254,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 training_seconds=elapsed,
                 presented_documents=presented_documents,
             )
-            match telemetry_due, task_mse_sums, sampled_counts:
-                case True, dict() as task_sums, dict() as task_counts:
-                    loss_value = float(
-                        (
-                            normalized_mse_sum / batch_geometry.batch_size
-                        ).item()
-                    )
-                    record, previous_loss = training_telemetry_record(
-                        TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
-                        step=step,
-                        training_seconds=elapsed,
-                        presented_documents=presented_documents,
-                        completed_documents=batch_geometry.batch_size,
-                        update_seconds=update_seconds,
-                        loss=loss_value,
-                        previous=previous_loss,
-                        mse={
-                            "task_coefficient_after_c_out_by_source": (
-                                _source_mse_values(
-                                    members,
-                                    task_sums,
-                                    task_counts,
-                                )
-                            )
-                        },
-                    )
-                    emit_training_telemetry(telemetry, record, echo=True)
-                case _:
-                    pass
             if middle_checkpoint_due(
                 middle_saved,
                 elapsed,
@@ -418,6 +271,45 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                     next_document_ordinal=presented_documents,
                 )
                 middle_saved = True
+                elapsed = time.perf_counter() - started
+            publish_telemetry = telemetry_due(
+                step,
+                telemetry_every_steps,
+                elapsed >= maximum_training_seconds,
+                last_telemetry_step,
+            )
+            match publish_telemetry:
+                case True:
+                    torch.cuda.synchronize(device)
+                    observed = time.perf_counter()
+                    elapsed = observed - started
+                    loss_value = float(
+                        (
+                            normalized_mse_sum / batch_geometry.batch_size
+                        ).item()
+                    )
+                    record, previous_loss = training_telemetry_record(
+                        TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
+                        step=step,
+                        training_seconds=elapsed,
+                        presented_documents=presented_documents,
+                        completed_documents=(
+                            presented_documents
+                            - observation_presented_documents
+                        ),
+                        update_seconds=(
+                            observed - observation_started
+                        ),
+                        loss=loss_value,
+                        previous=previous_loss,
+                    )
+                    emit_training_telemetry(telemetry, record, echo=True)
+                    observation_started = observed
+                    observation_presented_documents = presented_documents
+                    last_telemetry_step = step
+                case False:
+                    pass
+            checkpoint_progress["training_seconds"] = elapsed
     checkpoint_progress["training_seconds"] = time.perf_counter() - started
     return publish_task_basis_checkpoint(
         checkpoint_publication,

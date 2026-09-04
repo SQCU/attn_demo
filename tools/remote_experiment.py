@@ -45,6 +45,7 @@ from tools.remote_session import (
     LostJob,
     PROJECT_PYTHON,
     RemoteJob,
+    RemoteRepositoryState,
     RemoteStateTransportError,
     RunningJob,
     UnknownJob,
@@ -471,8 +472,8 @@ def _remote_artifact_manifest(
     command: tuple[str, ...],
     returncode: int,
     invocation_sha256: str,
+    source_repository: RemoteRepositoryState,
 ) -> RemoteArtifactManifest:
-    repository = local_repository_state(ROOT)
     machine_identity = Path("/etc/machine-id").read_text().strip()
     job_artifacts = (
         ROOT / job_directory / "workload.log",
@@ -488,8 +489,8 @@ def _remote_artifact_manifest(
     return RemoteArtifactManifest(
         datetime.now(timezone.utc).isoformat(),
         job_directory.as_posix(),
-        repository.revision,
-        repository.status,
+        source_repository.revision,
+        source_repository.status,
         machine_identity,
         invocation_sha256,
         command,
@@ -565,6 +566,7 @@ def _produce(arguments: argparse.Namespace) -> int:
         command,
         returncode,
         arguments.invocation_sha256,
+        repository,
     )
     manifest_payload = (
         json.dumps(_manifest_product_mapping(manifest), indent=2, sort_keys=True)
@@ -1447,15 +1449,6 @@ def _recover_controller(
     """
 
     _admit_controller_renderer()
-    local_repository = local_repository_state(ROOT)
-    match local_repository.status:
-        case "":
-            pass
-        case status:
-            raise RuntimeError(
-                "remote receipt recovery requires a committed local "
-                f"worktree:\n{status}"
-            )
     source_revision = str(arguments.source_revision)
     invocation_sha256 = str(arguments.invocation_sha256)
     command = _controller_command(

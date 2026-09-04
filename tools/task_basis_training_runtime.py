@@ -414,6 +414,21 @@ def training_telemetry_record(
     )
 
 
+def telemetry_due(
+    completed_step: int,
+    cadence: int,
+    terminal: bool,
+    last_published_step: int | None,
+) -> bool:
+    """Publish cadence endpoints and the final completed update exactly once."""
+
+    return (
+        completed_step > 0
+        and completed_step != last_published_step
+        and (completed_step % cadence == 0 or terminal)
+    )
+
+
 def emit_training_telemetry(
     stream: TextIO,
     record: Mapping[str, object],

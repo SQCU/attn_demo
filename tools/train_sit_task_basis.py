@@ -72,6 +72,7 @@ from tools.task_basis_training_runtime import (
     finalize_fp32_training_gradients_,
     middle_checkpoint_due,
     prepare_training_output_paths,
+    telemetry_due,
     training_batch_geometry,
     training_telemetry_record,
 )
@@ -536,6 +537,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
     }
     saved_middle = False
     previous_loss = None
+    last_telemetry_step = None
     layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
         int(
             configuration["execution"]
@@ -643,51 +645,63 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         optimizer_updates_with_source_by_source[
                             member.name
                         ] += 1
-            match step % telemetry_every_steps == 0:
+            elapsed = time.perf_counter() - started
+            checkpoint_progress.update(
+                step=step,
+                training_seconds=elapsed,
+                presented_documents=presented,
+            )
+            match middle_checkpoint_due(
+                saved_middle, elapsed, maximum_seconds
+            ):
+                case True:
+                    publish_task_basis_checkpoint(
+                        checkpoint_publication,
+                        "middle",
+                        model.state_dict(),
+                        optimizer.state_dict(),
+                        **checkpoint_progress,
+                        optimizer_updates_with_source_by_source=dict(
+                            optimizer_updates_with_source_by_source
+                        ),
+                        next_microbatch_ordinal=presented,
+                    )
+                    saved_middle = True
+                    elapsed = time.perf_counter() - started
+                case False:
+                    pass
+            publish_telemetry = telemetry_due(
+                step,
+                telemetry_every_steps,
+                elapsed >= maximum_seconds,
+                last_telemetry_step,
+            )
+            match publish_telemetry:
                 case True:
                     torch.cuda.synchronize(device)
                     observed = time.perf_counter()
                     elapsed = observed - started
-                    update_seconds = observed - observation_started
-                    completed_documents = presented - observation_presented
-                    checkpoint_progress.update(
-                        step=step,
-                        training_seconds=elapsed,
-                        presented_documents=presented,
-                    )
                     record, previous_loss = training_telemetry_record(
                         TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT,
                         step=step,
                         training_seconds=elapsed,
                         presented_documents=presented,
-                        completed_documents=completed_documents,
-                        update_seconds=update_seconds,
+                        completed_documents=presented - observation_presented,
+                        update_seconds=observed - observation_started,
                         loss=float(logical_update.objective),
                         previous=previous_loss,
                     )
                     emit_training_telemetry(telemetry, record, echo=False)
                     observation_started = observed
                     observation_presented = presented
-                    match middle_checkpoint_due(
-                        saved_middle, elapsed, maximum_seconds
-                    ):
-                        case True:
-                            publish_task_basis_checkpoint(
-                                checkpoint_publication,
-                                "middle",
-                                model.state_dict(),
-                                optimizer.state_dict(),
-                                **checkpoint_progress,
-                                optimizer_updates_with_source_by_source=dict(
-                                    optimizer_updates_with_source_by_source
-                                ),
-                                next_microbatch_ordinal=presented,
-                            )
-                            saved_middle = True
-                        case False:
-                            pass
+                    last_telemetry_step = step
                 case False:
                     pass
+            checkpoint_progress.update(
+                step=step,
+                training_seconds=elapsed,
+                presented_documents=presented,
+            )
     checkpoint_progress["training_seconds"] = time.perf_counter() - started
     return publish_task_basis_checkpoint(
         checkpoint_publication,

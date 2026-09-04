@@ -61,15 +61,18 @@ A run passes acceptance when all of the following hold in that one run:
 4. Initial/middle/final checkpoints of that run, evaluated with the existing
    identical-identity checkpoint series, report every source's
    task-coefficient MSE, named source-form MSE, and channel-histogram-KL
-   generalization. The only rendered metric reports are the MSE trajectory and
-   channel-histogram-KL generalization trajectory. Each representative also
+   generalization. The rendered metric reports are
+   `mse_over_training.png`,
+   `channel_histogram_kl_generalization_over_training.png`,
+   `spatial_source_form_quality_over_training.png`, and
+   `color_source_form_quality_over_training.png`. Each representative also
    publishes target, reconstruction, and
    `4 * (target - reconstruction)` false colour in its source form: image,
    audio, or video.
 5. The shared policy distribution is sampled without source-specific weights
    or parameters. Evaluation may apply declared policy coordinates to the same
-   identities, but it publishes only the MSE/KL reports and source-form
-   reconstructions for selected representative documents named above; rate
+   identities, but it publishes only the four metric reports named above and
+   source-form reconstructions for selected representative documents; rate
    pages, policy-response pages, covariance
    pages, model-free pages, and matched-wallclock pages are not run outputs.
 6. The task-coefficient MSE aligns target and reconstruction only through the
