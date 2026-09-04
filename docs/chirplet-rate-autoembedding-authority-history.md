@@ -4984,14 +4984,36 @@ must not be used alone to contradict that visual and color evidence.
      without evicting residents. Both raster catalogs use this authority and
      retain no member cache of their own. Repository source and configuration
      were not executed after this edit.
-266. **RASTER-SELECTED-ROW-FULL-PYRAMID-01 — raster acquisition computes every
-     native sample and the full low-low pyramid to return a 4,096-row
-     selection.** Typical r24 catalog documents contain roughly 1.5 million
-     native samples. Current `PackedHaarTransform` work is therefore
-     `Theta(native pixels)` and independent of the selected budget. Selected
-     Haar values need one shared budget-bounded analysis functional over the
-     retained source field and schedule; do not introduce a raster-only model
-     path or duplicate the inverse law.
+266. **RASTER-SELECTED-ROW-FULL-PYRAMID-01 — the proposed sublinear selected-
+     budget repair is disproved by mandatory roots.** Typical r24 catalog
+     documents contain roughly 1.5 million native samples, while a selected
+     coefficient relation contains about 4,096 rows. That comparison does not
+     establish avoidable work: the exact stage-zero approximation roots are
+     mandatory, their disjoint supports cover the complete raster, and changing
+     any native pixel can change its owning root coefficient. Initial exact
+     analysis of an arbitrary dense raster without a retained sufficient
+     statistic therefore has an information-theoretic `Omega(N)` native-read
+     bound even when the sampled scalar budget is one or below the mandatory
+     floor. The shared packed transform performs
+     `Theta(N + A + K)` scalar work, where `A` is the sum of low/low layer sizes
+     and `K` is the requested-row count; for ordinary two-dimensional dyadic
+     reduction `A < N`, so this is `Theta(N + K)`. Its work is not sublinear in
+     `N`, but neither is any exact implementation under the mandatory law.
+
+     Commit `151199dd` is not a correct implementation to restore: its request-
+     local support relation expands every unique requested coefficient over
+     every native point in its support, costing
+     `Theta(sum(request support area))`. Its loose `O(K * N)` bound hides the
+     Haar scale law: a complete two-dimensional basis costs
+     `Theta(N * log(N))` support incidences. Commit `254c9f6b` deleted the
+     packed form of that incidence expansion and routed the then-live Dragon
+     dense source through the shared approximation reduction. The later fused
+     and retained transform is
+     the correct one-owner forward law. A future rolling-layer implementation
+     could reduce retained approximation storage, but it cannot make exact
+     mandatory-root work budget-only and must replace the shared transform
+     rather than create a raster-specific alternate. Item 266 is therefore
+     closed as a false asymptotic premise, not as an implemented optimization.
 267. **ACQUISITION-OFFSET-HOST-FENCE-01 — source acquisition rediscovers
      interval boundaries by copying device offsets to Python.** Each source
      group in each physical microbatch calls `_acquire_selected_source_values_`
@@ -5136,6 +5158,33 @@ must not be used alone to contradict that visual and color evidence.
      row layout are unchanged. Retain that immutable PDF in the evaluation
      runtime keyed by those actual operands; do not mix donor caching into the
      common source acquisition route or add a source-specialized selector.
+
+277. **EPSILON-EDGE-VALUE-REACQUIRE-01 — Current and Frozen epsilon discard
+     complete source values after PDF inference and acquire them again.**
+     `_prepare_edge_inputs` acquires every complete coefficient value required
+     by the estimator. `_select_sources` retains only the resulting PDFs and
+     selected layouts, so selected-only autoembedding reacquires the selected
+     source intervals and ordinary preparation reacquires every complete
+     interval for support and metric folding. For dense Haar sources that is a
+     second packed sampled-field transfer and complete approximation analysis,
+     not the unavoidable first `Omega(N)` root reduction. Retain the edge-input
+     value product through its selection consumer: gather selected values from
+     its sole complete-row swizzle for selected-only execution, and fold the
+     same complete tensor into support and metric reductions during ordinary
+     Current/Frozen preparation. Uniform, log-linear, and prior selection keep
+     their existing post-selection acquisition. This agenda is not yet
+     implemented.
+
+278. **EPSILON-EDGE-PACKET-REPACK-01 — epsilon inference allocates and copies a
+     second complete coefficient packet.** `_prepare_edge_inputs` allocates one
+     complete value tensor per source group. `_epsilon_ztc_pdfs` then allocates
+     another packed coefficient tensor and copies every group value into it,
+     adding `Theta(complete coefficient scalars)` work and overlapping storage
+     before model execution. The sole packed edge-input allocation must be the
+     acquisition destination; group spans are views into that product, not
+     separately allocated tensors later repacked into it. That retained packet
+     is also the value authority required by item 277. This agenda is not yet
+     implemented.
 
 R24 averaged 43.484 seconds per 640-document update. Its second seven updates
 still averaged 42.027 seconds, excluding cold compilation as the principal
