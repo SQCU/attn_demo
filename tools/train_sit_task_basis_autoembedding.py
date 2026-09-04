@@ -44,6 +44,7 @@ from codec.task_basis_formats import (
     TASK_BASIS_AUTOEMBEDDING_TELEMETRY_RECORD_FORMAT,
 )
 from codec.task_basis_source_operations import (
+    plan_covers,
     prepare_task_basis_autoembedding_microbatch,
 )
 from src.data.header import (
@@ -200,25 +201,36 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 presented_documents,
                 batch_geometry,
             )
-            for selections in training_batch.physical_microbatches:
+            value_acquisition_byte_capacity = int(
+                configuration["execution"]
+                ["task_basis_document_continuation"]
+                ["value_acquisition_byte_capacity"]
+            )
+            cover_plans = plan_covers(
+                members,
+                sources,
+                model_values,
+                device,
+                training_batch.physical_microbatches,
+                layout_template_cache,
+                value_acquisition_byte_capacity,
+            )
+            document_counts_by_source = (
+                training_batch.document_counts_by_source
+            )
+            del training_batch
+            pdf_runtime = resolve_pdf_runtime(
+                (experiment.pdf_runtime,),
+                selection.pdf,
+            )
+            for cover_plan in cover_plans:
                 prepared_microbatch = prepare_task_basis_autoembedding_microbatch(
-                    members,
-                    sources,
-                    model_values,
+                    cover_plan,
                     device,
-                    selections,
                     selection,
                     selection_replay_seed,
-                    layout_template_cache,
-                    resolve_pdf_runtime(
-                        (experiment.pdf_runtime,),
-                        selection.pdf,
-                    ),
-                    value_acquisition_byte_capacity=int(
-                        configuration["execution"]
-                        ["task_basis_document_continuation"]
-                        ["value_acquisition_byte_capacity"]
-                    ),
+                    pdf_runtime,
+                    value_acquisition_byte_capacity=value_acquisition_byte_capacity,
                     maximum_rows_per_cover=(
                         batch_geometry.physical_row_capacity
                     ),
@@ -235,6 +247,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 )
                 del prepared_microbatch, normalized_document_mse
 
+            del cover_plan, cover_plans
             found_inf = finalize_fp32_training_gradients_(
                 training_optimizer
             )
@@ -245,7 +258,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
             step += 1
             presented_documents += batch_geometry.batch_size
             for member_name, count in (
-                training_batch.document_counts_by_source.items()
+                document_counts_by_source.items()
             ):
                 presented_documents_by_source[member_name] += count
             elapsed = time.perf_counter() - started

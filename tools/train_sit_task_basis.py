@@ -32,6 +32,7 @@ from codec.task_basis_formats import (
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
     materialize_task_basis_values,
+    plan_covers,
     prepare_task_basis_autoencoding_microbatch,
     release_task_basis_acquisition_workspace_,
     task_basis_acquisition_workspace,
@@ -393,17 +394,13 @@ def _packed_training_cover_round(
 
 def _gradient_accumulation_update(
     model,
-    source_members,
-    sources,
-    model_values,
     device,
     gradient_accumulator,
-    training_batch,
+    cover_plans,
     optimizer_batch_size: int,
     selection,
     selection_replay_seed: int,
     pdf_runtime,
-    layout_template_cache,
     value_acquisition_byte_capacity: int,
     physical_row_capacity: int,
     coefficient_value_weight: float,
@@ -422,17 +419,13 @@ def _gradient_accumulation_update(
             device,
         )
     )
-    for cover in training_batch.physical_microbatches:
+    for cover_plan in cover_plans:
         packed_cover = prepare_task_basis_autoencoding_microbatch(
-            source_members,
-            sources,
-            model_values,
+            cover_plan,
             device,
-            cover,
             selection,
             selection_replay_seed,
             pdf_runtime,
-            layout_template_cache,
             maximum_rows_per_cover=physical_row_capacity,
             value_acquisition_byte_capacity=value_acquisition_byte_capacity,
         )
@@ -583,28 +576,39 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 presented,
                 batch_geometry,
             )
-            gradient_accumulator.zero()
-            logical_update = _gradient_accumulation_update(
-                model,
+            value_acquisition_byte_capacity = int(
+                configuration["execution"]
+                ["task_basis_document_continuation"]
+                ["value_acquisition_byte_capacity"]
+            )
+            cover_plans = plan_covers(
                 source_members,
                 sources,
                 model_values,
                 device,
+                training_batch.physical_microbatches,
+                layout_template_cache,
+                value_acquisition_byte_capacity,
+            )
+            document_counts_by_source = (
+                training_batch.document_counts_by_source
+            )
+            del training_batch
+            pdf_runtime = resolve_pdf_runtime(
+                (experiment.pdf_runtime,),
+                selection.pdf,
+            )
+            gradient_accumulator.zero()
+            logical_update = _gradient_accumulation_update(
+                model,
+                device,
                 gradient_accumulator,
-                training_batch,
+                cover_plans,
                 batch_geometry.batch_size,
                 selection,
                 selection_replay_seed,
-                resolve_pdf_runtime(
-                    (experiment.pdf_runtime,),
-                    selection.pdf,
-                ),
-                layout_template_cache,
-                int(
-                    configuration["execution"]
-                    ["task_basis_document_continuation"]
-                    ["value_acquisition_byte_capacity"]
-                ),
+                pdf_runtime,
+                value_acquisition_byte_capacity,
                 batch_geometry.physical_row_capacity,
                 coefficient_value_weight,
                 realized_support_weight,
@@ -612,6 +616,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 epsilon_ztc_estimator_weight,
                 metadata_rvq_weight,
             )
+            del cover_plans
             found_inf = finalize_fp32_training_gradients_(
                 training_optimizer
             )
@@ -631,7 +636,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
             step += 1
             presented += batch_geometry.batch_size
             for member in source_members:
-                completed = training_batch.document_counts_by_source[
+                completed = document_counts_by_source[
                     member.name
                 ]
                 presented_documents_by_source[member.name] += completed

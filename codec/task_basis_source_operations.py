@@ -287,7 +287,14 @@ def open_task_basis_source(
             raise TypeError(f"unsupported task-basis source case {unsupported!r}")
 
 
-def _plan_sources(
+class CoverPlan(NamedTuple):
+    """Compact source plans and byte partitions for one physical cover."""
+
+    sources: tuple[TaskBasisSource, ...]
+    partitions: tuple[BytePartition, ...]
+
+
+def _plan_cover(
     source_members: tuple[TaskBasisSourceMember, ...],
     sources: Mapping[str, object],
     model_configuration: Mapping[str, object],
@@ -295,7 +302,7 @@ def _plan_sources(
     selections: tuple[TaskBasisMicrobatchSelection, ...],
     layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
 ) -> tuple[TaskBasisSource, ...]:
-    """Construct each compact source plan once for every training policy."""
+    """Plan one cover without acquiring coefficient values or model state."""
 
     planned_groups: list[TaskBasisSource] = []
     for group in task_basis_microbatch_source_groups(selections):
@@ -318,41 +325,66 @@ def _plan_sources(
     return tuple(planned_groups)
 
 
-def prepare_task_basis_autoencoding_microbatch(
+def plan_covers(
     source_members: tuple[TaskBasisSourceMember, ...],
     sources: Mapping[str, object],
     model_configuration: Mapping[str, object],
     device: torch.device,
-    selections: tuple[TaskBasisMicrobatchSelection, ...],
+    covers: tuple[tuple[TaskBasisMicrobatchSelection, ...], ...],
+    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
+    value_acquisition_byte_capacity: int,
+) -> tuple[CoverPlan, ...]:
+    """Plan one optimizer transaction before either cover executes."""
+
+    planned_covers = tuple(
+        _plan_cover(
+            source_members,
+            sources,
+            model_configuration,
+            device,
+            selections,
+            layout_template_cache,
+        )
+        for selections in covers
+    )
+    group_counts = tuple(len(planned) for planned in planned_covers)
+    group_offsets = tuple(accumulate(group_counts, initial=0))
+    partitions = acquisition_partitions(
+        tuple(
+            source.plan
+            for planned in planned_covers
+            for source in planned
+        ),
+        value_acquisition_byte_capacity,
+        device,
+    )
+    return tuple(
+        CoverPlan(
+            planned,
+            partitions[group_offsets[position]:group_offsets[position + 1]],
+        )
+        for position, planned in enumerate(planned_covers)
+    )
+
+
+def prepare_task_basis_autoencoding_microbatch(
+    plan: CoverPlan,
+    device: torch.device,
     selection: Selection,
     selection_replay_seed: int,
     pdf_runtime: object,
-    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     *,
     maximum_rows_per_cover: int,
     value_acquisition_byte_capacity: int,
 ) -> TaskBasisMicrobatch:
     """Lower one heterogeneous ragged physical microbatch in one data call."""
 
-    planned_groups = _plan_sources(
-        source_members,
-        sources,
-        model_configuration,
-        device,
-        selections,
-        layout_template_cache,
-    )
-    partitions = acquisition_partitions(
-        tuple(group.plan for group in planned_groups),
-        value_acquisition_byte_capacity,
-        device,
-    )
     layouts = complete_source_layouts(
-        tuple(group.plan for group in planned_groups),
-        partitions,
+        tuple(source.plan for source in plan.sources),
+        plan.partitions,
     )
     prepared = prepare_task_basis_sources(
-        planned_groups,
+        plan.sources,
         layouts,
         selection,
         selection_replay_seed,
@@ -539,14 +571,10 @@ def _acquire_selected_source_values_(
 
 
 def prepare_task_basis_autoembedding_microbatch(
-    source_members: tuple[TaskBasisSourceMember, ...],
-    sources: Mapping[str, object],
-    model_configuration: Mapping[str, object],
+    plan: CoverPlan,
     device: torch.device,
-    selections: tuple[TaskBasisMicrobatchSelection, ...],
     selection: Selection,
     selection_replay_seed: int,
-    layout_template_cache: TaskBasisDocumentLayoutTemplateCache,
     pdf_runtime: object,
     *,
     value_acquisition_byte_capacity: int,
@@ -564,19 +592,8 @@ def prepare_task_basis_autoembedding_microbatch(
 
     if value_acquisition_byte_capacity <= 0:
         raise ValueError("value acquisition byte capacity must be positive")
-    planned_groups = _plan_sources(
-        source_members,
-        sources,
-        model_configuration,
-        device,
-        selections,
-        layout_template_cache,
-    )
-    partitions = acquisition_partitions(
-        tuple(group.plan for group in planned_groups),
-        value_acquisition_byte_capacity,
-        device,
-    )
+    planned_groups = plan.sources
+    partitions = plan.partitions
     member_names = []
     member_document_offsets = [0]
     for group in planned_groups:
@@ -3004,6 +3021,7 @@ def publish_task_basis_evaluation_artifacts(
 
 
 __all__ = [
+    "CoverPlan",
     "RoutedLayout",
     "RowCover",
     "TaskBasisMetricAccumulator",
@@ -3021,6 +3039,7 @@ __all__ = [
     "task_basis_source_complete_value_covers",
     "materialize_task_basis_values",
     "pack_task_basis_sources",
+    "plan_covers",
     "plan_task_basis_source",
     "prepare_task_basis_sources",
     "prepare_task_basis_autoembedding_microbatch",

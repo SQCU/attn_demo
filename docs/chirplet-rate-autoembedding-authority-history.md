@@ -2653,10 +2653,11 @@ owns.  The following defects are named before intervention.
      measurement. Ordinary and evaluation preparation lower it directly into
      `TaskBasisSourceDocuments`; the analyzed, measured, realized, and
      singleton prepared-autoencoding products and their call/export surfaces
-     are absent. Standalone autoembedding consumes the same `_plan_sources`
-     and `_select_sources` results and lowers their selected rows directly into
-     `BasisAutoembeddingTensorPacket`; `_AutoembeddingGroup` and its second
-     staging traversal are deleted. Population measurement invokes the same
+     are absent. Standalone autoembedding consumes the same `plan_covers`
+     compact `TaskBasisSource` products and `_select_sources` results, then
+     lowers their selected rows directly into `BasisAutoembeddingTensorPacket`;
+     `_AutoembeddingGroup` and its second staging traversal are deleted.
+     Population measurement invokes the same
      compact-plan explicit expansion, coefficient boundary, and complete-cover
      owners without constructing a parallel source phase. Repository source
      was not executed.
@@ -5052,6 +5053,24 @@ must not be used alone to contradict that visual and color evidence.
      remain bounded per cover. Recover that transaction boundary without
      stacking documents, retaining both covers' payloads, or restoring the old
      dense/VQ carrier.
+
+     **Resolved statically on 2026-09-03.** Commit `33bb6c67` established the
+     correct one-draw 640-document batch and split it into two physical covers,
+     but left compact source planning inside the serial cover execution loop;
+     the older standalone path independently drew 320-document covers and
+     could revisit identities. `plan_covers` now constructs both covers'
+     compact `TaskBasisSource` groups before execution, submits every group byte
+     measure to one `acquisition_partitions` call, and splits the resulting
+     partitions back by unchanged cover/group order. Each immutable
+     `CoverPlan(sources, partitions)` retains compact layouts and source
+     schedules, but no expanded complete layout, coefficient value, or model
+     activation. Both trainers build the full tuple before cover 1, prepare,
+     execute, and release one cover at a time, then release the transaction
+     plans before optimizer work. PDF runtime resolution is
+     transaction-invariant and occurs once before either loop. Sampling,
+     source counts, order, and optimizer denominators are unchanged. This is
+     static source evidence; no repository source or configuration was
+     executed.
 270. **METRIC-COVER-DERIVATION-DUPLICATION-01 — baseline and replacement folds
      independently reconstruct the same row/scalar relation.** The first
      float64-baseline correction still computed target-zero row error, live
