@@ -5175,6 +5175,19 @@ must not be used alone to contradict that visual and color evidence.
      their existing post-selection acquisition. This agenda is not yet
      implemented.
 
+     Resolved statically on 2026-09-03. `_prepare_edge_inputs` now writes every
+     complete cover into group-width views of one `_CompleteValues` packet and
+     `_EpsilonSelections` retains that relation only through selection and
+     complete folding. Selected-only execution maps compact source positions
+     once through `input_serialized_row_positions`; ordinary preparation
+     gathers the final `select_nodes` serialized positions from the same group
+     view. Evaluation terminal forms are copied, projected, or accumulated by
+     `task_basis_source_complete_value_covers` during that first acquisition.
+     Non-epsilon policies still acquire only after selection. The retained
+     packet is deleted before the prepared model products leave source
+     preparation. This is static source evidence; no repository source or
+     configuration was executed.
+
 278. **EPSILON-EDGE-PACKET-REPACK-01 — epsilon inference allocates and copies a
      second complete coefficient packet.** `_prepare_edge_inputs` allocates one
      complete value tensor per source group. `_epsilon_ztc_pdfs` then allocates
@@ -5185,6 +5198,14 @@ must not be used alone to contradict that visual and color evidence.
      separately allocated tensors later repacked into it. That retained packet
      is also the value authority required by item 277. This agenda is not yet
      implemented.
+
+     Resolved statically on 2026-09-03. `_prepare_edge_inputs` performs the one
+     `allocate_basis_autoembedding_packet` call and acquires directly into its
+     per-source row-and-lane views. `_epsilon_ztc_pdfs` consumes that exact
+     packet and contains no allocation or group copy. This deletes the second
+     complete coefficient allocation and `Theta(complete coefficient scalars)`
+     repack. This is static source evidence; no repository source or
+     configuration was executed.
 
 279. **COMPLETE-FOLD-RETAINED-BOUNDARY-HOST-FENCE-01 — the complete-value fold
      host-reads two retained-row bounds for every bounded cover.** After
@@ -5197,6 +5218,18 @@ must not be used alone to contradict that visual and color evidence.
      retained destination must consume an already-owned row route or one
      device-side compact/index relation; neither case needs Python to rediscover
      device bounds. This agenda is not yet implemented.
+
+     Resolved statically on 2026-09-03. Complete epsilon packet covers use
+     their aligned `[begin:limit]` views directly. Sparse non-epsilon retention
+     derives all cover boundaries from the host-owned `RowRoute`, evaluates one
+     device `searchsorted` over that whole boundary relation, and transfers the
+     small offset vector once. Exact per-cover slices replace the former two
+     scalar device-to-host reads per cover without scanning every selected row
+     for every cover. This retains one bulk route-realization synchronization;
+     it does not claim a device-only segmented source executor. Row energy and
+     the FP64 metric baseline now share the one bounded
+     `_fold_complete_values` owner in both paths. This is static source
+     evidence; no repository source or configuration was executed.
 
 R24 averaged 43.484 seconds per 640-document update. Its second seven updates
 still averaged 42.027 seconds, excluding cold compilation as the principal

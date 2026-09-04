@@ -16,6 +16,7 @@ from codec.task_basis_source_operations import (
     acquisition_partitions,
     complete_source_layouts,
     plan_task_basis_source,
+    row_covers,
     task_basis_source_coefficient_row_boundary,
     task_basis_source_complete_value_covers,
 )
@@ -357,8 +358,10 @@ def measure_task_basis_source_coefficient_population(
                     task_source,
                     complete_layout,
                     device,
-                    maximum_rows_per_cover,
-                    routed_layout.row_route,
+                    row_covers(
+                        routed_layout.row_route,
+                        maximum_rows_per_cover,
+                    ),
                     None,
                 )
             ):
