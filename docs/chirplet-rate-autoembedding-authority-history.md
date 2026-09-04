@@ -4642,6 +4642,19 @@ throughput, training, or acceptance claim.
      Haar geometry once with the exact active axis events, lower the complete
      topology once through the shared document lowerer, derive edge-row
      alignment from that product, and delete the private complete compiler.
+
+     **Resolved statically on 2026-09-03.** Haar now declares each document's
+     literal schedule from its actual maximum present-parent depth and the
+     per-axis dyadic extents capped by that depth. An axis disappears from
+     later stages when its extent is exhausted. The sole complete topology is
+     produced by `lower_declared_document_layout` and
+     `construct_product_refinement_index`; the independent Haar and
+     finite-product edge compilers are deleted. `explicit_edge_domain`
+     projects present child edges back through
+     `serialized_input_row_positions` into maximal contiguous canonical-row
+     segments, so learned PDF inference reuses the same occupied topology and
+     exact source-row namespace. No repository source or configuration was
+     executed after this edit.
 251. **TEXT-GLYPH-OFFSET-STORE-RANK-01 — the retained text arena writes one
      block mask through a scalar Triton pointer.** The r21 run reached
      coefficient-native TinyStories acquisition and failed compiling
@@ -4930,6 +4943,25 @@ must not be used alone to contradict that visual and color evidence.
      Present parent spans are already owned by compact block/stage authority.
      Lower actual ancestor intervals directly into causal order without the
      rectangular `P * L` relation or a second global ordering pass.
+
+     **Resolved statically on 2026-09-03.** Compact Haar closure now lowers
+     each bounded race row through exactly its block-authored count of proven
+     present parents. One ragged ancestor relation contains
+     `sum(refinement_stage)` rows rather than a proposal-by-maximum-depth
+     rectangle; it never searches or allocates absent parents. This is worst-
+     case `Theta(P * L)` when every selected row has depth `L`, and is output-
+     sized only when the selected paths are disjoint; shared ancestry is
+     removed by one parallel coalesce. The race, actual ancestors, and exact
+     stage-zero floor coalesce once by canonical row with minimum activation
+     rank and one document/stage/root/exact-axis Morton ordering. The second
+     global causal sort and all Python stage dispatch are deleted. There is no
+     explicit host transfer, Python depth recurrence, or rectangular proposal-
+     by-maximum-depth relation. Eager exact-output operations for mandatory
+     expansion, ragged ancestor expansion, duplicate compaction, and final
+     selection retain dynamic allocation synchronizations. Removing those
+     allocator boundaries requires a segmented execution arena, not restoration
+     of either the rejected rectangle or a serial stage recurrence. No
+     repository source or configuration was executed after this edit.
 265. **RASTER-DECODE-CACHE-DELETION-01 — immutable raster members are fetched,
      hashed, and Pillow-decoded on every acquisition interval.** Commit
      `0c75b097` deleted the finite cache introduced by `8846e7b4`. The executed

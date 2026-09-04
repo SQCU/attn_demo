@@ -117,6 +117,82 @@ class EdgeDomain(NamedTuple):
     address_column_counts: torch.Tensor
 
 
+def explicit_edge_domain(
+    layout: CompleteTaskBasisDocumentLayout,
+) -> EdgeDomain:
+    """Project one complete occupied topology into canonical row segments."""
+
+    prepared = layout.prepared
+    index = layout.topology.index
+    child_nodes = index.child_positions
+    edge_row_counts = (
+        index.node_coefficient_offsets.index_select(0, child_nodes + 1)
+        - index.node_coefficient_offsets.index_select(0, child_nodes)
+    )
+    edge_positions = torch.arange(
+        child_nodes.shape[0],
+        dtype=torch.int64,
+        device=child_nodes.device,
+    )
+    segment_edges = edge_positions.repeat_interleave(edge_row_counts)
+    segment_offsets = exclusive_prefix_offsets(edge_row_counts)
+    segment_positions = torch.arange(
+        segment_edges.shape[0],
+        dtype=torch.int64,
+        device=child_nodes.device,
+    )
+    serialized_rows = (
+        index.node_coefficient_offsets.index_select(
+            0, child_nodes.index_select(0, segment_edges)
+        )
+        + segment_positions
+        - segment_offsets.index_select(0, segment_edges)
+    )
+    source_rows = prepared.serialized_input_row_positions.index_select(
+        0, serialized_rows
+    )
+    edge_roots = index.node_root_span_positions.index_select(0, child_nodes)
+    edge_documents = index.root_spans.document_ids.index_select(0, edge_roots)
+    starts = torch.ones(
+        source_rows.shape[0], dtype=torch.bool, device=source_rows.device
+    )
+    starts[1:] = (
+        segment_edges[1:].ne(segment_edges[:-1])
+        | source_rows[1:].ne(source_rows[:-1] + 1)
+    )
+    boundaries = torch.nonzero(torch.cat((
+        starts,
+        starts.new_ones(1),
+    ))).flatten()
+    run_starts = boundaries[:-1]
+    run_limits = boundaries[1:]
+    run_edges = segment_edges.index_select(0, run_starts)
+    run_documents = edge_documents.index_select(0, run_edges)
+    run_origins = source_rows.index_select(0, run_starts)
+    run_counts = run_limits - run_starts
+    return EdgeDomain(
+        topology=layout.topology,
+        geometry=prepared.geometry,
+        row_segments=PackedEdgeRowSegments(
+            row_count=prepared.rows.addresses.shape[0],
+            document_row_offsets=prepared.rows.document_offsets,
+            edge_document_ids=edge_documents,
+            edge_positions=run_edges,
+            row_origins=(
+                run_origins
+                - prepared.rows.document_offsets.index_select(
+                    0, run_documents
+                )
+            ),
+            row_counts=run_counts,
+            repeat_counts=run_counts.new_ones(run_counts.shape[0]),
+            repeat_strides=run_counts,
+        ),
+        runtime_scalar_counts=prepared.runtime_scalar_counts,
+        address_column_counts=prepared.address_column_counts,
+    )
+
+
 class LogEpsilonMeasure(NamedTuple):
     """One ragged probability measure over log-epsilon for each document.
 
@@ -1741,6 +1817,7 @@ __all__ = [
     "document_coefficient_row_budgets",
     "edge_measure",
     "epsilon_row_pdf",
+    "explicit_edge_domain",
     "log_linear_row_pdf",
     "select_activation_rank_node_budget",
     "select_nodes",

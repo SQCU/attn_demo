@@ -75,18 +75,15 @@ from src.data.header import (
     accumulate_haar_raster_synthesis_span_,
     allocate_haar_raster_synthesis_accumulator,
     compile_finite_product_task_basis_source_blocks,
-    compile_finite_product_edge_domain,
     compile_finite_product_task_basis_value_request,
     compile_compact_haar_task_basis_layout,
-    compile_haar_edge_domain,
+    explicit_edge_domain,
     race_prefix,
     compile_explicit_haar_task_basis_layout,
-    finite_product_rows,
     log_linear_row_pdf,
     PackedCompactHaarTaskBasisLayout,
     select_compact_haar_task_basis_layout,
     select_compact_finite_product_task_basis_layout,
-    unrank_haar_rows,
     PackedBasisCompleteRowRoute,
     PackedBasisEncoderPackets,
     PackedBasisRowLayout,
@@ -574,6 +571,16 @@ def prepare_task_basis_autoembedding_microbatch(
             + _source_identities(group.plan).shape[0]
         )
 
+    match selection.pdf:
+        case CurrentEpsilonPDF() | FrozenEpsilonPDF():
+            edge_layouts = complete_source_layouts(
+                tuple(group.plan for group in planned_groups),
+                partitions,
+            )
+        case UniformPDF() | LogLinearPDF() | PriorPDF():
+            edge_layouts = ()
+        case unsupported:
+            raise TypeError(f"unsupported PDF policy {unsupported!r}")
     selected_layouts = tuple(
         selected
         for _, selected in _select_sources(
@@ -584,7 +591,7 @@ def prepare_task_basis_autoembedding_microbatch(
             device,
             maximum_rows_per_cover,
             value_acquisition_byte_capacity,
-            partitions,
+            edge_layouts,
         )
     )
     routes = row_routes(
@@ -864,22 +871,6 @@ def complete_task_basis_source_layout(
             )
 
 
-def _descriptor_width(planned: object) -> int:
-    match planned:
-        case HaarTaskBasisSourcePlan(descriptor_width=width):
-            return width
-        case FiniteProductSourcePlan(
-            task_basis=FiniteProductPlan(
-                coefficient_layout=(
-                    CompactFiniteProductLayout(geometry=geometry)
-                )
-            )
-        ):
-            return geometry.descriptor_width
-        case unsupported:
-            raise TypeError(f"unsupported source plan {unsupported!r}")
-
-
 def _value_scalar_capacity(
     planned: object,
 ) -> int:
@@ -903,48 +894,14 @@ def _value_scalar_capacity(
 
 
 def _edge_input_layout(
-    planned: object,
-    domain: EdgeDomain,
+    layout: CompleteTaskBasisDocumentLayout,
 ) -> TaskBasisLayoutSelection:
-    """Unrank the coefficient rows visible to the packed edge queries."""
+    """Retain the complete causal rows and their original source identity."""
 
-    storage_positions = (
-        domain.topology.index.coefficient_row_positions
-    )
-    match planned:
-        case HaarTaskBasisSourcePlan(
-            coefficient_layout=PackedCompactHaarTaskBasisLayout() as layout
-        ):
-            document_offsets = layout.document_row_offsets
-            document_ids = torch.searchsorted(
-                document_offsets[1:],
-                storage_positions,
-                right=True,
-            )
-            selected = unrank_haar_rows(
-                layout,
-                document_ids,
-                storage_positions - document_offsets.index_select(
-                    0, document_ids
-                ),
-            )
-        case FiniteProductSourcePlan(
-            task_basis=FiniteProductPlan(
-                analysis_plan=FiniteProductStructure(),
-                coefficient_layout=CompactFiniteProductLayout() as layout,
-            )
-        ):
-            selected = finite_product_rows(
-                layout,
-                storage_positions,
-            )
-        case unsupported:
-            raise TypeError(f"unsupported edge input {unsupported!r}")
-    return selected._replace(
-        rows=selected.rows._replace(
-            refinement_node_positions=(
-                domain.topology.index.coefficient_node_positions
-            ),
+    return TaskBasisLayoutSelection(
+        rows=layout.prepared.rows,
+        complete_row_storage_positions=(
+            layout.prepared.serialized_input_row_positions
         ),
     )
 
@@ -1019,49 +976,21 @@ def _resolved_epsilon_ztc_authority(
             )
 
 
-def _edge_domain(
-    planned: object,
-    descriptor_width: int,
-) -> EdgeDomain:
-    """Compile the source-selected graph only for learned PDF realization."""
-
-    match planned:
-        case HaarTaskBasisSourcePlan(
-            coefficient_layout=PackedCompactHaarTaskBasisLayout() as compact
-        ):
-            return compile_haar_edge_domain(compact, descriptor_width)
-        case FiniteProductSourcePlan(
-            task_basis=FiniteProductPlan(
-                analysis_plan=FiniteProductStructure() as compact,
-                coefficient_layout=CompactFiniteProductLayout() as layout,
-            )
-        ):
-            return compile_finite_product_edge_domain(compact, layout)
-        case unsupported:
-            raise TypeError(
-                "epsilon-ZTC requires one compact source plan, got "
-                f"{unsupported!r}"
-            )
-
-
 def _prepare_edge_inputs(
     groups: tuple[TaskBasisSource, ...],
-    partitions: tuple[BytePartition, ...],
     preconditionings: tuple[CoefficientPopulationPreconditioning, ...],
-    descriptor_width: int,
+    layouts: tuple[RoutedLayout, ...],
     device: torch.device,
 ) -> tuple[_EdgeInputSource, ...]:
     """Acquire the real causal coefficient inputs without target folding."""
 
-    domains = tuple(_edge_domain(group.plan, descriptor_width) for group in groups)
+    domains = tuple(
+        explicit_edge_domain(layout.complete) for layout in layouts
+    )
     input_layouts = tuple(
-        _edge_input_layout(group.plan, domain)
-        for group, domain in zip(groups, domains, strict=True)
+        _edge_input_layout(layout.complete) for layout in layouts
     )
-    routes = row_routes(
-        partitions,
-        tuple(layout.rows.document_offsets for layout in input_layouts),
-    )
+    routes = tuple(layout.row_route for layout in layouts)
     prepared = []
     for group, configured_preconditioning, domain, input_layout, route in zip(
         groups,
@@ -1276,7 +1205,7 @@ def _select_sources(
     device: torch.device,
     maximum_rows_per_cover: int,
     value_acquisition_byte_capacity: int,
-    partitions: tuple[BytePartition, ...],
+    edge_layouts: tuple[RoutedLayout, ...],
 ) -> tuple[tuple[Selection, TaskBasisLayoutSelection], ...]:
     """Resolve one PDF policy and apply the shared compact selector."""
 
@@ -1288,9 +1217,8 @@ def _select_sources(
             )
             inputs = _prepare_edge_inputs(
                 groups,
-                partitions,
                 preconditionings,
-                _descriptor_width(groups[0].plan),
+                edge_layouts,
                 device,
             )
             pdfs = _epsilon_ztc_pdfs(
@@ -2021,7 +1949,6 @@ def prepare_task_basis_sources(
 ) -> tuple[_PreparedSource, ...]:
     """Lower compact source plans directly into final encoder authorities."""
 
-    partitions = tuple(layout.row_route.partition for layout in layouts)
     selections = _select_sources(
         groups,
         policy,
@@ -2030,7 +1957,7 @@ def prepare_task_basis_sources(
         device,
         maximum_rows_per_cover,
         value_acquisition_byte_capacity,
-        partitions,
+        layouts,
     )
     prepared_sources = []
     for group, (selection, compact_selection), layout in zip(

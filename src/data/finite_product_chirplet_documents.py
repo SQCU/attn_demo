@@ -18,18 +18,14 @@ import torch
 
 from codec.literal_numeric import literal_integer, literal_real
 
-from . import basis_geometry as geometry_schema
 from .basis_geometry import stacked_axis_records
 from .basis_rows import (
-    PackedBasisRefinementTopology,
     PackedBasisRowLayout,
     TaskBasisLayoutSelection,
 )
 from .basis_rejection import (
-    EdgeDomain,
     RacePrefix,
     PackedCompactCoefficientRowBlocks,
-    PackedEdgeRowSegments,
     select_activation_rank_node_budget,
     select_nodes,
 )
@@ -71,8 +67,6 @@ from .finite_product_chirplet import (
 )
 from .product_refinement import (
     PackedCausalRootSpans,
-    PackedProductRefinementSchedules,
-    construct_product_refinement_index,
     dyadic_product_schedule,
     mixed_radix_coordinates,
     mixed_radix_ordinals,
@@ -1802,214 +1796,6 @@ def finite_product_rows(
     )
 
 
-def compile_finite_product_edge_domain(
-    compact: FiniteProductStructure,
-    layout: CompactFiniteProductLayout,
-) -> EdgeDomain:
-    """Compile the all-present finite-product graph only for epsilon policy."""
-
-    device = layout.document_row_offsets.device
-    representative_document_parts: list[torch.Tensor] = []
-    representative_row_parts: list[torch.Tensor] = []
-    representative_row_count_parts: list[torch.Tensor] = []
-    for document_groups in compact.document_groups:
-        for group in document_groups:
-            repeats = torch.arange(
-                group.repeat_count,
-                dtype=torch.int64,
-                device=device,
-            )
-            for emission_position in range(
-                group.emission_begin, group.emission_limit
-            ):
-                emission = compact.emissions[emission_position]
-                node_count = math.prod(
-                    axis.shape[0] for axis in emission.coordinate_axes
-                )
-                local_nodes = torch.arange(
-                    node_count,
-                    dtype=torch.int64,
-                    device=device,
-                )
-                row_origins = (
-                    group.complete_row_origin
-                    + repeats[:, None] * group.row_count_per_root
-                    + emission.generator_row_origin
-                    + local_nodes[None] * emission.within_node_row_count
-                ).reshape(-1)
-                representative_document_parts.append(
-                    row_origins.new_full(
-                        (row_origins.shape[0],), group.document_position
-                    )
-                )
-                representative_row_parts.append(row_origins)
-                representative_row_count_parts.append(
-                    row_origins.new_full(
-                        (row_origins.shape[0],),
-                        emission.within_node_row_count,
-                    )
-                )
-    representative_documents = torch.cat(representative_document_parts)
-    representative_rows = torch.cat(representative_row_parts)
-    representative_row_counts = torch.cat(
-        representative_row_count_parts
-    )
-    unranked = unrank_finite_product_rows(
-        layout,
-        layout.document_row_offsets.index_select(
-            0, representative_documents
-        ) + representative_rows,
-    )
-    event_rows = layout.geometry.refinement_schedule
-    events = event_rows.values.to(dtype=torch.int64, device=device)
-    schedules = PackedProductRefinementSchedules(
-        event_stages=events[
-            :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_STAGE
-        ],
-        event_axis_ids=events[
-            :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_AXIS_ORDINAL
-        ],
-        event_axis_digit_ordinals=events[
-            :,
-            geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_AXIS_DIGIT_ORDINAL,
-        ],
-        event_radices=events[
-            :, geometry_schema.REFINEMENT_STAGE_EVENT_VALUE_RADIX
-        ],
-        document_event_offsets=event_rows.document_offsets.to(
-            dtype=torch.int64,
-            device=device,
-        ),
-    )
-    coordinates = unranked.refinement_coordinates
-    coordinate_rank = coordinates.shape[1]
-    index = construct_product_refinement_index(
-        unranked.root_span_positions,
-        compact.root_spans,
-        coordinates.reshape(-1),
-        torch.arange(
-            0,
-            coordinates.numel() + 1,
-            coordinate_rank,
-            dtype=torch.int64,
-            device=device,
-        ),
-        unranked.refinement_stages,
-        schedules,
-        layout.geometry.axis_geometry.document_offsets.diff(),
-        layout.geometry.refinement_stage_counts,
-    )
-
-    representative_order = index.coefficient_row_positions
-    serialized_node_positions = index.coefficient_node_positions
-    serialized_documents = representative_documents.index_select(
-        0, representative_order
-    )
-    serialized_row_origins = representative_rows.index_select(
-        0, representative_order
-    )
-    serialized_row_counts = representative_row_counts.index_select(
-        0, representative_order
-    )
-    coefficient_segments = torch.repeat_interleave(
-        torch.arange(
-            serialized_row_counts.shape[0],
-            dtype=torch.int64,
-            device=device,
-        ),
-        serialized_row_counts,
-    )
-    coefficient_segment_offsets = exclusive_prefix_offsets(
-        serialized_row_counts
-    )
-    coefficient_local_positions = (
-        torch.arange(
-            coefficient_segments.shape[0],
-            dtype=torch.int64,
-            device=device,
-        )
-        - coefficient_segment_offsets.index_select(
-            0, coefficient_segments
-        )
-    )
-    coefficient_row_positions = (
-        layout.document_row_offsets.index_select(
-            0,
-            serialized_documents.index_select(0, coefficient_segments),
-        )
-        + serialized_row_origins.index_select(0, coefficient_segments)
-        + coefficient_local_positions
-    )
-    coefficient_node_positions = torch.repeat_interleave(
-        serialized_node_positions,
-        serialized_row_counts,
-    )
-    index = index._replace(
-        coefficient_row_positions=coefficient_row_positions,
-        coefficient_node_positions=coefficient_node_positions,
-        node_coefficient_offsets=exclusive_prefix_offsets(torch.bincount(
-            coefficient_node_positions,
-            minlength=index.node_stages.shape[0],
-        )),
-    )
-    topology = PackedBasisRefinementTopology(
-        index=index,
-        node_mandatory=index.node_stages.eq(0),
-    )
-
-    edge_count = index.child_positions.shape[0]
-    node_edge_positions = torch.full_like(index.node_stages, -1)
-    node_edge_positions.index_copy_(
-        0,
-        index.child_positions,
-        torch.arange(edge_count, dtype=torch.int64, device=device),
-    )
-    nonroot_segments = index.node_stages.index_select(
-        0, serialized_node_positions
-    ).gt(0)
-    segment_positions = torch.nonzero(nonroot_segments).flatten()
-    edge_root_spans = index.node_root_span_positions.index_select(
-        0, index.child_positions
-    )
-    edge_documents = index.root_spans.document_ids.index_select(
-        0, edge_root_spans
-    )
-    segment_row_counts = serialized_row_counts.index_select(
-        0, segment_positions
-    )
-    row_count = sum(
-        group.repeat_count * group.row_count_per_root
-        for document_groups in compact.document_groups
-        for group in document_groups
-    )
-    return EdgeDomain(
-        topology=topology,
-        geometry=layout.geometry,
-        row_segments=PackedEdgeRowSegments(
-            row_count=row_count,
-            document_row_offsets=layout.document_row_offsets,
-            edge_document_ids=edge_documents,
-            edge_positions=node_edge_positions.index_select(
-                0,
-                serialized_node_positions.index_select(
-                    0, segment_positions
-                ),
-            ),
-            row_origins=serialized_row_origins.index_select(
-                0, segment_positions
-            ),
-            row_counts=segment_row_counts,
-            repeat_counts=torch.ones_like(segment_row_counts),
-            repeat_strides=segment_row_counts,
-        ),
-        runtime_scalar_counts=layout.runtime_scalar_counts,
-        address_column_counts=layout.runtime_scalar_counts.new_full(
-            (layout.runtime_scalar_counts.shape[0],),
-            compact.emissions[0].node_address.shape[0],
-        ),
-    )
-
-
 def select_compact_finite_product_task_basis_layout(
     compact: FiniteProductStructure,
     layout: CompactFiniteProductLayout,
@@ -2398,7 +2184,6 @@ __all__ = [
     "compile_finite_product_task_basis_source_blocks",
     "compile_compact_finite_product_task_basis_document_plan",
     "compile_compact_finite_product_emission_layout",
-    "compile_finite_product_edge_domain",
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
     "finite_product_rows",

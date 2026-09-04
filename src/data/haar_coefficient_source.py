@@ -9,14 +9,11 @@ import torch
 
 from .basis_geometry import stacked_axis_records
 from .basis_rejection import (
-    EdgeDomain,
     RacePrefix,
     PackedCompactCoefficientRowBlocks,
-    PackedEdgeRowSegments,
     select_activation_rank_node_budget,
 )
 from .basis_rows import PackedBasisRowLayout, TaskBasisLayoutSelection
-from .basis_rows import PackedBasisRefinementTopology
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
     ExplicitCoefficientDocumentLayout,
@@ -30,13 +27,9 @@ from .document_lowering import (
 from .haar_source_form import HAAR_SYNTHESIS_LEVEL_COUNT_RECORD
 from .product_refinement import (
     PackedCausalRootSpans,
-    PackedProductRefinementSchedules,
-    ProductRefinementIndex,
     dyadic_product_morton_ranks,
-    dyadic_product_schedule,
     leading_bases,
     lexicographic_relation_order,
-    refinement_schedule_event_rows,
 )
 from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
@@ -71,6 +64,8 @@ class PackedCompactHaarTaskBasisLayout(NamedTuple):
 
     source_shapes: torch.Tensor
     level_counts: torch.Tensor
+    axis_refinement_extents: torch.Tensor
+    axis_stage_counts: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     maximum_level_count: int
     runtime_scalar_capacity: int
@@ -419,349 +414,6 @@ def _declare_haar_document(
     return _HaarDeclaration(len(planes), tuple(blocks))
 
 
-def _compile_haar_edge_domain(
-    source_shapes: tuple[tuple[int, int], ...],
-    level_counts: tuple[int, ...],
-    descriptor_width: int,
-    runtime_scalar_counts: torch.Tensor,
-    document_row_offsets: torch.Tensor,
-    plane_document_ids: torch.Tensor,
-    plane_basis_rounds: torch.Tensor,
-    plane_orientations: torch.Tensor,
-    plane_heights: torch.Tensor,
-    plane_widths: torch.Tensor,
-    plane_complete_row_origins: torch.Tensor,
-    blocks: PackedCompactCoefficientRowBlocks,
-) -> EdgeDomain:
-    """Author the present Haar graph without materializing row addresses."""
-
-    device = document_row_offsets.device
-    document_count = len(source_shapes)
-    axis_geometry = []
-    schedules = []
-    schedule_events = []
-    source_geometry = []
-    for source_shape, level_count in zip(
-        source_shapes, level_counts, strict=True
-    ):
-        stage_count = max(level_count - 1, 0)
-        refinement_extent = 1 << stage_count
-        schedule = dyadic_product_schedule(
-            torch.tensor(
-                (refinement_extent, refinement_extent),
-                dtype=torch.int64,
-                device=device,
-            ),
-            temporal_axis_count=HAAR_TEMPORAL_AXIS_COUNT,
-        )
-        events = refinement_schedule_event_rows(schedule)
-        axis_ordinals = torch.arange(
-            HAAR_SUPPORT_AXIS_COUNT,
-            dtype=torch.int64,
-            device=device,
-        )
-        axis_geometry.append(stacked_axis_records((
-            axis_ordinals,
-            axis_ordinals.new_tensor(source_shape),
-            torch.full_like(axis_ordinals, refinement_extent),
-            torch.zeros_like(axis_ordinals),
-            torch.ones_like(axis_ordinals),
-            torch.ones_like(axis_ordinals),
-            torch.ones_like(axis_ordinals),
-            torch.zeros_like(axis_ordinals),
-            torch.full_like(axis_ordinals, stage_count),
-        )))
-        schedules.append(schedule)
-        schedule_events.append(events)
-        source_geometry.append(torch.tensor(
-            ((HAAR_SYNTHESIS_LEVEL_COUNT_RECORD, level_count),),
-            dtype=torch.int64,
-            device=device,
-        ))
-    schedule_event_counts = document_row_offsets.new_tensor(
-        tuple(schedule.stage_event_axis_ids.shape[0] for schedule in schedules)
-    )
-    packed_schedules = PackedProductRefinementSchedules(
-        event_stages=torch.cat(tuple(
-            packed_owner_ids(schedule.stage_event_offsets)
-            for schedule in schedules
-        )),
-        event_axis_ids=torch.cat(tuple(
-            schedule.stage_event_axis_ids for schedule in schedules
-        )),
-        event_axis_digit_ordinals=torch.cat(tuple(
-            schedule.stage_event_axis_digit_ordinals for schedule in schedules
-        )),
-        event_radices=torch.cat(tuple(
-            schedule.stage_event_radices for schedule in schedules
-        )),
-        document_event_offsets=exclusive_prefix_offsets(schedule_event_counts),
-    )
-    geometry = TaskBasisGeometryLayout(
-        temporal_axis_counts=document_row_offsets.new_zeros(document_count),
-        axis_geometry=PackedGeometryPayloadRows(
-            torch.cat(tuple(axis_geometry)),
-            exclusive_prefix_offsets(document_row_offsets.new_full(
-                (document_count,), HAAR_SUPPORT_AXIS_COUNT
-            )),
-        ),
-        refinement_stage_counts=document_row_offsets.new_tensor(tuple(
-            max(level_count - 1, 0) for level_count in level_counts
-        )),
-        refinement_schedule=PackedGeometryPayloadRows(
-            torch.cat(tuple(schedule_events)),
-            exclusive_prefix_offsets(schedule_event_counts),
-        ),
-        source_geometry=PackedGeometryPayloadRows(
-            torch.cat(tuple(source_geometry)),
-            exclusive_prefix_offsets(document_row_offsets.new_ones(
-                document_count
-            )),
-        ),
-        descriptor_width=descriptor_width,
-    )
-
-    plane_counts = plane_heights * plane_widths
-    plane_offsets = exclusive_prefix_offsets(plane_counts)
-    source_planes = packed_owner_ids(plane_offsets)
-    row_count = sum(height * width for height, width in source_shapes)
-    source_positions = torch.arange(
-        row_count,
-        dtype=torch.int64,
-        device=device,
-    )
-    plane_local_positions = source_positions - plane_offsets.index_select(
-        0, source_planes
-    )
-    source_documents = plane_document_ids.index_select(0, source_planes)
-    source_basis_rounds = plane_basis_rounds.index_select(0, source_planes)
-    source_orientations = plane_orientations.index_select(0, source_planes)
-    source_widths = plane_widths.index_select(0, source_planes)
-    source_rows = torch.div(
-        plane_local_positions,
-        source_widths,
-        rounding_mode="floor",
-    )
-    source_columns = torch.remainder(
-        plane_local_positions,
-        source_widths,
-    )
-    block_populations = blocks.row_counts * blocks.repeat_counts
-    source_stages = torch.repeat_interleave(
-        blocks.refinement_stages,
-        block_populations,
-        output_size=row_count,
-    )
-
-    plane_key_stride = 4 * (max(level_counts) + 1)
-    plane_keys = (
-        plane_document_ids * plane_key_stride
-        + plane_basis_rounds * 4
-        + plane_orientations
-    )
-    root_basis_rounds = source_basis_rounds - source_stages
-    root_plane_keys = (
-        source_documents * plane_key_stride
-        + root_basis_rounds * 4
-        + source_orientations
-    )
-    root_planes = torch.searchsorted(plane_keys, root_plane_keys)
-    root_complete_positions = (
-        document_row_offsets.index_select(0, source_documents)
-        + plane_complete_row_origins.index_select(0, root_planes)
-        + torch.bitwise_right_shift(source_rows, source_stages)
-        * plane_widths.index_select(0, root_planes)
-        + torch.bitwise_right_shift(source_columns, source_stages)
-    )
-    source_roots = source_stages.eq(0)
-    root_storage_positions = source_positions[source_roots]
-    root_documents = source_documents[source_roots]
-    root_document_offsets = exclusive_prefix_offsets(torch.bincount(
-        root_documents,
-        minlength=document_count,
-    ))
-    root_positions = torch.searchsorted(
-        root_storage_positions,
-        root_complete_positions,
-    )
-    root_ordinals = torch.arange(
-        root_storage_positions.shape[0],
-        dtype=torch.int64,
-        device=device,
-    ) - root_document_offsets.index_select(0, root_documents)
-    root_spans = PackedCausalRootSpans(
-        temporal_precedence_key_values=document_row_offsets.new_empty(0),
-        temporal_precedence_key_offsets=document_row_offsets.new_zeros(
-            root_storage_positions.shape[0] + 1
-        ),
-        source_root_ordinals=root_ordinals,
-        document_ids=root_documents,
-        document_offsets=root_document_offsets,
-    )
-
-    refinement_extents = torch.bitwise_left_shift(
-        torch.ones_like(source_stages), source_stages
-    )
-    morton_ordinals = dyadic_product_morton_ranks(
-        torch.stack((
-            torch.remainder(source_rows, refinement_extents),
-            torch.remainder(source_columns, refinement_extents),
-        ), dim=1),
-        refinement_extents[:, None].expand(-1, HAAR_SUPPORT_AXIS_COUNT),
-    )
-    causal_order = lexicographic_relation_order(torch.stack((
-        source_documents,
-        source_stages,
-        root_ordinals.index_select(0, root_positions),
-        morton_ordinals,
-    ), dim=1))
-    source_to_node = torch.empty_like(causal_order)
-    source_to_node.index_copy_(
-        0,
-        causal_order,
-        torch.arange(row_count, dtype=torch.int64, device=device),
-    )
-    ordered_documents = source_documents.index_select(0, causal_order)
-    ordered_stages = source_stages.index_select(0, causal_order)
-    ordered_root_positions = root_positions.index_select(0, causal_order)
-    ordered_morton = morton_ordinals.index_select(0, causal_order)
-
-    parent_source_positions = torch.full_like(source_positions, -1)
-    child_source_positions = source_positions[~source_roots]
-    parent_plane_keys = (
-        source_documents[~source_roots] * plane_key_stride
-        + (source_basis_rounds[~source_roots] - 1) * 4
-        + source_orientations[~source_roots]
-    )
-    parent_planes = torch.searchsorted(plane_keys, parent_plane_keys)
-    parent_source_positions[~source_roots] = (
-        document_row_offsets.index_select(
-            0, source_documents[~source_roots]
-        )
-        + plane_complete_row_origins.index_select(0, parent_planes)
-        + torch.bitwise_right_shift(source_rows[~source_roots], 1)
-        * plane_widths.index_select(0, parent_planes)
-        + torch.bitwise_right_shift(source_columns[~source_roots], 1)
-    )
-    ordered_parent_sources = parent_source_positions.index_select(
-        0, causal_order
-    )
-    parent_positions = torch.where(
-        ordered_parent_sources >= 0,
-        source_to_node.index_select(0, ordered_parent_sources.clamp_min(0)),
-        ordered_parent_sources,
-    )
-    child_nodes = source_to_node.index_select(0, child_source_positions)
-    child_parent_nodes = parent_positions.index_select(0, child_nodes)
-    edge_order = lexicographic_relation_order(torch.stack((
-        child_parent_nodes,
-        ordered_morton.index_select(0, child_nodes),
-    ), dim=1))
-    child_positions = child_nodes.index_select(0, edge_order)
-    child_parents = child_parent_nodes.index_select(0, edge_order)
-    child_offsets = exclusive_prefix_offsets(torch.bincount(
-        child_parents,
-        minlength=row_count,
-    ))
-    child_sources = causal_order.index_select(0, child_positions)
-    edge_digits = torch.stack((
-        torch.bitwise_and(source_rows.index_select(0, child_sources), 1),
-        torch.bitwise_and(source_columns.index_select(0, child_sources), 1),
-    ), dim=1)
-    edge_count = child_positions.shape[0]
-    index = ProductRefinementIndex(
-        root_spans=root_spans,
-        schedules=packed_schedules,
-        original_node_positions=torch.arange(
-            row_count, dtype=torch.int64, device=device
-        ),
-        node_root_span_positions=ordered_root_positions,
-        node_source_root_ordinals=root_ordinals.index_select(
-            0, ordered_root_positions
-        ),
-        node_stages=ordered_stages,
-        node_morton_ordinals=ordered_morton,
-        parent_positions=parent_positions,
-        child_offsets=child_offsets,
-        child_positions=child_positions,
-        edge_digit_values=edge_digits.reshape(-1),
-        edge_digit_offsets=torch.arange(
-            0, edge_count * HAAR_SUPPORT_AXIS_COUNT + 1,
-            HAAR_SUPPORT_AXIS_COUNT,
-            dtype=torch.int64,
-            device=device,
-        ),
-        coefficient_row_positions=causal_order,
-        coefficient_node_positions=torch.arange(
-            row_count, dtype=torch.int64, device=device
-        ),
-        node_coefficient_offsets=torch.arange(
-            row_count + 1, dtype=torch.int64, device=device
-        ),
-    )
-    edge_documents = ordered_documents.index_select(0, child_positions)
-    return EdgeDomain(
-        topology=PackedBasisRefinementTopology(
-            index=index,
-            node_mandatory=ordered_stages.eq(0),
-        ),
-        geometry=geometry,
-        row_segments=PackedEdgeRowSegments(
-            row_count=row_count,
-            document_row_offsets=document_row_offsets,
-            edge_document_ids=edge_documents,
-            edge_positions=torch.arange(
-                edge_count, dtype=torch.int64, device=device
-            ),
-            row_origins=(
-                child_sources
-                - document_row_offsets.index_select(0, edge_documents)
-            ),
-            row_counts=document_row_offsets.new_ones(edge_count),
-            repeat_counts=document_row_offsets.new_ones(edge_count),
-            repeat_strides=document_row_offsets.new_ones(edge_count),
-        ),
-        runtime_scalar_counts=runtime_scalar_counts,
-        address_column_counts=document_row_offsets.new_full(
-            (document_count,), 4
-        ),
-    )
-
-
-def compile_haar_edge_domain(
-    layout: PackedCompactHaarTaskBasisLayout,
-    descriptor_width: int,
-) -> EdgeDomain:
-    """Compile the complete present-edge graph only for epsilon inference.
-
-    The ordinary compact layout deliberately retains neither this graph nor an
-    optional placeholder for it. Configuration realization calls this
-    operation only for a current or frozen epsilon PDF policy.
-    """
-
-    source_shapes = tuple(
-        tuple(map(int, source_shape))
-        for source_shape in layout.source_shapes.to(device="cpu").tolist()
-    )
-    level_counts = tuple(map(
-        int,
-        layout.level_counts.to(device="cpu").tolist(),
-    ))
-    return _compile_haar_edge_domain(
-        source_shapes,
-        level_counts,
-        descriptor_width,
-        layout.runtime_scalar_counts,
-        layout.document_row_offsets,
-        layout.plane_document_ids,
-        layout.plane_basis_rounds,
-        layout.plane_orientations,
-        layout.plane_heights,
-        layout.plane_widths,
-        layout.plane_complete_row_origins,
-        layout.blocks,
-    )
-
 
 def _compile_uncached_compact_haar_task_basis_layout(
     source_shapes: tuple[tuple[int, int], ...],
@@ -889,12 +541,33 @@ def _compile_uncached_compact_haar_task_basis_layout(
         for declaration in declarations
         for block in declaration.blocks
     ))
-    document_maximum_refinement_stages = shapes.new_tensor(tuple(
+    document_maximum_stages = tuple(
         max(
             (block.refinement_stage for block in declaration.blocks),
             default=0,
         )
         for declaration in declarations
+    )
+    document_maximum_refinement_stages = shapes.new_tensor(
+        document_maximum_stages
+    )
+    axis_refinement_extent_values = tuple(
+        tuple(
+            min(axis_extent, 1 << maximum_stage)
+            for axis_extent in source_shape
+        )
+        for source_shape, maximum_stage in zip(
+            source_shapes,
+            document_maximum_stages,
+            strict=True,
+        )
+    )
+    axis_refinement_extents = shapes.new_tensor(
+        axis_refinement_extent_values
+    )
+    axis_stage_counts = shapes.new_tensor(tuple(
+        tuple((axis_extent - 1).bit_length() for axis_extent in extents)
+        for extents in axis_refinement_extent_values
     ))
     block_counts_tensor = shapes.new_tensor(block_counts_by_document)
     block_documents = torch.arange(
@@ -922,6 +595,8 @@ def _compile_uncached_compact_haar_task_basis_layout(
     return PackedCompactHaarTaskBasisLayout(
         source_shapes=shapes,
         level_counts=levels,
+        axis_refinement_extents=axis_refinement_extents,
+        axis_stage_counts=axis_stage_counts,
         runtime_scalar_counts=scalar_counts,
         maximum_level_count=maximum_level,
         runtime_scalar_capacity=runtime_scalar_capacity,
@@ -1008,6 +683,18 @@ def _pack_compact_haar_task_basis_layout_templates(
         ]
         for template in templates
     ))
+    axis_stage_counts = torch.cat(tuple(
+        template.layout.axis_stage_counts[
+            template.document_position : template.document_position + 1
+        ]
+        for template in templates
+    ))
+    axis_refinement_extents = torch.cat(tuple(
+        template.layout.axis_refinement_extents[
+            template.document_position : template.document_position + 1
+        ]
+        for template in templates
+    ))
     runtime_scalar_counts = torch.cat(tuple(
         template.layout.runtime_scalar_counts[
             template.document_position : template.document_position + 1
@@ -1074,6 +761,8 @@ def _pack_compact_haar_task_basis_layout_templates(
     return first._replace(
         source_shapes=source_shapes,
         level_counts=level_counts,
+        axis_refinement_extents=axis_refinement_extents,
+        axis_stage_counts=axis_stage_counts,
         runtime_scalar_counts=runtime_scalar_counts,
         maximum_level_count=max(template.level_count for template in templates),
         runtime_scalar_capacity=max(
@@ -1227,343 +916,266 @@ def unrank_haar_rows(
     )
 
 
-def select_compact_haar_task_basis_layout(
+class _HaarPath(NamedTuple):
+    """Canonical rows and the race rank that first activates each path."""
+
+    documents: torch.Tensor
+    complete_positions: torch.Tensor
+    activation_ranks: torch.Tensor
+
+
+def _haar_morton_ranks(
+    axis_refinement_extents: torch.Tensor,
+    axis_stage_counts: torch.Tensor,
+    documents: torch.Tensor,
+    addresses: torch.Tensor,
+    stages: torch.Tensor,
+) -> torch.Tensor:
+    """Rank root-relative coordinates in the exact active-axis product."""
+
+    axis_stages = axis_stage_counts.index_select(0, documents)
+    occupied_axis_stages = torch.minimum(stages[:, None], axis_stages)
+    dyadic_extents = torch.bitwise_left_shift(
+        torch.ones_like(occupied_axis_stages), occupied_axis_stages
+    )
+    extents = torch.minimum(
+        axis_refinement_extents.index_select(0, documents),
+        dyadic_extents,
+    )
+    return dyadic_product_morton_ranks(
+        torch.bitwise_and(addresses[:, 1:3], dyadic_extents - 1),
+        extents,
+    )
+
+
+def _coalesce_haar_paths(
+    layout: PackedCompactHaarTaskBasisLayout,
+    paths: _HaarPath,
+) -> _HaarPath:
+    """Reduce repeated canonical rows to their earliest activation rank."""
+
+    global_positions = (
+        layout.document_row_offsets.index_select(0, paths.documents)
+        + paths.complete_positions
+    )
+    rows = unrank_haar_rows(
+        layout, paths.documents, paths.complete_positions
+    ).rows
+    order = lexicographic_relation_order(torch.stack((
+        paths.documents,
+        rows.refinement_stages,
+        rows.root_span_positions,
+        _haar_morton_ranks(
+            layout.axis_refinement_extents,
+            layout.axis_stage_counts,
+            paths.documents,
+            rows.addresses,
+            rows.refinement_stages,
+        ),
+    ), dim=1))
+    ordered_positions = global_positions.index_select(0, order)
+    ordered_activations = paths.activation_ranks.index_select(0, order)
+    starts = torch.ones(
+        ordered_positions.shape[0],
+        dtype=torch.bool,
+        device=ordered_positions.device,
+    )
+    starts[1:] = ordered_positions[1:].ne(ordered_positions[:-1])
+    groups = starts.to(torch.int64).cumsum(0) - 1
+    minimum_activations = torch.full_like(
+        ordered_activations,
+        torch.iinfo(torch.int64).max,
+    )
+    minimum_activations.scatter_reduce_(
+        0,
+        groups,
+        ordered_activations,
+        reduce="amin",
+        include_self=True,
+    )
+    first = torch.nonzero(starts).flatten()
+    positions = ordered_positions.index_select(0, first)
+    documents = paths.documents.index_select(
+        0, order.index_select(0, first)
+    )
+    return _HaarPath(
+        documents=documents,
+        complete_positions=(
+            positions - layout.document_row_offsets.index_select(0, documents)
+        ),
+        activation_ranks=minimum_activations.index_select(
+            0, groups.index_select(0, first)
+        ),
+    )
+
+
+def _mandatory_haar_paths(
+    layout: PackedCompactHaarTaskBasisLayout,
+    document_race_counts: torch.Tensor,
+) -> _HaarPath:
+    """Expand only the exact stage-zero row intervals."""
+
+    mandatory_blocks = torch.nonzero(
+        layout.blocks.refinement_stages.eq(0)
+    ).flatten()
+    populations = (
+        layout.blocks.row_counts.index_select(0, mandatory_blocks)
+        * layout.blocks.repeat_counts.index_select(0, mandatory_blocks)
+    )
+    offsets = exclusive_prefix_offsets(populations)
+    owners = torch.arange(
+        mandatory_blocks.shape[0],
+        dtype=torch.int64,
+        device=mandatory_blocks.device,
+    ).repeat_interleave(populations)
+    blocks = mandatory_blocks.index_select(0, owners)
+    positions = torch.arange(
+        blocks.shape[0], dtype=torch.int64, device=blocks.device
+    ) - offsets.index_select(0, owners)
+    widths = layout.blocks.row_counts.index_select(0, blocks)
+    documents = layout.blocks.document_ids.index_select(0, blocks)
+    return _HaarPath(
+        documents=documents,
+        complete_positions=(
+            layout.blocks.complete_row_origins.index_select(0, blocks)
+            + torch.div(positions, widths, rounding_mode="floor")
+            * layout.blocks.repeat_strides.index_select(0, blocks)
+            + torch.remainder(positions, widths)
+        ),
+        activation_ranks=document_race_counts.index_select(0, documents),
+    )
+
+
+def _haar_closure(
     layout: PackedCompactHaarTaskBasisLayout,
     prefix: RacePrefix,
-    coefficient_row_budgets: torch.Tensor,
-) -> TaskBasisLayoutSelection:
-    """Close one bounded PDF race and emit its budgeted causal Haar rows.
+) -> tuple[TaskBasisLayoutSelection, torch.Tensor]:
+    """Expand exact ragged present paths and causally coalesce once."""
 
-    Every proposal is expanded only through its actual detail ancestors.  The
-    unavoidable stage-zero floor joins that same counted relation.  A single
-    tuple ordering both coalesces repeated complete-row identities and leaves
-    the surviving rows in their declared document/stage/root/Morton order.
-    Activation ranks are reduced on that bounded relation, and the scalar
-    budget cut is evaluated over the already allocated race prefix.  No
-    complete layout, overprovisioned hash arena, host cardinality read, or
-    word-sized packed ordering key is constructed.
-    """
-
-    device = layout.source_shapes.device
-    document_count = layout.source_shapes.shape[0]
-    prefix_documents = prefix.document_ids
-    prefix_rows = unrank_haar_rows(
-        layout,
-        prefix_documents,
-        prefix.complete_row_positions,
+    mandatory = _mandatory_haar_paths(
+        layout, prefix.document_offsets.diff()
     )
-    prefix_addresses = prefix_rows.rows.addresses
-    prefix_stages = prefix_rows.rows.refinement_stages
-    prefix_root_span_positions = prefix_rows.rows.root_span_positions
-    prefix_basis_rounds = prefix_addresses[:, 0]
-
-    ancestor_round_domain = torch.arange(
-        1,
-        layout.maximum_level_count + 1,
+    seeds = _HaarPath(
+        documents=torch.cat((prefix.document_ids, mandatory.documents)),
+        complete_positions=torch.cat((
+            prefix.complete_row_positions,
+            mandatory.complete_positions,
+        )),
+        activation_ranks=torch.cat((
+            prefix.race_ranks,
+            mandatory.activation_ranks,
+        )),
+    )
+    seed_rows = unrank_haar_rows(
+        layout, seeds.documents, seeds.complete_positions
+    ).rows
+    ancestor_counts = seed_rows.refinement_stages
+    ancestor_offsets = exclusive_prefix_offsets(ancestor_counts)
+    ancestor_owners = packed_owner_ids(ancestor_offsets)
+    ancestor_positions = torch.arange(
+        ancestor_owners.shape[0],
         dtype=torch.int64,
-        device=device,
+        device=ancestor_owners.device,
     )
+    ancestor_distances = (
+        ancestor_positions
+        - ancestor_offsets.index_select(0, ancestor_owners)
+        + 1
+    )
+    descendant_addresses = seed_rows.addresses.index_select(
+        0, ancestor_owners
+    )
+    ancestor_documents = seeds.documents.index_select(0, ancestor_owners)
+    ancestor_rounds = descendant_addresses[:, 0] - ancestor_distances
     plane_key_stride = 4 * (HAAR_MAXIMUM_COMPACT_LEVEL_COUNT + 1)
     plane_keys = (
         layout.plane_document_ids * plane_key_stride
         + layout.plane_basis_rounds * 4
         + layout.plane_orientations
     )
-    prefix_root_basis_rounds = prefix_basis_rounds - prefix_stages
-
-    ancestor_live = (
-        ancestor_round_domain[None] >= prefix_root_basis_rounds[:, None]
-    ) & (ancestor_round_domain[None] < prefix_basis_rounds[:, None])
-    ancestor_owners = torch.arange(
-        prefix_addresses.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )[:, None].expand(-1, ancestor_round_domain.shape[0])[ancestor_live]
-    ancestor_rounds = ancestor_round_domain[None].expand(
-        prefix_addresses.shape[0],
-        -1,
-    )[ancestor_live]
-    descendant_addresses = prefix_addresses.index_select(0, ancestor_owners)
-    ancestor_shifts = descendant_addresses[:, 0] - ancestor_rounds
-    ancestor_documents = prefix_documents.index_select(0, ancestor_owners)
-    ancestor_orientations = descendant_addresses[:, 3]
-    ancestor_plane_keys = (
+    ancestor_planes = torch.searchsorted(
+        plane_keys,
         ancestor_documents * plane_key_stride
         + ancestor_rounds * 4
-        + ancestor_orientations
-    )
-    ancestor_plane_insertions = torch.searchsorted(
-        plane_keys,
-        ancestor_plane_keys,
-    )
-    ancestor_planes = ancestor_plane_insertions.clamp_max(
-        plane_keys.shape[0] - 1
+        + descendant_addresses[:, 3],
     )
     ancestor_widths = layout.plane_widths.index_select(0, ancestor_planes)
-    ancestor_rows = torch.bitwise_right_shift(
-        descendant_addresses[:, 1],
-        ancestor_shifts,
-    )
-    ancestor_columns = torch.bitwise_right_shift(
-        descendant_addresses[:, 2],
-        ancestor_shifts,
-    )
-    present_ancestors = (
-        ancestor_plane_insertions.lt(plane_keys.shape[0])
-        & plane_keys.index_select(0, ancestor_planes).eq(ancestor_plane_keys)
-        & ancestor_rows.lt(
-            layout.plane_heights.index_select(0, ancestor_planes)
-        )
-        & ancestor_columns.lt(ancestor_widths)
-    )
-    ancestor_owners = ancestor_owners[present_ancestors]
-    ancestor_rounds = ancestor_rounds[present_ancestors]
-    ancestor_documents = ancestor_documents[present_ancestors]
-    ancestor_orientations = ancestor_orientations[present_ancestors]
-    ancestor_planes = ancestor_planes[present_ancestors]
-    ancestor_widths = ancestor_widths[present_ancestors]
-    ancestor_rows = ancestor_rows[present_ancestors]
-    ancestor_columns = ancestor_columns[present_ancestors]
-    ancestor_complete_row_positions = (
+    ancestor_complete_positions = (
         layout.plane_complete_row_origins.index_select(0, ancestor_planes)
-        + ancestor_rows * ancestor_widths
-        + ancestor_columns
-    )
-    ancestor_addresses = torch.stack(
-        (
-            ancestor_rounds,
-            ancestor_rows,
-            ancestor_columns,
-            ancestor_orientations,
-        ),
-        dim=1,
-    )
-    ancestor_activation_ranks = prefix.race_ranks.index_select(
-        0,
-        ancestor_owners,
-    )
-    ancestor_stages = (
-        ancestor_rounds
-        - prefix_root_basis_rounds.index_select(0, ancestor_owners)
-    )
-    ancestor_root_span_positions = (
-        prefix_root_span_positions.index_select(0, ancestor_owners)
-    )
-
-    mandatory_blocks = torch.nonzero(
-        layout.blocks.refinement_stages.eq(0)
-    ).flatten()
-    mandatory_block_populations = (
-        layout.blocks.row_counts.index_select(0, mandatory_blocks)
-        * layout.blocks.repeat_counts.index_select(0, mandatory_blocks)
-    )
-    mandatory_block_offsets = exclusive_prefix_offsets(
-        mandatory_block_populations
-    )
-    mandatory_block_owners = torch.arange(
-        mandatory_blocks.shape[0],
-        dtype=torch.int64,
-        device=device,
-    ).repeat_interleave(mandatory_block_populations)
-    mandatory_row_blocks = mandatory_blocks.index_select(
-        0, mandatory_block_owners
-    )
-    mandatory_local_positions = torch.arange(
-        mandatory_row_blocks.shape[0],
-        dtype=torch.int64,
-        device=device,
-    ) - mandatory_block_offsets.index_select(0, mandatory_block_owners)
-    mandatory_widths = layout.blocks.row_counts.index_select(
-        0, mandatory_row_blocks
-    )
-    mandatory_complete_row_positions = (
-        layout.blocks.complete_row_origins.index_select(
-            0, mandatory_row_blocks
+        + torch.bitwise_right_shift(
+            descendant_addresses[:, 1], ancestor_distances
         )
-        + torch.div(
-            mandatory_local_positions,
-            mandatory_widths,
-            rounding_mode="floor",
+        * ancestor_widths
+        + torch.bitwise_right_shift(
+            descendant_addresses[:, 2], ancestor_distances
         )
-        * layout.blocks.repeat_strides.index_select(0, mandatory_row_blocks)
-        + torch.remainder(mandatory_local_positions, mandatory_widths)
     )
-    mandatory_documents = layout.blocks.document_ids.index_select(
-        0, mandatory_row_blocks
-    )
-    mandatory_rows = unrank_haar_rows(
+    closed = _coalesce_haar_paths(
         layout,
-        mandatory_documents,
-        mandatory_complete_row_positions,
-    )
-    mandatory_addresses = mandatory_rows.rows.addresses
-    mandatory_activation_ranks = prefix.document_offsets.diff().index_select(
-        0,
-        mandatory_documents,
-    )
-
-    contribution_documents = torch.cat(
-        (prefix_documents, ancestor_documents, mandatory_documents)
-    )
-    contribution_addresses = torch.cat(
-        (prefix_addresses, ancestor_addresses, mandatory_addresses)
-    )
-    contribution_complete_row_positions = torch.cat(
-        (
-            prefix.complete_row_positions,
-            ancestor_complete_row_positions,
-            mandatory_complete_row_positions,
-        )
-    )
-    contribution_activation_ranks = torch.cat(
-        (
-            prefix.race_ranks,
-            ancestor_activation_ranks,
-            mandatory_activation_ranks,
-        )
-    )
-    contribution_stages = torch.cat(
-        (
-            prefix_stages,
-            ancestor_stages,
-            torch.zeros_like(mandatory_complete_row_positions),
-        )
-    )
-    contribution_root_span_positions = torch.cat(
-        (
-            prefix_root_span_positions,
-            ancestor_root_span_positions,
-            mandatory_rows.rows.root_span_positions,
-        )
-    )
-
-    refinement_extents = torch.bitwise_left_shift(
-        torch.ones_like(contribution_stages),
-        contribution_stages,
-    )
-    refinement_ranks = dyadic_product_morton_ranks(
-        torch.bitwise_and(
-            contribution_addresses[:, 1:3],
-            refinement_extents[:, None] - 1,
+        _HaarPath(
+            documents=torch.cat((seeds.documents, ancestor_documents)),
+            complete_positions=torch.cat((
+                seeds.complete_positions,
+                ancestor_complete_positions,
+            )),
+            activation_ranks=torch.cat((
+                seeds.activation_ranks,
+                seeds.activation_ranks.index_select(0, ancestor_owners),
+            )),
         ),
-        refinement_extents[:, None].expand(-1, HAAR_SUPPORT_AXIS_COUNT),
     )
-    causal_order = lexicographic_relation_order(
-        torch.stack(
-            (
-                contribution_documents,
-                contribution_stages,
-                contribution_root_span_positions,
-                refinement_ranks,
-            ),
-            dim=1,
-        )
+    rows = unrank_haar_rows(
+        layout, closed.documents, closed.complete_positions
     )
-    ordered_documents = contribution_documents.index_select(0, causal_order)
-    ordered_addresses = contribution_addresses.index_select(0, causal_order)
-    ordered_complete_positions = (
-        contribution_complete_row_positions.index_select(0, causal_order)
-    )
-    ordered_stages = contribution_stages.index_select(0, causal_order)
-    ordered_roots = contribution_root_span_positions.index_select(
-        0,
-        causal_order,
-    )
-    ordered_activation_ranks = contribution_activation_ranks.index_select(
-        0,
-        causal_order,
-    )
-    ordered_global_positions = (
-        layout.document_row_offsets.index_select(0, ordered_documents)
-        + ordered_complete_positions
-    )
+    rows = rows._replace(rows=rows.rows._replace(
+        refinement_node_positions=torch.arange(
+            closed.documents.shape[0],
+            dtype=torch.int64,
+            device=closed.documents.device,
+        ),
+    ))
+    return rows, closed.activation_ranks
 
-    first_contribution = torch.ones(
-        ordered_global_positions.shape[0],
-        dtype=torch.bool,
-        device=device,
-    )
-    first_contribution[1:] = ordered_global_positions[1:].ne(
-        ordered_global_positions[:-1]
-    )
-    contribution_groups = first_contribution.to(torch.int64).cumsum(0) - 1
-    minimum_activation_ranks = torch.full_like(
-        ordered_activation_ranks,
-        torch.iinfo(torch.int64).max,
-    )
-    minimum_activation_ranks.scatter_reduce_(
-        0,
-        contribution_groups,
-        ordered_activation_ranks,
-        reduce="amin",
-        include_self=True,
-    )
-    group_starts = torch.nonzero(first_contribution).flatten()
-    group_ids = contribution_groups.index_select(0, group_starts)
-    documents = ordered_documents.index_select(0, group_starts)
-    addresses = ordered_addresses.index_select(0, group_starts)
-    complete_row_positions = ordered_complete_positions.index_select(
-        0,
-        group_starts,
-    )
-    stages = ordered_stages.index_select(0, group_starts)
-    root_span_positions = ordered_roots.index_select(
-        0,
-        group_starts,
-    )
-    activation_ranks = minimum_activation_ranks.index_select(0, group_ids)
 
-    floor = stages.eq(0)
+def select_compact_haar_task_basis_layout(
+    layout: PackedCompactHaarTaskBasisLayout,
+    prefix: RacePrefix,
+    coefficient_row_budgets: torch.Tensor,
+) -> TaskBasisLayoutSelection:
+    """Budget one exact ragged actual-present Haar ancestor closure."""
+
+    closed, activation_ranks = _haar_closure(layout, prefix)
+    rows = closed.rows
     retained = select_activation_rank_node_budget(
         prefix.document_offsets,
         prefix.race_ranks.shape[0],
-        documents,
+        rows.document_ids,
         activation_ranks,
         torch.ones_like(activation_ranks),
-        floor,
+        rows.refinement_stages.eq(0),
         coefficient_row_budgets,
     )
-    addresses = addresses[retained]
-    documents = documents[retained]
-    complete_row_positions = complete_row_positions[retained]
-    stages = stages[retained]
-    root_span_positions = root_span_positions[retained]
-    document_offsets = exclusive_prefix_offsets(
-        torch.zeros(
-            document_count,
-            dtype=torch.int64,
-            device=device,
-        ).index_add(
-            0,
-            documents,
-            torch.ones_like(documents),
-        )
-    )
+    documents = rows.document_ids[retained]
+    document_offsets = exclusive_prefix_offsets(torch.bincount(
+        documents,
+        minlength=layout.source_shapes.shape[0],
+    ))
     node_positions = torch.arange(
-        addresses.shape[0],
-        dtype=torch.int64,
-        device=device,
+        documents.shape[0], dtype=torch.int64, device=documents.device
     )
     return TaskBasisLayoutSelection(
-        rows=PackedBasisRowLayout(
-            addresses=addresses,
-            root_span_positions=root_span_positions,
-            refinement_stages=stages,
+        rows=rows._replace(
+            addresses=rows.addresses[retained],
+            root_span_positions=rows.root_span_positions[retained],
+            refinement_stages=rows.refinement_stages[retained],
             refinement_node_positions=node_positions,
-            complete_row_positions=complete_row_positions,
-            valid_counts=layout.runtime_scalar_counts.index_select(
-                0,
-                documents,
-            ),
+            complete_row_positions=rows.complete_row_positions[retained],
+            valid_counts=rows.valid_counts[retained],
             document_ids=documents,
             document_offsets=document_offsets,
-            document_maximum_refinement_stages=(
-                layout.blocks.document_maximum_refinement_stages
-            ),
         ),
         complete_row_storage_positions=(
-            layout.document_row_offsets.index_select(0, documents)
-            + complete_row_positions
+            closed.complete_row_storage_positions[retained]
         ),
     )
 
@@ -1599,40 +1211,37 @@ def compile_explicit_haar_task_basis_layout(
     rows = unranked.rows
     addresses = rows.addresses
     stages = rows.refinement_stages
+    axis_stage_counts = layout.axis_stage_counts
+    occupied_axis_stages = torch.minimum(
+        stages[:, None],
+        axis_stage_counts.index_select(0, documents),
+    )
     refinement_extents = torch.bitwise_left_shift(
-        torch.ones_like(stages),
-        stages,
+        torch.ones_like(occupied_axis_stages),
+        occupied_axis_stages,
     )
     refinement_coordinates = torch.bitwise_and(
         addresses[:, 1:3],
-        refinement_extents[:, None] - 1,
+        refinement_extents - 1,
     )
 
-    stage_counts = (layout.level_counts - 1).clamp_min(0)
-    declared_refinement_extents = torch.bitwise_left_shift(
-        torch.ones_like(stage_counts),
-        stage_counts,
-    )
+    declared_refinement_extents = layout.axis_refinement_extents
+    stage_counts = layout.blocks.document_maximum_refinement_stages
     axis_ordinals = torch.arange(
         HAAR_SUPPORT_AXIS_COUNT,
         dtype=torch.int64,
         device=device,
     ).repeat(document_count)
-    axis_stage_counts = stage_counts.repeat_interleave(
-        HAAR_SUPPORT_AXIS_COUNT
-    )
     axis_geometry = stacked_axis_records((
         axis_ordinals,
         layout.source_shapes.reshape(-1),
-        declared_refinement_extents.repeat_interleave(
-            HAAR_SUPPORT_AXIS_COUNT
-        ),
+        declared_refinement_extents.reshape(-1),
         torch.zeros_like(axis_ordinals),
         torch.ones_like(axis_ordinals),
         torch.ones_like(axis_ordinals),
         torch.ones_like(axis_ordinals),
         torch.zeros_like(axis_ordinals),
-        axis_stage_counts,
+        axis_stage_counts.reshape(-1),
     ))
     axis_geometry_offsets = torch.arange(
         0,
@@ -1642,28 +1251,35 @@ def compile_explicit_haar_task_basis_layout(
         device=device,
     )
 
-    event_counts = stage_counts * HAAR_SUPPORT_AXIS_COUNT
-    event_offsets = exclusive_prefix_offsets(event_counts)
-    event_documents = document_positions.repeat_interleave(event_counts)
-    event_positions = torch.arange(
-        event_documents.shape[0],
+    stage_domain = torch.arange(
+        layout.maximum_level_count,
         dtype=torch.int64,
         device=device,
-    ) - event_offsets.index_select(0, event_documents)
-    event_stages = torch.div(
-        event_positions,
-        HAAR_SUPPORT_AXIS_COUNT,
-        rounding_mode="floor",
     )
-    event_ordinals = torch.remainder(
-        event_positions,
+    axis_domain = torch.arange(
         HAAR_SUPPORT_AXIS_COUNT,
+        dtype=torch.int64,
+        device=device,
     )
+    active_events = (
+        stage_domain[None, :, None] < axis_stage_counts[:, None, :]
+    )
+    event_counts = active_events.sum((1, 2)).to(torch.int64)
+    event_offsets = exclusive_prefix_offsets(event_counts)
+    event_stages = stage_domain[None, :, None].expand(
+        document_count, -1, HAAR_SUPPORT_AXIS_COUNT
+    )[active_events]
+    event_axes = axis_domain[None, None, :].expand(
+        document_count, stage_domain.shape[0], -1
+    )[active_events]
+    stage_event_ordinals = (
+        active_events.to(torch.int64).cumsum(2) - 1
+    )[active_events]
     refinement_schedule = torch.stack(
         (
             event_stages,
-            event_ordinals,
-            event_ordinals,
+            stage_event_ordinals,
+            event_axes,
             event_stages,
             torch.full_like(event_stages, 2),
         ),
@@ -1707,7 +1323,10 @@ def compile_explicit_haar_task_basis_layout(
 
     root_blocks = layout.blocks.refinement_stages.eq(0)
     root_block_documents = layout.blocks.document_ids[root_blocks]
-    root_block_row_counts = layout.blocks.row_counts[root_blocks]
+    root_block_row_counts = (
+        layout.blocks.row_counts[root_blocks]
+        * layout.blocks.repeat_counts[root_blocks]
+    )
     document_root_counts = torch.zeros(
         document_count,
         dtype=torch.int64,
@@ -1782,7 +1401,6 @@ def compile_explicit_haar_task_basis_layout(
 __all__ = [
     "PackedCompactHaarTaskBasisLayout",
     "compile_compact_haar_task_basis_layout",
-    "compile_haar_edge_domain",
     "compile_explicit_haar_task_basis_layout",
     "select_compact_haar_task_basis_layout",
     "unrank_haar_rows",
