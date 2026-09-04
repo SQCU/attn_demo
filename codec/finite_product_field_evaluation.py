@@ -11,6 +11,7 @@ from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormVideoPresentation,
+    TEMPORAL_DIFFERENCE_COLOR,
     publish_source_form_artifacts,
     source_form_video_stream,
 )
@@ -87,7 +88,7 @@ def _publish_finite_product_field_evaluation_artifacts(
     presentation = SourceFormVideoPresentation(
         int(configuration["video_size"]),
         int(configuration["video_frame_rate"]),
-        float(configuration["difference_magnification"]),
+        TEMPORAL_DIFFERENCE_COLOR,
     )
     return publish_source_form_artifacts(
         device,

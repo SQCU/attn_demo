@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         PackedBasisEncoderPackets,
     )
     from .sampled_fields import PackedSampledFields
+    from .task_metric_relation import TaskBasisCoefficientMetricBaseline
     from .task_basis_source_case import TaskBasisSourceMember
 
 
@@ -130,10 +131,11 @@ class TaskBasisSource(NamedTuple):
 
 
 class TaskBasisTarget(NamedTuple):
-    """Source-local target facts and optionally retained terminal source form."""
+    """Compact complete-target facts retained for terminal evaluation."""
 
     geometry: PackedIntegerDescriptorRows
     scalar_capacity: int
+    coefficient_metric_baseline: TaskBasisCoefficientMetricBaseline
     terminal_source_form: PackedSampledFields | None
 
 

@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 import codec.task_basis_formats as task_basis_formats
+from codec.document_presentation import (
+    DifferenceColor,
+    IMAGE_DIFFERENCE_COLOR,
+    TEMPORAL_DIFFERENCE_COLOR,
+)
 from codec.task_basis_evaluation_reports import (
     EVALUATION_SERIES_CHECKPOINT_NAMES,
     EvaluationAggregateReport,
@@ -25,7 +30,7 @@ from codec.task_basis_selection_serialization import (
     budget_from_value,
     pdf_from_value,
 )
-from codec.task_basis_quality import quality_metric_case
+from codec.task_basis_quality import QualityMetricCase, quality_metric_case
 from codec.text_terminal_evaluation import (
     TextTerminalMetricsReceipt,
     text_terminal_metrics_receipt,
@@ -38,9 +43,30 @@ from src.data.task_basis_types import (
 from src.literal_json import literal_json_loads
 
 
+class _QualityColumn(NamedTuple):
+    table: str
+    metric: str
+    metric_case: QualityMetricCase
+
+
+class _TrajectoryMetricIdentity(NamedTuple):
+    relation: str
+    table: str
+    selection: Selection[PDF, Budget]
+    selection_replay_seed: int
+    metric: str
+    metric_case: QualityMetricCase
+
+
 class AggregateEvidence(NamedTuple):
     references: tuple[Path, ...]
     member_names: tuple[str, ...]
+    trajectory_metrics: tuple[_TrajectoryMetricIdentity, ...]
+
+
+class _MemberReportEvidence(NamedTuple):
+    references: tuple[Path, ...]
+    trajectory_metrics: tuple[_TrajectoryMetricIdentity, ...]
 
 
 class TaskBasisArtifactReceipt(NamedTuple):
@@ -50,6 +76,7 @@ class TaskBasisArtifactReceipt(NamedTuple):
     publication_case: Literal["model_reconstruction"]
     selection: Selection[PDF, Budget]
     selection_replay_seed: int
+    difference_color: DifferenceColor
     source_identities: tuple[int, ...]
     paths: tuple[Path, ...]
     terminal_text_metrics: TextTerminalMetricsReceipt | None
@@ -60,32 +87,18 @@ class _RepresentativeArtifactReceipt(NamedTuple):
     paths: tuple[Path, ...]
 
 
-def _four_times_difference_magnification(
-    value: object,
-    scope: str,
-) -> None:
-    match literal_real(value, scope):
-        case 4.0:
-            return
-        case unsupported:
-            raise ValueError(
-                f"{scope} must be the declared 4x difference, not "
-                f"{unsupported!r}"
-            )
-
-
 def _quality_relation_receipt(
     relation: QualityRelationReport | None,
     *,
     scope: str,
-) -> None:
+) -> tuple[_QualityColumn, ...]:
     match relation:
         case None:
-            return
+            return ()
         case QualityRelationReport() as parsed:
             pass
     retained_names = []
-    retained_metric_cases = []
+    retained_columns = []
     for table in parsed.tables:
         distribution_names = tuple(
             distribution.name for distribution in table.distributions
@@ -93,8 +106,13 @@ def _quality_relation_receipt(
         column_names = table.column_names
         match distribution_names:
             case (_first, *_remaining):
-                retained_metric_cases.extend(
-                    quality_metric_case(name) for name in distribution_names
+                retained_columns.extend(
+                    _QualityColumn(
+                        table.name,
+                        name,
+                        quality_metric_case(name),
+                    )
+                    for name in distribution_names
                 )
             case ():
                 raise ValueError(
@@ -117,10 +135,10 @@ def _quality_relation_receipt(
                 )
     match (
         parsed.retained_population_tables == tuple(retained_names),
-        tuple(retained_metric_cases),
+        tuple(retained_columns),
     ):
         case True, (_first, *_remaining):
-            return
+            return tuple(retained_columns)
         case binding:
             raise ValueError(
                 f"{scope} retained-table or metric closure is malformed: "
@@ -186,6 +204,7 @@ def _representative_artifact_receipt(
     artifact_case: str,
     representative: object,
     presentation_root: Path,
+    difference_color: DifferenceColor,
 ) -> _RepresentativeArtifactReceipt:
     match artifact_case, representative:
         case (
@@ -198,6 +217,7 @@ def _representative_artifact_receipt(
                 "source_form_images": Mapping() as images,
                 "native_shape": native_shape_value,
                 "display_shape": display_shape_value,
+                "difference_denominator": difference_denominator_value,
                 "rgb_histogram_figure": str() as histogram_figure,
                 **remaining,
             },
@@ -214,7 +234,14 @@ def _representative_artifact_receipt(
             literal_integer_fields = (
                 (document_index_value, "image representative document index"),
             )
-            literal_real_fields = ()
+            literal_real_fields = (
+                (
+                    difference_denominator_value,
+                    "image difference denominator",
+                ),
+            )
+            unit_difference_denominator = True
+            expected_difference_color = IMAGE_DIFFERENCE_COLOR
         case (
             task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
             {
@@ -225,9 +252,10 @@ def _representative_artifact_receipt(
                 "source_form_videos": Mapping() as videos,
                 "frame_count": frame_count_value,
                 "frame_rate": frame_rate_value,
-                "amplitude_denominator": amplitude_denominator_value,
+                "difference_denominator": difference_denominator_value,
+                **remaining,
             },
-        ):
+        ) if not remaining:
             references = _mapping_paths(
                 videos,
                 ("target", "reconstruction", "difference"),
@@ -239,10 +267,12 @@ def _representative_artifact_receipt(
             )
             literal_real_fields = (
                 (
-                    amplitude_denominator_value,
-                    "video source-form amplitude denominator",
+                    difference_denominator_value,
+                    "video difference denominator",
                 ),
             )
+            unit_difference_denominator = False
+            expected_difference_color = TEMPORAL_DIFFERENCE_COLOR
         case (
             task_basis_formats.TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT,
             {
@@ -261,9 +291,10 @@ def _representative_artifact_receipt(
                 "reconstruction_channel_count": reconstruction_channel_count_value,
                 "difference_video_frame_count": difference_frame_count_value,
                 "difference_video_frame_rate": difference_frame_rate_value,
-                "amplitude_denominator": amplitude_denominator_value,
+                "difference_denominator": difference_denominator_value,
+                **remaining,
             },
-        ):
+        ) if not remaining:
             references = (
                 _repository_reference(target_audio),
                 _repository_reference(reconstruction_audio),
@@ -297,10 +328,12 @@ def _representative_artifact_receipt(
             )
             literal_real_fields = (
                 (
-                    amplitude_denominator_value,
-                    "audio source-form amplitude denominator",
+                    difference_denominator_value,
+                    "audio difference denominator",
                 ),
             )
+            unit_difference_denominator = False
+            expected_difference_color = TEMPORAL_DIFFERENCE_COLOR
         case malformed:
             raise TypeError(
                 f"unsupported representative artifact receipt: {malformed!r}"
@@ -309,10 +342,25 @@ def _representative_artifact_receipt(
         literal_integer(value, scope)
         for value, scope in literal_integer_fields
     )
-    tuple(
+    literal_reals = tuple(
         literal_real(value, scope)
         for value, scope in literal_real_fields
     )
+    if difference_color != expected_difference_color:
+        raise ValueError(
+            "difference color does not match the representative medium: "
+            f"{difference_color!r}"
+        )
+    match literal_reals, unit_difference_denominator:
+        case (1.0,), True:
+            pass
+        case (positive,), False if positive > 0.0:
+            pass
+        case unsupported:
+            raise ValueError(
+                "difference denominator must be unit for images and positive "
+                f"for temporal media, not {unsupported!r}"
+            )
     return _RepresentativeArtifactReceipt(
         source_identity=literal_integer(
             source_identity_value,
@@ -343,11 +391,14 @@ def task_basis_artifact_receipt(
             "selection_replay_seed": selection_replay_seed,
             "source_form_functional": str(),
             "presentation_functional": str(),
-            "difference_magnification": difference_magnification_value,
-            "difference_law": (
-                "four_times_target_minus_reconstruction_"
-                "positive_red_absolute_green_negative_blue_v1"
-            ),
+            "difference_color": {
+                "gain": difference_gain_value,
+                "lane_reduction": str() as difference_lane_reduction_value,
+                "signed_rgb": difference_signed_rgb_value,
+                "clamp": difference_clamp_value,
+                "denominator_law": str() as difference_denominator_law_value,
+                **difference_remaining,
+            },
             "representatives": list() as representatives,
             **remaining,
         }:
@@ -381,10 +432,37 @@ def task_basis_artifact_receipt(
             )
     pdf = pdf_from_value(pdf_value, "artifact")
     selection = Selection(pdf, budget)
-    _four_times_difference_magnification(
-        difference_magnification_value,
-        "source-form difference magnification",
-    )
+    match difference_signed_rgb_value, difference_clamp_value:
+        case [str() as red, str() as green, str() as blue], [lower, upper]:
+            difference_color = DifferenceColor(
+                gain=literal_real(
+                    difference_gain_value,
+                    "source-form difference gain",
+                ),
+                lane_reduction=difference_lane_reduction_value,
+                signed_rgb=(red, green, blue),
+                clamp=(
+                    literal_real(lower, "source-form difference clamp lower"),
+                    literal_real(upper, "source-form difference clamp upper"),
+                ),
+                denominator_law=difference_denominator_law_value,
+            )
+        case malformed:
+            raise TypeError(
+                "source-form difference color has malformed RGB or clamp: "
+                f"{malformed!r}"
+            )
+    match difference_remaining, difference_color:
+        case remaining, color if not remaining and color in (
+            IMAGE_DIFFERENCE_COLOR,
+            TEMPORAL_DIFFERENCE_COLOR,
+        ):
+            pass
+        case unsupported:
+            raise ValueError(
+                "source-form difference color is not an exact declared law: "
+                f"{unsupported!r}"
+            )
     match representatives:
         case [_first, *_remaining]:
             retained_representatives = tuple(
@@ -392,6 +470,7 @@ def task_basis_artifact_receipt(
                     artifact_case,
                     representative,
                     presentation_root,
+                    difference_color,
                 )
                 for representative in representatives
             )
@@ -422,6 +501,7 @@ def task_basis_artifact_receipt(
             selection_replay_seed,
             "artifact selection replay seed",
         ),
+        difference_color=difference_color,
         source_identities=source_identities,
         paths=paths,
         terminal_text_metrics=terminal_text_metrics,
@@ -464,13 +544,14 @@ def _member_report_paths(
     member_name: str,
     presentation_root: Path,
     repository_root: Path,
-) -> tuple[Path, ...]:
+) -> _MemberReportEvidence:
     report = load_evaluation_member_report(
         repository_root / report_path,
         aggregate,
         member_name,
     )
     retained = [report_path]
+    trajectory_metrics = []
     artifact_receipt_count = 0
     for output in report.outputs:
         selection = output.selection
@@ -481,14 +562,32 @@ def _member_report_paths(
                 output.representative_artifact_publication
             )
         )
-        _quality_relation_receipt(
-            output.task_relation,
-            scope="ordinary checkpoint task relation",
-        )
-        _quality_relation_receipt(
-            output.secondary_synthesis_relation,
-            scope="ordinary checkpoint secondary synthesis relation",
-        )
+        for relation_name, relation, scope in (
+            (
+                "task_autoencoder",
+                output.task_relation,
+                "ordinary checkpoint task relation",
+            ),
+            (
+                "secondary_synthesis",
+                output.secondary_synthesis_relation,
+                "ordinary checkpoint secondary synthesis relation",
+            ),
+        ):
+            trajectory_metrics.extend(
+                _TrajectoryMetricIdentity(
+                    relation=f"{member_name}.{relation_name}",
+                    table=column.table,
+                    selection=selection,
+                    selection_replay_seed=selection_replay_seed,
+                    metric=column.metric,
+                    metric_case=column.metric_case,
+                )
+                for column in _quality_relation_receipt(
+                    relation,
+                    scope=scope,
+                )
+            )
         artifact_publications = []
         for artifact in artifacts:
             receipt = task_basis_artifact_receipt(
@@ -542,7 +641,10 @@ def _member_report_paths(
                 )
     match artifact_receipt_count > 0:
         case True:
-            return tuple(retained)
+            return _MemberReportEvidence(
+                references=tuple(retained),
+                trajectory_metrics=tuple(trajectory_metrics),
+            )
         case False:
             raise ValueError(
                 f"member report {report_path} contains no representative artifacts"
@@ -571,37 +673,38 @@ def _aggregate_report_paths(
                 f"aggregate report is not checkpoint/member bound: {binding!r}"
             )
     retained = [aggregate_path]
+    trajectory_metrics = []
     for member_name in names:
         member_report = _presentation_reference(
             member_reports[member_name],
             presentation_root,
         )
-        retained.extend(
-            _member_report_paths(
-                member_report,
-                aggregate,
-                member_name,
-                presentation_root,
-                repository_root,
-            )
+        evidence = _member_report_paths(
+            member_report,
+            aggregate,
+            member_name,
+            presentation_root,
+            repository_root,
         )
+        retained.extend(evidence.references)
+        trajectory_metrics.extend(evidence.trajectory_metrics)
     return AggregateEvidence(
         tuple(retained),
         names,
+        tuple(trajectory_metrics),
     )
 
 
 def _trajectory_quality_series(
     series_values: list[object],
-    metric_case: Literal["mse", "channel_histogram_kl"],
-    member_names: tuple[str, ...],
-) -> None:
-    retained_relations = []
+    metric_case: QualityMetricCase,
+) -> tuple[_TrajectoryMetricIdentity, ...]:
+    retained = []
     for series in series_values:
         match series:
             case {
                 "relation": str() as relation,
-                "table": str(),
+                "table": str() as table,
                 "pdf": pdf_value,
                 "budget": budget_value,
                 "selection_replay_seed": selection_replay_seed_value,
@@ -611,11 +714,11 @@ def _trajectory_quality_series(
                 "variance": list() as variances,
                 **remaining,
             } if not remaining:
-                Selection(
+                selection = Selection(
                     pdf_from_value(pdf_value, "trajectory"),
                     budget_from_value(budget_value, "trajectory"),
                 )
-                literal_integer(
+                selection_replay_seed = literal_integer(
                     selection_replay_seed_value,
                     "trajectory selection replay seed",
                 )
@@ -628,23 +731,44 @@ def _trajectory_quality_series(
             len(training_seconds) == len(means) == len(variances),
         ):
             case True, True:
-                retained_relations.append(relation)
+                retained.append(
+                    _TrajectoryMetricIdentity(
+                        relation,
+                        table,
+                        selection,
+                        selection_replay_seed,
+                        metric,
+                        metric_case,
+                    )
+                )
             case malformed:
                 raise ValueError(
                     f"training {metric_case} series has the wrong metric or "
                     f"coordinate extent: {malformed!r}"
                 )
-    covered_members = frozenset(
-        relation.partition(".")[0] for relation in retained_relations
-    )
-    expected_members = frozenset(member_names)
-    match covered_members == expected_members:
-        case True:
+    return tuple(retained)
+
+
+def _require_trajectory_metric_population(
+    actual: tuple[_TrajectoryMetricIdentity, ...],
+    expected: tuple[_TrajectoryMetricIdentity, ...],
+    metric_case: QualityMetricCase,
+) -> None:
+    unmatched = list(expected)
+    extra = []
+    for identity in actual:
+        match identity in unmatched:
+            case True:
+                unmatched.remove(identity)
+            case False:
+                extra.append(identity)
+    match unmatched, extra:
+        case [], []:
             return
-        case False:
+        case missing, surplus:
             raise ValueError(
-                f"training {metric_case} series do not cover every member: "
-                f"{covered_members!r} versus {expected_members!r}"
+                f"training {metric_case} series do not equal their retained "
+                f"report schema; missing {missing!r}, extra {surplus!r}"
             )
 
 
@@ -689,7 +813,7 @@ def _training_overview_series(series_values: list[object]) -> None:
 def _trajectory_paths(
     trajectory_path: Path,
     report_paths: tuple[Path, ...],
-    member_names: tuple[str, ...],
+    metric_schema: tuple[_TrajectoryMetricIdentity, ...],
     presentation_root: Path,
     telemetry_path: Path,
     repository_root: Path,
@@ -707,7 +831,8 @@ def _trajectory_paths(
             "color_distribution_series": list() as color_distribution_series,
             "figures": list() as figures,
             "training_telemetry_relation": str() as telemetry_relation,
-        }:
+            **remaining,
+        } if not remaining:
             pass
         case malformed:
             raise TypeError(f"training trajectory is malformed: {malformed!r}")
@@ -718,26 +843,44 @@ def _trajectory_paths(
             raise ValueError(
                 f"unsupported training trajectory format {trajectory_format!r}"
             )
-    _trajectory_quality_series(
-        mse_series,
-        "mse",
-        member_names,
+    parsed_series = tuple(
+        (
+            metric_case,
+            _trajectory_quality_series(series, metric_case),
+        )
+        for metric_case, series in (
+            ("mse", mse_series),
+            ("channel_histogram_kl", histogram_series),
+            ("spatial", spatial_series),
+            ("color_distribution", color_distribution_series),
+        )
     )
-    _trajectory_quality_series(
-        histogram_series,
-        "channel_histogram_kl",
-        member_names,
-    )
-    _trajectory_quality_series(
-        spatial_series,
-        "spatial",
-        member_names,
-    )
-    _trajectory_quality_series(
-        color_distribution_series,
-        "color_distribution",
-        member_names,
-    )
+    coordinates = []
+    for _metric_case, identities in parsed_series:
+        for identity in identities:
+            coordinate = (
+                identity.selection,
+                identity.selection_replay_seed,
+            )
+            if coordinate not in coordinates:
+                coordinates.append(coordinate)
+    match tuple(coordinates):
+        case ((selection, selection_replay_seed),):
+            pass
+        case malformed:
+            raise ValueError(
+                "training trajectory does not have exactly one selection "
+                f"coordinate: {malformed!r}"
+            )
+    for metric_case, actual in parsed_series:
+        expected = tuple(
+            identity
+            for identity in metric_schema
+            if identity.selection == selection
+            and identity.selection_replay_seed == selection_replay_seed
+            and identity.metric_case == metric_case
+        )
+        _require_trajectory_metric_population(actual, expected, metric_case)
     expected_figure_names = [
         "mse_over_training.png",
         "channel_histogram_kl_generalization_over_training.png",
@@ -883,13 +1026,24 @@ def task_basis_evidence_references(
         case (first_members, *remaining_members):
             match all(members == first_members for members in remaining_members):
                 case True:
-                    member_names = first_members
+                    pass
                 case False:
                     raise ValueError(
                         "initial/middle/final aggregate member sets differ"
                     )
         case ():
             raise ValueError("evaluation series contains no aggregate reports")
+    match tuple(evidence.trajectory_metrics for evidence in aggregate_evidence):
+        case (first_schema, *remaining_schemas) if all(
+            schema == first_schema for schema in remaining_schemas
+        ):
+            trajectory_metric_schema = first_schema
+        case (_first, *_remaining):
+            raise ValueError(
+                "initial/middle/final trajectory metric schemas differ"
+            )
+        case ():
+            raise ValueError("evaluation series contains no trajectory schema")
     for evidence in aggregate_evidence:
         retained.extend(evidence.references)
     trajectory = _presentation_reference(trajectory_reference, presentation)
@@ -897,7 +1051,7 @@ def task_basis_evidence_references(
         _trajectory_paths(
             trajectory,
             reports,
-            member_names,
+            trajectory_metric_schema,
             presentation,
             telemetry,
             root,

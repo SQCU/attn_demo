@@ -404,12 +404,80 @@ def _telemetry_series_mapping(
             }
 
 
+def _quality_panel_label(series: TrainingMetricSeries) -> str:
+    """Project one exact series identity to its short human figure label."""
+
+    identity = (
+        tuple(series.relation.split(".", maxsplit=1)),
+        series.table,
+        tuple(series.metric.split("_")),
+    )
+    match identity:
+        case (
+            (str() as source, "task_autoencoder"),
+            "document",
+            ("total", "coefficient", "mse"),
+        ):
+            metric = "coefficient MSE"
+        case (
+            (str() as source, "secondary_synthesis"),
+            "secondary_document",
+            ("error", "after", *_functional, "mse"),
+        ):
+            metric = "source-form MSE"
+        case (
+            (str() as source, "task_autoencoder"),
+            "coefficient_component_histogram",
+            ("coefficient", "histogram", "kl"),
+        ):
+            metric = "coefficient histogram KL"
+        case (
+            (str() as source, "secondary_synthesis"),
+            "secondary_document",
+            ("channel", "histogram", "kl", "after", *_functional),
+        ):
+            metric = "channel histogram KL"
+        case (
+            (str() as source, "secondary_synthesis"),
+            "secondary_document",
+            ("spatial", "correlation", "error", "after", *_functional),
+        ):
+            metric = "spatial correlation error"
+        case (
+            (str() as source, "secondary_synthesis"),
+            "secondary_document",
+            ("gradient", "cosine", "error", "after", *_functional),
+        ):
+            metric = "gradient cosine error"
+        case (
+            (str() as source, "secondary_synthesis"),
+            "secondary_document",
+            (
+                ("color" | "chroma") as space,
+                "histogram",
+                ("kl" | "w1" | "conditioning") as measure,
+                "after",
+                *_functional,
+            ),
+        ):
+            metric = (
+                f"{space} histogram "
+                f"{measure.upper() if measure in {'kl', 'w1'} else measure}"
+            )
+        case malformed:
+            raise TypeError(
+                "unsupported training metric series presentation identity "
+                f"{malformed!r}"
+            )
+    return f"{source} | {metric}"
+
+
 def _quality_metric_panel(series: TrainingMetricSeries) -> MetricSeries:
     deviations = tuple(
         math.sqrt(max(variance, 0.0)) for variance in series.variance
     )
     return MetricSeries(
-        title=f"{series.relation} | {series.table} | {series.metric}",
+        title=_quality_panel_label(series),
         x_label="training seconds",
         x_values=series.training_seconds,
         center_values=series.mean,

@@ -27,7 +27,7 @@ TASK_BASIS_TRAINING_TRAJECTORY_FORMAT = (
     "documents_loss_mse_histogram_kl"
 )
 TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT = (
-    "source_selected_presentation_artifacts_v5_literal_source_case_pdf_budget"
+    "source_selected_presentation_artifacts_v6_literal_source_case_pdf_budget"
 )
 TASK_BASIS_TRAINING_TELEMETRY_RECORD_FORMAT = (
     "task_basis_training_telemetry_record_v5_documents_loss_derivative"

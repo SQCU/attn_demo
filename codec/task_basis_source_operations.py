@@ -113,11 +113,13 @@ from src.data.header import (
     TaskBasisMicrobatchSelection,
     TaskMetricRelation,
     TaskBasisCoefficientMetricAccumulator,
+    TaskBasisCoefficientMetricBaseline,
     TaskBasisCoefficientMetricSummary,
     accumulate_audio_chirplet_synthesis_span_,
     accumulate_finite_product_chirplet_synthesis_span_,
+    accumulate_task_basis_coefficient_metric_baseline_,
     accumulate_task_basis_coefficient_metric_cover_,
-    accumulate_task_basis_coefficient_metric_baseline_cover_,
+    allocate_task_basis_coefficient_metric_baseline,
     allocate_task_basis_coefficient_metric_accumulator,
     allocate_audio_chirplet_synthesis_accumulator,
     allocate_finite_product_chirplet_synthesis_accumulator,
@@ -1844,6 +1846,7 @@ def task_basis_source_complete_value_covers(
 def _complete_source_values(
     task_source: TaskBasisSource,
     complete_layout: CompleteTaskBasisDocumentLayout,
+    preconditioning: PackedCoefficientPreconditioning,
     retained_complete_row_positions: torch.Tensor,
     device: torch.device,
     maximum_rows_per_cover: int,
@@ -1852,6 +1855,7 @@ def _complete_source_values(
 ) -> tuple[
     CompleteTaskBasisDocuments,
     torch.Tensor,
+    TaskBasisCoefficientMetricBaseline,
     PackedSampledFields | None,
 ]:
     """Read each complete row once, retaining only an explicit row subset."""
@@ -1865,6 +1869,10 @@ def _complete_source_values(
         device=rows.addresses.device,
     )
     scalar_capacity = _value_scalar_capacity(planned)
+    metric_baseline = allocate_task_basis_coefficient_metric_baseline(
+        scalar_capacity,
+        rows,
+    )
     retained_values = torch.zeros(
         (retained_complete_row_positions.shape[0], scalar_capacity),
         dtype=torch.float32,
@@ -1884,6 +1892,13 @@ def _complete_source_values(
         value_acquisition_byte_capacity,
         terminal_source_form_accumulator,
     ):
+        accumulate_task_basis_coefficient_metric_baseline_(
+            metric_baseline,
+            values,
+            rows,
+            positions,
+            preconditioning,
+        )
         row_energy.index_copy_(
             0,
             positions,
@@ -1923,6 +1938,7 @@ def _complete_source_values(
             row_energy,
         ),
         retained_values,
+        metric_baseline,
         _finalize_terminal_source_form_accumulator(
             terminal_source_form_accumulator,
         ),
@@ -1961,6 +1977,11 @@ def prepare_task_basis_sources(
             group.plan,
             complete_layout.prepared.rows,
         )
+        preconditioning = bind_configured_coefficient_preconditioning(
+            group.member.coefficient_preconditioning,
+            coefficient_row_boundary,
+            device,
+        )
         complete_row_storage_positions = (
             complete_layout.prepared.input_serialized_row_positions.index_select(
                 0,
@@ -1979,16 +2000,20 @@ def prepare_task_basis_sources(
             True,
         )
         selected_layout = select_nodes(complete_layout, retained_nodes)
-        complete, selected_values, terminal_source_form = (
-            _complete_source_values(
-                group,
-                complete_layout,
-                selected_layout.complete_row_storage_positions,
-                device,
-                maximum_rows_per_cover,
-                value_acquisition_byte_capacity,
-                retain_terminal_source_form,
-            )
+        (
+            complete,
+            selected_values,
+            metric_baseline,
+            terminal_source_form,
+        ) = _complete_source_values(
+            group,
+            complete_layout,
+            preconditioning,
+            selected_layout.complete_row_storage_positions,
+            device,
+            maximum_rows_per_cover,
+            value_acquisition_byte_capacity,
+            retain_terminal_source_form,
         )
         target, rate_observations = materialize_selected_task_basis_documents(
             complete,
@@ -2000,11 +2025,7 @@ def prepare_task_basis_sources(
             target,
             complete,
             rate_observations,
-            bind_configured_coefficient_preconditioning(
-                group.member.coefficient_preconditioning,
-                coefficient_row_boundary,
-                target.rows.values.device,
-            ),
+            preconditioning,
         )
         prepared_sources.append(TaskBasisSourceDocuments(
             group,
@@ -2013,6 +2034,7 @@ def prepare_task_basis_sources(
             TaskBasisTarget(
                 target.geometry,
                 target.rows.values.shape[1],
+                metric_baseline,
                 terminal_source_form,
             ),
         ))
@@ -2376,7 +2398,7 @@ def _allocate_task_basis_metric_accumulator(
     return TaskBasisMetricAccumulator(
         allocate_task_basis_coefficient_metric_accumulator(
             target.scalar_capacity,
-            documents.complete.statistics,
+            target.coefficient_metric_baseline,
             complete_layout,
         ),
         source_identities,
@@ -2400,11 +2422,6 @@ def _accumulate_task_basis_metric_span_(
         acquisition_workspace,
         global_complete_row_storage_positions,
     )[:, : source_span.source.target.scalar_capacity]
-    accumulate_task_basis_coefficient_metric_baseline_cover_(
-        accumulator.coefficient,
-        target_values,
-        reconstruction_layout,
-    )
     population_sigmas = coefficient_population_sigmas(
         reconstruction_layout.population_sigma,
         reconstruction_layout.population_sigma_positions,

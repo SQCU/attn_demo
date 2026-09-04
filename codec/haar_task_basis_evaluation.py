@@ -8,6 +8,7 @@ from typing import NamedTuple
 import torch
 
 from codec.document_presentation import (
+    IMAGE_DIFFERENCE_COLOR,
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormImagePresentation,
@@ -169,9 +170,7 @@ def publish_haar_task_basis_evaluation_artifacts(
                 maximum_display_side=int(
                     configuration["maximum_display_side"]
                 ),
-                difference_magnification=float(
-                    configuration["difference_magnification"]
-                ),
+                difference_color=IMAGE_DIFFERENCE_COLOR,
             )
             return publish_source_form_artifacts(
                 device,

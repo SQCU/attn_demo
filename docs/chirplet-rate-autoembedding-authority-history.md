@@ -4803,3 +4803,248 @@ throughput, training, or acceptance claim.
      **Resolved on 2026-09-03.** Both acceptance summaries and the published
      output list now name the existing MSE, coefficient-histogram-KL, spatial,
      and color trajectory reports. No presentation implementation was added.
+260. **FALSE-COLOR-FUNCTIONAL-IDENTITY-01 — the difference artifact's declared
+     law omits three operations performed by its renderer.** The receipt names
+     `four_times_target_minus_reconstruction_positive_red_absolute_green_negative_blue_v1`,
+     but `signed_difference_false_color` reduces the scaled signed difference
+     across value lanes, multiplies the absolute green channel by `0.35`, and
+     clamps every output channel to `[0, 1]`. The image remains a qualitative
+     diagnostic, but it is not a literal RGB presentation of
+     `4 * (target - reconstruction)` and its intensity cannot be interpreted
+     from the present identity. Make the functional literal and single-owned:
+     either render the declared transform exactly or name every reduction,
+     gain, and clipping operation actually applied. Do not leave two difference
+     laws or a presentation-only hidden constant.
+
+     **Resolved statically on 2026-09-03.** One immutable `DifferenceColor`
+     product now names the gain, value-lane reduction, signed RGB projection,
+     clamp interval, and denominator law. The image and temporal presentation
+     products carry that exact value through tensor production and artifact
+     serialization; the receipt parses and retains the same product and checks
+     its representative denominators. The undeclared green multiplier and the
+     configurable gain were deleted. The format change is v6 only: retained v5
+     evidence remains historical data of its producing revision rather than a
+     reason to preserve a second live rendering contract. Repository source and
+     configuration were not executed after this edit.
+
+## 2026-09-03 r24 retained checkpoint evaluation
+
+This section is an evidence report, not a user quotation or a new requirement.
+Revision `36c081a4` trained the four-source production-autoembedding policy for
+14 optimizer updates, 8,960 documents, and 608.782 training seconds. That is
+14.718 documents/second under a contended H200 also running an unrelated vLLM
+process, so it is not an uncontended throughput benchmark. Revision `fdb95210`
+then evaluated the immutable r24 initial, middle, and final checkpoints in one
+opened source session after repairing item 256. All twelve member reports and
+all 360 configured representative PNGs were retained locally. Four metric
+trajectory PNGs were also written. The series manifest remains deliberately
+`incomplete`: r24's zero-line telemetry cannot be reconstructed honestly, so
+the training overview and complete series receipt were not manufactured.
+
+The initial-to-final aggregate means are:
+
+| source | coefficient MSE | source-form MSE | spatial correlation error | gradient cosine error | RGB W1 | RGB KL | chroma KL | conditioning |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| TinyStories | 0.827022 → 0.134194 | 0.827043 → 0.134217 | 0.649266 → 0.441575 | 0.827556 → 0.680451 | 0.859538 → 0.344672 | 17.881909 → 17.157781 | 15.856678 → 14.118577 | -0.001643 → 0.006564 |
+| Dragon | 0.251124 → 0.054166 | 0.251126 → 0.054167 | 1.116568 → 0.526800 | 1.061126 → 0.744953 | 0.435237 → 0.187013 | 16.384619 → 12.721970 | 15.822874 → 15.794570 | 0.000000 → -0.085424 |
+| Animatrix | 0.129940 → 0.025045 | 0.130061 → 0.025167 | 0.739960 → 0.186949 | 0.996482 → 0.976514 | 0.250334 → 0.103255 | 11.898985 → 7.258176 | 12.704828 → 10.347525 | 0.003039 → 0.038740 |
+| Utena | 0.216616 → 0.032879 | 0.216730 → 0.032994 | 0.740815 → 0.098044 | 0.993408 → 0.947658 | 0.370197 → 0.138918 | 13.341752 → 8.402853 | 11.891939 → 10.198172 | 0.000151 → 0.069444 |
+
+Lower is better for every column except conditioning. Dragon conditioning
+therefore regressed even while its direct color distances improved. TinyStories
+paired OCR character similarity moved from `0.0` to `0.018224` and word support
+from `0.0` to `0.007108`; mismatched baselines at final were `0.016833` and
+`0.004096`, respectively. Visual inspection of Animatrix, Utena, Dragon, and
+TinyStories representatives confirms coarse spatial recovery but severe
+low-frequency blocking and amplitude/chroma compression. The final images are
+not faithful reconstructions and do not establish recovery of the data
+manifold. Spatial correlation and gradient cosine are gain/DC-insensitive and
+must not be used alone to contradict that visual and color evidence.
+
+261. **TRAJECTORY-IDENTITY-AS-PRESENTATION-LABEL-01 — metric figures print
+     serialized authority identities as subplot titles.** The retained r24 MSE,
+     spatial, and color trajectory PNGs concatenate source member, task,
+     relation, table, and full functional column identity above every small
+     panel. Those sentence-length strings overlap neighboring panels and make
+     the figures unreadable. Exact series identity belongs in the retained
+     trajectory relation; a rendered title is a short projection such as
+     source plus metric. Give that projection one presentation owner and keep
+     the underlying structured series identity intact. Do not shorten authority
+     by inventing ambiguous alternate metric names, and do not place another
+     label map in each figure writer.
+
+     **Resolved statically on 2026-09-03.** One structural projection now gives
+     every quality panel a concise source-and-metric title. All four figure
+     writers call it, while trajectory JSON retains the exact relation, table,
+     selection, replay seed, and metric identity. Unsupported relation/table/
+     metric products are rejected rather than printed through a generic label.
+262. **COEFFICIENT-METRIC-BASELINE-CANCELLATION-PRECISION-01 — exact task MSE
+     subtracts a float32-rounded complete-target baseline.** Complete source
+     row energy is accumulated into float32 `row_energy` and float32
+     `document_energy`, then converted to float64 only when the metric
+     accumulator is allocated. Bounded metric covers subtract float64
+     target-zero energy and add float64 reconstruction error, so the earlier
+     rounding survives cancellation. The raster source-form-minus-coefficient
+     MSE residual is approximately checkpoint-invariant and reaches about
+     `4.3e-4` on individual r24 documents. Denominators, complete-row positions,
+     zero extension, and odd-tail Haar normalization agree exactly. Initialize
+     task-error baseline at float64 zero and let the already-exhaustive bounded
+     baseline-cover fold add float64 target-zero energy; support-RMS energy is
+     not the metric baseline. Do not create a second complete-row traversal.
+
+     **Resolved statically on 2026-09-03.** The metric accumulator starts its
+     float64 target-zero baseline at zero. Each exhaustive decoder-owned cover
+     derives target-zero error, reconstruction error, live scalar lanes,
+     groups, and normalization once in one immutable cover product. The unread
+     population-normalized document MSE and its accumulator columns were
+     deleted. Repository source and configuration were not executed after this
+     edit.
+263. **UNIFORM-BLOCK-RACE-OVERDRAW-01 — uniform PDF identity is erased before
+     realization, turning one document prefix into a race per block.** Commit
+     `6d7b0a76` deleted the document-level `E + 1` swap-or-not prefix retained
+     through `d1523c82` and `f7228c76`. The current uniform producer becomes
+     blockwise ones; `_block_race_prefix` emits
+     `min(block_population, budget) + 1` candidates for every compact block,
+     performs segmented scans and repeated ragged merge passes, and only then
+     retains 4,097 proposals per document. A representative 802-by-1912 raster
+     emits at least 55,284 candidates per document even under the optimistic
+     one-block-per-plane count. Restore the exact document-domain permutation
+     inside the single shared race owner and emit exactly `min(N, E + 1)` rows;
+     do not restore an alternate selector or branch in source integration.
+264. **HAAR-CLOSURE-PREFIX-BY-DEPTH-MATERIALIZATION-01 — ancestor closure
+     expands every proposal across maximum depth before recovering present
+     ancestry.** `select_compact_haar_task_basis_layout` constructs a dense
+     prefix-by-level mask, compacts it, concatenates prefix, ancestor, and floor
+     rows, globally tuple-sorts them, and dynamically coalesces duplicates.
+     Present parent spans are already owned by compact block/stage authority.
+     Lower actual ancestor intervals directly into causal order without the
+     rectangular `P * L` relation or a second global ordering pass.
+265. **RASTER-DECODE-CACHE-DELETION-01 — immutable raster members are fetched,
+     hashed, and Pillow-decoded on every acquisition interval.** Commit
+     `0c75b097` deleted the finite cache introduced by `8846e7b4`. The executed
+     r17 history climbed from roughly 45–50 documents/second while filling its
+     Animatrix cache to 123–145 documents/second after warmup. R24 draws half
+     of its documents from two raster catalogs and never warms. Restore one
+     bounded immutable decoded-member cache owned by the dataset acquisition
+     service or plan, with explicit byte capacity; do not restore the prior
+     unbounded multi-gigabyte process dictionary or add a source-specific
+     trainer cache.
+266. **RASTER-SELECTED-ROW-FULL-PYRAMID-01 — raster acquisition computes every
+     native sample and the full low-low pyramid to return a 4,096-row
+     selection.** Typical r24 catalog documents contain roughly 1.5 million
+     native samples. Current `PackedHaarTransform` work is therefore
+     `Theta(native pixels)` and independent of the selected budget. Selected
+     Haar values need one shared budget-bounded analysis functional over the
+     retained source field and schedule; do not introduce a raster-only model
+     path or duplicate the inverse law.
+267. **ACQUISITION-OFFSET-HOST-FENCE-01 — source acquisition rediscovers
+     interval boundaries by copying device offsets to Python.** Each source
+     group in each physical microbatch calls `_acquire_selected_source_values_`
+     and converts GPU document offsets through `.to(cpu).tolist()` before a
+     serial interval loop. The four-source, two-cover r24 update therefore has
+     at least eight ordinary host fences. Carry the already plan-owned group and
+     row interval bounds through the shared packed request; do not infer them
+     again from device output.
+268. **TEXT-ROW-CHANNEL-GEOMETRY-REPLAY-01 — selected text evaluation repeats
+     the same spatial search once per value lane.** The current direct kernel
+     launches one program for each selected row and channel, then each lane
+     serially walks intersecting native rows and cell blocks. RGB density and
+     foreground/background values differ by lane, but interval bounds and Haar
+     weights do not. Compute shared geometry once per selected row and apply it
+     to all value lanes without restoring rasterization or a persistent
+     incidence table.
+269. **OPTIMIZER-BATCH-COVER-PLAN-SERIALIZATION-01 — the trainer plans each
+     320-document cover only after the preceding cover has executed and been
+     released.** The two covers are bounded physical execution tranches of one
+     640-document optimizer batch, not separate task semantics. Shared immutable
+     policy, source schedule, and layout-template work can be realized once for
+     the optimizer transaction while coefficient values and model activations
+     remain bounded per cover. Recover that transaction boundary without
+     stacking documents, retaining both covers' payloads, or restoring the old
+     dense/VQ carrier.
+270. **METRIC-COVER-DERIVATION-DUPLICATION-01 — baseline and replacement folds
+     independently reconstruct the same row/scalar relation.** The first
+     float64-baseline correction still computed target-zero row error, live
+     lane masks, scalar groups, and population normalization in the baseline
+     fold, then recomputed them in the immediately following reconstruction
+     fold. One bounded coefficient cover owns those quantities once; one
+     accumulation operation must consume that intact product and update both
+     contributions so callers cannot apply only half of the metric algebra.
+
+     **Resolved statically on 2026-09-03.** One live lane projection now owns
+     target-zero energy, histogram scalars, groups, and normalization. The
+     existing exhaustive source-value sweep consumes it once to form the
+     complete compact baseline; a decoder cover consumes the same projection
+     once to form its reconstruction replacement, and one decoder accumulator
+     operation applies that replacement. The former adjacent decoder-baseline
+     and decoder-reconstruction derivations were deleted. Repository source
+     and configuration were not executed after this edit.
+271. **TRAJECTORY-RECEIPT-SCHEMA-LOOSENESS-01 — figure receipt typing and
+     structural matching disagree with the four admitted metric classes.** The
+     trajectory consumer's type admitted only MSE and histogram KL while live
+     calls also pass spatial and color-distribution cases, and its outer mapping
+     accepted unknown fields. Consume the existing `QualityMetricCase` union
+     and reject residual mapping fields. The short-label projection must bind
+     channel histogram metrics to the same secondary-synthesis document
+     relation as the serialized report rather than accepting arbitrary tables.
+
+     **Resolved statically on 2026-09-03.** The receipt consumes the shared
+     four-case `QualityMetricCase`, requires an empty mapping remainder, and the
+     label projection binds channel-histogram series to the exact
+     secondary-synthesis document relation. No permissive label or receipt
+     fallback remains. Repository source and configuration were not executed.
+272. **SPARSE-METRIC-BASELINE-OMISSION-01 — a selected autoembedding packet
+     cannot stand in for the complete target.** The first item-262 correction
+     initialized energy and histogram baselines at zero and filled them only
+     from decoder-owned covers. That is exact for a complete decoder sweep but
+     wrong for production autoembedding, whose packet contains only the
+     selected coefficient rows: unselected target coefficients must contribute
+     target-versus-zero error and histogram mass. The existing complete-value
+     preparation already reads every coefficient once for support significance.
+     In that same bounded sweep, accumulate the float64 target energy and
+     normalized target-versus-zero histogram into compact document/lane state,
+     carry that baseline intact, and let decoder covers replace selected rows.
+     Do not add another complete traversal, retain complete values, or use the
+     float32 support-RMS reduction as metric authority.
+
+     **Resolved statically on 2026-09-03.** The existing exhaustive source-
+     value cover now folds complete target energy in float64 and exact
+     normalized target/zero-reconstruction histogram counts while the same
+     values are live for support significance. Only that compact baseline is
+     retained on the target. Metric allocation consumes it intact; each
+     decoder-owned cover adds the selected reconstruction-minus-zero energy
+     and histogram deltas, so unselected rows remain target-versus-zero. The
+     float32 support-energy relation remains separate, no complete values are
+     retained, and no second source traversal or source case was added.
+     Repository source and configuration were not executed after this edit.
+273. **TRAJECTORY-METRIC-APPLICABILITY-COVERAGE-01 — every trajectory metric
+     class is incorrectly required from every member.** Coefficient MSE and
+     coefficient-histogram KL apply to every coefficient source, while spatial
+     and color-distribution relations occur only in retained member schemas
+     that publish those metric classes. Requiring the latter from audio,
+     motion, or pulse members rejects an otherwise complete joint trajectory;
+     accepting whatever member names happen to appear in the trajectory cannot
+     detect omissions. Derive applicability from each retained member report
+     at the exact PDF, budget, and replay coordinate, require that schema to
+     agree across checkpoints, and compare the trajectory member set with that
+     authority. Do not hardcode source names or introduce a second metric
+     classifier.
+
+     **Resolved statically on 2026-09-03.** Each retained member-report receipt
+     now carries the exact relation, table, selection, replay seed, metric, and
+     shared `QualityMetricCase` identity already validated from its report.
+     Initial, middle, and final schemas must agree. At the trajectory's one
+     selection coordinate, each metric-class series must equal that schema as a
+     multiset, so non-applicable members are absent while missing, extra, and
+     duplicated applicable series fail. Repository source and configuration
+     were not executed after this edit.
+
+R24 averaged 43.484 seconds per 640-document update. Its second seven updates
+still averaged 42.027 seconds, excluding cold compilation as the principal
+cause. The resulting 14.718 documents/second is contended by unrelated H200
+work and is not a clean benchmark, but it remains far below the same-task r17
+warm rate of 123–145 documents/second. The older 1,695.5 documents/second run
+used a smaller dense 128-square workload and is not a like-for-like target;
+the 2,059-update diagnostic used four-document microbatches and corresponds to
+68.6 documents/second. These denominator corrections do not alter the named
+asymptotic defects above.

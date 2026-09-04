@@ -57,11 +57,33 @@ class SourceFormArtifactIdentity(NamedTuple):
     representative_source_identities: tuple[int, ...]
 
 
+class DifferenceColor(NamedTuple):
+    """Exact shared signed-RGB difference presentation."""
+
+    gain: float
+    lane_reduction: str
+    signed_rgb: tuple[str, str, str]
+    clamp: tuple[float, float]
+    denominator_law: str
+
+
+IMAGE_DIFFERENCE_COLOR = DifferenceColor(
+    gain=4.0,
+    lane_reduction="mean",
+    signed_rgb=("positive", "absolute", "negative"),
+    clamp=(0.0, 1.0),
+    denominator_law="unit",
+)
+TEMPORAL_DIFFERENCE_COLOR = IMAGE_DIFFERENCE_COLOR._replace(
+    denominator_law="target_linf_clamped_float32_tiny",
+)
+
+
 class SourceFormImagePresentation(NamedTuple):
     """Exact raster presentation operands; no inactive media fields."""
 
     maximum_display_side: int
-    difference_magnification: float
+    difference_color: DifferenceColor
 
 
 class SourceFormVideoPresentation(NamedTuple):
@@ -69,7 +91,7 @@ class SourceFormVideoPresentation(NamedTuple):
 
     size: int
     frame_rate: int
-    difference_magnification: float
+    difference_color: DifferenceColor
 
 
 class SourceFormAudioPresentation(NamedTuple):
@@ -79,7 +101,7 @@ class SourceFormAudioPresentation(NamedTuple):
     difference_video_frame_count: int
     difference_video_size: int
     difference_video_frame_rate: int
-    difference_magnification: float
+    difference_color: DifferenceColor
 
 
 SourceFormPresentation = (
@@ -109,17 +131,36 @@ def task_basis_selection_descriptor(
     )
 
 
-def signed_difference_false_color(difference: torch.Tensor) -> torch.Tensor:
-    """Positive red, absolute magnitude green, and negative blue."""
+def _difference_color(
+    color: DifferenceColor,
+    target: torch.Tensor,
+    reconstruction: torch.Tensor,
+    denominator: torch.Tensor | float,
+) -> torch.Tensor:
+    """Render the exact shared signed-RGB difference law."""
 
+    match color:
+        case DifferenceColor(
+            gain=gain,
+            lane_reduction="mean",
+            signed_rgb=("positive", "absolute", "negative"),
+            clamp=(lower, upper),
+            denominator_law=(
+                "unit" | "target_linf_clamped_float32_tiny"
+            ),
+        ):
+            pass
+        case unsupported:
+            raise TypeError(f"unsupported difference color {unsupported!r}")
+    difference = (target - reconstruction) * gain / denominator
     return torch.stack(
         (
             difference.clamp_min(0.0).mean(-1),
-            0.35 * difference.abs().mean(-1),
+            difference.abs().mean(-1),
             (-difference).clamp_min(0.0).mean(-1),
         ),
         dim=-1,
-    )
+    ).clamp(lower, upper)
 
 
 def target_amplitude_denominator(target: torch.Tensor) -> torch.Tensor:
@@ -169,7 +210,7 @@ def source_form_image_stream(
 ) -> tuple[tuple[str, torch.Tensor], ...]:
     """Pack rectangular terminal pages and native-field RGB histograms."""
 
-    maximum_display_side, difference_magnification = presentation
+    maximum_display_side, difference_color = presentation
     target_images = tuple(
         _bounded_rgb_raster(
             field,
@@ -185,9 +226,11 @@ def source_form_image_stream(
         for field in reconstruction_fields
     )
     difference_images = tuple(
-        signed_difference_false_color(
-            (target.permute(1, 2, 0) - reconstruction.permute(1, 2, 0))
-            * difference_magnification
+        _difference_color(
+            difference_color,
+            target.permute(1, 2, 0),
+            reconstruction.permute(1, 2, 0),
+            1.0,
         ).permute(2, 0, 1)
         for target, reconstruction in zip(
             target_images,
@@ -279,7 +322,7 @@ def source_form_video_stream(
     match presentation:
         case SourceFormVideoPresentation(
             size=size,
-            difference_magnification=difference_magnification,
+            difference_color=difference_color,
         ):
             pass
     target_videos = []
@@ -298,11 +341,12 @@ def source_form_video_stream(
             size=size,
         )
         amplitude_denominator = target_amplitude_denominator(target_video)
-        difference_video = signed_difference_false_color(
-            (target_video - reconstruction_video)
-            * difference_magnification
-            / amplitude_denominator
-        ).clamp(0.0, 1.0)
+        difference_video = _difference_color(
+            difference_color,
+            target_video,
+            reconstruction_video,
+            amplitude_denominator,
+        )
         target_videos.append(
             (target_video / amplitude_denominator).clamp(0.0, 1.0)
         )
@@ -341,7 +385,7 @@ def _waveform_difference_video(
         case SourceFormAudioPresentation(
             difference_video_frame_count=frame_count,
             difference_video_size=size,
-            difference_magnification=difference_magnification,
+            difference_color=difference_color,
         ):
             pass
     amplitude_denominator = target_amplitude_denominator(target)
@@ -353,10 +397,11 @@ def _waveform_difference_video(
         device=target.device,
     ).floor().to(torch.int64)
     frames = []
-    difference = (
-        (target - reconstruction)
-        * difference_magnification
-        / amplitude_denominator
+    difference = _difference_color(
+        difference_color,
+        target,
+        reconstruction,
+        amplitude_denominator,
     )
     for frame in range(frame_count):
         begin = int(boundaries[frame])
@@ -366,7 +411,7 @@ def _waveform_difference_video(
                 interval = difference[begin:end]
             case False:
                 interval = difference[begin : begin + 1]
-        colors = signed_difference_false_color(interval).transpose(0, 1)[
+        colors = interval.transpose(0, 1)[
             None,
             :,
             None,
@@ -639,6 +684,7 @@ def _consume_image_representative(
         "source_form_images": paths,
         "native_shape": list(native_shape),
         "display_shape": list(display_shape),
+        "difference_denominator": 1.0,
         "rgb_histogram_figure": repository_reference(histogram_path),
     }
 
@@ -680,7 +726,7 @@ def _consume_video_representative(
             "source_form_videos": paths,
             "frame_count": frame_count,
             "frame_rate": presentation.frame_rate,
-            "amplitude_denominator": float(
+            "difference_denominator": float(
                 values["source_form_amplitude_denominators"][position]
             ),
         },
@@ -763,7 +809,7 @@ def _consume_audio_representative(
             "difference_video_frame_rate": (
                 presentation.difference_video_frame_rate
             ),
-            "amplitude_denominator": float(
+            "difference_denominator": float(
                 values["source_form_amplitude_denominators"][position]
             ),
         },
@@ -859,21 +905,20 @@ def consume_source_form_artifacts(
             identity.selection,
             identity.selection_replay_seed,
         ),
-        "difference_magnification": presentation.difference_magnification,
-        "difference_law": (
-            "four_times_target_minus_reconstruction_"
-            "positive_red_absolute_green_negative_blue_v1"
-        ),
+        "difference_color": presentation.difference_color._asdict(),
         "representatives": records,
     }
 
 
 __all__ = [
+    "DifferenceColor",
+    "IMAGE_DIFFERENCE_COLOR",
     "SourceFormArtifactArrival",
     "SourceFormArtifactIdentity",
     "SourceFormAudioPresentation",
     "SourceFormImagePresentation",
     "SourceFormVideoPresentation",
+    "TEMPORAL_DIFFERENCE_COLOR",
     "consume_source_form_artifacts",
     "publish_source_form_artifacts",
     "source_form_audio_stream",

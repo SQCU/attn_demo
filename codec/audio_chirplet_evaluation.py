@@ -9,6 +9,7 @@ from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormAudioPresentation,
+    TEMPORAL_DIFFERENCE_COLOR,
     publish_source_form_artifacts,
     source_form_audio_stream,
 )
@@ -96,7 +97,7 @@ def publish_audio_chirplet_evaluation_artifacts(
         int(configuration["difference_video_frame_count"]),
         int(configuration["difference_video_size"]),
         int(configuration["difference_video_frame_rate"]),
-        4.0,
+        TEMPORAL_DIFFERENCE_COLOR,
     )
     return publish_source_form_artifacts(
         device,
