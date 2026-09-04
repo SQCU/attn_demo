@@ -1,9 +1,10 @@
 """Counted authored-text coverage lowering to unique native cell densities.
 
 Glyph coverage occurrences are emitted once, then reduced by their spatial
-``(document, row, column)`` key.  Chromatic channels are value lanes, not
-address axes.  This is a source-authoring operation: it neither constructs
-coefficient addresses nor reads or materializes coefficient values.
+``(document, row, column)`` key with one scalar optical density. Chromatic
+translation and RGB values enter only when that relation is queried. This is a
+source-authoring operation: it neither constructs coefficient addresses nor
+reads or materializes coefficient values.
 """
 
 from typing import NamedTuple
@@ -33,7 +34,7 @@ class TextNativeCellDensityRelation(NamedTuple):
     document_ids: torch.Tensor
     native_rows: torch.Tensor
     native_columns: torch.Tensor
-    channel_densities: torch.Tensor
+    density: torch.Tensor
     logical_count: torch.Tensor
 
 
@@ -100,21 +101,21 @@ class TextNativeCoverageArena:
         self.candidate_documents = integers
         self.candidate_rows = torch.empty_like(integers)
         self.candidate_columns = torch.empty_like(integers)
-        self.candidate_densities = torch.empty(
-            (self.candidate_capacity, 3),
+        self.candidate_density = torch.empty(
+            (self.candidate_capacity, 1),
             dtype=torch.int64,
             device=reference.device,
         )
         self.reduced_documents = torch.empty_like(integers)
         self.reduced_rows = torch.empty_like(integers)
         self.reduced_columns = torch.empty_like(integers)
-        self.reduced_densities = torch.empty_like(self.candidate_densities)
+        self.reduced_density = torch.empty_like(self.candidate_density)
         self.reduced_count = torch.empty(
             (), dtype=torch.int64, device=reference.device
         )
         self.reduction_workspace = sparse_keyed_segmented_reduction_workspace(
             self.candidate_documents,
-            self.candidate_densities,
+            self.candidate_density,
         )
 
 
@@ -207,7 +208,7 @@ def _emit_native_cell_density_kernel(
     output_documents,
     output_rows,
     output_columns,
-    output_densities,
+    output_density,
     documents,
     glyph_count,
     candidate_count,
@@ -286,12 +287,11 @@ def _emit_native_cell_density_kernel(
         glyph_left + tl.load(coverage_x + coverage_index, mask=live, other=0),
         mask=physical,
     )
-    for channel in range(3):
-        tl.store(
-            output_densities + candidate * 3 + channel,
-            tl.where(live, density, 0),
-            mask=physical,
-        )
+    tl.store(
+        output_density + candidate,
+        tl.where(live, density, 0),
+        mask=physical,
+    )
 
 
 def reduce_authored_text_native_cell_densities(
@@ -347,7 +347,7 @@ def reduce_authored_text_native_cell_densities(
     candidate_documents = arena.candidate_documents[:candidate_capacity]
     candidate_rows = arena.candidate_rows[:candidate_capacity]
     candidate_columns = arena.candidate_columns[:candidate_capacity]
-    candidate_densities = arena.candidate_densities[:candidate_capacity]
+    candidate_density = arena.candidate_density[:candidate_capacity]
     _emit_native_cell_density_kernel[
         (triton.cdiv(candidate_capacity, 256),)
     ](
@@ -363,7 +363,7 @@ def reduce_authored_text_native_cell_densities(
         candidate_documents,
         candidate_rows,
         candidate_columns,
-        candidate_densities,
+        candidate_density,
         documents,
         glyph_offsets[-1],
         candidate_prefix[-1],
@@ -378,16 +378,16 @@ def reduce_authored_text_native_cell_densities(
     reduced_documents = arena.reduced_documents[:candidate_capacity]
     reduced_rows = arena.reduced_rows[:candidate_capacity]
     reduced_columns = arena.reduced_columns[:candidate_capacity]
-    reduced_densities = arena.reduced_densities[:candidate_capacity]
+    reduced_density = arena.reduced_density[:candidate_capacity]
     sparse_keyed_segmented_reduce(
         candidate_documents,
         candidate_rows,
         candidate_columns,
-        candidate_densities,
+        candidate_density,
         reduced_documents,
         reduced_rows,
         reduced_columns,
-        reduced_densities,
+        reduced_density,
         arena.reduced_count,
         arena.reduction_workspace,
     )
@@ -395,7 +395,7 @@ def reduce_authored_text_native_cell_densities(
         reduced_documents,
         reduced_rows,
         reduced_columns,
-        reduced_densities,
+        reduced_density,
         arena.reduced_count,
     )
 

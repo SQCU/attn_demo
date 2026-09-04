@@ -5052,6 +5052,22 @@ must not be used alone to contradict that visual and color evidence.
      while walking the union of their native row/cell intervals, and carry
      native density once as `[N, 1]`. Do not restore dense rasterization, a
      coefficient incidence table, or a resolution cap.
+
+     **Resolved statically on 2026-09-03.** Authored native coverage now emits
+     and reduces one scalar `density` column instead of three identical int64
+     columns. `_text_haar_rows_kernel` launches one program per selected row,
+     loads the common address, scene, support, and native-cell relation once,
+     and retains the exact `-1, 0, +1` chromatic offsets as vector lanes. One
+     masked lower-bound recurrence derives the three lane-specific row and cell
+     intervals; `_next_union_position_tl` skips gaps and walks their discrete
+     union, while each lane still evaluates its own query bounds and odd-tail
+     Haar weights. Program count falls from `3K` to `K`, native-density storage
+     and sparse-reduction width from `3N` to `N`, and traversal
+     coordinate/density reads occur once per block of the exact interval union
+     rather than once per lane. RGB remains the three coefficient value lanes.
+     No raster, incidence relation, or resolution-dependent allocation was
+     introduced. This is static source evidence; repository source and
+     configuration were not executed.
 269. **OPTIMIZER-BATCH-COVER-PLAN-SERIALIZATION-01 — the trainer plans each
      320-document cover only after the preceding cover has executed and been
      released.** The two covers are bounded physical execution tranches of one

@@ -1,12 +1,12 @@
 """Analytic sparse Haar evaluation of immutable authored text scenes.
 
 Sparse native glyph cells are reduced by document and authored lattice
-coordinate before any query geometry is applied. Chromatic channels remain
-value lanes through that reduction. Each requested row reduces the native-cell
-segment of its document through the exact query-center preimage and separable
-Haar interval functional. The selected row is the join key and output position;
-no coefficient candidate, membership search, incidence relation, address-key
-relation, or expanded rectangle is materialized.
+coordinate before any query geometry is applied. Optical density is scalar;
+the three value lanes retain their exact chromatically shifted query preimages.
+Each requested row reduces the union of those native-cell intervals through
+the separable Haar interval functional. The selected row is the join key and
+output position; no coefficient candidate, membership search, incidence
+relation, address-key relation, or expanded rectangle is materialized.
 """
 
 from __future__ import annotations
@@ -186,6 +186,7 @@ def _native_interval_lower_bound_tl(
     native_coordinates,
     begin,
     limit,
+    active,
     support_boundary,
     channel_offset,
     chromatic_shift,
@@ -197,11 +198,17 @@ def _native_interval_lower_bound_tl(
 ):
     """Lower bound monotone query starts, or first stop above a boundary."""
 
-    low = begin
-    high = limit
-    while low < high:
+    integer_zeros = tl.zeros(channel_offset.shape, tl.int64)
+    low = begin.to(tl.int64) + integer_zeros
+    high = limit.to(tl.int64) + integer_zeros
+    searching = active & (low < high)
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
         middle = (low + high) // 2
-        native_coordinate = tl.load(native_coordinates + middle).to(tl.float32)
+        native_coordinate = tl.load(
+            native_coordinates + middle,
+            mask=searching,
+            other=0,
+        ).to(tl.float32)
         query_start, query_stop = _query_cell_interval_tl(
             native_coordinate,
             channel_offset,
@@ -215,16 +222,28 @@ def _native_interval_lower_bound_tl(
             advances = query_stop <= support_boundary
         else:
             advances = query_start < support_boundary
-        low = tl.where(advances, middle + 1, low)
-        high = tl.where(advances, high, middle)
+        low = tl.where(searching & advances, middle + 1, low)
+        high = tl.where(searching & ~advances, middle, high)
+        searching = active & (low < high)
     return low
+
+
+@triton.jit
+def _next_union_position_tl(position, begins, limits, active, sentinel):
+    """Advance to the next member of a small interval union."""
+
+    remaining = active & (limits > position)
+    return tl.min(
+        tl.where(remaining, tl.maximum(begins, position), sentinel),
+        axis=0,
+    )
 
 
 @triton.jit(
     do_not_specialize=["selected_count"],
     do_not_specialize_on_alignment=["selected_count"],
 )
-def _selected_text_haar_rows_kernel(
+def _text_haar_rows_kernel(
     selected_documents,
     selected_addresses,
     selected_count,
@@ -232,7 +251,7 @@ def _selected_text_haar_rows_kernel(
     row_coordinates,
     row_cell_offsets,
     native_cell_columns,
-    native_cell_densities,
+    native_cell_density,
     scene_integer_values,
     scene_integer_offsets,
     solid_rgb_uint8,
@@ -243,11 +262,13 @@ def _selected_text_haar_rows_kernel(
     OPTICAL_DENSITY_SCALE: tl.constexpr,
     INVERSE_SQRT2_TL: tl.constexpr,
     MAXIMUM_LEVEL_COUNT: tl.constexpr,
+    CHANNEL_BLOCK: tl.constexpr,
     CELL_BLOCK: tl.constexpr,
 ):
     selected_position = tl.program_id(0).to(tl.int64)
-    channel = tl.program_id(1).to(tl.int64)
+    channel = tl.arange(0, CHANNEL_BLOCK).to(tl.int64)
     live_selected = selected_position < selected_count
+    live_channel = live_selected & (channel < 3)
     document = tl.load(
         selected_documents + selected_position,
         mask=live_selected,
@@ -348,7 +369,7 @@ def _selected_text_haar_rows_kernel(
     ) * (1.0 / 255.0)
     background_channel = tl.load(
         solid_rgb_uint8 + document * 3 + channel,
-        mask=live_selected,
+        mask=live_channel,
         other=0,
     ).to(tl.float32) * (1.0 / 255.0)
     channel_offset = channel.to(tl.float32) - 1.0
@@ -362,10 +383,11 @@ def _selected_text_haar_rows_kernel(
         mask=live_selected,
         other=0,
     ).to(tl.int64)
-    row_group = _native_interval_lower_bound_tl(
+    row_begins = _native_interval_lower_bound_tl(
         row_coordinates,
         document_row_begin,
         document_row_limit,
+        live_channel,
         support_row_start,
         channel_offset,
         shift_y,
@@ -375,10 +397,11 @@ def _selected_text_haar_rows_kernel(
         scene_height,
         INTERVAL_STOPS=True,
     )
-    row_group_limit = _native_interval_lower_bound_tl(
+    row_limits = _native_interval_lower_bound_tl(
         row_coordinates,
-        row_group,
+        row_begins,
         document_row_limit,
+        live_channel,
         support_row_stop,
         channel_offset,
         shift_y,
@@ -388,8 +411,18 @@ def _selected_text_haar_rows_kernel(
         scene_height,
         INTERVAL_STOPS=False,
     )
-    accumulated = tl.zeros((CELL_BLOCK,), tl.float32)
-    while row_group < row_group_limit:
+    live_row_range = live_channel & (row_begins < row_limits)
+    row_group = tl.min(
+        tl.where(live_row_range, row_begins, document_row_limit),
+        axis=0,
+    )
+    accumulated = tl.zeros((CHANNEL_BLOCK,), tl.float32)
+    while row_group < document_row_limit:
+        live_row = (
+            live_row_range
+            & (row_group >= row_begins)
+            & (row_group < row_limits)
+        )
         native_row = tl.load(row_coordinates + row_group).to(tl.float32)
         row_start, row_stop = _query_cell_interval_tl(
             native_row,
@@ -413,10 +446,11 @@ def _selected_text_haar_rows_kernel(
         )
         row_cell_begin = tl.load(row_cell_offsets + row_group).to(tl.int64)
         row_cell_limit = tl.load(row_cell_offsets + row_group + 1).to(tl.int64)
-        cell_begin = _native_interval_lower_bound_tl(
+        cell_begins = _native_interval_lower_bound_tl(
             native_cell_columns,
             row_cell_begin,
             row_cell_limit,
+            live_row,
             support_column_start,
             channel_offset,
             shift_x,
@@ -426,10 +460,11 @@ def _selected_text_haar_rows_kernel(
             scene_width,
             INTERVAL_STOPS=True,
         )
-        cell_limit = _native_interval_lower_bound_tl(
+        cell_limits = _native_interval_lower_bound_tl(
             native_cell_columns,
-            cell_begin,
+            cell_begins,
             row_cell_limit,
+            live_row,
             support_column_stop,
             channel_offset,
             shift_x,
@@ -439,17 +474,29 @@ def _selected_text_haar_rows_kernel(
             scene_width,
             INTERVAL_STOPS=False,
         )
-        while cell_begin < cell_limit:
+        live_cell_range = live_row & (cell_begins < cell_limits)
+        cell_begin = tl.min(
+            tl.where(live_cell_range, cell_begins, row_cell_limit),
+            axis=0,
+        )
+        while cell_begin < row_cell_limit:
             cell = cell_begin + tl.arange(0, CELL_BLOCK)
-            live_cell = live_selected & (cell < cell_limit)
+            lane_cell = (
+                live_cell_range[:, None]
+                & (cell[None, :] >= cell_begins[:, None])
+                & (cell[None, :] < cell_limits[:, None])
+            )
+            live_cell = (cell < row_cell_limit) & (
+                tl.sum(lane_cell.to(tl.int32), axis=0) > 0
+            )
             native_column = tl.load(
                 native_cell_columns + cell,
                 mask=live_cell,
                 other=0,
             ).to(tl.float32)
             column_start, column_stop = _query_cell_interval_tl(
-                native_column,
-                channel_offset,
+                native_column[None, :],
+                channel_offset[:, None],
                 shift_x,
                 offset_x,
                 scale,
@@ -457,7 +504,7 @@ def _selected_text_haar_rows_kernel(
                 scene_width,
             )
             density = tl.load(
-                native_cell_densities + cell * 3 + channel,
+                native_cell_density + cell,
                 mask=live_cell,
                 other=0,
             ).to(tl.float32)
@@ -467,7 +514,9 @@ def _selected_text_haar_rows_kernel(
                 1.0,
                 1.0 - libdevice.exp(-density / OPTICAL_DENSITY_SCALE),
             )
-            delta = alpha * (foreground_channel - background_channel)
+            delta = alpha[None, :] * (
+                foreground_channel[:, None] - background_channel[:, None]
+            )
             column_weight = haar_axis_interval_weight_sum_tl(
                 basis_round,
                 basis_column,
@@ -479,13 +528,28 @@ def _selected_text_haar_rows_kernel(
                 INVERSE_SQRT2_TL,
                 MAXIMUM_LEVEL_COUNT,
             )
-            accumulated += tl.where(
-                live_cell,
-                delta * row_weight * column_weight,
-                0.0,
+            accumulated += tl.sum(
+                tl.where(
+                    lane_cell & live_cell[None, :],
+                    delta * row_weight[:, None] * column_weight,
+                    0.0,
+                ),
+                axis=1,
             )
-            cell_begin += CELL_BLOCK
-        row_group += 1
+            cell_begin = _next_union_position_tl(
+                cell_begin + CELL_BLOCK,
+                cell_begins,
+                cell_limits,
+                live_cell_range,
+                row_cell_limit,
+            )
+        row_group = _next_union_position_tl(
+            row_group + 1,
+            row_begins,
+            row_limits,
+            live_row_range,
+            document_row_limit,
+        )
     background_row_weight = haar_axis_interval_weight_sum_tl(
         basis_round,
         basis_row,
@@ -513,8 +577,8 @@ def _selected_text_haar_rows_kernel(
         background_channel
         * background_row_weight
         * background_column_weight
-        + tl.sum(accumulated, axis=0),
-        mask=live_selected,
+        + accumulated,
+        mask=live_channel,
     )
 
 
@@ -613,9 +677,7 @@ def materialize_requested_text_haar_values(
     )
     native_cells = analysis.native_cells
     cell_block = 256
-    _selected_text_haar_rows_kernel[
-        (max(request.addresses.shape[0], 1), 3)
-    ](
+    _text_haar_rows_kernel[(max(request.addresses.shape[0], 1),)](
         request.document_ids,
         request.addresses,
         request.addresses.shape[0],
@@ -623,7 +685,7 @@ def materialize_requested_text_haar_values(
         analysis.native_cell_index.row_coordinates,
         analysis.native_cell_index.row_cell_offsets,
         native_cells.native_columns,
-        native_cells.channel_densities,
+        native_cells.density,
         scene.integer_values,
         scene.integer_offsets,
         solid_rgb_uint8,
@@ -634,6 +696,7 @@ def materialize_requested_text_haar_values(
         OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,
         INVERSE_SQRT2_TL=INVERSE_SQRT2,
         MAXIMUM_LEVEL_COUNT=analysis.maximum_level_count,
+        CHANNEL_BLOCK=4,
         CELL_BLOCK=cell_block,
         num_warps=8,
     )
