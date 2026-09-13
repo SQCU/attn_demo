@@ -1179,7 +1179,6 @@ def _dyadic_product_morton_ranks_kernel(
     ROW_EXTENTS: tl.constexpr,
     AXIS_COUNT: tl.constexpr,
     AXIS_BLOCK: tl.constexpr,
-    MAXIMUM_DIGIT_COUNT: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     rows = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -1205,11 +1204,12 @@ def _dyadic_product_morton_ranks_kernel(
         other=1,
     ).to(tl.int64)
 
-    remaining = extents_by_axis - 1
-    digit_counts = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
-    for _ in range(MAXIMUM_DIGIT_COUNT):
-        digit_counts += remaining > 0
-        remaining = remaining >> 1
+    leading_zeros = tl.inline_asm_elementwise(
+        "clz.b64 $0, $1;", constraints="=r,l",
+        args=[extents_by_axis - 1], dtype=tl.int32, is_pure=True, pack=1,
+    )
+    digit_counts = (64 - leading_zeros).to(tl.int64)
+    maximum_digit_count = tl.max(tl.max(digit_counts, 1), 0)
 
     prefix_lower_bounds = tl.zeros((BLOCK, AXIS_BLOCK), tl.int64)
     compatible_axis_counts = extents_by_axis
@@ -1221,7 +1221,7 @@ def _dyadic_product_morton_ranks_kernel(
         )
     morton_ranks = tl.zeros((BLOCK,), tl.int64)
 
-    for digit_ordinal in range(MAXIMUM_DIGIT_COUNT):
+    for digit_ordinal in range(maximum_digit_count):
         for axis in range(AXIS_COUNT):
             selected_axis = axes[None, :] == axis
             extent = tl.sum(
@@ -1331,7 +1331,6 @@ def dyadic_product_morton_ranks(
         ROW_EXTENTS=row_extents,
         AXIS_COUNT=values.shape[1],
         AXIS_BLOCK=triton.next_power_of_2(values.shape[1]),
-        MAXIMUM_DIGIT_COUNT=63,
         BLOCK=block,
         num_warps=4,
     )

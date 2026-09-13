@@ -236,7 +236,7 @@ def _count_glyph_coverage_kernel(
 
 
 @triton.jit(
-    do_not_specialize=["documents", "glyph_count", "candidate_count", "candidate_capacity"],
+    do_not_specialize=["documents", "glyph_count", "candidate_count", "candidate_capacity", "glyph_base", "candidate_base"],
 )
 def _emit_native_cell_density_kernel(
     scene_integer_values,
@@ -256,6 +256,8 @@ def _emit_native_cell_density_kernel(
     glyph_count,
     candidate_count,
     candidate_capacity,
+    glyph_base,
+    candidate_base,
     INACTIVE_DOCUMENT: tl.constexpr,
     OPTICAL_DENSITY_MASK: tl.constexpr,
     OPTICAL_DENSITY_SCALE: tl.constexpr,
@@ -269,17 +271,17 @@ def _emit_native_cell_density_kernel(
     glyph = find_inclusive_prefix(
         glyph_candidate_prefix,
         glyphs,
-        candidate,
+        candidate + candidate_base,
         live,
     )
     glyph_begin = tl.load(
         glyph_candidate_prefix + glyph - 1,
         mask=live & (glyph > 0),
-        other=0,
+        other=candidate_base,
     )
-    local_coverage = candidate - glyph_begin
-    document = find_ragged_segment(glyph_offsets, documents, glyph, live)
-    local_glyph = glyph - tl.load(
+    local_coverage = candidate + candidate_base - glyph_begin
+    document = find_ragged_segment(glyph_offsets, documents, glyph + glyph_base, live)
+    local_glyph = glyph + glyph_base - tl.load(
         glyph_offsets + document,
         mask=live,
         other=0,
@@ -401,12 +403,13 @@ def select_text_native_coverage_interval(
     """Project one counted interval without discovering device sizes again."""
 
     glyph_begin, glyph_limit = plan.document_glyph_offsets[begin], plan.document_glyph_offsets[limit]
-    candidate_begin = plan.document_candidate_offsets[begin]
+    prefix_begin = glyph_begin - plan.document_glyph_offsets[0]
+    prefix_limit = glyph_limit - plan.document_glyph_offsets[0]
     return TextNativeCoveragePlan(
-        plan.glyph_offsets[begin:limit + 1] - glyph_begin,
-        plan.candidate_prefix[glyph_begin:glyph_limit] - candidate_begin,
-        tuple(value - glyph_begin for value in plan.document_glyph_offsets[begin:limit + 1]),
-        tuple(value - candidate_begin for value in plan.document_candidate_offsets[begin:limit + 1]),
+        plan.glyph_offsets[begin:limit + 1],
+        plan.candidate_prefix[prefix_begin:prefix_limit],
+        plan.document_glyph_offsets[begin:limit + 1],
+        plan.document_candidate_offsets[begin:limit + 1],
     )
 
 
@@ -421,8 +424,10 @@ def reduce_authored_text_native_cell_densities(
     documents = scene.integer_offsets.shape[0] - 1
     glyph_offsets = coverage.glyph_offsets
     candidate_prefix = coverage.candidate_prefix
-    candidates = coverage.document_candidate_offsets[-1]
-    glyphs = coverage.document_glyph_offsets[-1]
+    candidate_base = coverage.document_candidate_offsets[0]
+    glyph_base = coverage.document_glyph_offsets[0]
+    candidates = coverage.document_candidate_offsets[-1] - candidate_base
+    glyphs = coverage.document_glyph_offsets[-1] - glyph_base
     arena.ensure_candidate_capacity(
         scene.integer_values,
         required_capacity=candidates,
@@ -452,6 +457,8 @@ def reduce_authored_text_native_cell_densities(
         glyphs,
         candidates,
         candidate_capacity,
+        glyph_base,
+        candidate_base,
         INACTIVE_DOCUMENT=_INACTIVE_DOCUMENT,
         OPTICAL_DENSITY_MASK=_TEXT_OPTICAL_DENSITY_MASK,
         OPTICAL_DENSITY_SCALE=_TEXT_OPTICAL_DENSITY_SCALE,

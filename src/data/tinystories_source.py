@@ -170,6 +170,8 @@ class TinyStoriesAcquisitionWorkspace:
         self.plan: TinyStoriesHaarSourcePlan | None = None
         self.scene: AuthoredTextScene | None = None
         self.coverage: TextNativeCoveragePlan | None = None
+        self.query: TinyStoriesQueryGridSchedule | None = None
+        self.solid_rgb: torch.Tensor | None = None
 
     def prepare(
         self,
@@ -183,6 +185,13 @@ class TinyStoriesAcquisitionWorkspace:
         self.scene = _author_tinystories_text(source, plan.schedule, device)
         self.coverage = count_authored_text_native_coverage(
             self.scene, source.scene_artifact, source.coverage_arena,
+        )
+        self.query = TinyStoriesQueryGridSchedule._make(
+            field.to(device=device, non_blocking=device.type == "cuda")
+            for field in plan.schedule.geometry.initial_query
+        )
+        self.solid_rgb = tinystories_solid_background_rgb(
+            plan.schedule.records.sample_ids, source.configuration, device,
         )
         self.plan = plan
 
@@ -206,6 +215,7 @@ def prepare_tinystories_haar_acquisition(
             *authoring.layout.storage,
             arena.glyph_offsets, arena.glyph_candidate_counts,
             arena.glyph_candidate_prefix,
+            *source.acquisition.query, source.acquisition.solid_rgb,
         )
     ) + 16 * plan.schedule.records.sample_ids.shape[0]
     capacity = arena.bind_working_set_capacity(
@@ -677,32 +687,6 @@ def plan_tinystories_haar_source(
     )
 
 
-def _select_tinystories_source_schedule_interval(
-    schedule: TinyStoriesSourceSchedule,
-    begin: int,
-    limit: int,
-) -> TinyStoriesSourceSchedule:
-    """Slice every aligned acquisition operand by its planned interval."""
-
-    documents = slice(begin, limit)
-    records = schedule.records._make(
-        field[documents] for field in schedule.records
-    )
-    authored_scene = schedule.geometry.authored_scene._make(
-        field[documents] for field in schedule.geometry.authored_scene
-    )
-    initial_query = schedule.geometry.initial_query._make(
-        field[documents] for field in schedule.geometry.initial_query
-    )
-    return schedule._replace(
-        records=records,
-        geometry=schedule.geometry._replace(
-            authored_scene=authored_scene,
-            initial_query=initial_query,
-        ),
-    )
-
-
 def _author_tinystories_text(
     source: TinyStoriesSource,
     schedule: TinyStoriesSourceSchedule,
@@ -762,17 +746,6 @@ def acquire_tinystories_haar_transform(
     """Author and analyze one selected coefficient-native interval once."""
 
     begin, limit = document_interval
-    match begin, limit:
-        case 0, full_limit if full_limit == (
-            plan.schedule.records.sample_ids.shape[0]
-        ):
-            acquisition_schedule = plan.schedule
-        case _:
-            acquisition_schedule = _select_tinystories_source_schedule_interval(
-                plan.schedule,
-                begin,
-                limit,
-            )
     source.acquisition.prepare(source, plan, device)
     scene = source.acquisition.scene._replace(
         integer_offsets=source.acquisition.scene.integer_offsets[begin:limit + 1],
@@ -780,29 +753,19 @@ def acquire_tinystories_haar_transform(
     coverage = select_text_native_coverage_interval(
         source.acquisition.coverage, begin, limit,
     )
-    query = acquisition_schedule.geometry.initial_query
+    query = source.acquisition.query
     analysis = compile_text_haar_analysis_plan(
         scene,
         source.scene_artifact,
-        query.query_grid_sizes.to(
-            device=device,
-            non_blocking=device.type == "cuda",
-        ),
-        query.query_depths.to(
-            device=device,
-            non_blocking=device.type == "cuda",
-        ),
+        query.query_grid_sizes[begin:limit],
+        query.query_depths[begin:limit],
         source.coverage_arena,
         coverage,
     )
     return TextHaarTransform(
         scene,
         analysis,
-        tinystories_solid_background_rgb(
-            acquisition_schedule.records.sample_ids,
-            source.configuration,
-            device,
-        ),
+        source.acquisition.solid_rgb[begin:limit],
     )
 
 

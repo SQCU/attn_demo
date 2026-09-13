@@ -398,31 +398,38 @@ def _text_haar_row_tiles_kernel(
         )
         cell_begin = tl.load(row_cell_offsets + rows, row_live, other=0)[:, None, :]
         cell_limit = tl.load(row_cell_offsets + rows + 1, row_live, other=0)[:, None, :]
-        zeros = tl.zeros((TASKS, CHANNELS, ROWS), tl.int64)
-        piece_depth = depth[:, None, None] + zeros
-        piece_leaves = tl.where(live, tl.minimum(tl.maximum(width - column_origin, 0), span)[:, None, None], 0)
-        piece_origin = column_origin[:, None, None] + zeros
-        multiplier = tl.full((TASKS, CHANNELS, ROWS), 1.0, tl.float32)
-        detail = ((orientation[:, None, None] & 1) != 0) | tl.full((TASKS, CHANNELS, ROWS), False, tl.int1)
+        # The piece schedule belongs to the coefficient, not its row/channel
+        # intersections. Adjacent pieces share a boundary integral in registers.
+        live = live & (row_weight != 0)
+        piece_depth = depth
+        piece_leaves = tl.where(
+            tl.sum(tl.sum(live.to(tl.int32), 2), 1) > 0,
+            tl.minimum(tl.maximum(width - column_origin, 0), span), 0,
+        )
+        piece_origin = column_origin
+        multiplier = tl.full((TASKS,), 1.0, tl.float32)
+        detail = (orientation & 1) != 0
         column_weight = tl.zeros((TASKS, CHANNELS, ROWS), tl.float64)
+        lower = _text_column_integral_tl(
+            piece_origin[:, None, None], cell_begin, cell_limit,
+            live & (piece_leaves[:, None, None] > 0), channel[None, :, None],
+            native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
+            scale[:, None, None], width[:, None, None], scene_width[:, None, None],
+        )
         while tl.sum((piece_leaves > 0).to(tl.int32)) > 0:
             piece_stop, weight, next_depth, next_leaves, next_origin, next_multiplier = haar_axis_weight_piece_tl(
                 piece_depth, piece_leaves, piece_origin, multiplier, detail,
             )
-            piece_live = live & (piece_leaves > 0)
+            piece_live = live & (piece_leaves[:, None, None] > 0)
             upper = _text_column_integral_tl(
-                piece_stop, cell_begin, cell_limit, piece_live, channel[None, :, None],
+                piece_stop[:, None, None], cell_begin, cell_limit, piece_live, channel[None, :, None],
                 native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
                 scale[:, None, None], width[:, None, None], scene_width[:, None, None],
             )
-            lower = _text_column_integral_tl(
-                piece_origin, cell_begin, cell_limit, piece_live, channel[None, :, None],
-                native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
-                scale[:, None, None], width[:, None, None], scene_width[:, None, None],
-            )
-            column_weight += (upper - lower) * weight.to(tl.float64)
+            column_weight += tl.where(piece_live, (upper - lower) * weight[:, None, None].to(tl.float64), 0.0)
+            lower = upper
             piece_depth, piece_leaves, piece_origin, multiplier = next_depth, next_leaves, next_origin, next_multiplier
-            detail = tl.full((TASKS, CHANNELS, ROWS), False, tl.int1)
+            detail = tl.full((TASKS,), False, tl.int1)
         contribution = tl.sum(tl.where(live, row_weight.to(tl.float64) * column_weight, 0.0), 2)
         foreground = tl.load(scene_values + scene + 1, active_task, other=0)
         foreground_channel = ((foreground[:, None] >> (channel[None, :] * 8)) & 255).to(tl.float32) / 255.0
