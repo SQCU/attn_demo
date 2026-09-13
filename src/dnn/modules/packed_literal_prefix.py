@@ -3,6 +3,8 @@
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from src.data.header import PackedLiteralPrefixLayout
 
@@ -23,22 +25,44 @@ class PackedSortedRelationIntersection(NamedTuple):
     source_positions: torch.Tensor
 
 
+@triton.jit
+def _sorted_relation_intersection_kernel(probes, table, insertions, present, count, table_count, BLOCK: tl.constexpr):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    value = tl.load(probes + row, live, other=0)
+    low = tl.zeros((BLOCK,), tl.int64)
+    high = tl.full((BLOCK,), table_count, tl.int64)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), 0) > 0:
+        middle = (low + high) // 2
+        advance = tl.load(table + middle, searching, other=0) < value
+        low = tl.where(searching & advance, middle + 1, low)
+        high = tl.where(searching & ~advance, middle, high)
+        searching = live & (low < high)
+    found = live & (low < table_count)
+    found = found & (tl.load(table + low, found, other=0) == value)
+    tl.store(insertions + row, low, live)
+    tl.store(present + row, found, live)
+
+
 def packed_sorted_relation_intersection(
     source_positions: torch.Tensor,
     query_positions: torch.Tensor,
 ) -> PackedSortedRelationIntersection:
-    insertions = torch.searchsorted(source_positions, query_positions)
-    searchable = torch.cat(
-        (source_positions, source_positions.new_full((1,), -1))
-    )
-    present = searchable.index_select(
-        0,
-        insertions.clamp_max(source_positions.shape[0]),
-    ).eq(query_positions)
-    present_queries = torch.nonzero(present).flatten()
+    """Join sorted unique position relations by streaming the smaller operand."""
+
+    source_is_probe = source_positions.shape[0] <= query_positions.shape[0]
+    probes, table = (source_positions, query_positions) if source_is_probe else (query_positions, source_positions)
+    insertions = torch.empty_like(probes)
+    present = torch.empty(probes.shape[0], dtype=torch.bool, device=probes.device)
+    if probes.numel():
+        _sorted_relation_intersection_kernel[(triton.cdiv(probes.numel(), 256),)](
+            probes, table, insertions, present, probes.numel(), table.numel(), BLOCK=256,
+        )
+    probe_positions = torch.nonzero(present).flatten()
+    table_positions = insertions.index_select(0, probe_positions)
     return PackedSortedRelationIntersection(
-        query_positions=present_queries,
-        source_positions=insertions.index_select(0, present_queries),
+        *((table_positions, probe_positions) if source_is_probe else (probe_positions, table_positions))
     )
 
 
