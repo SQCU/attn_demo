@@ -1,0 +1,17 @@
+{
+  "imports": [
+    {
+      "merge": "configs/dragon_publication_r4_20260913.json"
+    }
+  ],
+  "name": "dragon_publication_r5_20260913",
+  "checkpoint": {
+    "directory": "runs/dragon_publication_r5_20260913"
+  },
+  "telemetry": {
+    "path": "runs/dragon_publication_r5_20260913/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/dragon_publication_r5_20260913"
+  }
+}

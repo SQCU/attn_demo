@@ -1,0 +1,102 @@
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 4, "training_seconds": 4.0785918813198805, "presented_documents": 2560, "documents_per_second": 627.6676055098588, "loss": 0.9336668252944946, "d_loss_d_second": 0.0}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 8, "training_seconds": 6.076401223428547, "presented_documents": 5120, "documents_per_second": 1281.403558408605, "loss": 0.7478435635566711, "d_loss_d_second": -0.09301351126013305}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 12, "training_seconds": 8.126499531790614, "presented_documents": 7680, "documents_per_second": 1248.7206050354341, "loss": 0.5661954283714294, "d_loss_d_second": -0.08860459737190365}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 16, "training_seconds": 10.274439566768706, "presented_documents": 10240, "documents_per_second": 1191.839603672228, "loss": 0.4347641170024872, "d_loss_d_second": -0.06118946955159427}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 20, "training_seconds": 12.270658483728766, "presented_documents": 12800, "documents_per_second": 1282.4244767194637, "loss": 0.29738759994506836, "d_loss_d_second": -0.06881836250035266}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 24, "training_seconds": 14.426130501553416, "presented_documents": 15360, "documents_per_second": 1187.674893865525, "loss": 0.20493562519550323, "d_loss_d_second": -0.04289175363216717}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 26, "training_seconds": 15.423988724127412, "presented_documents": 16640, "documents_per_second": 1282.7473593374957, "loss": 0.16042278707027435, "d_loss_d_second": -0.0446083793451209}
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py", line 44, in <module>
+    from quack.gemm_interface import gemm as _quack_gemm
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/quack/__init__.py", line 5, in <module>
+    import quack.dsl as _quack_dsl  # noqa: F401
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/quack/dsl/__init__.py", line 5, in <module>
+    import quack.dsl.cute_tensor_indexing  # noqa: F401
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/quack/dsl/cute_tensor_indexing.py", line 17, in <module>
+    from cutlass.cutlass_dsl import dsl_user_op
+ModuleNotFoundError: No module named 'cutlass'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/tools/run_sit_task_basis_training.py", line 33, in run_task_basis_training
+    return evaluate_training_series(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/tools/eval_sit_task_basis_training_series.py", line 104, in evaluate_training_series
+    name: evaluate_checkpoint_in_session(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/codec/sit_task_basis_checkpoint_evaluation.py", line 976, in evaluate_checkpoint_in_session
+    _evaluate_selection(
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/codec/sit_task_basis_checkpoint_evaluation.py", line 674, in _evaluate_selection
+    prepared_sources = prepare_task_basis_sources(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/codec/task_basis_source_operations.py", line 2168, in prepare_task_basis_sources
+    selected_sources = _select_sources(
+                       ^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/codec/task_basis_source_operations.py", line 1332, in _select_sources
+    pdfs = _epsilon_ztc_pdfs(
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/codec/task_basis_source_operations.py", line 1200, in _epsilon_ztc_pdfs
+    execution = execute_epsilon_ztc_field(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/src/dnn/modules/task_basis_operations.py", line 1209, in execute_epsilon_ztc_field
+    encode_deep_epsilon_ztc_span(
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/src/dnn/modules/task_basis_operations.py", line 1119, in encode_deep_epsilon_ztc_span
+    return continue_packed_causal_transformer(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/src/dnn/modules/packed_causal_transformer.py", line 507, in continue_packed_causal_transformer
+    states = backbone(
+             ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/src/dnn/modules/packed_causal_transformer.py", line 377, in forward
+    states = transformer_block(
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py", line 46, in transformer_block
+    return operation(hidden_states, *operands, **keyword_operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/src/dnn/modules/packed_causal_transformer.py", line 252, in forward
+    self.mlp(normalized, terminal, route_storage),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-dragon-publication-20260913/src/dnn/modules/packed_causal_transformer.py", line 123, in forward
+    return self.network.forward_with_terminal_offset(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 3654, in forward_with_terminal_offset
+    self._ensure_training_execution(token_capacity * self.top_k)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 2043, in _ensure_training_execution
+    workspace._prepare_grouped_expert_rows_(self, routed_rows)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/human_sand_execution.py", line 138, in _prepare_grouped_expert_rows_
+    module.prepare_quack_expert_programs_(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 1886, in prepare_quack_expert_programs_
+    from .sm120_quack_grouped_experts import (  # noqa: PLC0415
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py", line 50, in <module>
+    raise RuntimeError(
+RuntimeError: the selected QuACK grouped-expert kernel is unavailable; hydrate the repository-vendored QuACK/CUTLASS-DSL payload
+Collecting data...
+Generating '/tmp/nsys-report-c002.qdstrm'
+[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [==19%                       ] cuda_profile.nsys-rep[1/1] [=15%                        ] cuda_profile.nsys-rep[1/1] [13%                         ] cuda_profile.nsys-rep[1/1] [11%                         ] cuda_profile.nsys-rep[1/1] [===23%                      ] cuda_profile.nsys-rep[1/1] [==20%                       ] cuda_profile.nsys-rep[1/1] [==18%                       ] cuda_profile.nsys-rep[1/1] [=17%                        ] cuda_profile.nsys-rep[1/1] [====25%                     ] cuda_profile.nsys-rep[1/1] [======34%                   ] cuda_profile.nsys-rep[1/1] [========42%                 ] cuda_profile.nsys-rep[1/1] [===========51%              ] cuda_profile.nsys-rep[1/1] [=============59%            ] cuda_profile.nsys-rep[1/1] [================68%         ] cuda_profile.nsys-rep[1/1] [==================76%       ] cuda_profile.nsys-rep[1/1] [===================81%      ] cuda_profile.nsys-rep[1/1] [===================82%      ] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep
+Generated:
+	/home/bigboi/attn_demo-runtime-dragon-publication-20260913/runs/dragon_publication_r4_20260913/cuda_profile.nsys-rep

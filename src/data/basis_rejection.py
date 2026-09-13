@@ -1033,6 +1033,10 @@ def _dense_race_prefix(
     """Inspect dense masses without materializing complete-row identity products."""
 
     device = document_row_offsets.device
+    complete_coefficient_pdf = complete_coefficient_pdf.to(device=device)
+    source_identities = source_identities.to(device=device, dtype=torch.int64)
+    coefficient_row_budgets = coefficient_row_budgets.to(device=device, dtype=torch.int64)
+    mandatory_row_counts = mandatory_row_counts.to(device=device, dtype=torch.int64)
     documents = document_row_offsets.shape[0] - 1
     count = complete_coefficient_pdf.shape[0]
     arrivals = torch.empty(count, dtype=torch.float64, device=device)
