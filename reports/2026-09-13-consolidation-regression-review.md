@@ -151,4 +151,51 @@ The baseline launch additionally exposed a controller import regression:
 to read the difference-color product. `20b4c6fa` moves that single definition
 and its constants to the existing pure format module and updates every caller;
 the old presentation exports are deleted. The first failed launch imported no
-Triton on the Mac and started no accelerator workload.
+Triton successfully on the Mac and started no accelerator workload.
+
+## Retained execution result
+
+Both existing end-to-end training/evaluation invocations returned zero and
+received `evidence_complete` locally. Baseline `20b4c6fa` completed 154 updates,
+98,560 documents, and 120.011 telemetry seconds. Kernel `9b068ec5` completed
+157 updates, 100,480 documents, and 120.521 telemetry seconds. Both retain
+initial/middle/final checkpoints, all configured representative images, the
+four quality trajectories, training telemetry, and independent receipts.
+
+| Measure | Baseline | Packed kernel |
+| --- | ---: | ---: |
+| Whole-run documents/s | 821.258 | 833.710 |
+| Post-first-observation interval documents/s, mean | 837.728 | 845.387 |
+| Same interval rate, population variance | 399.228 | 476.039 |
+| Final coefficient MSE, mean over six documents | 0.0025528860 | 0.0025523909 |
+| Final coefficient MSE, population variance | 0.00000215838 | 0.00000215825 |
+| Final coefficient histogram KL, mean | 0.474831 | 0.535600 |
+| Final coefficient histogram KL, population variance | 0.111043 | 0.095211 |
+
+The measured whole-run increase is 1.516%; the post-first-observation interval
+mean increases by 0.914%. These are single-run observations on a shared H200,
+not confidence bounds or an uncontended benchmark. The interval variance is
+within-run variation, not replicate uncertainty. No kernel timing or peak
+allocation profile was collected. This replacement does not establish the
+orders-of-magnitude recovery sought for the larger pipeline.
+
+Initial evaluation metrics agree to floating-point precision. At the final
+checkpoints MSE is nearly unchanged, but coefficient histogram KL is worse in
+the kernel run. The endpoints differ by three optimizer updates and the FP32
+atomic reduction changes the subsequent BF16 optimization trajectory; this
+comparison does not isolate the cause of that KL difference and does not
+establish improvement of every quality metric. The inspected first final
+representative from each run has the same recognizable shape/color and the
+same coarse selected-support appearance. The six-document evaluation and
+three live lanes do not establish variable-lane or four-source acceptance.
+
+The concrete recovered behavior is accelerator-resident projection-family
+dispatch, including backward, through the one production affine owner. The
+remaining source acquisition and closure materialization defects are not
+claimed fixed by this intervention.
+
+Exact compact statistics, retained per-document metric distributions, source
+revisions, and limitations are in
+`reports/2026-09-13-affine-kernel-comparison.json`. Evidence roots are
+`runs/dragon_affine_dispatch_{baseline,kernel}_20260913/` and
+`figures/training_evidence/dragon_affine_dispatch_{baseline,kernel}_20260913/`.

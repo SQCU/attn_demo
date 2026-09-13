@@ -1,0 +1,483 @@
+{
+  "artifacts": [
+    {
+      "path": "runs/dragon_affine_dispatch_kernel_20260913/final.pt",
+      "sha256": "a0b9140ac898bf80dba4f8cd121292a2cb7ef35abf06097baa919279c76a3339",
+      "size": 10525507
+    },
+    {
+      "path": "runs/dragon_affine_dispatch_kernel_20260913/initial.pt",
+      "sha256": "048587a03032bb6cf7e443dd4349d55181a1f862d5baf468d5f4cde91c81b76c",
+      "size": 2113485
+    },
+    {
+      "path": "runs/dragon_affine_dispatch_kernel_20260913/middle.pt",
+      "sha256": "2f276875aa2cf750ba730bd98044d82b5895b94531126c93095b40154ab9574c",
+      "size": 10525507
+    },
+    {
+      "path": "runs/dragon_affine_dispatch_kernel_20260913/training.jsonl",
+      "sha256": "d5de196d62ce57d00e42a9bbcbe46d0f224e1e6bc7984d5761aed7fe98e320e3",
+      "size": 10552
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/channel_histogram_kl_generalization_over_training.png",
+      "sha256": "e0657537c1497819efba1d5aeb7f808230de87904e8a5bdd9963d795c1408a87",
+      "size": 10056
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/color_source_form_quality_over_training.png",
+      "sha256": "dfd8d2fa6c4f6527b473b7cdd193612ea3c65b5223c61b3ab630056c6595d038",
+      "size": 20266
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/evaluation_series.json",
+      "sha256": "bdfa00165e1fe7a2d2af7f753baea7891f1b164871b01b9bddc269d8664df357",
+      "size": 1021
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/final/eval.json",
+      "sha256": "7412679810b7992077e8f14a158901bc589ffe10fb1eb6e459cd4d4302869537",
+      "size": 18046
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "4e3c0064de9bc64ac3eac209c3ba934d810e0bb8c272337f1b343a172b6013db",
+      "size": 22987
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "9f7d727535c9e28ba173f6c1108736cabfd0cf78ab7728a8ab5f81c2e0b4eb16",
+      "size": 8912
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "6fa844516d1e85d31129abf372cf36428286328b9dceb3ff018f0ef225738f1c",
+      "size": 6452
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ff00170d0aa6000b146290685567ba18bdc98ac3ff3bf1f45c73e3894d7801a1",
+      "size": 12087
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "c9795c291197f83c610dcb102ba9855b938cb51d8f90496e0ddb55ec9481193e",
+      "size": 18996
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "6d709d2ef56550c43e4e72e4e52224aa9ecaf216366d5746d04a57e49845065e",
+      "size": 7885
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "5abf9daec0b9771d0249a057b404b86bc9a9e266d3f5f745547e76bbb118c1fe",
+      "size": 5323
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ddd0caaae6d3d699ea1c5908d735f85cab5ebf3aa281af9202c631838a6fb03e",
+      "size": 8944
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "c87c7d6b57e21579bd36071c227cd2da94df435126c76794e15f61be6e8365da",
+      "size": 24779
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "1cd940a939f49978a61832a292580ce7b2323844853e305beb37a220266a9419",
+      "size": 8521
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "58cd92f18887b334ee91d647456ccbbaac1bcc357de23e7a7a50bf43c22e6113",
+      "size": 5699
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "39c65deae5fdfe1d2dea5350eca833cd2eb86186032acab2718447d4bd49ad72",
+      "size": 11599
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "60309b0910001737e9f8771b27a0d042fdaf146aa87d75c97c03982e16ad9689",
+      "size": 27168
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "538e5467069a8f3d05cbc29b34bcb7510a2a564203f1f48e301b1d22db2d29e4",
+      "size": 10552
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "1cabd0f2a6bb492d9bc100d6fd2bbf65d8b010fbe20c9966989005ee3096160e",
+      "size": 6688
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "448889f5235183e75cc29203bffbe2b19c13b099132f6919d0a2946cf153cc22",
+      "size": 14897
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "03ad370fb294cbb1f142799c4ac5c7e7550a4065032388b5d533f2c06c8816b9",
+      "size": 16948
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "48f7c84dc8cf6aa437153e38056603736452c113d87db9bd484628e3aa45f55b",
+      "size": 6607
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "cd88255b137d9786c10fc2e676155a2868ffe7ef1eee5a55d418e84708516571",
+      "size": 5461
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "b31811fd3225c3171c9b834bcadf0121b7c5da88411f41fe64012427c5f2c555",
+      "size": 8439
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "b1faf42ffaf1b52abc0ade5280059d229d8a1aea555bc4a44ffeab3b131e342f",
+      "size": 8117
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "d3702ce664a21c6ab56f4987454320d00f66c48c9e8f15e11660497ac450d79d",
+      "size": 4625
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "3a0fe40ab1b00ed620eb03727309fd92fa62cb8575368c689326d0e7f6e37b94",
+      "size": 4968
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "88c3309a8139445f52a0258da742ab0bc51a8155386b330cf80174f7ab621f7e",
+      "size": 4728
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/final/eval.json",
+      "sha256": "0d19e02906cd9cd7c529d3cf73d7b34922c2627944dc5bf22e6370aebf7dad92",
+      "size": 29388
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "9c233bd49fc5e1b75fff76a87d534bcdcb425e60f4586f94c5c55a1f27610283",
+      "size": 494
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "be8ec61aae9c91ff42dba8ec526713c0dd929616cc9f88cc951c4ab16b7fb590",
+      "size": 1233
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "dac6a3aec1bd7e42d47fe6cbef2dcdbc2fa36d7a097a4550ba2fbcb7baa46e20",
+      "size": 5328
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ff00170d0aa6000b146290685567ba18bdc98ac3ff3bf1f45c73e3894d7801a1",
+      "size": 12087
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "2bda247c9aecf08dbdc5d41c89ad460653b7d019e4a1e99bf36152474642828c",
+      "size": 337
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "a6a774e49eb771accc4edd9c5a4e0448a74ae1711fb3dfcd79a4f1b90146b198",
+      "size": 1436
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "05cc9e87d9107b069c6aeb8b4a70be3239b0acafaf71227fa68edddd925f4832",
+      "size": 5075
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ddd0caaae6d3d699ea1c5908d735f85cab5ebf3aa281af9202c631838a6fb03e",
+      "size": 8944
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "80d0575f8feed0028da70adf313939098a91ffd432a55938ef61960743282b10",
+      "size": 647
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "6e9844e868cf443a2a063a3591e8964bf5d71593622f7de3413141787897800c",
+      "size": 1598
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "7d4bb3cc4a9df35092ff17e834c7332e9ca741effd0d2d264be2f5711d5b833e",
+      "size": 5258
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "39c65deae5fdfe1d2dea5350eca833cd2eb86186032acab2718447d4bd49ad72",
+      "size": 11599
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "5a4f629998caa5579d843bfdb4513e47707163e47aea33397e83645890c901b2",
+      "size": 537
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "46cbdd5273eae3b1932d13e31ce5da196207627f37da6eca2d67eb0eee804216",
+      "size": 2011
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "9f3ac88326d9cfd11e82b9379b5b5508feca1c63a83badd87cb1bc8e10dcbd3c",
+      "size": 5502
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "448889f5235183e75cc29203bffbe2b19c13b099132f6919d0a2946cf153cc22",
+      "size": 14897
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "74962282d772cc6bfa549419e4a3c3b489ea6b003e9cccdf7b8c1ace7ddac23d",
+      "size": 482
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ab44a8b6cbdbb75fb9cf4ff6c29bf09942f348b658ad8c03df0b1c95fe3ba287",
+      "size": 1699
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "4db921cc915c79b59655cc32cbb534943ac01d01995df0d8b93de16725ebef35",
+      "size": 4974
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "b31811fd3225c3171c9b834bcadf0121b7c5da88411f41fe64012427c5f2c555",
+      "size": 8439
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "79b5ef91cb6ebfc259dd9e9913566f01db9c3b6c6e7ee75eb156fa900debb2d8",
+      "size": 393
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "07ba934db601ac386ea21c4bb9df72482c4291c2c00477240a7c4b3c4888f5ca",
+      "size": 969
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "358444635d9aac647e1083491d3c1c4bdeeb7bed75a109ae2512a0263c095075",
+      "size": 4880
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "88c3309a8139445f52a0258da742ab0bc51a8155386b330cf80174f7ab621f7e",
+      "size": 4728
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/initial/eval.json",
+      "sha256": "628241b2a027822acf17c8cb8dea18ba7ec0f9f9eed8cbb2610960533fc8d97d",
+      "size": 29254
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "b02c39737c353a17b19380447626704ca6d84511a83ba294140fa3311c548aac",
+      "size": 21729
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "f1fb03eeaf34c4035fbb6d0d32b302b452858a25f0cb00b8be6a500028f49ce6",
+      "size": 9276
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "84cec60ffa21027ff6b7b1174f92a6b5d899c8c38ee4c683cedea0e0f00b36a2",
+      "size": 6645
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000000_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ff00170d0aa6000b146290685567ba18bdc98ac3ff3bf1f45c73e3894d7801a1",
+      "size": 12087
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "63f03680a8861541db9a22ad24d348faa31d1075dfdcfa5df03a5338896d7f73",
+      "size": 20092
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "bb87f7eb260f57d2b6398269dfc9b194d20d36542161c9a721d07f20e00d5f26",
+      "size": 8328
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "c321ae86d83608a243ee9e8e5e9ed06fb1f66ab1c3f0582bb802c8b25ff0b4c6",
+      "size": 5506
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000001_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ddd0caaae6d3d699ea1c5908d735f85cab5ebf3aa281af9202c631838a6fb03e",
+      "size": 8944
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "acd054c52aecc8609cca6c455755fe6c9e507f78c3801f6346bb1d8e35b8ae9c",
+      "size": 22369
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "46169f98e040f5e9abc350d0ddef055534f3ae3165088e2d93843eff22a60268",
+      "size": 8875
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "074d373ad8b8f1a9de155780fd4dcfb73c8e83eee43b5582239bd6cb931cd738",
+      "size": 5978
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000002_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "39c65deae5fdfe1d2dea5350eca833cd2eb86186032acab2718447d4bd49ad72",
+      "size": 11599
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "10ebc748a6ec6143a4262acfcc7d5ef9c7776994df5c78c38b98b4d3a409dd61",
+      "size": 26316
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "674e650a3588509c6a17e86f2fca05853b9203ca8342041420cc36584e340d32",
+      "size": 10659
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "a3219ba45403efe30615ddad680147cb6f1c7549350d7c54c342d11d4e7154e5",
+      "size": 6922
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000003_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "448889f5235183e75cc29203bffbe2b19c13b099132f6919d0a2946cf153cc22",
+      "size": 14897
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "7d1e4a39f21982aba93cf543d599c0340826049f8600376fc23eb502200fe938",
+      "size": 17950
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "c86857fbffc0650431f373205dab5768b9c117d90fb98f60866d836b4f933096",
+      "size": 7237
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "5451bed767cf012aff09da170557ffec7f9d4d7fb6d868602e5ec87597435d98",
+      "size": 5488
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000004_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "b31811fd3225c3171c9b834bcadf0121b7c5da88411f41fe64012427c5f2c555",
+      "size": 8439
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "7b622edb47380b224577f2790ee3e7422beae98e351865b204d93c6f204fd2de",
+      "size": 7815
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ab3eabef46c06188cc2c503034b899a2e2437c50131c00b4ab67aa40ced0ef9d",
+      "size": 4836
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "ca7763095cb1d6dd1af3def2797acbab735dbe56f6dbeea24069864dc498bea9",
+      "size": 5115
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/artifacts/source_identity_5000005_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "sha256": "88c3309a8139445f52a0258da742ab0bc51a8155386b330cf80174f7ab621f7e",
+      "size": 4728
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/haar_dragon/middle/eval.json",
+      "sha256": "393e5b08bfc6f680f0215037bc89628966e72fac48208300639a12ce9ac1c1b8",
+      "size": 29364
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/initial/eval.json",
+      "sha256": "459d8867d8eb21fc98df126b9dc7fc544a4f8c9c4b835a00e097dc00a21bea55",
+      "size": 18020
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/middle/eval.json",
+      "sha256": "a89d38dbd4d5033aa08e897852823b63a97c40041d6c79a6a49d48e828892898",
+      "size": 18044
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/mse_over_training.png",
+      "sha256": "341a2f4753297b92aa750e190a363032772892b046f3a0e53f812d62528a8cb8",
+      "size": 10999
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/spatial_source_form_quality_over_training.png",
+      "sha256": "1cac2e8bb9dee9c3ff3282d0079e77662d037d1dccec67e4ff79a334ab6b0708",
+      "size": 11332
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/training_overview.png",
+      "sha256": "ba11d49a614f68d81723696a35fff19050f909d69a7ec9a48e2e243d3563f0cd",
+      "size": 12488
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/training_telemetry_relation.json",
+      "sha256": "f48d32c83920bd1220e88e4cbccbf52b2cdb3c367f2bf6111bfd30bd9e97142d",
+      "size": 7867
+    },
+    {
+      "path": "figures/training_evidence/dragon_affine_dispatch_kernel_20260913/training_trajectory.json",
+      "sha256": "a082c0002f5045a12a28c57ba08ca6787057e63e47896cac2a54e052045b3b4c",
+      "size": 6868
+    },
+    {
+      "path": "runs/remote_experiments/dragon_affine_dispatch_kernel_20260913-14956b96e970e765/workload.log",
+      "sha256": "200cb5979a9b205910c38c17a4cc3fec0c1a32fc3172d722e73cc5dd6b92554b",
+      "size": 10694
+    },
+    {
+      "path": "runs/remote_experiments/dragon_affine_dispatch_kernel_20260913-14956b96e970e765/producer_exit",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "size": 2
+    }
+  ],
+  "command": [
+    "env",
+    "CUDA_VISIBLE_DEVICES=0",
+    ".venv/bin/python",
+    "tools/run_sit_task_basis_training.py",
+    "configs/dragon_affine_dispatch_kernel_20260913.json"
+  ],
+  "generated_at": "2026-09-13T19:31:02.326245+00:00",
+  "invocation_sha256": "14956b96e970e7659fd00c254c668aa2e0ee8f569630a3276e19aadb9958fe73",
+  "job_directory": "runs/remote_experiments/dragon_affine_dispatch_kernel_20260913-14956b96e970e765",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "producer_returncode": 0,
+  "retained_roots": [
+    "runs/dragon_affine_dispatch_kernel_20260913",
+    "figures/training_evidence/dragon_affine_dispatch_kernel_20260913"
+  ],
+  "schema": "attn-demo.remote-artifact-manifest/v1",
+  "source_revision": "9b068ec5479389b6dbfbe725f889d93415dd134f",
+  "source_worktree_status": ""
+}
