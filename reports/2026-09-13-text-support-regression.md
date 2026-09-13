@@ -135,3 +135,15 @@ its CUDA boundary with Python indexed scalar assignment (`offsets[0] = 0`).
 This admits a host scalar copy in a repeatedly invoked construction. Use the
 existing device fill operation on its one-element view. Capture counts, rather
 than a source-only claim, will establish the synchronization reduction.
+
+**TEXT-LINE-PREFIX-ORIGIN.** Correcting native key order restores stable loss,
+but initial MSE still differs by 2.82e-4. Comparing retained source target PNGs
+localizes the difference to line-initial glyphs. Both glyph measurement and
+publication subtract the global prefix before a line while masking the prefix
+before its first character to zero. Thus its first glyph receives a negative
+global coordinate, depending on preceding packed records. The defect also
+exists in recovered `e2f3a8c7` and affects later lines even in singleton mode.
+Use one shared prefix-difference functional with the global zero boundary;
+line-initial characters must have x=0 independent of preceding documents.
+This is a source correctness recovery, so the old faulty raster is not a
+numerically authoritative target for affected glyphs.
