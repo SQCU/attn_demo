@@ -382,9 +382,9 @@ def read_tinystories_records(
             raise ValueError(
                 "TinyStories selected text differs from its indexed content identity"
             )
-        records[key] = decoded_cache.retain(
-            key, torch.frombuffer(bytearray(record), dtype=torch.uint8),
-        )
+        decoded = torch.empty(len(record), dtype=torch.uint8)
+        cpu_tensor_byte_view(decoded).view[:] = record
+        records[key] = decoded_cache.retain(key, decoded)
     counts = torch.tensor(tuple(records[key].numel() for key in keys), dtype=torch.int64)
     offsets = exclusive_prefix_offsets(counts)
     values = torch.empty(int(offsets[-1]), dtype=torch.uint8, pin_memory=pin_memory)
