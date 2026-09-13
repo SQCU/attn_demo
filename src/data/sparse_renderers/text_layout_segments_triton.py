@@ -6,6 +6,15 @@ import triton.language as tl
 from ..ragged_search_triton import find_ragged_segment
 
 
+@triton.jit
+def _character_line_x_q6(prefix, byte, line_start, active):
+    """Subtract global prefixes at the same boundary, including line starts."""
+
+    before_byte = tl.load(prefix + byte - 1, active & (byte > 0), other=0)
+    before_line = tl.load(prefix + line_start - 1, active & (line_start > 0), other=0)
+    return before_byte - before_line
+
+
 @triton.jit(
     do_not_specialize=["record_capacity", "documents"],
     do_not_specialize_on_alignment=["record_capacity"],
@@ -246,20 +255,13 @@ def measure_text_glyphs_out(
     active &= (word >= word_start) & (word < word_stop)
     line = tl.load(word_lines + word, mask=active, other=0)
     line_start = tl.load(line_starts + word_start + line, mask=active, other=0)
-    before_byte = tl.load(
-        character_advance_prefix_q6 + byte - 1,
-        mask=active & (byte > line_start),
-        other=0,
-    )
-    before_line = tl.load(
-        character_advance_prefix_q6 + line_start - 1,
-        mask=active & (line_start > 0),
-        other=0,
+    x_q6 = _character_line_x_q6(
+        character_advance_prefix_q6, byte, line_start, active,
     )
     code = tl.load(source_bytes + byte, mask=active, other=32).to(tl.int64) - 32
     code = tl.maximum(0, tl.minimum(code, 94))
     style = tl.load(styles + document, mask=active, other=0)
-    phase_glyph = (style * 95 + code) * 64 + ((before_byte - before_line) & 63)
+    phase_glyph = (style * 95 + code) * 64 + (x_q6 & 63)
     phase_box = glyph_phase_boxes + phase_glyph * 6
     emit = active & (tl.load(phase_box + 4, mask=active, other=0) > 0) & (
         tl.load(phase_box + 5, mask=active, other=0) > 0
@@ -319,17 +321,9 @@ def publish_text_glyphs_out(
     word_start = tl.load(document_word_starts + document, mask=emit, other=0)
     line = tl.load(word_lines + word, mask=emit, other=0)
     line_start = tl.load(line_starts + word_start + line, mask=emit, other=0)
-    before_byte = tl.load(
-        character_advance_prefix_q6 + byte - 1,
-        mask=emit & (byte > line_start),
-        other=0,
+    x_q6 = _character_line_x_q6(
+        character_advance_prefix_q6, byte, line_start, emit,
     )
-    before_line = tl.load(
-        character_advance_prefix_q6 + line_start - 1,
-        mask=emit & (line_start > 0),
-        other=0,
-    )
-    x_q6 = before_byte - before_line
     code = tl.load(source_bytes + byte, mask=emit, other=32).to(tl.int64) - 32
     code = tl.maximum(0, tl.minimum(code, 94))
     style = tl.load(styles + document, mask=emit, other=0)
