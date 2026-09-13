@@ -7,11 +7,11 @@ import math
 
 import torch
 
+from codec.task_basis_formats import TEMPORAL_DIFFERENCE_COLOR
 from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormVideoPresentation,
-    TEMPORAL_DIFFERENCE_COLOR,
     publish_source_form_artifacts,
     source_form_video_stream,
 )

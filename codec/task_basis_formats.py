@@ -1,5 +1,31 @@
 """One format authority for complete task-basis training and evaluation."""
 
+from typing import NamedTuple
+
+
+class DifferenceColor(NamedTuple):
+    """Exact shared signed-RGB difference presentation."""
+
+    gain: float
+    lane_reduction: str
+    signed_rgb: tuple[str, str, str]
+    clamp: tuple[float, float]
+    denominator_law: str
+
+
+IMAGE_DIFFERENCE_COLOR = DifferenceColor(
+    gain=4.0,
+    lane_reduction="mean",
+    signed_rgb=("positive", "absolute", "negative"),
+    clamp=(0.0, 1.0),
+    denominator_law="unit",
+)
+TEMPORAL_DIFFERENCE_COLOR = IMAGE_DIFFERENCE_COLOR._replace(
+    denominator_law="target_linf_clamped_float32_tiny",
+)
+
+
+
 TASK_BASIS_CHECKPOINT_FORMAT = (
     "sit_task_basis_training_v22_named_complete_row_pdf_budget_"
     "fp32_master_wallclock_population_rms_packed_ragged_320_640"

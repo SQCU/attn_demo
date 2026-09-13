@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 import torch
 
+from codec.task_basis_formats import TEMPORAL_DIFFERENCE_COLOR
 from codec.document_presentation import (
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormAudioPresentation,
-    TEMPORAL_DIFFERENCE_COLOR,
     publish_source_form_artifacts,
     source_form_audio_stream,
 )

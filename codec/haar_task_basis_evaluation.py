@@ -7,8 +7,8 @@ from typing import NamedTuple
 
 import torch
 
+from codec.task_basis_formats import IMAGE_DIFFERENCE_COLOR
 from codec.document_presentation import (
-    IMAGE_DIFFERENCE_COLOR,
     SourceFormArtifactArrival,
     SourceFormArtifactIdentity,
     SourceFormImagePresentation,

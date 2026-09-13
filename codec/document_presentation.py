@@ -30,7 +30,7 @@ from codec.named_tensor_arrival import (
 )
 from src.artifact_publication import publish_file_atomic
 from codec.repository_paths import repository_reference
-from codec.task_basis_formats import TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
+from codec.task_basis_formats import DifferenceColor, TASK_BASIS_SOURCE_FORM_ARTIFACT_FORMAT
 from codec.task_basis_selection_serialization import (
     budget_descriptor,
     pdf_descriptor,
@@ -55,28 +55,6 @@ class SourceFormArtifactIdentity(NamedTuple):
     selection: Selection
     selection_replay_seed: int
     representative_source_identities: tuple[int, ...]
-
-
-class DifferenceColor(NamedTuple):
-    """Exact shared signed-RGB difference presentation."""
-
-    gain: float
-    lane_reduction: str
-    signed_rgb: tuple[str, str, str]
-    clamp: tuple[float, float]
-    denominator_law: str
-
-
-IMAGE_DIFFERENCE_COLOR = DifferenceColor(
-    gain=4.0,
-    lane_reduction="mean",
-    signed_rgb=("positive", "absolute", "negative"),
-    clamp=(0.0, 1.0),
-    denominator_law="unit",
-)
-TEMPORAL_DIFFERENCE_COLOR = IMAGE_DIFFERENCE_COLOR._replace(
-    denominator_law="target_linf_clamped_float32_tiny",
-)
 
 
 class SourceFormImagePresentation(NamedTuple):
@@ -911,14 +889,11 @@ def consume_source_form_artifacts(
 
 
 __all__ = [
-    "DifferenceColor",
-    "IMAGE_DIFFERENCE_COLOR",
     "SourceFormArtifactArrival",
     "SourceFormArtifactIdentity",
     "SourceFormAudioPresentation",
     "SourceFormImagePresentation",
     "SourceFormVideoPresentation",
-    "TEMPORAL_DIFFERENCE_COLOR",
     "consume_source_form_artifacts",
     "publish_source_form_artifacts",
     "source_form_audio_stream",

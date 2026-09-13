@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 import codec.task_basis_formats as task_basis_formats
-from codec.document_presentation import (
+from codec.task_basis_formats import (
     DifferenceColor,
     IMAGE_DIFFERENCE_COLOR,
     TEMPORAL_DIFFERENCE_COLOR,
