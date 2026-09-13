@@ -608,7 +608,8 @@ def plan_tinystories_haar_source(
         # A common byte charge for raw transport, authored-scene integers,
         # sparse native-cell/index storage, and its radix-reduction workspace.
         # The 1024-byte candidate charge conservatively covers all retained
-        # int64 triples, RGB densities, doubled arenas, and reduction scratch.
+        # int64 triples, scalar densities, doubled arenas, reduction scratch,
+        # and the 24-byte-per-native-cell shifted column integral relation.
         4096 + 64 * record_byte_counts + 1024 * candidate_counts,
     )
 
@@ -724,7 +725,6 @@ def acquire_tinystories_haar_transform(
             non_blocking=device.type == "cuda",
         ),
         source.coverage_arena,
-        maximum_level_count=int(query.query_depths.max()),
     )
     return TextHaarTransform(
         scene,

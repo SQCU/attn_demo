@@ -53,3 +53,28 @@ the existing retained run mapping, and participates in command provenance and
 receipt recovery. Both comparison configurations use the same text source,
 320/640 ragged batches, optimizer, policy, and 120-second training window.
 Profiling overhead must not be presented as unprofiled throughput.
+
+## Source intervention before candidate execution
+
+The native cells now own three distinct shifted column-integral lanes. One
+persistent kernel computes each native row's prefix in FP64, with storage
+proportional to authored native coverage, independent of query raster area.
+An interval query reads prefix endpoints and corrects its last partially
+covered native cell; it no longer reads every interior cell. Only endpoint
+cells repeat optical-density conversion. The existing conservative source
+working-set charge includes the additional 24 bytes per native cell.
+
+The shared Haar owner emits its occupied constant-weight intervals, including
+the exact odd-tail continuation. Both ordinary interval integration and text
+moment integration consume that one construction. Complete dyadic subtrees
+emit directly; the fixed maximum-depth prefix loops were deleted. The two
+private prefix implementations and their now-unneeded maximum-depth argument
+are absent.
+
+Requested coefficients reduce 32 native rows concurrently, partitioned among
+eight disjoint row-stride programs. Their fixed small FP64 partials are reduced
+once into the existing three coefficient lanes. No native-cell-by-coefficient
+incidence relation, coefficient-owned source reread, or query raster is
+materialized. This recovers the historical retained-moment construction in the
+current source geometry; it is not a claim that the historical source file was
+restored verbatim or that its old workload rate has already been attained.

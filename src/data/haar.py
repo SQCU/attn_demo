@@ -10,144 +10,68 @@ from .sampled_fields import PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets
 
 
-INVERSE_SQRT2 = 2.0 ** -0.5
+INVERSE_SQRT2: tl.constexpr = 2.0 ** -0.5
 
 
 @triton.jit
-def _haar_approximation_prefix_weight_sum_tl(
-    depth,
-    leaf_count,
-    prefix_count,
-    INVERSE_SQRT2_TL: tl.constexpr,
-    MAXIMUM_LEVEL_COUNT: tl.constexpr,
-):
-    """Unary-tail approximation prefix sum shared by rectangle consumers."""
+def haar_axis_weight_piece_tl(depth, leaves, origin, multiplier, detail):
+    """Emit the next constant piece of the exact unary-tail Haar basis.
 
-    integer_zeros = tl.zeros(prefix_count.shape, tl.int64)
-    remaining_depth = depth.to(tl.int64) + integer_zeros
-    remaining_leaves = leaf_count.to(tl.int64) + integer_zeros
-    remaining_prefix = prefix_count.to(tl.int64) + integer_zeros
-    multiplier = tl.full(prefix_count.shape, 1.0, tl.float32)
-    accumulated = tl.zeros(prefix_count.shape, tl.float32)
-    for _ in range(MAXIMUM_LEVEL_COUNT):
-        active = remaining_depth > 0
-        half_extent = 1 << tl.maximum(remaining_depth - 1, 0)
-        paired = remaining_leaves > half_extent
-        right = active & paired & (remaining_prefix > half_extent)
-        accumulated += tl.where(
-            right,
-            multiplier
-            * INVERSE_SQRT2_TL
-            * tl.sqrt(half_extent.to(tl.float32)),
-            0.0,
-        )
-        remaining_prefix = tl.where(
-            right, remaining_prefix - half_extent, remaining_prefix
-        )
-        remaining_leaves = tl.where(
-            right, remaining_leaves - half_extent, remaining_leaves
-        )
-        remaining_leaves = tl.where(
-            active & paired & ~right, half_extent, remaining_leaves
-        )
-        multiplier = tl.where(
-            active & paired,
-            multiplier * INVERSE_SQRT2_TL,
-            multiplier,
-        )
-        remaining_depth = tl.where(
-            active, remaining_depth - 1, remaining_depth
-        )
-    return accumulated + multiplier * remaining_prefix.to(tl.float32)
+    Complete subtrees contribute one normalized interval. Only the occupied
+    right-tail path continues; absent unary siblings contribute no work.
+    The detail's first piece is its positive left child and its continuation
+    is the negative right approximation.
+    """
 
-
-@triton.jit
-def _haar_detail_prefix_weight_sum_tl(
-    depth,
-    leaf_count,
-    prefix_count,
-    INVERSE_SQRT2_TL: tl.constexpr,
-    MAXIMUM_LEVEL_COUNT: tl.constexpr,
-):
-    half_extent = 1 << tl.maximum(depth - 1, 0)
-    left_count = tl.minimum(prefix_count, half_extent)
-    right_count = tl.maximum(prefix_count - half_extent, 0)
-    right_leaf_count = tl.maximum(leaf_count - half_extent, 0)
-    right_sum = _haar_approximation_prefix_weight_sum_tl(
-        tl.maximum(depth - 1, 0),
-        right_leaf_count,
-        right_count,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
+    half = 1 << tl.maximum(depth - 1, 0)
+    unary = (leaves > 0) & (depth > 0) & (leaves <= half) & ~detail
+    while tl.sum(unary.to(tl.int32)) > 0:
+        depth = tl.where(unary, depth - 1, depth)
+        half = 1 << tl.maximum(depth - 1, 0)
+        unary = (leaves > 0) & (depth > 0) & (leaves <= half) & ~detail
+    span = 1 << depth
+    complete = (leaves == span) & ~detail
+    width = tl.where(complete, leaves, tl.minimum(leaves, half))
+    weight = multiplier * tl.where(
+        complete,
+        tl.rsqrt(span.to(tl.float32)),
+        INVERSE_SQRT2 * tl.rsqrt(half.to(tl.float32)),
     )
-    return INVERSE_SQRT2_TL * (
-        left_count.to(tl.float32) * tl.rsqrt(half_extent.to(tl.float32))
-        - right_sum
+    stop = origin + width
+    next_leaves = tl.where(complete, 0, tl.maximum(leaves - half, 0))
+    next_multiplier = multiplier * tl.where(detail, -INVERSE_SQRT2, INVERSE_SQRT2)
+    return (
+        stop, weight, tl.maximum(depth - 1, 0), next_leaves,
+        origin + half, next_multiplier,
     )
 
 
 @triton.jit
 def haar_axis_interval_weight_sum_tl(
-    basis_round,
-    node_coordinate,
-    detail,
-    interval_start,
-    interval_stop,
-    axis_extent,
-    level_count,
-    INVERSE_SQRT2_TL: tl.constexpr,
-    MAXIMUM_LEVEL_COUNT: tl.constexpr,
+    basis_round, node_coordinate, detail, interval_start, interval_stop,
+    axis_extent, level_count,
 ):
-    """Exact odd-tail Haar interval weight for one address axis."""
+    """Integrate the shared occupied constant-piece Haar relation."""
 
-    depth = tl.where(
-        basis_round == 0,
-        level_count,
-        level_count - basis_round + 1,
-    )
-    depth = tl.maximum(depth, 0)
-    span = 1 << depth
-    node_start = node_coordinate * span
-    leaf_count = tl.minimum(tl.maximum(axis_extent - node_start, 0), span)
-    local_start = tl.minimum(
-        tl.maximum(interval_start - node_start, 0), leaf_count
-    )
-    local_stop = tl.minimum(
-        tl.maximum(interval_stop - node_start, 0), leaf_count
-    )
-    approximation_start = _haar_approximation_prefix_weight_sum_tl(
-        depth,
-        leaf_count,
-        local_start,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    approximation_stop = _haar_approximation_prefix_weight_sum_tl(
-        depth,
-        leaf_count,
-        local_stop,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    detail_start = _haar_detail_prefix_weight_sum_tl(
-        depth,
-        leaf_count,
-        local_start,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    detail_stop = _haar_detail_prefix_weight_sum_tl(
-        depth,
-        leaf_count,
-        local_stop,
-        INVERSE_SQRT2_TL,
-        MAXIMUM_LEVEL_COUNT,
-    )
-    return tl.where(
-        detail,
-        detail_stop - detail_start,
-        approximation_stop - approximation_start,
-    )
+    interval_start = interval_start + tl.full((1,), 0, tl.int64)
+    zeros = tl.zeros(interval_start.shape, tl.int64)
+    depth = tl.maximum(tl.where(
+        basis_round == 0, level_count, level_count - basis_round + 1,
+    ), 0) + zeros
+    origin = node_coordinate * (1 << depth)
+    leaves = tl.minimum(tl.maximum(axis_extent - origin, 0), 1 << depth)
+    multiplier = tl.full(interval_start.shape, 1.0, tl.float32)
+    is_detail = detail | tl.full(interval_start.shape, False, tl.int1)
+    accumulated = tl.zeros(interval_start.shape, tl.float32)
+    while tl.sum((leaves > 0).to(tl.int32)) > 0:
+        stop, weight, next_depth, next_leaves, next_origin, next_multiplier = (
+            haar_axis_weight_piece_tl(depth, leaves, origin, multiplier, is_detail)
+        )
+        overlap = tl.maximum(tl.minimum(interval_stop, stop) - tl.maximum(interval_start, origin), 0)
+        accumulated += tl.where(leaves > 0, overlap.to(tl.float32) * weight, 0.0)
+        depth, leaves, origin, multiplier = next_depth, next_leaves, next_origin, next_multiplier
+        is_detail = tl.full(interval_start.shape, False, tl.int1)
+    return accumulated
 
 
 class PackedHaarAnalysisSchedule(NamedTuple):
@@ -1073,6 +997,7 @@ __all__ = [
     "INVERSE_SQRT2",
     "accumulate_packed_haar_coefficients_",
     "haar_axis_interval_weight_sum_tl",
+    "haar_axis_weight_piece_tl",
     "packed_haar_transform",
     "packed_haar_analysis_schedule",
     "PackedHaarAnalysisSchedule",
