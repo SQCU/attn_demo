@@ -288,7 +288,7 @@ def _emit_native_cell_density_kernel(
     )
     tl.store(
         output_rows + candidate,
-        glyph_top + tl.load(coverage_y + coverage_index, mask=live, other=0),
+        tl.where(live, glyph_top + tl.load(coverage_y + coverage_index, mask=live, other=0), INACTIVE_DOCUMENT),
         mask=physical,
     )
     tl.store(
@@ -429,13 +429,15 @@ def reduce_authored_text_native_cell_densities(
     reduced_rows = arena.reduced_rows[:candidate_capacity]
     reduced_columns = arena.reduced_columns[:candidate_capacity]
     reduced_density = arena.reduced_density[:candidate_capacity]
+    # The pinned reducer orders (scale, document, ordinal). Bind the native
+    # document as its primary key and native row as its secondary key.
     sparse_keyed_segmented_reduce(
-        candidate_documents,
         candidate_rows,
+        candidate_documents,
         candidate_columns,
         candidate_density,
-        reduced_documents,
         reduced_rows,
+        reduced_documents,
         reduced_columns,
         reduced_density,
         arena.reduced_count,
