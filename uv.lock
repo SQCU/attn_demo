@@ -100,7 +100,7 @@ viz = [
 [package.metadata]
 requires-dist = [
     { name = "cuda-toolkit", extras = ["nvcc"], marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = "==13.0.3" },
-    { name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=2be80f69287a116c57d54ddd1c78557682d4a1ef" },
+    { name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=a8d33a4acf26cbdb085b804698ea7a33be7d4e13" },
     { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=c71be5c98ecfb9f639dee67d35faf55087025c2c" },
     { name = "matplotlib", marker = "extra == 'viz'", specifier = ">=3.8" },
     { name = "ninja", marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = ">=1.13" },
@@ -397,7 +397,7 @@ wheels = [
 [[package]]
 name = "dc-attention"
 version = "0.1.0"
-source = { git = "https://github.com/Dash-Crystal/dc-attention.git?rev=2be80f69287a116c57d54ddd1c78557682d4a1ef#2be80f69287a116c57d54ddd1c78557682d4a1ef" }
+source = { git = "https://github.com/Dash-Crystal/dc-attention.git?rev=a8d33a4acf26cbdb085b804698ea7a33be7d4e13#a8d33a4acf26cbdb085b804698ea7a33be7d4e13" }
 dependencies = [
     { name = "numpy" },
     { name = "pyelftools" },
