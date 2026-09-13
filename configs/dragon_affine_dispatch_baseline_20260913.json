@@ -1,0 +1,14 @@
+{
+  "imports": [
+    {"merge": "configs/sit_haar_dragon_task_basis_autoencoding_10min_h200.json"},
+    {"merge": "configs/training/sit_task_basis_production_autoembedding_10min.json"}
+  ],
+  "name": "dragon_affine_dispatch_baseline_20260913",
+  "training": {
+    "maximum_training_seconds": 120.0,
+    "telemetry_every_steps": 4
+  },
+  "checkpoint": {"directory": "runs/dragon_affine_dispatch_baseline_20260913"},
+  "telemetry": {"path": "runs/dragon_affine_dispatch_baseline_20260913/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/dragon_affine_dispatch_baseline_20260913"}
+}
