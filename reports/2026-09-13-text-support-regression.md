@@ -92,3 +92,21 @@ CUDA runtime kernel launches, and 15,872 stream synchronizations. The
 source-authored byte charge currently partitions practically every text
 document into its own acquisition interval. This singleton-acquisition
 regression remains a separate live defect after changing the interval kernel.
+
+The r2 execution completed at `4046176d`, with its independent local receipt.
+The selected text query averaged 0.360 ms versus 7.396 ms (20.5x); aggregate
+training improved from 66.3 to about 140 documents/s. Initial coefficient MSE
+changed by 1.47e-9; coefficient histogram KL changed from 3.9371 to 3.8690 and
+must not be described as identical. All raw profiles and checkpoint figures
+are retained.
+
+**TEXT-CAPACITY-STAGE-CONFLATION.** The preselection source measure charges
+raw bytes at the largest atlas coverage count and uses that bound to partition
+both compact text authoring and expanded native-cell reduction. Authoring the
+selected packed records is small; native coverage is a different allocation
+stage. The actual emitted glyph/phase counts already exist on device but the
+allocator ignores them. Recovery will retain one authored scene and counted
+glyph relation per active source plan, transfer one compact document-offset
+relation per group, and bind native acquisition intervals to actual coverage.
+No source is read before its selection (or complete epsilon estimator demand).
+The shared physical byte capacity and 320-document model cover remain intact.
