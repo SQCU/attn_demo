@@ -1,0 +1,32 @@
+{
+  "imports": [
+    {
+      "merge": "configs/dragon_affine_dispatch_baseline_20260913.json"
+    }
+  ],
+  "name": "dragon_publication_r2_20260913",
+  "training": {
+    "maximum_training_seconds": 15.0
+  },
+  "evaluation": {
+    "members": {
+      "haar_dragon": {
+        "selections": [
+          {
+            "pdf": "current_epsilon_pdf_v1",
+            "budget": 4096
+          }
+        ]
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/dragon_publication_r2_20260913"
+  },
+  "telemetry": {
+    "path": "runs/dragon_publication_r2_20260913/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/dragon_publication_r2_20260913"
+  }
+}
