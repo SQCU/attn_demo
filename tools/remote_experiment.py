@@ -673,10 +673,20 @@ def _publish_live_overview(
 def _controller_command(
     paths: ExperimentPaths,
     cuda_visible_device: str,
+    profile_cuda: bool,
 ) -> tuple[str, ...]:
+    profiler = (
+        (
+            "nsys", "profile", "--trace=cuda,nvtx", "--sample=none",
+            "--cpuctxsw=none",
+            f"--output={paths.checkpoint_directory.as_posix()}/cuda_profile",
+        )
+        if profile_cuda else ()
+    )
     return (
         "env",
         f"CUDA_VISIBLE_DEVICES={cuda_visible_device}",
+        *profiler,
         PROJECT_PYTHON,
         _WORKLOAD_TOOL,
         repository_reference(paths.configuration.path),
@@ -1270,6 +1280,7 @@ def _run_controller(
     command = _controller_command(
         paths,
         arguments.cuda_visible_device,
+        arguments.profile_cuda,
     )
     invocation_sha256 = _invocation_sha256(
         paths,
@@ -1454,6 +1465,7 @@ def _recover_controller(
     command = _controller_command(
         paths,
         arguments.cuda_visible_device,
+        arguments.profile_cuda,
     )
     expected_invocation_sha256 = _invocation_sha256(
         paths,
@@ -1507,6 +1519,7 @@ def _add_controller_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument("--expected-machine-id", required=True)
     command.add_argument("--remote-project-directory", required=True)
     command.add_argument("--cuda-visible-device", default="0")
+    command.add_argument("--profile-cuda", action="store_true")
     command.add_argument("--interval-seconds", type=float, default=1.0)
 
 
