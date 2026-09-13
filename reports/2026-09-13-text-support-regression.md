@@ -147,3 +147,16 @@ Use one shared prefix-difference functional with the global zero boundary;
 line-initial characters must have x=0 independent of preceding documents.
 This is a source correctness recovery, so the old faulty raster is not a
 numerically authoritative target for affected glyphs.
+
+**NATIVE-REDUCTION-GLOBAL-ATOMIC-TAIL.** The retained corrected profile assigns
+21.5% of GPU time to `publish_runs` and 14.1% to `reduce_runs`. The pinned native
+publisher performs `atomicMax` against one shared scalar for every live input
+row, although radix order already places the inactive tail contiguously. The
+reducer then allocates an entire warp to each scalar run, wasting 31 lanes on
+singleton runs and rewriting keys already published by the boundary kernel.
+Recover counted segmented publication: publish keys/count at their known
+boundaries, scan contiguous sorted input tiles in parallel, and accumulate only
+tile-terminal segment sums. Delete the global-tail atomic and redundant run
+start/count/terminal passes. The sole native dependency implementation will be
+fixed in an isolated worktree from the pinned revision, then repinned here;
+installed shared runtime packages will not be edited.
