@@ -116,3 +116,39 @@ References: `docs/chirplet-rate-autoembedding-authority-history.md`, sections
 retained checkpoint evaluation"; the commit diffs named above; current
 `src/data/basis_rejection.py`, `src/dnn/modules/task_basis_operations.py`, and
 `codec/task_basis_source_operations.py`.
+
+## Packed affine kernel replacement
+
+The next intervention targets an actual surviving hot-path compaction inside
+`autoembed_coefficient_row_live_prefixes`. The recovered affine algebra in
+`856cb2f3` still builds `arange(N)`, boolean-selects two family position arrays,
+gathers both value subsets, and scatters both results. Exact-size CUDA boolean
+indexing makes the family counts host-visible even though no consumer needs
+them. Its backward also traverses these gathered/scattered intermediates.
+
+The historical `59fce01b` counted projection scatter and gradient gather keep
+row ownership on the accelerator. The new kernel applies that device-resident
+ownership principle directly to the existing packed row family foreign key;
+the old counted source carrier and its scatter wrappers are unnecessary here.
+Each row reads its production C-by-(C+1) composed affine in place. One forward
+kernel writes the packed result without family position lists or value copies.
+Backward computes input gradients in packed order when needed and reduces
+disjoint row tiles into the small FP32 affine gradient. Ordinary autograd then
+propagates through composition to the same encoder/decoder weights and biases.
+No source branch, fixed channel width, H-wide activation, alternate parameter
+bank, or device-to-host count is introduced. Atomic FP32 parameter accumulation
+changes reduction order; this is not a bitwise trajectory-equivalence claim.
+
+The matched 120-second Dragon configurations retain the prescribed 320/640
+ragged batches, source population, policy, normalization, and optimizer. They
+are development diagnostics of the shared production operation, not four-source
+acceptance or a benchmark of acquisition-route improvements. The baseline
+source revision is `20b4c6fa`; measured results belong below only after local
+artifact receipt.
+
+The baseline launch additionally exposed a controller import regression:
+`task_basis_evidence_receipt` imported the accelerator presentation module only
+to read the difference-color product. `20b4c6fa` moves that single definition
+and its constants to the existing pure format module and updates every caller;
+the old presentation exports are deleted. The first failed launch imported no
+Triton on the Mac and started no accelerator workload.
