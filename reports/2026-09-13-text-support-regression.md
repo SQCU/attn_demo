@@ -180,3 +180,20 @@ run reproduces allocator-baseline initial coefficient MSE to 2.3e-15 and
 exactly reproduces its initial coefficient histogram KL. Compilation consumed
 part of this cold run's training window; aggregate throughput is not a fair
 steady-state comparison for that intervention.
+
+**TEXT-DECODED-CACHE-OMISSION.** Configuration already realizes one shared
+8-GiB `DecodedTensorCache` for source acquisition. Raster catalog opening
+receives it, but text opening drops that operand and rereads, decodes, and
+rehashes immutable selected records on every cover. Restore the same bounded
+cache for canonical text bytes, keyed by immutable dataset/blob/span/content
+and decoder authority. Selection and batch membership remain unchanged; cache
+misses use the same dataset service and canonical decoder.
+
+The H200 timing environment is shared: a live `VLLM::EngineCore` (PID 1373615)
+was observed at 88% SM utilization while this workload used 11%. The engine is
+not owned by this task. ws-1/ws-2 were reachable but their four RTX 5090s had
+approximately 29--32 GiB allocated; ws-3/ws-4 timed out. An idle runtime has been
+requested for clean final timing. These captures identify kernels but cannot
+establish an uncontended absolute throughput baseline. The native publisher's
+median fell from 4.565 ms to 0.054 ms (about 84x) in the allocator/segmented
+captures; mean time includes large shared-device outliers.

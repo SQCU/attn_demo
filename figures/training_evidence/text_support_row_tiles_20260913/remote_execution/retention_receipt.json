@@ -1,0 +1,40 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "evidence_complete",
+  "received_at": "2026-09-13T20:59:14.941626+00:00",
+  "island": "nkcut2",
+  "run_name": "text_support_row_tiles_20260913-bff456cec5f8e89f",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "invocation_sha256": "bff456cec5f8e89f4273e393c53909cc7f088c154b447b5ee5362597d3c5f820",
+  "source_revision": "061763b3e89a0763abceb571c0e7860ded3fe790",
+  "configuration": "configs/text_support_row_tiles_20260913.json",
+  "manifest_sha256": "aa6db6ee9705613f0d1bbc160e1a445140ee6c973e056e9195f8d48ec58c41f4",
+  "producer_returncode": 0,
+  "artifact_count": 117,
+  "controller_artifacts": [
+    {
+      "path": "figures/training_evidence/text_support_row_tiles_20260913/training_overview.png",
+      "size": 14923,
+      "sha256": "5d50e06546851df1e448dd9daa6c88ad33fb84ca61d6c5e83b82d1dd1677f5c8"
+    },
+    {
+      "path": "figures/training_evidence/text_support_row_tiles_20260913/training_telemetry_relation.json",
+      "size": 10019,
+      "sha256": "df307d1986468256ae7bd7fc14ec1ded2b316970a35e723b1a495ac825298195"
+    }
+  ],
+  "retained_mappings": [
+    {
+      "remote": "runs/text_support_row_tiles_20260913",
+      "local": "runs/text_support_row_tiles_20260913"
+    },
+    {
+      "remote": "figures/training_evidence/text_support_row_tiles_20260913",
+      "local": "figures/training_evidence/text_support_row_tiles_20260913"
+    },
+    {
+      "remote": "runs/remote_experiments/text_support_row_tiles_20260913-bff456cec5f8e89f",
+      "local": "runs/remote_experiments/text_support_row_tiles_20260913-bff456cec5f8e89f"
+    }
+  ]
+}
