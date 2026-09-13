@@ -1,0 +1,93 @@
+triton.compiler.errors.CompilationError: at 22:8:
+    unary = (leaves > 0) & (depth > 0) & (leaves <= half) & ~detail
+    while tl.sum(unary.to(tl.int32)) > 0:
+        depth = tl.where(unary, depth - 1, depth)
+        half = 1 << tl.maximum(depth - 1, 0)
+        unary = (leaves > 0) & (depth > 0) & (leaves <= half) & ~detail
+    span = 1 << depth
+    complete = (leaves == span) & ~detail
+    width = tl.where(complete, leaves, tl.minimum(leaves, half))
+    weight = multiplier * tl.where(
+        complete,
+        tl.rsqrt(span.to(tl.float32)),
+        INVERSE_SQRT2 * tl.rsqrt(half.to(tl.float32)),
+        ^
+NameError("Cannot access global variable INVERSE_SQRT2 from within @jit'ed function. Triton kernels can only access global variables that are instanstiated as constexpr (`x = triton.language.constexpr(42)`). Note that this is different from annotating a variable as constexpr (`x: triton.language.constexpr = 42`), which is not supported.  Alternatively, set the envvar TRITON_ALLOW_NON_CONSTEXPR_GLOBALS=1, but we do not promise to support this forever.")
+
+The above exception was the direct cause of the following exception:
+
+triton.compiler.errors.CompilationError: at 19:12:
+    zeros = tl.zeros(interval_start.shape, tl.int64)
+    depth = tl.maximum(tl.where(
+        basis_round == 0, level_count, level_count - basis_round + 1,
+    ), 0) + zeros
+    origin = node_coordinate * (1 << depth)
+    leaves = tl.minimum(tl.maximum(axis_extent - origin, 0), 1 << depth)
+    multiplier = tl.full(interval_start.shape, 1.0, tl.float32)
+    is_detail = detail | tl.full(interval_start.shape, False, tl.int1)
+    accumulated = tl.zeros(interval_start.shape, tl.float32)
+    while tl.sum((leaves > 0).to(tl.int32)) > 0:
+        stop, weight, next_depth, next_leaves, next_origin, next_multiplier = (
+            haar_axis_weight_piece_tl(depth, leaves, origin, multiplier, is_detail)
+            ^
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/tools/run_sit_task_basis_training.py", line 32, in run_task_basis_training
+    train_autoembedding(loaded_configuration)
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/tools/train_sit_task_basis_autoembedding.py", line 227, in train
+    prepared_microbatch = prepare_task_basis_autoembedding_microbatch(
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/codec/task_basis_source_operations.py", line 701, in prepare_task_basis_autoembedding_microbatch
+    _acquire_selected_source_values_(
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/codec/task_basis_source_operations.py", line 561, in _acquire_selected_source_values_
+    values = materialize_planned_task_basis_source_values(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/codec/task_basis_source_operations.py", line 1444, in materialize_planned_task_basis_source_values
+    return _select_planned_haar_transform_values(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/codec/task_basis_source_operations.py", line 1545, in _select_planned_haar_transform_values
+    return materialize_requested_text_haar_values(*transform, request)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/src/data/text_requested_haar.py", line 504, in materialize_requested_text_haar_values
+    _text_haar_rows_kernel[(max(request.addresses.shape[0], 1), parts)](
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/.venv/lib/python3.12/site-packages/triton/runtime/jit.py", line 370, in <lambda>
+    return lambda *args, **kwargs: self.run(grid=grid, warmup=False, *args, **kwargs)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/.venv/lib/python3.12/site-packages/triton/runtime/jit.py", line 739, in run
+    kernel = self._do_compile(key, signature, device, constexprs, options, attrs, warmup)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/.venv/lib/python3.12/site-packages/triton/runtime/jit.py", line 884, in _do_compile
+    kernel = self.compile(src, target=target, options=options.__dict__)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py", line 307, in compile
+    module = src.make_ir(target, options, codegen_fns, module_map, context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-text-moments-20260913/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py", line 80, in make_ir
+    return ast_to_ttir(self.fn, self, context=context, options=options, codegen_fns=codegen_fns,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+triton.compiler.errors.CompilationError: at 62:21:
+    last_row = tl.max(tl.where(live_channel, row_limits, begin), 0)
+    accumulated = tl.zeros((CHANNELS, ROWS), tl.float64)
+    while row < last_row:
+        rows = row + tl.arange(0, ROWS).to(tl.int64)
+        live = live_channel[:, None] & (rows[None, :] >= row_begins[:, None]) & (rows[None, :] < row_limits[:, None])
+        row_live = (rows < last_row) & (tl.sum(live.to(tl.int32), 0) > 0)
+        native_row = tl.load(row_coordinates + rows, row_live, other=0).to(tl.float32)
+        start, stop = _query_cell_interval_tl(
+            native_row[None, :], channel[:, None].to(tl.float32) - 1.0,
+            shift_y, offset_y, scale, height, scene_height,
+        )
+        row_weight = haar_axis_interval_weight_sum_tl(
+                     ^
+Collecting data...
+Generating '/tmp/nsys-report-a7fb.qdstrm'
+[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [==============64%           ] cuda_profile.nsys-rep[1/1] [=================74%        ] cuda_profile.nsys-rep[1/1] [====================83%     ] cuda_profile.nsys-rep[1/1] [====================84%     ] cuda_profile.nsys-rep[1/1] [====================85%     ] cuda_profile.nsys-rep[1/1] [=====================86%    ] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep
+Generated:
+	/home/bigboi/attn_demo-runtime-text-moments-20260913/runs/text_support_moments_20260913/cuda_profile.nsys-rep

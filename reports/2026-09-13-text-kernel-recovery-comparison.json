@@ -1,0 +1,146 @@
+{
+  "format": "attn_demo_text_consolidation_recovery_v1",
+  "timing_context": "CUDA/NVTX-profiled H200 shared with active unrelated VLLM; not an uncontended throughput baseline",
+  "runs": [
+    {
+      "run": "text_support_baseline_20260913",
+      "revision": "158d49313015f8db5107138e336614b2de374454",
+      "receipt_status": "evidence_complete",
+      "steps": 13,
+      "documents": 8320,
+      "training_seconds": 125.5600383002311,
+      "documents_per_second": 66.26312091515734,
+      "late_interval_mean_documents_per_second": 78.24627859516215,
+      "initial_coefficient_mse": 0.8270517001872428,
+      "final_coefficient_mse": 0.1506333730007406,
+      "initial_histogram_kl": 3.9370900758831655,
+      "final_histogram_kl": 0.9624976322312596
+    },
+    {
+      "run": "text_support_moments_r2_20260913",
+      "revision": "4046176de0045857a3af6bbe2d6fb0986bc7e536",
+      "receipt_status": "evidence_complete",
+      "steps": 27,
+      "documents": 17280,
+      "training_seconds": 123.37089957576245,
+      "documents_per_second": 140.06544541233808,
+      "late_interval_mean_documents_per_second": 138.75141721197048,
+      "initial_coefficient_mse": 0.8270516987209389,
+      "final_coefficient_mse": 0.05595627339170083,
+      "initial_histogram_kl": 3.868971637332233,
+      "final_histogram_kl": 0.2995840278178625
+    },
+    {
+      "run": "text_support_counted_r2_20260913",
+      "revision": "ad9db1ecfd0c445c420f72beb4db797d7fe368c0",
+      "receipt_status": "evidence_complete",
+      "steps": 40,
+      "documents": 25600,
+      "training_seconds": 121.25977629236877,
+      "documents_per_second": 211.1169984206138,
+      "late_interval_mean_documents_per_second": 216.54499707705978,
+      "initial_coefficient_mse": 0.8273337214109306,
+      "final_coefficient_mse": 0.05223624011746697,
+      "initial_histogram_kl": 3.8574954248910127,
+      "final_histogram_kl": 0.29497892757641964
+    },
+    {
+      "run": "text_support_allocated_20260913",
+      "revision": "514d45762d4481a59b9454d5cbf6dfc1d5f2bcdd",
+      "receipt_status": "evidence_complete",
+      "steps": 44,
+      "documents": 28160,
+      "training_seconds": 121.32037603389472,
+      "documents_per_second": 232.112699618839,
+      "late_interval_mean_documents_per_second": 239.7789459855109,
+      "initial_coefficient_mse": 0.8227571922058214,
+      "final_coefficient_mse": 0.058910030135736806,
+      "initial_histogram_kl": 4.013926645219397,
+      "final_histogram_kl": 0.38845066085643887
+    },
+    {
+      "run": "text_support_segmented_20260913",
+      "revision": "2d2841ff25b0ade320b2fc3eb0bb834a9784e08a",
+      "receipt_status": "evidence_complete",
+      "steps": 34,
+      "documents": 21760,
+      "training_seconds": 121.95598922483623,
+      "documents_per_second": 178.4250215041394,
+      "late_interval_mean_documents_per_second": 258.6797878819713,
+      "initial_coefficient_mse": 0.8227571922058237,
+      "final_coefficient_mse": 0.05440052798809504,
+      "initial_histogram_kl": 4.013926645219397,
+      "final_histogram_kl": 0.3169292193022037
+    },
+    {
+      "run": "text_support_row_tiles_20260913",
+      "revision": "061763b3e89a0763abceb571c0e7860ded3fe790",
+      "receipt_status": "evidence_complete",
+      "steps": 53,
+      "documents": 33920,
+      "training_seconds": 121.01399492844939,
+      "documents_per_second": 280.29815906875484,
+      "late_interval_mean_documents_per_second": 302.4470051346723,
+      "initial_coefficient_mse": 0.8227571922058228,
+      "final_coefficient_mse": 0.04921198532936485,
+      "initial_histogram_kl": 4.013926645219397,
+      "final_histogram_kl": 0.3443860447150138
+    },
+    {
+      "run": "text_support_resident_20260913",
+      "revision": "ecfe4251dfa67f97160299fa0862071a49d4d90d",
+      "receipt_status": "evidence_complete",
+      "steps": 72,
+      "documents": 46080,
+      "training_seconds": 121.30739109776914,
+      "documents_per_second": 379.8614378151227,
+      "late_interval_mean_documents_per_second": 437.66254239567695,
+      "initial_coefficient_mse": 0.8227571922058325,
+      "final_coefficient_mse": 0.04883713836295529,
+      "initial_histogram_kl": 4.013926645219397,
+      "final_histogram_kl": 0.33228652951453624
+    }
+  ],
+  "aggregate_final_over_initial": 5.732622197217267,
+  "corrected_source_initial_mse_abs_difference": 1.1102230246251565e-14,
+  "corrected_source_target_images": [
+    {
+      "name": "source_identity_1022_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_121_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_735_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_795_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_859_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_892_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_924_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    },
+    {
+      "name": "source_identity_927_uniform_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+      "byte_identical": true
+    }
+  ],
+  "limitations": [
+    "The 1000x end-to-end target has not been demonstrated.",
+    "Line-initial glyphs and multi-document native order were corrected; the original faulty source target is not the correctness baseline.",
+    "The native segmented run includes first-use compilation inside its timed window.",
+    "Single-source diagnostics do not establish four-source acceptance."
+  ]
+}
