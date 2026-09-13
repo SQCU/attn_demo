@@ -10,7 +10,8 @@ from .sampled_fields import PackedSampledFields
 from .source_sampling import exclusive_prefix_offsets
 
 
-INVERSE_SQRT2: tl.constexpr = 2.0 ** -0.5
+INVERSE_SQRT2 = 2.0 ** -0.5
+_INVERSE_SQRT2_TL = tl.constexpr(INVERSE_SQRT2)
 
 
 @triton.jit
@@ -35,11 +36,11 @@ def haar_axis_weight_piece_tl(depth, leaves, origin, multiplier, detail):
     weight = multiplier * tl.where(
         complete,
         tl.rsqrt(span.to(tl.float32)),
-        INVERSE_SQRT2 * tl.rsqrt(half.to(tl.float32)),
+        _INVERSE_SQRT2_TL * tl.rsqrt(half.to(tl.float32)),
     )
     stop = origin + width
     next_leaves = tl.where(complete, 0, tl.maximum(leaves - half, 0))
-    next_multiplier = multiplier * tl.where(detail, -INVERSE_SQRT2, INVERSE_SQRT2)
+    next_multiplier = multiplier * tl.where(detail, -_INVERSE_SQRT2_TL, _INVERSE_SQRT2_TL)
     return (
         stop, weight, tl.maximum(depth - 1, 0), next_leaves,
         origin + half, next_multiplier,

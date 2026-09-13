@@ -78,3 +78,17 @@ incidence relation, coefficient-owned source reread, or query raster is
 materialized. This recovers the historical retained-moment construction in the
 current source geometry; it is not a claim that the historical source file was
 restored verbatim or that its old workload rate has already been attained.
+
+The first candidate (`5561dcad`) stopped before an optimizer update: Triton
+does not treat an annotated Python global as a compile-time scalar. The shared
+numeric Haar constant now supplies an explicit `tl.constexpr` binding, as
+required by the installed compiler. Its failed invocation and source revision
+remain retained; the corrected execution uses a fresh r2 output mapping.
+
+The actual baseline capture assigns 88.5% of GPU kernel time to text interval
+traversal (62.291 seconds over 8,422 calls). It records 8,365 native text
+authoring/reduction calls for 8,320 training documents plus evaluation, 578,904
+CUDA runtime kernel launches, and 15,872 stream synchronizations. The
+source-authored byte charge currently partitions practically every text
+document into its own acquisition interval. This singleton-acquisition
+regression remains a separate live defect after changing the interval kernel.
