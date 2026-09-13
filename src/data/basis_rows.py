@@ -229,53 +229,6 @@ def select_basis_row_layout_positions(
     )
 
 
-def slice_basis_layout_selection_document_span(
-    selection: TaskBasisLayoutSelection,
-    document_interval: tuple[int, int],
-    row_interval: tuple[int, int],
-) -> TaskBasisLayoutSelection:
-    """Slice one contiguous document-owned row span without rebuilding it.
-
-    Selected rows retain their group-local document identities.  The full
-    offsets relation is clipped to the requested row span so it continues to
-    partition those identities without a row scan or a second ownership
-    reduction.  Complete-row storage positions remain the source-owned route
-    aligned with the sliced rows.
-    """
-
-    document_begin, document_limit = document_interval
-    row_begin, row_limit = row_interval
-    rows = selection.rows
-    document_count = rows.document_offsets.shape[0] - 1
-    row_fields = {
-        field: getattr(rows, field)[row_begin:row_limit]
-        for field in rows._fields
-        if field not in (
-            "document_offsets",
-            "document_maximum_refinement_stages",
-        )
-    }
-    return selection._replace(
-        rows=rows._replace(
-            **row_fields,
-            document_offsets=torch.cat((
-                rows.document_offsets.new_zeros((document_begin,)),
-                (
-                    rows.document_offsets[document_begin:document_limit + 1]
-                    - row_begin
-                ),
-                rows.document_offsets.new_full(
-                    (document_count - document_limit,),
-                    row_limit - row_begin,
-                ),
-            )),
-        ),
-        complete_row_storage_positions=(
-            selection.complete_row_storage_positions[row_begin:row_limit]
-        ),
-    )
-
-
 def live_scalar_mask(
     values: torch.Tensor,
     live_scalar_counts: torch.Tensor,
@@ -624,6 +577,5 @@ __all__ = [
     "pack_basis_row_layouts",
     "select_basis_layout_positions",
     "select_basis_row_layout_positions",
-    "slice_basis_layout_selection_document_span",
     "select_basis_layout_rows",
 ]

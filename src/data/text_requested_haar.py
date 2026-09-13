@@ -526,14 +526,10 @@ def materialize_requested_text_haar_values(
     analysis: TextHaarAnalysisPlan,
     solid_rgb_uint8: torch.Tensor,
     request: HaarTaskBasisValueRequest,
+    selected_values: torch.Tensor,
 ) -> torch.Tensor:
     """Stream selected sparse-cell moments into requested Haar rows."""
 
-    selected_values = torch.empty(
-        (request.addresses.shape[0], 3),
-        dtype=torch.float32,
-        device=solid_rgb_uint8.device,
-    )
     if selected_values.shape[0] == 0:
         return selected_values
     native_cells = analysis.native_cells

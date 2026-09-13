@@ -3,6 +3,8 @@
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
 
 from .basis_refinement_graph import (
@@ -76,6 +78,8 @@ def _pack_basis_rows(
 def _pack_population_sigma(
     populations: tuple[PackedCoefficientPopulationSigma, ...],
 ) -> tuple[PackedCoefficientPopulationSigma, tuple[int, ...]]:
+    if len(populations) == 1:
+        return populations[0], (0,)
     population_sizes = tuple(
         population.population_root_mean_squares.shape[0]
         for population in populations
@@ -189,22 +193,27 @@ def _complete_basis_layout(
     )
 
 
-def _basis_stage_projection_family_ids(
-    refinement_stages: torch.Tensor,
-) -> torch.Tensor:
-    """Project graph stage to the one coefficient-affine family column."""
+@triton.jit
+def _basis_stage_projection_family_id_tl(stage, COARSE: tl.constexpr, REFINED: tl.constexpr):
+    return tl.where(stage == 0, COARSE, REFINED)
 
-    return torch.where(
-        refinement_stages.eq(0),
-        refinement_stages.new_full(
-            refinement_stages.shape,
-            COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-        ),
-        refinement_stages.new_full(
-            refinement_stages.shape,
-            REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
-        ),
-    )
+
+@triton.jit
+def _basis_stage_projection_kernel(stages, output, count, COARSE: tl.constexpr, REFINED: tl.constexpr, BLOCK: tl.constexpr):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    tl.store(output + row, _basis_stage_projection_family_id_tl(tl.load(stages + row, live, other=0), COARSE, REFINED), live)
+
+
+def _basis_stage_projection_family_ids(refinement_stages: torch.Tensor) -> torch.Tensor:
+    output = torch.empty_like(refinement_stages)
+    if output.numel():
+        _basis_stage_projection_kernel[(triton.cdiv(output.numel(), 256),)](
+            refinement_stages, output, output.numel(),
+            COARSE=COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+            REFINED=REFINED_BASIS_ROW_PROJECTION_FAMILY_ID, BLOCK=256,
+        )
+    return output
 
 
 def task_basis_encoder_packet(
@@ -331,6 +340,26 @@ class PackedBasisEncoderPackets(NamedTuple):
     complete_row_route: PackedBasisCompleteRowRoute
 
 
+@triton.jit
+def _publish_autoembedding_group_kernel(
+    input_documents, input_offsets, input_counts, stages, sigma_positions,
+    documents, offsets, counts, families, output_sigma_positions,
+    row_count, document_count, row_base, document_base, population_base,
+    COARSE: tl.constexpr, REFINED: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < row_count
+    tl.store(documents + row_base + row, tl.load(input_documents + row, live, other=0) + document_base, live)
+    tl.store(counts + row_base + row, tl.load(input_counts + row, live, other=0), live)
+    stage = tl.load(stages + row, live, other=0)
+    tl.store(families + row_base + row, _basis_stage_projection_family_id_tl(stage, COARSE, REFINED), live)
+    tl.store(output_sigma_positions + row_base + row, tl.load(sigma_positions + row, live, other=0) + population_base, live)
+    document_live = row < document_count
+    tl.store(offsets + document_base + row + 1, tl.load(input_offsets + row + 1, document_live, other=0) + row_base, document_live)
+    if document_base == 0:
+        tl.store(offsets, 0, tl.program_id(0) == 0)
+
+
 def allocate_basis_autoembedding_packet(
     group_rows: tuple[PackedBasisRowLayout, ...],
     group_preconditionings: tuple[PackedCoefficientPreconditioning, ...],
@@ -374,51 +403,25 @@ def allocate_basis_autoembedding_packet(
     ))
     row_count = group_row_offsets[-1]
     device = group_rows[0].addresses.device
-    row_size_tensor = torch.as_tensor(
-        row_sizes,
-        dtype=torch.int64,
-        device=device,
+    document_offsets = torch.empty(sum(document_counts) + 1, dtype=torch.int64, device=device)
+    values = torch.zeros((row_count, value_scalar_capacity), dtype=value_dtype, device=device)
+    valid_counts, document_ids, projection_family_ids, population_sigma_positions = (
+        torch.empty(row_count, dtype=torch.int64, device=device) for _ in range(4)
     )
-    document_offsets = torch.cat((
-        group_rows[0].document_offsets.new_zeros(1),
-        torch.cat(tuple(
-            rows.document_offsets[1:] for rows in group_rows
-        )) + torch.repeat_interleave(
-            torch.as_tensor(row_bases, dtype=torch.int64, device=device),
-            torch.as_tensor(
-                document_counts,
-                dtype=torch.int64,
-                device=device,
-            ),
-            output_size=sum(document_counts),
-        ),
-    ))
-    values = torch.zeros(
-        (row_count, value_scalar_capacity),
-        dtype=value_dtype,
-        device=device,
-    )
-    valid_counts = torch.cat(tuple(
-        rows.valid_counts for rows in group_rows
-    ))
-    document_ids = packed_owner_ids(document_offsets)
-    projection_family_ids = _basis_stage_projection_family_ids(
-        torch.cat(tuple(
-            rows.refinement_stages for rows in group_rows
-        ))
-    )
-    population_sigma_positions = torch.cat(tuple(
-        preconditioning.complete_row_sigma_positions
-        for preconditioning in group_preconditionings
-    )) + torch.repeat_interleave(
-        torch.as_tensor(
-            population_bases,
-            dtype=torch.int64,
-            device=device,
-        ),
-        row_size_tensor,
-        output_size=row_count,
-    )
+    for rows, conditioning, row_base, document_base, population_base in zip(
+        group_rows, group_preconditionings, row_bases,
+        leading_bases(document_counts), population_bases, strict=True,
+    ):
+        documents = rows.document_offsets.shape[0] - 1
+        count = rows.addresses.shape[0]
+        _publish_autoembedding_group_kernel[(triton.cdiv(max(count, documents, 1), 256),)](
+            rows.document_ids, rows.document_offsets, rows.valid_counts,
+            rows.refinement_stages, conditioning.complete_row_sigma_positions,
+            document_ids, document_offsets, valid_counts, projection_family_ids,
+            population_sigma_positions, count, documents, row_base, document_base, population_base,
+            COARSE=COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
+            REFINED=REFINED_BASIS_ROW_PROJECTION_FAMILY_ID, BLOCK=256,
+        )
     return BasisAutoembeddingPacketAllocation(
         packet=BasisAutoembeddingTensorPacket(
             values=values,

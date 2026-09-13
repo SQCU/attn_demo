@@ -156,7 +156,6 @@ from src.data.header import (
     prepare_basis_complete_row_value_overlay,
     select_basis_layout_positions,
     select_basis_row_layout_positions,
-    slice_basis_layout_selection_document_span,
     select_nodes,
     task_basis_encoder_packet,
     task_basis_autoembedding_packet,
@@ -581,21 +580,10 @@ def _acquire_selected_source_values_(
             case True:
                 pass
             case False:
-                chunk = slice_basis_layout_selection_document_span(
-                    selection,
-                    interval,
-                    row_interval,
+                materialize_planned_task_basis_source_values(
+                    source_case, source, plan, selection, interval, device,
+                    output=destination[row_begin:row_limit], row_interval=row_interval,
                 )
-                values = materialize_planned_task_basis_source_values(
-                    source_case,
-                    source,
-                    plan,
-                    chunk,
-                    interval,
-                    device,
-                )
-                destination[row_begin:row_limit, : values.shape[1]].copy_(values)
-                del values
 
 
 def prepare_task_basis_autoembedding_microbatch(
@@ -1422,13 +1410,15 @@ def task_basis_source_coefficient_row_boundary(
 def _planned_haar_task_basis_value_request(
     selection: TaskBasisLayoutSelection,
     document_begin: int = 0,
+    row_interval: tuple[int, int] | None = None,
 ) -> HaarTaskBasisValueRequest:
     """Project one selected relation without re-lowering its row identities."""
 
+    rows = slice(None) if row_interval is None else slice(*row_interval)
     request = HaarTaskBasisValueRequest(
-        addresses=selection.rows.addresses,
-        document_ids=selection.rows.document_ids,
-        complete_row_positions=selection.rows.complete_row_positions,
+        addresses=selection.rows.addresses[rows],
+        document_ids=selection.rows.document_ids[rows],
+        complete_row_positions=selection.rows.complete_row_positions[rows],
     )
     match document_begin:
         case 0:
@@ -1446,11 +1436,16 @@ def materialize_planned_task_basis_source_values(
     selection: TaskBasisLayoutSelection,
     acquisition_document_interval: tuple[int, int],
     device: torch.device,
+    *,
+    output: torch.Tensor | None = None,
+    row_interval: tuple[int, int] | None = None,
 ) -> torch.Tensor:
     """Acquire one immutable selected-row product at the source boundary."""
 
     complete_row_storage_positions = (
-        selection.complete_row_storage_positions
+        selection.complete_row_storage_positions[
+            slice(None) if row_interval is None else slice(*row_interval)
+        ]
     )
 
     match source_case, planned:
@@ -1458,7 +1453,7 @@ def materialize_planned_task_basis_source_values(
             AudioChirpletConfig(),
             FiniteProductSourcePlan() as plan,
         ):
-            return materialize_audio_source_rows(
+            values = materialize_audio_source_rows(
                 plan,
                 complete_row_storage_positions,
                 device=device,
@@ -1475,7 +1470,9 @@ def materialize_planned_task_basis_source_values(
                 _planned_haar_task_basis_value_request(
                     selection,
                     acquisition_document_interval[0],
+                    row_interval,
                 ),
+                output,
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),
@@ -1504,7 +1501,7 @@ def materialize_planned_task_basis_source_values(
                         source_blocks,
                         device,
                     )
-            return materialize_requested_finite_product_task_basis_values(
+            values = materialize_requested_finite_product_task_basis_values(
                 plan,
                 request,
                 source_blocks,
@@ -1512,6 +1509,12 @@ def materialize_planned_task_basis_source_values(
             )
         case unsupported:
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
+
+    if output is None:
+        return values
+    destination = output[:, :values.shape[1]]
+    destination.copy_(values)
+    return destination
 
 
 def _acquire_planned_haar_transform(
@@ -1560,18 +1563,29 @@ def _acquire_planned_haar_transform(
 def _select_planned_haar_transform_values(
     transform: PackedHaarTransform | TextHaarTransform,
     request: HaarTaskBasisValueRequest,
+    output: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Project one common Haar request through its retained source transform."""
 
+    match transform:
+        case PackedHaarTransform():
+            width = transform.sampled_fields.values.shape[1]
+        case TextHaarTransform():
+            width = transform.solid_rgb_uint8.shape[1]
+    destination = (
+        torch.empty((request.addresses.shape[0], width), dtype=torch.float32, device=request.addresses.device)
+        if output is None else output[:, :width]
+    )
     match transform:
         case PackedHaarTransform():
             return select_packed_haar_transform_values(
                 transform,
                 request.addresses,
                 request.document_ids,
+                destination,
             )
         case TextHaarTransform():
-            return materialize_requested_text_haar_values(*transform, request)
+            return materialize_requested_text_haar_values(*transform, request, destination)
 
 
 class _HaarTerminalSourceFormAccumulator(NamedTuple):
@@ -2349,7 +2363,7 @@ def _materialize_haar_values(
             complete_positions,
         )
     ):
-        interval_values = _select_planned_haar_transform_values(
+        _select_planned_haar_transform_values(
             _haar_interval_transform(
                 workspace,
                 source_position,
@@ -2362,12 +2376,8 @@ def _materialize_haar_values(
                 selection,
                 interval[0],
             ),
+            values[request_begin:request_limit],
         )
-        values[
-            request_begin:request_limit,
-            : interval_values.shape[1],
-        ].copy_(interval_values)
-        del interval_values
     return values
 
 
@@ -2444,19 +2454,15 @@ def _materialize_finite_values(
             complete_positions,
         )
     ):
-        interval_values = materialize_planned_task_basis_source_values(
+        materialize_planned_task_basis_source_values(
             source_case,
             source,
             plan,
             selection,
             interval,
             device,
+            output=values[request_begin:request_limit],
         )
-        values[
-            request_begin:request_limit,
-            : interval_values.shape[1],
-        ].copy_(interval_values)
-        del interval_values
     return values
 
 

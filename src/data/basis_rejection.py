@@ -5,6 +5,9 @@ from typing import NamedTuple
 import torch
 import triton
 import triton.language as tl
+from triton.language.extra.cuda import libdevice
+
+from .ragged_search_triton import find_ragged_segment
 
 from .basis_refinement_graph import (
     induced_refinement_topology,
@@ -26,6 +29,8 @@ from .document_lowering import (
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
+    mix_uint64_tl,
+    right_closed_counter_uniforms_tl,
     packed_owner_ids,
     right_closed_counter_uniforms,
     unsigned_remainder,
@@ -669,21 +674,6 @@ def _ragged_lexicographic_order(
     return source_positions
 
 
-@triton.jit
-def _swap_mix(values):
-    additive = tl.full(
-        values.shape, -7046029254386353131, tl.int64
-    ).to(tl.uint64)
-    multiplier_a = tl.full(
-        values.shape, -4658895280553007687, tl.int64
-    ).to(tl.uint64)
-    multiplier_b = tl.full(
-        values.shape, -7723592293110705685, tl.int64
-    ).to(tl.uint64)
-    values += additive
-    values = (values ^ (values >> 30)) * multiplier_a
-    values = (values ^ (values >> 27)) * multiplier_b
-    return values ^ (values >> 31)
 
 
 @triton.jit(do_not_specialize=["position_count"])
@@ -708,7 +698,7 @@ def _swap_permute_kernel(
     pair_salt = tl.full(values.shape, 0x5041495253574150, tl.uint64)
 
     for round_ordinal in tl.static_range(0, 16):
-        round_key = _swap_mix(
+        round_key = mix_uint64_tl(
             document_key ^ (round_salt + round_ordinal)
         )
         pivot = round_key % cardinality
@@ -719,15 +709,15 @@ def _swap_permute_kernel(
         )
         pair_key = tl.minimum(values, partner)
         swap = (
-            _swap_mix(
-                round_key ^ _swap_mix(pair_key) ^ pair_salt
+            mix_uint64_tl(
+                round_key ^ mix_uint64_tl(pair_key) ^ pair_salt
             )
             & 1
         ) != 0
         values = tl.where(swap & (values != partner), partner, values)
 
     shift_salt = tl.full(values.shape, 0x53484946545F5052, tl.uint64)
-    shift = _swap_mix(document_key ^ shift_salt) % cardinality
+    shift = mix_uint64_tl(document_key ^ shift_salt) % cardinality
     wrap_threshold = cardinality - shift
     values = tl.where(
         values >= wrap_threshold,
@@ -954,166 +944,81 @@ def _block_race_prefix(
     )
 
 
-def _bounded_dense_ragged_lexicographic_order(
-    arrivals: torch.Tensor,
-    local_positions: torch.Tensor,
-    document_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-    positive_support: torch.Tensor,
-    prefix_counts: torch.Tensor,
-) -> torch.Tensor:
-    """Select and order an exact bounded prefix from opaque dense row keys.
+@triton.jit
+def _dense_arrival_keys_kernel(pdf, offsets, identities, arrivals, positive_counts, count, documents, seed, BLOCK: tl.constexpr):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+    live = row < count
+    document = find_ragged_segment(offsets, documents, row, live)
+    local = row - tl.load(offsets + document, live, other=0)
+    identity = tl.load(identities + document, live, other=0).to(tl.uint64)
+    counter = mix_uint64_tl(identity) ^ local.to(tl.uint64)
+    zero = tl.full((BLOCK,), 0, tl.uint64)
+    uniforms = right_closed_counter_uniforms_tl(zero, seed, zero, counter)
+    weight = tl.load(pdf + row, live, other=0).to(tl.float64)
+    key = libdevice.log(-libdevice.log(uniforms)) - libdevice.log(weight)
+    tl.store(arrivals + row, tl.where(weight > 0, key, float('inf')), live)
+    tl.atomic_add(positive_counts + document, tl.full((BLOCK,), 1, tl.int64), live & (weight > 0), sem="relaxed")
 
-    Eight fixed byte-radix selection passes identify each document's retained
-    arrival threshold while inspecting every positive key. Only rows below
-    that threshold, plus the document-local tie prefix at the threshold, enter
-    the bounded ragged ordering. No complete ordering, maximum document length,
-    or per-document host dispatch is introduced.
-    """
 
-    device = arrivals.device
-    document_count = document_offsets.shape[0] - 1
-    live_documents = prefix_counts.gt(0)
-    active = positive_support & live_documents.index_select(0, document_ids)
-    remaining_ranks = (prefix_counts - 1).clamp_min(0)
+@triton.jit
+def _arrival_unsigned_key_tl(arrival):
+    bits = arrival.to(tl.uint64, bitcast=True)
+    return tl.where((bits >> 63) != 0, ~bits, bits ^ (1 << 63))
 
-    arrival_bits = arrivals.contiguous().view(torch.int64)
-    signed_floor = arrival_bits.new_tensor(torch.iinfo(torch.int64).min)
-    signed_order_keys = torch.where(
-        arrival_bits < 0,
-        torch.bitwise_xor(torch.bitwise_not(arrival_bits), signed_floor),
-        arrival_bits,
-    )
-    unsigned_order_bits = torch.bitwise_xor(
-        signed_order_keys, signed_floor
-    )
-    radix_width = 256
-    radix_positions = torch.arange(
-        radix_width,
-        dtype=torch.int64,
-        device=device,
-    )
-    for shift in range(56, -1, -8):
-        digits = torch.bitwise_and(
-            torch.bitwise_right_shift(unsigned_order_bits, shift),
-            radix_width - 1,
-        )
-        histogram = torch.zeros(
-            document_count * radix_width,
-            dtype=torch.int64,
-            device=device,
-        ).index_add(
-            0,
-            document_ids * radix_width + digits,
-            active.to(torch.int64),
-        ).reshape(document_count, radix_width)
-        cumulative = torch.cumsum(histogram, dim=1)
-        selected_digits = torch.sum(
-            remaining_ranks[:, None] >= cumulative,
-            dim=1,
-        ).clamp_max(radix_width - 1)
-        preceding_counts = torch.sum(
-            histogram
-            * (radix_positions[None] < selected_digits[:, None]),
-            dim=1,
-        )
-        remaining_ranks = remaining_ranks - preceding_counts
-        active = active & digits.eq(
-            selected_digits.index_select(0, document_ids)
-        )
 
-    maximum_key = torch.iinfo(torch.int64).max
-    threshold_keys = torch.full(
-        (document_count,),
-        maximum_key,
-        dtype=torch.int64,
-        device=device,
-    ).scatter_reduce(
-        0,
-        document_ids,
-        torch.where(active, signed_order_keys, maximum_key),
-        reduce="amin",
-        include_self=True,
-    )
-    document_thresholds = threshold_keys.index_select(0, document_ids)
-    below_threshold = (
-        positive_support
-        & live_documents.index_select(0, document_ids)
-        & signed_order_keys.lt(document_thresholds)
-    )
-    below_counts = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=device,
-    ).index_add(0, document_ids, below_threshold.to(torch.int64))
-    threshold_counts = prefix_counts - below_counts
+@triton.jit
+def _dense_radix_histogram_kernel(arrivals, pdf, offsets, prefixes, prefix_counts, histogram, count, documents, SHIFT: tl.constexpr, BLOCK: tl.constexpr):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+    live = row < count
+    document = find_ragged_segment(offsets, documents, row, live)
+    key = _arrival_unsigned_key_tl(tl.load(arrivals + row, live, other=0))
+    prefix = tl.load(prefixes + document, live, other=0)
+    active = live & (tl.load(pdf + row, live, other=0) > 0) & (tl.load(prefix_counts + document, live, other=0) > 0)
+    if SHIFT < 56:
+        active = active & ((key >> (SHIFT + 8)) == (prefix >> (SHIFT + 8)))
+    digit = (key >> SHIFT) & 255
+    tl.atomic_add(histogram + document * 256 + digit, tl.full((BLOCK,), 1, tl.int64), active, sem="relaxed")
 
-    threshold_prefix = torch.cat(
-        (
-            prefix_counts.new_zeros(1),
-            torch.cumsum(active.to(torch.int64), dim=0),
-        )
-    )
-    threshold_origins = threshold_prefix.index_select(
-        0, document_offsets[:-1]
-    )
-    threshold_ranks = (
-        threshold_prefix[1:]
-        - threshold_origins.index_select(0, document_ids)
-        - 1
-    )
-    retained = below_threshold | (
-        active
-        & threshold_ranks.lt(
-            threshold_counts.index_select(0, document_ids)
-        )
-    )
-    prefix_offsets = exclusive_prefix_offsets(prefix_counts)
-    prefix_documents = packed_owner_ids(prefix_offsets)
-    retained_prefix = torch.cat(
-        (
-            prefix_counts.new_zeros(1),
-            torch.cumsum(retained.to(torch.int64), dim=0),
-        )
-    )
-    retained_origins = retained_prefix.index_select(0, document_offsets[:-1])
-    retained_storage_ranks = (
-        retained_prefix[1:]
-        - retained_origins.index_select(0, document_ids)
-        - 1
-    )
-    bounded_count = prefix_documents.shape[0]
-    discarded_destination = prefix_counts.new_tensor(bounded_count)
-    destinations = torch.where(
-        retained,
-        prefix_offsets.index_select(0, document_ids)
-        + retained_storage_ranks,
-        discarded_destination,
-    )
-    complete_positions = torch.arange(
-        arrivals.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    retained_positions = torch.full(
-        (bounded_count + 1,),
-        torch.iinfo(torch.int64).max,
-        dtype=torch.int64,
-        device=device,
-    ).scatter_reduce(
-        0,
-        destinations,
-        complete_positions,
-        reduce="amin",
-        include_self=True,
-    )[:-1]
-    retained_order = _ragged_lexicographic_order(
-        arrivals.index_select(0, retained_positions),
-        local_positions.index_select(0, retained_positions),
-        document_ids.index_select(0, retained_positions),
-        prefix_offsets,
-    )
-    return retained_positions.index_select(0, retained_order)
+
+@triton.jit
+def _dense_radix_digit_kernel(histogram, prefixes, ranks, SHIFT: tl.constexpr):
+    document = tl.program_id(0)
+    digit = tl.arange(0, 256)
+    counts = tl.load(histogram + document * 256 + digit)
+    cumulative = tl.cumsum(counts, 0)
+    rank = tl.load(ranks + document)
+    selected = tl.minimum(tl.sum((rank >= cumulative).to(tl.int32), 0), 255)
+    preceding = tl.sum(tl.where(digit < selected, counts, 0), 0)
+    prefix = tl.load(prefixes + document)
+    tl.store(prefixes + document, prefix | (selected.to(tl.uint64) << SHIFT))
+    tl.store(ranks + document, rank - preceding)
+
+
+@triton.jit
+def _publish_dense_prefix_kernel(arrivals, pdf, offsets, prefixes, ranks, output_offsets, positions, BLOCK: tl.constexpr):
+    document = tl.program_id(0)
+    begin = tl.load(offsets + document)
+    limit = tl.load(offsets + document + 1)
+    output_begin = tl.load(output_offsets + document)
+    output_limit = tl.load(output_offsets + document + 1)
+    threshold = tl.load(prefixes + document)
+    ties_needed = tl.load(ranks + document) + 1
+    ties_seen = tl.full((), 0, tl.int64)
+    retained = tl.full((), 0, tl.int64)
+    cursor = begin
+    while (cursor < limit) & (output_begin < output_limit):
+        row = cursor + tl.arange(0, BLOCK).to(tl.int64)
+        live = row < limit
+        key = _arrival_unsigned_key_tl(tl.load(arrivals + row, live, other=0))
+        positive = live & (tl.load(pdf + row, live, other=0) > 0)
+        equal = positive & (key == threshold)
+        tie_rank = tl.cumsum(equal.to(tl.int64), 0) + ties_seen
+        keep = positive & ((key < threshold) | (equal & (tie_rank <= ties_needed)))
+        position = output_begin + retained + tl.cumsum(keep.to(tl.int64), 0) - 1
+        tl.store(positions + position, row, keep)
+        ties_seen += tl.sum(equal.to(tl.int64), 0)
+        retained += tl.sum(keep.to(tl.int64), 0)
+        cursor += BLOCK
 
 
 def _dense_race_prefix(
@@ -1125,93 +1030,46 @@ def _dense_race_prefix(
     *,
     replay_seed: int,
 ) -> RacePrefix:
-    """Join an opaque complete-row PDF to an implicit layout and bound its race.
-
-    An arbitrary dense PDF necessarily exposes every complete-row mass.  This
-    reduction inspects those masses against implicit document-local ordinals,
-    but constructs no coefficient address, topology, value, or complete row
-    layout.  Only the first ``max(budget, floor) + 1`` positive-mass arrivals
-    per document survive the ragged merge into the compact ancestor-closure
-    boundary. Structured PDFs use their direct compact race and do
-    not enter this dense inspection path.
-    """
+    """Inspect dense masses without materializing complete-row identity products."""
 
     device = document_row_offsets.device
-    document_row_counts = document_row_offsets.diff()
-    document_count = document_row_counts.shape[0]
-    complete_documents = torch.repeat_interleave(
-        torch.arange(document_count, dtype=torch.int64, device=device),
-        document_row_counts,
-        output_size=complete_coefficient_pdf.shape[0],
-    )
-    complete_positions = torch.arange(
-        complete_documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    complete_local_positions = (
-        complete_positions
-        - document_row_offsets.index_select(0, complete_documents)
-    )
-    weights = complete_coefficient_pdf.to(dtype=torch.float64, device=device)
-    identities = source_identities.to(
-        dtype=torch.int64,
-        device=device,
-    ).index_select(0, complete_documents)
-    uniforms = right_closed_counter_uniforms(
-        0,
-        replay_seed,
-        0,
-        mix_uint64(identities) ^ complete_local_positions,
-    )
-    arrivals = _weighted_row_race_keys(weights, uniforms)
-
-    positive_counts = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=device,
-    ).index_add(
-        0,
-        complete_documents,
-        weights.gt(0).to(torch.int64),
-    )
-    budgets = coefficient_row_budgets.to(dtype=torch.int64, device=device)
-    floors = mandatory_row_counts.to(dtype=torch.int64, device=device)
-    prefix_counts = _race_counts(
-        positive_counts,
-        budgets,
-        floors,
-    )
+    documents = document_row_offsets.shape[0] - 1
+    count = complete_coefficient_pdf.shape[0]
+    arrivals = torch.empty(count, dtype=torch.float64, device=device)
+    positive_counts = torch.zeros(documents, dtype=torch.int64, device=device)
+    if count:
+        _dense_arrival_keys_kernel[(triton.cdiv(count, 256),)](
+            complete_coefficient_pdf, document_row_offsets, source_identities,
+            arrivals, positive_counts, count, documents, replay_seed, BLOCK=256,
+        )
+    prefix_counts = _race_counts(positive_counts, coefficient_row_budgets, mandatory_row_counts)
     prefix_offsets = exclusive_prefix_offsets(prefix_counts)
     prefix_documents = packed_owner_ids(prefix_offsets)
-    prefix_positions = torch.arange(
-        prefix_documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    race_ranks = prefix_positions - prefix_offsets.index_select(
-        0,
-        prefix_documents,
-    )
-    retained_complete_positions = _bounded_dense_ragged_lexicographic_order(
-        arrivals,
-        complete_local_positions,
-        complete_documents,
-        document_row_offsets,
-        weights.gt(0),
-        prefix_counts,
-    )
-    retained_local_positions = (
-        retained_complete_positions
-        - document_row_offsets.index_select(0, prefix_documents)
+    positions = torch.empty_like(prefix_documents)
+    if positions.numel():
+        prefixes = torch.zeros(documents, dtype=torch.uint64, device=device)
+        ranks = (prefix_counts - 1).clamp_min(0)
+        histogram = torch.empty((documents, 256), dtype=torch.int64, device=device)
+        for shift in range(56, -1, -8):
+            histogram.zero_()
+            _dense_radix_histogram_kernel[(triton.cdiv(count, 256),)](
+                arrivals, complete_coefficient_pdf, document_row_offsets, prefixes,
+                prefix_counts, histogram, count, documents, SHIFT=shift, BLOCK=256,
+            )
+            _dense_radix_digit_kernel[(documents,)](histogram, prefixes, ranks, SHIFT=shift)
+        _publish_dense_prefix_kernel[(documents,)](
+            arrivals, complete_coefficient_pdf, document_row_offsets, prefixes,
+            ranks, prefix_offsets, positions, BLOCK=256,
+        )
+    local_positions = positions - document_row_offsets.index_select(0, prefix_documents)
+    order = _ragged_lexicographic_order(
+        arrivals.index_select(0, positions), local_positions, prefix_documents, prefix_offsets,
     )
     return RacePrefix(
-        document_offsets=prefix_offsets,
-        document_ids=prefix_documents,
-        complete_row_positions=retained_local_positions,
-        race_ranks=race_ranks,
+        prefix_offsets, prefix_documents, local_positions.index_select(0, order),
+        torch.arange(positions.shape[0], dtype=torch.int64, device=device)
+        - prefix_offsets.index_select(0, prefix_documents),
     )
-
 
 def race_prefix(
     domain: PackedCompactCoefficientRowBlocks | PackedBasisRowLayout,
@@ -1311,6 +1169,48 @@ def _weighted_row_race_keys(
     )
 
 
+@triton.jit
+def _activation_costs_kernel(offsets, documents, ranks, costs, floor, floor_costs, activation_costs, count, BLOCK: tl.constexpr):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    document = tl.load(documents + row, live, other=0)
+    rank = tl.load(ranks + row, live, other=0)
+    cost = tl.load(costs + row, live, other=0).to(tl.int64)
+    mandatory = tl.load(floor + row, live, other=0).to(tl.int1)
+    begin = tl.load(offsets + document, live, other=0)
+    limit = tl.load(offsets + document + 1, live, other=0)
+    tl.atomic_add(floor_costs + document, cost, live & mandatory, sem="relaxed")
+    tl.atomic_add(activation_costs + begin + rank, cost, live & ~mandatory & (rank < limit - begin), sem="relaxed")
+
+
+@triton.jit
+def _accepted_activation_prefix_kernel(offsets, cumulative, floor_costs, budgets, lengths, documents, BLOCK: tl.constexpr):
+    document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = document < documents
+    begin = tl.load(offsets + document, live, other=0)
+    limit = tl.load(offsets + document + 1, live, other=0)
+    origin = tl.load(cumulative + begin, live, other=0)
+    allowance = tl.maximum(tl.load(budgets + document, live, other=0) - tl.load(floor_costs + document, live, other=0), 0)
+    low, high = begin, limit
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), 0) > 0:
+        middle = (low + high) // 2
+        accepted = tl.load(cumulative + middle + 1, searching, other=0) - origin <= allowance
+        low = tl.where(searching & accepted, middle + 1, low)
+        high = tl.where(searching & ~accepted, middle, high)
+        searching = live & (low < high)
+    tl.store(lengths + document, low - begin, live)
+
+
+@triton.jit
+def _retained_activation_nodes_kernel(documents, ranks, floor, lengths, retained, count, BLOCK: tl.constexpr):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    document = tl.load(documents + row, live, other=0)
+    keep = tl.load(floor + row, live, other=0).to(tl.int1) | (tl.load(ranks + row, live, other=0) < tl.load(lengths + document, live, other=0))
+    tl.store(retained + row, keep, live)
+
+
 def select_activation_rank_node_budget(
     document_race_offsets: torch.Tensor,
     race_slot_count: int,
@@ -1335,61 +1235,26 @@ def select_activation_rank_node_budget(
 
     device = document_race_offsets.device
     document_count = document_race_offsets.shape[0] - 1
-    node_documents = node_document_ids.to(dtype=torch.int64, device=device)
-    activation_ranks = node_activation_ranks.to(
-        dtype=torch.int64,
-        device=device,
-    )
-    costs = node_costs.to(dtype=torch.int64, device=device)
-    floor = minimum_retained_nodes.to(dtype=torch.bool, device=device)
-
-    floor_costs = costs.new_zeros(document_count)
-    floor_costs.index_add_(
-        0,
-        node_documents[floor],
-        costs[floor],
-    )
-
-    document_race_counts = document_race_offsets.diff()
-    activates = ~floor & activation_ranks.lt(
-        document_race_counts.index_select(0, node_documents)
-    )
-    activation_slots = document_race_offsets.index_select(
-        0,
-        node_documents[activates],
-    ) + activation_ranks[activates]
-    activation_costs = costs.new_zeros(race_slot_count)
-    activation_costs.index_add_(
-        0,
-        activation_slots,
-        costs[activates],
-    )
-
-    race_document_ids = packed_owner_ids(document_race_offsets)
-    cumulative_costs = activation_costs.cumsum(0)
-    cumulative_origins = exclusive_prefix_offsets(activation_costs).index_select(
-        0,
-        document_race_offsets[:-1],
-    )
-    document_cumulative_costs = cumulative_costs - cumulative_origins.index_select(
-        0,
-        race_document_ids,
-    )
-    budgets = document_budgets.to(dtype=torch.int64, device=device)
-    ceilings = torch.maximum(floor_costs, budgets)
-    accepted_slots = (
-        document_cumulative_costs
-        + floor_costs.index_select(0, race_document_ids)
-        <= ceilings.index_select(0, race_document_ids)
-    )
-    accepted_prefix_lengths = torch.bincount(
-        race_document_ids[accepted_slots],
-        minlength=document_count,
-    )
-    return floor | (
-        activation_ranks
-        < accepted_prefix_lengths.index_select(0, node_documents)
-    )
+    count = node_document_ids.shape[0]
+    floor_costs = torch.zeros(document_count, dtype=torch.int64, device=device)
+    activation_costs = torch.zeros(race_slot_count, dtype=torch.int64, device=device)
+    if count:
+        _activation_costs_kernel[(triton.cdiv(count, 256),)](
+            document_race_offsets, node_document_ids, node_activation_ranks,
+            node_costs, minimum_retained_nodes, floor_costs, activation_costs, count, BLOCK=256,
+        )
+    cumulative = exclusive_prefix_offsets(activation_costs)
+    lengths = torch.empty_like(floor_costs)
+    if document_count:
+        _accepted_activation_prefix_kernel[(triton.cdiv(document_count, 128),)](
+            document_race_offsets, cumulative, floor_costs, document_budgets, lengths, document_count, BLOCK=128,
+        )
+    retained = torch.empty(count, dtype=torch.bool, device=device)
+    if count:
+        _retained_activation_nodes_kernel[(triton.cdiv(count, 256),)](
+            node_document_ids, node_activation_ranks, minimum_retained_nodes, lengths, retained, count, BLOCK=256,
+        )
+    return retained
 
 
 def _fine_to_coarse_log_linear_coefficient_row_weights(

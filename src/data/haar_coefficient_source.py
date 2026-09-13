@@ -6,6 +6,8 @@ from itertools import pairwise
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .basis_geometry import stacked_axis_records
 from .basis_rejection import (
@@ -840,54 +842,83 @@ def _haar_row_roots(
     return root_span_positions
 
 
+class _HaarCoordinates(NamedTuple):
+    addresses: torch.Tensor
+    refinement_stages: torch.Tensor
+
+
+@triton.jit
+def _unrank_haar_coordinates_kernel(
+    documents, positions, document_offsets,
+    plane_documents, plane_origins, plane_heights, plane_widths, plane_rounds, plane_orientations,
+    block_documents, block_origins, block_counts, block_stages,
+    addresses, stages, count, plane_count, block_count, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    document = tl.load(documents + row, live, other=0)
+    position = tl.load(positions + row, live, other=0)
+    global_position = tl.load(document_offsets + document, live, other=0) + position
+    low = tl.zeros((BLOCK,), tl.int64)
+    high = tl.full((BLOCK,), plane_count, tl.int64)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), 0) > 0:
+        middle = (low + high) // 2
+        owner = tl.load(plane_documents + middle, searching, other=0)
+        end = tl.load(document_offsets + owner, searching, other=0) + tl.load(plane_origins + middle, searching, other=0) + tl.load(plane_heights + middle, searching, other=0) * tl.load(plane_widths + middle, searching, other=0)
+        advance = end <= global_position
+        low = tl.where(searching & advance, middle + 1, low)
+        high = tl.where(searching & ~advance, middle, high)
+        searching = live & (low < high)
+    plane = low
+    local = position - tl.load(plane_origins + plane, live, other=0)
+    width = tl.load(plane_widths + plane, live, other=1)
+    tl.store(addresses + row * 4, tl.load(plane_rounds + plane, live, other=0), live)
+    tl.store(addresses + row * 4 + 1, local // width, live)
+    tl.store(addresses + row * 4 + 2, local % width, live)
+    tl.store(addresses + row * 4 + 3, tl.load(plane_orientations + plane, live, other=0), live)
+    low = tl.zeros((BLOCK,), tl.int64)
+    high = tl.full((BLOCK,), block_count, tl.int64)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), 0) > 0:
+        middle = (low + high) // 2
+        owner = tl.load(block_documents + middle, searching, other=0)
+        end = tl.load(document_offsets + owner, searching, other=0) + tl.load(block_origins + middle, searching, other=0) + tl.load(block_counts + middle, searching, other=0)
+        advance = end <= global_position
+        low = tl.where(searching & advance, middle + 1, low)
+        high = tl.where(searching & ~advance, middle, high)
+        searching = live & (low < high)
+    tl.store(stages + row, tl.load(block_stages + low, live, other=0), live)
+
+
+def _unrank_haar_coordinates(
+    layout: PackedCompactHaarTaskBasisLayout,
+    documents: torch.Tensor,
+    complete_row_positions: torch.Tensor,
+) -> _HaarCoordinates:
+    """Project only the address and stage needed by closure and ordering."""
+
+    count = documents.shape[0]
+    result = _HaarCoordinates(documents.new_empty((count, 4)), torch.empty_like(documents))
+    if count:
+        _unrank_haar_coordinates_kernel[(triton.cdiv(count, 256),)](
+            documents, complete_row_positions, layout.document_row_offsets,
+            layout.plane_document_ids, layout.plane_complete_row_origins,
+            layout.plane_heights, layout.plane_widths, layout.plane_basis_rounds, layout.plane_orientations,
+            layout.blocks.document_ids, layout.blocks.complete_row_origins,
+            layout.blocks.row_counts, layout.blocks.refinement_stages,
+            *result, count, layout.plane_document_ids.shape[0], layout.blocks.document_ids.shape[0], BLOCK=256,
+        )
+    return result
+
 def unrank_haar_rows(
     layout: PackedCompactHaarTaskBasisLayout,
     documents: torch.Tensor,
     complete_row_positions: torch.Tensor,
 ) -> TaskBasisLayoutSelection:
-    """Unrank canonical document-local rows through the compact plane authority."""
+    """Publish a complete row product only for a complete-row consumer."""
 
-    global_positions = (
-        layout.document_row_offsets.index_select(0, documents)
-        + complete_row_positions
-    )
-    plane_global_ends = (
-        layout.document_row_offsets.index_select(
-            0,
-            layout.plane_document_ids,
-        )
-        + layout.plane_complete_row_origins
-        + layout.plane_heights * layout.plane_widths
-    )
-    planes = torch.searchsorted(
-        plane_global_ends,
-        global_positions,
-        right=True,
-    )
-    plane_positions = complete_row_positions - (
-        layout.plane_complete_row_origins.index_select(0, planes)
-    )
-    widths = layout.plane_widths.index_select(0, planes)
-    block_global_ends = (
-        layout.document_row_offsets.index_select(0, layout.blocks.document_ids)
-        + layout.blocks.complete_row_origins
-        + layout.blocks.row_counts
-    )
-    blocks = torch.searchsorted(
-        block_global_ends,
-        global_positions,
-        right=True,
-    )
-    addresses = torch.stack(
-        (
-            layout.plane_basis_rounds.index_select(0, planes),
-            torch.div(plane_positions, widths, rounding_mode="floor"),
-            torch.remainder(plane_positions, widths),
-            layout.plane_orientations.index_select(0, planes),
-        ),
-        dim=1,
-    )
-    stages = layout.blocks.refinement_stages.index_select(0, blocks)
+    addresses, stages = _unrank_haar_coordinates(layout, documents, complete_row_positions)
     root_span_positions = _haar_row_roots(
         layout, documents, addresses, stages
     )
@@ -924,6 +955,12 @@ class _HaarPath(NamedTuple):
     activation_ranks: torch.Tensor
 
 
+class _HaarClosure(NamedTuple):
+    paths: _HaarPath
+    coordinates: _HaarCoordinates
+    root_span_positions: torch.Tensor
+
+
 def _haar_morton_ranks(
     axis_refinement_extents: torch.Tensor,
     axis_stage_counts: torch.Tensor,
@@ -951,20 +988,19 @@ def _haar_morton_ranks(
 def _coalesce_haar_paths(
     layout: PackedCompactHaarTaskBasisLayout,
     paths: _HaarPath,
-) -> _HaarPath:
+) -> _HaarClosure:
     """Reduce repeated canonical rows to their earliest activation rank."""
 
     global_positions = (
         layout.document_row_offsets.index_select(0, paths.documents)
         + paths.complete_positions
     )
-    rows = unrank_haar_rows(
-        layout, paths.documents, paths.complete_positions
-    ).rows
+    rows = _unrank_haar_coordinates(layout, paths.documents, paths.complete_positions)
+    roots = _haar_row_roots(layout, paths.documents, *rows)
     order = lexicographic_relation_order(torch.stack((
         paths.documents,
         rows.refinement_stages,
-        rows.root_span_positions,
+        roots,
         _haar_morton_ranks(
             layout.axis_refinement_extents,
             layout.axis_stage_counts,
@@ -998,16 +1034,16 @@ def _coalesce_haar_paths(
     documents = paths.documents.index_select(
         0, order.index_select(0, first)
     )
-    return _HaarPath(
-        documents=documents,
-        complete_positions=(
-            positions - layout.document_row_offsets.index_select(0, documents)
+    source_positions = order.index_select(0, first)
+    return _HaarClosure(
+        _HaarPath(
+            documents,
+            positions - layout.document_row_offsets.index_select(0, documents),
+            minimum_activations.index_select(0, groups.index_select(0, first)),
         ),
-        activation_ranks=minimum_activations.index_select(
-            0, groups.index_select(0, first)
-        ),
+        _HaarCoordinates._make(field.index_select(0, source_positions) for field in rows),
+        roots.index_select(0, source_positions),
     )
-
 
 def _mandatory_haar_paths(
     layout: PackedCompactHaarTaskBasisLayout,
@@ -1046,10 +1082,42 @@ def _mandatory_haar_paths(
     )
 
 
+@triton.jit
+def _haar_ancestor_paths_kernel(
+    owners, offsets, seed_documents, seed_addresses, seed_ranks,
+    plane_documents, plane_rounds, plane_orientations, plane_widths, plane_origins,
+    documents, positions, ranks, count, plane_count, KEY_STRIDE: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+    live = row < count
+    owner = tl.load(owners + row, live, other=0)
+    distance = row - tl.load(offsets + owner, live, other=0) + 1
+    document = tl.load(seed_documents + owner, live, other=0)
+    basis_round = tl.load(seed_addresses + owner * 4, live, other=0) - distance
+    orientation = tl.load(seed_addresses + owner * 4 + 3, live, other=0)
+    key = document * KEY_STRIDE + basis_round * 4 + orientation
+    low = tl.zeros((BLOCK,), tl.int64)
+    high = tl.full((BLOCK,), plane_count, tl.int64)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), 0) > 0:
+        middle = (low + high) // 2
+        middle_key = tl.load(plane_documents + middle, searching, other=0) * KEY_STRIDE + tl.load(plane_rounds + middle, searching, other=0) * 4 + tl.load(plane_orientations + middle, searching, other=0)
+        advance = middle_key < key
+        low = tl.where(searching & advance, middle + 1, low)
+        high = tl.where(searching & ~advance, middle, high)
+        searching = live & (low < high)
+    position = tl.load(plane_origins + low, live, other=0)
+    position += (tl.load(seed_addresses + owner * 4 + 1, live, other=0) >> distance) * tl.load(plane_widths + low, live, other=0)
+    position += tl.load(seed_addresses + owner * 4 + 2, live, other=0) >> distance
+    tl.store(documents + row, document, live)
+    tl.store(positions + row, position, live)
+    tl.store(ranks + row, tl.load(seed_ranks + owner, live, other=0), live)
+
+
 def _haar_closure(
     layout: PackedCompactHaarTaskBasisLayout,
     prefix: RacePrefix,
-) -> tuple[TaskBasisLayoutSelection, torch.Tensor]:
+) -> _HaarClosure:
     """Expand exact ragged present paths and causally coalesce once."""
 
     mandatory = _mandatory_haar_paths(
@@ -1066,75 +1134,25 @@ def _haar_closure(
             mandatory.activation_ranks,
         )),
     )
-    seed_rows = unrank_haar_rows(
-        layout, seeds.documents, seeds.complete_positions
-    ).rows
+    seed_rows = _unrank_haar_coordinates(layout, seeds.documents, seeds.complete_positions)
     ancestor_counts = seed_rows.refinement_stages
     ancestor_offsets = exclusive_prefix_offsets(ancestor_counts)
     ancestor_owners = packed_owner_ids(ancestor_offsets)
-    ancestor_positions = torch.arange(
-        ancestor_owners.shape[0],
-        dtype=torch.int64,
-        device=ancestor_owners.device,
-    )
-    ancestor_distances = (
-        ancestor_positions
-        - ancestor_offsets.index_select(0, ancestor_owners)
-        + 1
-    )
-    descendant_addresses = seed_rows.addresses.index_select(
-        0, ancestor_owners
-    )
-    ancestor_documents = seeds.documents.index_select(0, ancestor_owners)
-    ancestor_rounds = descendant_addresses[:, 0] - ancestor_distances
-    plane_key_stride = 4 * (HAAR_MAXIMUM_COMPACT_LEVEL_COUNT + 1)
-    plane_keys = (
-        layout.plane_document_ids * plane_key_stride
-        + layout.plane_basis_rounds * 4
-        + layout.plane_orientations
-    )
-    ancestor_planes = torch.searchsorted(
-        plane_keys,
-        ancestor_documents * plane_key_stride
-        + ancestor_rounds * 4
-        + descendant_addresses[:, 3],
-    )
-    ancestor_widths = layout.plane_widths.index_select(0, ancestor_planes)
-    ancestor_complete_positions = (
-        layout.plane_complete_row_origins.index_select(0, ancestor_planes)
-        + torch.bitwise_right_shift(
-            descendant_addresses[:, 1], ancestor_distances
+    count = ancestor_owners.shape[0]
+    ancestors = _HaarPath._make(torch.empty_like(ancestor_owners) for _ in range(3))
+    if count:
+        _haar_ancestor_paths_kernel[(triton.cdiv(count, 256),)](
+            ancestor_owners, ancestor_offsets, seeds.documents, seed_rows.addresses, seeds.activation_ranks,
+            layout.plane_document_ids, layout.plane_basis_rounds, layout.plane_orientations,
+            layout.plane_widths, layout.plane_complete_row_origins, *ancestors,
+            count, layout.plane_document_ids.shape[0],
+            KEY_STRIDE=4 * (HAAR_MAXIMUM_COMPACT_LEVEL_COUNT + 1), BLOCK=256,
         )
-        * ancestor_widths
-        + torch.bitwise_right_shift(
-            descendant_addresses[:, 2], ancestor_distances
-        )
-    )
     closed = _coalesce_haar_paths(
         layout,
-        _HaarPath(
-            documents=torch.cat((seeds.documents, ancestor_documents)),
-            complete_positions=torch.cat((
-                seeds.complete_positions,
-                ancestor_complete_positions,
-            )),
-            activation_ranks=torch.cat((
-                seeds.activation_ranks,
-                seeds.activation_ranks.index_select(0, ancestor_owners),
-            )),
-        ),
+        _HaarPath._make(torch.cat(parts) for parts in zip(seeds, ancestors, strict=True)),
     )
-    rows = unrank_haar_rows(
-        layout, closed.documents, closed.complete_positions
-    )
-    rows = rows._replace(rows=rows.rows._replace(
-        refinement_node_positions=torch.arange(
-            closed.documents.shape[0],
-            dtype=torch.int64,
-            device=closed.documents.device,
-        ),
-    ))
-    return rows, closed.activation_ranks
+    return closed
 
 
 def select_compact_haar_task_basis_layout(
@@ -1144,39 +1162,34 @@ def select_compact_haar_task_basis_layout(
 ) -> TaskBasisLayoutSelection:
     """Budget one exact ragged actual-present Haar ancestor closure."""
 
-    closed, activation_ranks = _haar_closure(layout, prefix)
-    rows = closed.rows
+    closed = _haar_closure(layout, prefix)
+    paths, coordinates, roots = closed
     retained = select_activation_rank_node_budget(
         prefix.document_offsets,
         prefix.race_ranks.shape[0],
-        rows.document_ids,
-        activation_ranks,
-        torch.ones_like(activation_ranks),
-        rows.refinement_stages.eq(0),
+        paths.documents,
+        paths.activation_ranks,
+        torch.ones_like(paths.activation_ranks),
+        coordinates.refinement_stages.eq(0),
         coefficient_row_budgets,
     )
-    documents = rows.document_ids[retained]
-    document_offsets = exclusive_prefix_offsets(torch.bincount(
-        documents,
-        minlength=layout.source_shapes.shape[0],
-    ))
-    node_positions = torch.arange(
-        documents.shape[0], dtype=torch.int64, device=documents.device
-    )
+    positions = torch.nonzero(retained).flatten()
+    documents = paths.documents.index_select(0, positions)
+    complete_positions = paths.complete_positions.index_select(0, positions)
+    storage_positions = layout.document_row_offsets.index_select(0, documents) + complete_positions
     return TaskBasisLayoutSelection(
-        rows=rows._replace(
-            addresses=rows.addresses[retained],
-            root_span_positions=rows.root_span_positions[retained],
-            refinement_stages=rows.refinement_stages[retained],
-            refinement_node_positions=node_positions,
-            complete_row_positions=rows.complete_row_positions[retained],
-            valid_counts=rows.valid_counts[retained],
+        rows=PackedBasisRowLayout(
+            addresses=coordinates.addresses.index_select(0, positions),
+            root_span_positions=roots.index_select(0, positions),
+            refinement_stages=coordinates.refinement_stages.index_select(0, positions),
+            refinement_node_positions=torch.arange(positions.shape[0], dtype=torch.int64, device=positions.device),
+            complete_row_positions=complete_positions,
+            valid_counts=layout.runtime_scalar_counts.index_select(0, documents),
             document_ids=documents,
-            document_offsets=document_offsets,
+            document_offsets=exclusive_prefix_offsets(torch.bincount(documents, minlength=layout.source_shapes.shape[0])),
+            document_maximum_refinement_stages=layout.blocks.document_maximum_refinement_stages,
         ),
-        complete_row_storage_positions=(
-            closed.complete_row_storage_positions[retained]
-        ),
+        complete_row_storage_positions=storage_positions,
     )
 
 

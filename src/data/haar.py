@@ -457,6 +457,8 @@ def _selected_packed_haar_values_kernel(
     INVERSE_SQRT2_TL: tl.constexpr,
     document_count,
     SCALAR_CAPACITY: tl.constexpr,
+    OUTPUT_ROW_STRIDE: tl.constexpr,
+    OUTPUT_COLUMN_STRIDE: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
     BLOCK_SCALARS: tl.constexpr,
 ):
@@ -562,8 +564,8 @@ def _selected_packed_haar_values_kernel(
                 native_children + pyramid_children
             ) * child_weights[:, None]
     output_offsets = (
-        request_positions[:, None] * SCALAR_CAPACITY
-        + scalar_positions[None, :]
+        request_positions[:, None] * OUTPUT_ROW_STRIDE
+        + scalar_positions[None, :] * OUTPUT_COLUMN_STRIDE
     )
     tl.store(
         output + output_offsets,
@@ -638,6 +640,7 @@ def select_packed_haar_transform_values(
     transform: PackedHaarTransform,
     addresses: torch.Tensor,
     document_ids: torch.Tensor,
+    output: torch.Tensor,
 ) -> torch.Tensor:
     """Analyze a selected row relation over one ragged sampled-field pack.
 
@@ -660,11 +663,8 @@ def select_packed_haar_transform_values(
     ).contiguous()
     match requested.shape[0]:
         case 0:
-            return sampled_fields.values.new_zeros(
-                (0, sampled_fields.values.shape[1])
-            )
+            return output
     values = sampled_fields.values
-    output = values.new_empty((requested.shape[0], values.shape[1]))
     block_rows = 64
     block_scalars = triton.next_power_of_2(values.shape[1])
     _selected_packed_haar_values_kernel[
@@ -683,6 +683,8 @@ def select_packed_haar_transform_values(
         INVERSE_SQRT2_TL=INVERSE_SQRT2,
         document_count=schedule.level_counts.shape[0],
         SCALAR_CAPACITY=values.shape[1],
+        OUTPUT_ROW_STRIDE=output.stride(0),
+        OUTPUT_COLUMN_STRIDE=output.stride(1),
         BLOCK_ROWS=block_rows,
         BLOCK_SCALARS=block_scalars,
         num_warps=4,

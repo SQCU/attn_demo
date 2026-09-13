@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 
 import torch
+import triton
+import triton.language as tl
 
 from codec.literal_numeric import literal_integer, literal_real
 
@@ -41,6 +43,30 @@ def mix_uint64(values: torch.Tensor) -> torch.Tensor:
         0x94D049BB133111EB
     )
     return values ^ _logical_right_shift(values, 31)
+
+
+@triton.jit
+def mix_uint64_tl(values):
+    additive = tl.full(
+        values.shape, -7046029254386353131, tl.int64
+    ).to(tl.uint64)
+    multiplier_a = tl.full(
+        values.shape, -4658895280553007687, tl.int64
+    ).to(tl.uint64)
+    multiplier_b = tl.full(
+        values.shape, -7723592293110705685, tl.int64
+    ).to(tl.uint64)
+    values += additive
+    values = (values ^ (values >> 30)) * multiplier_a
+    values = (values ^ (values >> 27)) * multiplier_b
+    return values ^ (values >> 31)
+
+
+
+@triton.jit
+def right_closed_counter_uniforms_tl(source_identity, sampling_seed, stream_ordinal, counters):
+    mixed = mix_uint64_tl(mix_uint64_tl(counters.to(tl.uint64) ^ source_identity.to(tl.uint64)) ^ sampling_seed.to(tl.uint64) ^ stream_ordinal.to(tl.uint64))
+    return ((mixed & ((1 << 53) - 1)).to(tl.float64) + 1.0) * (2.0 ** -53)
 
 
 def mixed_stream_seed(
