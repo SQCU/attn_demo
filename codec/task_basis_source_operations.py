@@ -256,6 +256,7 @@ def open_task_basis_source(
                     )
                     return open_tinystories_source(
                         configuration,
+                        decoded_cache,
                         pin_memory=device.type == "cuda",
                         device=device,
                     )

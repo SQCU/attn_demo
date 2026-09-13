@@ -1,0 +1,7 @@
+{
+  "imports": [{"merge": "configs/text_support_baseline_20260913.json"}],
+  "name": "text_support_resident_20260913",
+  "checkpoint": {"directory": "runs/text_support_resident_20260913"},
+  "telemetry": {"path": "runs/text_support_resident_20260913/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/text_support_resident_20260913"}
+}

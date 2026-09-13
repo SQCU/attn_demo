@@ -15,6 +15,8 @@ from .dataset_service import (
     DatasetBlobDescriptor,
     DatasetByteRange,
     DatasetClient,
+    DatasetMemberKey,
+    DecodedTensorCache,
     cpu_tensor_byte_view,
     read_dataset_ranges,
 )
@@ -339,6 +341,7 @@ def read_tinystories_records(
     dataset: DatasetClient,
     artifact: TinyStoriesCorpusArtifact,
     schedule: TinyStoriesRecordSchedule,
+    decoded_cache: DecodedTensorCache,
     *,
     pin_memory: bool,
 ) -> PackedTinyStoriesRecordBatch:
@@ -347,49 +350,45 @@ def read_tinystories_records(
     raw_counts = schedule.byte_stops - schedule.byte_starts
     if torch.any(raw_counts < 0):
         raise ValueError("TinyStories schedule contains an inverted source span")
-    raw_offsets = exclusive_prefix_offsets(raw_counts)
-    raw_values = torch.empty(
-        int(raw_offsets[-1]),
-        dtype=torch.uint8,
-        pin_memory=pin_memory,
-    )
-    ranges = tuple(
-        DatasetByteRange(
-            artifact.families[int(schedule.family_ids[document])].source.name,
-            int(schedule.byte_starts[document]),
-            int(raw_counts[document]),
+    keys = []
+    records = {}
+    missing = []
+    for document in range(schedule.sample_ids.shape[0]):
+        family = artifact.families[int(schedule.family_ids[document])]
+        identity = bytes(cpu_tensor_byte_view(schedule.content_identities[document]).view).hex()
+        key = DatasetMemberKey(
+            dataset.descriptor, family.source,
+            int(schedule.byte_starts[document]), int(raw_counts[document]),
+            identity, ("canonical_ascii_v1", artifact.manifest.sha256),
         )
-        for document in range(schedule.sample_ids.shape[0])
-    )
-    destinations = tuple(
-        raw_values[raw_offsets[document] : raw_offsets[document + 1]]
-        for document in range(schedule.sample_ids.shape[0])
-    )
-    if ranges:
-        read_dataset_ranges(dataset, ranges, destinations)
-    records = tuple(
-        _decode_record(
-            bytes(cpu_tensor_byte_view(destination).view),
-            artifact.families[int(schedule.family_ids[document])].encoding,
+        keys.append(key)
+        if key not in records:
+            records[key] = decoded_cache.find(key)
+            if records[key] is None:
+                missing.append((key, family.encoding))
+    payload_counts = torch.tensor(tuple(key.byte_length for key, _ in missing), dtype=torch.int64)
+    raw_offsets = exclusive_prefix_offsets(payload_counts)
+    raw_values = torch.empty(int(raw_offsets[-1]), dtype=torch.uint8, pin_memory=pin_memory)
+    destinations = tuple(raw_values[raw_offsets[position]:raw_offsets[position + 1]] for position in range(len(missing)))
+    if missing:
+        read_dataset_ranges(
+            dataset,
+            tuple(DatasetByteRange(key.blob.name, key.byte_offset, key.byte_length) for key, _ in missing),
+            destinations,
         )
-        for document, destination in enumerate(destinations)
-    )
-    for document, record in enumerate(records):
-        expected_identity = bytes(
-            cpu_tensor_byte_view(schedule.content_identities[document]).view
-        )
-        if hashlib.sha256(record).digest() != expected_identity:
+    for (key, encoding), destination in zip(missing, destinations, strict=True):
+        record = _decode_record(bytes(cpu_tensor_byte_view(destination).view), encoding)
+        if hashlib.sha256(record).hexdigest() != key.member_sha256:
             raise ValueError(
                 "TinyStories selected text differs from its indexed content identity"
             )
-    counts = torch.tensor(tuple(map(len, records)), dtype=torch.int64)
+        records[key] = decoded_cache.retain(
+            key, torch.frombuffer(bytearray(record), dtype=torch.uint8),
+        )
+    counts = torch.tensor(tuple(records[key].numel() for key in keys), dtype=torch.int64)
     offsets = exclusive_prefix_offsets(counts)
-    values = torch.empty(
-        int(offsets[-1]),
-        dtype=torch.uint8,
-        pin_memory=pin_memory,
-    )
-    cpu_tensor_byte_view(values).view[:] = b"".join(records)
+    values = torch.empty(int(offsets[-1]), dtype=torch.uint8, pin_memory=pin_memory)
+    torch.cat(tuple(records[key] for key in keys), out=values)
     return PackedTinyStoriesRecordBatch(values, offsets, schedule)
 
 

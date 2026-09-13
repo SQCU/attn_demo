@@ -12,6 +12,7 @@ from codec.literal_numeric import literal_integer, literal_real, literal_string
 
 from .dataset_service import (
     DatasetClient,
+    DecodedTensorCache,
     DatasetDescriptor,
     DatasetDiscoveryConfig,
     content_addressed_dataset_descriptor_from_mapping,
@@ -119,6 +120,7 @@ class TinyStoriesSource(NamedTuple):
     authoring_arena: TextAuthoringArena
     coverage_arena: TextNativeCoverageArena
     acquisition: TinyStoriesAcquisitionWorkspace
+    decoded_cache: DecodedTensorCache
 
 
 class TinyStoriesAuthoredSceneSchedule(NamedTuple):
@@ -422,6 +424,7 @@ def tinystories_source_configuration_from_mapping(
 
 def open_tinystories_source(
     configuration: TinyStoriesSourceConfiguration,
+    decoded_cache: DecodedTensorCache,
     *,
     pin_memory: bool,
     device: torch.device,
@@ -469,6 +472,7 @@ def open_tinystories_source(
         TextAuthoringArena(),
         TextNativeCoverageArena(),
         TinyStoriesAcquisitionWorkspace(),
+        decoded_cache,
     )
 
 
@@ -710,6 +714,7 @@ def _author_tinystories_text(
         source.dataset,
         source.corpus,
         schedule.records,
+        source.decoded_cache,
         pin_memory=device.type == "cuda",
     )
     record_values = selected.values.to(
