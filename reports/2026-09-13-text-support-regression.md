@@ -160,3 +160,12 @@ tile-terminal segment sums. Delete the global-tail atomic and redundant run
 start/count/terminal passes. The sole native dependency implementation will be
 fixed in an isolated worktree from the pinned revision, then repinned here;
 installed shared runtime packages will not be edited.
+
+**TEXT-FIXED-EMPTY-COHORTS.** The allocator-derived profile reduces acquisitions
+to 1,427 for 28,160 training documents plus evaluation, but the moment query
+now owns 54.3% of GPU time (21.852 seconds). Its fixed eight programs per
+selected coefficient and 192-byte partial relation launch/allocate work even
+for empty or single-native-row intersections. Replace them with a selected-row
+count/prefix construction, persistent execution of only nonempty native-row
+tiles, and one FP64 coefficient accumulator. This preserves the recovered
+column moments while removing the padded work introduced by the first repair.
