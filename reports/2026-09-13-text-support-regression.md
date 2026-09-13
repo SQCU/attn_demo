@@ -169,3 +169,14 @@ for empty or single-native-row intersections. Replace them with a selected-row
 count/prefix construction, persistent execution of only nonempty native-row
 tiles, and one FP64 coefficient accumulator. This preserves the recovered
 column moments while removing the padded work introduced by the first repair.
+
+The segmented native dependency is committed and published as
+`a8d33a4acf26cbdb085b804698ea7a33be7d4e13` on
+`Dash-Crystal/dc-attention:attn-text-segmented-20260913`; `pyproject.toml` and
+`uv.lock` pin that object. It is installed in a separate runtime environment;
+other packages are inherited read-only from the existing runtime. Its retained
+installed direct-URL metadata records the actual source object. The complete
+run reproduces allocator-baseline initial coefficient MSE to 2.3e-15 and
+exactly reproduces its initial coefficient histogram KL. Compilation consumed
+part of this cold run's training window; aggregate throughput is not a fair
+steady-state comparison for that intervention.
