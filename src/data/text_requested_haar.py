@@ -21,6 +21,7 @@ from triton.language.extra.cuda import libdevice
 from .haar import haar_axis_interval_weight_sum_tl, haar_axis_weight_piece_tl
 from .haar_task_basis import HaarTaskBasisValueRequest
 from .source_sampling import exclusive_prefix_offsets
+from .ragged_search_triton import find_ragged_segment
 from .sparse_renderers.text import AuthoredTextScene
 from .text_native_coverage_triton import (
     reduce_authored_text_native_cell_densities,
@@ -294,114 +295,142 @@ def _text_column_integral_tl(
 
 
 @triton.jit(do_not_specialize=["selected_count"])
-def _text_haar_rows_kernel(
+def _count_text_haar_row_tiles_kernel(
     selected_documents, selected_addresses, selected_count,
-    document_row_offsets, row_coordinates, row_cell_offsets,
-    native_columns, density, moments, scene_values, scene_offsets,
-    solid_rgb, query_sizes, levels, partial_values,
-    CHANNELS: tl.constexpr, ROWS: tl.constexpr, PARTS: tl.constexpr,
+    document_row_offsets, row_coordinates, scene_values, scene_offsets,
+    solid_rgb, query_sizes, levels, row_ranges, tile_prefix, values,
+    SELECTED: tl.constexpr, CHANNELS: tl.constexpr, ROWS: tl.constexpr,
 ):
-    """Reduce independent native rows using retained column moments."""
-
-    selected = tl.program_id(0).to(tl.int64)
-    part = tl.program_id(1)
-    channel = tl.arange(0, CHANNELS).to(tl.int64)
-    live_channel = (selected < selected_count) & (channel < 3)
-    document = tl.load(selected_documents + selected, selected < selected_count, other=0)
-    address = selected * 4
-    basis_round = tl.load(selected_addresses + address, selected < selected_count, other=0)
-    basis_row = tl.load(selected_addresses + address + 1, selected < selected_count, other=0)
-    basis_column = tl.load(selected_addresses + address + 2, selected < selected_count, other=0)
-    orientation = tl.load(selected_addresses + address + 3, selected < selected_count, other=0)
-    level = tl.load(levels + document)
+    selected = tl.program_id(0) * SELECTED + tl.arange(0, SELECTED)
+    live = selected < selected_count
+    channel = tl.arange(0, CHANNELS)
+    document = tl.load(selected_documents + selected, live, other=0)
+    basis_round = tl.load(selected_addresses + selected * 4, live, other=0)
+    basis_row = tl.load(selected_addresses + selected * 4 + 1, live, other=0)
+    basis_column = tl.load(selected_addresses + selected * 4 + 2, live, other=0)
+    orientation = tl.load(selected_addresses + selected * 4 + 3, live, other=0)
+    level = tl.load(levels + document, live, other=0)
     depth = tl.maximum(tl.where(basis_round == 0, level, level - basis_round + 1), 0)
     span = 1 << depth
-    row_origin = basis_row * span
-    column_origin = basis_column * span
-    scene = tl.load(scene_offsets + document)
-    height = tl.load(query_sizes + document * 2).to(tl.int64)
-    width = tl.load(query_sizes + document * 2 + 1).to(tl.int64)
-    scene_height = tl.load(scene_values + scene + 7).to(tl.float32)
-    scene_width = tl.load(scene_values + scene + 8).to(tl.float32)
-    scale = tl.load(scene_values + scene + 12).to(tl.float32) / 65536.0
-    offset_x = tl.load(scene_values + scene + 13).to(tl.float32) / 65536.0
-    offset_y = tl.load(scene_values + scene + 14).to(tl.float32) / 65536.0
-    shift_x = tl.load(scene_values + scene + 3).to(tl.float32) / 65536.0
-    shift_y = tl.load(scene_values + scene + 4).to(tl.float32) / 65536.0
-    foreground = tl.load(scene_values + scene + 1)
-    foreground_channel = ((foreground >> (channel * 8)) & 255).to(tl.float32) / 255.0
-    background = tl.load(solid_rgb + document * 3 + channel, live_channel, other=0).to(tl.float32) / 255.0
-    begin = tl.load(document_row_offsets + document).to(tl.int64)
-    limit = tl.load(document_row_offsets + document + 1).to(tl.int64)
-    row_begins = _native_interval_lower_bound_tl(
-        row_coordinates, begin, limit, live_channel, row_origin,
-        channel.to(tl.float32) - 1.0, shift_y, offset_y, scale, height, scene_height,
-        INTERVAL_STOPS=True,
+    origin = basis_row * span
+    height = tl.load(query_sizes + document * 2, live, other=0).to(tl.int64)
+    width = tl.load(query_sizes + document * 2 + 1, live, other=0).to(tl.int64)
+    scene = tl.load(scene_offsets + document, live, other=0)
+    scene_height = tl.load(scene_values + scene + 7, live, other=1).to(tl.float32)
+    scale = tl.load(scene_values + scene + 12, live, other=65536).to(tl.float32) / 65536.0
+    offset = tl.load(scene_values + scene + 14, live, other=0).to(tl.float32) / 65536.0
+    shift = tl.load(scene_values + scene + 4, live, other=0).to(tl.float32) / 65536.0
+    begin = tl.load(document_row_offsets + document, live, other=0)
+    limit = tl.load(document_row_offsets + document + 1, live, other=0)
+    active = live[:, None] & (channel[None, :] < 3)
+    first = _native_interval_lower_bound_tl(
+        row_coordinates, begin[:, None], limit[:, None], active, origin[:, None],
+        channel[None, :].to(tl.float32) - 1.0, shift[:, None], offset[:, None],
+        scale[:, None], height[:, None], scene_height[:, None], INTERVAL_STOPS=True,
     )
-    row_limits = _native_interval_lower_bound_tl(
-        row_coordinates, row_begins, limit, live_channel, row_origin + span,
-        channel.to(tl.float32) - 1.0, shift_y, offset_y, scale, height, scene_height,
-        INTERVAL_STOPS=False,
+    last = _native_interval_lower_bound_tl(
+        row_coordinates, first, limit[:, None], active, (origin + span)[:, None],
+        channel[None, :].to(tl.float32) - 1.0, shift[:, None], offset[:, None],
+        scale[:, None], height[:, None], scene_height[:, None], INTERVAL_STOPS=False,
     )
-    row = tl.min(tl.where(live_channel, row_begins, limit), 0) + part * ROWS
-    last_row = tl.max(tl.where(live_channel, row_limits, begin), 0)
-    accumulated = tl.zeros((CHANNELS, ROWS), tl.float64)
-    while row < last_row:
-        rows = row + tl.arange(0, ROWS).to(tl.int64)
-        live = live_channel[:, None] & (rows[None, :] >= row_begins[:, None]) & (rows[None, :] < row_limits[:, None])
-        row_live = (rows < last_row) & (tl.sum(live.to(tl.int32), 0) > 0)
+    first_row = tl.min(tl.where(active, first, limit[:, None]), 1)
+    last_row = tl.max(tl.where(active, last, begin[:, None]), 1)
+    tl.store(row_ranges + selected * 2, first_row, live)
+    tl.store(row_ranges + selected * 2 + 1, last_row, live)
+    tl.store(tile_prefix + selected + 1, (tl.maximum(last_row - first_row, 0) + ROWS - 1) // ROWS, live)
+    tl.store(tile_prefix + selected, 0, selected == 0)
+    row_weight = haar_axis_interval_weight_sum_tl(basis_round, basis_row, (orientation & 2) != 0, 0 * height, height, height, level)
+    column_weight = haar_axis_interval_weight_sum_tl(basis_round, basis_column, (orientation & 1) != 0, 0 * width, width, width, level)
+    background = tl.load(solid_rgb + document[:, None] * 3 + channel[None, :], active, other=0).to(tl.float32) / 255.0
+    tl.store(values + selected[:, None] * 3 + channel[None, :], background * row_weight[:, None] * column_weight[:, None], active)
+
+
+@triton.jit(do_not_specialize=["selected_count"])
+def _text_haar_row_tiles_kernel(
+    selected_documents, selected_addresses, selected_count,
+    row_ranges, tile_prefix, row_coordinates, row_cell_offsets,
+    native_columns, density, moments, scene_values, scene_offsets,
+    solid_rgb, query_sizes, levels, values,
+    TASKS: tl.constexpr, CHANNELS: tl.constexpr, ROWS: tl.constexpr,
+):
+    """Execute only counted native-row tiles, with no empty coefficient cohorts."""
+
+    task = tl.program_id(0) * TASKS + tl.arange(0, TASKS)
+    task_count = tl.load(tile_prefix + selected_count)
+    channel = tl.arange(0, CHANNELS)
+    while tl.min(task, 0) < task_count:
+        active_task = task < task_count
+        selected = find_ragged_segment(tile_prefix, selected_count, task, active_task)
+        document = tl.load(selected_documents + selected, active_task, other=0)
+        basis_round = tl.load(selected_addresses + selected * 4, active_task, other=0)
+        basis_row = tl.load(selected_addresses + selected * 4 + 1, active_task, other=0)
+        basis_column = tl.load(selected_addresses + selected * 4 + 2, active_task, other=0)
+        orientation = tl.load(selected_addresses + selected * 4 + 3, active_task, other=0)
+        level = tl.load(levels + document, active_task, other=0)
+        depth = tl.maximum(tl.where(basis_round == 0, level, level - basis_round + 1), 0)
+        span = 1 << depth
+        column_origin = basis_column * span
+        scene = tl.load(scene_offsets + document, active_task, other=0)
+        height = tl.load(query_sizes + document * 2, active_task, other=0).to(tl.int64)
+        width = tl.load(query_sizes + document * 2 + 1, active_task, other=0).to(tl.int64)
+        scene_height = tl.load(scene_values + scene + 7, active_task, other=1).to(tl.float32)
+        scene_width = tl.load(scene_values + scene + 8, active_task, other=1).to(tl.float32)
+        scale = tl.load(scene_values + scene + 12, active_task, other=65536).to(tl.float32) / 65536.0
+        offset_x = tl.load(scene_values + scene + 13, active_task, other=0).to(tl.float32) / 65536.0
+        offset_y = tl.load(scene_values + scene + 14, active_task, other=0).to(tl.float32) / 65536.0
+        shift_x = tl.load(scene_values + scene + 3, active_task, other=0).to(tl.float32) / 65536.0
+        shift_y = tl.load(scene_values + scene + 4, active_task, other=0).to(tl.float32) / 65536.0
+        first = tl.load(row_ranges + selected * 2, active_task, other=0)
+        limit = tl.load(row_ranges + selected * 2 + 1, active_task, other=0)
+        tile = task - tl.load(tile_prefix + selected, active_task, other=0)
+        rows = first[:, None] + tile[:, None] * ROWS + tl.arange(0, ROWS)[None, :]
+        row_live = active_task[:, None] & (rows < limit[:, None])
+        live = row_live[:, None, :] & (channel[None, :, None] < 3)
         native_row = tl.load(row_coordinates + rows, row_live, other=0).to(tl.float32)
         start, stop = _query_cell_interval_tl(
-            native_row[None, :], channel[:, None].to(tl.float32) - 1.0,
-            shift_y, offset_y, scale, height, scene_height,
+            native_row[:, None, :], channel[None, :, None].to(tl.float32) - 1.0,
+            shift_y[:, None, None], offset_y[:, None, None], scale[:, None, None],
+            height[:, None, None], scene_height[:, None, None],
         )
         row_weight = haar_axis_interval_weight_sum_tl(
-            basis_round, basis_row, (orientation & 2) != 0,
-            start, stop, height, level,
+            basis_round[:, None, None], basis_row[:, None, None], (orientation[:, None, None] & 2) != 0,
+            start, stop, height[:, None, None], level[:, None, None],
         )
-        cell_begin = tl.load(row_cell_offsets + rows, row_live, other=0)[None, :]
-        cell_limit = tl.load(row_cell_offsets + rows + 1, row_live, other=0)[None, :]
-        piece_depth = depth + tl.zeros((CHANNELS, ROWS), tl.int64)
-        piece_leaves = tl.minimum(tl.maximum(width - column_origin, 0), span) + tl.zeros((CHANNELS, ROWS), tl.int64)
-        piece_leaves = tl.where(live, piece_leaves, 0)
-        piece_origin = column_origin + tl.zeros((CHANNELS, ROWS), tl.int64)
-        multiplier = tl.full((CHANNELS, ROWS), 1.0, tl.float32)
-        detail = ((orientation & 1) != 0) | tl.full((CHANNELS, ROWS), False, tl.int1)
-        column_weight = tl.zeros((CHANNELS, ROWS), tl.float64)
+        cell_begin = tl.load(row_cell_offsets + rows, row_live, other=0)[:, None, :]
+        cell_limit = tl.load(row_cell_offsets + rows + 1, row_live, other=0)[:, None, :]
+        zeros = tl.zeros((TASKS, CHANNELS, ROWS), tl.int64)
+        piece_depth = depth[:, None, None] + zeros
+        piece_leaves = tl.where(live, tl.minimum(tl.maximum(width - column_origin, 0), span)[:, None, None], 0)
+        piece_origin = column_origin[:, None, None] + zeros
+        multiplier = tl.full((TASKS, CHANNELS, ROWS), 1.0, tl.float32)
+        detail = ((orientation[:, None, None] & 1) != 0) | tl.full((TASKS, CHANNELS, ROWS), False, tl.int1)
+        column_weight = tl.zeros((TASKS, CHANNELS, ROWS), tl.float64)
         while tl.sum((piece_leaves > 0).to(tl.int32)) > 0:
             piece_stop, weight, next_depth, next_leaves, next_origin, next_multiplier = haar_axis_weight_piece_tl(
                 piece_depth, piece_leaves, piece_origin, multiplier, detail,
             )
             piece_live = live & (piece_leaves > 0)
             upper = _text_column_integral_tl(
-                piece_stop, cell_begin, cell_limit, piece_live, channel[:, None],
-                native_columns, density, moments, shift_x, offset_x, scale, width, scene_width,
+                piece_stop, cell_begin, cell_limit, piece_live, channel[None, :, None],
+                native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
+                scale[:, None, None], width[:, None, None], scene_width[:, None, None],
             )
             lower = _text_column_integral_tl(
-                piece_origin, cell_begin, cell_limit, piece_live, channel[:, None],
-                native_columns, density, moments, shift_x, offset_x, scale, width, scene_width,
+                piece_origin, cell_begin, cell_limit, piece_live, channel[None, :, None],
+                native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
+                scale[:, None, None], width[:, None, None], scene_width[:, None, None],
             )
             column_weight += (upper - lower) * weight.to(tl.float64)
             piece_depth, piece_leaves, piece_origin, multiplier = next_depth, next_leaves, next_origin, next_multiplier
-            detail = tl.full((CHANNELS, ROWS), False, tl.int1)
-        accumulated += tl.where(live, row_weight.to(tl.float64) * column_weight, 0.0)
-        row += ROWS * PARTS
-    contribution = tl.sum(accumulated, 1) * (foreground_channel - background).to(tl.float64)
-    if part == 0:
-        background_row = haar_axis_interval_weight_sum_tl(basis_round, basis_row, (orientation & 2) != 0, 0, height, height, level)
-        background_column = haar_axis_interval_weight_sum_tl(basis_round, basis_column, (orientation & 1) != 0, 0, width, width, level)
-        contribution += (background * background_row * background_column).to(tl.float64)
-    tl.store(partial_values + (selected * PARTS + part) * 3 + channel, contribution, live_channel)
-
-
-@triton.jit(do_not_specialize=["selected_count"])
-def _finish_text_haar_rows_kernel(partials, output, selected_count, PARTS: tl.constexpr, BLOCK: tl.constexpr):
-    scalar = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    selected = scalar // 3
-    channel = scalar % 3
-    part = tl.arange(0, PARTS)
-    values = tl.load(partials + (selected[:, None] * PARTS + part[None, :]) * 3 + channel[:, None], selected[:, None] < selected_count, other=0)
-    tl.store(output + scalar, tl.sum(values, 1), selected < selected_count)
+            detail = tl.full((TASKS, CHANNELS, ROWS), False, tl.int1)
+        contribution = tl.sum(tl.where(live, row_weight.to(tl.float64) * column_weight, 0.0), 2)
+        foreground = tl.load(scene_values + scene + 1, active_task, other=0)
+        foreground_channel = ((foreground[:, None] >> (channel[None, :] * 8)) & 255).to(tl.float32) / 255.0
+        live_channel = active_task[:, None] & (channel[None, :] < 3)
+        background = tl.load(solid_rgb + document[:, None] * 3 + channel[None, :], live_channel, other=0).to(tl.float32) / 255.0
+        contribution *= (foreground_channel - background).to(tl.float64)
+        tl.atomic_add(values + selected[:, None] * 3 + channel[None, :], contribution, live_channel, sem="relaxed")
+        task += tl.num_programs(0) * TASKS
 
 
 def _index_text_native_cells(
@@ -501,22 +530,31 @@ def materialize_requested_text_haar_values(
     if selected_values.shape[0] == 0:
         return selected_values
     native_cells = analysis.native_cells
-    parts = 8
-    partials = torch.empty((request.addresses.shape[0], parts, 3), dtype=torch.float64, device=selected_values.device)
-    _text_haar_rows_kernel[(max(request.addresses.shape[0], 1), parts)](
-        request.document_ids, request.addresses, request.addresses.shape[0],
+    count = request.addresses.shape[0]
+    row_ranges = torch.empty((count, 2), dtype=torch.int64, device=selected_values.device)
+    tile_prefix = torch.empty(count + 1, dtype=torch.int64, device=selected_values.device)
+    values = torch.empty((count, 3), dtype=torch.float64, device=selected_values.device)
+    _count_text_haar_row_tiles_kernel[(triton.cdiv(count, 128),)](
+        request.document_ids, request.addresses, count,
         analysis.native_cell_index.document_row_offsets,
+        analysis.native_cell_index.row_coordinates,
+        scene.integer_values, scene.integer_offsets, solid_rgb_uint8,
+        analysis.query_grid_sizes, analysis.level_counts, row_ranges, tile_prefix, values,
+        SELECTED=128, CHANNELS=4, ROWS=32, num_warps=8,
+    )
+    torch.cumsum(tile_prefix[1:], dim=0, out=tile_prefix[1:])
+    _text_haar_row_tiles_kernel[(1024,)](
+        request.document_ids, request.addresses, count, row_ranges, tile_prefix,
         analysis.native_cell_index.row_coordinates,
         analysis.native_cell_index.row_cell_offsets,
         native_cells.native_columns, native_cells.density, analysis.column_moments,
         scene.integer_values, scene.integer_offsets, solid_rgb_uint8,
-        analysis.query_grid_sizes, analysis.level_counts, partials,
-        CHANNELS=4, ROWS=32, PARTS=parts, num_warps=4,
+        analysis.query_grid_sizes, analysis.level_counts, values,
+        TASKS=4, CHANNELS=4, ROWS=32, num_warps=8,
     )
-    _finish_text_haar_rows_kernel[(max(triton.cdiv(selected_values.numel(), 256), 1),)](
-        partials, selected_values, request.addresses.shape[0], PARTS=parts, BLOCK=256,
-    )
+    selected_values.copy_(values)
     return selected_values
+
 
 
 __all__ = [
