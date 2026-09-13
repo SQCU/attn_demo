@@ -339,9 +339,11 @@ __all__ = [
     "float_range",
     "integer_range",
     "mix_uint64",
+    "mix_uint64_tl",
     "mixed_stream_seed",
     "packed_owner_ids",
     "packed_owner_local_positions",
     "right_closed_counter_uniforms",
+    "right_closed_counter_uniforms_tl",
     "unsigned_remainder",
 ]

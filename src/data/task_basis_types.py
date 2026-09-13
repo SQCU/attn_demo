@@ -121,6 +121,24 @@ class Selection(NamedTuple, Generic[PDFValue, BudgetValue]):
     pdf: PDFValue
     budget: BudgetValue
 
+    def __eq__(self, other):
+        if not isinstance(other, Selection):
+            return NotImplemented
+        return type(self.pdf) is type(other.pdf) and tuple.__eq__(self, other)
+
+    def __ne__(self, other):
+        equal = self.__eq__(other)
+        return NotImplemented if equal is NotImplemented else not equal
+
+    def __hash__(self):
+        return hash((type(self.pdf), *self))
+
+
+def same_pdf(left: PDF, right: PDF) -> bool:
+    """Sum-case identity is part of equality, including empty unit products."""
+
+    return type(left) is type(right) and left == right
+
 
 class TaskBasisSource(NamedTuple):
     """One configured source, its opened relation, and sampled coefficient plan."""
@@ -185,4 +203,5 @@ __all__ = [
     "UniformPDF",
     "UniformBudget",
     "budget_interval",
+    "same_pdf",
 ]

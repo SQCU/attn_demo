@@ -74,6 +74,7 @@ from codec.task_basis_source_operations import (
     task_basis_evaluation_context,
 )
 from src.data.header import (
+    same_pdf,
     PackedBasisRows,
     PackedCoefficientPreconditioning,
     Selection,
@@ -883,7 +884,7 @@ def open_task_basis_checkpoint_evaluation_session(
     for population in populations:
         for coordinate in population.selection_coordinates:
             pdf = coordinate.selection.pdf
-            match pdf in pdfs:
+            match any(same_pdf(pdf, retained) for retained in pdfs):
                 case True:
                     pass
                 case False:

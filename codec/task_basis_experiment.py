@@ -14,6 +14,7 @@ from codec.task_basis_configuration import (
 from codec.task_basis_source_operations import open_task_basis_source
 from codec.task_basis_presentation import task_basis_selection_for_step
 from src.data.header import (
+    same_pdf,
     CurrentEpsilonPDF,
     FrozenEpsilonPDF,
     LogLinearPDF,
@@ -85,7 +86,7 @@ def resolve_pdf_runtime(
 ) -> object:
     """Resolve runtime state by full PDF-product equality."""
 
-    match tuple(runtime for runtime in runtimes if runtime.pdf == pdf):
+    match tuple(runtime for runtime in runtimes if same_pdf(runtime.pdf, pdf)):
         case (PDFRuntime(_, runtime),):
             return runtime
         case malformed:

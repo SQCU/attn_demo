@@ -132,10 +132,12 @@ from .source_sampling import (
     float_range,
     integer_range,
     mix_uint64,
+    mix_uint64_tl,
     mixed_stream_seed,
     packed_owner_ids,
     packed_owner_local_positions,
     right_closed_counter_uniforms,
+    right_closed_counter_uniforms_tl,
     unsigned_remainder,
 )
 from .basis_rows import (
@@ -312,6 +314,7 @@ from .model_tensor_packets import (
     task_basis_encoder_packet,
 )
 from .task_basis_types import (
+    same_pdf,
     Budget,
     CurrentEpsilonPDF,
     FrozenEpsilonPDF,
@@ -636,6 +639,7 @@ __all__ = [
     "dyadic_product_schedule",
     "exclusive_prefix_offsets",
     "mix_uint64",
+    "mix_uint64_tl",
     "mixed_stream_seed",
     "mixed_radix_coordinates",
     "mixed_radix_ordinals",
@@ -682,6 +686,8 @@ __all__ = [
     "critical_epsilon_field",
     "refinement_topology",
     "right_closed_counter_uniforms",
+    "right_closed_counter_uniforms_tl",
+    "same_pdf",
     "refinement_schedule_event_rows",
     "schedule_morton_ranks",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
