@@ -38,6 +38,15 @@ class TextNativeCellDensityRelation(NamedTuple):
     logical_count: torch.Tensor
 
 
+class TextNativeCoveragePlan(NamedTuple):
+    """One counted glyph relation and its compact host dispatch projection."""
+
+    glyph_offsets: torch.Tensor
+    candidate_prefix: torch.Tensor
+    document_glyph_offsets: tuple[int, ...]
+    document_candidate_offsets: tuple[int, ...]
+
+
 class TextNativeCoverageArena:
     """Reusable physical storage, independent of coefficient-row policy."""
 
@@ -193,7 +202,7 @@ def _count_glyph_coverage_kernel(
 
 
 @triton.jit(
-    do_not_specialize=["documents"],
+    do_not_specialize=["documents", "glyph_count", "candidate_count", "candidate_capacity"],
 )
 def _emit_native_cell_density_kernel(
     scene_integer_values,
@@ -219,8 +228,8 @@ def _emit_native_cell_density_kernel(
     BLOCK: tl.constexpr,
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    candidates = tl.load(candidate_count)
-    glyphs = tl.load(glyph_count)
+    candidates = candidate_count
+    glyphs = glyph_count
     physical = candidate < candidate_capacity
     live = physical & (candidate < candidates)
     glyph = find_inclusive_prefix(
@@ -294,17 +303,17 @@ def _emit_native_cell_density_kernel(
     )
 
 
-def reduce_authored_text_native_cell_densities(
+def count_authored_text_native_coverage(
     scene: AuthoredTextScene,
     artifact: TextSceneArtifact,
     arena: TextNativeCoverageArena,
-) -> TextNativeCellDensityRelation:
-    """Reduce coverage in reusable counted storage without host-sized reads."""
+) -> TextNativeCoveragePlan:
+    """Count the authored group once before binding native storage intervals."""
 
     documents = scene.integer_offsets.shape[0] - 1
     # Authored scene allocation reserves ``15 + 3G`` integers per document.
     # Its physical extent is therefore the CPU-authored glyph-row bound; the
-    # exact live glyph and coverage counts remain device scalars throughout.
+    # exact counts are projected once per group for physical interval dispatch.
     glyph_capacity = max(
         (scene.integer_values.shape[0] - 15 * documents) // 3,
         1,
@@ -339,11 +348,52 @@ def reduce_authored_text_native_cell_densities(
         num_warps=4,
     )
     torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
+    candidate_offsets = torch.cat((candidate_prefix.new_zeros(1), candidate_prefix))
+    document_candidates = candidate_offsets.index_select(0, glyph_offsets)
+    offsets = torch.stack((glyph_offsets, document_candidates), dim=1).to(device="cpu").tolist()
+    return TextNativeCoveragePlan(
+        glyph_offsets,
+        candidate_prefix,
+        tuple(row[0] for row in offsets),
+        tuple(row[1] for row in offsets),
+    )
+
+
+def select_text_native_coverage_interval(
+    plan: TextNativeCoveragePlan,
+    begin: int,
+    limit: int,
+) -> TextNativeCoveragePlan:
+    """Project one counted interval without discovering device sizes again."""
+
+    glyph_begin, glyph_limit = plan.document_glyph_offsets[begin], plan.document_glyph_offsets[limit]
+    candidate_begin = plan.document_candidate_offsets[begin]
+    return TextNativeCoveragePlan(
+        plan.glyph_offsets[begin:limit + 1] - glyph_begin,
+        plan.candidate_prefix[glyph_begin:glyph_limit] - candidate_begin,
+        tuple(value - glyph_begin for value in plan.document_glyph_offsets[begin:limit + 1]),
+        tuple(value - candidate_begin for value in plan.document_candidate_offsets[begin:limit + 1]),
+    )
+
+
+def reduce_authored_text_native_cell_densities(
+    scene: AuthoredTextScene,
+    artifact: TextSceneArtifact,
+    arena: TextNativeCoverageArena,
+    coverage: TextNativeCoveragePlan,
+) -> TextNativeCellDensityRelation:
+    """Emit and reduce only the actual counted coverage of one interval."""
+
+    documents = scene.integer_offsets.shape[0] - 1
+    glyph_offsets = coverage.glyph_offsets
+    candidate_prefix = coverage.candidate_prefix
+    candidates = coverage.document_candidate_offsets[-1]
+    glyphs = coverage.document_glyph_offsets[-1]
     arena.ensure_candidate_capacity(
         scene.integer_values,
-        required_capacity=scene.native_coverage_capacity,
+        required_capacity=candidates,
     )
-    candidate_capacity = max(scene.native_coverage_capacity, 1)
+    candidate_capacity = max(candidates, 1)
     candidate_documents = arena.candidate_documents[:candidate_capacity]
     candidate_rows = arena.candidate_rows[:candidate_capacity]
     candidate_columns = arena.candidate_columns[:candidate_capacity]
@@ -365,8 +415,8 @@ def reduce_authored_text_native_cell_densities(
         candidate_columns,
         candidate_density,
         documents,
-        glyph_offsets[-1],
-        candidate_prefix[-1],
+        glyphs,
+        candidates,
         candidate_capacity,
         INACTIVE_DOCUMENT=_INACTIVE_DOCUMENT,
         OPTICAL_DENSITY_MASK=_TEXT_OPTICAL_DENSITY_MASK,
@@ -401,6 +451,9 @@ def reduce_authored_text_native_cell_densities(
 
 
 __all__ = [
+    "TextNativeCoveragePlan",
+    "count_authored_text_native_coverage",
+    "select_text_native_coverage_interval",
     "reduce_authored_text_native_cell_densities",
     "TextNativeCellDensityRelation",
     "TextNativeCoverageArena",

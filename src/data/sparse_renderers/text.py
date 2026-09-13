@@ -52,7 +52,6 @@ class AuthoredTextScene(NamedTuple):
 
     integer_values: torch.Tensor
     integer_offsets: torch.Tensor
-    native_coverage_capacity: int
 
 
 class TextAuthoringArena:
@@ -67,9 +66,7 @@ class TextAuthoringArena:
 
     def prepare(
         self,
-        record_values: torch.Tensor,
         record_offsets: torch.Tensor,
-        artifact: TextSceneArtifact,
         device: torch.device,
     ) -> tuple[AuthoredTextScene, TextLayoutWorkspace]:
         """Return exact arena views from CPU-authored record geometry."""
@@ -115,18 +112,10 @@ class TextAuthoringArena:
             integer_offsets,
             non_blocking=device.type == "cuda",
         )
-        codepoints = record_values.to(torch.int64).sub(32).clamp(0, 94)
-        native_coverage_capacity = int(
-            artifact.maximum_codepoint_coverage_counts.index_select(
-                0,
-                codepoints,
-            ).sum()
-        )
         return (
             AuthoredTextScene(
                 self.integer_values[:integer_capacity],
                 scene_offsets,
-                native_coverage_capacity,
             ),
             self.layout.prepare(record_offsets, device),
         )

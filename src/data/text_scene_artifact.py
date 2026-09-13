@@ -42,8 +42,6 @@ class TextSceneArtifact(NamedTuple):
     chromatic_delays: torch.Tensor
     chromatic_probability: torch.Tensor
     chromatic_contrast: torch.Tensor
-    maximum_codepoint_coverage_counts: torch.Tensor
-    maximum_codepoint_coverage_count: int
 
 
 def lower_text_scene_artifact(
@@ -72,13 +70,6 @@ def lower_text_scene_artifact(
     coverage_offsets = glyphs.glyph_phase_coverage_offsets.reshape(-1).to(
         torch.int64
     )
-    phase_coverage_counts = coverage_offsets.diff().reshape(
-        glyphs.face_count * glyphs.size_count,
-        glyphs.codepoint_count,
-        glyphs.phase_count,
-    )
-    maximum_codepoint_coverage_counts = phase_coverage_counts.amax(dim=(0, 2))
-
     return TextSceneArtifact(
         font_sizes=font_sizes.to(device, dtype=torch.int64, non_blocking=True),
         glyph_advances_q6=(
@@ -120,10 +111,6 @@ def lower_text_scene_artifact(
             (source.chromatic_contrast,),
             dtype=torch.float32,
             device=device,
-        ),
-        maximum_codepoint_coverage_counts=maximum_codepoint_coverage_counts,
-        maximum_codepoint_coverage_count=int(
-            maximum_codepoint_coverage_counts.max()
         ),
     )
 

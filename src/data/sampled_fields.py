@@ -37,6 +37,7 @@ class BytePartition(NamedTuple):
     """One capacity-bounded ordered document partition."""
 
     document_intervals: tuple[tuple[int, int], ...]
+    byte_capacity: int
 
 
 class RowRoute(NamedTuple):
@@ -90,7 +91,7 @@ def byte_partitions(
                 limit += 1
             intervals.append((begin, limit))
             begin = limit
-        partitions.append(BytePartition(tuple(intervals)))
+        partitions.append(BytePartition(tuple(intervals), byte_capacity))
         count_begin += values.shape[0]
     return tuple(partitions)
 

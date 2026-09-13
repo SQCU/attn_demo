@@ -28,7 +28,12 @@ from .text_scene_artifact import (
 from .text_requested_haar import (
     compile_text_haar_analysis_plan,
 )
-from .text_native_coverage_triton import TextNativeCoverageArena
+from .text_native_coverage_triton import (
+    TextNativeCoverageArena,
+    TextNativeCoveragePlan,
+    count_authored_text_native_coverage,
+    select_text_native_coverage_interval,
+)
 from .sparse_renderers.text import (
     AuthoredTextScene,
     PackedTextRecords,
@@ -113,6 +118,7 @@ class TinyStoriesSource(NamedTuple):
     scene_artifact: TextSceneArtifact
     authoring_arena: TextAuthoringArena
     coverage_arena: TextNativeCoverageArena
+    acquisition: TinyStoriesAcquisitionWorkspace
 
 
 class TinyStoriesAuthoredSceneSchedule(NamedTuple):
@@ -153,6 +159,44 @@ class TinyStoriesHaarSourcePlan(NamedTuple):
 
     schedule: TinyStoriesSourceSchedule
     acquisition_byte_counts: torch.Tensor
+
+
+class TinyStoriesAcquisitionWorkspace:
+    """The active selected schedule's authored scene and counted coverage."""
+
+    def __init__(self) -> None:
+        self.plan: TinyStoriesHaarSourcePlan | None = None
+        self.scene: AuthoredTextScene | None = None
+        self.coverage: TextNativeCoveragePlan | None = None
+
+    def prepare(
+        self,
+        source: TinyStoriesSource,
+        plan: TinyStoriesHaarSourcePlan,
+        device: torch.device,
+    ) -> None:
+        if self.plan is plan:
+            return
+        self.plan = None
+        self.scene = _author_tinystories_text(source, plan.schedule, device)
+        self.coverage = count_authored_text_native_coverage(
+            self.scene, source.scene_artifact, source.coverage_arena,
+        )
+        self.plan = plan
+
+
+def prepare_tinystories_haar_acquisition(
+    source: TinyStoriesSource,
+    plan: TinyStoriesHaarSourcePlan,
+    device: torch.device,
+) -> torch.Tensor:
+    """Bind actual native work after selection and one packed scene authoring."""
+
+    source.acquisition.prepare(source, plan, device)
+    offsets = torch.tensor(source.acquisition.coverage.document_candidate_offsets, dtype=torch.int64)
+    # Keep the existing conservative per-candidate scratch charge; replace
+    # the all-font, all-codepoint maximum by the actual authored occurrences.
+    return plan.acquisition_byte_counts + 1024 * offsets.diff()
 
 
 def _rgb(value: object, scope: str) -> RGB:
@@ -404,6 +448,7 @@ def open_tinystories_source(
         scene_artifact,
         TextAuthoringArena(),
         TextNativeCoverageArena(),
+        TinyStoriesAcquisitionWorkspace(),
     )
 
 
@@ -600,17 +645,11 @@ def plan_tinystories_haar_source(
     record_byte_counts = (
         schedule.records.byte_stops - schedule.records.byte_starts
     ).to(torch.int64)
-    candidate_counts = record_byte_counts.clamp_min(1) * (
-        source.scene_artifact.maximum_codepoint_coverage_count
-    )
     return TinyStoriesHaarSourcePlan(
         schedule,
-        # A common byte charge for raw transport, authored-scene integers,
-        # sparse native-cell/index storage, and its radix-reduction workspace.
-        # The 1024-byte candidate charge conservatively covers all retained
-        # int64 triples, scalar densities, doubled arenas, reduction scratch,
-        # and the 24-byte-per-native-cell shifted column integral relation.
-        4096 + 64 * record_byte_counts + 1024 * candidate_counts,
+        # Compact record/layout storage. Native coverage is counted after
+        # selection, before its independent physical allocation is bound.
+        4096 + 64 * record_byte_counts,
     )
 
 
@@ -674,9 +713,7 @@ def _author_tinystories_text(
         ),
     )
     scene, workspace = source.authoring_arena.prepare(
-        selected.values,
         selected.offsets,
-        source.scene_artifact,
         device,
     )
     author_text_scene(
@@ -711,7 +748,13 @@ def acquire_tinystories_haar_transform(
                 begin,
                 limit,
             )
-    scene = _author_tinystories_text(source, acquisition_schedule, device)
+    source.acquisition.prepare(source, plan, device)
+    scene = source.acquisition.scene._replace(
+        integer_offsets=source.acquisition.scene.integer_offsets[begin:limit + 1],
+    )
+    coverage = select_text_native_coverage_interval(
+        source.acquisition.coverage, begin, limit,
+    )
     query = acquisition_schedule.geometry.initial_query
     analysis = compile_text_haar_analysis_plan(
         scene,
@@ -725,6 +768,7 @@ def acquire_tinystories_haar_transform(
             non_blocking=device.type == "cuda",
         ),
         source.coverage_arena,
+        coverage,
     )
     return TextHaarTransform(
         scene,
@@ -738,6 +782,7 @@ def acquire_tinystories_haar_transform(
 
 
 __all__ = [
+    "prepare_tinystories_haar_acquisition",
     "acquire_tinystories_haar_transform",
     "compile_tinystories_geometry_schedule",
     "compile_tinystories_source_schedule",

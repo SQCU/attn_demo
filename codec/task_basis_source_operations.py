@@ -208,6 +208,7 @@ from src.data.tinystories_source import (
     TinyStoriesSource,
     open_tinystories_source,
     plan_tinystories_haar_source,
+    prepare_tinystories_haar_acquisition,
     tinystories_source_configuration_from_mapping,
 )
 from src.dnn.modules.task_basis_operations import (
@@ -531,6 +532,29 @@ def release_task_basis_acquisition_workspace_(
     workspace.transform = None
 
 
+def _realize_source_acquisition_route(
+    source: object,
+    plan: HaarTaskBasisSourcePlan | FiniteProductSourcePlan,
+    route: RowRoute,
+    device: torch.device,
+) -> RowRoute:
+    """Bind source-authoring counts at the post-selection acquisition boundary."""
+
+    match source, plan:
+        case TinyStoriesSource(), HaarTaskBasisSourcePlan(source_authority=TinyStoriesHaarSourcePlan() as text_plan):
+            counts = prepare_tinystories_haar_acquisition(source, text_plan, device)
+            (partition,) = byte_partitions((counts,), route.partition.byte_capacity, "cpu")
+            return route._replace(
+                partition=partition,
+                row_intervals=route.row_intervals.new_tensor(tuple(
+                    (route.row_offsets[begin], route.row_offsets[limit])
+                    for begin, limit in partition.document_intervals
+                )).reshape(-1, 2),
+            )
+        case _:
+            return route
+
+
 def _acquire_selected_source_values_(
     destination: torch.Tensor,
     source_case: TaskBasisSourceCase,
@@ -542,6 +566,7 @@ def _acquire_selected_source_values_(
 ) -> None:
     """Acquire one selection into final storage through bounded intervals."""
 
+    route = _realize_source_acquisition_route(source, plan, route, device)
     for interval in route.partition.document_intervals:
         document_begin, document_limit = interval
         row_interval = (
@@ -1110,6 +1135,7 @@ def _prepare_edge_inputs(
             retain_terminal_source_form,
             device,
         )
+        route = _realize_source_acquisition_route(group.source, group.plan, route, device)
         covers = row_covers(route, maximum_rows_per_cover)
         for begin, limit, _, cover_values in task_basis_source_complete_value_covers(
             group,
@@ -2150,7 +2176,7 @@ def prepare_task_basis_sources(
         strict=True,
     )):
         complete_layout = layout.complete
-        route = layout.row_route
+        route = _realize_source_acquisition_route(group.source, group.plan, layout.row_route, device)
         complete_row_storage_positions = (
             complete_layout.prepared.input_serialized_row_positions.index_select(
                 0,

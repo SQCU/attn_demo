@@ -26,6 +26,7 @@ from .text_native_coverage_triton import (
     reduce_authored_text_native_cell_densities,
     TextNativeCellDensityRelation,
     TextNativeCoverageArena,
+    TextNativeCoveragePlan,
 )
 from .text_scene_artifact import TextSceneArtifact
 
@@ -460,11 +461,12 @@ def compile_text_haar_analysis_plan(
     query_grid_sizes: torch.Tensor,
     levels: torch.Tensor,
     coverage_arena: TextNativeCoverageArena,
+    coverage: TextNativeCoveragePlan,
 ) -> TextHaarAnalysisPlan:
     """Lower glyph coverage to cells without enumerating coefficients."""
 
     native_cells = reduce_authored_text_native_cell_densities(
-        scene, artifact, coverage_arena
+        scene, artifact, coverage_arena, coverage
     )
     sizes = query_grid_sizes.to(
         device=scene.integer_values.device, dtype=torch.int64
