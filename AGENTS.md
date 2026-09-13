@@ -103,6 +103,20 @@ Replace all callers with the shared implementation, then delete the old code.
 Do not leave aliases, forwarding wrappers, fallback branches, dead exports, or
 duplicated serializers, publishers, or evaluators.
 
+> lets treat this as a regression problem where several implementations were deduplicated but, for some contorted reason, a densely materializing and extremely sync/guard/wait pathological version was implicitly chosen as the remaining implementation after consolidation. that's simply not correct; there are implementatinos several orders of magnitude faster earlier in the commit history which were to be used for all similar tasks, and after consolidation the high performance implementations should survive...
+>
+> — User, 2026-09-13
+
+Treat consolidation performance failures as regressions against the historical
+high-performance implementations. Recover their algorithms into the shared
+owners for all applicable callers. Agreement of return schemas or numerical
+results alone does not establish a successful consolidation: inspect retained
+work, materialization, synchronization, and acquisition lifetimes. Historical
+source locations identify constructions to recover, not obsolete interfaces to
+restore. See `reports/2026-09-13-consolidation-regression-review.md` for the
+initial commit-level comparison and the distinction between repaired history
+and remaining work.
+
 > “are you writing hundreds of lines of code htat could have been *args, **kwargs? please fix all struct unloading and repacking pythonslop”
 >
 > “use structural pattern matching where relevant too”
