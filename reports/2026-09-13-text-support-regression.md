@@ -121,3 +121,17 @@ cells. Recovery must bind native document as the primary/scale operand and
 native row as the secondary/document operand, with corresponding output
 projection and the same inactive sentinel law. No different reduction kernel
 or post-hoc global sort is needed. This finding precedes the correction.
+
+**TEXT-OPAQUE-SCRATCH-CHARGE.** Actual coverage counting removes the all-font
+bound, but the arbitrary 1024-byte charge still yields about three documents
+per native acquisition in the first counted capture. The pinned reducer exposes
+its exact CUB workspace byte query. Bind an arena capacity once using that
+query plus the actual candidate, reduced-cell, index, and moment storage;
+partition occurrences against this realized capacity, keeping the configured
+byte budget. Repeated allocator doubling must not inflate this bound.
+
+**PREFIX-HOST-SCALAR-COPY.** The shared exclusive-prefix constructor initializes
+its CUDA boundary with Python indexed scalar assignment (`offsets[0] = 0`).
+This admits a host scalar copy in a repeatedly invoked construction. Use the
+existing device fill operation on its one-element view. Capture counts, rather
+than a source-only claim, will establish the synchronization reduction.
