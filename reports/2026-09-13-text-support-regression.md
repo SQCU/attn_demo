@@ -110,3 +110,14 @@ glyph relation per active source plan, transfer one compact document-offset
 relation per group, and bind native acquisition intervals to actual coverage.
 No source is read before its selection (or complete epsilon estimator demand).
 The shared physical byte capacity and 320-document model cover remain intact.
+
+**TEXT-REDUCER-KEY-ORDER.** The first counted-group run (`bef76c21`) exposes
+incorrect multi-document values (large, unstable training loss), hidden by the
+previous singleton partition. Inspection of pinned dc_attention
+`sparse_keyed_segmented_reduce.cu` shows stable sorts in ordinal, document,
+then scale order: its output is scale-major, despite the Python docstring.
+Text passes native row as scale, but its row index assumes document-major
+cells. Recovery must bind native document as the primary/scale operand and
+native row as the secondary/document operand, with corresponding output
+projection and the same inactive sentinel law. No different reduction kernel
+or post-hoc global sort is needed. This finding precedes the correction.
