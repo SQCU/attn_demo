@@ -1,0 +1,37 @@
+{
+  "imports": [
+    {
+      "merge": "configs/dragon_publication_r3_20260913.json"
+    }
+  ],
+  "name": "dragon_publication_r4_20260913",
+  "checkpoint": {
+    "directory": "runs/dragon_publication_r4_20260913"
+  },
+  "telemetry": {
+    "path": "runs/dragon_publication_r4_20260913/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/dragon_publication_r4_20260913",
+    "members": {
+      "haar_dragon": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "current_epsilon_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              5000000,
+              5000001,
+              5000002,
+              5000003,
+              5000004,
+              5000005
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1170,6 +1170,11 @@ def _weighted_row_race_keys(
 
 
 @triton.jit
+def _segment_cost_sum_tl(left_owner, left_cost, right_owner, right_cost):
+    return right_owner, tl.where(left_owner == right_owner, left_cost + right_cost, right_cost)
+
+
+@triton.jit
 def _activation_costs_kernel(offsets, documents, ranks, costs, floor, floor_costs, activation_costs, count, BLOCK: tl.constexpr):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = row < count
@@ -1179,7 +1184,12 @@ def _activation_costs_kernel(offsets, documents, ranks, costs, floor, floor_cost
     mandatory = tl.load(floor + row, live, other=0).to(tl.int1)
     begin = tl.load(offsets + document, live, other=0)
     limit = tl.load(offsets + document + 1, live, other=0)
-    tl.atomic_add(floor_costs + document, cost, live & mandatory, sem="relaxed")
+    _, floor_sum = tl.associative_scan(
+        (document, tl.where(live & mandatory, cost, 0)), 0, _segment_cost_sum_tl,
+    )
+    next_document = tl.load(documents + row + 1, row + 1 < count, other=-1)
+    terminal = live & ((document != next_document) | (tl.arange(0, BLOCK) == BLOCK - 1))
+    tl.atomic_add(floor_costs + document, floor_sum, terminal & (floor_sum != 0), sem="relaxed")
     tl.atomic_add(activation_costs + begin + rank, cost, live & ~mandatory & (rank < limit - begin), sem="relaxed")
 
 

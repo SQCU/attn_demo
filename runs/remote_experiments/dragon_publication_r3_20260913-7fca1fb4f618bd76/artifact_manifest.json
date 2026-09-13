@@ -1,0 +1,69 @@
+{
+  "artifacts": [
+    {
+      "path": "runs/dragon_publication_r3_20260913/cuda_profile.nsys-rep",
+      "sha256": "fc83b1b884836b8d90eff86cd566e5f733862844bca6a4f451e71f6d28b7a471",
+      "size": 2854703
+    },
+    {
+      "path": "runs/dragon_publication_r3_20260913/final.pt",
+      "sha256": "6eb5b4ea11b37ef9f965b26d0b09bcb5bb1866c836ea2f36784229d3c244c855",
+      "size": 10525443
+    },
+    {
+      "path": "runs/dragon_publication_r3_20260913/initial.pt",
+      "sha256": "725f519ee5aedfbe1a923c4b76dd667e3b6c855c65fcf281456b8d1bdca5502d",
+      "size": 2113421
+    },
+    {
+      "path": "runs/dragon_publication_r3_20260913/middle.pt",
+      "sha256": "1aae8d23960eb1c692042388172934bdd33882e4b8672bc6c2f4ebaa326e215e",
+      "size": 10525443
+    },
+    {
+      "path": "runs/dragon_publication_r3_20260913/training.jsonl",
+      "sha256": "8b332abaaf81c420461d170b69a46c5512e8622f92711015ec42f3962222b265",
+      "size": 1808
+    },
+    {
+      "path": "figures/training_evidence/dragon_publication_r3_20260913/evaluation_series.json",
+      "sha256": "4f1747c0440c170929b78724fe8fba1cdfca8ad800e38ea665095ce29c674c12",
+      "size": 261
+    },
+    {
+      "path": "runs/remote_experiments/dragon_publication_r3_20260913-7fca1fb4f618bd76/workload.log",
+      "sha256": "245cd1f6ff83912e62e6cc3cd6b4c30ca07fae78c87bc18a6438efe4a1df0389",
+      "size": 5144
+    },
+    {
+      "path": "runs/remote_experiments/dragon_publication_r3_20260913-7fca1fb4f618bd76/producer_exit",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "size": 2
+    }
+  ],
+  "command": [
+    "env",
+    "CUDA_VISIBLE_DEVICES=0",
+    "nsys",
+    "profile",
+    "--trace=cuda,nvtx",
+    "--sample=none",
+    "--cpuctxsw=none",
+    "--output=runs/dragon_publication_r3_20260913/cuda_profile",
+    ".venv/bin/python",
+    "tools/run_sit_task_basis_training.py",
+    "configs/dragon_publication_r3_20260913.json"
+  ],
+  "generated_at": "2026-09-13T23:39:04.279800+00:00",
+  "invocation_sha256": "7fca1fb4f618bd76a3fda125603158571750befdfb7619be15113a47468af77a",
+  "job_directory": "runs/remote_experiments/dragon_publication_r3_20260913-7fca1fb4f618bd76",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "producer_returncode": 1,
+  "retained_roots": [
+    "runs/dragon_publication_r3_20260913",
+    "figures/training_evidence/dragon_publication_r3_20260913"
+  ],
+  "schema": "attn-demo.remote-artifact-manifest/v1",
+  "source_revision": "fae9dbab7609b59c85b642b8cf8bc7ed357f0fe3",
+  "source_worktree_status": ""
+}
