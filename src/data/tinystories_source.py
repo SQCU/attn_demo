@@ -189,14 +189,34 @@ def prepare_tinystories_haar_acquisition(
     source: TinyStoriesSource,
     plan: TinyStoriesHaarSourcePlan,
     device: torch.device,
+    byte_capacity: int,
 ) -> torch.Tensor:
     """Bind actual native work after selection and one packed scene authoring."""
 
     source.acquisition.prepare(source, plan, device)
     offsets = torch.tensor(source.acquisition.coverage.document_candidate_offsets, dtype=torch.int64)
-    # Keep the existing conservative per-candidate scratch charge; replace
-    # the all-font, all-codepoint maximum by the actual authored occurrences.
-    return plan.acquisition_byte_counts + 1024 * offsets.diff()
+    arena = source.coverage_arena
+    authoring = source.authoring_arena
+    retained_bytes = sum(
+        field.numel() * field.element_size()
+        for field in (
+            authoring.integer_values, authoring.integer_offsets,
+            *authoring.layout.storage,
+            arena.glyph_offsets, arena.glyph_candidate_counts,
+            arena.glyph_candidate_prefix,
+        )
+    ) + 16 * plan.schedule.records.sample_ids.shape[0]
+    capacity = arena.bind_working_set_capacity(
+        source.acquisition.scene.integer_values,
+        max(byte_capacity - retained_bytes, 1),
+    )
+    # Lift occurrence capacity into the shared byte partition's units. The
+    # ceiling makes every admitted interval fit the realized native capacity.
+    return torch.div(
+        offsets.diff() * byte_capacity + capacity - 1,
+        capacity,
+        rounding_mode="floor",
+    )
 
 
 def _rgb(value: object, scope: str) -> RGB:

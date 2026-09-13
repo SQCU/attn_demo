@@ -17,7 +17,7 @@ def exclusive_prefix_offsets(counts: torch.Tensor) -> torch.Tensor:
         dtype=counts.dtype,
         device=counts.device,
     )
-    offsets[0] = 0
+    offsets[:1].zero_()
     torch.cumsum(counts, dim=0, out=offsets[1:])
     return offsets
 

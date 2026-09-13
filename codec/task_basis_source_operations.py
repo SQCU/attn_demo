@@ -542,7 +542,9 @@ def _realize_source_acquisition_route(
 
     match source, plan:
         case TinyStoriesSource(), HaarTaskBasisSourcePlan(source_authority=TinyStoriesHaarSourcePlan() as text_plan):
-            counts = prepare_tinystories_haar_acquisition(source, text_plan, device)
+            counts = prepare_tinystories_haar_acquisition(
+                source, text_plan, device, route.partition.byte_capacity,
+            )
             (partition,) = byte_partitions((counts,), route.partition.byte_capacity, "cpu")
             return route._replace(
                 partition=partition,

@@ -54,6 +54,8 @@ class TextNativeCoverageArena:
         self.document_capacity = 0
         self.glyph_capacity = 0
         self.candidate_capacity = 0
+        self.bound_byte_capacity = 0
+        self.bound_candidate_capacity = 0
 
     def ensure_glyph_capacity(
         self,
@@ -97,11 +99,7 @@ class TextNativeCoverageArena:
         required_capacity = max(required_capacity, 1)
         if required_capacity <= self.candidate_capacity:
             return
-        self.candidate_capacity = max(
-            required_capacity,
-            self.candidate_capacity * 2,
-            1,
-        )
+        self.candidate_capacity = required_capacity
         integers = torch.empty(
             self.candidate_capacity,
             dtype=torch.int64,
@@ -126,6 +124,42 @@ class TextNativeCoverageArena:
             self.candidate_documents,
             self.candidate_density,
         )
+
+
+    def bind_working_set_capacity(
+        self,
+        reference: torch.Tensor,
+        byte_capacity: int,
+    ) -> int:
+        """Realize bounded native storage using the reducer's exact size query."""
+
+        if self.bound_byte_capacity != byte_capacity:
+            self.ensure_candidate_capacity(reference, required_capacity=1)
+            # Expanded views supply shapes to the native metadata-only query;
+            # no candidate data or query raster is allocated during the search.
+            integer = self.candidate_documents[:1]
+            density = self.candidate_density[:1]
+            low, high = 1, max(byte_capacity // 104, 1)
+            while low < high:
+                middle = (low + high + 1) // 2
+                workspace_bytes = torch.ops.dc_attention.sparse_keyed_segmented_reduce_workspace_bytes(
+                    integer.expand(middle), density.expand(middle, 1),
+                )
+                # 64 bytes: candidate and reduced triples/densities.
+                # 40 bytes: retained row index plus FP64 RGB moments; this
+                # exceeds the 32-byte transient indexing peak. Add terminals.
+                if 104 * middle + workspace_bytes + 32 <= byte_capacity:
+                    low = middle
+                else:
+                    high = middle - 1
+            self.bound_byte_capacity = byte_capacity
+            self.bound_candidate_capacity = low
+        if self.candidate_capacity != self.bound_candidate_capacity:
+            self.candidate_capacity = 0
+            self.ensure_candidate_capacity(
+                reference, required_capacity=self.bound_candidate_capacity,
+            )
+        return self.bound_candidate_capacity
 
 
 @triton.jit(do_not_specialize=["documents"])

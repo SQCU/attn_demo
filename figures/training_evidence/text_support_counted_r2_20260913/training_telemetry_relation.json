@@ -1,8 +1,8 @@
 {
   "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
-  "status": "in_progress",
-  "received_at": "2026-09-13T20:35:43.983381+00:00",
-  "invocation_sha256": "391ba69d175990398e8a83d0952fd6938b41a35de2668cde8a42cded5ba5a3bb",
+  "status": "complete",
+  "received_at": "2026-09-13T20:35:54.977193+00:00",
+  "invocation_sha256": null,
   "telemetry_prefix_sha256": "0be7c6c106d2df57334698b3c18f199eb426755b188b7791b4acd3ee16d0df85",
   "telemetry": "runs/text_support_counted_r2_20260913/training.jsonl",
   "series": [
