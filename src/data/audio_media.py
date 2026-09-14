@@ -127,8 +127,7 @@ def load_audio_media_population(
             "case": "audio_chirplet_codec_rate_authority_v1",
             "manifest_blob": str() as manifest_blob,
             "discovery": Mapping() as discovery,
-            **remaining,
-        } if not remaining:
+        }:
             pass
         case values:
             raise TypeError(f"unsupported audio source configuration {values!r}")

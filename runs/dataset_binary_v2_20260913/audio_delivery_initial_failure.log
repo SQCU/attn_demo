@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-continuation-20260913/tools/benchmark_audio_dataset_service.py", line 261, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-continuation-20260913/tools/benchmark_audio_dataset_service.py", line 129, in main
+    population = load_audio_media_population(*authority)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-continuation-20260913/src/data/audio_media.py", line 134, in load_audio_media_population
+    raise TypeError(f"unsupported audio source configuration {values!r}")
+TypeError: unsupported audio source configuration {'case': 'audio_chirplet_codec_rate_authority_v1', 'manifest_blob': 'manifest.json', 'discovery': {'multicast_group': '239.77.12.1', 'multicast_port': 49850, 'discovery_timeout_seconds': 2.0, 'range_timeout_seconds': 10.0, 'range_retry_count': 5, 'desired_replica_count': 2, 'range_worker_count': 2, 'seed_endpoints': ['10.77.12.1:49860', '127.0.0.1:49860']}, 'rate_authority': {'case': 'opus_packet_reanalysis_v1', 'packet_manifest_blob': 'opus_donor_manifest.json', 'packet_blob': 'opus_donor_packets.bin', 'donor_discovery': {'multicast_group': '239.77.12.1', 'multicast_port': 49850, 'discovery_timeout_seconds': 2.0, 'range_timeout_seconds': 10.0, 'range_retry_count': 5, 'desired_replica_count': 2, 'range_worker_count': 2, 'seed_endpoints': ['127.0.0.1:49860', '10.77.12.1:49860']}, 'duration_classes_seconds': [2, 8, 16], 'configured_bitrates_bits_per_second': [16000, 32000, 64000, 128000], 'sampling_seed': 72517, 'decoder_timeout_seconds': 120.0}}
