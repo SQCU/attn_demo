@@ -14,3 +14,9 @@ Only the last GPU-completed optimizer update within 600 seconds is evaluated: st
 The corrected coefficient MSE is 19.6% below the baseline at budget, but the rendered results do **not** demonstrate readable text recovery. They remain dominated by a common colored lattice. The small positive edge-alignment gains are weak evidence of input dependence, not a structural-reconstruction success. OCR returns `oe` for target `joe` in one corrected image, but this isolated fragment does not establish recovery across the cohort. Neither arm reconstructs an exact OCR string. No OCR runtime failures occurred.
 
 The paired reconstructions and complete per-document statistics are in `figures/training_evidence/text_isowallclock_comparison_20260914/`. Targets retain their native shapes; the mismatched comparison uses only different identities with matching native geometry. No resize, cohort reselection, or over-budget update is used. There is no statistical replication.
+
+## Attention-refactored arm
+
+The same 600-second contract at runtime 7d0065a9 completes 10 in-budget updates / 6,400 images, compared with 3 / 1,920 in each earlier arm. The last retained update finishes at 558.5832 seconds. All 244 initialization tensors match exactly; only the run name differs in the serialized training contract.
+
+Coefficient MSE is 0.336527, OCR normalized edit distance 0.883333, and paired-minus-mismatched signed edge cosine 0.065275. The additional optimization produces more input-specific edge alignment but still no readable reconstructed text or exact OCR string. This arm precedes the subsequent checkpoint-publication optimization. The complete three-arm comparison is `figures/training_evidence/text_isowallclock_attention_comparison_20260914/`.

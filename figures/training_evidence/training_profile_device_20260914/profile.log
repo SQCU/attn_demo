@@ -1,0 +1,4 @@
+{'repeat': 0, 'documents': 16, 'preparation_seconds': 0.7877882793545723, 'joint_forward_backward_seconds': 12.452490778639913, 'backbone_calls': 16, 'objective': 6844363.5, 'selected_coefficient_rows': 56320}
+USDT:2026-09-14 19:33:17 741604:741604 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-14 19:33:20 741604:741604 SyncActivityProfilerHandler.cpp:59] profiler_stop
+{'repeat': 1, 'documents': 16, 'preparation_seconds': 0.29831054620444775, 'joint_forward_backward_seconds': 2.0807145684957504, 'backbone_calls': 16, 'objective': 6844364.0, 'selected_coefficient_rows': 56320}
