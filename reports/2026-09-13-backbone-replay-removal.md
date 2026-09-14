@@ -96,3 +96,15 @@ between full-backbone training and backbone-free autoembedding.
 
 No tests or pytest were added or run. All executed source revisions were
 committed and pushed before execution.
+
+All 198 manifest entries across the five executions match their retained local
+sizes and SHA-256 hashes, and all 198 are tracked in Git. The numerical ledger
+is `2026-09-13-backbone-replay-evidence.json`; model-state comparisons and the
+original stack/profile summaries are retained beside it. The production source
+is published as `34e09988`; later commits retain local evidence and receipts.
+
+After collection, all three temporary backbone runtime checkouts and the
+task-specific remote profile/transfer files were removed. The independent
+dataset service (PID 514451), its base environment and the unrelated VLLM
+process (PID 1373615) remain. Both temporary local controller checkouts were
+also removed after their evidence was incorporated into this repository.
