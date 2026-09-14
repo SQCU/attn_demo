@@ -45,5 +45,5 @@ de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transfo
 
 [tool.uv]
 override-dependencies = [
-    "dc-attention @ git+https://github.com/Dash-Crystal/dc-attention.git@a3032118739ddf0445d1ac5e7e1904df05b2539a",
+    "dc-attention @ git+https://github.com/Dash-Crystal/dc-attention.git@8f6fd040fe8573101234033787f1c765f9d02536",
 ]
