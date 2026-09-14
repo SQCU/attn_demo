@@ -1,0 +1,5 @@
+/home/bigboi/attn_demo-origin.git  (bare)
+1373615, 27816 MiB
+/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv
+State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess
+LISTEN 0      128          0.0.0.0:49860      0.0.0.0:*          
