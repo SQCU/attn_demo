@@ -1,0 +1,12 @@
+{
+  "checkpoints": [
+    "runs/text_isowallclock_baseline_20260914/initial.pt",
+    "runs/text_isowallclock_corrected_20260914/initial.pt"
+  ],
+  "model_tensor_count": 244,
+  "different_tensor_names": [],
+  "extra_corrected_tensor_names": [],
+  "identical_model_initialization": true,
+  "baseline_training_contract_sha256": "29ec32c72368776f7044ae0f4c91dc4ea9f04457b0948bf582313bf2bf92067f",
+  "corrected_training_contract_sha256": "faebfbc7701833ea42cdac9f3d27a55cd45c58d20df2920c07b2190b41ad8928"
+}
