@@ -51,6 +51,27 @@
       "warm_documents_per_second": 42.47362269127292,
       "warm_throughput_ratio_to_baseline": 1.290301521433763,
       "first_loss_relative_difference_to_baseline": 1.3554654302526975e-05
+    },
+    {
+      "name": "text_iteration_flash_warm_20260914",
+      "telemetry": "runs/text_iteration_flash_warm_20260914/training.jsonl",
+      "updates": 3,
+      "first_update_seconds": 98.8083832943812,
+      "first_update_loss": 6972051.0,
+      "warm_intervals": [
+        {
+          "seconds": 11.20419095735997,
+          "documents": 640
+        },
+        {
+          "seconds": 10.81788691971451,
+          "documents": 640
+        }
+      ],
+      "warm_mean_seconds": 11.01103893853724,
+      "warm_documents_per_second": 58.123488943453026,
+      "warm_throughput_ratio_to_baseline": 1.765727090432189,
+      "first_loss_relative_difference_to_baseline": 3.9588196693094654e-05
     }
   ]
 }
