@@ -50,6 +50,8 @@ Every sparse attention tile was labeled partially masked even when all its pairs
 
 Decoder input correspondence is now realized once and passed intact to materialization. The sorted-unique intersection already emits both sides in order, so its identity sort was removed. Decoder output requests are authored from continuous body positions, allowing direct lookup without two additional intersections. The resulting full-batch warm profile took 13.88293 seconds and made 448 `nonzero` calls rather than 496. All 212 gradient names remain; relative L2 difference against the full-tile revision is 0.00077021 and cosine 0.9999997034. This last profile omits the device event collector, so its small timing difference is not isolated to source changes. Variable-length patch expansion still synchronizes, and remaining GPU attention work is substantial.
 
+The retained full-batch gradients are nonzero through the actual reconstruction path. Coarsest/refined embedding weight L2 norms are 0.3890/0.6741; corresponding unembedding norms are 0.5725/5.7412. Encoder latent projection and decoder latent embedding weight norms are 1.2553 and 1.7048. This rules out complete gradient disconnection for these parameters on the measured workload, without claiming their magnitudes are optimal or that learning succeeds.
+
 ## Executed revisions and evidence
 
 - `f77118c6`: original-scale initial and trained paired sensitivity, with actual checkpoint hydration before observations.
