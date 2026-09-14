@@ -1,0 +1,230 @@
+{
+  "format": "task_basis_training_trajectory_v30_pdf_budget_documents_loss_mse_histogram_kl",
+  "reports": [
+    "figures/training_evidence/dragon_continuation_20260913/initial/eval.json",
+    "figures/training_evidence/dragon_continuation_20260913/middle/eval.json",
+    "figures/training_evidence/dragon_continuation_20260913/final/eval.json"
+  ],
+  "mse_series": [
+    {
+      "relation": "haar_dragon.task_autoencoder",
+      "table": "document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "total_coefficient_mse",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        0.25067701614133026,
+        0.05639553795513835,
+        0.011147725856842759
+      ],
+      "variance": [
+        0.0068668181051320665,
+        0.0004637015231493597,
+        2.7739460604942953e-05
+      ]
+    },
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "error_after_orthonormal_haar_2d_inverse_synthesis_against_source_authored_sampled_field_mse",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        0.2506770950349207,
+        0.05639559728317118,
+        0.011147714689570496
+      ],
+      "variance": [
+        0.006866822154034724,
+        0.0004637023650715332,
+        2.7739456955820608e-05
+      ]
+    }
+  ],
+  "channel_histogram_kl_series": [
+    {
+      "relation": "haar_dragon.task_autoencoder",
+      "table": "coefficient_component_histogram",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "coefficient_histogram_kl",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        4.9063593048629635,
+        2.55032301056756,
+        1.383044656371899
+      ],
+      "variance": [
+        1.6905372066138113,
+        0.34573668217188214,
+        0.18180283028006272
+      ]
+    }
+  ],
+  "spatial_series": [
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "spatial_correlation_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        1.072538808868243,
+        0.28305273473502285,
+        0.22092432840317466
+      ],
+      "variance": [
+        0.08054473020052932,
+        0.012263058594954496,
+        0.002967978305871387
+      ]
+    },
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "gradient_cosine_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        1.0229702807990508,
+        0.6474140727106481,
+        0.6324703091208038
+      ],
+      "variance": [
+        0.010168851102689613,
+        0.0056561829005824515,
+        0.005783939712034891
+      ]
+    }
+  ],
+  "color_distribution_series": [
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "color_histogram_w1_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        0.4347237400276951,
+        0.19313386947389632,
+        0.055122365800161215
+      ],
+      "variance": [
+        0.0071010492686697235,
+        0.0013258469881306661,
+        8.944346151142004e-05
+      ]
+    },
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "color_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        16.37048111679739,
+        13.271636608482018,
+        4.1727098199685715
+      ],
+      "variance": [
+        0.22846985024824562,
+        7.946690561362715,
+        0.7974874600302719
+      ]
+    },
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "chroma_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        15.836981587044193,
+        15.622229009226112,
+        9.77861069729986
+      ],
+      "variance": [
+        0.5366612934915338,
+        0.8703320238920469,
+        25.664424633508048
+      ]
+    },
+    {
+      "relation": "haar_dragon.secondary_synthesis",
+      "table": "secondary_document",
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256,
+      "selection_replay_seed": 92756,
+      "metric": "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+      "training_seconds": [
+        0.0,
+        7.680646762251854,
+        15.308354603126645
+      ],
+      "mean": [
+        2.8912057932946783e-19,
+        -0.05596456887833445,
+        0.44104364208495594
+      ],
+      "variance": [
+        0.0007479204492230699,
+        0.04847530878122903,
+        0.03440137396596779
+      ]
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/dragon_continuation_20260913/mse_over_training.png",
+    "figures/training_evidence/dragon_continuation_20260913/channel_histogram_kl_generalization_over_training.png",
+    "figures/training_evidence/dragon_continuation_20260913/spatial_source_form_quality_over_training.png",
+    "figures/training_evidence/dragon_continuation_20260913/color_source_form_quality_over_training.png"
+  ],
+  "training_telemetry_relation": "figures/training_evidence/dragon_continuation_20260913/training_telemetry_relation.json"
+}
