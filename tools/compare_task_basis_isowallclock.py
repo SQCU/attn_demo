@@ -49,14 +49,14 @@ def structural_metrics(target, reconstruction):
     }
 
 
-def compare(baseline_root, corrected_root, output):
-    roots = {"baseline": baseline_root, "corrected": corrected_root}
+def compare(roots, output):
+    reference_arm = next(iter(roots))
     reports = {}
     for arm, root in roots.items():
         directory = root / f"figures/training_evidence/text_isowallclock_{arm}_20260914"
         reports[arm] = {stage: json.loads((directory/"haar_tinystories"/stage/"eval.json").read_text())
                         for stage in ("initial", "budget")}
-    initial_ocr = reports["baseline"]["initial"]["outputs"][0]["artifacts"][0]["terminal_text_metrics"]["documents"]
+    initial_ocr = reports[reference_arm]["initial"]["outputs"][0]["artifacts"][0]["terminal_text_metrics"]["documents"]
     cohort = {row["source_identity"] for row in initial_ocr
               if row["target_text"] and row["target_return_code"] == 0 and not row["target_timed_out"]}
     observations = []
@@ -109,11 +109,11 @@ def compare(baseline_root, corrected_root, output):
         "mismatched_control": "Every different-identity target with matching native raster geometry; no rescaling. Positive paired gain measures input-specific alignment beyond a shared spatial pattern.",
         "scope": "single-source diagnostic; initialization and last completed update within 600 seconds; no statistical replication"}, indent=2)
     identities = [row["source_identity"] for row in observations[0]["documents"]]
-    figure, axes = plt.subplots(len(identities), 3, figsize=(12, 2.1*len(identities)), squeeze=False, constrained_layout=True)
+    figure, axes = plt.subplots(len(identities), len(roots)+1, figsize=(4*(len(roots)+1), 2.1*len(identities)), squeeze=False, constrained_layout=True)
     final = {row["arm"]: {doc["source_identity"]: doc for doc in row["documents"]}
              for row in observations if row["stage"] == "budget"}
     for row_axes, identity in zip(axes, identities):
-        panes = [("target", images["baseline", "budget", identity][0], final["baseline"][identity]["target_text"])]
+        panes = [("target", images[reference_arm, "budget", identity][0], final[reference_arm][identity]["target_text"])]
         panes += [(arm, images[arm, "budget", identity][1], final[arm][identity]["reconstruction_text"]) for arm in roots]
         for axis, (label, image, text) in zip(row_axes, panes):
             axis.imshow(image, interpolation="nearest")
@@ -141,8 +141,8 @@ def compare(baseline_root, corrected_root, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline-root", required=True, type=Path)
-    parser.add_argument("--corrected-root", required=True, type=Path)
+    parser.add_argument("--arm", required=True, action="append", nargs=2,
+                        metavar=("NAME", "ROOT"), help="Ordered run name and artifact root; first defines the fixed cohort")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    compare(args.baseline_root, args.corrected_root, args.output)
+    compare({name: Path(root) for name, root in args.arm}, args.output)
