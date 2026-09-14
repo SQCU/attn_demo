@@ -1060,7 +1060,6 @@ def _epsilon_ztc_span_sequence(
     key_positions = span.deep_span.output_physical_positions
     candidate_positions = span.candidate_positions
     return EpsilonZTCAttentionContext(
-        document_ids=sequence.document_ids.index_select(0, key_positions),
         sequence_positions=sequence.sequence_positions.index_select(
             0,
             key_positions,
@@ -1071,9 +1070,6 @@ def _epsilon_ztc_span_sequence(
         parent_key_positions=torch.searchsorted(
             key_positions,
             candidates.parent_key_positions.index_select(0, candidate_positions),
-        ),
-        query_document_ids=candidates.document_ids.index_select(
-            0, candidate_positions,
         ),
     )
 

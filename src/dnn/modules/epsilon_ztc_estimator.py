@@ -53,11 +53,9 @@ class ContinuousEpsilonZTCField(NamedTuple):
 class EpsilonZTCAttentionContext(NamedTuple):
     """Only the positional operands consumed by the two field heads."""
 
-    document_ids: torch.Tensor
     sequence_positions: torch.Tensor
     parent_key_positions: torch.Tensor
     query_sequence_positions: torch.Tensor
-    query_document_ids: torch.Tensor
 
 
 class EpsilonZTCObjectiveRows(NamedTuple):
@@ -176,7 +174,6 @@ def build_epsilon_ztc_cross_attention_mask(
     """Lower the complete candidate cover to a sparse forward/backward band."""
 
     parent_keys = sequence.parent_key_positions
-    query_documents = sequence.query_document_ids
     query_count = parent_keys.shape[0]
     key_count = sequence.sequence_positions.shape[0]
     key_block_count = -(-key_count // key_block_size)
@@ -201,33 +198,21 @@ def build_epsilon_ztc_cross_attention_mask(
         q_counts, q_indices, first_keys, parent_keys, key_count,
         query_block_size, key_block_size, transpose=True,
     )
-    parent_sequence_positions = sequence.sequence_positions.index_select(
-        0,
-        parent_keys,
-    )
-
     query_terminal, key_terminal = parent_keys.new_tensor((query_count, key_count)).unbind()
     last_query = query_terminal - 1
-    last_key = key_terminal - 1
 
     def mask_mod(_batch, _head, query_index, key_index):
         query_live = query_index < query_terminal
         key_live = key_index < key_terminal
         safe_query = query_index.clamp_max(last_query)
-        safe_key = key_index.clamp_max(last_key)
-        same_document = (
-            query_documents[safe_query]
-            == sequence.document_ids[safe_key]
-        )
-        key_position = sequence.sequence_positions[safe_key]
-        parent_position = parent_sequence_positions[safe_query]
+        # The authored interval begins at or after this query's document
+        # boundary and ends at its parent. Ordered compact keys therefore
+        # already prove same-document membership and causal event order.
         return (
             query_live
             & key_live
-            & same_document
             & key_index.le(parent_keys[safe_query])
             & key_index.ge(first_keys[safe_query])
-            & key_position.le(parent_position)
         )
 
     block_mask = BlockMask(
