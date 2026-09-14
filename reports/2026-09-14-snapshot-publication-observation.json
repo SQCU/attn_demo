@@ -1,0 +1,77 @@
+{
+  "budget_training_state": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_tinystories": 1
+    },
+    "next_microbatch_ordinal": 640,
+    "step": 1,
+    "training_seconds": 52.58279990404844,
+    "presented_documents": 640,
+    "presented_documents_by_source": {
+      "haar_tinystories": 640
+    }
+  },
+  "middle_training_state": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_tinystories": 1
+    },
+    "next_microbatch_ordinal": 640,
+    "step": 1,
+    "training_seconds": 52.58279990404844,
+    "presented_documents": 640,
+    "presented_documents_by_source": {
+      "haar_tinystories": 640
+    }
+  },
+  "model_metadata_equal": true,
+  "state_metrics": {
+    "model_state": {
+      "same_tree_structure": true,
+      "tensor_count": 244,
+      "different_tensor_count": 0,
+      "maximum_absolute_difference": 0.0,
+      "different_scalar_count": 0
+    },
+    "optimizer_state": {
+      "same_tree_structure": true,
+      "tensor_count": 636,
+      "different_tensor_count": 0,
+      "maximum_absolute_difference": 0.0,
+      "different_scalar_count": 0
+    }
+  },
+  "final_training_state": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_tinystories": 2
+    },
+    "next_microbatch_ordinal": 1280,
+    "step": 2,
+    "training_seconds": 104.90930863842368,
+    "presented_documents": 1280,
+    "presented_documents_by_source": {
+      "haar_tinystories": 1280
+    }
+  },
+  "checkpoints": [
+    {
+      "path": "runs/text_snapshot_publication_20260914/initial.pt",
+      "bytes": 335306583,
+      "sha256": "88c3ac52fc18a01eb632e79c6e544b7ae2c815c08162bb426a2df6b693ef041c"
+    },
+    {
+      "path": "runs/text_snapshot_publication_20260914/middle.pt",
+      "bytes": 1667317471,
+      "sha256": "36b05990504d2d3e33f391f164b3bf7303e4d7ef6128c74e3ba4bc5f91726b22"
+    },
+    {
+      "path": "runs/text_snapshot_publication_20260914/budget.pt",
+      "bytes": 1667317471,
+      "sha256": "36b05990504d2d3e33f391f164b3bf7303e4d7ef6128c74e3ba4bc5f91726b22"
+    },
+    {
+      "path": "runs/text_snapshot_publication_20260914/final.pt",
+      "bytes": 1667317471,
+      "sha256": "0a0c8f83361454813940ff20eb9c2987e350fd3127344ee5dc03d1210f3e4db5"
+    }
+  ]
+}

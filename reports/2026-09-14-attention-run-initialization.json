@@ -1,0 +1,11 @@
+{
+  "reference": "text_isowallclock_corrected_20260914",
+  "measured": "text_isowallclock_attention_20260914",
+  "reference_parameter_count": 244,
+  "measured_parameter_count": 244,
+  "different_tensors": [],
+  "missing": [],
+  "additional": [],
+  "reference_training_contract": "faebfbc7701833ea42cdac9f3d27a55cd45c58d20df2920c07b2190b41ad8928",
+  "measured_training_contract": "d8e646eaeb2f2f53d500d445a190d86f3bf00d356f1ac119e36e9b2c59a10e8c"
+}

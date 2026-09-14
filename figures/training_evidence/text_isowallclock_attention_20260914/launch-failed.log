@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/bigboi/attn_demo-runtime-iso-corrected-20260914/codec/sit_configuration_io.py", line 162, in load_configuration
+    resolved = path.expanduser().resolve()
+               ^^^^^^^^^^^^^^^
+AttributeError: 'str' object has no attribute 'expanduser'
