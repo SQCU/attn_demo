@@ -1,0 +1,22 @@
+{
+  "imports": [
+    {
+      "merge": "configs/text_isowallclock_attention_20260914.json"
+    }
+  ],
+  "name": "text_training_capacity_20260914",
+  "execution": {
+    "task_basis_document_continuation": {
+      "physical_row_capacity": 65536
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/text_training_capacity_20260914"
+  },
+  "telemetry": {
+    "path": "runs/text_training_capacity_20260914/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/text_training_capacity_20260914"
+  }
+}

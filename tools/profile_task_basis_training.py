@@ -34,11 +34,22 @@ def main():
     session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
     model = session.model
     model.load_state_dict(checkpoint.model_state, strict=True)
+    model.train()
     args.output.mkdir(parents=True, exist_ok=True)
     measurements = []
+    backbone_rows = []
+    def record_backbone(name):
+        def record(module, operands):
+            backbone_rows.append({'backbone': name, 'rows': operands[0].shape[0],
+                                  'gradient_enabled': torch.is_grad_enabled()})
+        return record
+    handles = [backbone.register_forward_pre_hook(record_backbone(name))
+               for name, backbone in [('encoder', model.encoder.backbone),
+                                      ('decoder', model.decoder.backbone)]]
     weights = configuration['model']['task_basis_loss']
     for repeat in range(2):
         torch.manual_seed(0)
+        backbone_rows.clear()
         profile = cProfile.Profile()
         device_profile = (torch.profiler.profile(
             activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
@@ -77,6 +88,8 @@ def main():
                     'preparation_seconds': prepared_at-started,
                     'joint_forward_backward_seconds': finished-prepared_at,
                     'backbone_calls': calls, 'objective': float(loss),
+                    'backbone_rows': list(backbone_rows),
+                    'physical_row_capacity': session.physical_row_capacity,
                     'selected_coefficient_rows': prepared.packed.encoder.rows.values.shape[0]})
         profile.disable()
         if device_profile is not None:
@@ -118,6 +131,8 @@ def main():
             'parameters': rows,
         }, indent=2)
     model.zero_grad(set_to_none=True)
+    for handle in handles:
+        handle.remove()
 
 if __name__ == '__main__':
     main()
