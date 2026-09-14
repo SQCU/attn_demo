@@ -1,0 +1,1772 @@
+{
+  "schema": "attn-demo.backbone-replay-evidence/v1",
+  "artifact_count": 198,
+  "all_manifest_entries_match": true,
+  "mismatches": [],
+  "runs": [
+    {
+      "job": "text_full_backbone_20260913-8d3e38ec377a93f7",
+      "source_revision": "517115a3441751bb696bac4829f7a7982be4b4ec",
+      "producer_returncode": 1,
+      "manifest_path": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7/artifact_manifest.json",
+      "manifest_sha256": "9d6709ab9d858a050a19bdc921b42a6247adbfdd061ffa77061dbd10c6320b6e",
+      "telemetry": [],
+      "artifacts": [
+        {
+          "path": "runs/text_full_backbone_20260913/cuda_profile.nsys-rep",
+          "sha256": "f1342c03468b8c3d0e1b5f73760f85082017479b3e6326e3a9a91a0d84776eec",
+          "size": 233549,
+          "local_size": 233549,
+          "local_sha256": "f1342c03468b8c3d0e1b5f73760f85082017479b3e6326e3a9a91a0d84776eec",
+          "matched": true
+        },
+        {
+          "path": "runs/text_full_backbone_20260913/initial.pt",
+          "sha256": "743723423d6644ec96bd58327154d4365ffb123488e2e81cf37dcccf1a32fc75",
+          "size": 335307031,
+          "local_size": 335307031,
+          "local_sha256": "743723423d6644ec96bd58327154d4365ffb123488e2e81cf37dcccf1a32fc75",
+          "matched": true
+        },
+        {
+          "path": "runs/text_full_backbone_20260913/training.jsonl",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "local_size": 0,
+          "local_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7/workload.log",
+          "sha256": "e1d0eb37eb252626a5a3bf8070b1d79046bd2815c911a2484932e916ecee1f36",
+          "size": 4937,
+          "local_size": 4937,
+          "local_sha256": "e1d0eb37eb252626a5a3bf8070b1d79046bd2815c911a2484932e916ecee1f36",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7/producer_exit",
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "size": 2,
+          "local_size": 2,
+          "local_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "matched": true
+        }
+      ]
+    },
+    {
+      "job": "dragon_full_backbone_20260913-9e18f24151c5ca9f",
+      "source_revision": "3d67fe45d2ef7a88faf5a6106d101e947826120d",
+      "producer_returncode": 1,
+      "manifest_path": "runs/remote_experiments/dragon_full_backbone_20260913-9e18f24151c5ca9f/artifact_manifest.json",
+      "manifest_sha256": "26dc5644c569e85d7edccc5d21c933d545af66f2d66261b15f07bf74291d5a2c",
+      "telemetry": [],
+      "artifacts": [
+        {
+          "path": "runs/dragon_full_backbone_20260913/cuda_profile.nsys-rep",
+          "sha256": "7364d2d7ee51a19f41b008015e96d1a255a96d347a4a79d74d61791b6a4499e5",
+          "size": 229410078,
+          "local_size": 229410078,
+          "local_sha256": "7364d2d7ee51a19f41b008015e96d1a255a96d347a4a79d74d61791b6a4499e5",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_20260913/initial.pt",
+          "sha256": "4b002aa6ba7a7d1be364b27086f41630c79a295c7ea205b68cae706b65a0e7f6",
+          "size": 335301847,
+          "local_size": 335301847,
+          "local_sha256": "4b002aa6ba7a7d1be364b27086f41630c79a295c7ea205b68cae706b65a0e7f6",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_20260913/training.jsonl",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "local_size": 0,
+          "local_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_20260913-9e18f24151c5ca9f/workload.log",
+          "sha256": "119c161213e8e1353fd7810333f2aab805de9795cd4109a7e804e32aabfdbd3a",
+          "size": 7892,
+          "local_size": 7892,
+          "local_sha256": "119c161213e8e1353fd7810333f2aab805de9795cd4109a7e804e32aabfdbd3a",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_20260913-9e18f24151c5ca9f/producer_exit",
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "size": 2,
+          "local_size": 2,
+          "local_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "matched": true
+        }
+      ]
+    },
+    {
+      "job": "dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1",
+      "source_revision": "694b0d75cbdc3f9191909a6df46da4c35f0bdf1f",
+      "producer_returncode": 1,
+      "manifest_path": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1/artifact_manifest.json",
+      "manifest_sha256": "3deaad35d4bad6dafcd82a609d4ff19889f71fa3d4d5b0da37c1c020d110516d",
+      "telemetry": [],
+      "artifacts": [
+        {
+          "path": "runs/dragon_full_backbone_update_20260913/initial.pt",
+          "sha256": "4f8384f29bdf2defc7bcbd9c81416c73607d2693e606cfbd60222e6c4da8a93d",
+          "size": 335301847,
+          "local_size": 335301847,
+          "local_sha256": "4f8384f29bdf2defc7bcbd9c81416c73607d2693e606cfbd60222e6c4da8a93d",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_update_20260913/training.jsonl",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0,
+          "local_size": 0,
+          "local_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1/workload.log",
+          "sha256": "e90100d53ddb50c0bdfff96d461aa6ea2d6f0ef2953b7c642f1b771b9e177305",
+          "size": 2700,
+          "local_size": 2700,
+          "local_sha256": "e90100d53ddb50c0bdfff96d461aa6ea2d6f0ef2953b7c642f1b771b9e177305",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1/producer_exit",
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "size": 2,
+          "local_size": 2,
+          "local_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "matched": true
+        }
+      ]
+    },
+    {
+      "job": "dragon_full_backbone_adam_20260913-cbb3152965917ca0",
+      "source_revision": "7dc1170fa1377641f0eac72d3f575f14c42c3a48",
+      "producer_returncode": 0,
+      "manifest_path": "runs/remote_experiments/dragon_full_backbone_adam_20260913-cbb3152965917ca0/artifact_manifest.json",
+      "manifest_sha256": "bcacb4495853d0d56b1bafc7f5e6a4aaaf6954844b4c7f69a37c0dc64c8c0489",
+      "telemetry": [
+        {
+          "format": "task_basis_training_telemetry_record_v5_documents_loss_derivative",
+          "step": 1,
+          "training_seconds": 218.16002885438502,
+          "presented_documents": 640,
+          "documents_per_second": 2.933626307994211,
+          "loss": 166.4537353515625,
+          "d_loss_d_second": 0.0
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "runs/dragon_full_backbone_adam_20260913/final.pt",
+          "sha256": "49f3da9f67d73c6e328c6946654b4a3df6cac2ef12a7bcde4a278d2ef8d3e66a",
+          "size": 1667312735,
+          "local_size": 1667312735,
+          "local_sha256": "49f3da9f67d73c6e328c6946654b4a3df6cac2ef12a7bcde4a278d2ef8d3e66a",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_adam_20260913/initial.pt",
+          "sha256": "3fe4fc8fc4734cdf9a91de9027b343097666de536143a58aa2379094444892d8",
+          "size": 335301847,
+          "local_size": 335301847,
+          "local_sha256": "3fe4fc8fc4734cdf9a91de9027b343097666de536143a58aa2379094444892d8",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_adam_20260913/middle.pt",
+          "sha256": "cbe010daf22249744c78abb92ee8f2011028adc371dc4867311022dc183f173c",
+          "size": 1667312735,
+          "local_size": 1667312735,
+          "local_sha256": "cbe010daf22249744c78abb92ee8f2011028adc371dc4867311022dc183f173c",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_adam_20260913/training.jsonl",
+          "sha256": "419a727db0922c2b1591c7c0d44407da4df5673de3cf208505b21ff659ff1d6d",
+          "size": 253,
+          "local_size": 253,
+          "local_sha256": "419a727db0922c2b1591c7c0d44407da4df5673de3cf208505b21ff659ff1d6d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/channel_histogram_kl_generalization_over_training.png",
+          "sha256": "f80df5edf235346511ab844eecc40b3f53b86c8fb5f76b69e45977221d4e8e18",
+          "size": 9448,
+          "local_size": 9448,
+          "local_sha256": "f80df5edf235346511ab844eecc40b3f53b86c8fb5f76b69e45977221d4e8e18",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/color_source_form_quality_over_training.png",
+          "sha256": "4f395b627a792e0551d4f2e388231ef0e93f54391a1599fe1bb086f5a79d72ba",
+          "size": 17466,
+          "local_size": 17466,
+          "local_sha256": "4f395b627a792e0551d4f2e388231ef0e93f54391a1599fe1bb086f5a79d72ba",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/evaluation_series.json",
+          "sha256": "b1dcdfee0b3807f309e0a2c659a0024d1819f4f4cd3cc3f31c327fc05e9c63a9",
+          "size": 984,
+          "local_size": 984,
+          "local_sha256": "b1dcdfee0b3807f309e0a2c659a0024d1819f4f4cd3cc3f31c327fc05e9c63a9",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/final/eval.json",
+          "sha256": "ba76a12f180637589deb75b75bc10e15663d819bff3cf4647cb611e23e4cf2eb",
+          "size": 18123,
+          "local_size": 18123,
+          "local_sha256": "ba76a12f180637589deb75b75bc10e15663d819bff3cf4647cb611e23e4cf2eb",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "06036d51243a6b4f538e8b9f4fc756392ee05990d16bb0afeaf6058aba71b1cd",
+          "size": 1158,
+          "local_size": 1158,
+          "local_sha256": "06036d51243a6b4f538e8b9f4fc756392ee05990d16bb0afeaf6058aba71b1cd",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "46028fa6b255d8a22428f6405150a026509348dccebdc30ba4bf08e74865e428",
+          "size": 1776,
+          "local_size": 1776,
+          "local_sha256": "46028fa6b255d8a22428f6405150a026509348dccebdc30ba4bf08e74865e428",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "5b4e50ed5d46b4d8169e2909a2f65f15609fda576d9dbafae2d991583e47ec85",
+          "size": 6486,
+          "local_size": 6486,
+          "local_sha256": "5b4e50ed5d46b4d8169e2909a2f65f15609fda576d9dbafae2d991583e47ec85",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "size": 1801,
+          "local_size": 1801,
+          "local_sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "535fb1a6c2173e05b57b3c86ac6fcc55422d5b8173620e8cec128ac3711e44f1",
+          "size": 812,
+          "local_size": 812,
+          "local_sha256": "535fb1a6c2173e05b57b3c86ac6fcc55422d5b8173620e8cec128ac3711e44f1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "02cd1b80b5e824548ed9f0f6dfcab374a65c8d684bf9c683e6bdd7a352020d98",
+          "size": 1629,
+          "local_size": 1629,
+          "local_sha256": "02cd1b80b5e824548ed9f0f6dfcab374a65c8d684bf9c683e6bdd7a352020d98",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "dfbde2d2f190c403a97229b64152d1d60cc9f301329035fbf96cf750fd8a5b94",
+          "size": 5662,
+          "local_size": 5662,
+          "local_sha256": "dfbde2d2f190c403a97229b64152d1d60cc9f301329035fbf96cf750fd8a5b94",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "5ba6332f8d3c0f02d180f71a45470041f5cebe46f66f60107a54722a276ef733",
+          "size": 2803,
+          "local_size": 2803,
+          "local_sha256": "5ba6332f8d3c0f02d180f71a45470041f5cebe46f66f60107a54722a276ef733",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "0757af27ec73cdb95c41a69bcc1ceeef1338995f7b852711e7becbc83ee59014",
+          "size": 2149,
+          "local_size": 2149,
+          "local_sha256": "0757af27ec73cdb95c41a69bcc1ceeef1338995f7b852711e7becbc83ee59014",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "194ec8d4a0bfddf5d77b5b911954700aefbf7c9d1fa8f60e80e143ff6568aed7",
+          "size": 6035,
+          "local_size": 6035,
+          "local_sha256": "194ec8d4a0bfddf5d77b5b911954700aefbf7c9d1fa8f60e80e143ff6568aed7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "size": 1912,
+          "local_size": 1912,
+          "local_sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e3a5d90a843b373b77c544d58ab2b34bd4d3cb89dc1e5f39b1c3565a334c08b2",
+          "size": 1032,
+          "local_size": 1032,
+          "local_sha256": "e3a5d90a843b373b77c544d58ab2b34bd4d3cb89dc1e5f39b1c3565a334c08b2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e7bdcd55fda0c28b85fd2ed3efcb8537bef85abd5736d84fb7514323f1a3287e",
+          "size": 2240,
+          "local_size": 2240,
+          "local_sha256": "e7bdcd55fda0c28b85fd2ed3efcb8537bef85abd5736d84fb7514323f1a3287e",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "573635a0828b961daf9bf8387ead01f8d3c90c0ca91cccec479c025c0dd5c620",
+          "size": 6868,
+          "local_size": 6868,
+          "local_sha256": "573635a0828b961daf9bf8387ead01f8d3c90c0ca91cccec479c025c0dd5c620",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "size": 2024,
+          "local_size": 2024,
+          "local_sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ffd21fdbdfae5eb57124831d57de479f02eb0548f0ab1d52c12ab40356aeaed1",
+          "size": 1894,
+          "local_size": 1894,
+          "local_sha256": "ffd21fdbdfae5eb57124831d57de479f02eb0548f0ab1d52c12ab40356aeaed1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "d94fc45890dbf63674752b8fc759c39c2a4d9d1fc042fe173059546def73d0e9",
+          "size": 1779,
+          "local_size": 1779,
+          "local_sha256": "d94fc45890dbf63674752b8fc759c39c2a4d9d1fc042fe173059546def73d0e9",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "7dd0ed02eb6f44766423382920903bacedfbc674104d7e387eaea7c345fc23a0",
+          "size": 5445,
+          "local_size": 5445,
+          "local_sha256": "7dd0ed02eb6f44766423382920903bacedfbc674104d7e387eaea7c345fc23a0",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "f6f9993d6a79ddfd14fa8c7f430a76814a268584a3f987bcd912eba1210be257",
+          "size": 597,
+          "local_size": 597,
+          "local_sha256": "f6f9993d6a79ddfd14fa8c7f430a76814a268584a3f987bcd912eba1210be257",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "417eec7403680d348ecf06a2c36d50f08d61ffccd7158c1ab179162d32dfccd8",
+          "size": 1407,
+          "local_size": 1407,
+          "local_sha256": "417eec7403680d348ecf06a2c36d50f08d61ffccd7158c1ab179162d32dfccd8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "4efd24ce22f3540434b77838e69d9a6583cf955b46d127d9aa15bb903ab8e4fa",
+          "size": 5548,
+          "local_size": 5548,
+          "local_sha256": "4efd24ce22f3540434b77838e69d9a6583cf955b46d127d9aa15bb903ab8e4fa",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "size": 644,
+          "local_size": 644,
+          "local_sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/final/eval.json",
+          "sha256": "f7c3926502a43a3ae544f2a1f6e0d99e5d6aa48e479a08709b8b44c48ad2aa0a",
+          "size": 29386,
+          "local_size": 29386,
+          "local_sha256": "f7c3926502a43a3ae544f2a1f6e0d99e5d6aa48e479a08709b8b44c48ad2aa0a",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "609558b1f28e2bf0ccc62e63f6ba23d5fa5cde344c0962be99c5911404f35db7",
+          "size": 673,
+          "local_size": 673,
+          "local_sha256": "609558b1f28e2bf0ccc62e63f6ba23d5fa5cde344c0962be99c5911404f35db7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "eb4db15efe410faa1d65d3cef3dde012160ccb712c66b2d80bc89e844c4d4dc1",
+          "size": 2570,
+          "local_size": 2570,
+          "local_sha256": "eb4db15efe410faa1d65d3cef3dde012160ccb712c66b2d80bc89e844c4d4dc1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "adee4dd40867b7afd9ab29c8710aa499275c4dc4747db2e281b29fc50189fe76",
+          "size": 6052,
+          "local_size": 6052,
+          "local_sha256": "adee4dd40867b7afd9ab29c8710aa499275c4dc4747db2e281b29fc50189fe76",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "size": 1801,
+          "local_size": 1801,
+          "local_sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "a49dbbfeadd35a8912fffe7c3216839a78424ae56140d742c5e43ca417336d5d",
+          "size": 389,
+          "local_size": 389,
+          "local_sha256": "a49dbbfeadd35a8912fffe7c3216839a78424ae56140d742c5e43ca417336d5d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "d64e6199fe5798d89ccf52462e79bd7d1d1f662757d39d63a353876a41696580",
+          "size": 2390,
+          "local_size": 2390,
+          "local_sha256": "d64e6199fe5798d89ccf52462e79bd7d1d1f662757d39d63a353876a41696580",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "db590f2427e5f81eecb6d678bcee9f2d59878796da29bfcd9348ff03b139e3a5",
+          "size": 5758,
+          "local_size": 5758,
+          "local_sha256": "db590f2427e5f81eecb6d678bcee9f2d59878796da29bfcd9348ff03b139e3a5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "9bb1e22a5df95649a75f96b034921a5bda61f979d8a35cf3088958a4815dc62b",
+          "size": 2110,
+          "local_size": 2110,
+          "local_sha256": "9bb1e22a5df95649a75f96b034921a5bda61f979d8a35cf3088958a4815dc62b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e3855c9e49d29c3bc0f0025c059aa136c1800aea3a8bb7c9ee502a64b6ed2ca7",
+          "size": 2840,
+          "local_size": 2840,
+          "local_sha256": "e3855c9e49d29c3bc0f0025c059aa136c1800aea3a8bb7c9ee502a64b6ed2ca7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "24e3ea9e929a48a7312ba11cbb7d447b88399979e627a293c090df0f6e5f202a",
+          "size": 6137,
+          "local_size": 6137,
+          "local_sha256": "24e3ea9e929a48a7312ba11cbb7d447b88399979e627a293c090df0f6e5f202a",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "size": 1912,
+          "local_size": 1912,
+          "local_sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "a5fb5f186dcd9bf6a1c9b4eb1d5f8704a440313d86fa43ac93a9e8048cf697e6",
+          "size": 1054,
+          "local_size": 1054,
+          "local_sha256": "a5fb5f186dcd9bf6a1c9b4eb1d5f8704a440313d86fa43ac93a9e8048cf697e6",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "2a212c24ac1f4b994efe020b2b79c66fe3626c580aa7e355c6b01d52a3e9227d",
+          "size": 2910,
+          "local_size": 2910,
+          "local_sha256": "2a212c24ac1f4b994efe020b2b79c66fe3626c580aa7e355c6b01d52a3e9227d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "a9bedb1a96fb701f3b36c34115c34416b5587b4e934c8f6c5f8806da5faf74c7",
+          "size": 6241,
+          "local_size": 6241,
+          "local_sha256": "a9bedb1a96fb701f3b36c34115c34416b5587b4e934c8f6c5f8806da5faf74c7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "size": 2024,
+          "local_size": 2024,
+          "local_sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "96337e9b79b737b2dec6df117d7fe8f140e603cd60dfbefad9d773e924843f6a",
+          "size": 1810,
+          "local_size": 1810,
+          "local_sha256": "96337e9b79b737b2dec6df117d7fe8f140e603cd60dfbefad9d773e924843f6a",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6a3195957901baefdcdebaa0f89c6bad2a90fddf0f0c6153dce2867f4c1f71a1",
+          "size": 2320,
+          "local_size": 2320,
+          "local_sha256": "6a3195957901baefdcdebaa0f89c6bad2a90fddf0f0c6153dce2867f4c1f71a1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "f91556569c4c20a07be80916a8fb4ee789dbb577e2bcd1ec3786653df2e618e6",
+          "size": 5424,
+          "local_size": 5424,
+          "local_sha256": "f91556569c4c20a07be80916a8fb4ee789dbb577e2bcd1ec3786653df2e618e6",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "834137617a9927dfbffab213e3c5aa1edecc68d3d07e1749f04cf8a8c86f3995",
+          "size": 518,
+          "local_size": 518,
+          "local_sha256": "834137617a9927dfbffab213e3c5aa1edecc68d3d07e1749f04cf8a8c86f3995",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "c3801ec3b6bcbbccb478b1cd4e7f1a4e1fd1a902ac763f0d9bfae9f417167102",
+          "size": 1904,
+          "local_size": 1904,
+          "local_sha256": "c3801ec3b6bcbbccb478b1cd4e7f1a4e1fd1a902ac763f0d9bfae9f417167102",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6ee91df1835a53711b39e687e6c537d4666a286b477f40b7c02e5ba305c199bd",
+          "size": 5570,
+          "local_size": 5570,
+          "local_sha256": "6ee91df1835a53711b39e687e6c537d4666a286b477f40b7c02e5ba305c199bd",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "size": 644,
+          "local_size": 644,
+          "local_sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/initial/eval.json",
+          "sha256": "448175f3d57c16308377eb782831b7332e01cbc664c7731e06b4181e3cfc7061",
+          "size": 29404,
+          "local_size": 29404,
+          "local_sha256": "448175f3d57c16308377eb782831b7332e01cbc664c7731e06b4181e3cfc7061",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "06036d51243a6b4f538e8b9f4fc756392ee05990d16bb0afeaf6058aba71b1cd",
+          "size": 1158,
+          "local_size": 1158,
+          "local_sha256": "06036d51243a6b4f538e8b9f4fc756392ee05990d16bb0afeaf6058aba71b1cd",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "46028fa6b255d8a22428f6405150a026509348dccebdc30ba4bf08e74865e428",
+          "size": 1776,
+          "local_size": 1776,
+          "local_sha256": "46028fa6b255d8a22428f6405150a026509348dccebdc30ba4bf08e74865e428",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "5b4e50ed5d46b4d8169e2909a2f65f15609fda576d9dbafae2d991583e47ec85",
+          "size": 6486,
+          "local_size": 6486,
+          "local_sha256": "5b4e50ed5d46b4d8169e2909a2f65f15609fda576d9dbafae2d991583e47ec85",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "size": 1801,
+          "local_size": 1801,
+          "local_sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "535fb1a6c2173e05b57b3c86ac6fcc55422d5b8173620e8cec128ac3711e44f1",
+          "size": 812,
+          "local_size": 812,
+          "local_sha256": "535fb1a6c2173e05b57b3c86ac6fcc55422d5b8173620e8cec128ac3711e44f1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "02cd1b80b5e824548ed9f0f6dfcab374a65c8d684bf9c683e6bdd7a352020d98",
+          "size": 1629,
+          "local_size": 1629,
+          "local_sha256": "02cd1b80b5e824548ed9f0f6dfcab374a65c8d684bf9c683e6bdd7a352020d98",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "dfbde2d2f190c403a97229b64152d1d60cc9f301329035fbf96cf750fd8a5b94",
+          "size": 5662,
+          "local_size": 5662,
+          "local_sha256": "dfbde2d2f190c403a97229b64152d1d60cc9f301329035fbf96cf750fd8a5b94",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "5ba6332f8d3c0f02d180f71a45470041f5cebe46f66f60107a54722a276ef733",
+          "size": 2803,
+          "local_size": 2803,
+          "local_sha256": "5ba6332f8d3c0f02d180f71a45470041f5cebe46f66f60107a54722a276ef733",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "0757af27ec73cdb95c41a69bcc1ceeef1338995f7b852711e7becbc83ee59014",
+          "size": 2149,
+          "local_size": 2149,
+          "local_sha256": "0757af27ec73cdb95c41a69bcc1ceeef1338995f7b852711e7becbc83ee59014",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "194ec8d4a0bfddf5d77b5b911954700aefbf7c9d1fa8f60e80e143ff6568aed7",
+          "size": 6035,
+          "local_size": 6035,
+          "local_sha256": "194ec8d4a0bfddf5d77b5b911954700aefbf7c9d1fa8f60e80e143ff6568aed7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "size": 1912,
+          "local_size": 1912,
+          "local_sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e3a5d90a843b373b77c544d58ab2b34bd4d3cb89dc1e5f39b1c3565a334c08b2",
+          "size": 1032,
+          "local_size": 1032,
+          "local_sha256": "e3a5d90a843b373b77c544d58ab2b34bd4d3cb89dc1e5f39b1c3565a334c08b2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e7bdcd55fda0c28b85fd2ed3efcb8537bef85abd5736d84fb7514323f1a3287e",
+          "size": 2240,
+          "local_size": 2240,
+          "local_sha256": "e7bdcd55fda0c28b85fd2ed3efcb8537bef85abd5736d84fb7514323f1a3287e",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "573635a0828b961daf9bf8387ead01f8d3c90c0ca91cccec479c025c0dd5c620",
+          "size": 6868,
+          "local_size": 6868,
+          "local_sha256": "573635a0828b961daf9bf8387ead01f8d3c90c0ca91cccec479c025c0dd5c620",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "size": 2024,
+          "local_size": 2024,
+          "local_sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ffd21fdbdfae5eb57124831d57de479f02eb0548f0ab1d52c12ab40356aeaed1",
+          "size": 1894,
+          "local_size": 1894,
+          "local_sha256": "ffd21fdbdfae5eb57124831d57de479f02eb0548f0ab1d52c12ab40356aeaed1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "d94fc45890dbf63674752b8fc759c39c2a4d9d1fc042fe173059546def73d0e9",
+          "size": 1779,
+          "local_size": 1779,
+          "local_sha256": "d94fc45890dbf63674752b8fc759c39c2a4d9d1fc042fe173059546def73d0e9",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "7dd0ed02eb6f44766423382920903bacedfbc674104d7e387eaea7c345fc23a0",
+          "size": 5445,
+          "local_size": 5445,
+          "local_sha256": "7dd0ed02eb6f44766423382920903bacedfbc674104d7e387eaea7c345fc23a0",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "f6f9993d6a79ddfd14fa8c7f430a76814a268584a3f987bcd912eba1210be257",
+          "size": 597,
+          "local_size": 597,
+          "local_sha256": "f6f9993d6a79ddfd14fa8c7f430a76814a268584a3f987bcd912eba1210be257",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "417eec7403680d348ecf06a2c36d50f08d61ffccd7158c1ab179162d32dfccd8",
+          "size": 1407,
+          "local_size": 1407,
+          "local_sha256": "417eec7403680d348ecf06a2c36d50f08d61ffccd7158c1ab179162d32dfccd8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "4efd24ce22f3540434b77838e69d9a6583cf955b46d127d9aa15bb903ab8e4fa",
+          "size": 5548,
+          "local_size": 5548,
+          "local_sha256": "4efd24ce22f3540434b77838e69d9a6583cf955b46d127d9aa15bb903ab8e4fa",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "size": 644,
+          "local_size": 644,
+          "local_sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/haar_dragon/middle/eval.json",
+          "sha256": "2934ab987ba343c7eb1f982cf8196205e23f60128675d6671230ce3923146c20",
+          "size": 29414,
+          "local_size": 29414,
+          "local_sha256": "2934ab987ba343c7eb1f982cf8196205e23f60128675d6671230ce3923146c20",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/initial/eval.json",
+          "sha256": "d3928a1470d6ec77e8bfb8b8fdbf1374c682a6ff89ccc27e141550408d987ed8",
+          "size": 18106,
+          "local_size": 18106,
+          "local_sha256": "d3928a1470d6ec77e8bfb8b8fdbf1374c682a6ff89ccc27e141550408d987ed8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/middle/eval.json",
+          "sha256": "713467a39ef7817398f4e39ec957480654eb370be1ff33ffd01511d441c73ee1",
+          "size": 18125,
+          "local_size": 18125,
+          "local_sha256": "713467a39ef7817398f4e39ec957480654eb370be1ff33ffd01511d441c73ee1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/mse_over_training.png",
+          "sha256": "b656d55f5b6c7d958500949c449c9eecb56d9359f549a6867b6fc5a630d11a20",
+          "size": 9617,
+          "local_size": 9617,
+          "local_sha256": "b656d55f5b6c7d958500949c449c9eecb56d9359f549a6867b6fc5a630d11a20",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/spatial_source_form_quality_over_training.png",
+          "sha256": "bc362b265809c7bf6bed72cc5dbadb2288eb9704551d58996f69f920b4992324",
+          "size": 9702,
+          "local_size": 9702,
+          "local_sha256": "bc362b265809c7bf6bed72cc5dbadb2288eb9704551d58996f69f920b4992324",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/training_overview.png",
+          "sha256": "6d74cb81a9a34e66c2de06acbecb16b78e323b33556e4add70efee0a21ccca3a",
+          "size": 8271,
+          "local_size": 8271,
+          "local_sha256": "6d74cb81a9a34e66c2de06acbecb16b78e323b33556e4add70efee0a21ccca3a",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/training_telemetry_relation.json",
+          "sha256": "e92a2e8ea9cbf7bd10153e55b34c6a0110a7a0374d6dfa01587a20f07eee5e2e",
+          "size": 1206,
+          "local_size": 1206,
+          "local_sha256": "e92a2e8ea9cbf7bd10153e55b34c6a0110a7a0374d6dfa01587a20f07eee5e2e",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_adam_20260913/training_trajectory.json",
+          "sha256": "c462e629bb90e25b3da13f89f3b6fb67ce7de9caa8faa83fd5b1c83ca0f499ae",
+          "size": 6894,
+          "local_size": 6894,
+          "local_sha256": "c462e629bb90e25b3da13f89f3b6fb67ce7de9caa8faa83fd5b1c83ca0f499ae",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_adam_20260913-cbb3152965917ca0/workload.log",
+          "sha256": "11ea2b9d6bd7de408c1ef13cc04eb0586a4b3ba79b73abea783f714185f6d027",
+          "size": 140,
+          "local_size": 140,
+          "local_sha256": "11ea2b9d6bd7de408c1ef13cc04eb0586a4b3ba79b73abea783f714185f6d027",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_adam_20260913-cbb3152965917ca0/producer_exit",
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "size": 2,
+          "local_size": 2,
+          "local_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "matched": true
+        }
+      ]
+    },
+    {
+      "job": "dragon_full_backbone_recompute_20260913-2ed033c16da73b40",
+      "source_revision": "45708206e56ac64aec12056a98f7b1224e855427",
+      "producer_returncode": 0,
+      "manifest_path": "runs/remote_experiments/dragon_full_backbone_recompute_20260913-2ed033c16da73b40/artifact_manifest.json",
+      "manifest_sha256": "1e0522319140dba3f253762bafc7ae3e5889bd8302f7f1ea8d87a66295f1a1e4",
+      "telemetry": [
+        {
+          "format": "task_basis_training_telemetry_record_v5_documents_loss_derivative",
+          "step": 1,
+          "training_seconds": 198.27062171138823,
+          "presented_documents": 640,
+          "documents_per_second": 3.2279113994589337,
+          "loss": 166.452392578125,
+          "d_loss_d_second": 0.0
+        }
+      ],
+      "artifacts": [
+        {
+          "path": "runs/dragon_full_backbone_recompute_20260913/final.pt",
+          "sha256": "ea74da1ed086d6e16856cbd5605ae16bec839a0239ce11760f64c44feb4b4383",
+          "size": 1667312799,
+          "local_size": 1667312799,
+          "local_sha256": "ea74da1ed086d6e16856cbd5605ae16bec839a0239ce11760f64c44feb4b4383",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_recompute_20260913/initial.pt",
+          "sha256": "6d013632ece623d72ba44da59866741161cb6c8077c6cb2414c7b739bbfacafa",
+          "size": 335301911,
+          "local_size": 335301911,
+          "local_sha256": "6d013632ece623d72ba44da59866741161cb6c8077c6cb2414c7b739bbfacafa",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_recompute_20260913/middle.pt",
+          "sha256": "ed9d29d4a2a95498ef5698108cc8ac6034400d0b9c00c0400fb1ce074594b6c4",
+          "size": 1667312799,
+          "local_size": 1667312799,
+          "local_sha256": "ed9d29d4a2a95498ef5698108cc8ac6034400d0b9c00c0400fb1ce074594b6c4",
+          "matched": true
+        },
+        {
+          "path": "runs/dragon_full_backbone_recompute_20260913/training.jsonl",
+          "sha256": "7fbae118150dd3fe4f6d42d27093b30f1dd5c06b68104dd32650ab060279c637",
+          "size": 253,
+          "local_size": 253,
+          "local_sha256": "7fbae118150dd3fe4f6d42d27093b30f1dd5c06b68104dd32650ab060279c637",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/channel_histogram_kl_generalization_over_training.png",
+          "sha256": "8bc11fd1cf9b3d4da08e296796c367e130c4e799ccbdad31e43b0ca320aebd59",
+          "size": 9437,
+          "local_size": 9437,
+          "local_sha256": "8bc11fd1cf9b3d4da08e296796c367e130c4e799ccbdad31e43b0ca320aebd59",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/color_source_form_quality_over_training.png",
+          "sha256": "94d745194864b32915163528fb7fd9b78da4a06404312f9ac40660ae4e04e442",
+          "size": 17279,
+          "local_size": 17279,
+          "local_sha256": "94d745194864b32915163528fb7fd9b78da4a06404312f9ac40660ae4e04e442",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/evaluation_series.json",
+          "sha256": "75c5b161b6ad268b0d7e1e1cd7da36fb5d2d70acb5557f6733302037774805c4",
+          "size": 1029,
+          "local_size": 1029,
+          "local_sha256": "75c5b161b6ad268b0d7e1e1cd7da36fb5d2d70acb5557f6733302037774805c4",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/final/eval.json",
+          "sha256": "9c4256987c3262f3de95f1b91b37aaf56dfbc3cb659edcab79394d2dead62a32",
+          "size": 18142,
+          "local_size": 18142,
+          "local_sha256": "9c4256987c3262f3de95f1b91b37aaf56dfbc3cb659edcab79394d2dead62a32",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ff13c5d5d3d3781abe10f56dfde0dba7faefaf70312e1c24935a553f630bd00f",
+          "size": 1158,
+          "local_size": 1158,
+          "local_sha256": "ff13c5d5d3d3781abe10f56dfde0dba7faefaf70312e1c24935a553f630bd00f",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ef96a473cefa22653d6d60a6b16c2f81342ff8507e87f8d0aa4c3cc831f71f67",
+          "size": 1807,
+          "local_size": 1807,
+          "local_sha256": "ef96a473cefa22653d6d60a6b16c2f81342ff8507e87f8d0aa4c3cc831f71f67",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "d3f199522a91b0d59be33800053be358a984d01545d16c12af055067a1548149",
+          "size": 6452,
+          "local_size": 6452,
+          "local_sha256": "d3f199522a91b0d59be33800053be358a984d01545d16c12af055067a1548149",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "size": 1801,
+          "local_size": 1801,
+          "local_sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e030728f843e7d1c07fd9d3a43127680a6e6f7ac2bf00ccde5c89a44f40e53b4",
+          "size": 787,
+          "local_size": 787,
+          "local_sha256": "e030728f843e7d1c07fd9d3a43127680a6e6f7ac2bf00ccde5c89a44f40e53b4",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "545e3b94cc9c43dd8841908efc77cd6fffebb866d5774455c6203fa9bc55eb60",
+          "size": 1635,
+          "local_size": 1635,
+          "local_sha256": "545e3b94cc9c43dd8841908efc77cd6fffebb866d5774455c6203fa9bc55eb60",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "91a85caf1d8838fedb7c4d5b64a3bbc03734a36aeab718cb3147b858d9f25476",
+          "size": 5709,
+          "local_size": 5709,
+          "local_sha256": "91a85caf1d8838fedb7c4d5b64a3bbc03734a36aeab718cb3147b858d9f25476",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "704957ca6832e72165d749039e7350d5367a5af446daae93d7aee0e8b2205c3b",
+          "size": 2624,
+          "local_size": 2624,
+          "local_sha256": "704957ca6832e72165d749039e7350d5367a5af446daae93d7aee0e8b2205c3b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "090a21b1584da16b5d4bf4e230eda1adf7c35bf80cb3f8ad71b8a47357a7caf0",
+          "size": 2131,
+          "local_size": 2131,
+          "local_sha256": "090a21b1584da16b5d4bf4e230eda1adf7c35bf80cb3f8ad71b8a47357a7caf0",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "54ef6040bf4a58f679bda4182eb906e1b90fa5e62f733232400b617d87a1ae22",
+          "size": 6023,
+          "local_size": 6023,
+          "local_sha256": "54ef6040bf4a58f679bda4182eb906e1b90fa5e62f733232400b617d87a1ae22",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "size": 1912,
+          "local_size": 1912,
+          "local_sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "9f6f87ac7dcfa27b1979804d82543a4fd661903211782dcacb4743c8b776beb5",
+          "size": 1022,
+          "local_size": 1022,
+          "local_sha256": "9f6f87ac7dcfa27b1979804d82543a4fd661903211782dcacb4743c8b776beb5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "01164c196cff29fea9c94af77e20c1998fede01698c32f690e6569942a1f797e",
+          "size": 2103,
+          "local_size": 2103,
+          "local_sha256": "01164c196cff29fea9c94af77e20c1998fede01698c32f690e6569942a1f797e",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1d7c533735344ddbd8cc569b2dc3876788cfb82d9b253f905c9f75d209bd85db",
+          "size": 6778,
+          "local_size": 6778,
+          "local_sha256": "1d7c533735344ddbd8cc569b2dc3876788cfb82d9b253f905c9f75d209bd85db",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "size": 2024,
+          "local_size": 2024,
+          "local_sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "eae5a7fe25efc02952b77a3919f86dec2c2c027bcb953f41b0403370e297b81f",
+          "size": 1906,
+          "local_size": 1906,
+          "local_sha256": "eae5a7fe25efc02952b77a3919f86dec2c2c027bcb953f41b0403370e297b81f",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e3f488591b3ce5107900af59c832f157e66038b2848f4f2e88c09024bc3be11d",
+          "size": 1763,
+          "local_size": 1763,
+          "local_sha256": "e3f488591b3ce5107900af59c832f157e66038b2848f4f2e88c09024bc3be11d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "b4e9adb4b4e9ff85abdc48b995a87aef61c02c16c037a6b03c2e869c3bee1c99",
+          "size": 5455,
+          "local_size": 5455,
+          "local_sha256": "b4e9adb4b4e9ff85abdc48b995a87aef61c02c16c037a6b03c2e869c3bee1c99",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "619fb18982cab736a2c4d7dab933eb092e149b15d3c07711bb21a8a0d8cf4b4d",
+          "size": 594,
+          "local_size": 594,
+          "local_sha256": "619fb18982cab736a2c4d7dab933eb092e149b15d3c07711bb21a8a0d8cf4b4d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "8e976959421c215f4199d44167f0749968fbbec350b0e9e1934a985c21c3a434",
+          "size": 1433,
+          "local_size": 1433,
+          "local_sha256": "8e976959421c215f4199d44167f0749968fbbec350b0e9e1934a985c21c3a434",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "8f7095e794256c38ae62b1f7bec1f74f6ea7ffbcb92be9cc0cd20f0daed65f28",
+          "size": 5530,
+          "local_size": 5530,
+          "local_sha256": "8f7095e794256c38ae62b1f7bec1f74f6ea7ffbcb92be9cc0cd20f0daed65f28",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "size": 644,
+          "local_size": 644,
+          "local_sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/final/eval.json",
+          "sha256": "e78c65c2310bbf1c47773a56cb4abbaab2ffb114965eff10d58f3c42189198cd",
+          "size": 29522,
+          "local_size": 29522,
+          "local_sha256": "e78c65c2310bbf1c47773a56cb4abbaab2ffb114965eff10d58f3c42189198cd",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "609558b1f28e2bf0ccc62e63f6ba23d5fa5cde344c0962be99c5911404f35db7",
+          "size": 673,
+          "local_size": 673,
+          "local_sha256": "609558b1f28e2bf0ccc62e63f6ba23d5fa5cde344c0962be99c5911404f35db7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "eb4db15efe410faa1d65d3cef3dde012160ccb712c66b2d80bc89e844c4d4dc1",
+          "size": 2570,
+          "local_size": 2570,
+          "local_sha256": "eb4db15efe410faa1d65d3cef3dde012160ccb712c66b2d80bc89e844c4d4dc1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "adee4dd40867b7afd9ab29c8710aa499275c4dc4747db2e281b29fc50189fe76",
+          "size": 6052,
+          "local_size": 6052,
+          "local_sha256": "adee4dd40867b7afd9ab29c8710aa499275c4dc4747db2e281b29fc50189fe76",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "size": 1801,
+          "local_size": 1801,
+          "local_sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "a49dbbfeadd35a8912fffe7c3216839a78424ae56140d742c5e43ca417336d5d",
+          "size": 389,
+          "local_size": 389,
+          "local_sha256": "a49dbbfeadd35a8912fffe7c3216839a78424ae56140d742c5e43ca417336d5d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "d64e6199fe5798d89ccf52462e79bd7d1d1f662757d39d63a353876a41696580",
+          "size": 2390,
+          "local_size": 2390,
+          "local_sha256": "d64e6199fe5798d89ccf52462e79bd7d1d1f662757d39d63a353876a41696580",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "db590f2427e5f81eecb6d678bcee9f2d59878796da29bfcd9348ff03b139e3a5",
+          "size": 5758,
+          "local_size": 5758,
+          "local_sha256": "db590f2427e5f81eecb6d678bcee9f2d59878796da29bfcd9348ff03b139e3a5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "9bb1e22a5df95649a75f96b034921a5bda61f979d8a35cf3088958a4815dc62b",
+          "size": 2110,
+          "local_size": 2110,
+          "local_sha256": "9bb1e22a5df95649a75f96b034921a5bda61f979d8a35cf3088958a4815dc62b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e3855c9e49d29c3bc0f0025c059aa136c1800aea3a8bb7c9ee502a64b6ed2ca7",
+          "size": 2840,
+          "local_size": 2840,
+          "local_sha256": "e3855c9e49d29c3bc0f0025c059aa136c1800aea3a8bb7c9ee502a64b6ed2ca7",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "24e3ea9e929a48a7312ba11cbb7d447b88399979e627a293c090df0f6e5f202a",
+          "size": 6137,
+          "local_size": 6137,
+          "local_sha256": "24e3ea9e929a48a7312ba11cbb7d447b88399979e627a293c090df0f6e5f202a",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "size": 1912,
+          "local_size": 1912,
+          "local_sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "a87394656499b61ae956fdd757fb3660cf53ba6a768a894c81d40660f3d671b5",
+          "size": 1051,
+          "local_size": 1051,
+          "local_sha256": "a87394656499b61ae956fdd757fb3660cf53ba6a768a894c81d40660f3d671b5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6266722a548933c3b99a8c3ee9f0f558783bfcbf7f2a9bf3f38db8db1ae7556b",
+          "size": 2884,
+          "local_size": 2884,
+          "local_sha256": "6266722a548933c3b99a8c3ee9f0f558783bfcbf7f2a9bf3f38db8db1ae7556b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ecdb1d2918c05fc772fbdaf656df66a33a5a8c11614a4612040ea5313cd0a5c8",
+          "size": 6170,
+          "local_size": 6170,
+          "local_sha256": "ecdb1d2918c05fc772fbdaf656df66a33a5a8c11614a4612040ea5313cd0a5c8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "size": 2024,
+          "local_size": 2024,
+          "local_sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "96337e9b79b737b2dec6df117d7fe8f140e603cd60dfbefad9d773e924843f6a",
+          "size": 1810,
+          "local_size": 1810,
+          "local_sha256": "96337e9b79b737b2dec6df117d7fe8f140e603cd60dfbefad9d773e924843f6a",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6a3195957901baefdcdebaa0f89c6bad2a90fddf0f0c6153dce2867f4c1f71a1",
+          "size": 2320,
+          "local_size": 2320,
+          "local_sha256": "6a3195957901baefdcdebaa0f89c6bad2a90fddf0f0c6153dce2867f4c1f71a1",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "f91556569c4c20a07be80916a8fb4ee789dbb577e2bcd1ec3786653df2e618e6",
+          "size": 5424,
+          "local_size": 5424,
+          "local_sha256": "f91556569c4c20a07be80916a8fb4ee789dbb577e2bcd1ec3786653df2e618e6",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "834137617a9927dfbffab213e3c5aa1edecc68d3d07e1749f04cf8a8c86f3995",
+          "size": 518,
+          "local_size": 518,
+          "local_sha256": "834137617a9927dfbffab213e3c5aa1edecc68d3d07e1749f04cf8a8c86f3995",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "c3801ec3b6bcbbccb478b1cd4e7f1a4e1fd1a902ac763f0d9bfae9f417167102",
+          "size": 1904,
+          "local_size": 1904,
+          "local_sha256": "c3801ec3b6bcbbccb478b1cd4e7f1a4e1fd1a902ac763f0d9bfae9f417167102",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6ee91df1835a53711b39e687e6c537d4666a286b477f40b7c02e5ba305c199bd",
+          "size": 5570,
+          "local_size": 5570,
+          "local_sha256": "6ee91df1835a53711b39e687e6c537d4666a286b477f40b7c02e5ba305c199bd",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "size": 644,
+          "local_size": 644,
+          "local_sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/initial/eval.json",
+          "sha256": "5004e9f964d759f8a592a1c3f3a90f0e5725e9599317ac56c486523c880c50df",
+          "size": 29521,
+          "local_size": 29521,
+          "local_sha256": "5004e9f964d759f8a592a1c3f3a90f0e5725e9599317ac56c486523c880c50df",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ff13c5d5d3d3781abe10f56dfde0dba7faefaf70312e1c24935a553f630bd00f",
+          "size": 1158,
+          "local_size": 1158,
+          "local_sha256": "ff13c5d5d3d3781abe10f56dfde0dba7faefaf70312e1c24935a553f630bd00f",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ef96a473cefa22653d6d60a6b16c2f81342ff8507e87f8d0aa4c3cc831f71f67",
+          "size": 1807,
+          "local_size": 1807,
+          "local_sha256": "ef96a473cefa22653d6d60a6b16c2f81342ff8507e87f8d0aa4c3cc831f71f67",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "d3f199522a91b0d59be33800053be358a984d01545d16c12af055067a1548149",
+          "size": 6452,
+          "local_size": 6452,
+          "local_sha256": "d3f199522a91b0d59be33800053be358a984d01545d16c12af055067a1548149",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000000_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "size": 1801,
+          "local_size": 1801,
+          "local_sha256": "1513ae9c149bf626474c3bf9bab52b03b6f11788e4be8b3678618d7fa9a12da8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e030728f843e7d1c07fd9d3a43127680a6e6f7ac2bf00ccde5c89a44f40e53b4",
+          "size": 787,
+          "local_size": 787,
+          "local_sha256": "e030728f843e7d1c07fd9d3a43127680a6e6f7ac2bf00ccde5c89a44f40e53b4",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "545e3b94cc9c43dd8841908efc77cd6fffebb866d5774455c6203fa9bc55eb60",
+          "size": 1635,
+          "local_size": 1635,
+          "local_sha256": "545e3b94cc9c43dd8841908efc77cd6fffebb866d5774455c6203fa9bc55eb60",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "91a85caf1d8838fedb7c4d5b64a3bbc03734a36aeab718cb3147b858d9f25476",
+          "size": 5709,
+          "local_size": 5709,
+          "local_sha256": "91a85caf1d8838fedb7c4d5b64a3bbc03734a36aeab718cb3147b858d9f25476",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000001_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "761db2f5d84203b0534929471016f2dd45dd95ef02f2eb5f4aa2c7a61af35b03",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "704957ca6832e72165d749039e7350d5367a5af446daae93d7aee0e8b2205c3b",
+          "size": 2624,
+          "local_size": 2624,
+          "local_sha256": "704957ca6832e72165d749039e7350d5367a5af446daae93d7aee0e8b2205c3b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "090a21b1584da16b5d4bf4e230eda1adf7c35bf80cb3f8ad71b8a47357a7caf0",
+          "size": 2131,
+          "local_size": 2131,
+          "local_sha256": "090a21b1584da16b5d4bf4e230eda1adf7c35bf80cb3f8ad71b8a47357a7caf0",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "54ef6040bf4a58f679bda4182eb906e1b90fa5e62f733232400b617d87a1ae22",
+          "size": 6023,
+          "local_size": 6023,
+          "local_sha256": "54ef6040bf4a58f679bda4182eb906e1b90fa5e62f733232400b617d87a1ae22",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000002_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "size": 1912,
+          "local_size": 1912,
+          "local_sha256": "e8a42dfe3175176bb56a85725a17e0c17cf69b511104f55407cebb39f51bc0d2",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "9f6f87ac7dcfa27b1979804d82543a4fd661903211782dcacb4743c8b776beb5",
+          "size": 1022,
+          "local_size": 1022,
+          "local_sha256": "9f6f87ac7dcfa27b1979804d82543a4fd661903211782dcacb4743c8b776beb5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "01164c196cff29fea9c94af77e20c1998fede01698c32f690e6569942a1f797e",
+          "size": 2103,
+          "local_size": 2103,
+          "local_sha256": "01164c196cff29fea9c94af77e20c1998fede01698c32f690e6569942a1f797e",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "1d7c533735344ddbd8cc569b2dc3876788cfb82d9b253f905c9f75d209bd85db",
+          "size": 6778,
+          "local_size": 6778,
+          "local_sha256": "1d7c533735344ddbd8cc569b2dc3876788cfb82d9b253f905c9f75d209bd85db",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000003_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "size": 2024,
+          "local_size": 2024,
+          "local_sha256": "6284e8cf0c79364ef145f95d9ff614cb28e3fa37424b33f2202a47842aa9f2ea",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "eae5a7fe25efc02952b77a3919f86dec2c2c027bcb953f41b0403370e297b81f",
+          "size": 1906,
+          "local_size": 1906,
+          "local_sha256": "eae5a7fe25efc02952b77a3919f86dec2c2c027bcb953f41b0403370e297b81f",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "e3f488591b3ce5107900af59c832f157e66038b2848f4f2e88c09024bc3be11d",
+          "size": 1763,
+          "local_size": 1763,
+          "local_sha256": "e3f488591b3ce5107900af59c832f157e66038b2848f4f2e88c09024bc3be11d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "b4e9adb4b4e9ff85abdc48b995a87aef61c02c16c037a6b03c2e869c3bee1c99",
+          "size": 5455,
+          "local_size": 5455,
+          "local_sha256": "b4e9adb4b4e9ff85abdc48b995a87aef61c02c16c037a6b03c2e869c3bee1c99",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000004_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "size": 1238,
+          "local_size": 1238,
+          "local_sha256": "ca247eccf32ed281fa5d39294c1beb87aa8ceee20fc4aef69d077e39c4d25c01",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "619fb18982cab736a2c4d7dab933eb092e149b15d3c07711bb21a8a0d8cf4b4d",
+          "size": 594,
+          "local_size": 594,
+          "local_sha256": "619fb18982cab736a2c4d7dab933eb092e149b15d3c07711bb21a8a0d8cf4b4d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "8e976959421c215f4199d44167f0749968fbbec350b0e9e1934a985c21c3a434",
+          "size": 1433,
+          "local_size": 1433,
+          "local_sha256": "8e976959421c215f4199d44167f0749968fbbec350b0e9e1934a985c21c3a434",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "8f7095e794256c38ae62b1f7bec1f74f6ea7ffbcb92be9cc0cd20f0daed65f28",
+          "size": 5530,
+          "local_size": 5530,
+          "local_sha256": "8f7095e794256c38ae62b1f7bec1f74f6ea7ffbcb92be9cc0cd20f0daed65f28",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/artifacts/source_identity_5000005_current_epsilon_pdf_budget_256_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+          "sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "size": 644,
+          "local_size": 644,
+          "local_sha256": "ea6c32854fb2f53396117b25011758a6056b5f42c8a932d67261226a989027e5",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/haar_dragon/middle/eval.json",
+          "sha256": "59c21913abeccc4783fa97afd181a2032387c6a1b6c5b9c000d31c8d10a9454d",
+          "size": 29532,
+          "local_size": 29532,
+          "local_sha256": "59c21913abeccc4783fa97afd181a2032387c6a1b6c5b9c000d31c8d10a9454d",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/initial/eval.json",
+          "sha256": "da004a668d0c7dbf8cf61d7490d0883c2f6a5770c0a64b611746928ca872aa5b",
+          "size": 18125,
+          "local_size": 18125,
+          "local_sha256": "da004a668d0c7dbf8cf61d7490d0883c2f6a5770c0a64b611746928ca872aa5b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/middle/eval.json",
+          "sha256": "b5885b9ddc59af8e158822c49f7087b819596b381c9e0601dd93012abfad46c8",
+          "size": 18144,
+          "local_size": 18144,
+          "local_sha256": "b5885b9ddc59af8e158822c49f7087b819596b381c9e0601dd93012abfad46c8",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/mse_over_training.png",
+          "sha256": "96ab8828e79b879a7861fbce5f70f34cf67ba80fe29e024cb1be7c06e9f2a88b",
+          "size": 10006,
+          "local_size": 10006,
+          "local_sha256": "96ab8828e79b879a7861fbce5f70f34cf67ba80fe29e024cb1be7c06e9f2a88b",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/spatial_source_form_quality_over_training.png",
+          "sha256": "6734828d3df0ffee002cefe3904df25bca9f390880b0ebc61522525011806c74",
+          "size": 9665,
+          "local_size": 9665,
+          "local_sha256": "6734828d3df0ffee002cefe3904df25bca9f390880b0ebc61522525011806c74",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/training_overview.png",
+          "sha256": "d19dc918e60c7fc8af2f78b50fb7d1fed22849794142d727dc6afc23fedd5feb",
+          "size": 8364,
+          "local_size": 8364,
+          "local_sha256": "d19dc918e60c7fc8af2f78b50fb7d1fed22849794142d727dc6afc23fedd5feb",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/training_telemetry_relation.json",
+          "sha256": "22c9ff388e40cb0afeb6e6d1b75d6bc0dc0b49b23203fb0883b5e48526fe336f",
+          "size": 1221,
+          "local_size": 1221,
+          "local_sha256": "22c9ff388e40cb0afeb6e6d1b75d6bc0dc0b49b23203fb0883b5e48526fe336f",
+          "matched": true
+        },
+        {
+          "path": "figures/training_evidence/dragon_full_backbone_recompute_20260913/training_trajectory.json",
+          "sha256": "91b99754f3f52cf8b7a4b4c1edaa82b3d3382d0dca6df480a50c29798c75379d",
+          "size": 6929,
+          "local_size": 6929,
+          "local_sha256": "91b99754f3f52cf8b7a4b4c1edaa82b3d3382d0dca6df480a50c29798c75379d",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_recompute_20260913-2ed033c16da73b40/workload.log",
+          "sha256": "a2054f6edbb3991db5b2c6640fe812f349ae48328bf3d4aa38a80b195b5d09fa",
+          "size": 148,
+          "local_size": 148,
+          "local_sha256": "a2054f6edbb3991db5b2c6640fe812f349ae48328bf3d4aa38a80b195b5d09fa",
+          "matched": true
+        },
+        {
+          "path": "runs/remote_experiments/dragon_full_backbone_recompute_20260913-2ed033c16da73b40/producer_exit",
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "size": 2,
+          "local_size": 2,
+          "local_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "matched": true
+        }
+      ]
+    }
+  ],
+  "evaluation": {
+    "dragon_full_backbone_adam_20260913": {
+      "initial": {
+        "finiteness": {
+          "floating_tensor_count": 244,
+          "floating_element_count": 166478086,
+          "nonfinite_tensor_count": 0,
+          "nonfinite_element_count": 0
+        },
+        "document_coefficient_mse": [
+          0.15885494920284451,
+          0.210801009403682,
+          0.1212724177162791,
+          0.3151379135770632,
+          0.058634137373583715,
+          0.19138166325350872
+        ],
+        "mean_coefficient_mse": 0.17601368175449358
+      },
+      "middle": {
+        "finiteness": {
+          "floating_tensor_count": 244,
+          "floating_element_count": 166478086,
+          "nonfinite_tensor_count": 0,
+          "nonfinite_element_count": 0
+        },
+        "document_coefficient_mse": [
+          0.14382434949437461,
+          0.19816315340301013,
+          0.10741171116184654,
+          0.29182671098526397,
+          0.04527713109899719,
+          0.16754410739796918
+        ],
+        "mean_coefficient_mse": 0.1590078605902436
+      },
+      "final": {
+        "finiteness": {
+          "floating_tensor_count": 244,
+          "floating_element_count": 166478086,
+          "nonfinite_tensor_count": 0,
+          "nonfinite_element_count": 0
+        },
+        "document_coefficient_mse": [
+          0.1438243494943745,
+          0.1981631534030106,
+          0.10741171116184615,
+          0.2918267109852637,
+          0.045277131098997184,
+          0.16754410739796918
+        ],
+        "mean_coefficient_mse": 0.15900786059024355
+      }
+    },
+    "dragon_full_backbone_recompute_20260913": {
+      "initial": {
+        "finiteness": {
+          "floating_tensor_count": 244,
+          "floating_element_count": 166478086,
+          "nonfinite_tensor_count": 0,
+          "nonfinite_element_count": 0
+        },
+        "document_coefficient_mse": [
+          0.1588549492028443,
+          0.21080100940368163,
+          0.1212724177162795,
+          0.3163269256693301,
+          0.05863413737358369,
+          0.19138166325350858
+        ],
+        "mean_coefficient_mse": 0.17621185043653798
+      },
+      "middle": {
+        "finiteness": {
+          "floating_tensor_count": 244,
+          "floating_element_count": 166478086,
+          "nonfinite_tensor_count": 0,
+          "nonfinite_element_count": 0
+        },
+        "document_coefficient_mse": [
+          0.1439290432230794,
+          0.19811872003589534,
+          0.10898042060446046,
+          0.290680663456563,
+          0.04529204646911316,
+          0.1675306386909654
+        ],
+        "mean_coefficient_mse": 0.1590885887466795
+      },
+      "final": {
+        "finiteness": {
+          "floating_tensor_count": 244,
+          "floating_element_count": 166478086,
+          "nonfinite_tensor_count": 0,
+          "nonfinite_element_count": 0
+        },
+        "document_coefficient_mse": [
+          0.14392904322307876,
+          0.19811872003589506,
+          0.1089804206044609,
+          0.2906806634565636,
+          0.045292046469113195,
+          0.16753063869096507
+        ],
+        "mean_coefficient_mse": 0.15908858874667944
+      }
+    }
+  },
+  "steady_state_throughput_established": false,
+  "full_text_training_completed": false
+}
