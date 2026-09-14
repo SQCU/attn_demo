@@ -174,10 +174,12 @@ def summarize(reports, output):
     import numpy as np
     stages = ['selected_signal_coefficients', 'encoder.refined_embedding.input',
               'encoder.refined_embedding.output']
-    stages += [f'encoder.layer_{i}.output' for i in range(8)]
+    stages += sorted({stage for stage, _ in groups if stage.startswith('encoder.layer_') and stage.endswith('.output')},
+                     key=lambda stage: int(stage.split('_')[1].split('.')[0]))
     stages += ['encoder.latent_projection.output', 'decoder.latent_embedding.input',
                'decoder.latent_embedding.output']
-    stages += [f'decoder.layer_{i}.output' for i in range(8)]
+    stages += sorted({stage for stage, _ in groups if stage.startswith('decoder.layer_') and stage.endswith('.output')},
+                     key=lambda stage: int(stage.split('_')[1].split('.')[0]))
     stages += ['decoder.refined_unembedding.output', 'reconstructed_coefficients']
     arms = ['identical_repeat', 'coefficient_negation', 'coefficient_sign_scramble',
             'coefficient_zero', 'latent_zero', 'metadata_zero']
@@ -225,6 +227,20 @@ def measure(args):
             handles = _install_observers(model, observation)
             arm_metrics = []
             document_count = encoding.document.rows.layout.document_offsets.numel() - 1
+            signal_offsets = encoding.document.rows.layout.document_offsets.cpu().tolist()
+            token_offsets = encoding.document.metadata_tokens.document_token_offsets.cpu().tolist()
+            natural_inputs = []
+            for document, (start, stop) in enumerate(zip(signal_offsets, signal_offsets[1:])):
+                values = encoding.document.rows.values[start:stop]
+                live = live_scalar_mask(values, encoding.document.rows.layout.valid_counts[start:stop])
+                signal = values[live].contiguous().cpu()
+                tokens = encoding.document.metadata_tokens.token_ids[token_offsets[document]:token_offsets[document+1]].contiguous().cpu()
+                natural_inputs.append({'document_ordinal': document,
+                    'signal_scalar_count': signal.numel(),
+                    'signal_sha256': hashlib.sha256(signal.view(torch.uint8).numpy().tobytes()).hexdigest(),
+                    'signal_squared_norm': float(signal.double().square().sum()),
+                    'metadata_token_count': tokens.numel(),
+                    'metadata_sha256': hashlib.sha256(tokens.view(torch.uint8).numpy().tobytes()).hexdigest()})
             for arm in ['reference', 'identical_repeat', 'coefficient_negation',
                         'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero', 'metadata_zero']:
                 observation.begin(arm)
@@ -279,6 +295,7 @@ def measure(args):
             reports.append({'source_member': population.member.name,
                 'selection': str(coordinate),
                 'document_count': document_count,
+                'natural_inputs': natural_inputs,
                 'metadata_token_counts': encoding.document.metadata_tokens.document_token_offsets.diff().cpu().tolist(),
                 'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
                 'complete_patch_counts': encoding.document.complete_patches.document_offsets.diff().cpu().tolist(),
