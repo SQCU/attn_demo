@@ -1,0 +1,7 @@
+{
+  "imports": [{"merge": "configs/dragon_full_backbone_20260913.json"}],
+  "name": "dragon_full_backbone_adam_20260913",
+  "checkpoint": {"directory": "runs/dragon_full_backbone_adam_20260913"},
+  "telemetry": {"path": "runs/dragon_full_backbone_adam_20260913/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/dragon_full_backbone_adam_20260913"}
+}

@@ -185,7 +185,11 @@ class _FP32MasterAdamW:
         self.gradients = tuple(gradients)
         self.master_parameters = tuple(
             torch.nn.Parameter(
-                parameter.detach().to(torch.float32).clone(),
+                parameter.detach().to(
+                    dtype=torch.float32,
+                    memory_format=torch.contiguous_format,
+                    copy=True,
+                ),
                 requires_grad=False,
             )
             for parameter in self.model_parameters
