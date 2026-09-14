@@ -274,8 +274,8 @@ fun totalAxisCount
       ({temporalAxisCount, nonTemporalSupportAxisCount} : axisSignature) =
   temporalAxisCount + nonTemporalSupportAxisCount
 
-fun synchronizedSignatureBranchCount signature =
-  branchCount (synchronizedDyadicStage (totalAxisCount signature) 0)
+fun synchronizedSignatureBranchCount axisSignature =
+  branchCount (synchronizedDyadicStage (totalAxisCount axisSignature) 0)
 
 val twoTimeTwoSupport : axisSignature =
   { temporalAxisCount = 2, nonTemporalSupportAxisCount = 2 }
