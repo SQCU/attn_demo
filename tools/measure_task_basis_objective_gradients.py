@@ -65,6 +65,7 @@ def main():
                     weights['intrinsic_sparsity_field'] if arm == 'metadata' else 0.,
                     weights['epsilon_ztc_estimator'] if arm == 'epsilon' else 0.,
                     weights['metadata_rvq'] if arm == 'metadata' else 0.,
+                    configuration['model']['coefficient_support_energy'],
                 )
                 norms = {}
                 dots = {}

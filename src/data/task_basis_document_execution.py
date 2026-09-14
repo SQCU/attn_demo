@@ -9,6 +9,7 @@ local-causal transformer stack.
 from __future__ import annotations
 
 from typing import NamedTuple
+from collections.abc import Mapping
 
 import torch
 
@@ -59,6 +60,60 @@ def task_basis_population_normalized_span_error(
     )
 
 
+def task_basis_support_energy_span_objective(
+    execution: TaskBasisNormalizedSpanExecution,
+    patch_owners: torch.Tensor,
+    patch_document_ids: torch.Tensor,
+    complete_patch_counts: torch.Tensor,
+    configuration: Mapping[str, object],
+) -> torch.Tensor:
+    """Epsilon-relative patch error with the recovered target-energy STE.
+
+    Complete neural patches are indivisible decoder outputs. Only their compact
+    target/error energy reductions survive each epsilon, never a dense epsilon
+    by coefficient carrier. Population conditioning remains unchanged.
+    """
+
+    packet = execution.packet
+    target = execution.normalized_target_values.detach()
+    prediction = execution.normalized_output_values[:, :target.shape[1]]
+    valid = torch.arange(target.shape[1], device=target.device)[None, :] < (
+        packet.valid_counts[:, None]
+    )
+    patch_count = patch_document_ids.shape[0]
+    delta = float(configuration["denominator_epsilon"])
+    patch_scalar_counts = grouped_sum(packet.valid_counts, patch_owners, patch_count)
+    raw_target = packet.values.detach().float()
+    patch_rms = (
+        grouped_sum((raw_target.square() * valid).sum(1), patch_owners, patch_count)
+        / patch_scalar_counts.clamp_min(1).to(torch.float32) + delta
+    ).sqrt()
+    row_rms = patch_rms.index_select(0, patch_owners)[:, None]
+    squared_error = (prediction - target).square()
+    patch_objective = target.new_zeros(patch_count)
+    relative_epsilons = configuration["relative_epsilons"]
+    for relative_epsilon in relative_epsilons:
+        epsilon = row_rms * float(relative_epsilon) + delta
+        temperature = epsilon * float(configuration["gate_temperature"]) + delta
+        live = torch.sigmoid((raw_target.abs() - epsilon) / temperature) * valid
+        target_energy = grouped_sum(
+            (live * target.square()).sum(1), patch_owners, patch_count,
+        ).detach() + delta
+        error_energy = grouped_sum(
+            (live * squared_error).sum(1), patch_owners, patch_count,
+        )
+        relative = error_energy / target_energy
+        surrogate = error_energy / target_energy.sqrt()
+        patch_objective = patch_objective + (
+            relative.detach() + (surrogate - surrogate.detach())
+        )
+    document_objective = grouped_sum(
+        patch_objective / len(relative_epsilons),
+        patch_document_ids, complete_patch_counts.shape[0],
+    )
+    return document_objective / complete_patch_counts.clamp_min(1).to(torch.float32)
+
+
 def task_basis_task_coordinate_span_values(
     execution: TaskBasisNormalizedSpanExecution,
 ) -> torch.Tensor:
@@ -102,4 +157,5 @@ __all__ = [
     "task_basis_task_coordinate_span_values",
     "task_basis_task_coordinate_span_squared_error",
     "task_basis_population_normalized_span_error",
+    "task_basis_support_energy_span_objective",
 ]

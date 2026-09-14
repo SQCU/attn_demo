@@ -507,3 +507,26 @@ construction in `src/losses/spectral_support_preserving.py` on August 4;
 carry that target-energy STE. This section recovers the exact history and
 algebra; the estimator-isolation change does not silently substitute a new
 reconstruction objective.
+
+> "unremove the construciton which previous waves of chuds were trying to get rid of. we will undoubtedly need it"
+>
+> — User, 2026-09-14
+
+The recovered energy STE is now active in backbone training through
+`header.task_basis_support_energy_span_objective`. Its domain is the current
+complete neural patch, following the current request's patch scope, rather
+than the historical entire document/resolution band. Patch RMS in raw source
+coefficient units defines the epsilon gate; gated target/error energies are
+measured in the declared population-normalized neural coordinates. This is an
+explicit adaptation of scope and coordinates, not a claim of bitwise recovery
+of the old experiment. No predicted estimator field supplies a loss weight.
+
+The base model configuration authors the four recovered relative epsilons
+(.001, .003, .01, .03), temperature .25, denominator epsilon 1e-8, and weight
+one. Each document averages over its complete patch count, independently of
+physical continuation sizes and sparsity selection. Full normalized MSE remains
+alongside the restored term to supply pressure outside epsilon support. The
+standalone affine policy and published coefficient MSE keep their original
+metric. Decoder-owned patch membership is passed intact to the shared loss;
+there is no reconstruction of wide row identities, duplicate target acquisition,
+second model forward, host scalar read, or epsilon-by-coefficient materialization.

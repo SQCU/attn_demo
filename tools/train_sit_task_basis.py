@@ -41,6 +41,7 @@ from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
     coefficient_row_document_scalar_counts,
     task_basis_population_normalized_span_error,
+    task_basis_support_energy_span_objective,
 )
 from src.dnn.modules.task_basis_operations import (
     TaskBasisOptimizerRouterLoadCounts,
@@ -226,6 +227,7 @@ def _packed_training_cover_round(
     intrinsic_sparsity_field_weight: float,
     epsilon_ztc_estimator_weight: float,
     metadata_rvq_weight: float,
+    support_energy_configuration,
 ) -> tuple[torch.Tensor, int]:
     """Run one heterogeneous ragged physical document microbatch."""
 
@@ -288,18 +290,22 @@ def _packed_training_cover_round(
             acquisition_workspace,
             decoder_output.layout.complete_row_storage_positions,
         )
-        coefficient_error = task_basis_population_normalized_span_error(
-            task_basis_decoder_span_execution(
-                target_values,
-                decoder_output,
-            ),
+        span_execution = task_basis_decoder_span_execution(target_values, decoder_output)
+        coefficient_error = task_basis_population_normalized_span_error(span_execution)
+        complete_patches = prepared_encoding.complete_patches
+        support_energy_objective = task_basis_support_energy_span_objective(
+            span_execution,
+            decoder_output.patch_owners,
+            complete_patches.document_ids.index_select(0, decoder_output.patch_positions),
+            complete_patches.document_offsets.diff(),
+            support_energy_configuration,
         )
         coefficient_objective = (
             coefficient_error.differentiable_normalized_squared_error
             / target_scalar_counts.clamp_min(1).to(
                 coefficient_error.differentiable_normalized_squared_error.dtype
             )
-        ).sum()
+        ).sum() + float(support_energy_configuration["weight"]) * support_energy_objective.sum()
         scaled_coefficient_objective = (
             coefficient_value_weight * coefficient_objective
         ) / objective_denominator
@@ -339,6 +345,7 @@ def _gradient_accumulation_update(
     intrinsic_sparsity_field_weight: float,
     epsilon_ztc_estimator_weight: float,
     metadata_rvq_weight: float,
+    support_energy_configuration,
 ) -> _PackedLogicalTrainingUpdate:
     """Accumulate ragged physical covers from independent source draws."""
 
@@ -371,6 +378,7 @@ def _gradient_accumulation_update(
             intrinsic_sparsity_field_weight,
             epsilon_ztc_estimator_weight,
             metadata_rvq_weight,
+            support_energy_configuration,
         )
         objective_parts.append(objective_part)
         physical_backbone_call_count += model_call_count
@@ -544,6 +552,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 intrinsic_sparsity_field_weight,
                 epsilon_ztc_estimator_weight,
                 metadata_rvq_weight,
+                model_values["coefficient_support_energy"],
             )
             del cover_plans
             found_inf = finalize_fp32_training_gradients_(

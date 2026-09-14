@@ -15,6 +15,12 @@
     "hidden_dim": 512,
     "latent_dim": 512,
     "coefficients_per_patch": 8,
+    "coefficient_support_energy": {
+      "weight": 1.0,
+      "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
+      "gate_temperature": 0.25,
+      "denominator_epsilon": 1e-8
+    },
     "task_basis_loss": {
       "coefficient_value": 1.0,
       "realized_support": 1.0,

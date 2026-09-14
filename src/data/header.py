@@ -377,6 +377,7 @@ from .product_refinement import (
 )
 from .task_basis_document_execution import (
     task_basis_population_normalized_span_error,
+    task_basis_support_energy_span_objective,
     task_basis_task_coordinate_span_squared_error,
     task_basis_task_coordinate_span_values,
 )
@@ -740,6 +741,7 @@ __all__ = [
     "support_rms_log2_q16",
     "task_basis_encoder_packet",
     "task_basis_population_normalized_span_error",
+    "task_basis_support_energy_span_objective",
     "task_basis_task_coordinate_span_squared_error",
     "task_basis_task_coordinate_span_values",
     "task_basis_microbatch_source_groups",

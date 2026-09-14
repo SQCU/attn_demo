@@ -53,6 +53,8 @@ class TaskBasisDecoderSpanOutput(NamedTuple):
 
     layout: PackedBasisLayout
     normalized_values: torch.Tensor
+    patch_owners: torch.Tensor
+    patch_positions: torch.Tensor
 
 
 class TaskBasisDecoder(nn.Module):

@@ -1390,6 +1390,8 @@ def decode_task_basis_document_span(
     return TaskBasisDecoderSpanOutput(
         layout=owned_layout,
         normalized_values=normalized_values,
+        patch_owners=patch_owners,
+        patch_positions=patch_positions,
     )
 
 
