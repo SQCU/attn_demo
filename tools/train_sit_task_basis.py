@@ -160,7 +160,6 @@ def _train_epsilon_ztc(
     model,
     encoding,
     workspace,
-    gradient_accumulator,
     *,
     objective_scale: float,
 ) -> _EpsilonZTCTraining:
@@ -188,7 +187,6 @@ def _train_epsilon_ztc(
         )
         scaled_deep_objective = objective_scale * deep_objective
         scaled_deep_objective.backward()
-        gradient_accumulator.accumulate()
         deep_detached = ContinuousEpsilonZTCField(
             *(value.detach() for value in deep)
         )
@@ -208,7 +206,6 @@ def _train_epsilon_ztc(
         )
         scaled_shallow_objective = objective_scale * shallow_objective
         scaled_shallow_objective.backward()
-        gradient_accumulator.accumulate()
         scaled_objective = scaled_objective + scaled_shallow_objective.detach()
         del shallow, shallow_objective, scaled_shallow_objective
         del deep_detached, objective_rows
@@ -221,7 +218,6 @@ def _train_epsilon_ztc(
 def _packed_training_cover_round(
     model,
     prepared_microbatch,
-    gradient_accumulator,
     optimizer_batch_size: int,
     physical_row_capacity: int,
     optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts,
@@ -259,7 +255,6 @@ def _packed_training_cover_round(
         + metadata_rvq_objective
     )
     scaled_metadata_objective.backward()
-    gradient_accumulator.accumulate()
     objective_parts.append(scaled_metadata_objective.detach())
     del sparsity_objective, metadata_rvq_objective
     del scaled_metadata_objective
@@ -274,7 +269,6 @@ def _packed_training_cover_round(
         model,
         encoding,
         workspace.epsilon_ztc_encoder,
-        gradient_accumulator,
         objective_scale=epsilon_ztc_estimator_weight / objective_denominator,
     )
     objective_parts.append(field.scaled_objective)
@@ -310,7 +304,6 @@ def _packed_training_cover_round(
             coefficient_value_weight * coefficient_objective
         ) / objective_denominator
         scaled_coefficient_objective.backward()
-        gradient_accumulator.accumulate()
         objective_parts.append(scaled_coefficient_objective.detach())
 
     execution = execute_packed_task_basis_forward(
@@ -334,7 +327,6 @@ def _packed_training_cover_round(
 def _gradient_accumulation_update(
     model,
     device,
-    gradient_accumulator,
     cover_plans,
     optimizer_batch_size: int,
     selection,
@@ -371,7 +363,6 @@ def _gradient_accumulation_update(
         objective_part, model_call_count = _packed_training_cover_round(
             model,
             packed_cover,
-            gradient_accumulator,
             optimizer_batch_size,
             physical_row_capacity,
             optimizer_router_load_counts,
@@ -541,7 +532,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
             logical_update = _gradient_accumulation_update(
                 model,
                 device,
-                gradient_accumulator,
                 cover_plans,
                 batch_geometry.batch_size,
                 selection,

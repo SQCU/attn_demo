@@ -146,15 +146,6 @@ class _FP32GradientAccumulator:
     def _clear_hook(parameter: torch.Tensor) -> None:
         parameter.grad = None
 
-    def begin_microbatch(self, *, final: bool) -> None:
-        """Retain the shared caller boundary; rank-local hooks need no phase."""
-
-    def accumulate(self) -> None:
-        """Gradients have already retired through their leaf hooks."""
-
-    def finish(self) -> None:
-        """Rank-local bucket accumulation has no deferred reduction."""
-
     def gradients(self) -> tuple[torch.Tensor, ...]:
         return self._gradients
 
@@ -353,7 +344,6 @@ def finalize_fp32_training_gradients_(
     training_optimizer: FP32TrainingOptimizer,
 ) -> torch.Tensor:
     accumulator = training_optimizer.gradient_accumulator
-    accumulator.finish()
     gradient_norm, gradient_finite = accumulator.norm_and_finiteness()
     finite_scale = (
         training_optimizer.maximum_gradient_norm

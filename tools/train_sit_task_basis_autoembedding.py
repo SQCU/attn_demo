@@ -72,7 +72,6 @@ from tools.task_basis_training_runtime import (
 def _train_prepared_microbatch(
     model,
     packet,
-    gradient_accumulator,
     *,
     optimizer_batch_size: int,
 ) -> torch.Tensor:
@@ -97,9 +96,7 @@ def _train_prepared_microbatch(
     )
     objective = normalized_document_mse.sum() / optimizer_batch_size
 
-    gradient_accumulator.begin_microbatch(final=False)
     objective.backward()
-    gradient_accumulator.accumulate()
 
     return normalized_document_mse.detach()
 
@@ -238,7 +235,6 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 normalized_document_mse = _train_prepared_microbatch(
                     model,
                     prepared_microbatch.packet,
-                    gradient_accumulator,
                     optimizer_batch_size=batch_geometry.batch_size,
                 )
                 normalized_mse_sum = (
