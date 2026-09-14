@@ -1,0 +1,6 @@
+{
+  "format": "sit_task_basis_evaluation_series_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "status": "incomplete",
+  "checkpoint_directory": "runs/dragon_publication_r6_20260913",
+  "configuration": "configs/dragon_publication_r6_20260913.json"
+}

@@ -1401,8 +1401,8 @@ def _epsilon_ztc_edge_log_priority_kernel(
         mask=live,
         other=1.0,
     )
-    running_log_max = tl.full((1,), -float("inf"), tl.float64)
-    running_scaled_mass = tl.full((1,), 0.0, tl.float64)
+    running_log_max = tl.full((), -float("inf"), tl.float64)
+    running_scaled_mass = tl.full((), 0.0, tl.float64)
     while atom < atom_end:
         atoms = atom + tl.arange(0, ATOM_BLOCK)
         atom_live = live & (atoms < atom_end)
