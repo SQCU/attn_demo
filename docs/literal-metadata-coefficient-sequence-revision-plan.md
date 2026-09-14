@@ -812,8 +812,8 @@ z_hat_j = x_hat[slot_j*C : (slot_j+1)*C]
 c_hat_j = sigma_j * z_hat_j
 ```
 
-The H-by-H banks own parameter capacity; execution reads only the displayed
-rectangles. No H-wide zero extension is materialized. `g` belongs to the
+The H-by-H banks own parameter capacity; execution uses compact carrier
+rectangles rather than an H-wide zero extension. `g` belongs to the
 learned affine's fan-in realization, not population `c_in` or `c_out`. The
 embedding and unembedding weights are independently learned; matching slot
 and population foreign keys does not assert that their matrix product is the
