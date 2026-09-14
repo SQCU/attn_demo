@@ -24,6 +24,7 @@ from src.data.header import (
     PackedBasisEncoderPackets,
     PackedBasisRows,
     PackedCoefficientPreconditioning,
+    PackedCoefficientPatches,
     coefficient_patch_members,
     prepare_coefficient_patches,
     pack_coefficient_patch_values,
@@ -196,25 +197,24 @@ def embed_task_basis_rows(
     model: "TaskBasisSpectralTokenizer",
     values: torch.Tensor,
     layout: PackedBasisLayout,
+    patches: PackedCoefficientPatches,
+    patch_positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Normalize source rows, pack Morton locations, and project once per patch."""
+    """Project prepared patch membership without rebuilding row identities."""
 
-    patches = prepare_coefficient_patches(
-        layout.rows.document_ids, layout.rows.document_offsets,
-        layout.rows.complete_row_positions, layout.projection_family_ids,
-        layout.rows.root_span_positions, layout.rows.refinement_stages,
-        model.config.coefficients_per_patch,
-    )
+    positions, owners = coefficient_patch_members(patches, patch_positions)
+    counts = layout.rows.valid_counts.index_select(0, positions)
     normalized = _normalized_task_basis_values(
-        values, layout.rows.valid_counts, layout.population_sigma_positions,
+        values.index_select(0, positions), counts,
+        layout.population_sigma_positions.index_select(0, positions),
         layout.population_sigma, model.encoder.coarsest_basis_row_embedding.weight.dtype,
     )
     packed = pack_coefficient_patch_values(
-        normalized, layout.rows.valid_counts, patches.row_patch_positions,
-        patches.row_slots, patches.document_ids.shape[0], patches.coefficients_per_patch,
+        normalized, counts, owners, patches.row_slots.index_select(0, positions),
+        patch_positions.shape[0], patches.coefficients_per_patch,
     )
     return _project_basis_rows(
-        packed, patches.projection_family_ids,
+        packed, patches.projection_family_ids.index_select(0, patch_positions),
         model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
     )
@@ -791,12 +791,9 @@ def materialize_task_basis_encoder_span(
             positions.literal_row_positions,
         )
     )
-    coefficient_positions, _ = coefficient_patch_members(
-        prepared.patches, positions.continuous_row_positions,
-    )
-    body_layout = select_basis_layout_positions(prepared.layout, coefficient_positions)
     body_rows = embed_task_basis_rows(
-        model, prepared.rows.values.index_select(0, coefficient_positions), body_layout,
+        model, prepared.rows.values, prepared.layout, prepared.patches,
+        positions.continuous_row_positions,
     )
     raw_rows = model.encoder.metadata_embedding.weight.new_empty(
         span.input_physical_positions.shape[0],

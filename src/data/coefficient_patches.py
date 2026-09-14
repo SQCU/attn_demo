@@ -112,7 +112,7 @@ def unpack_coefficient_patch_values(
     live = lanes < valid_counts[:, None]
     positions = (row_patch_positions[:, None] * values.shape[1]
                  + row_slots[:, None] * valid_counts[:, None] + lanes)
-    return torch.where(live, values.flatten()[positions.clamp_max(values.numel() - 1)], 0)
+    return torch.where(live, values.flatten()[positions], 0)
 
 
 __all__ = [

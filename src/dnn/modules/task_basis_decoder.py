@@ -6,7 +6,6 @@ import torch
 
 from de_fault_transformer.factorized_projection import (
     ConfiguredLatentEmbedding,
-    ConfiguredProjection,
 )
 from torch import nn
 from src.data.header import (
