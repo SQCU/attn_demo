@@ -1,0 +1,12 @@
+{
+  "presentation": {
+    "members": {
+      "haar_tinystories": {
+        "cases": [{
+          "selection": {"pdf": "uniform_pdf_v1", "budget": 512},
+          "source_identities": [859, 735, 795, 1022, 924, 927, 892, 121]
+        }]
+      }
+    }
+  }
+}

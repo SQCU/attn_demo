@@ -1,5 +1,8 @@
 {
-  "imports": [{"merge": "configs/text_patch_correspondence_20260914.json"}],
+  "imports": [
+    {"merge": "configs/text_patch_correspondence_20260914.json"},
+    {"merge": "configs/presentation/text_patch_sparse_correspondence_20260914.json"}
+  ],
   "evaluation": {
     "members": {
       "haar_tinystories": {
