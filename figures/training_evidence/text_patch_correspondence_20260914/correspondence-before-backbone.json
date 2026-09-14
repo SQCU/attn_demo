@@ -1,0 +1,15 @@
+{
+  "checkpoint": "runs/text_patch_correspondence_20260914/initial.pt",
+  "patch_correspondence": [
+    {
+      "source": "haar_tinystories",
+      "coefficient_rows": 56320,
+      "neural_patches": 11440,
+      "coefficients_per_patch": 8,
+      "packing_squared_error": 0.0,
+      "transmitted_selected_row_count": 56320,
+      "selected_ordinal_distance": 0,
+      "selected_document_distance": 0
+    }
+  ]
+}

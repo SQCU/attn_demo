@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/run_sit_task_basis_training.py", line 33, in run_task_basis_training
+    return evaluate_training_series(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/eval_sit_task_basis_training_series.py", line 89, in evaluate_training_series
+    raise FileNotFoundError(
+FileNotFoundError: training-series evaluation requires initial, middle, and final checkpoints in /home/bigboi/attn_demo-runtime-patches-20260914/runs/text_patch_correspondence_20260914; retained availability is (True, False, True)

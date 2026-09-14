@@ -1,0 +1,6 @@
+/home/bigboi/attn_demo-runtime-patches-20260914/docs/literal-metadata-coefficient-sequence.sml:277: error: Syntax error: fun binding is not an identifier applied to one or more
+   patterns.
+/home/bigboi/attn_demo-runtime-patches-20260914/docs/literal-metadata-coefficient-sequence.sml:277: error: = expected but signature was found
+/home/bigboi/attn_demo-runtime-patches-20260914/docs/literal-metadata-coefficient-sequence.sml:277: error: Expression expected but signature was found
+/home/bigboi/attn_demo-runtime-patches-20260914/docs/literal-metadata-coefficient-sequence.sml:278: error: = expected but branchCount was found
+/home/bigboi/attn_demo-runtime-patches-20260914/docs/literal-metadata-coefficient-sequence.sml:278: error: ; expected but ( was found
