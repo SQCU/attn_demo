@@ -22,7 +22,6 @@ from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 
 from src.data.header import (
-    PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
 )
 
@@ -48,6 +47,16 @@ class ContinuousEpsilonZTCField(NamedTuple):
 
     log_critical_epsilon: torch.Tensor
     positive_precision: torch.Tensor
+
+
+class EpsilonZTCAttentionContext(NamedTuple):
+    """Only the positional operands consumed by the two field heads."""
+
+    document_ids: torch.Tensor
+    sequence_positions: torch.Tensor
+    parent_key_positions: torch.Tensor
+    query_sequence_positions: torch.Tensor
+    query_document_ids: torch.Tensor
 
 
 class EpsilonZTCObjectiveRows(NamedTuple):
@@ -120,7 +129,7 @@ def _epsilon_ztc_attention_indices(
 
 
 def build_epsilon_ztc_cross_attention_mask(
-    sequence: PackedEpsilonZTCCensoredSequenceLayout,
+    sequence: EpsilonZTCAttentionContext,
     *,
     first_key_positions: torch.Tensor,
     query_block_size: int,
@@ -128,9 +137,8 @@ def build_epsilon_ztc_cross_attention_mask(
 ) -> BlockMask:
     """Lower the complete candidate cover to a sparse forward/backward band."""
 
-    candidates = sequence.candidates
-    parent_keys = candidates.parent_key_positions
-    query_documents = candidates.document_ids
+    parent_keys = sequence.parent_key_positions
+    query_documents = sequence.query_document_ids
     query_count = parent_keys.shape[0]
     key_count = sequence.sequence_positions.shape[0]
     key_block_count = -(-key_count // key_block_size)
@@ -243,14 +251,13 @@ class EpsilonZTCEstimator(nn.Module):
     def forward(
         self,
         states: torch.Tensor,
-        sequence: PackedEpsilonZTCCensoredSequenceLayout,
+        sequence: EpsilonZTCAttentionContext,
         block_mask: BlockMask,
     ) -> ContinuousEpsilonZTCField:
         """Estimate the continuous field without receiving either target."""
 
         states = states.detach()
-        candidates = sequence.candidates
-        match candidates.edge_positions.shape[0]:
+        match sequence.parent_key_positions.shape[0]:
             case 0:
                 empty = states.new_empty((0,), dtype=torch.float32)
                 return ContinuousEpsilonZTCField(empty, empty)
@@ -269,7 +276,7 @@ class EpsilonZTCEstimator(nn.Module):
         query_rows, key_rows, value_rows = qkv.unbind(1)
         query = query_rows.index_select(
             0,
-            candidates.parent_key_positions,
+            sequence.parent_key_positions,
         ).permute(1, 0, 2)[None]
         key = key_rows.permute(1, 0, 2)[None]
         value = value_rows.permute(1, 0, 2)[None]
@@ -278,13 +285,13 @@ class EpsilonZTCEstimator(nn.Module):
             k=key,
             v=value,
             block_mask=block_mask,
-            positions=[candidates.query_sequence_positions],
+            positions=[sequence.query_sequence_positions],
             kv_positions=[sequence.sequence_positions],
             preprojected_output_layout="token_major",
         )[0]
         parent_states = states.index_select(
             0,
-            candidates.parent_key_positions,
+            sequence.parent_key_positions,
         )
         contextual = _numerical_rms_normalize(
             parent_states + self.attention_output(attended),
@@ -429,6 +436,7 @@ def _normalized_estimator_objective(
 __all__ = [
     "epsilon_ztc_log_field_error",
     "ContinuousEpsilonZTCField",
+    "EpsilonZTCAttentionContext",
     "EpsilonZTCObjectiveRows",
     "EpsilonZTCEstimator",
     "EpsilonZTCEstimatorConfig",

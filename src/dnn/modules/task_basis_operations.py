@@ -19,7 +19,6 @@ from src.data.header import (
     CausalLayout,
     CausalSchedule,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
-    PackedEpsilonZTCCandidateEdges,
     PackedEpsilonZTCCensoredSequenceLayout,
     PackedBasisLayout,
     PackedBasisEncoderPackets,
@@ -67,6 +66,7 @@ from .packed_literal_prefix import (
     packed_sorted_relation_intersection,
 )
 from .epsilon_ztc_estimator import (
+    EpsilonZTCAttentionContext,
     ContinuousEpsilonZTCField,
     build_epsilon_ztc_cross_attention_mask,
     epsilon_ztc_log_field_error,
@@ -787,7 +787,7 @@ class EpsilonZTCSpanEncoding(NamedTuple):
 
     raw_rows: torch.Tensor
     deep_rows: torch.Tensor
-    sequence: PackedEpsilonZTCCensoredSequenceLayout
+    sequence: EpsilonZTCAttentionContext
     block_mask: BlockMask
 
 
@@ -1052,62 +1052,28 @@ def epsilon_ztc_candidate_spans(
 def _epsilon_ztc_span_sequence(
     prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
     span: EpsilonZTCCandidateSpan,
-) -> PackedEpsilonZTCCensoredSequenceLayout:
-    """Rebase one physical cover while retaining literal event positions."""
+) -> EpsilonZTCAttentionContext:
+    """Project a physical cover to its consumed attention coordinates."""
 
     sequence = _epsilon_ztc_sequence(prepared)
     candidates = sequence.candidates
     key_positions = span.deep_span.output_physical_positions
     candidate_positions = span.candidate_positions
-    geometry = packed_sorted_relation_intersection(
-        key_positions,
-        sequence.geometry_key_positions,
-    )
-    coefficient = packed_sorted_relation_intersection(
-        key_positions,
-        sequence.coefficient_key_positions,
-    )
-    document_count = sequence.document_offsets.shape[0] - 1
-    key_document_ids = sequence.document_ids.index_select(0, key_positions)
-    candidate_document_ids = candidates.document_ids.index_select(
-        0,
-        candidate_positions,
-    )
-    return PackedEpsilonZTCCensoredSequenceLayout(
-        document_offsets=torch.searchsorted(
-            key_document_ids,
-            torch.arange(document_count + 1, device=key_document_ids.device),
-        ),
-        document_ids=key_document_ids,
+    return EpsilonZTCAttentionContext(
+        document_ids=sequence.document_ids.index_select(0, key_positions),
         sequence_positions=sequence.sequence_positions.index_select(
             0,
             key_positions,
         ),
-        geometry_key_positions=geometry.source_positions,
-        coefficient_key_positions=coefficient.source_positions,
-        candidates=PackedEpsilonZTCCandidateEdges(
-            edge_positions=candidates.edge_positions.index_select(
-                0,
-                candidate_positions,
-            ),
-            query_sequence_positions=(
-                candidates.query_sequence_positions.index_select(
-                    0,
-                    candidate_positions,
-                )
-            ),
-            parent_key_positions=torch.searchsorted(
-                key_positions,
-                candidates.parent_key_positions.index_select(
-                    0,
-                    candidate_positions,
-                ),
-            ),
-            document_ids=candidate_document_ids,
-            document_offsets=torch.searchsorted(
-                candidate_document_ids,
-                torch.arange(document_count + 1, device=candidate_document_ids.device),
-            ),
+        query_sequence_positions=candidates.query_sequence_positions.index_select(
+            0, candidate_positions,
+        ),
+        parent_key_positions=torch.searchsorted(
+            key_positions,
+            candidates.parent_key_positions.index_select(0, candidate_positions),
+        ),
+        query_document_ids=candidates.document_ids.index_select(
+            0, candidate_positions,
         ),
     )
 
