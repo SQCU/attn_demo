@@ -1,0 +1,190 @@
+{
+  "configuration": "configs/text_isowallclock_attention_20260914.json",
+  "checkpoint": "budget.pt",
+  "measurements": [
+    {
+      "repeat": 0,
+      "documents": 16,
+      "preparation_seconds": 0.7222979050129652,
+      "joint_forward_backward_seconds": 14.91265117470175,
+      "backbone_calls": 16,
+      "objective": 527715.9375,
+      "backbone_rows": [
+        {
+          "backbone": "encoder",
+          "rows": 2304,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 3200,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2944,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2432,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 3200,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2944,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2304,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 3072,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2432,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 1408,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 7936,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "decoder",
+          "rows": 7936,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "encoder",
+          "rows": 8064,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "decoder",
+          "rows": 8064,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2304,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "decoder",
+          "rows": 2304,
+          "gradient_enabled": true
+        }
+      ],
+      "physical_row_capacity": 8192,
+      "selected_coefficient_rows": 56320
+    },
+    {
+      "repeat": 1,
+      "documents": 16,
+      "preparation_seconds": 0.27067455742508173,
+      "joint_forward_backward_seconds": 1.4381884895265102,
+      "backbone_calls": 16,
+      "objective": 527715.9375,
+      "backbone_rows": [
+        {
+          "backbone": "encoder",
+          "rows": 2304,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 3200,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2944,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2432,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 3200,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2944,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2304,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 3072,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2432,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 1408,
+          "gradient_enabled": false
+        },
+        {
+          "backbone": "encoder",
+          "rows": 7936,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "decoder",
+          "rows": 7936,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "encoder",
+          "rows": 8064,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "decoder",
+          "rows": 8064,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "encoder",
+          "rows": 2304,
+          "gradient_enabled": true
+        },
+        {
+          "backbone": "decoder",
+          "rows": 2304,
+          "gradient_enabled": true
+        }
+      ],
+      "physical_row_capacity": 8192,
+      "selected_coefficient_rows": 56320
+    }
+  ]
+}

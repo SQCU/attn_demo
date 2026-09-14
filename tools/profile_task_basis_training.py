@@ -13,11 +13,13 @@ import torch
 from codec.sit_configuration_io import load_configuration
 from codec.task_basis_checkpoint_state import load_task_basis_checkpoint, task_basis_checkpoint_policy
 from codec.sit_task_basis_checkpoint_evaluation import open_task_basis_checkpoint_evaluation_session
-from codec.task_basis_experiment import resolve_pdf_runtime
-from codec.task_basis_source_operations import prepare_task_basis_sources, pack_task_basis_sources
-from src.data.header import TaskBasisSource
+from codec.task_basis_experiment import resolve_pdf_runtime, open_task_basis_training_experiment
+from codec.task_basis_presentation import task_basis_selection_for_step
+from codec.task_basis_source_operations import prepare_task_basis_sources, pack_task_basis_sources, plan_covers
+from src.data.header import TaskBasisSource, TaskBasisDocumentLayoutTemplateCache
 from src.dnn.modules.task_basis_operations import allocate_task_basis_optimizer_router_load_counts
-from tools.train_sit_task_basis import _packed_training_cover_round
+from tools.train_sit_task_basis import _packed_training_cover_round, _gradient_accumulation_update
+from tools.task_basis_training_runtime import draw_task_basis_training_batch, training_batch_geometry
 from src.artifact_publication import write_json_atomic
 
 
@@ -27,16 +29,30 @@ def main():
     parser.add_argument('--checkpoint', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--device-trace', action='store_true')
+    parser.add_argument('--device-summary', action='store_true',
+                        help='Collect the device timing table without publishing a full event trace')
     parser.add_argument('--reference-gradients', type=Path)
     parser.add_argument('--physical-row-capacity', type=int,
                         help='Explicit allocator-capacity intervention; checkpoint and task contract stay bound')
+    parser.add_argument('--training-batch', action='store_true',
+                        help='Profile the configured full independently sampled optimizer-batch gradient accumulation')
     args = parser.parse_args()
-    configuration = load_configuration(args.configuration).values
+    loaded = load_configuration(args.configuration)
+    configuration = loaded.values
     checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
-    session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
-    if args.physical_row_capacity is not None:
-        session = session._replace(physical_row_capacity=args.physical_row_capacity)
-    model = session.model
+    if args.training_batch:
+        experiment = open_task_basis_training_experiment(loaded)
+        model = experiment.model
+        geometry = training_batch_geometry(configuration['training'], configuration['execution'])
+        if args.physical_row_capacity is not None:
+            geometry = geometry._replace(physical_row_capacity=args.physical_row_capacity)
+        layout_cache = TaskBasisDocumentLayoutTemplateCache(
+            configuration['execution']['task_basis_document_continuation']['layout_template_capacity'])
+    else:
+        session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
+        if args.physical_row_capacity is not None:
+            session = session._replace(physical_row_capacity=args.physical_row_capacity)
+        model = session.model
     model.load_state_dict(checkpoint.model_state, strict=True)
     model.train()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -58,47 +74,77 @@ def main():
         device_profile = (torch.profiler.profile(
             activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
             record_shapes=True,
-        ) if args.device_trace and repeat == 1 else None)
+        ) if (args.device_trace or args.device_summary) and repeat == 1 else None)
         torch.cuda.synchronize()
         if device_profile is not None:
             device_profile.start()
         profile.enable()
-        for population, layout in zip(session.populations, session.layouts, strict=True):
-            for coordinate in population.selection_coordinates:
-                started = time.perf_counter()
-                with torch.no_grad():
-                    prepared = pack_task_basis_sources(prepare_task_basis_sources(
-                        (TaskBasisSource(population.member, population.source, population.plan),),
-                        (layout,), *coordinate,
-                        resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf),
-                        session.device, maximum_rows_per_cover=session.physical_row_capacity,
-                        value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
-                        retain_terminal_source_form=False,
-                    ))
-                torch.cuda.synchronize()
-                prepared_at = time.perf_counter()
-                count = prepared.packed.encoder.rows.layout.document_offsets.shape[0] - 1
-                model.zero_grad(set_to_none=True)
-                loss, calls = _packed_training_cover_round(
-                    model, prepared, count, session.physical_row_capacity,
-                    allocate_task_basis_optimizer_router_load_counts(model, session.device),
-                    weights['coefficient_value'], weights['realized_support'],
-                    weights['intrinsic_sparsity_field'], weights['epsilon_ztc_estimator'],
-                    weights['metadata_rvq'], configuration['model']['coefficient_support_energy'],
-                )
-                torch.cuda.synchronize()
-                finished = time.perf_counter()
-                measurements.append({'repeat': repeat, 'documents': count,
-                    'preparation_seconds': prepared_at-started,
-                    'joint_forward_backward_seconds': finished-prepared_at,
-                    'backbone_calls': calls, 'objective': float(loss),
-                    'backbone_rows': list(backbone_rows),
-                    'physical_row_capacity': session.physical_row_capacity,
-                    'selected_coefficient_rows': prepared.packed.encoder.rows.values.shape[0]})
+        if args.training_batch:
+            started = time.perf_counter()
+            training = configuration['training']
+            selection, replay_seed = task_basis_selection_for_step(training, 0)
+            batch = draw_task_basis_training_batch(configuration['population']['training'],
+                tuple(member.name for member in experiment.source_members),
+                {member.name: 0 for member in experiment.source_members}, 0, geometry)
+            acquisition_bytes = configuration['execution']['task_basis_document_continuation']['value_acquisition_byte_capacity']
+            plans = plan_covers(experiment.source_members, experiment.sources, configuration['model'],
+                experiment.device, batch.physical_microbatches, layout_cache, acquisition_bytes)
+            torch.cuda.synchronize()
+            prepared_at = time.perf_counter()
+            model.zero_grad(set_to_none=True)
+            update = _gradient_accumulation_update(model, experiment.device, plans, geometry.batch_size,
+                selection, replay_seed, resolve_pdf_runtime((experiment.pdf_runtime,), selection.pdf),
+                acquisition_bytes, geometry.physical_row_capacity,
+                weights['coefficient_value'], weights['realized_support'], weights['intrinsic_sparsity_field'],
+                weights['epsilon_ztc_estimator'], weights['metadata_rvq'],
+                configuration['model']['coefficient_support_energy'])
+            torch.cuda.synchronize()
+            finished = time.perf_counter()
+            measurements.append({'repeat': repeat, 'documents': geometry.batch_size,
+                'physical_microbatch_documents': geometry.microbatch_size,
+                'source_plan_seconds': prepared_at-started,
+                'cover_preparation_forward_backward_seconds': finished-prepared_at,
+                'backbone_calls': update.physical_backbone_call_count, 'objective': float(update.objective),
+                'backbone_rows': list(backbone_rows), 'physical_row_capacity': geometry.physical_row_capacity,
+                'scope': 'fixed independently drawn training batch; model-dtype gradients; no optimizer update'})
+        else:
+            for population, layout in zip(session.populations, session.layouts, strict=True):
+                for coordinate in population.selection_coordinates:
+                    started = time.perf_counter()
+                    with torch.no_grad():
+                        prepared = pack_task_basis_sources(prepare_task_basis_sources(
+                            (TaskBasisSource(population.member, population.source, population.plan),),
+                            (layout,), *coordinate,
+                            resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf),
+                            session.device, maximum_rows_per_cover=session.physical_row_capacity,
+                            value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
+                            retain_terminal_source_form=False,
+                        ))
+                    torch.cuda.synchronize()
+                    prepared_at = time.perf_counter()
+                    count = prepared.packed.encoder.rows.layout.document_offsets.shape[0] - 1
+                    model.zero_grad(set_to_none=True)
+                    loss, calls = _packed_training_cover_round(
+                        model, prepared, count, session.physical_row_capacity,
+                        allocate_task_basis_optimizer_router_load_counts(model, session.device),
+                        weights['coefficient_value'], weights['realized_support'],
+                        weights['intrinsic_sparsity_field'], weights['epsilon_ztc_estimator'],
+                        weights['metadata_rvq'], configuration['model']['coefficient_support_energy'],
+                    )
+                    torch.cuda.synchronize()
+                    finished = time.perf_counter()
+                    measurements.append({'repeat': repeat, 'documents': count,
+                        'preparation_seconds': prepared_at-started,
+                        'joint_forward_backward_seconds': finished-prepared_at,
+                        'backbone_calls': calls, 'objective': float(loss),
+                        'backbone_rows': list(backbone_rows),
+                        'physical_row_capacity': session.physical_row_capacity,
+                        'selected_coefficient_rows': prepared.packed.encoder.rows.values.shape[0]})
         profile.disable()
         if device_profile is not None:
             device_profile.stop()
-            device_profile.export_chrome_trace(str(args.output/'device-trace.json'))
+            if args.device_trace:
+                device_profile.export_chrome_trace(str(args.output/'device-trace.json'))
             (args.output/'device-profile.txt').write_text(
                 device_profile.key_averages(group_by_input_shape=True).table(
                     sort_by='self_cuda_time_total', row_limit=80))
