@@ -13,7 +13,7 @@ resolution-markers = [
 ]
 
 [manifest]
-overrides = [{ name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=a3032118739ddf0445d1ac5e7e1904df05b2539a" }]
+overrides = [{ name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=8f6fd040fe8573101234033787f1c765f9d02536" }]
 
 [[package]]
 name = "affine"
@@ -407,7 +407,7 @@ wheels = [
 [[package]]
 name = "dc-attention"
 version = "0.1.0"
-source = { git = "https://github.com/Dash-Crystal/dc-attention.git?rev=a3032118739ddf0445d1ac5e7e1904df05b2539a#a3032118739ddf0445d1ac5e7e1904df05b2539a" }
+source = { git = "https://github.com/Dash-Crystal/dc-attention.git?rev=8f6fd040fe8573101234033787f1c765f9d02536#8f6fd040fe8573101234033787f1c765f9d02536" }
 dependencies = [
     { name = "numpy" },
     { name = "pyelftools" },
