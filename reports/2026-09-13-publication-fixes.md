@@ -44,7 +44,7 @@ Runtime packages are retained in [the package inventory](2026-09-13-publication-
 
 ## Complete publication
 
-R8 completed successfully in both revisions: candidate `a70d7de5`, baseline `75f0371f`. Both `evaluation_series.json` manifests are complete and both retention receipts report `evidence_complete`, producer return code 0. The final configuration explicitly selects the learned policy for the training trajectory. Initial-checkpoint agreement remains within 6.11e-16 per document, with identical histogram KL and all 24 artifact PNGs byte-identical; [complete-run comparison](2026-09-13-learned-publication-complete-comparison.json).
+R8 completed successfully in both revisions: candidate `a70d7de5`, baseline `75f0371f`. Both `evaluation_series.json` manifests are complete and both retention receipts report `evidence_complete`, producer return code 0. The final configuration explicitly selects the learned policy for the training trajectory. Initial-checkpoint agreement remains within 8.89e-16 per document, with identical histogram KL and all 24 artifact PNGs byte-identical; [complete-run comparison](2026-09-13-learned-publication-complete-comparison.json).
 
 All three checkpoints, telemetry, actual CUDA captures, evaluation JSON, artifacts and trajectory figures are committed under `runs/dragon_publication_r8_20260913`, `runs/dragon_publication_baseline_r8_20260913` and the corresponding `figures/training_evidence` mappings. Earlier failed or interrupted outputs are preserved separately. The baseline branch retains the historical source plus the shared correctness repairs; it is not merged back into the production source.
 

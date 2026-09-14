@@ -1,0 +1,17 @@
+[
+  {
+    "run": "text_support_publication_20260913",
+    "artifact_count": 117,
+    "mismatches": []
+  },
+  {
+    "run": "dragon_publication_r8_20260913",
+    "artifact_count": 93,
+    "mismatches": []
+  },
+  {
+    "run": "dragon_publication_baseline_r8_20260913",
+    "artifact_count": 93,
+    "mismatches": []
+  }
+]
