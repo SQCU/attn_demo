@@ -198,7 +198,9 @@ def build_epsilon_ztc_cross_attention_mask(
         q_counts, q_indices, first_keys, parent_keys, key_count,
         query_block_size, key_block_size, transpose=True,
     )
-    query_terminal, key_terminal = parent_keys.new_tensor((query_count, key_count)).unbind()
+    query_terminal, key_terminal = parent_keys.new_tensor(
+        (query_count, key_count), dtype=torch.int32,
+    ).unbind()
     last_query = query_terminal - 1
 
     def mask_mod(_batch, _head, query_index, key_index):
