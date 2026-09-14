@@ -1,0 +1,18 @@
+{
+  "source_revision": "13036e3f",
+  "host": "nkcut2",
+  "runtime_directory": "/home/bigboi/attn_demo-dataset-v2-20260913",
+  "service_port": 49860,
+  "multicast_port": 49850,
+  "worker_count": 16,
+  "pid": 514451,
+  "protocol": "attn_demo_dataset_service_v2",
+  "status": "running",
+  "replica_catalog": [
+    "ghost_in_the_shell_audio_v1",
+    "ghost_in_the_shell_audio_opus_donor_v1",
+    "attn_demo_utena_raster_catalog_v3",
+    "attn_demo_animatrix_raster_catalog_v3",
+    "attn_demo_tinystories_text_source_v1"
+  ]
+}

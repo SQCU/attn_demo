@@ -1,0 +1,704 @@
+{
+  "format": "sit_task_basis_evaluation_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms",
+  "checkpoint": "runs/dragon_streaming_full_20260913/initial.pt",
+  "checkpoint_configuration_reference": "configs/dragon_streaming_full_20260913.json",
+  "training_contract_sha256": "00b7082e6a85f165bb2a67e699b148516675b35987fac97a2779f752e820eec8",
+  "training_state": {
+    "label": "initial",
+    "next_document_ordinal": 0,
+    "step": 0,
+    "training_seconds": 0.0,
+    "presented_documents": 0,
+    "presented_documents_by_source": {
+      "haar_dragon": 0
+    }
+  },
+  "basis_execution": "production_coefficient_affine_autoembedding",
+  "source_member": "haar_dragon",
+  "basis": "orthonormal_haar_2d_v1",
+  "source_contract": {
+    "dataset": {
+      "case": "procedural_source_v1",
+      "identity": "procedural_dragon_continuous_sheet_v2"
+    },
+    "task_basis_source": {
+      "name": "orthonormal_haar_2d_v1",
+      "haar": {
+        "support_rms_law": "document_coefficient_row_l2_rms_v1",
+        "population_class_law": "approximation_detail_v1"
+      }
+    },
+    "coefficient_preconditioning": {
+      "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+      "entries": [
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 0,
+          "population_root_mean_square": 4.476907119483739
+        },
+        {
+          "statistical_class_id": 1,
+          "resolution_band_id": 1,
+          "population_root_mean_square": 0.27194335227744065
+        },
+        {
+          "statistical_class_id": 1,
+          "resolution_band_id": 2,
+          "population_root_mean_square": 0.1062520718685909
+        },
+        {
+          "statistical_class_id": 1,
+          "resolution_band_id": 3,
+          "population_root_mean_square": 0.044935617752554745
+        }
+      ]
+    },
+    "source": {
+      "case": "procedural_dragon_continuous_sheet_sampled_field_v2",
+      "parameters": {
+        "sheet_parameters": {
+          "turns": {
+            "sampling": "continuous_uniform_v1",
+            "minimum": 1.6,
+            "maximum": 3.2
+          },
+          "amplitude": {
+            "sampling": "continuous_uniform_v1",
+            "minimum": 0.05,
+            "maximum": 0.14
+          }
+        },
+        "dragon_curve_order": 10,
+        "crinkle_resolution": 1024,
+        "channels": 3,
+        "sampling_seed": 20260826,
+        "dtype": "float32",
+        "haar": {
+          "levels": 3
+        },
+        "geometry": {
+          "sampling": "bounded_log_area_v1",
+          "shapes": [],
+          "minimum_coefficients": 16384,
+          "maximum_coefficients": 65536,
+          "minimum_aspect_ratio": 0.25,
+          "maximum_aspect_ratio": 4.0,
+          "dimension_quantum": 8
+        }
+      }
+    }
+  },
+  "interpretation": {
+    "secondary_interpretation": "source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+    "presentation": "source_authored_sampled_field_target_and_inverse_haar_reconstruction"
+  },
+  "source_identities": [
+    5000000,
+    5000001,
+    5000002,
+    5000003,
+    5000004,
+    5000005
+  ],
+  "outputs": [
+    {
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 4096,
+      "selection_replay_seed": 92756,
+      "task_relation": {
+        "basis": "orthonormal_haar_2d_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              {
+                "source_identity": 5000000
+              },
+              {
+                "source_identity": 5000001
+              },
+              {
+                "source_identity": 5000002
+              },
+              {
+                "source_identity": 5000003
+              },
+              {
+                "source_identity": 5000004
+              },
+              {
+                "source_identity": 5000005
+              }
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.24768852339453185,
+                0.2856889791385024,
+                0.1957129907425651,
+                0.3778120537992616,
+                0.11065202125411529,
+                0.2891993498464689
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.25112565302924084,
+                "variance": 0.006918148711174035,
+                "minimum": 0.11065202125411529,
+                "maximum": 0.3778120537992616,
+                "values_retained": true,
+                "values": [
+                  0.24768852339453185,
+                  0.2856889791385024,
+                  0.1957129907425651,
+                  0.3778120537992616,
+                  0.11065202125411529,
+                  0.2891993498464689
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "scalar_lane"
+            ],
+            "population_retained": true,
+            "population_row_count": 18,
+            "coordinates": [
+              {
+                "source_identity": 5000000,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 5000000,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 5000000,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 5000001,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 5000001,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 5000001,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 5000002,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 5000002,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 5000002,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 5000003,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 5000003,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 5000003,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 5000004,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 5000004,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 5000004,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 5000005,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 5000005,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 5000005,
+                "scalar_lane": 2
+              }
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                2.746179749949624,
+                2.865727262272384,
+                3.43256867681209,
+                2.366538045259787,
+                2.638180429066068,
+                1.4902407130513917,
+                2.228647847264638,
+                2.824893458540591,
+                2.2044520071674043,
+                2.743151049206197,
+                3.3585954035984056,
+                2.8565401037806666,
+                1.51961173726387,
+                3.288921698086022,
+                1.9351389382330273,
+                1.619405645487146,
+                2.7313858493104517,
+                2.510908353243256
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 18,
+                "undefined_count": 0,
+                "mean": 2.520060387088501,
+                "variance": 0.33527880983521996,
+                "minimum": 1.4902407130513917,
+                "maximum": 3.43256867681209,
+                "values_retained": true,
+                "values": [
+                  2.746179749949624,
+                  2.865727262272384,
+                  3.43256867681209,
+                  2.366538045259787,
+                  2.638180429066068,
+                  1.4902407130513917,
+                  2.228647847264638,
+                  2.824893458540591,
+                  2.2044520071674043,
+                  2.743151049206197,
+                  3.3585954035984056,
+                  2.8565401037806666,
+                  1.51961173726387,
+                  3.288921698086022,
+                  1.9351389382330273,
+                  1.619405645487146,
+                  2.7313858493104517,
+                  2.510908353243256
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+        "retained_population_tables": [
+          "secondary_document"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              {
+                "source_identity": 5000000
+              },
+              {
+                "source_identity": 5000001
+              },
+              {
+                "source_identity": 5000002
+              },
+              {
+                "source_identity": 5000003
+              },
+              {
+                "source_identity": 5000004
+              },
+              {
+                "source_identity": 5000005
+              }
+            ],
+            "columns": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_against_source_authored_sampled_field_mse": [
+                0.24768860243663557,
+                0.28568906185854065,
+                0.19571306280307374,
+                0.37781216546532687,
+                0.11065205457384729,
+                0.2891994328612686
+              ],
+              "spatial_correlation_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": [
+                0.5994756391496854,
+                1.236829683895557,
+                1.3125398711279521,
+                1.2312086868823964,
+                1.0690634213477475,
+                1.2559812007657625
+              ],
+              "gradient_cosine_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": [
+                0.8607428921316121,
+                1.1000140024700165,
+                1.2055446101422804,
+                1.0774141620764297,
+                1.0283195088365853,
+                1.0963028002617696
+              ],
+              "color_histogram_w1_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": [
+                0.46158430311414933,
+                0.44801713605967075,
+                0.3789239748559817,
+                0.5472574869791667,
+                0.28283524946732963,
+                0.4928061585387832
+              ],
+              "color_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": [
+                15.916769881687244,
+                16.45412217032802,
+                16.32264651409843,
+                15.671864230124323,
+                16.88541561815851,
+                17.056893109715915
+              ],
+              "chroma_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": [
+                15.448426762141759,
+                15.400011633599272,
+                15.47204915871927,
+                15.238513205000029,
+                16.021974322845356,
+                17.350170545222387
+              ],
+              "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": [
+                -0.015386642728603735,
+                0.02554236493691513,
+                0.04304691310982331,
+                0.015386642728603735,
+                -0.02554236493691513,
+                -0.04304691310982331
+              ]
+            },
+            "distributions": {
+              "error_after_orthonormal_haar_2d_inverse_synthesis_against_source_authored_sampled_field_mse": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.25112572999978205,
+                "variance": 0.006918152451523107,
+                "minimum": 0.11065205457384729,
+                "maximum": 0.37781216546532687,
+                "values_retained": true,
+                "values": [
+                  0.24768860243663557,
+                  0.28568906185854065,
+                  0.19571306280307374,
+                  0.37781216546532687,
+                  0.11065205457384729,
+                  0.2891994328612686
+                ]
+              },
+              "spatial_correlation_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 1.1175164171948502,
+                "variance": 0.05918036203250576,
+                "minimum": 0.5994756391496854,
+                "maximum": 1.3125398711279521,
+                "values_retained": true,
+                "values": [
+                  0.5994756391496854,
+                  1.236829683895557,
+                  1.3125398711279521,
+                  1.2312086868823964,
+                  1.0690634213477475,
+                  1.2559812007657625
+                ]
+              },
+              "gradient_cosine_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 1.0613896626531156,
+                "variance": 0.010850160310917012,
+                "minimum": 0.8607428921316121,
+                "maximum": 1.2055446101422804,
+                "values_retained": true,
+                "values": [
+                  0.8607428921316121,
+                  1.1000140024700165,
+                  1.2055446101422804,
+                  1.0774141620764297,
+                  1.0283195088365853,
+                  1.0963028002617696
+                ]
+              },
+              "color_histogram_w1_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.43523738483584684,
+                "variance": 0.007186293357068413,
+                "minimum": 0.28283524946732963,
+                "maximum": 0.5472574869791667,
+                "values_retained": true,
+                "values": [
+                  0.46158430311414933,
+                  0.44801713605967075,
+                  0.3789239748559817,
+                  0.5472574869791667,
+                  0.28283524946732963,
+                  0.4928061585387832
+                ]
+              },
+              "color_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 16.384618587352076,
+                "variance": 0.23972052842213998,
+                "minimum": 15.671864230124323,
+                "maximum": 17.056893109715915,
+                "values_retained": true,
+                "values": [
+                  15.916769881687244,
+                  16.45412217032802,
+                  16.32264651409843,
+                  15.671864230124323,
+                  16.88541561815851,
+                  17.056893109715915
+                ]
+              },
+              "chroma_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 15.821857604588013,
+                "variance": 0.5259747333496421,
+                "minimum": 15.238513205000029,
+                "maximum": 17.350170545222387,
+                "values_retained": true,
+                "values": [
+                  15.448426762141759,
+                  15.400011633599272,
+                  15.47204915871927,
+                  15.238513205000029,
+                  16.021974322845356,
+                  17.350170545222387
+                ]
+              },
+              "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 0.0,
+                "variance": 0.0009140659697709745,
+                "minimum": -0.04304691310982331,
+                "maximum": 0.04304691310982331,
+                "values_retained": true,
+                "values": [
+                  -0.015386642728603735,
+                  0.02554236493691513,
+                  0.04304691310982331,
+                  0.015386642728603735,
+                  -0.02554236493691513,
+                  -0.04304691310982331
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [
+          5000000,
+          5000001,
+          5000002,
+          5000003,
+          5000004,
+          5000005
+        ],
+        "published_source_identities": [
+          5000000,
+          5000001,
+          5000002,
+          5000003,
+          5000004,
+          5000005
+        ],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": [
+        {
+          "case": "source_selected_presentation_artifacts_v6_literal_source_case_pdf_budget",
+          "source_case": "orthonormal_haar_2d_v1",
+          "source_form_functional": "source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+          "presentation_functional": "source_authored_sampled_field_target_and_inverse_haar_reconstruction",
+          "pdf": "current_epsilon_pdf_v1",
+          "budget": 4096,
+          "selection_replay_seed": 92756,
+          "difference_color": {
+            "gain": 4.0,
+            "lane_reduction": "mean",
+            "signed_rgb": [
+              "positive",
+              "absolute",
+              "negative"
+            ],
+            "clamp": [
+              0.0,
+              1.0
+            ],
+            "denominator_law": "unit"
+          },
+          "representatives": [
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_5000000",
+              "source_identity": 5000000,
+              "document_index": 0,
+              "source_form_images": {
+                "target": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              },
+              "native_shape": [
+                192,
+                128
+              ],
+              "display_shape": [
+                192,
+                128
+              ],
+              "difference_denominator": 1.0,
+              "rgb_histogram_figure": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000000_current_epsilon_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+            },
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_5000001",
+              "source_identity": 5000001,
+              "document_index": 1,
+              "source_form_images": {
+                "target": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              },
+              "native_shape": [
+                96,
+                216
+              ],
+              "display_shape": [
+                96,
+                216
+              ],
+              "difference_denominator": 1.0,
+              "rgb_histogram_figure": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000001_current_epsilon_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+            },
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_5000002",
+              "source_identity": 5000002,
+              "document_index": 2,
+              "source_form_images": {
+                "target": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              },
+              "native_shape": [
+                264,
+                128
+              ],
+              "display_shape": [
+                264,
+                128
+              ],
+              "difference_denominator": 1.0,
+              "rgb_histogram_figure": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000002_current_epsilon_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+            },
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_5000003",
+              "source_identity": 5000003,
+              "document_index": 3,
+              "source_form_images": {
+                "target": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              },
+              "native_shape": [
+                200,
+                144
+              ],
+              "display_shape": [
+                200,
+                144
+              ],
+              "difference_denominator": 1.0,
+              "rgb_histogram_figure": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000003_current_epsilon_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+            },
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_5000004",
+              "source_identity": 5000004,
+              "document_index": 4,
+              "source_form_images": {
+                "target": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              },
+              "native_shape": [
+                176,
+                160
+              ],
+              "display_shape": [
+                176,
+                160
+              ],
+              "difference_denominator": 1.0,
+              "rgb_histogram_figure": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000004_current_epsilon_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+            },
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_5000005",
+              "source_identity": 5000005,
+              "document_index": 5,
+              "source_form_images": {
+                "target": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_4096_replay_92756_target_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "reconstruction": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_4096_replay_92756_reconstruction_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png",
+                "difference": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_4096_replay_92756_difference_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+              },
+              "native_shape": [
+                136,
+                136
+              ],
+              "display_shape": [
+                136,
+                136
+              ],
+              "difference_denominator": 1.0,
+              "rgb_histogram_figure": "figures/training_evidence/dragon_streaming_full_20260913/haar_dragon/initial/artifacts/source_identity_5000005_current_epsilon_pdf_budget_4096_replay_92756_rgb_histogram_source_authored_sampled_field_target_and_inverse_haar_reconstruction.png"
+            }
+          ],
+          "publication_case": "model_reconstruction"
+        }
+      ]
+    }
+  ]
+}

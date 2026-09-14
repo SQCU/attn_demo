@@ -255,7 +255,7 @@ def unsigned_remainder(
 def packed_owner_ids(owner_offsets: torch.Tensor) -> torch.Tensor:
     """Row-aligned owner ids from one arbitrary exclusive-offset relation."""
 
-    return torch.repeat_interleave(owner_offsets.diff())
+    return torch.repeat_interleave(owner_offsets.diff().to(dtype=torch.int64))
 
 
 def packed_owner_local_positions(
