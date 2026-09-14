@@ -75,14 +75,7 @@ def _audio_media_record_from_mapping(values: object) -> AudioMediaRecord:
             "stream_index": int() as stream_index,
             "corpus_sample_offset": int() as corpus_sample_offset,
             "sample_count": int() as sample_count,
-            **remaining,
-        } if (
-            not remaining
-            and type(artifact_id) is int
-            and type(stream_index) is int
-            and type(corpus_sample_offset) is int
-            and type(sample_count) is int
-        ):
+        }:
             return AudioMediaRecord(
                 artifact_id,
                 stream_index,
@@ -143,12 +136,7 @@ def load_audio_media_population(
             "sample_rate": int() as sample_rate,
             "channel_count": int() as channel_count,
             "media": list() as media,
-            **remaining,
-        } if (
-            not remaining
-            and type(sample_rate) is int
-            and type(channel_count) is int
-        ):
+        }:
             records = tuple(
                 _audio_media_record_from_mapping(item) for item in media
             )
