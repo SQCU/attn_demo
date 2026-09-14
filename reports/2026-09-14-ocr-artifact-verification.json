@@ -1,0 +1,23 @@
+[
+  {
+    "run": "text_ocr_backbone_10min_20260913-3ca2e7cf8b8fbdab",
+    "source_revision": "e6ea0a66cef23b3dd6e3e61df10e94e38d149a1a",
+    "artifact_count": 116,
+    "manifest_sha256": "76c610397e7b89125b872f6300b21952c88776c7da1f74408dc235e04ae42540",
+    "mismatches": []
+  },
+  {
+    "run": "text_ocr_backbone_10min_r2_20260913-b4d7dc18dda70ab7",
+    "source_revision": "fb4406317bc5389f64edb4afe5eaab51d196dd1f",
+    "artifact_count": 116,
+    "manifest_sha256": "4db81af3e5e093cd6ee99618c58be72aa0b65235f200011102bb1033a36dfd94",
+    "mismatches": []
+  },
+  {
+    "run": "text_ocr_backbone_10min_r3_20260914-c18870eba1c46681",
+    "source_revision": "4417a079b70fa1a3479b64b5f9188d468f6e37a8",
+    "artifact_count": 116,
+    "manifest_sha256": "345415467b32b7aa57e3fc9d5e389dec424d5f0b359caf87d724167fbc05444d",
+    "mismatches": []
+  }
+]
