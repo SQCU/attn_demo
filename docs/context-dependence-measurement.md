@@ -94,3 +94,27 @@ censored patch-column contribution, and the fused standalone affine replay.
 The replay's intercept remains W_out*b_in + b_out; only its input-dependent
 term receives the gain. This changes the function of an existing checkpoint
 and is reported as a controlled model intervention, not as retrained recovery.
+
+For the standalone affine pair, write normalized coefficient column `c`, live
+embedding rectangle `E`, unembedding rectangle `U`, and `g=sqrt(H/D)`. Then
+
+    z = g E c + b_E
+    c_hat = U z + b_U
+    c_hat = g U E c + U b_E + b_U.
+
+There is no claim that `U E = I`; these are independently learned parameters.
+For live-coordinate mean squared error, let `delta = 2(c_hat-c)/D`. The exact
+single-patch derivatives are
+
+    dL/dU = delta z^T
+    dL/dE = g U^T delta c^T
+    dL/dc_input = g E^T U^T delta.
+
+The last expression treats the target as fixed, as the training computation
+does. In the full model, replace `U` in the input-gradient chain by the actual
+Jacobian of the intervening encoder, latent projection and decoder. A nonzero
+input derivative proves neither correspondence nor useful reconstruction.
+Layer normalization can cancel a uniform amplitude change in its normalized
+branch while the unnormalized residual branch still changes; it does not make
+the observed fan-in mismatch irrelevant. Gradient gains also cannot be inferred
+from the input multiplier alone after the network state and residual change.
