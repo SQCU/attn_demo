@@ -731,9 +731,9 @@ fun occupiedDescendantIntervals
   in
     List.tabulate
       (limitRow - firstRow,
-       fn local =>
+       fn localOrdinal =>
          let
-           val row = firstRow + local
+           val row = firstRow + localOrdinal
          in
            { refinementStage = Vector.sub (descendantFrontierStages, row)
            , first = Vector.sub (descendantFrontierFirsts, row)
