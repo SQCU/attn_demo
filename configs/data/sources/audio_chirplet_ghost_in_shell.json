@@ -64,14 +64,14 @@
         "manifest_blob": "manifest.json",
         "discovery": {
           "multicast_group": "239.77.12.1",
-          "multicast_port": 49750,
+          "multicast_port": 49850,
           "discovery_timeout_seconds": 2.0,
           "range_timeout_seconds": 10.0,
           "range_retry_count": 5,
           "desired_replica_count": 2,
           "range_worker_count": 2,
           "seed_endpoints": [
-            "100.102.120.16:49751"
+            "100.102.120.16:49860"
           ]
         },
         "rate_authority": {
@@ -80,7 +80,7 @@
           "packet_blob": "opus_donor_packets.bin",
           "donor_discovery": {
             "multicast_group": "239.77.12.1",
-            "multicast_port": 49750,
+            "multicast_port": 49850,
             "discovery_timeout_seconds": 2.0,
             "range_timeout_seconds": 10.0,
             "range_retry_count": 5,

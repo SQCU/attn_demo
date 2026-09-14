@@ -9,7 +9,7 @@
     "haar_tinystories": {
       "source": {
         "discovery": {
-          "seed_endpoints": ["127.0.0.1:49763"]
+          "seed_endpoints": ["127.0.0.1:49860"]
         }
       }
     },

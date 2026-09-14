@@ -27,6 +27,22 @@ discover(dataset identity, digest)
   × retain(service and client metric relations)
 ```
 
+The shared transport is binary v2 (`ATNDS002`). A fixed header identifies the
+operation, immutable dataset digest and UTF-8 identity length. Range records
+contain a descriptor-local blob ordinal and uint64 byte offset/length. Each
+worker sends one batch of ranges per connection; the server streams their raw
+payloads in order with `sendfile`, and the client uses `recv_into` directly on
+its caller-owned pinned destinations. Payloads are neither serialized nor
+concatenated into a Python response buffer. This avoids application payload
+copies; it is not a claim that TCP reception, record decoding or host-to-device
+transfer requires no physical copy. Discovery and metric records are binary too.
+
+Current deployment fragments use multicast port 49850 and service port 49860.
+Producer and consumer must run the same committed v2 implementation; there is
+no JSON protocol fallback. The serving tool accepts repeated descriptor/root
+pairs so one verified catalog can serve all sources. Immutable manifests and
+configuration files remain JSON; they are not the bulk transport protocol.
+
 Discovery is multicast within the data fabric, with optional stable fabric
 seed endpoints for routed deployments. Discovery latency and byte-range I/O
 timeouts are separate configuration operands: a short discovery interval must

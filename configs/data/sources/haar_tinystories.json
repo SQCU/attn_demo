@@ -36,7 +36,7 @@
         "case": "tinystories_text_source_v1",
         "discovery": {
           "multicast_group": "239.77.12.1",
-          "multicast_port": 49750,
+          "multicast_port": 49850,
           "discovery_timeout_seconds": 2.0,
           "range_timeout_seconds": 120.0,
           "range_retry_count": 5,
