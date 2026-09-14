@@ -65,7 +65,7 @@ necessary, and a repeatable common lattice is not successful autoencoding.
 
 Run through the existing checkpoint/session/source path:
 
-    python tools/measure_task_basis_context_sensitivity.py \
+    python tools/measure_task_basis_conditioning.py \
       --configuration configs/text_isowallclock_attention_20260914.json \
       --checkpoint runs/text_isowallclock_attention_20260914/budget.pt \
       --output figures/training_evidence/context_sensitivity_20260914
