@@ -55,14 +55,17 @@ def haar_axis_interval_weight_sum_tl(
     """Integrate the shared occupied constant-piece Haar relation."""
 
     interval_start = interval_start + tl.full((1,), 0, tl.int64)
-    zeros = tl.zeros(interval_start.shape, tl.int64)
+    # The basis piece schedule belongs to the coefficient, not each queried
+    # interval. Keep it at the input coefficient shape and broadcast only the
+    # overlap calculation.
+    zeros = tl.zeros(basis_round.shape, tl.int64)
     depth = tl.maximum(tl.where(
         basis_round == 0, level_count, level_count - basis_round + 1,
     ), 0) + zeros
     origin = node_coordinate * (1 << depth)
     leaves = tl.minimum(tl.maximum(axis_extent - origin, 0), 1 << depth)
-    multiplier = tl.full(interval_start.shape, 1.0, tl.float32)
-    is_detail = detail | tl.full(interval_start.shape, False, tl.int1)
+    multiplier = tl.full(basis_round.shape, 1.0, tl.float32)
+    is_detail = detail | tl.full(basis_round.shape, False, tl.int1)
     accumulated = tl.zeros(interval_start.shape, tl.float32)
     while tl.sum((leaves > 0).to(tl.int32)) > 0:
         stop, weight, next_depth, next_leaves, next_origin, next_multiplier = (
@@ -71,7 +74,7 @@ def haar_axis_interval_weight_sum_tl(
         overlap = tl.maximum(tl.minimum(interval_stop, stop) - tl.maximum(interval_start, origin), 0)
         accumulated += tl.where(leaves > 0, overlap.to(tl.float32) * weight, 0.0)
         depth, leaves, origin, multiplier = next_depth, next_leaves, next_origin, next_multiplier
-        is_detail = tl.full(interval_start.shape, False, tl.int1)
+        is_detail = tl.full(basis_round.shape, False, tl.int1)
     return accumulated
 
 

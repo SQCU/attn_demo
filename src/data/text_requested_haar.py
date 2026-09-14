@@ -272,26 +272,29 @@ def _text_column_moments_kernel(
 
 @triton.jit
 def _text_column_integral_tl(
-    boundary, begin, limit, active, channel, native_columns, density, moments,
+    boundary, begin, limit, search_begin, active, channel, native_columns, density, moments,
     shift, offset, scale, width, scene_width,
 ):
     """Query one sparse row prefix, correcting only its last partial cell."""
 
+    interior = active & (boundary > 0) & (boundary < width)
     terminal = _native_interval_lower_bound_tl(
-        native_columns, begin, limit, active, boundary,
+        native_columns, search_begin, limit, interior, boundary,
         channel.to(tl.float32) - 1.0, shift, offset, scale, width, scene_width,
         INTERVAL_STOPS=False,
     )
+    terminal = tl.where(boundary <= 0, begin, tl.where(boundary >= width, limit, terminal))
     present = active & (terminal > begin)
     last = terminal - 1
     prefix = tl.load(moments + last * 3 + channel, present, other=0)
-    column = tl.load(native_columns + last, present, other=0).to(tl.float32)
+    partial = present & interior
+    column = tl.load(native_columns + last, partial, other=0).to(tl.float32)
     start, stop = _query_cell_interval_tl(
         column, channel.to(tl.float32) - 1.0, shift, offset, scale, width, scene_width,
     )
-    optical = tl.minimum(tl.load(density + last, present, other=0), (1 << 21) - 1).to(tl.float32)
+    optical = tl.minimum(tl.load(density + last, partial, other=0), (1 << 21) - 1).to(tl.float32)
     alpha = tl.where(optical == (1 << 21) - 1, 1.0, 1.0 - libdevice.exp(-optical / 4096.0))
-    return prefix - tl.where(present, alpha.to(tl.float64) * tl.maximum(stop - boundary, 0).to(tl.float64), 0.0)
+    return prefix - tl.where(partial, alpha.to(tl.float64) * tl.maximum(stop - boundary, 0).to(tl.float64), 0.0), terminal
 
 
 @triton.jit(do_not_specialize=["selected_count"])
@@ -410,8 +413,8 @@ def _text_haar_row_tiles_kernel(
         multiplier = tl.full((TASKS,), 1.0, tl.float32)
         detail = (orientation & 1) != 0
         column_weight = tl.zeros((TASKS, CHANNELS, ROWS), tl.float64)
-        lower = _text_column_integral_tl(
-            piece_origin[:, None, None], cell_begin, cell_limit,
+        lower, search_begin = _text_column_integral_tl(
+            piece_origin[:, None, None], cell_begin, cell_limit, cell_begin,
             live & (piece_leaves[:, None, None] > 0), channel[None, :, None],
             native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
             scale[:, None, None], width[:, None, None], scene_width[:, None, None],
@@ -421,8 +424,8 @@ def _text_haar_row_tiles_kernel(
                 piece_depth, piece_leaves, piece_origin, multiplier, detail,
             )
             piece_live = live & (piece_leaves[:, None, None] > 0)
-            upper = _text_column_integral_tl(
-                piece_stop[:, None, None], cell_begin, cell_limit, piece_live, channel[None, :, None],
+            upper, search_begin = _text_column_integral_tl(
+                piece_stop[:, None, None], cell_begin, cell_limit, search_begin, piece_live, channel[None, :, None],
                 native_columns, density, moments, shift_x[:, None, None], offset_x[:, None, None],
                 scale[:, None, None], width[:, None, None], scene_width[:, None, None],
             )

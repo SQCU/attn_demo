@@ -572,11 +572,7 @@ def _compile_uncached_compact_haar_task_basis_layout(
         for extents in axis_refinement_extent_values
     ))
     block_counts_tensor = shapes.new_tensor(block_counts_by_document)
-    block_documents = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=device,
-    ).repeat_interleave(
+    block_documents = torch.repeat_interleave(
         block_counts_tensor,
         output_size=sum(block_counts_by_document),
     )
@@ -652,16 +648,11 @@ def _pack_compact_haar_task_basis_layout_templates(
             for template in templates
         )
     )
-    document_positions = torch.arange(
-        len(templates),
-        dtype=torch.int64,
-        device=device,
-    )
-    plane_document_ids = document_positions.repeat_interleave(
+    plane_document_ids = torch.repeat_interleave(
         plane_counts_tensor,
         output_size=sum(plane_counts),
     )
-    block_document_ids = document_positions.repeat_interleave(
+    block_document_ids = torch.repeat_interleave(
         block_counts_tensor,
         output_size=sum(block_counts),
     )
@@ -1059,11 +1050,7 @@ def _mandatory_haar_paths(
         * layout.blocks.repeat_counts.index_select(0, mandatory_blocks)
     )
     offsets = exclusive_prefix_offsets(populations)
-    owners = torch.arange(
-        mandatory_blocks.shape[0],
-        dtype=torch.int64,
-        device=mandatory_blocks.device,
-    ).repeat_interleave(populations)
+    owners = torch.repeat_interleave(populations)
     blocks = mandatory_blocks.index_select(0, owners)
     positions = torch.arange(
         blocks.shape[0], dtype=torch.int64, device=blocks.device
@@ -1207,7 +1194,7 @@ def compile_explicit_haar_task_basis_layout(
         device=device,
     )
     document_row_counts = layout.document_row_offsets.diff()
-    documents = document_positions.repeat_interleave(document_row_counts)
+    documents = torch.repeat_interleave(document_row_counts)
     global_complete_positions = torch.arange(
         documents.shape[0],
         dtype=torch.int64,
@@ -1350,7 +1337,7 @@ def compile_explicit_haar_task_basis_layout(
         root_block_row_counts,
     )
     root_document_offsets = exclusive_prefix_offsets(document_root_counts)
-    root_document_ids = document_positions.repeat_interleave(
+    root_document_ids = torch.repeat_interleave(
         document_root_counts
     )
     root_positions = torch.arange(
