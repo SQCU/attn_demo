@@ -33,7 +33,7 @@ metadata, and sequence ordering once. It runs the actual embedding, 8+8 SiT
 layers, latent maps, and unembedding with these interventions:
 
 - original coefficients and an identical repeat;
-- coefficient sign inversion, seeded coordinate sign scrambling, and zeros;
+- coefficient sign inversion, amplitude doubling, seeded coordinate sign scrambling, and zeros;
 - zero encoder latents at the decoder latent embedding input;
 - zero metadata embeddings in both backbones, preserving sequence extents.
 

@@ -121,6 +121,8 @@ def _intervened_values(values, arm):
     match arm:
         case 'coefficient_negation':
             return -values
+        case 'coefficient_double':
+            return values * 2
         case 'coefficient_sign_scramble':
             generator = torch.Generator(device=values.device).manual_seed(91371)
             signs = torch.randint(2, values.shape, device=values.device, generator=generator) * 2 - 1
@@ -186,7 +188,7 @@ def summarize(reports, output):
     stages += sorted({stage for stage, _ in groups if stage.startswith('decoder.layer_') and stage.endswith('.output')},
                      key=lambda stage: int(stage.split('_')[1].split('.')[0]))
     stages += ['decoder.refined_unembedding.output', 'reconstructed_coefficients']
-    arms = ['identical_repeat', 'coefficient_negation', 'coefficient_sign_scramble',
+    arms = ['identical_repeat', 'coefficient_negation', 'coefficient_double', 'coefficient_sign_scramble',
             'coefficient_zero', 'latent_zero', 'metadata_zero']
     index = {(row['stage'], row['arm']): row for row in stage_summary}
     matrix = np.array([[index[stage, arm]['relative_response'] or 0. for arm in arms] for stage in stages])
@@ -246,7 +248,7 @@ def measure(args):
                     'signal_squared_norm': float(signal.double().square().sum()),
                     'metadata_token_count': tokens.numel(),
                     'metadata_sha256': hashlib.sha256(tokens.view(torch.uint8).numpy().tobytes()).hexdigest()})
-            for arm in ['reference', 'identical_repeat', 'coefficient_negation',
+            for arm in ['reference', 'identical_repeat', 'coefficient_negation', 'coefficient_double',
                         'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero', 'metadata_zero']:
                 observation.begin(arm)
                 rows = encoding.document.rows
