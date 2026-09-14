@@ -1,0 +1,90 @@
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 4, "training_seconds": 4.259692449122667, "presented_documents": 2560, "documents_per_second": 600.9823550822928, "loss": 3.199730634689331, "d_loss_d_second": 0.0}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 8, "training_seconds": 6.720258024521172, "presented_documents": 5120, "documents_per_second": 1040.4112069174955, "loss": 2.586961507797241, "d_loss_d_second": -0.2490358854967106}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 12, "training_seconds": 9.369872677139938, "presented_documents": 7680, "documents_per_second": 966.1782317929913, "loss": 1.9745819568634033, "d_loss_d_second": -0.23112023113571936}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 16, "training_seconds": 11.835886480286717, "presented_documents": 10240, "documents_per_second": 1038.1125996672397, "loss": 1.499165415763855, "d_loss_d_second": -0.19278746148658563}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 20, "training_seconds": 14.325211383402348, "presented_documents": 12800, "documents_per_second": 1028.39127057939, "loss": 1.0257267951965332, "d_loss_d_second": -0.19018755646350852}
+{"format": "sit_task_basis_production_autoembedding_telemetry_v1", "step": 21, "training_seconds": 15.073767021298409, "presented_documents": 13440, "documents_per_second": 854.979867360061, "loss": 0.9652418494224548, "d_loss_d_second": -0.08080220455500313}
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/language/core.py", line 43, in wrapper
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/language/core.py", line 2269, in store
+    return _semantic.store(pointer, value, mask, boundary_check, cache_modifier, eviction_policy)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/language/semantic.py", line 1311, in store
+    return self._store_legacy(ptr, val, mask, boundary_check, cache, eviction)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/language/semantic.py", line 1263, in _store_legacy
+    raise ValueError("Value argument cannot be block type if pointer argument is not a block")
+ValueError: Value argument cannot be block type if pointer argument is not a block
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/tools/run_sit_task_basis_training.py", line 33, in run_task_basis_training
+    return evaluate_training_series(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/tools/eval_sit_task_basis_training_series.py", line 104, in evaluate_training_series
+    name: evaluate_checkpoint_in_session(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/codec/sit_task_basis_checkpoint_evaluation.py", line 976, in evaluate_checkpoint_in_session
+    _evaluate_selection(
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/codec/sit_task_basis_checkpoint_evaluation.py", line 674, in _evaluate_selection
+    prepared_sources = prepare_task_basis_sources(
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/codec/task_basis_source_operations.py", line 2154, in prepare_task_basis_sources
+    selected_sources = _select_sources(
+                       ^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/codec/task_basis_source_operations.py", line 1344, in _select_sources
+    pdfs = _epsilon_ztc_pdfs(
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/codec/task_basis_source_operations.py", line 1228, in _epsilon_ztc_pdfs
+    return tuple(
+           ^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/codec/task_basis_source_operations.py", line 1229, in <genexpr>
+    epsilon_row_pdf(
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/src/data/basis_rejection.py", line 1682, in epsilon_row_pdf
+    edge_log_priority = _epsilon_ztc_edge_log_priority(
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-publication-baseline-20260913/src/data/basis_rejection.py", line 1599, in _epsilon_ztc_edge_log_priority
+    _epsilon_ztc_edge_log_priority_kernel[(max(edge_count, 1),)](
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py", line 370, in <lambda>
+    return lambda *args, **kwargs: self.run(grid=grid, warmup=False, *args, **kwargs)
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py", line 739, in run
+    kernel = self._do_compile(key, signature, device, constexprs, options, attrs, warmup)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py", line 884, in _do_compile
+    kernel = self.compile(src, target=target, options=options.__dict__)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py", line 307, in compile
+    module = src.make_ir(target, options, codegen_fns, module_map, context)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py", line 80, in make_ir
+    return ast_to_ttir(self.fn, self, context=context, options=options, codegen_fns=codegen_fns,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+triton.compiler.errors.CompilationError: at 97:4:
+        running_log_max = tl.where(
+            combined_present,
+            combined_log_max,
+            -float("inf"),
+        )
+        atom += ATOM_BLOCK
+    integrated = tl.where(
+        running_scaled_mass > 0.0,
+        running_log_max + tl.log(running_scaled_mass),
+        -float("inf"),
+    )
+    tl.store(edge_log_priority + edge, integrated, mask=live)
+    ^
+Value argument cannot be block type if pointer argument is not a block
+Collecting data...
+Generating '/tmp/nsys-report-1d87.qdstrm'
+[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [==21%                       ] cuda_profile.nsys-rep[1/1] [=15%                        ] cuda_profile.nsys-rep[1/1] [=16%                        ] cuda_profile.nsys-rep[1/1] [==18%                       ] cuda_profile.nsys-rep[1/1] [14%                         ] cuda_profile.nsys-rep[1/1] [=15%                        ] cuda_profile.nsys-rep[1/1] [=16%                        ] cuda_profile.nsys-rep[1/1] [13%                         ] cuda_profile.nsys-rep[1/1] [14%                         ] cuda_profile.nsys-rep[1/1] [=15%                        ] cuda_profile.nsys-rep[1/1] [13%                         ] cuda_profile.nsys-rep[1/1] [11%                         ] cuda_profile.nsys-rep[1/1] [==21%                       ] cuda_profile.nsys-rep[1/1] [==18%                       ] cuda_profile.nsys-rep[1/1] [=16%                        ] cuda_profile.nsys-rep[1/1] [=15%                        ] cuda_profile.nsys-rep[1/1] [13%                         ] cuda_profile.nsys-rep[1/1] [12%                         ] cuda_profile.nsys-rep[1/1] [11%                         ] cuda_profile.nsys-rep[1/1] [10%                         ] cuda_profile.nsys-rep[1/1] [9%                          ] cuda_profile.nsys-rep[1/1] [8%                          ] cuda_profile.nsys-rep[1/1] [7%                          ] cuda_profile.nsys-rep[1/1] [6%                          ] cuda_profile.nsys-rep[1/1] [5%                          ] cuda_profile.nsys-rep[1/1] [5%                          ] cuda_profile.nsys-rep[1/1] [6%                          ] cuda_profile.nsys-rep[1/1] [8%                          ] cuda_profile.nsys-rep[1/1] [9%                          ] cuda_profile.nsys-rep[1/1] [10%                         ] cuda_profile.nsys-rep[1/1] [11%                         ] cuda_profile.nsys-rep[1/1] [13%                         ] cuda_profile.nsys-rep[1/1] [14%                         ] cuda_profile.nsys-rep[1/1] [=16%                        ] cuda_profile.nsys-rep[1/1] [=17%                        ] cuda_profile.nsys-rep[1/1] [==19%                       ] cuda_profile.nsys-rep[1/1] [==20%                       ] cuda_profile.nsys-rep[1/1] [==21%                       ] cuda_profile.nsys-rep[1/1] [===22%                      ] cuda_profile.nsys-rep[1/1] [===24%                      ] cuda_profile.nsys-rep[1/1] [====25%                     ] cuda_profile.nsys-rep[1/1] [====26%                     ] cuda_profile.nsys-rep[1/1] [====28%                     ] cuda_profile.nsys-rep[1/1] [=====29%                    ] cuda_profile.nsys-rep[1/1] [=====30%                    ] cuda_profile.nsys-rep[1/1] [=====31%                    ] cuda_profile.nsys-rep[1/1] [======33%                   ] cuda_profile.nsys-rep[1/1] [======34%                   ] cuda_profile.nsys-rep[1/1] [=======36%                  ] cuda_profile.nsys-rep[1/1] [=======37%                  ] cuda_profile.nsys-rep[1/1] [=======38%                  ] cuda_profile.nsys-rep[1/1] [========40%                 ] cuda_profile.nsys-rep[1/1] [========41%                 ] cuda_profile.nsys-rep[1/1] [=========43%                ] cuda_profile.nsys-rep[1/1] [=========44%                ] cuda_profile.nsys-rep[1/1] [=========45%                ] cuda_profile.nsys-rep[1/1] [==========47%               ] cuda_profile.nsys-rep[1/1] [==========48%               ] cuda_profile.nsys-rep[1/1] [===========50%              ] cuda_profile.nsys-rep[1/1] [===========51%              ] cuda_profile.nsys-rep[1/1] [===========53%              ] cuda_profile.nsys-rep[1/1] [============54%             ] cuda_profile.nsys-rep[1/1] [============55%             ] cuda_profile.nsys-rep[1/1] [============57%             ] cuda_profile.nsys-rep[1/1] [=============58%            ] cuda_profile.nsys-rep[1/1] [=============59%            ] cuda_profile.nsys-rep[1/1] [=============60%            ] cuda_profile.nsys-rep[1/1] [==============62%           ] cuda_profile.nsys-rep[1/1] [==============63%           ] cuda_profile.nsys-rep[1/1] [===============65%          ] cuda_profile.nsys-rep[1/1] [===============66%          ] cuda_profile.nsys-rep[1/1] [===============67%          ] cuda_profile.nsys-rep[1/1] [================69%         ] cuda_profile.nsys-rep[1/1] [================70%         ] cuda_profile.nsys-rep[1/1] [=================72%        ] cuda_profile.nsys-rep[1/1] [=================73%        ] cuda_profile.nsys-rep[1/1] [=================74%        ] cuda_profile.nsys-rep[1/1] [==================76%       ] cuda_profile.nsys-rep[1/1] [===================80%      ] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep
+Generated:
+	/home/bigboi/attn_demo-runtime-publication-baseline-20260913/runs/dragon_publication_baseline_small_20260913/cuda_profile.nsys-rep

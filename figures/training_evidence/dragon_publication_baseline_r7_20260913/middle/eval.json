@@ -1,0 +1,583 @@
+{
+  "format": "sit_task_basis_evaluation_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_production_autoembedding_v1_fp32_master_population_rms",
+  "checkpoint": "runs/dragon_publication_baseline_r7_20260913/middle.pt",
+  "checkpoint_configuration_reference": "configs/dragon_publication_baseline_r7_20260913.json",
+  "training_contract_sha256": "6bf54f1ebed6c494b40f3c675f564943a3e49fb91b4836ab694f30788affe04c",
+  "training_state": {
+    "label": "middle",
+    "next_document_ordinal": 7040,
+    "step": 11,
+    "training_seconds": 7.809440914541483,
+    "presented_documents": 7040,
+    "presented_documents_by_source": {
+      "haar_dragon": 7040
+    }
+  },
+  "basis_execution": "production_coefficient_affine_autoembedding",
+  "basis": "task_basis_source_set_v1",
+  "evaluation_scope": "single_source",
+  "source_member_names": [
+    "haar_dragon"
+  ],
+  "source_member_count": 1,
+  "model_contract": {
+    "dtype": "bfloat16",
+    "initialization_seed": 73471,
+    "hidden_dim": 512,
+    "latent_dim": 512,
+    "task_basis_loss": {
+      "coefficient_value": 1.0,
+      "realized_support": 1.0,
+      "intrinsic_sparsity_field": 1.0,
+      "epsilon_ztc_estimator": 1.0,
+      "metadata_rvq": 1.0
+    },
+    "basis_row_embedding": {
+      "backend": "torch_bf16",
+      "bias": true,
+      "seed": 83401,
+      "rht_seed": 83402,
+      "regularization_weight": 0.0,
+      "row_plan_growth_factor": 1.5
+    },
+    "basis_row_unembedding": {
+      "backend": "torch_bf16",
+      "bias": true,
+      "seed": 84401,
+      "rht_seed": 84402,
+      "regularization_weight": 0.0,
+      "row_plan_growth_factor": 1.5
+    },
+    "metadata_rvq": {
+      "dtype": "float32",
+      "descriptor_width": 16,
+      "codebook_sizes": [
+        2048,
+        2048
+      ],
+      "active_stage_count": 2,
+      "exact_residual_radix": 16,
+      "token_id_base": 0,
+      "codebook_initial_span": 8.0
+    },
+    "metadata_sparsity_rvq": {
+      "intrinsic_field": {
+        "field_width": 1,
+        "block_width": 512,
+        "stage_count": 4,
+        "codebook_size": 256
+      },
+      "realized_graph": {
+        "field_width": 1,
+        "block_width": 512,
+        "stage_count": 4,
+        "codebook_size": 256
+      }
+    },
+    "epsilon_ztc_estimator": {
+      "num_heads": 8,
+      "normalization_eps": 1e-06,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "rope_dims": [
+        8
+      ],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "minimum_precision": 0.03125,
+      "query_block_size": 128,
+      "key_block_size": 128,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 85401,
+        "rht_seed": 85402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      }
+    },
+    "encoder_backbone": {
+      "num_layers": 8,
+      "num_heads": 8,
+      "hidden_dim": 512,
+      "normalization_eps": 1e-06,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "ffn_native_kernel_target": null,
+      "rope_dims": [
+        8
+      ],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 81401,
+        "rht_seed": 81402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "ffn": {
+        "intermediate_dim": 2048,
+        "activation": "gelu_mul",
+        "num_experts": 8,
+        "top_k": 2,
+        "num_shared_experts": 0,
+        "n_group": 1,
+        "topk_group": 1,
+        "expert_intermediate_dim": 704,
+        "training_precision": "configured",
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "moe_activation": "gelu_mul",
+        "parallel_dense_moe": false,
+        "residual_dense_gelu": false,
+        "model_execution_mode": "native",
+        "portable_expert_kernel": "quack_bf16",
+        "portable_expert_precision": "bf16",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 4,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 268435456,
+        "sm120_static_fp8_weight_shadows": false,
+        "router_bias_update_rate": 0.001,
+        "quack_dynamic_scheduler": true
+      }
+    },
+    "decoder_backbone": {
+      "num_layers": 8,
+      "num_heads": 8,
+      "hidden_dim": 512,
+      "normalization_eps": 1e-06,
+      "context_length": 4096,
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "ffn_native_kernel_target": null,
+      "rope_dims": [
+        8
+      ],
+      "rope_kind": "standard",
+      "rope_theta": 1000000.0,
+      "rotary_dims": 16,
+      "projection": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 82401,
+        "rht_seed": 82402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "ffn": {
+        "intermediate_dim": 2048,
+        "activation": "gelu_mul",
+        "num_experts": 8,
+        "top_k": 2,
+        "num_shared_experts": 0,
+        "n_group": 1,
+        "topk_group": 1,
+        "expert_intermediate_dim": 704,
+        "training_precision": "configured",
+        "scoring_func": "sigmoid",
+        "normalize_top_k": true,
+        "router_compute_dtype": "fp32",
+        "moe_activation": "gelu_mul",
+        "parallel_dense_moe": false,
+        "residual_dense_gelu": false,
+        "model_execution_mode": "native",
+        "portable_expert_kernel": "quack_bf16",
+        "portable_expert_precision": "bf16",
+        "sm120_weight_gradient_policy": "auto",
+        "sm120_weight_gradient_row_tiles_per_split": 4,
+        "sm120_weight_gradient_max_splits": 16,
+        "sm120_weight_gradient_workspace_bytes": 268435456,
+        "sm120_static_fp8_weight_shadows": false,
+        "router_bias_update_rate": 0.001,
+        "quack_dynamic_scheduler": true
+      }
+    },
+    "execution_recipe": {
+      "schema": "sit.execution-recipe/v3",
+      "name": "sit_bf16_portable",
+      "projection_backend": "torch_bf16",
+      "training_precision": "configured",
+      "portable_expert_kernel": "quack_bf16",
+      "portable_expert_precision": "bf16",
+      "model_execution_mode": "native",
+      "attention_backend": "flex",
+      "attention_native_kernel_target": null,
+      "rope_native_kernel_target": null,
+      "ffn_native_kernel_target": null,
+      "row_plan_growth_factor": 1.5
+    }
+  },
+  "training_contract": {
+    "microbatch_size": 320,
+    "batch_size": 640,
+    "coefficient_selection": {
+      "pdf": "uniform_pdf_v1",
+      "budget": 4096
+    },
+    "coefficient_selection_replay_seed": 92756,
+    "policy": "production_autoembedding",
+    "maximum_training_seconds": 15.0,
+    "telemetry_every_steps": 4,
+    "optimizer": {
+      "learning_rate": 0.001,
+      "header_rvq_learning_rate_multiplier": 50.0,
+      "betas": [
+        0.9,
+        0.95
+      ],
+      "epsilon": 1e-08,
+      "weight_decay": 0.0,
+      "fp32_gradient_bucket_megabytes": 32,
+      "wallclock_onecycle": {
+        "warmup_fraction": 0.05,
+        "initial_divisor": 10.0,
+        "final_divisor": 0.5
+      },
+      "maximum_gradient_norm": 8.0
+    }
+  },
+  "resolved_training_contract": {
+    "name": "dragon_publication_baseline_r7_20260913",
+    "model": {
+      "dtype": "bfloat16",
+      "initialization_seed": 73471,
+      "hidden_dim": 512,
+      "latent_dim": 512,
+      "task_basis_loss": {
+        "coefficient_value": 1.0,
+        "realized_support": 1.0,
+        "intrinsic_sparsity_field": 1.0,
+        "epsilon_ztc_estimator": 1.0,
+        "metadata_rvq": 1.0
+      },
+      "basis_row_embedding": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 83401,
+        "rht_seed": 83402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "basis_row_unembedding": {
+        "backend": "torch_bf16",
+        "bias": true,
+        "seed": 84401,
+        "rht_seed": 84402,
+        "regularization_weight": 0.0,
+        "row_plan_growth_factor": 1.5
+      },
+      "metadata_rvq": {
+        "dtype": "float32",
+        "descriptor_width": 16,
+        "codebook_sizes": [
+          2048,
+          2048
+        ],
+        "active_stage_count": 2,
+        "exact_residual_radix": 16,
+        "token_id_base": 0,
+        "codebook_initial_span": 8.0
+      },
+      "metadata_sparsity_rvq": {
+        "intrinsic_field": {
+          "field_width": 1,
+          "block_width": 512,
+          "stage_count": 4,
+          "codebook_size": 256
+        },
+        "realized_graph": {
+          "field_width": 1,
+          "block_width": 512,
+          "stage_count": 4,
+          "codebook_size": 256
+        }
+      },
+      "epsilon_ztc_estimator": {
+        "num_heads": 8,
+        "normalization_eps": 1e-06,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "rope_dims": [
+          8
+        ],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16,
+        "minimum_precision": 0.03125,
+        "query_block_size": 128,
+        "key_block_size": 128,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 85401,
+          "rht_seed": 85402,
+          "regularization_weight": 0.0,
+          "row_plan_growth_factor": 1.5
+        }
+      },
+      "encoder_backbone": {
+        "num_layers": 8,
+        "num_heads": 8,
+        "hidden_dim": 512,
+        "normalization_eps": 1e-06,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "ffn_native_kernel_target": null,
+        "rope_dims": [
+          8
+        ],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 81401,
+          "rht_seed": 81402,
+          "regularization_weight": 0.0,
+          "row_plan_growth_factor": 1.5
+        },
+        "ffn": {
+          "intermediate_dim": 2048,
+          "activation": "gelu_mul",
+          "num_experts": 8,
+          "top_k": 2,
+          "num_shared_experts": 0,
+          "n_group": 1,
+          "topk_group": 1,
+          "expert_intermediate_dim": 704,
+          "training_precision": "configured",
+          "scoring_func": "sigmoid",
+          "normalize_top_k": true,
+          "router_compute_dtype": "fp32",
+          "moe_activation": "gelu_mul",
+          "parallel_dense_moe": false,
+          "residual_dense_gelu": false,
+          "model_execution_mode": "native",
+          "portable_expert_kernel": "quack_bf16",
+          "portable_expert_precision": "bf16",
+          "sm120_weight_gradient_policy": "auto",
+          "sm120_weight_gradient_row_tiles_per_split": 4,
+          "sm120_weight_gradient_max_splits": 16,
+          "sm120_weight_gradient_workspace_bytes": 268435456,
+          "sm120_static_fp8_weight_shadows": false,
+          "router_bias_update_rate": 0.001,
+          "quack_dynamic_scheduler": true
+        }
+      },
+      "decoder_backbone": {
+        "num_layers": 8,
+        "num_heads": 8,
+        "hidden_dim": 512,
+        "normalization_eps": 1e-06,
+        "context_length": 4096,
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "ffn_native_kernel_target": null,
+        "rope_dims": [
+          8
+        ],
+        "rope_kind": "standard",
+        "rope_theta": 1000000.0,
+        "rotary_dims": 16,
+        "projection": {
+          "backend": "torch_bf16",
+          "bias": true,
+          "seed": 82401,
+          "rht_seed": 82402,
+          "regularization_weight": 0.0,
+          "row_plan_growth_factor": 1.5
+        },
+        "ffn": {
+          "intermediate_dim": 2048,
+          "activation": "gelu_mul",
+          "num_experts": 8,
+          "top_k": 2,
+          "num_shared_experts": 0,
+          "n_group": 1,
+          "topk_group": 1,
+          "expert_intermediate_dim": 704,
+          "training_precision": "configured",
+          "scoring_func": "sigmoid",
+          "normalize_top_k": true,
+          "router_compute_dtype": "fp32",
+          "moe_activation": "gelu_mul",
+          "parallel_dense_moe": false,
+          "residual_dense_gelu": false,
+          "model_execution_mode": "native",
+          "portable_expert_kernel": "quack_bf16",
+          "portable_expert_precision": "bf16",
+          "sm120_weight_gradient_policy": "auto",
+          "sm120_weight_gradient_row_tiles_per_split": 4,
+          "sm120_weight_gradient_max_splits": 16,
+          "sm120_weight_gradient_workspace_bytes": 268435456,
+          "sm120_static_fp8_weight_shadows": false,
+          "router_bias_update_rate": 0.001,
+          "quack_dynamic_scheduler": true
+        }
+      },
+      "execution_recipe": {
+        "schema": "sit.execution-recipe/v3",
+        "name": "sit_bf16_portable",
+        "projection_backend": "torch_bf16",
+        "training_precision": "configured",
+        "portable_expert_kernel": "quack_bf16",
+        "portable_expert_precision": "bf16",
+        "model_execution_mode": "native",
+        "attention_backend": "flex",
+        "attention_native_kernel_target": null,
+        "rope_native_kernel_target": null,
+        "ffn_native_kernel_target": null,
+        "row_plan_growth_factor": 1.5
+      }
+    },
+    "training": {
+      "microbatch_size": 320,
+      "batch_size": 640,
+      "coefficient_selection": {
+        "pdf": "uniform_pdf_v1",
+        "budget": 4096
+      },
+      "coefficient_selection_replay_seed": 92756,
+      "policy": "production_autoembedding",
+      "maximum_training_seconds": 15.0,
+      "telemetry_every_steps": 4,
+      "optimizer": {
+        "learning_rate": 0.001,
+        "header_rvq_learning_rate_multiplier": 50.0,
+        "betas": [
+          0.9,
+          0.95
+        ],
+        "epsilon": 1e-08,
+        "weight_decay": 0.0,
+        "fp32_gradient_bucket_megabytes": 32,
+        "wallclock_onecycle": {
+          "warmup_fraction": 0.05,
+          "initial_divisor": 10.0,
+          "final_divisor": 0.5
+        },
+        "maximum_gradient_norm": 8.0
+      }
+    },
+    "execution": {
+      "task_basis_document_continuation": {
+        "physical_row_capacity": 8192,
+        "value_acquisition_byte_capacity": 536870912,
+        "decoded_cache_byte_capacity": 8589934592,
+        "layout_template_capacity": 320,
+        "backbone_activation_recomputation": false
+      }
+    },
+    "task_basis_source_members": {
+      "haar_dragon": {
+        "dataset": {
+          "case": "procedural_source_v1",
+          "identity": "procedural_dragon_continuous_sheet_v2"
+        },
+        "task_basis_source": {
+          "name": "orthonormal_haar_2d_v1",
+          "haar": {
+            "support_rms_law": "document_coefficient_row_l2_rms_v1",
+            "population_class_law": "approximation_detail_v1"
+          }
+        },
+        "coefficient_preconditioning": {
+          "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 4.476907119483739
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.27194335227744065
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.1062520718685909
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.044935617752554745
+            }
+          ]
+        },
+        "source": {
+          "case": "procedural_dragon_continuous_sheet_sampled_field_v2",
+          "parameters": {
+            "sheet_parameters": {
+              "turns": {
+                "sampling": "continuous_uniform_v1",
+                "minimum": 1.6,
+                "maximum": 3.2
+              },
+              "amplitude": {
+                "sampling": "continuous_uniform_v1",
+                "minimum": 0.05,
+                "maximum": 0.14
+              }
+            },
+            "dragon_curve_order": 10,
+            "crinkle_resolution": 1024,
+            "channels": 3,
+            "sampling_seed": 20260826,
+            "dtype": "float32",
+            "haar": {
+              "levels": 3
+            },
+            "geometry": {
+              "sampling": "bounded_log_area_v1",
+              "shapes": [],
+              "minimum_coefficients": 1024,
+              "maximum_coefficients": 4096,
+              "minimum_aspect_ratio": 0.25,
+              "maximum_aspect_ratio": 4.0,
+              "dimension_quantum": 8
+            }
+          }
+        }
+      }
+    },
+    "population": {
+      "case": "uniform_task_basis_source_microbatches_v1",
+      "sampling_seed": 92757,
+      "members": {
+        "haar_dragon": {
+          "first_source_identity": 5000000,
+          "source_identity_period": null
+        }
+      }
+    }
+  },
+  "checkpoint_model_state_finiteness": {
+    "floating_tensor_count": 8,
+    "floating_element_count": 1050624,
+    "nonfinite_tensor_count": 0,
+    "nonfinite_element_count": 0
+  },
+  "member_reports": {
+    "haar_dragon": "figures/training_evidence/dragon_publication_baseline_r7_20260913/haar_dragon/middle/eval.json"
+  }
+}

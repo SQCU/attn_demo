@@ -1,0 +1,64 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "in_progress",
+  "received_at": "2026-09-13T23:46:44.839070+00:00",
+  "invocation_sha256": "0b8f771be31a7394bbc7c72dfe66600ebdf7a1a3542ad3d6f72a87a2aa8be1fb",
+  "telemetry_prefix_sha256": "196df11ea19b1e6adf39acdbed760dec41d13b2aca27f338f5f04766aa66a5f2",
+  "telemetry": "runs/dragon_publication_baseline_20260913/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        5.118354881182313,
+        8.502400849945843,
+        11.758307222276926,
+        15.013451394625008
+      ],
+      "mean": [
+        500.1607077719186,
+        756.4909057471752,
+        786.2633955801238,
+        786.4475010805303
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        5.118354881182313,
+        8.502400849945843,
+        11.758307222276926,
+        15.013451394625008
+      ],
+      "mean": [
+        0.9336668252944946,
+        0.7478434443473816,
+        0.5661954283714294,
+        0.43476399779319763
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        5.118354881182313,
+        8.502400849945843,
+        11.758307222276926,
+        15.013451394625008
+      ],
+      "mean": [
+        0.0,
+        -0.054911600688157786,
+        -0.05579030696939247,
+        -0.0403765313053475
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/dragon_publication_baseline_20260913/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/dragon_publication_baseline_20260913/training_overview.png",
+  "latest_training_step": 16,
+  "latest_training_seconds": 15.013451394625008
+}
