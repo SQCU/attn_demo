@@ -117,4 +117,8 @@ training. It provides a concrete outcome metric alongside coefficient loss.
 - [Input and in-budget reconstruction pages](../figures/training_evidence/text_ocr_backbone_10min_r2_20260913/ocr_summary/ocr_pages.png)
 - [In-budget source evaluation](../figures/training_evidence/text_ocr_backbone_10min_r2_20260913/haar_tinystories/middle/eval.json)
 
-Checkpoint byte verification and cleanup are being completed before final delivery.
+All 116 artifacts from each run, including all checkpoint bytes, have been
+verified in the retained main worktree. The temporary OCR runtime checkouts
+were removed after collection; the dataset service and unrelated VLLM process
+remain. See [artifact verification](2026-09-14-ocr-artifact-verification.json)
+and [runtime cleanup](2026-09-14-ocr-runtime-cleanup.json).

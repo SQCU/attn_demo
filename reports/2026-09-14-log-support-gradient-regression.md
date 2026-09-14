@@ -96,3 +96,11 @@ training pathology; it does not establish recovered text, recovered historical
 throughput, or four-source acceptance. No additional source row-routing or
 Haar inverse defect was confirmed in this review. The remaining reconstruction
 failure must not be described as fixed.
+
+All 116 manifested artifacts from this run, including its three checkpoints,
+are retained and SHA-256 verified in the main worktree. Across the three OCR
+runs, all 348 manifest entries match. Temporary runtime checkouts and local
+transfer scratch were removed after verification; the independent dataset
+service and unrelated VLLM process remain. See
+[artifact verification](2026-09-14-ocr-artifact-verification.json) and
+[runtime cleanup](2026-09-14-ocr-runtime-cleanup.json).

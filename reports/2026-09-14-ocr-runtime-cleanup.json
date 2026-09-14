@@ -1,0 +1,20 @@
+{
+  "time": "2026-09-14T07:44:19.958307+00:00",
+  "removed_runtime_roots": [
+    "/home/bigboi/attn_demo-runtime-ocr-r2-20260913",
+    "/home/bigboi/attn_demo-runtime-ocr-20260913"
+  ],
+  "remaining_runtime_roots": [],
+  "preserved_service_processes": {
+    "514451": true,
+    "1373615": true
+  },
+  "local_cleanup": {
+    "source_worktree": "/tmp/attn-ocr-wallclock",
+    "transfer_directories": [
+      "/tmp/ocr-checkpoint-parts",
+      "/tmp/ocr-r3-checkpoint-parts",
+      "/tmp/ocr-r3-interrupted-initial-partial"
+    ]
+  }
+}
