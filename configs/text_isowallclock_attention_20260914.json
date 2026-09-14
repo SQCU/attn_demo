@@ -1,0 +1,17 @@
+{
+  "imports": [
+    {
+      "merge": "configs/text_isowallclock_corrected_20260914.json"
+    }
+  ],
+  "name": "text_isowallclock_attention_20260914",
+  "checkpoint": {
+    "directory": "runs/text_isowallclock_attention_20260914"
+  },
+  "telemetry": {
+    "path": "runs/text_isowallclock_attention_20260914/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/text_isowallclock_attention_20260914"
+  }
+}
