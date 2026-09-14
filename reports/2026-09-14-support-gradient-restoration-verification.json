@@ -1,0 +1,9 @@
+{
+  "runtime_root": "/home/bigboi/attn_demo-runtime-support-20260914",
+  "files": 12,
+  "hash_mismatches": [],
+  "all_files_tracked": true,
+  "runtime_worktree_removed": true,
+  "temporary_authoring_worktree_removed": true,
+  "retained_runtime_branch": "support-isolation-20260914"
+}
