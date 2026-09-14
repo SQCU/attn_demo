@@ -48,6 +48,8 @@ R8 completed successfully in both revisions: candidate `a70d7de5`, baseline `75f
 
 All three checkpoints, telemetry, actual CUDA captures, evaluation JSON, artifacts and trajectory figures are committed under `runs/dragon_publication_r8_20260913`, `runs/dragon_publication_baseline_r8_20260913` and the corresponding `figures/training_evidence` mappings. Earlier failed or interrupted outputs are preserved separately. The baseline branch retains the historical source plus the shared correctness repairs; it is not merged back into the production source.
 
+Artifact-integrity collection checked all 117 text artifacts and 93 artifacts from each completed learned run against their retained SHA-256 manifests; there were no mismatches. All three temporary remote runtime checkouts and the local comparison worktree were removed after collection. Source and evidence remain in the main history and the retained baseline branch, both pushed to the runtime bare repository.
+
 ## Scope
 
 No unit tests or pytest were added or run. Validation uses the existing training and checkpoint evaluation/presentation path. No four-source joint acceptance or complete 10× performance target has been established by these diagnostics.
