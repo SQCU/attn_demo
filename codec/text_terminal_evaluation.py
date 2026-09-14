@@ -65,7 +65,7 @@ class TextTerminalMetricsReceipt(NamedTuple):
     source_identities: tuple[int, ...]
     timeout_seconds: float
     character_recovery: float
-    character_error: float
+    character_error: float | None
     mismatched_character_recovery: float
     word_support: float
     mismatched_word_support: float
@@ -115,6 +115,23 @@ def _sequence_recovery(reference, prediction) -> float:
                 tuple(prediction),
                 autojunk=False,
             ).ratio()
+
+
+def _character_edit_distance(reference: str, prediction: str) -> int:
+    """Unit-cost Levenshtein distance with one linear-space dynamic row."""
+    if len(reference) < len(prediction):
+        reference, prediction = prediction, reference
+    previous = list(range(len(prediction) + 1))
+    for row, character in enumerate(reference, 1):
+        current = [row]
+        for column, predicted in enumerate(prediction, 1):
+            current.append(min(
+                current[-1] + 1,
+                previous[column] + 1,
+                previous[column - 1] + (character != predicted),
+            ))
+        previous = current
+    return previous[-1]
 
 
 def _word_support(reference: str, prediction: str) -> float:
@@ -265,6 +282,7 @@ def _paired_terminal_ocr_report(
             "source_identity": source_identity,
             "target_text": target.text,
             "reconstruction_text": reconstruction.text,
+            "character_edit_distance": _character_edit_distance(target.text, reconstruction.text),
             "target_character_count": len(target.text),
             "reconstruction_character_count": len(reconstruction.text),
             "target_return_code": target.return_code,
@@ -304,7 +322,13 @@ def _paired_terminal_ocr_report(
         "runtime": runtime._asdict(),
         "timeout_seconds": configuration.timeout_seconds,
         "character_recovery": character_recovery,
-        "character_error": 1.0 - character_recovery,
+        "character_error": statistics.mean(
+            document["character_edit_distance"] / max(
+                document["target_character_count"],
+                document["reconstruction_character_count"], 1,
+            )
+            for document in documents if document["target_character_count"] > 0
+        ) if any(document["target_character_count"] > 0 for document in documents) else None,
         "mismatched_character_recovery": float(
             distributions["mismatched_character_recovery"]["mean"]
         ),
@@ -440,6 +464,7 @@ def text_terminal_metrics_receipt(
                 "source_identity": source_identity,
                 "target_text": target_text,
                 "reconstruction_text": reconstruction_text,
+                "character_edit_distance": character_edit_distance,
                 "target_character_count": target_character_count,
                 "reconstruction_character_count": reconstruction_character_count,
                 "target_return_code": target_return_code,
@@ -500,7 +525,7 @@ def text_terminal_metrics_receipt(
         "OCR timeout seconds",
     )
     metrics = tuple(
-        literal_real(metric, "OCR aggregate metric")
+        None if metric is None else literal_real(metric, "OCR aggregate metric")
         for metric in (
             character_recovery,
             character_error,
