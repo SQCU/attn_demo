@@ -1,0 +1,20 @@
+{
+  "imports": [
+    {
+      "merge": "configs/text_training_capacity_20260914.json"
+    }
+  ],
+  "name": "text_iteration_baseline_20260914",
+  "checkpoint": {
+    "directory": "runs/text_iteration_baseline_20260914"
+  },
+  "telemetry": {
+    "path": "runs/text_iteration_baseline_20260914/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/text_iteration_baseline_20260914"
+  },
+  "training": {
+    "maximum_training_seconds": 120.0
+  }
+}
