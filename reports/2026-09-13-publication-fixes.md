@@ -36,6 +36,18 @@ Failed and interrupted diagnostics are retained with their real exit status. The
 
 The final comparison uses heterogeneous 1,024–4,096-coefficient Dragon documents, learned budget 256, and an 8,192-row physical workspace in both revisions. Model, source law and 320/640 batching are retained. Its timing cannot be presented as improvement on the original larger source population.
 
+The R7 learned evaluations completed at all three checkpoints before figure assembly failed on the inherited uniform trajectory selection. Initial-checkpoint comparison gives a maximum per-document coefficient-MSE difference of 6.106226635438361e-16, identical histogram-KL columns, and all 24 rendered artifacts byte-identical. See [the learned comparison](2026-09-13-learned-publication-comparison.json). This numerical evidence is valid despite the separately retained publication failure.
+
+The R7 capture contains three arrival-kernel launches, 24 histogram launches, 24 radix-digit launches and three prefix-publication launches: the new dense reducer really executed for initial, middle and final evaluation. Their combined device time is 167,392 ns. This excludes bounded sorting, launches, allocation, PDF construction and the rest of preparation, so it is not a dense-selector or end-to-end speedup measurement. The learned capture is dominated by flex-attention (85.8% of device kernel time). Python stack samples also exposed repeated native CSR mask lowering; this task has not removed that dependency work.
+
+Runtime packages are retained in [the package inventory](2026-09-13-publication-runtime-packages.txt). The additional CUTLASS dependencies were installed in this task's isolated environment; the preexisting shared environment and unrelated GPU workload were left alone.
+
+## Complete publication
+
+R8 completed successfully in both revisions: candidate `a70d7de5`, baseline `75f0371f`. Both `evaluation_series.json` manifests are complete and both retention receipts report `evidence_complete`, producer return code 0. The final configuration explicitly selects the learned policy for the training trajectory. Initial-checkpoint agreement remains within 6.11e-16 per document, with identical histogram KL and all 24 artifact PNGs byte-identical; [complete-run comparison](2026-09-13-learned-publication-complete-comparison.json).
+
+All three checkpoints, telemetry, actual CUDA captures, evaluation JSON, artifacts and trajectory figures are committed under `runs/dragon_publication_r8_20260913`, `runs/dragon_publication_baseline_r8_20260913` and the corresponding `figures/training_evidence` mappings. Earlier failed or interrupted outputs are preserved separately. The baseline branch retains the historical source plus the shared correctness repairs; it is not merged back into the production source.
+
 ## Scope
 
 No unit tests or pytest were added or run. Validation uses the existing training and checkpoint evaluation/presentation path. No four-source joint acceptance or complete 10× performance target has been established by these diagnostics.

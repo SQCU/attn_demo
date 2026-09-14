@@ -1,0 +1,82 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-14T00:11:27.265896+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "a374967c35bbd279e7ebae8a4d058c7900e7ac6529a911e5e03a2f5a8b628a6b",
+  "telemetry": "runs/dragon_publication_baseline_r8_20260913/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        3.6744741164147854,
+        5.7475358648225665,
+        8.040284596383572,
+        10.151228295639157,
+        12.223489692434669,
+        14.408543814904988,
+        15.512564767152071
+      ],
+      "mean": [
+        696.6983352975182,
+        1234.8884455401353,
+        1116.5636969983354,
+        1212.727748685468,
+        1235.3653858334255,
+        1171.5956935225863,
+        1159.3982862324629
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        3.6744741164147854,
+        5.7475358648225665,
+        8.040284596383572,
+        10.151228295639157,
+        12.223489692434669,
+        14.408543814904988,
+        15.512564767152071
+      ],
+      "mean": [
+        3.199730634689331,
+        2.5869617462158203,
+        1.9745819568634033,
+        1.4991655349731445,
+        1.0257267951965332,
+        0.6659004092216492,
+        0.5016674995422363
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        3.6744741164147854,
+        5.7475358648225665,
+        8.040284596383572,
+        10.151228295639157,
+        12.223489692434669,
+        14.408543814904988,
+        15.512564767152071
+      ],
+      "mean": [
+        0.0,
+        -0.2955864141259415,
+        -0.26709415686187366,
+        -0.22521511211213835,
+        -0.22846477790336883,
+        -0.16467618914998833,
+        -0.14875887033225166
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/dragon_publication_baseline_r8_20260913/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/dragon_publication_baseline_r8_20260913/training_overview.png",
+  "latest_training_step": 26,
+  "latest_training_seconds": 15.512564767152071
+}

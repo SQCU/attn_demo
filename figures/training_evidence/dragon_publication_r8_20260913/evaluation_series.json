@@ -1,0 +1,19 @@
+{
+  "format": "sit_task_basis_evaluation_series_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "status": "complete",
+  "evaluation_scope": "single_source",
+  "checkpoint_directory": "runs/dragon_publication_r8_20260913",
+  "configuration": "configs/dragon_publication_r8_20260913.json",
+  "checkpoints": {
+    "initial": "runs/dragon_publication_r8_20260913/initial.pt",
+    "middle": "runs/dragon_publication_r8_20260913/middle.pt",
+    "final": "runs/dragon_publication_r8_20260913/final.pt"
+  },
+  "reports": {
+    "initial": "figures/training_evidence/dragon_publication_r8_20260913/initial/eval.json",
+    "middle": "figures/training_evidence/dragon_publication_r8_20260913/middle/eval.json",
+    "final": "figures/training_evidence/dragon_publication_r8_20260913/final/eval.json"
+  },
+  "training_trajectory": "figures/training_evidence/dragon_publication_r8_20260913/training_trajectory.json",
+  "maximum_training_seconds": 15.0
+}
