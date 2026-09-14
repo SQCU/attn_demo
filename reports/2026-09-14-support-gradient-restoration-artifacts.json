@@ -1,0 +1,62 @@
+{
+  "figures/training_evidence/support_isolation_20260914/measurement.log": {
+    "runtime_revision": "dd5589bd",
+    "sha256": "9128f8e09ff0db2549aa3b77a830a71ffd608568f2e88d1106d40b651a5df991",
+    "bytes": 136
+  },
+  "figures/training_evidence/support_isolation_20260914/gradients.json": {
+    "runtime_revision": "dd5589bd",
+    "sha256": "a3bfd7cd42967d7347809a842be8eea99554e10b1712427d276e5d88de041d19",
+    "bytes": 4526
+  },
+  "figures/training_evidence/support_energy_20260914/initialization-schema-attempt.log": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "be8eda03721cb4324bb57528462d25fb491f67102c231a40fa6a66d1e32fe76d",
+    "bytes": 1205
+  },
+  "figures/training_evidence/support_energy_20260914/initialization.log": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0
+  },
+  "figures/training_evidence/support_energy_20260914/measurement.log": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "2e7418efb2a72239ba7c0aea3edd1b8f12f63b5a4a188a4765b327db057e85fb",
+    "bytes": 127
+  },
+  "figures/training_evidence/support_energy_20260914/gradients.json": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "6fde79da8a5788350ce6205d507cf0796346933421300f774bfcd96cfecf0629",
+    "bytes": 4507
+  },
+  "figures/training_evidence/support_energy_20260914/old-contract-attempt.log": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "f7815fb315785342181852a849ee750995b53cdaea2ca685537d907019ad8be2",
+    "bytes": 933
+  },
+  "figures/training_evidence/support_energy_bounded_20260914/measurement.log": {
+    "runtime_revision": "f1815f31",
+    "sha256": "56ab4e0507e3dcb3f8faadc753ac8f7b0e435dbb5a064c0ec334e23d05aca87f",
+    "bytes": 126
+  },
+  "figures/training_evidence/support_energy_bounded_20260914/gradients.json": {
+    "runtime_revision": "f1815f31",
+    "sha256": "16dbb634d8943223d8e4c35f9dad3bba12c826bcca378beadff94a7a26cee8db",
+    "bytes": 4506
+  },
+  "runs/text_support_energy_20260914/initial.pt": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "006d3c9614808fcaa0dacbd3a3461ca929fe9ee8cb182887a806957bfde086a7",
+    "bytes": 335306583
+  },
+  "runs/text_support_energy_20260914/training.jsonl": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bytes": 0
+  },
+  "runs/text_support_energy_20260914/final.pt": {
+    "runtime_revision": "d5d6845e",
+    "sha256": "fbc36b12ae7cba170eba76caa2c1f42b86e1d8f9f62007388b7a25ef75a4018a",
+    "bytes": 335306583
+  }
+}
