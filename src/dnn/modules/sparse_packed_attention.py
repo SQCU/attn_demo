@@ -18,6 +18,10 @@ class SparseAttentionBandTensors(NamedTuple):
     candidate_indices: torch.Tensor
     query_counts: torch.Tensor
     query_indices: torch.Tensor
+    full_candidate_counts: torch.Tensor
+    full_candidate_indices: torch.Tensor
+    full_query_counts: torch.Tensor
+    full_query_indices: torch.Tensor
 
 
 def _sparse_packed_local_causal_block_tensor_program(
@@ -127,22 +131,83 @@ def _sparse_packed_local_causal_block_tensor_program(
     )
 
 
+def _partition_attention_tiles(
+    counts: torch.Tensor,
+    indices: torch.Tensor,
+    document_ids: torch.Tensor,
+    positions: torch.Tensor,
+    terminal: torch.Tensor,
+    local_window: int,
+    block_size: int,
+    *,
+    transpose: bool,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Split sparse neighbours by endpoint proofs, without a dense mask."""
+
+    block_count, width = indices.shape
+    owners = torch.arange(block_count, device=indices.device)[:, None]
+    query_blocks, key_blocks = (indices, owners) if transpose else (owners, indices)
+    query_start = query_blocks.to(torch.int64) * block_size
+    key_start = key_blocks.to(torch.int64) * block_size
+    query_end = query_start + block_size - 1
+    key_end = key_start + block_size - 1
+    last_row = document_ids.shape[0] - 1
+    q0, q1 = query_start.clamp_max(last_row), query_end.clamp_max(last_row)
+    k0, k1 = key_start.clamp_max(last_row), key_end.clamp_max(last_row)
+    valid = torch.arange(width, device=indices.device)[None, :] < counts[:, None]
+    full = (
+        valid
+        & (query_end < terminal)
+        & (key_end < terminal)
+        & (document_ids[q0] == document_ids[q1])
+        & (document_ids[q0] == document_ids[k0])
+        & (document_ids[q0] == document_ids[k1])
+        & ((positions[q0] - positions[k1]) >= 0)
+        & ((positions[q1] - positions[k0]) < local_window)
+    )
+    partial = valid & ~full
+    # Sort only bounded sparse neighbour lists, never token-pair relations.
+    partial_indices = torch.where(partial, indices, block_count).sort(dim=-1).values
+    full_indices = torch.where(full, indices, block_count).sort(dim=-1).values
+    return (
+        partial.sum(dim=-1).to(torch.int32),
+        torch.where(partial_indices < block_count, partial_indices, 0),
+        full.sum(dim=-1).to(torch.int32),
+        torch.where(full_indices < block_count, full_indices, 0),
+    )
+
+
 @torch.compile(fullgraph=True, dynamic=True)
 def _sparse_packed_local_causal_block_tensors(
     document_count: int,
     document_ids: torch.Tensor,
     positions: torch.Tensor,
+    logical_row_terminal: torch.Tensor,
     local_window: int,
     block_size: int,
 ) -> SparseAttentionBandTensors:
-    band = _sparse_packed_local_causal_block_tensor_program(
-        document_count,
-        document_ids,
-        positions,
-        local_window,
-        block_size,
+    kv_counts, kv_indices, q_counts, q_indices = (
+        _sparse_packed_local_causal_block_tensor_program(
+            document_count, document_ids, positions, local_window, block_size,
+        )
     )
-    return SparseAttentionBandTensors(document_ids, *band)
+    partial_kv_counts, partial_kv_indices, full_kv_counts, full_kv_indices = (
+        _partition_attention_tiles(
+            kv_counts, kv_indices, document_ids, positions,
+            logical_row_terminal, local_window, block_size, transpose=False,
+        )
+    )
+    partial_q_counts, partial_q_indices, full_q_counts, full_q_indices = (
+        _partition_attention_tiles(
+            q_counts, q_indices, document_ids, positions,
+            logical_row_terminal, local_window, block_size, transpose=True,
+        )
+    )
+    return SparseAttentionBandTensors(
+        document_ids, partial_kv_counts, partial_kv_indices,
+        partial_q_counts, partial_q_indices, full_kv_counts, full_kv_indices,
+        full_q_counts, full_q_indices,
+    )
 
 
 def _build_sparse_packed_local_causal_block_mask_from_tensors(
@@ -159,6 +224,10 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
         candidate_indices,
         query_counts,
         query_indices,
+        full_candidate_counts,
+        full_candidate_indices,
+        full_query_counts,
+        full_query_indices,
     ) = tensors
     row_count = int(document_ids.shape[0])
     block_count = candidate_counts.shape[0]
@@ -187,14 +256,14 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
         kv_indices=candidate_indices.view(
             1, 1, block_count, maximum_candidates
         ),
-        full_kv_num_blocks=None,
-        full_kv_indices=None,
+        full_kv_num_blocks=full_candidate_counts.view(1, 1, block_count),
+        full_kv_indices=full_candidate_indices.view(1, 1, block_count, maximum_candidates),
         q_num_blocks=query_counts.view(1, 1, block_count),
         q_indices=query_indices.view(
             1, 1, block_count, maximum_candidates
         ),
-        full_q_num_blocks=None,
-        full_q_indices=None,
+        full_q_num_blocks=full_query_counts.view(1, 1, block_count),
+        full_q_indices=full_query_indices.view(1, 1, block_count, maximum_candidates),
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
     )
@@ -221,6 +290,7 @@ def build_capacity_padded_local_causal_block_mask(
         document_count,
         document_ids,
         positions,
+        row_terminal,
         local_window,
         block_size,
     )
