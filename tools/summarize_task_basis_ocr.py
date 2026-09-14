@@ -42,6 +42,8 @@ def summarize(reports: list[Path], output: Path, budget_seconds: float) -> None:
             "exact_string_matches": sum(distance == 0 for distance in distances),
             "mean_coefficient_mse": statistics.mean(coefficient_values),
         })
+    budget_index = max(index for index, point in enumerate(trajectory)
+                       if point["training_seconds"] <= budget_seconds)
     output.mkdir(parents=True, exist_ok=True)
     write_json_atomic(output / "ocr_wallclock.json", {
         "comparison": "error after synthesis and OCR",
@@ -49,10 +51,7 @@ def summarize(reports: list[Path], output: Path, budget_seconds: float) -> None:
         "reports": [str(path.relative_to(ROOT)) for path in reports],
         "trajectory": trajectory,
         "budget_seconds": budget_seconds,
-        "last_completed_checkpoint_within_budget": next(
-            point for point in reversed(trajectory)
-            if point["training_seconds"] <= budget_seconds
-        ),
+        "last_completed_checkpoint_within_budget": trajectory[budget_index],
     }, indent=2)
     figure, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
     seconds = [point["training_seconds"] for point in trajectory]
@@ -67,16 +66,18 @@ def summarize(reports: list[Path], output: Path, budget_seconds: float) -> None:
     figure.suptitle(f"Full-backbone autoencoding · {len(cohort)} readable input pages")
     figure.savefig(output / "ocr_wallclock.png", dpi=160)
     plt.close(figure)
-    final_by_identity = {document["source_identity"]: document for document in observations[-1]}
-    representatives = artifacts[-1]["representatives"]
+    by_identity = {document["source_identity"]: document for document in observations[budget_index]}
+    representatives = artifacts[budget_index]["representatives"]
     figure, axes = plt.subplots(len(representatives), 2, figsize=(9, 2 * len(representatives)), squeeze=False, constrained_layout=True)
     for row, representative in zip(axes, representatives):
-        document = final_by_identity[representative["source_identity"]]
+        document = by_identity[representative["source_identity"]]
         for axis, kind, text_key in zip(row, ("target", "reconstruction"), ("target_text", "reconstruction_text")):
             with Image.open(ROOT / representative["source_form_images"][kind]) as image:
                 axis.imshow(image, interpolation="nearest")
             axis.set_title(f"{kind} · ID {document['source_identity']}\nOCR: {document[text_key]!r}", fontsize=9)
             axis.axis("off")
+    figure.suptitle(f"Latest completed checkpoint within {budget_seconds:g} seconds\n"
+                    f"Model state at {seconds[budget_index]:.2f} seconds")
     figure.savefig(output / "ocr_pages.png", dpi=130)
     plt.close(figure)
 
