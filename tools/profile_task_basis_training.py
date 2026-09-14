@@ -31,16 +31,17 @@ def main():
     checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
     session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
     model = session.model
+    model.load_state_dict(checkpoint.model_state, strict=True)
     args.output.mkdir(parents=True, exist_ok=True)
     measurements = []
     weights = configuration['model']['task_basis_loss']
     for repeat in range(2):
         profile = cProfile.Profile()
         torch.cuda.synchronize()
-        started = time.perf_counter()
         profile.enable()
         for population, layout in zip(session.populations, session.layouts, strict=True):
             for coordinate in population.selection_coordinates:
+                started = time.perf_counter()
                 with torch.no_grad():
                     prepared = pack_task_basis_sources(prepare_task_basis_sources(
                         (TaskBasisSource(population.member, population.source, population.plan),),
