@@ -163,7 +163,20 @@ type geometry =
  * Root identities, temporal availability keys, occupied paths, and CSR edges
  * remain in refinementGraph. They are generated execution relations, never
  * one neural metadata row per root, key digit, node, or edge. *)
-type decodedMetadataImage = geometry
+type coefficientOrderingMetadata =
+  { orderingVersion : int
+  , coefficientsPerPatch : int
+  , patchPackingVersion : int
+  , selectedCompleteRowIntervals : (int * int) list
+  }
+
+(** Ordering version 1 names the comparator below and the geometry's exact
+ * mixed-radix axis/event schedule. Intervals are (first ordinal, count) in
+ * complete Morton order, transported with exact integer residual framing. *)
+type decodedMetadataImage =
+  { geometry : geometry
+  , coefficientOrdering : coefficientOrderingMetadata
+  }
 
 type supportAxisPartition =
   { temporal : refinementAxis list

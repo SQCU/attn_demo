@@ -1,0 +1,15 @@
+{
+  "imports": [{"merge": "configs/text_patch_correspondence_20260914.json"}],
+  "evaluation": {
+    "members": {
+      "haar_tinystories": {
+        "selections": [
+          {"pdf": "uniform_pdf_v1", "budget": 512}
+        ]
+      }
+    }
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/text_patch_correspondence_20260914/sparse"
+  }
+}

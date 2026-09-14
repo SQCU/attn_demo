@@ -78,7 +78,7 @@ def autoembed_coefficient_row_live_prefixes(
 
     Standalone autoembedding admits only the ``torch_bf16`` coefficient
     backend. Its two configured projections are ordinary affine maps, so the
-    live input columns and output rows determine the composed ``C -> C`` map.
+    live input columns and output rows determine the composed ``K*C -> K*C`` map.
     This is the same learned parameterization without an alternate projection
     bank or an ``N x H`` zero-extended data carrier. Input-quantizing backends
     are deliberately outside this functional's domain because their response

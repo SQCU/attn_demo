@@ -60,6 +60,17 @@ amplitude-raster error, pure FM support, or waveform error.
 
 ## Current coefficient and sampled-field seams
 
+> "there is no specification which ever asked for 'single coefficient per projection' inputs. use a standard config which is similar to the jpeg 8x8 dct or whatever (8 coefficients per patch) as an a priori configuration."
+>
+> — User, 2026-09-14
+
+Source coefficient rows are not attention tokens. The shared projection now
+packs eight Morton coefficient locations per patch by default, retaining
+partial slots and source identities. The geometry prefix carries the ordering
+declaration, patch size and exact selected complete-ordinal intervals. Do not
+restore the single-coefficient pad-to-H interpretation from older assistant
+prose or the pre-correction SML document.
+
 All four source cases lower to `PackedBasisRows` before model execution.
 There is no public `CoefficientBatch` ingress or dense archive decoder. Only
 the private `_format_v1_*` archival cell-order definitions remain in
