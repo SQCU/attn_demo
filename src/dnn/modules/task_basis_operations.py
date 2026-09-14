@@ -750,14 +750,21 @@ class EpsilonZTCFieldExecution(NamedTuple):
     backbone_call_count: int
 
 
-class EpsilonZTCInferenceInput(NamedTuple):
+class EpsilonZTCInferencePlan(NamedTuple):
     """Target-free geometry and coefficient operands for one edge field."""
 
     sequence: PackedEpsilonZTCCensoredSequenceLayout
     geometry_token_ids: torch.Tensor
-    coefficient_rows: BasisAutoembeddingTensorPacket
     causal_layout: CausalLayout
     causal_schedule: CausalSchedule
+
+
+class EpsilonZTCInferenceInput(NamedTuple):
+    """One inference plan bound to coefficient rows for its current cover."""
+
+    plan: EpsilonZTCInferencePlan
+    coefficient_key_positions: torch.Tensor
+    coefficient_rows: BasisAutoembeddingTensorPacket
 
 
 class EpsilonZTCCandidateSpan(NamedTuple):
@@ -838,9 +845,10 @@ def materialize_epsilon_ztc_key_rows(
             sequence = epsilon.relation.sequence
             geometry_token_ids = epsilon.geometry_token_ids
             coefficient_values = rows.values
+            coefficient_key_positions = sequence.coefficient_key_positions
         case EpsilonZTCInferenceInput(
-            sequence,
-            geometry_token_ids,
+            EpsilonZTCInferencePlan(sequence=sequence, geometry_token_ids=geometry_token_ids),
+            coefficient_key_positions,
             coefficient_rows,
         ):
             coefficient_values = coefficient_rows.values
@@ -850,7 +858,7 @@ def materialize_epsilon_ztc_key_rows(
         key_physical_positions,
     )
     coefficient = packed_sorted_relation_intersection(
-        sequence.coefficient_key_positions,
+        coefficient_key_positions,
         key_physical_positions,
     )
     geometry_rows = model.encoder.metadata_embedding(
@@ -934,7 +942,7 @@ def _epsilon_ztc_sequence(
     match prepared:
         case TaskBasisEncoding(epsilon_ztc=epsilon):
             return epsilon.relation.sequence
-        case EpsilonZTCInferenceInput(sequence=sequence):
+        case EpsilonZTCInferenceInput(plan=EpsilonZTCInferencePlan(sequence=sequence)) | EpsilonZTCInferencePlan(sequence=sequence):
             return sequence
 
 
@@ -975,14 +983,13 @@ def _prepare_epsilon_ztc_schedule(
     )
 
 
-def prepare_epsilon_ztc_inference_input(
+def prepare_epsilon_ztc_inference_plan(
     model: "TaskBasisSpectralTokenizer",
     sequence: PackedEpsilonZTCCensoredSequenceLayout,
     geometry_token_ids: torch.Tensor,
-    coefficient_rows: BasisAutoembeddingTensorPacket,
     *,
     physical_row_capacity: int,
-) -> EpsilonZTCInferenceInput:
+) -> EpsilonZTCInferencePlan:
     """Prepare target-free operands and their one retained causal schedule."""
 
     causal_layout = prepare_causal_layout(
@@ -992,10 +999,9 @@ def prepare_epsilon_ztc_inference_input(
         layer_count=model.encoder.backbone.config.num_layers,
         local_window=model.encoder.backbone.config.attention.context_length,
     )
-    return EpsilonZTCInferenceInput(
+    return EpsilonZTCInferencePlan(
         sequence,
         geometry_token_ids,
-        coefficient_rows,
         causal_layout,
         _prepare_epsilon_ztc_schedule(
             model,
@@ -1012,7 +1018,7 @@ def _epsilon_ztc_causal_schedule(
     match prepared:
         case TaskBasisEncoding(epsilon_ztc=epsilon):
             return epsilon.causal_schedule
-        case EpsilonZTCInferenceInput(causal_schedule=schedule):
+        case EpsilonZTCInferenceInput(plan=EpsilonZTCInferencePlan(causal_schedule=schedule)) | EpsilonZTCInferencePlan(causal_schedule=schedule):
             return schedule
 
 
@@ -1157,13 +1163,12 @@ def execute_shallow_epsilon_ztc_span(
 
 def execute_epsilon_ztc_field(
     model: "TaskBasisSpectralTokenizer",
-    prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
+    candidate_count: int,
+    spans: Iterator[tuple[EpsilonZTCInferenceInput, EpsilonZTCCandidateSpan]],
     workspace: PackedCausalTransformerWorkspace,
 ) -> EpsilonZTCFieldExecution:
     """Fold bounded physical covers into one complete logical edge field."""
 
-    sequence = _epsilon_ztc_sequence(prepared)
-    candidate_count = sequence.candidates.edge_positions.shape[0]
     reference = model.encoder.metadata_embedding.weight
     deep_log_critical = reference.new_empty(
         (candidate_count,),
@@ -1174,7 +1179,7 @@ def execute_epsilon_ztc_field(
         dtype=torch.float32,
     )
     backbone_call_count = 0
-    for span in epsilon_ztc_candidate_spans(prepared):
+    for prepared, span in spans:
         deep = estimate_deep_epsilon_ztc_span(
             model,
             prepared,
@@ -1482,7 +1487,7 @@ def task_basis_document_execution_workspace(
 
 def epsilon_ztc_execution_workspace(
     model: "TaskBasisSpectralTokenizer",
-    inference: EpsilonZTCInferenceInput,
+    inference: EpsilonZTCInferencePlan,
     *,
     physical_row_capacity: int,
 ) -> PackedCausalTransformerWorkspace:
@@ -1667,6 +1672,7 @@ def install_task_basis_optimizer_router_loads_(
 __all__ = [
     "EpsilonZTCCandidateSpan",
     "EpsilonZTCInferenceInput",
+    "EpsilonZTCInferencePlan",
     "EpsilonZTCFieldExecution",
     "TaskBasisExecutionWorkspace",
     "TaskBasisOptimizerRouterLoadCounts",
@@ -1687,7 +1693,7 @@ __all__ = [
     "estimate_deep_epsilon_ztc_span",
     "execute_shallow_epsilon_ztc_span",
     "execute_packed_task_basis_forward",
-    "prepare_epsilon_ztc_inference_input",
+    "prepare_epsilon_ztc_inference_plan",
     "prepare_task_basis_document_encoding",
     "reset_task_basis_execution_router_load_counts_",
     "task_basis_decoder_span_execution",

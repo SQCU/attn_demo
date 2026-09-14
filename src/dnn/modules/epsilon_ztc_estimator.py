@@ -105,17 +105,16 @@ def build_epsilon_ztc_cross_attention_mask(
         dtype=torch.int64,
         device=parent_keys.device,
     )
-    block_starts = key_blocks * key_block_size
-    block_stops = torch.minimum(
-        block_starts + key_block_size,
-        block_starts.new_full((), key_count),
-    )
-    live_key_blocks = (
-        (block_stops[None, :] > first_keys[:, None])
-        & (block_starts[None, :] <= parent_keys[:, None])
-    ).any(0)
-    kv_indices = torch.nonzero(live_key_blocks).flatten()[None, :]
-    kv_counts = live_key_blocks.sum().reshape(1)
+    # Sorted parent keys and monotone interval starts define a conservative
+    # contiguous block band. The element predicate retains exact document and
+    # parent boundaries, including gaps between the queries' visible intervals.
+    first_block = first_keys.amin() // key_block_size
+    last_block = parent_keys.amax() // key_block_size
+    kv_counts = (last_block - first_block + 1).reshape(1)
+    kv_indices = torch.where(
+        key_blocks < kv_counts[0], key_blocks + first_block, 0,
+    )[None, :]
+    live_key_blocks = (key_blocks >= first_block) & (key_blocks <= last_block)
     q_counts = live_key_blocks.to(torch.int64)
     q_indices = key_blocks.new_zeros((key_block_count, 1))
     parent_sequence_positions = sequence.sequence_positions.index_select(

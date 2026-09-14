@@ -210,11 +210,14 @@ from src.data.tinystories_source import (
     prepare_tinystories_haar_acquisition,
     tinystories_source_configuration_from_mapping,
 )
+from src.dnn.modules.packed_literal_prefix import packed_sorted_relation_intersection
 from src.dnn.modules.task_basis_operations import (
     encode_epsilon_ztc_geometry,
     epsilon_ztc_execution_workspace,
     execute_epsilon_ztc_field,
-    prepare_epsilon_ztc_inference_input,
+    prepare_epsilon_ztc_inference_plan,
+    EpsilonZTCInferenceInput,
+    epsilon_ztc_candidate_spans,
 )
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
@@ -420,28 +423,13 @@ class RoutedLayout(NamedTuple):
     row_route: RowRoute
 
 
-class _CompleteSource(NamedTuple):
-    """One source group's complete domain, rows, values, and population law."""
+class _EdgeSource(NamedTuple):
+    """Complete source metadata and scalar support energy, without value lanes."""
 
     domain: EdgeDomain
     layout: TaskBasisLayoutSelection
-    values: torch.Tensor
+    row_energy: torch.Tensor
     preconditioning: PackedCoefficientPreconditioning
-
-
-class _CompleteValues(NamedTuple):
-    """One packed complete value relation retained through epsilon selection."""
-
-    packet: BasisAutoembeddingTensorPacket
-    sources: tuple[_CompleteSource, ...]
-    source_forms: tuple[PackedSampledFields | None, ...]
-
-
-class _EpsilonSelections(NamedTuple):
-    """Selections retaining their one complete estimator value relation."""
-
-    groups: tuple[tuple[Selection, TaskBasisLayoutSelection], ...]
-    complete_values: _CompleteValues
 
 
 class _AcquisitionWorkspace:
@@ -638,13 +626,8 @@ def prepare_task_basis_autoembedding_microbatch(
         maximum_rows_per_cover,
         value_acquisition_byte_capacity,
         edge_layouts,
-        False,
     )
-    match selected_sources:
-        case _EpsilonSelections(groups=selections):
-            pass
-        case tuple() as selections:
-            pass
+    selections = selected_sources
     selected_layouts = tuple(selected for _, selected in selections)
     preconditionings = tuple(
         bind_configured_coefficient_preconditioning(
@@ -671,61 +654,31 @@ def prepare_task_basis_autoembedding_microbatch(
         ),
         value_dtype=torch.float32,
     )
-    match selected_sources:
-        case _EpsilonSelections(complete_values=complete_values):
-            for group_position, (selected, layout, source_values) in enumerate(
-                zip(
-                    selected_layouts,
-                    edge_layouts,
-                    complete_values.sources,
-                    strict=True,
-                )
-            ):
-                serialized_positions = (
-                    layout.complete.prepared.input_serialized_row_positions.index_select(
-                        0,
-                        selected.complete_row_storage_positions,
-                    )
-                )
-                destination = allocation.packet.values[
-                    allocation.group_row_offsets[group_position]
-                    : allocation.group_row_offsets[group_position + 1]
-                ]
-                selected_values = source_values.values.index_select(
-                    0,
-                    serialized_positions,
-                )
-                destination[
-                    :, : selected_values.shape[1]
-                ].copy_(selected_values)
-                del serialized_positions, selected_values
-            del source_values, complete_values
-        case tuple():
-            routes = row_routes(
-                partitions,
-                tuple(
-                    selected.rows.document_offsets
-                    for selected in selected_layouts
-                ),
-            )
-            for group_position, (group, selected, route) in enumerate(zip(
-                planned_groups,
-                selected_layouts,
-                routes,
-                strict=True,
-            )):
-                _acquire_selected_source_values_(
-                    allocation.packet.values[
-                        allocation.group_row_offsets[group_position]
-                        : allocation.group_row_offsets[group_position + 1]
-                    ],
-                    group.member.source_case,
-                    group.source,
-                    group.plan,
-                    selected,
-                    route,
-                    device,
-                )
+    routes = row_routes(
+        partitions,
+        tuple(
+            selected.rows.document_offsets
+            for selected in selected_layouts
+        ),
+    )
+    for group_position, (group, selected, route) in enumerate(zip(
+        planned_groups,
+        selected_layouts,
+        routes,
+        strict=True,
+    )):
+        _acquire_selected_source_values_(
+            allocation.packet.values[
+                allocation.group_row_offsets[group_position]
+                : allocation.group_row_offsets[group_position + 1]
+            ],
+            group.member.source_case,
+            group.source,
+            group.plan,
+            selected,
+            route,
+            device,
+        )
     del selected_sources
     return AutoembeddingMicrobatch(
         packet=allocation.packet,
@@ -993,7 +946,7 @@ def _edge_input_layout(
 
 
 def _edge_input_geometry(
-    inputs: tuple[_CompleteSource, ...],
+    inputs: tuple[_EdgeSource, ...],
 ) -> object:
     """Pack exact geometry metadata beside input-derived support scale."""
 
@@ -1004,10 +957,7 @@ def _edge_input_geometry(
             prepared.domain.geometry,
             prepared.domain.runtime_scalar_counts,
             prepared.domain.address_column_counts,
-            live_row_energy(
-                prepared.values,
-                prepared.layout.rows.valid_counts,
-            ),
+            prepared.row_energy,
         )
         for prepared in inputs
     ))
@@ -1068,103 +1018,84 @@ def _prepare_edge_inputs(
     layouts: tuple[RoutedLayout, ...],
     device: torch.device,
     maximum_rows_per_cover: int,
-    retain_terminal_source_form: bool,
-) -> _CompleteValues:
-    """Acquire complete values directly into the sole estimator packet."""
+) -> tuple[_EdgeSource, ...]:
+    """Fold complete source covers into scalar support energy, releasing values."""
 
-    domains = tuple(
-        explicit_edge_domain(layout.complete) for layout in layouts
-    )
-    input_layouts = tuple(
-        _edge_input_layout(layout.complete) for layout in layouts
-    )
-    routes = tuple(layout.row_route for layout in layouts)
-    bound_preconditionings = tuple(
-        bind_configured_coefficient_preconditioning(
-            configured_preconditioning,
-            task_basis_source_coefficient_row_boundary(
-                group.member.source_case,
-                group.plan,
-                input_layout.rows,
-            ),
-            device,
-        )
-        for group, configured_preconditioning, input_layout in zip(
-            groups,
-            preconditionings,
-            input_layouts,
-            strict=True,
-        )
-    )
-    allocation = allocate_basis_autoembedding_packet(
-        tuple(input_layout.rows for input_layout in input_layouts),
-        bound_preconditionings,
-        value_scalar_capacity=max(
-            _value_scalar_capacity(group.plan) for group in groups
-        ),
-        value_dtype=torch.float32,
-    )
     prepared = []
-    source_forms = []
-    for group, preconditioning, domain, input_layout, route in zip(
-        groups,
-        bound_preconditionings,
-        domains,
-        input_layouts,
-        routes,
-        strict=True,
-    ):
-        group_position = len(prepared)
-        values = allocation.packet.values[
-            allocation.group_row_offsets[group_position]
-            : allocation.group_row_offsets[group_position + 1],
-            : _value_scalar_capacity(group.plan),
-        ]
-        terminal_source_form_accumulator = _prepare_terminal_source_form(
-            group,
-            layouts[group_position].complete,
-            retain_terminal_source_form,
+    for group, configured, layout in zip(groups, preconditionings, layouts, strict=True):
+        rows = _edge_input_layout(layout.complete)
+        conditioning = bind_configured_coefficient_preconditioning(
+            configured,
+            task_basis_source_coefficient_row_boundary(group.member.source_case, group.plan, rows.rows),
             device,
         )
-        route = _realize_source_acquisition_route(group.source, group.plan, route, device)
-        covers = row_covers(route, maximum_rows_per_cover)
-        for begin, limit, _, cover_values in task_basis_source_complete_value_covers(
-            group,
-            layouts[group_position].complete,
-            device,
-            covers,
-            terminal_source_form_accumulator,
+        energy = torch.empty(rows.rows.addresses.shape[0], dtype=torch.float64, device=device)
+        route = _realize_source_acquisition_route(group.source, group.plan, layout.row_route, device)
+        for begin, limit, _, values in task_basis_source_complete_value_covers(
+            group, layout.complete, device, row_covers(route, maximum_rows_per_cover), None,
         ):
-            values[begin:limit, : cover_values.shape[1]].copy_(cover_values)
-            del cover_values
-        prepared.append(_CompleteSource(
-            domain,
-            input_layout,
-            values,
-            preconditioning,
-        ))
-        source_forms.append(
-            _finalize_terminal_source_form_accumulator(
-                terminal_source_form_accumulator,
-            )
+            energy[begin:limit].copy_(live_row_energy(values, rows.rows.valid_counts[begin:limit]))
+            del values
+        prepared.append(_EdgeSource(explicit_edge_domain(layout.complete), rows, energy, conditioning))
+    return tuple(prepared)
+
+
+def _epsilon_ztc_value_covers(groups, inputs, layouts, inference, device):
+    """Bind only the current exact coefficient dependency cover to the model."""
+
+    row_bases = [0]
+    for source in inputs:
+        row_bases.append(row_bases[-1] + source.layout.rows.addresses.shape[0])
+    for span in epsilon_ztc_candidate_spans(inference):
+        coefficient = packed_sorted_relation_intersection(
+            inference.sequence.coefficient_key_positions, span.deep_span.input_physical_positions,
         )
-    return _CompleteValues(
-        allocation.packet,
-        tuple(prepared),
-        tuple(source_forms),
-    )
+        selections = []
+        conditionings = []
+        for source, begin, limit in zip(inputs, row_bases, row_bases[1:]):
+            positions = coefficient.source_positions
+            positions = positions[(positions >= begin) & (positions < limit)] - begin
+            selections.append(TaskBasisLayoutSelection(
+                select_basis_row_layout_positions(source.layout.rows, positions),
+                source.layout.complete_row_storage_positions.index_select(0, positions),
+            ))
+            conditionings.append(source.preconditioning._replace(
+                complete_row_sigma_positions=source.preconditioning.complete_row_sigma_positions.index_select(0, positions),
+            ))
+        allocation = allocate_basis_autoembedding_packet(
+            tuple(selection.rows for selection in selections), tuple(conditionings),
+            value_scalar_capacity=max(_value_scalar_capacity(group.plan) for group in groups),
+            value_dtype=torch.float32,
+        )
+        routes = row_routes(
+            tuple(layout.row_route.partition for layout in layouts),
+            tuple(selection.rows.document_offsets for selection in selections),
+        )
+        for group, selection, route, begin, limit in zip(
+            groups, selections, routes, allocation.group_row_offsets, allocation.group_row_offsets[1:],
+        ):
+            _acquire_selected_source_values_(
+                allocation.packet.values[begin:limit], group.member.source_case,
+                group.source, group.plan, selection, route, device,
+            )
+        yield EpsilonZTCInferenceInput(
+            inference,
+            inference.sequence.coefficient_key_positions.index_select(0, coefficient.source_positions),
+            allocation.packet,
+        ), span
 
 
 def _epsilon_ztc_pdfs(
     estimator_model: TaskBasisSpectralTokenizer,
-    complete_values: _CompleteValues,
+    groups: tuple[TaskBasisSource, ...],
+    inputs: tuple[_EdgeSource, ...],
+    layouts: tuple[RoutedLayout, ...],
     configured_budget: int | UniformBudget,
     *,
     physical_row_capacity: int,
 ) -> tuple[torch.Tensor, ...]:
     """Evaluate one packed edge field and lower it to source PDFs."""
 
-    inputs = complete_values.sources
     geometry = _edge_input_geometry(inputs)
     geometry_tokens = encode_epsilon_ztc_geometry(estimator_model, geometry)
     token_counts = geometry_tokens.document_offsets.diff()
@@ -1189,17 +1120,17 @@ def _epsilon_ztc_pdfs(
         edge_counts.append(edge_count)
         document_base += document_count
     sequence = pack_epsilon_ztc_inference_relations(tuple(relations))
-    inference = prepare_epsilon_ztc_inference_input(
+    inference = prepare_epsilon_ztc_inference_plan(
         estimator_model,
         sequence,
         geometry_tokens.token_ids,
-        complete_values.packet,
         physical_row_capacity=physical_row_capacity,
     )
     with torch.no_grad():
         execution = execute_epsilon_ztc_field(
             estimator_model,
-            inference,
+            sequence.candidates.edge_positions.shape[0],
+            _epsilon_ztc_value_covers(groups, inputs, layouts, inference, sequence.sequence_positions.device),
             epsilon_ztc_execution_workspace(
                 estimator_model,
                 inference,
@@ -1311,8 +1242,7 @@ def _select_sources(
     maximum_rows_per_cover: int,
     value_acquisition_byte_capacity: int,
     edge_layouts: tuple[RoutedLayout, ...],
-    retain_terminal_source_form: bool,
-) -> tuple[tuple[Selection, TaskBasisLayoutSelection], ...] | _EpsilonSelections:
+) -> tuple[tuple[Selection, TaskBasisLayoutSelection], ...]:
     """Resolve one PDF policy and apply the shared compact selector."""
 
     match policy.pdf:
@@ -1321,17 +1251,18 @@ def _select_sources(
                 pdf_runtime,
                 tuple(group.member for group in groups),
             )
-            complete_values = _prepare_edge_inputs(
+            edge_inputs = _prepare_edge_inputs(
                 groups,
                 preconditionings,
                 edge_layouts,
                 device,
                 maximum_rows_per_cover,
-                retain_terminal_source_form,
             )
             pdfs = _epsilon_ztc_pdfs(
                 model,
-                complete_values,
+                groups,
+                edge_inputs,
+                edge_layouts,
                 policy.budget,
                 physical_row_capacity=maximum_rows_per_cover,
             )
@@ -1353,13 +1284,7 @@ def _select_sources(
         )
         for group, pdf in zip(groups, pdfs, strict=True)
     )
-    match policy.pdf:
-        case CurrentEpsilonPDF() | FrozenEpsilonPDF():
-            return _EpsilonSelections(selections, complete_values)
-        case UniformPDF() | LogLinearPDF() | PriorPDF():
-            return selections
-        case unsupported:
-            raise TypeError(f"unsupported PDF policy {unsupported!r}")
+    return selections
 
 
 def _source_identities(
@@ -2174,13 +2099,8 @@ def prepare_task_basis_sources(
         maximum_rows_per_cover,
         value_acquisition_byte_capacity,
         layouts,
-        retain_terminal_source_form,
     )
-    match selected_sources:
-        case _EpsilonSelections(groups=selections):
-            pass
-        case tuple() as selections:
-            pass
+    selections = selected_sources
     prepared_sources = []
     for group_position, (
         group,
@@ -2212,52 +2132,30 @@ def prepare_task_basis_sources(
             True,
         )
         selected_layout = select_nodes(complete_layout, retained_nodes)
-        match selected_sources:
-            case _EpsilonSelections(complete_values=complete_values):
-                retained_source = complete_values.sources[group_position]
-                source_values = retained_source.values
-                preconditioning = retained_source.preconditioning
-                complete, metric_baseline = _fold_complete_values(
-                    complete_layout,
-                    preconditioning,
-                    _packet_value_covers(
-                        source_values,
-                        maximum_rows_per_cover,
-                    ),
-                    _value_scalar_capacity(group.plan),
-                )
-                selected_values = source_values.index_select(
-                    0,
-                    selected_layout.complete_row_storage_positions,
-                )
-                terminal_source_form = (
-                    complete_values.source_forms[group_position]
-                )
-            case tuple():
-                preconditioning = bind_configured_coefficient_preconditioning(
-                    group.member.coefficient_preconditioning,
-                    task_basis_source_coefficient_row_boundary(
-                        group.member.source_case,
-                        group.plan,
-                        complete_layout.prepared.rows,
-                    ),
-                    device,
-                )
-                (
-                    complete,
-                    selected_values,
-                    metric_baseline,
-                    terminal_source_form,
-                ) = _complete_source_values(
-                    group,
-                    complete_layout,
-                    preconditioning,
-                    selected_layout.complete_row_storage_positions,
-                    device,
-                    maximum_rows_per_cover,
-                    route,
-                    retain_terminal_source_form,
-                )
+        preconditioning = bind_configured_coefficient_preconditioning(
+            group.member.coefficient_preconditioning,
+            task_basis_source_coefficient_row_boundary(
+                group.member.source_case,
+                group.plan,
+                complete_layout.prepared.rows,
+            ),
+            device,
+        )
+        (
+            complete,
+            selected_values,
+            metric_baseline,
+            terminal_source_form,
+        ) = _complete_source_values(
+            group,
+            complete_layout,
+            preconditioning,
+            selected_layout.complete_row_storage_positions,
+            device,
+            maximum_rows_per_cover,
+            route,
+            retain_terminal_source_form,
+        )
         target, rate_observations = materialize_selected_task_basis_documents(
             complete,
             selected_layout,
@@ -2284,11 +2182,6 @@ def prepare_task_basis_sources(
             ),
             route,
         ))
-    match selected_sources:
-        case _EpsilonSelections(complete_values=complete_values):
-            del source_values, retained_source, complete_values
-        case tuple():
-            pass
     del selected_sources
     return tuple(prepared_sources)
 
