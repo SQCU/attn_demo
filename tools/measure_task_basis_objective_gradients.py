@@ -52,6 +52,7 @@ def main():
                 'intrinsic_target_fraction_below_minus_80': targets.lt(-80).double().mean().item(),
                 'arms': {},
             }
+            observations.append(record)
             coefficient_gradients = {}
             weights = configuration['model']['task_basis_loss']
             for arm in ('coefficient', 'epsilon', 'metadata'):
@@ -83,7 +84,6 @@ def main():
                     'gradient_dot_coefficient_by_module': dots,
                 }
                 print(population.member.name, arm, loss.item(), flush=True)
-                observations[:] = [*observations, record] if arm == 'coefficient' else observations
                 write_json_atomic(args.output, {'checkpoint': str(args.checkpoint), 'observations': observations}, indent=2)
     model.zero_grad(set_to_none=True)
 
