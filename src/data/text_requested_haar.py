@@ -546,7 +546,7 @@ def materialize_requested_text_haar_values(
         analysis.native_cell_index.row_coordinates,
         scene.integer_values, scene.integer_offsets, solid_rgb_uint8,
         analysis.query_grid_sizes, analysis.level_counts, row_ranges, tile_prefix, values,
-        SELECTED=128, CHANNELS=4, ROWS=32, num_warps=8,
+        SELECTED=128, CHANNELS=4, ROWS=8, num_warps=8,
     )
     torch.cumsum(tile_prefix[1:], dim=0, out=tile_prefix[1:])
     _text_haar_row_tiles_kernel[(1024,)](
@@ -556,7 +556,7 @@ def materialize_requested_text_haar_values(
         native_cells.native_columns, native_cells.density, analysis.column_moments,
         scene.integer_values, scene.integer_offsets, solid_rgb_uint8,
         analysis.query_grid_sizes, analysis.level_counts, values,
-        TASKS=4, CHANNELS=4, ROWS=32, num_warps=8,
+        TASKS=8, CHANNELS=4, ROWS=8, num_warps=8,
     )
     selected_values.copy_(values)
     return selected_values

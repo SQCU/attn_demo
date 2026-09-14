@@ -986,55 +986,36 @@ def _coalesce_haar_paths(
         layout.document_row_offsets.index_select(0, paths.documents)
         + paths.complete_positions
     )
-    rows = _unrank_haar_coordinates(layout, paths.documents, paths.complete_positions)
-    roots = _haar_row_roots(layout, paths.documents, *rows)
+    # Collapse repeated ancestor identities before decoding addresses or sorting
+    # the multi-column causal relation. The exact complete-row foreign key is
+    # sufficient for this reduction; wide address products are unnecessary.
+    positions, groups = torch.unique(global_positions, sorted=True, return_inverse=True)
+    activations = torch.full_like(positions, torch.iinfo(torch.int64).max)
+    activations.scatter_reduce_(0, groups, paths.activation_ranks, reduce="amin", include_self=True)
+    documents = torch.searchsorted(layout.document_row_offsets[1:], positions, right=True)
+    complete_positions = positions - layout.document_row_offsets.index_select(0, documents)
+    rows = _unrank_haar_coordinates(layout, documents, complete_positions)
+    roots = _haar_row_roots(layout, documents, *rows)
     order = lexicographic_relation_order(torch.stack((
-        paths.documents,
+        documents,
         rows.refinement_stages,
         roots,
         _haar_morton_ranks(
             layout.axis_refinement_extents,
             layout.axis_stage_counts,
-            paths.documents,
+            documents,
             rows.addresses,
             rows.refinement_stages,
         ),
     ), dim=1))
-    ordered_positions = global_positions.index_select(0, order)
-    ordered_activations = paths.activation_ranks.index_select(0, order)
-    starts = torch.ones(
-        ordered_positions.shape[0],
-        dtype=torch.bool,
-        device=ordered_positions.device,
-    )
-    starts[1:] = ordered_positions[1:].ne(ordered_positions[:-1])
-    groups = starts.to(torch.int64).cumsum(0) - 1
-    minimum_activations = torch.full_like(
-        ordered_activations,
-        torch.iinfo(torch.int64).max,
-    )
-    minimum_activations.scatter_reduce_(
-        0,
-        groups,
-        ordered_activations,
-        reduce="amin",
-        include_self=True,
-    )
-    first = torch.nonzero(starts).flatten()
-    positions = ordered_positions.index_select(0, first)
-    documents = paths.documents.index_select(
-        0, order.index_select(0, first)
-    )
-    source_positions = order.index_select(0, first)
     return _HaarClosure(
-        _HaarPath(
-            documents,
-            positions - layout.document_row_offsets.index_select(0, documents),
-            minimum_activations.index_select(0, groups.index_select(0, first)),
-        ),
-        _HaarCoordinates._make(field.index_select(0, source_positions) for field in rows),
-        roots.index_select(0, source_positions),
+        _HaarPath(*(field.index_select(0, order) for field in (
+            documents, complete_positions, activations,
+        ))),
+        _HaarCoordinates._make(field.index_select(0, order) for field in rows),
+        roots.index_select(0, order),
     )
+
 
 def _mandatory_haar_paths(
     layout: PackedCompactHaarTaskBasisLayout,
