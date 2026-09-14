@@ -12,6 +12,7 @@ class ProjectedAttentionConfig(NamedTuple):
     num_heads: int
     context_length: int
     attention_backend: str
+    flex_kernel_backend: str
     attention_native_kernel_target: str | None
     rope_native_kernel_target: str | None
     rope_dims: tuple[int, ...]
@@ -33,7 +34,9 @@ def configured_projected_attention(
     operands["native_kernel_target"] = operands.pop(
         "attention_native_kernel_target"
     )
+    kernel_backend = operands.pop("flex_kernel_backend")
     return ProjectedAttention(
+        flex_kernel_options={"BACKEND": kernel_backend},
         head_dim=hidden_dim // config.num_heads,
         **operands,
     ).to(device=device, dtype=dtype)

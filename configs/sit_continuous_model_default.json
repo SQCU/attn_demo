@@ -17,9 +17,14 @@
     "coefficients_per_patch": 8,
     "coefficient_support_energy": {
       "weight": 1.0,
-      "relative_epsilons": [0.001, 0.003, 0.01, 0.03],
+      "relative_epsilons": [
+        0.001,
+        0.003,
+        0.01,
+        0.03
+      ],
       "gate_temperature": 0.25,
-      "denominator_epsilon": 1e-8
+      "denominator_epsilon": 1e-08
     },
     "task_basis_loss": {
       "coefficient_value": 1.0,
@@ -93,7 +98,8 @@
         "rht_seed": 85402,
         "regularization_weight": 0.0,
         "row_plan_growth_factor": 1.5
-      }
+      },
+      "flex_kernel_backend": "TRITON"
     },
     "encoder_backbone": {
       "num_layers": 8,
@@ -145,7 +151,8 @@
         "sm120_static_fp8_weight_shadows": false,
         "router_bias_update_rate": 0.001,
         "quack_dynamic_scheduler": true
-      }
+      },
+      "flex_kernel_backend": "TRITON"
     },
     "decoder_backbone": {
       "num_layers": 8,
@@ -197,7 +204,8 @@
         "sm120_static_fp8_weight_shadows": false,
         "router_bias_update_rate": 0.001,
         "quack_dynamic_scheduler": true
-      }
+      },
+      "flex_kernel_backend": "TRITON"
     }
   }
 }

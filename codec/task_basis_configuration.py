@@ -34,7 +34,7 @@ def dtype_from_name(value: object, scope: str) -> torch.dtype:
 
 _ATTENTION_INTEGERS = ("num_heads", "context_length", "rotary_dims")
 _ATTENTION_REALS = ("rope_theta",)
-_ATTENTION_STRINGS = ("attention_backend", "rope_kind")
+_ATTENTION_STRINGS = ("attention_backend", "flex_kernel_backend", "rope_kind")
 _ATTENTION_OPTIONAL_STRINGS = (
     "attention_native_kernel_target",
     "rope_native_kernel_target",

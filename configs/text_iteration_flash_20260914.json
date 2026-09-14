@@ -1,0 +1,28 @@
+{
+  "imports": [
+    {
+      "merge": "configs/text_iteration_baseline_20260914.json"
+    }
+  ],
+  "name": "text_iteration_flash_20260914",
+  "checkpoint": {
+    "directory": "runs/text_iteration_flash_20260914"
+  },
+  "telemetry": {
+    "path": "runs/text_iteration_flash_20260914/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/text_iteration_flash_20260914"
+  },
+  "model": {
+    "encoder_backbone": {
+      "flex_kernel_backend": "FLASH"
+    },
+    "decoder_backbone": {
+      "flex_kernel_backend": "FLASH"
+    },
+    "epsilon_ztc_estimator": {
+      "flex_kernel_backend": "FLASH"
+    }
+  }
+}
