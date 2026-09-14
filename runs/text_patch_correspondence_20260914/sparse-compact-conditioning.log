@@ -1,0 +1,21 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/measure_task_basis_conditioning.py", line 145, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/measure_task_basis_conditioning.py", line 136, in main
+    reports[arm] = str(evaluate_checkpoint_in_session(args.checkpoint.resolve(), checkpoint, session, output_suffix=args.output_suffix + "_" + arm, publish_artifacts=True).relative_to(ROOT))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 947, in evaluate_checkpoint_in_session
+    evaluation_members = tuple(
+                         ^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 948, in <genexpr>
+    _member_evaluation_state(
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 609, in _member_evaluation_state
+    tuple(
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 610, in <genexpr>
+    _selection_fold(
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 372, in _selection_fold
+    representative_source_identities=task_basis_presentation_source_identities(
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/codec/task_basis_presentation.py", line 118, in task_basis_presentation_source_identities
+    raise ValueError(
+ValueError: presentation selection must match exactly one case with unique source identities: []

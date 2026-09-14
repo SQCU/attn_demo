@@ -1,0 +1,108 @@
+{
+  "checkpoint": "runs/text_patch_correspondence_20260914/initial.pt",
+  "observations": [
+    {
+      "source": "haar_tinystories",
+      "documents": 16,
+      "intrinsic_target_quantiles": [
+        -87.3365478515625,
+        -87.3365478515625,
+        -87.3365478515625,
+        -0.009423951618373394,
+        0.7228431105613708
+      ],
+      "intrinsic_target_mean_square": 6477.252730072289,
+      "intrinsic_target_fraction_below_minus_80": 0.8491098484848485,
+      "arms": {
+        "coefficient": {
+          "loss_per_document": 2.3951058387756348,
+          "backbone_calls": 16,
+          "gradient_l2_by_module": {
+            "encoder.metadata_rvq": 0.0,
+            "encoder.intrinsic_sparsity_rvq": 0.0,
+            "encoder.realized_sparsity_rvq": 0.0,
+            "encoder.metadata_embedding": 0.09766583936606223,
+            "encoder.coarsest_basis_row_embedding": 13.046570739530443,
+            "encoder.refined_basis_row_embedding": 8.918045369166194,
+            "encoder.backbone": 7.6733536614518645,
+            "encoder.epsilon_ztc_shallow": 0.0,
+            "encoder.epsilon_ztc_deep": 0.0,
+            "encoder.latent_projection": 3.7300104775570064,
+            "decoder.latent_embedding": 3.6556356342166905,
+            "decoder.metadata_embedding": 0.05599784527760926,
+            "decoder.backbone": 6.653940063457557,
+            "decoder.coarsest_basis_row_unembedding": 0.4971981710794511,
+            "decoder.refined_basis_row_unembedding": 4.1483783264904135
+          },
+          "gradient_dot_coefficient_by_module": {}
+        },
+        "epsilon": {
+          "loss_per_document": 148.25216674804688,
+          "backbone_calls": 16,
+          "gradient_l2_by_module": {
+            "encoder.metadata_rvq": 0.0,
+            "encoder.intrinsic_sparsity_rvq": 0.0,
+            "encoder.realized_sparsity_rvq": 0.0,
+            "encoder.metadata_embedding": 0.8936559150401228,
+            "encoder.coarsest_basis_row_embedding": 520.7630853208155,
+            "encoder.refined_basis_row_embedding": 1044.5363963793527,
+            "encoder.backbone": 42.00343990317185,
+            "encoder.epsilon_ztc_shallow": 61.85556361029447,
+            "encoder.epsilon_ztc_deep": 20.67317076339386,
+            "encoder.latent_projection": 0.0,
+            "decoder.latent_embedding": 0.0,
+            "decoder.metadata_embedding": 0.0,
+            "decoder.backbone": 0.0,
+            "decoder.coarsest_basis_row_unembedding": 0.0,
+            "decoder.refined_basis_row_unembedding": 0.0
+          },
+          "gradient_dot_coefficient_by_module": {
+            "encoder.metadata_rvq": 0.0,
+            "encoder.intrinsic_sparsity_rvq": 0.0,
+            "encoder.realized_sparsity_rvq": 0.0,
+            "encoder.metadata_embedding": -0.0032214134500405667,
+            "encoder.coarsest_basis_row_embedding": -19.157672258721277,
+            "encoder.refined_basis_row_embedding": -532.7711931117726,
+            "encoder.backbone": -15.057284436525968,
+            "encoder.epsilon_ztc_shallow": 0.0,
+            "encoder.epsilon_ztc_deep": 0.0,
+            "encoder.latent_projection": 0.0
+          }
+        },
+        "metadata": {
+          "loss_per_document": 79.02708435058594,
+          "backbone_calls": 16,
+          "gradient_l2_by_module": {
+            "encoder.metadata_rvq": 0.20395884999565606,
+            "encoder.intrinsic_sparsity_rvq": 0.9832247340849973,
+            "encoder.realized_sparsity_rvq": 2.459782380202215,
+            "encoder.metadata_embedding": 0.0,
+            "encoder.coarsest_basis_row_embedding": 0.0,
+            "encoder.refined_basis_row_embedding": 0.0,
+            "encoder.backbone": 0.0,
+            "encoder.epsilon_ztc_shallow": 0.0,
+            "encoder.epsilon_ztc_deep": 0.0,
+            "encoder.latent_projection": 0.0,
+            "decoder.latent_embedding": 0.0,
+            "decoder.metadata_embedding": 0.0,
+            "decoder.backbone": 0.0,
+            "decoder.coarsest_basis_row_unembedding": 0.0,
+            "decoder.refined_basis_row_unembedding": 0.0
+          },
+          "gradient_dot_coefficient_by_module": {
+            "encoder.metadata_rvq": 0.0,
+            "encoder.intrinsic_sparsity_rvq": 0.0,
+            "encoder.realized_sparsity_rvq": 0.0,
+            "encoder.metadata_embedding": 0.0,
+            "encoder.coarsest_basis_row_embedding": 0.0,
+            "encoder.refined_basis_row_embedding": 0.0,
+            "encoder.backbone": 0.0,
+            "encoder.epsilon_ztc_shallow": 0.0,
+            "encoder.epsilon_ztc_deep": 0.0,
+            "encoder.latent_projection": 0.0
+          }
+        }
+      }
+    }
+  ]
+}

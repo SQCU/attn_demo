@@ -1,0 +1,1718 @@
+{
+  "checkpoint": "runs/text_patch_correspondence_20260914/initial.pt",
+  "patch_correspondence": [
+    {
+      "source": "haar_tinystories",
+      "coefficient_rows": 8187,
+      "neural_patches": 7049,
+      "coefficients_per_patch": 8,
+      "packing_squared_error": 0.0,
+      "transmitted_selected_row_count": 8187,
+      "selected_ordinal_distance": 0,
+      "selected_document_distance": 0,
+      "production_autoembedding_normalized_mse": 6.3679900303626615
+    }
+  ],
+  "reports": {
+    "normal": "figures/training_evidence/text_patch_correspondence_20260914/sparse/initial_affine_normal/eval.json",
+    "erased": "figures/training_evidence/text_patch_correspondence_20260914/sparse/initial_affine_erased/eval.json"
+  },
+  "observations": [
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        400,
+        512
+      ],
+      "input_rms": 1.3778493404388428,
+      "output_rms": 0.1730356514453888,
+      "output_row_variation_rms": 0.17270132899284363,
+      "output_minimum": -1.953125,
+      "output_maximum": 2.078125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        445,
+        512
+      ],
+      "input_rms": 0.7968610525131226,
+      "output_rms": 0.10154026001691818,
+      "output_row_variation_rms": 0.10150215029716492,
+      "output_minimum": -1.7265625,
+      "output_maximum": 1.828125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5781,
+        512
+      ],
+      "input_rms": 0.9237321019172668,
+      "output_rms": 0.9999884366989136,
+      "output_row_variation_rms": 0.8641999363899231,
+      "output_minimum": -4.90625,
+      "output_maximum": 4.21875
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        845,
+        512
+      ],
+      "input_rms": 0.9999967813491821,
+      "output_rms": 0.5958569645881653,
+      "output_row_variation_rms": 0.17556416988372803,
+      "output_minimum": -2.15625,
+      "output_maximum": 2.203125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1300,
+        512
+      ],
+      "input_rms": 0.48039525747299194,
+      "output_rms": 0.27664926648139954,
+      "output_row_variation_rms": 0.17583006620407104,
+      "output_minimum": -1.5078125,
+      "output_maximum": 1.546875
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6236,
+        512
+      ],
+      "input_rms": 0.9058300852775574,
+      "output_rms": 0.9999966621398926,
+      "output_row_variation_rms": 0.864159107208252,
+      "output_minimum": -4.375,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        400,
+        24
+      ],
+      "input_rms": 0.999997615814209,
+      "output_rms": 0.5101512670516968,
+      "output_row_variation_rms": 0.13927994668483734,
+      "output_minimum": -1.4765625,
+      "output_maximum": 1.609375
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        900,
+        24
+      ],
+      "input_rms": 0.9999932050704956,
+      "output_rms": 0.4657289385795593,
+      "output_row_variation_rms": 0.2258732169866562,
+      "output_minimum": -1.484375,
+      "output_maximum": 1.1796875
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 1.1689964532852173,
+      "output_rms": 0.14640629291534424,
+      "output_row_variation_rms": 0.14536550641059875,
+      "output_minimum": -1.53125,
+      "output_maximum": 1.640625
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        448,
+        512
+      ],
+      "input_rms": 0.680267870426178,
+      "output_rms": 0.08489548414945602,
+      "output_row_variation_rms": 0.08478115499019623,
+      "output_minimum": -1.3359375,
+      "output_maximum": 1.4375
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5692,
+        512
+      ],
+      "input_rms": 0.9177301526069641,
+      "output_rms": 0.9999910593032837,
+      "output_row_variation_rms": 0.8613359332084656,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        888,
+        512
+      ],
+      "input_rms": 0.9999889135360718,
+      "output_rms": 0.5949375033378601,
+      "output_row_variation_rms": 0.1602666974067688,
+      "output_minimum": -2.09375,
+      "output_maximum": 2.28125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46882396936416626,
+      "output_rms": 0.2701078951358795,
+      "output_row_variation_rms": 0.17534011602401733,
+      "output_minimum": -1.4921875,
+      "output_maximum": 1.4296875
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6234,
+        512
+      ],
+      "input_rms": 0.8942126035690308,
+      "output_rms": 0.9999971389770508,
+      "output_row_variation_rms": 0.8595377206802368,
+      "output_minimum": -4.1875,
+      "output_maximum": 4.1875
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 1.0000112056732178,
+      "output_rms": 0.5061352252960205,
+      "output_row_variation_rms": 0.12161494046449661,
+      "output_minimum": -1.515625,
+      "output_maximum": 1.5390625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.999994695186615,
+      "output_rms": 0.4621451497077942,
+      "output_row_variation_rms": 0.22203506529331207,
+      "output_minimum": -1.4375,
+      "output_maximum": 1.1328125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 1.337363600730896,
+      "output_rms": 0.16763633489608765,
+      "output_row_variation_rms": 0.16730788350105286,
+      "output_minimum": -1.796875,
+      "output_maximum": 2.140625,
+      "previous_call_difference_rms": 0.22259104251861572
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        441,
+        512
+      ],
+      "input_rms": 0.4935706853866577,
+      "output_rms": 0.06280660629272461,
+      "output_row_variation_rms": 0.06268176436424255,
+      "output_minimum": -1.21875,
+      "output_maximum": 1.2109375
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5728,
+        512
+      ],
+      "input_rms": 0.9188510179519653,
+      "output_rms": 0.9999914169311523,
+      "output_row_variation_rms": 0.8615428805351257,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        881,
+        512
+      ],
+      "input_rms": 0.9999947547912598,
+      "output_rms": 0.594079852104187,
+      "output_row_variation_rms": 0.15821990370750427,
+      "output_minimum": -2.109375,
+      "output_maximum": 2.3125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46629923582077026,
+      "output_rms": 0.26836174726486206,
+      "output_row_variation_rms": 0.17488782107830048,
+      "output_minimum": -1.5078125,
+      "output_maximum": 1.53125,
+      "previous_call_difference_rms": 0.23058438301086426
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6277,
+        512
+      ],
+      "input_rms": 0.8951998353004456,
+      "output_rms": 0.9999949336051941,
+      "output_row_variation_rms": 0.8591083884239197,
+      "output_minimum": -4.21875,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 0.9999700784683228,
+      "output_rms": 0.5032711029052734,
+      "output_row_variation_rms": 0.12994284927845,
+      "output_minimum": -1.5234375,
+      "output_maximum": 1.5078125,
+      "previous_call_difference_rms": 0.1748628467321396
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.9999977350234985,
+      "output_rms": 0.4527335464954376,
+      "output_row_variation_rms": 0.21624957025051117,
+      "output_minimum": -1.46875,
+      "output_maximum": 1.078125,
+      "previous_call_difference_rms": 0.3077002763748169
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 1.0874749422073364,
+      "output_rms": 0.13680212199687958,
+      "output_row_variation_rms": 0.13655248284339905,
+      "output_minimum": -2.171875,
+      "output_maximum": 2.375,
+      "previous_call_difference_rms": 0.2038254737854004
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        445,
+        512
+      ],
+      "input_rms": 0.4544565975666046,
+      "output_rms": 0.05659962445497513,
+      "output_row_variation_rms": 0.05642521381378174,
+      "output_minimum": -0.9921875,
+      "output_maximum": 1.1171875
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5729,
+        512
+      ],
+      "input_rms": 0.9179402589797974,
+      "output_rms": 0.9999963045120239,
+      "output_row_variation_rms": 0.8609112501144409,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        885,
+        512
+      ],
+      "input_rms": 0.9999973177909851,
+      "output_rms": 0.5941131114959717,
+      "output_row_variation_rms": 0.13494037091732025,
+      "output_minimum": -2.125,
+      "output_maximum": 2.203125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46738284826278687,
+      "output_rms": 0.26919126510620117,
+      "output_row_variation_rms": 0.17234782874584198,
+      "output_minimum": -1.5,
+      "output_maximum": 1.2890625,
+      "previous_call_difference_rms": 0.2266547530889511
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6274,
+        512
+      ],
+      "input_rms": 0.8947599530220032,
+      "output_rms": 1.000004768371582,
+      "output_row_variation_rms": 0.8594521284103394,
+      "output_minimum": -4.46875,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 1.0000178813934326,
+      "output_rms": 0.5031590461730957,
+      "output_row_variation_rms": 0.10755255073308945,
+      "output_minimum": -1.3828125,
+      "output_maximum": 1.5625,
+      "previous_call_difference_rms": 0.1630585640668869
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.9999994039535522,
+      "output_rms": 0.4582820534706116,
+      "output_row_variation_rms": 0.21714232861995697,
+      "output_minimum": -1.40625,
+      "output_maximum": 1.1328125,
+      "previous_call_difference_rms": 0.3031308352947235
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 1.3221533298492432,
+      "output_rms": 0.16565454006195068,
+      "output_row_variation_rms": 0.16547204554080963,
+      "output_minimum": -1.9765625,
+      "output_maximum": 2.078125,
+      "previous_call_difference_rms": 0.2057020217180252
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        444,
+        512
+      ],
+      "input_rms": 0.7393322587013245,
+      "output_rms": 0.09321534633636475,
+      "output_row_variation_rms": 0.09317059814929962,
+      "output_minimum": -1.7109375,
+      "output_maximum": 1.828125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5682,
+        512
+      ],
+      "input_rms": 0.9183732271194458,
+      "output_rms": 0.9999911785125732,
+      "output_row_variation_rms": 0.8614296913146973,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        884,
+        512
+      ],
+      "input_rms": 0.9999798536300659,
+      "output_rms": 0.5942319631576538,
+      "output_row_variation_rms": 0.17093820869922638,
+      "output_minimum": -2.09375,
+      "output_maximum": 2.265625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46721211075782776,
+      "output_rms": 0.26951050758361816,
+      "output_row_variation_rms": 0.17672991752624512,
+      "output_minimum": -1.5,
+      "output_maximum": 1.5,
+      "previous_call_difference_rms": 0.2251729965209961
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6228,
+        512
+      ],
+      "input_rms": 0.8941537141799927,
+      "output_rms": 0.9999974966049194,
+      "output_row_variation_rms": 0.8589745163917542,
+      "output_minimum": -4.25,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 1.0000011920928955,
+      "output_rms": 0.5047857165336609,
+      "output_row_variation_rms": 0.13193011283874512,
+      "output_minimum": -1.5390625,
+      "output_maximum": 1.4921875,
+      "previous_call_difference_rms": 0.16466547548770905
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.999998152256012,
+      "output_rms": 0.45627671480178833,
+      "output_row_variation_rms": 0.21982470154762268,
+      "output_minimum": -1.546875,
+      "output_maximum": 1.109375,
+      "previous_call_difference_rms": 0.3049713671207428
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        480,
+        512
+      ],
+      "input_rms": 0.9506531357765198,
+      "output_rms": 0.11964519321918488,
+      "output_row_variation_rms": 0.11926358938217163,
+      "output_minimum": -1.9375,
+      "output_maximum": 1.84375
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        432,
+        512
+      ],
+      "input_rms": 0.5066698789596558,
+      "output_rms": 0.06301604956388474,
+      "output_row_variation_rms": 0.06293566524982452,
+      "output_minimum": -1.3515625,
+      "output_maximum": 1.296875
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5560,
+        512
+      ],
+      "input_rms": 0.9127842783927917,
+      "output_rms": 0.9999979138374329,
+      "output_row_variation_rms": 0.8596842885017395,
+      "output_minimum": -4.90625,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        912,
+        512
+      ],
+      "input_rms": 0.9999898076057434,
+      "output_rms": 0.5934543609619141,
+      "output_row_variation_rms": 0.1348603218793869,
+      "output_minimum": -2.15625,
+      "output_maximum": 2.234375
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1560,
+        512
+      ],
+      "input_rms": 0.45375606417655945,
+      "output_rms": 0.26141759753227234,
+      "output_row_variation_rms": 0.17377811670303345,
+      "output_minimum": -1.4921875,
+      "output_maximum": 1.4296875
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6208,
+        512
+      ],
+      "input_rms": 0.8820657134056091,
+      "output_rms": 0.9999983310699463,
+      "output_row_variation_rms": 0.8544977903366089,
+      "output_minimum": -4.625,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        480,
+        24
+      ],
+      "input_rms": 1.000000238418579,
+      "output_rms": 0.5054255127906799,
+      "output_row_variation_rms": 0.10305380076169968,
+      "output_minimum": -1.515625,
+      "output_maximum": 1.546875
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        1080,
+        24
+      ],
+      "input_rms": 1.0000079870224,
+      "output_rms": 0.4494659900665283,
+      "output_row_variation_rms": 0.2116733342409134,
+      "output_minimum": -1.421875,
+      "output_maximum": 1.1171875
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 1.22073233127594,
+      "output_rms": 0.1532849222421646,
+      "output_row_variation_rms": 0.1530451476573944,
+      "output_minimum": -2.171875,
+      "output_maximum": 2.375
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        444,
+        512
+      ],
+      "input_rms": 0.6551803350448608,
+      "output_rms": 0.0819208100438118,
+      "output_row_variation_rms": 0.0818050429224968,
+      "output_minimum": -1.5703125,
+      "output_maximum": 1.640625
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5836,
+        512
+      ],
+      "input_rms": 0.9202753901481628,
+      "output_rms": 0.9999867677688599,
+      "output_row_variation_rms": 0.8628306984901428,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        884,
+        512
+      ],
+      "input_rms": 0.9999958872795105,
+      "output_rms": 0.5945731401443481,
+      "output_row_variation_rms": 0.15875530242919922,
+      "output_minimum": -2.1875,
+      "output_maximum": 2.3125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.4674803614616394,
+      "output_rms": 0.26887479424476624,
+      "output_row_variation_rms": 0.1748664826154709,
+      "output_minimum": -1.5078125,
+      "output_maximum": 1.515625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6382,
+        512
+      ],
+      "input_rms": 0.896953284740448,
+      "output_rms": 1.000002384185791,
+      "output_row_variation_rms": 0.860488772392273,
+      "output_minimum": -4.21875,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 1.000005841255188,
+      "output_rms": 0.5040413737297058,
+      "output_row_variation_rms": 0.12771949172019958,
+      "output_minimum": -1.390625,
+      "output_maximum": 1.59375
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.999998152256012,
+      "output_rms": 0.45778077840805054,
+      "output_row_variation_rms": 0.21790048480033875,
+      "output_minimum": -1.4453125,
+      "output_maximum": 1.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 1.1285393238067627,
+      "output_rms": 0.14163623750209808,
+      "output_row_variation_rms": 0.14097091555595398,
+      "output_minimum": -2.484375,
+      "output_maximum": 2.28125,
+      "previous_call_difference_rms": 0.19678883254528046
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        430,
+        512
+      ],
+      "input_rms": 0.6773301362991333,
+      "output_rms": 0.08511852473020554,
+      "output_row_variation_rms": 0.08496049791574478,
+      "output_minimum": -1.4765625,
+      "output_maximum": 1.515625
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.backbone",
+      "shape": [
+        5571,
+        512
+      ],
+      "input_rms": 0.9174148440361023,
+      "output_rms": 1.0000042915344238,
+      "output_row_variation_rms": 0.8601671457290649,
+      "output_minimum": -4.84375,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "normal",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        870,
+        512
+      ],
+      "input_rms": 0.999999463558197,
+      "output_rms": 0.594875693321228,
+      "output_row_variation_rms": 0.1503855437040329,
+      "output_minimum": -2.0625,
+      "output_maximum": 2.28125
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46399983763694763,
+      "output_rms": 0.267068088054657,
+      "output_row_variation_rms": 0.1746739149093628,
+      "output_minimum": -1.4765625,
+      "output_maximum": 1.5,
+      "previous_call_difference_rms": 0.20583990216255188
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.backbone",
+      "shape": [
+        6131,
+        512
+      ],
+      "input_rms": 0.8920651078224182,
+      "output_rms": 0.9999998211860657,
+      "output_row_variation_rms": 0.8580870032310486,
+      "output_minimum": -4.21875,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 0.9999866485595703,
+      "output_rms": 0.5008130073547363,
+      "output_row_variation_rms": 0.11131078749895096,
+      "output_minimum": -1.4453125,
+      "output_maximum": 1.5859375,
+      "previous_call_difference_rms": 0.1503879427909851
+    },
+    {
+      "arm": "normal",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 1.0000054836273193,
+      "output_rms": 0.4543890357017517,
+      "output_row_variation_rms": 0.21824203431606293,
+      "output_minimum": -1.4921875,
+      "output_maximum": 1.15625,
+      "previous_call_difference_rms": 0.2845994532108307
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        400,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        445,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5781,
+        512
+      ],
+      "input_rms": 0.9221798181533813,
+      "output_rms": 0.9999889731407166,
+      "output_row_variation_rms": 0.8613675832748413,
+      "output_minimum": -4.90625,
+      "output_maximum": 4.21875
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        845,
+        512
+      ],
+      "input_rms": 1.000000238418579,
+      "output_rms": 0.5964828133583069,
+      "output_row_variation_rms": 0.052803780883550644,
+      "output_minimum": -1.671875,
+      "output_maximum": 1.7734375
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1300,
+        512
+      ],
+      "input_rms": 0.480899840593338,
+      "output_rms": 0.27660927176475525,
+      "output_row_variation_rms": 0.16412253677845,
+      "output_minimum": -1.2421875,
+      "output_maximum": 1.078125
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6236,
+        512
+      ],
+      "input_rms": 0.9058274626731873,
+      "output_rms": 0.9999959468841553,
+      "output_row_variation_rms": 0.8638434410095215,
+      "output_minimum": -4.375,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        400,
+        24
+      ],
+      "input_rms": 0.999976634979248,
+      "output_rms": 0.5029890537261963,
+      "output_row_variation_rms": 0.02678033523261547,
+      "output_minimum": -1.0234375,
+      "output_maximum": 1.125
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        900,
+        24
+      ],
+      "input_rms": 0.9999972581863403,
+      "output_rms": 0.4642377197742462,
+      "output_row_variation_rms": 0.2190757840871811,
+      "output_minimum": -1.25,
+      "output_maximum": 0.96484375
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        448,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5692,
+        512
+      ],
+      "input_rms": 0.9165175557136536,
+      "output_rms": 0.9999908804893494,
+      "output_row_variation_rms": 0.8588329553604126,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        888,
+        512
+      ],
+      "input_rms": 0.999987781047821,
+      "output_rms": 0.5950319766998291,
+      "output_row_variation_rms": 0.056096866726875305,
+      "output_minimum": -1.6640625,
+      "output_maximum": 1.75
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46889838576316833,
+      "output_rms": 0.2697831988334656,
+      "output_row_variation_rms": 0.1665201187133789,
+      "output_minimum": -1.234375,
+      "output_maximum": 1.078125
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6234,
+        512
+      ],
+      "input_rms": 0.8941901326179504,
+      "output_rms": 0.9999982714653015,
+      "output_row_variation_rms": 0.8592102527618408,
+      "output_minimum": -4.1875,
+      "output_maximum": 4.1875
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 1.000046968460083,
+      "output_rms": 0.49978968501091003,
+      "output_row_variation_rms": 0.029225852340459824,
+      "output_minimum": -1.0078125,
+      "output_maximum": 1.09375
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.999985933303833,
+      "output_rms": 0.4604993164539337,
+      "output_row_variation_rms": 0.2154322862625122,
+      "output_minimum": -1.21875,
+      "output_maximum": 1.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0,
+      "previous_call_difference_rms": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        441,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5728,
+        512
+      ],
+      "input_rms": 0.9175101518630981,
+      "output_rms": 0.9999920129776001,
+      "output_row_variation_rms": 0.859157383441925,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        881,
+        512
+      ],
+      "input_rms": 0.9999986290931702,
+      "output_rms": 0.5949065089225769,
+      "output_row_variation_rms": 0.05685591325163841,
+      "output_minimum": -1.625,
+      "output_maximum": 1.7734375
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46694818139076233,
+      "output_rms": 0.26842209696769714,
+      "output_row_variation_rms": 0.16678708791732788,
+      "output_minimum": -1.234375,
+      "output_maximum": 1.0703125,
+      "previous_call_difference_rms": 0.2153070867061615
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6277,
+        512
+      ],
+      "input_rms": 0.8952038884162903,
+      "output_rms": 0.9999969005584717,
+      "output_row_variation_rms": 0.8588985800743103,
+      "output_minimum": -4.21875,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 0.9999793767929077,
+      "output_rms": 0.4973090589046478,
+      "output_row_variation_rms": 0.031216654926538467,
+      "output_minimum": -0.98828125,
+      "output_maximum": 1.09375,
+      "previous_call_difference_rms": 0.04313799366354942
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 1.0000057220458984,
+      "output_rms": 0.45048531889915466,
+      "output_row_variation_rms": 0.21130801737308502,
+      "output_minimum": -1.203125,
+      "output_maximum": 0.98046875,
+      "previous_call_difference_rms": 0.29925450682640076
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0,
+      "previous_call_difference_rms": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        445,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5729,
+        512
+      ],
+      "input_rms": 0.9170213937759399,
+      "output_rms": 0.9999959468841553,
+      "output_row_variation_rms": 0.8592727184295654,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        885,
+        512
+      ],
+      "input_rms": 0.9999949336051941,
+      "output_rms": 0.594257116317749,
+      "output_row_variation_rms": 0.05661650002002716,
+      "output_minimum": -1.6796875,
+      "output_maximum": 1.75
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.4674960970878601,
+      "output_rms": 0.26909878849983215,
+      "output_row_variation_rms": 0.1665881872177124,
+      "output_minimum": -1.234375,
+      "output_maximum": 1.09375,
+      "previous_call_difference_rms": 0.21415495872497559
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6274,
+        512
+      ],
+      "input_rms": 0.894753634929657,
+      "output_rms": 1.0000017881393433,
+      "output_row_variation_rms": 0.8592627644538879,
+      "output_minimum": -4.46875,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 0.9999994039535522,
+      "output_rms": 0.4975411295890808,
+      "output_row_variation_rms": 0.034269485622644424,
+      "output_minimum": -0.99609375,
+      "output_maximum": 1.109375,
+      "previous_call_difference_rms": 0.05127841606736183
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.9999885559082031,
+      "output_rms": 0.45722952485084534,
+      "output_row_variation_rms": 0.21300150454044342,
+      "output_minimum": -1.21875,
+      "output_maximum": 1.0078125,
+      "previous_call_difference_rms": 0.29571661353111267
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0,
+      "previous_call_difference_rms": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        444,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5682,
+        512
+      ],
+      "input_rms": 0.9168453812599182,
+      "output_rms": 0.999993085861206,
+      "output_row_variation_rms": 0.8585489392280579,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        884,
+        512
+      ],
+      "input_rms": 0.9999924302101135,
+      "output_rms": 0.5946617126464844,
+      "output_row_variation_rms": 0.055337999016046524,
+      "output_minimum": -1.6953125,
+      "output_maximum": 1.7421875
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.4675500690937042,
+      "output_rms": 0.2692863345146179,
+      "output_row_variation_rms": 0.16679051518440247,
+      "output_minimum": -1.25,
+      "output_maximum": 1.0859375,
+      "previous_call_difference_rms": 0.209707111120224
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6228,
+        512
+      ],
+      "input_rms": 0.8941382169723511,
+      "output_rms": 0.9999935626983643,
+      "output_row_variation_rms": 0.8586494326591492,
+      "output_minimum": -4.25,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 0.9999681115150452,
+      "output_rms": 0.49849677085876465,
+      "output_row_variation_rms": 0.03034782037138939,
+      "output_minimum": -1.0234375,
+      "output_maximum": 1.09375,
+      "previous_call_difference_rms": 0.046434689313173294
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 0.9999880194664001,
+      "output_rms": 0.45504018664360046,
+      "output_row_variation_rms": 0.21420514583587646,
+      "output_minimum": -1.21875,
+      "output_maximum": 0.97265625,
+      "previous_call_difference_rms": 0.2982982099056244
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        480,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        432,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5560,
+        512
+      ],
+      "input_rms": 0.9119380116462708,
+      "output_rms": 0.9999988675117493,
+      "output_row_variation_rms": 0.8579588532447815,
+      "output_minimum": -4.90625,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        912,
+        512
+      ],
+      "input_rms": 0.9999958872795105,
+      "output_rms": 0.5936549305915833,
+      "output_row_variation_rms": 0.05726972594857216,
+      "output_minimum": -1.7109375,
+      "output_maximum": 1.765625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1560,
+        512
+      ],
+      "input_rms": 0.45390942692756653,
+      "output_rms": 0.2612370252609253,
+      "output_row_variation_rms": 0.16863907873630524,
+      "output_minimum": -1.2265625,
+      "output_maximum": 1.046875
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6208,
+        512
+      ],
+      "input_rms": 0.8820522427558899,
+      "output_rms": 0.9999975562095642,
+      "output_row_variation_rms": 0.8542921543121338,
+      "output_minimum": -4.625,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        480,
+        24
+      ],
+      "input_rms": 1.0000227689743042,
+      "output_rms": 0.5004956722259521,
+      "output_row_variation_rms": 0.03084350936114788,
+      "output_minimum": -1.0,
+      "output_maximum": 1.0625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        1080,
+        24
+      ],
+      "input_rms": 0.9999937415122986,
+      "output_rms": 0.44789227843284607,
+      "output_row_variation_rms": 0.2069200873374939,
+      "output_minimum": -1.1875,
+      "output_maximum": 1.0078125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        444,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5836,
+        512
+      ],
+      "input_rms": 0.9190346598625183,
+      "output_rms": 0.999988853931427,
+      "output_row_variation_rms": 0.8604739904403687,
+      "output_minimum": -4.53125,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        884,
+        512
+      ],
+      "input_rms": 1.0000097751617432,
+      "output_rms": 0.5949137806892395,
+      "output_row_variation_rms": 0.05458108335733414,
+      "output_minimum": -1.671875,
+      "output_maximum": 1.75
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.46774822473526,
+      "output_rms": 0.2686595916748047,
+      "output_row_variation_rms": 0.16636689007282257,
+      "output_minimum": -1.21875,
+      "output_maximum": 1.0546875
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6382,
+        512
+      ],
+      "input_rms": 0.8969388604164124,
+      "output_rms": 1.0000051259994507,
+      "output_row_variation_rms": 0.8602167963981628,
+      "output_minimum": -4.21875,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 1.0000269412994385,
+      "output_rms": 0.49737873673439026,
+      "output_row_variation_rms": 0.028886567801237106,
+      "output_minimum": -1.0078125,
+      "output_maximum": 1.0859375
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 1.0000067949295044,
+      "output_rms": 0.45669418573379517,
+      "output_row_variation_rms": 0.21246185898780823,
+      "output_minimum": -1.2109375,
+      "output_maximum": 0.98828125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.coarsest_basis_row_embedding",
+      "shape": [
+        440,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0,
+      "previous_call_difference_rms": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.refined_basis_row_embedding",
+      "shape": [
+        430,
+        512
+      ],
+      "input_rms": 0.0,
+      "output_rms": 0.0,
+      "output_row_variation_rms": 0.0,
+      "output_minimum": 0.0,
+      "output_maximum": 0.0
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.backbone",
+      "shape": [
+        5571,
+        512
+      ],
+      "input_rms": 0.9162458181381226,
+      "output_rms": 1.0000041723251343,
+      "output_row_variation_rms": 0.8579862713813782,
+      "output_minimum": -4.84375,
+      "output_maximum": 4.125
+    },
+    {
+      "arm": "erased",
+      "stage": "encoder.latent_projection",
+      "shape": [
+        870,
+        512
+      ],
+      "input_rms": 0.9999990463256836,
+      "output_rms": 0.5952295660972595,
+      "output_row_variation_rms": 0.05519736185669899,
+      "output_minimum": -1.671875,
+      "output_maximum": 1.765625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.latent_embedding",
+      "shape": [
+        1430,
+        512
+      ],
+      "input_rms": 0.4642758369445801,
+      "output_rms": 0.2669632136821747,
+      "output_row_variation_rms": 0.1674245148897171,
+      "output_minimum": -1.234375,
+      "output_maximum": 1.0625,
+      "previous_call_difference_rms": 0.1883717030286789
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.backbone",
+      "shape": [
+        6131,
+        512
+      ],
+      "input_rms": 0.8920577764511108,
+      "output_rms": 1.000000238418579,
+      "output_row_variation_rms": 0.8578318357467651,
+      "output_minimum": -4.21875,
+      "output_maximum": 4.15625
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.coarsest_basis_row_unembedding",
+      "shape": [
+        440,
+        24
+      ],
+      "input_rms": 0.9999977350234985,
+      "output_rms": 0.49581652879714966,
+      "output_row_variation_rms": 0.03015885129570961,
+      "output_minimum": -0.9921875,
+      "output_maximum": 1.1015625,
+      "previous_call_difference_rms": 0.023739049211144447
+    },
+    {
+      "arm": "erased",
+      "stage": "decoder.refined_basis_row_unembedding",
+      "shape": [
+        990,
+        24
+      ],
+      "input_rms": 1.0000030994415283,
+      "output_rms": 0.45301321148872375,
+      "output_row_variation_rms": 0.21212336421012878,
+      "output_minimum": -1.2109375,
+      "output_maximum": 0.9921875,
+      "previous_call_difference_rms": 0.27421119809150696
+    }
+  ]
+}

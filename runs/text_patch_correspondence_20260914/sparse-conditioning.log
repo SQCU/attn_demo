@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/measure_task_basis_conditioning.py", line 144, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/measure_task_basis_conditioning.py", line 119, in main
+    correspondence = measure_patch_correspondence(session)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/tools/measure_task_basis_conditioning.py", line 56, in measure_patch_correspondence
+    encoding = prepare_task_basis_document_encoding(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/src/dnn/modules/task_basis_operations.py", line 731, in prepare_task_basis_document_encoding
+    _prepare_task_basis_document_decoding(
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/src/dnn/modules/task_basis_operations.py", line 1221, in _prepare_task_basis_document_decoding
+    causal_schedule = prepare_causal_schedule(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-patches-20260914/src/data/local_causal_cones.py", line 266, in prepare_causal_schedule
+    raise ValueError(
+ValueError: one causal request and its exact dependency charge exceed the configured physical capacity: required=9171, capacity=8192

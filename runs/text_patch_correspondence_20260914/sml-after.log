@@ -1,0 +1,43 @@
+docs/literal-metadata-coefficient-sequence.sml:298: warning: Matches are not exhaustive.
+Found near fun rank ([...], ...) = value | rank (...) = rank (...)
+docs/literal-metadata-coefficient-sequence.sml:313: warning: Matches are not exhaustive.
+Found near fun rank ([...], ...) = value | rank (...) = rank (...)
+docs/literal-metadata-coefficient-sequence.sml:494: warning: Pattern is not exhaustive.
+Found near val [entry] = List.filter (fn ... => ...) populationSigmas
+docs/literal-metadata-coefficient-sequence.sml:1246: warning: Pattern 3 is redundant.
+Found near
+  case IntInf.compare (leftOrdinal, rightOrdinal) of
+     EQUAL =>
+     let val stageSchedule = ... ... in
+        case IntInf.compare (...) of EQUAL => ... ... | ... => ... end |
+     order => order |
+     order => order |
+     order => order
+docs/literal-metadata-coefficient-sequence.sml:1247: warning: Pattern 4 is redundant.
+Found near
+  case IntInf.compare (leftOrdinal, rightOrdinal) of
+     EQUAL =>
+     let val stageSchedule = ... ... in
+        case IntInf.compare (...) of EQUAL => ... ... | ... => ... end |
+     order => order |
+     order => order |
+     order => order
+docs/literal-metadata-coefficient-sequence.sml:1231: warning: Matches are not exhaustive.
+Found near
+  case Int.compare (leftStage, rightStage) of
+     EQUAL =>
+     case IntInf.compare (leftOrdinal, ...) of
+        EQUAL => let val ... in case ... of ... end |
+        order => order |
+        ... => ... |
+        ...
+docs/literal-metadata-coefficient-sequence.sml:1229: warning: Matches are not exhaustive.
+Found near
+  case compareOrdinalLists (leftKey, rightKey) of
+     EQUAL =>
+     case Int.compare (leftStage, ...) of
+        EQUAL => case ... ... of ... => ... | ...
+docs/literal-metadata-coefficient-sequence.sml:1933: error: Can't find a fixed record type.
+Found near
+  {completeTarget = completeTarget, conditioning = conditioning,
+    reconstruction = reconstruction, ...}

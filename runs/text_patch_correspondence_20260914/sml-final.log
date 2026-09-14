@@ -1,0 +1,6 @@
+docs/literal-metadata-coefficient-sequence.sml:312: warning: Matches are not exhaustive.
+Found near fun rank ([...], ...) = value | rank (...) = rank (...)
+docs/literal-metadata-coefficient-sequence.sml:327: warning: Matches are not exhaustive.
+Found near fun rank ([...], ...) = value | rank (...) = rank (...)
+docs/literal-metadata-coefficient-sequence.sml:508: warning: Pattern is not exhaustive.
+Found near val [entry] = List.filter (fn ... => ...) populationSigmas

@@ -1,0 +1,6 @@
+/dev/stdin:298: warning: Matches are not exhaustive.
+Found near fun rank ([...], ...) = value | rank (...) = rank (...)
+/dev/stdin:313: warning: Matches are not exhaustive.
+Found near fun rank ([...], ...) = value | rank (...) = rank (...)
+/dev/stdin:494: warning: Pattern is not exhaustive.
+Found near val [entry] = List.filter (fn ... => ...) populationSigmas
