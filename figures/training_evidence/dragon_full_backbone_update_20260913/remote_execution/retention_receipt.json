@@ -1,0 +1,29 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-09-14T05:43:02.199902+00:00",
+  "island": "nkcut2",
+  "run_name": "dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "invocation_sha256": "84bf0fbbbd0b85a1edb30da64a82892e9e76f5728ab6306893e19c5f9422cd50",
+  "source_revision": "694b0d75cbdc3f9191909a6df46da4c35f0bdf1f",
+  "configuration": "configs/dragon_full_backbone_update_20260913.json",
+  "manifest_sha256": "3deaad35d4bad6dafcd82a609d4ff19889f71fa3d4d5b0da37c1c020d110516d",
+  "producer_returncode": 1,
+  "artifact_count": 4,
+  "controller_artifacts": [],
+  "retained_mappings": [
+    {
+      "remote": "runs/dragon_full_backbone_update_20260913",
+      "local": "runs/dragon_full_backbone_update_20260913"
+    },
+    {
+      "remote": "figures/training_evidence/dragon_full_backbone_update_20260913",
+      "local": "figures/training_evidence/dragon_full_backbone_update_20260913"
+    },
+    {
+      "remote": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1",
+      "local": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1"
+    }
+  ]
+}
