@@ -496,6 +496,13 @@ def continue_packed_causal_transformer(
                 f"rows={row_count}, capacity={workspace.row_capacity}"
             )
     carrier_capacity = padded_row_capacity(row_count)
+    if torch.is_grad_enabled():
+        # Backward owns this continuation's carrier and routing operands.
+        # Later dependency spans must not overwrite saved tensors. Router
+        # counts still belong to the single enclosing document execution.
+        workspace = backbone.allocate_execution_workspace(
+            row_capacity=row_count, device=raw_states.device,
+        )._replace(expert_load_counts=workspace.expert_load_counts)
     carrier_positions = workspace.logical_positions[:carrier_capacity]
     carrier_documents = workspace.document_ids[:carrier_capacity]
     workspace.states.detach_()

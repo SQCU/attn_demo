@@ -97,16 +97,6 @@ class TaskBasisOptimizerRouterLoadCounts(NamedTuple):
     decoder: tuple[torch.Tensor, ...]
 
 
-class TaskBasisPackedForwardSpan(NamedTuple):
-    """One decoded physical span and its exact encoder dependency relation."""
-
-    prepared_encoding: PreparedTaskBasisEncoding
-    workspace: TaskBasisExecutionWorkspace
-    dependency_spans: tuple[TaskBasisDecoderEncoderDependencySpan, ...]
-    decoder_content_leaf: torch.Tensor
-    output: TaskBasisDecoderSpanOutput
-
-
 class TaskBasisPackedForwardExecution(NamedTuple):
     """Receipts retained after one packed coefficient forward execution."""
 
@@ -1505,8 +1495,7 @@ def execute_packed_task_basis_forward(
     model: "TaskBasisSpectralTokenizer",
     encoding: TaskBasisEncoding,
     workspace: TaskBasisExecutionWorkspace,
-    epsilon_backbone_call_count: int,
-    terminal_consumer: Callable[[TaskBasisPackedForwardSpan], int],
+    terminal_consumer: Callable[[TaskBasisDecoderSpanOutput], None],
     *,
     physical_row_capacity: int,
 ) -> TaskBasisPackedForwardExecution:
@@ -1514,12 +1503,12 @@ def execute_packed_task_basis_forward(
 
     The caller consumes the edge field before this bounded encoder/decoder
     continuation. The terminal consumer owns task loss, metric reduction, and
-    any backward replay.
+    backward through the connected encoder/decoder graph.
     """
 
     prepared = encoding.document
     decoding = encoding.decoding
-    physical_backbone_call_count = epsilon_backbone_call_count
+    physical_backbone_call_count = 0
     for decoder_span in packed_causal_spans(decoding.causal_schedule):
         dependency = _prepare_task_basis_encoder_dependency(
             prepared,
@@ -1540,22 +1529,12 @@ def execute_packed_task_basis_forward(
         )
         dependency_latent_parts = []
         dependency_body_position_parts = []
-        with torch.no_grad():
-            for dependency_span in dependency_spans:
-                dependency_latents = encode_task_basis_content_dependencies(
-                    model,
-                    prepared,
-                    dependency_span.encoder_span,
-                    workspace.encoder,
-                    record_router_loads=True,
-                )
-                dependency_latent_parts.append(
-                    dependency_latents.detach()
-                )
-                dependency_body_position_parts.append(
-                    dependency_span.decoder_body_positions
-                )
-                del dependency_latents
+        for dependency_span in dependency_spans:
+            dependency_latent_parts.append(encode_task_basis_content_dependencies(
+                model, prepared, dependency_span.encoder_span,
+                workspace.encoder, record_router_loads=True,
+            ))
+            dependency_body_position_parts.append(dependency_span.decoder_body_positions)
         match tuple(dependency_latent_parts):
             case ():
                 selected_content_latents = (
@@ -1571,33 +1550,19 @@ def execute_packed_task_basis_forward(
                 selected_decoder_body_positions = torch.cat(
                     tuple(dependency_body_position_parts)
                 )
-        decoder_content_leaf = selected_content_latents.detach().requires_grad_(
-            torch.is_grad_enabled()
-        )
         output = decode_task_basis_document_span(
             model,
             decoding,
             decoder_span,
             workspace.decoder,
-            decoder_content_leaf,
+            selected_content_latents,
             selected_decoder_body_positions,
         )
-        physical_backbone_call_count += (
-            len(dependency_spans)
-            + 1
-            + terminal_consumer(
-                TaskBasisPackedForwardSpan(
-                    prepared,
-                    workspace,
-                    dependency_spans,
-                    decoder_content_leaf,
-                    output,
-                )
-            )
-        )
+        physical_backbone_call_count += len(dependency_spans) + 1
+        terminal_consumer(output)
         del dependency_latent_parts, dependency_body_position_parts
         del selected_content_latents, selected_decoder_body_positions
-        del decoder_content_leaf, output, decoder_span
+        del output, decoder_span
         del dependency, dependency_spans
     return TaskBasisPackedForwardExecution(
         workspace,
@@ -1677,7 +1642,6 @@ __all__ = [
     "TaskBasisExecutionWorkspace",
     "TaskBasisOptimizerRouterLoadCounts",
     "TaskBasisPackedForwardExecution",
-    "TaskBasisPackedForwardSpan",
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
     "execute_task_basis_autoembedding",

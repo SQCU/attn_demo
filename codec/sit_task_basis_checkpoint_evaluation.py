@@ -95,11 +95,10 @@ from src.data.task_basis_source_case import (
     task_basis_source_members_from_mapping,
 )
 from src.data.dataset_service import DecodedTensorCache
+from src.dnn.modules.task_basis_decoder import TaskBasisDecoderSpanOutput
 from src.dnn.modules.task_basis_operations import (
-    TaskBasisPackedForwardSpan,
     decode_task_basis_geometry,
     execute_task_basis_autoembedding,
-    execute_epsilon_ztc_field,
     execute_packed_task_basis_forward,
     prepare_task_basis_document_encoding,
     reset_task_basis_execution_router_load_counts_,
@@ -145,16 +144,7 @@ def _evaluate_task_basis_microbatch(
                 physical_row_capacity=physical_row_capacity,
             )
             reset_task_basis_execution_router_load_counts_(workspace)
-            epsilon_ztc = execute_epsilon_ztc_field(
-                model,
-                encoding,
-                workspace.epsilon_ztc_encoder,
-            )
-            epsilon_backbone_call_count = epsilon_ztc.backbone_call_count
-            del epsilon_ztc
-
-            def accumulate_metrics(span: TaskBasisPackedForwardSpan) -> int:
-                output = span.output
+            def accumulate_metrics(output: TaskBasisDecoderSpanOutput) -> None:
                 population_sigmas = coefficient_population_sigmas(
                     output.layout.population_sigma,
                     output.layout.population_sigma_positions,
@@ -170,13 +160,11 @@ def _evaluate_task_basis_microbatch(
                     ),
                     output.layout,
                 )
-                return 0
 
             execute_packed_task_basis_forward(
                 model,
                 encoding,
                 workspace,
-                epsilon_backbone_call_count,
                 accumulate_metrics,
                 physical_row_capacity=physical_row_capacity,
             )
