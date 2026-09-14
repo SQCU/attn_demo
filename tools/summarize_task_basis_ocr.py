@@ -17,7 +17,7 @@ from PIL import Image
 from src.artifact_publication import write_json_atomic
 
 
-def summarize(reports: list[Path], output: Path) -> None:
+def summarize(reports: list[Path], output: Path, budget_seconds: float) -> None:
     arrivals = [json.loads(path.read_text()) for path in reports]
     artifacts = [report["outputs"][0]["artifacts"][0] for report in arrivals]
     observations = [artifact["terminal_text_metrics"]["documents"] for artifact in artifacts]
@@ -48,6 +48,11 @@ def summarize(reports: list[Path], output: Path) -> None:
         "cohort_source_identities": sorted(cohort),
         "reports": [str(path.relative_to(ROOT)) for path in reports],
         "trajectory": trajectory,
+        "budget_seconds": budget_seconds,
+        "last_completed_checkpoint_within_budget": next(
+            point for point in reversed(trajectory)
+            if point["training_seconds"] <= budget_seconds
+        ),
     }, indent=2)
     figure, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
     seconds = [point["training_seconds"] for point in trajectory]
@@ -58,6 +63,7 @@ def summarize(reports: list[Path], output: Path) -> None:
     for axis in axes:
         axis.set_xlabel("Actual training wallclock (seconds)")
         axis.grid(alpha=.25)
+        axis.axvline(budget_seconds, color="gray", linestyle="--", linewidth=1)
     figure.suptitle(f"Full-backbone autoencoding · {len(cohort)} readable input pages")
     figure.savefig(output / "ocr_wallclock.png", dpi=160)
     plt.close(figure)
@@ -79,5 +85,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--budget-seconds", required=True, type=float)
     args = parser.parse_args()
-    summarize([path.resolve() for path in args.reports], args.output)
+    summarize([path.resolve() for path in args.reports], args.output, args.budget_seconds)
