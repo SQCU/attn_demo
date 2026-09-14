@@ -25,6 +25,11 @@ Other corrections in the surviving source:
 - The wallclock learning-rate updater receives the underlying AdamW optimizer,
   which owns `param_groups`. Passing the FP32 master wrapper previously raised
   `AttributeError` after a complete backward pass.
+- FP32 master weights use the contiguous layout of the gradient buckets.
+  The 16 native MoE gate/up model weights are column-major; preserving those
+  strides in master weights made fused AdamW reject the update. Conversion
+  now creates the correctly laid-out master in one allocation, removing the
+  extra clone. Native model weight layouts remain intact.
 - Epsilon query tiles no longer construct document histograms, prefix offsets
   and repacked candidate products that the attention mask never consumed.
   The mask reads the parent/document slices directly; exact causal predicates
@@ -51,8 +56,10 @@ API summary records 3,035,018 `cudaLaunchKernel` calls and 56,508
 include startup/compilation and are not a steady-state throughput result.
 
 The profile and stack capture motivated removal of the unused per-query-tile
-histograms. The subsequent full-training diagnostics use source `694b0d75`,
-the unchanged model and 320/640 batch geometry, with the existing smaller
+histograms. The next diagnostic, source `694b0d75`, completed backward and
+then exposed the fused AdamW layout mismatch. Its four manifested artifacts
+also match their local sizes and hashes. The corrected optimizer run uses
+`7dc1170f`, the unchanged model and 320/640 batch geometry, with the existing smaller
 Dragon source geometry. They are development diagnostics, not original-text
 throughput measurements or four-source joint acceptance.
 
