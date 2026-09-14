@@ -54,7 +54,7 @@ def compare(baseline_root, corrected_root, output):
     reports = {}
     for arm, root in roots.items():
         directory = root / f"figures/training_evidence/text_isowallclock_{arm}_20260914"
-        reports[arm] = {stage: json.loads((directory/stage/"eval.json").read_text())
+        reports[arm] = {stage: json.loads((directory/"haar_tinystories"/stage/"eval.json").read_text())
                         for stage in ("initial", "budget")}
     initial_ocr = reports["baseline"]["initial"]["outputs"][0]["artifacts"][0]["terminal_text_metrics"]["documents"]
     cohort = {row["source_identity"] for row in initial_ocr
