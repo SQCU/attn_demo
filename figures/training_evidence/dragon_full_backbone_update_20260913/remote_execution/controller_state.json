@@ -1,0 +1,10 @@
+{
+  "schema": "attn-demo.remote-controller-state/v1",
+  "time": "2026-09-14T05:21:57.452616+00:00",
+  "island": "nkcut2",
+  "run_name": "dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1",
+  "invocation_sha256": "84bf0fbbbd0b85a1edb30da64a82892e9e76f5728ab6306893e19c5f9422cd50",
+  "configuration": "configs/dragon_full_backbone_update_20260913.json",
+  "state": "terminal_artifact_retry",
+  "detail": "ArtifactTransportError: artifact receipt failed for the experiment mapping: [Receiver] io timeout after 13 seconds -- exiting\nrsync error: timeout in data send/receive (code 30) at io.c(201) [Receiver=3.4.1]"
+}

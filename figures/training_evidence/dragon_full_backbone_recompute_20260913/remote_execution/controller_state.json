@@ -1,0 +1,10 @@
+{
+  "schema": "attn-demo.remote-controller-state/v1",
+  "time": "2026-09-14T05:28:01.156937+00:00",
+  "island": "nkcut2",
+  "run_name": "dragon_full_backbone_recompute_20260913-2ed033c16da73b40",
+  "invocation_sha256": "2ed033c16da73b40ed7fe56ee3a858f800544b094d0fea4e7d50236a373be5fa",
+  "configuration": "configs/dragon_full_backbone_recompute_20260913.json",
+  "state": "artifact_retry",
+  "detail": "ArtifactTransportError: artifact receipt failed for the experiment mapping: rsync error: received SIGINT, SIGTERM, or SIGHUP (code 20) at io.c(519) [receiver=3.4.1]\nrsync error: unexplained error (code 255) at rsync.c(763) [generator=3.4.1]\nrsync: [generator] write error: Broken pipe (32)"
+}
