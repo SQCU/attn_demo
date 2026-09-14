@@ -1,0 +1,1 @@
+{"format": "task_basis_training_telemetry_record_v5_documents_loss_derivative", "step": 1, "training_seconds": 132.08414246700704, "presented_documents": 640, "documents_per_second": 4.8453961849346445, "loss": 6971836.0, "d_loss_d_second": 0.0}
