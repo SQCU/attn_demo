@@ -48,6 +48,8 @@ The full 640-document profiler measures source planning separately from cover pr
 
 Every sparse attention tile was labeled partially masked even when all its pairs were visible. The shared mask lowering now partitions bounded sparse neighbour lists using document/position endpoints and the true terminal. Interior tiles bypass the per-pair predicate; boundary tiles retain the exact predicate. The transpose uses the same endpoint law. No token-pair matrix is allocated. Warm full-batch cover/forward/backward time fell to 14.64591 seconds; device attention forward fell to 4.029 seconds and backward to 1.259 seconds. The same 212 gradient names are present, with relative L2 difference 0.00112527 and cosine 0.9999993669 under changed BF16 accumulation order. These are profiler observations, not an updated production optimizer bandwidth claim. The under-one-second full-update target remains unmet.
 
+Decoder input correspondence is now realized once and passed intact to materialization. The sorted-unique intersection already emits both sides in order, so its identity sort was removed. Decoder output requests are authored from continuous body positions, allowing direct lookup without two additional intersections. The resulting full-batch warm profile took 13.88293 seconds and made 448 `nonzero` calls rather than 496. All 212 gradient names remain; relative L2 difference against the full-tile revision is 0.00077021 and cosine 0.9999997034. This last profile omits the device event collector, so its small timing difference is not isolated to source changes. Variable-length patch expansion still synchronizes, and remaining GPU attention work is substantial.
+
 ## Executed revisions and evidence
 
 - `f77118c6`: original-scale initial and trained paired sensitivity, with actual checkpoint hydration before observations.
@@ -58,5 +60,6 @@ Every sparse attention tile was labeled partially masked even when all its pairs
 - `53107e0c`: short full 320/640 training run and normal checkpoint evaluation series.
 - `b92cbec3`: full 640-document CPU/device profile and gradients.
 - `8297eff3`: full-tile sparse attention partition and matched full-batch gradients.
+- `6411bcac`: reuse decoder correspondence and omit identity intersections/sorts.
 
 Artifacts live under `figures/training_evidence/context_sensitivity*_20260914`, the corresponding `profile_*_live_fan_in_20260914` roots, and `text_isowallclock_attention_20260914/haar_tinystories/budget_live_fan_in`. The first attempted observation failed because a temporary runtime environment omitted CUTLASS's package-path initialization; its log and source revision are retained. No model result was produced by that failed attempt. The source-only runtime branch preserves every executed implementation.
