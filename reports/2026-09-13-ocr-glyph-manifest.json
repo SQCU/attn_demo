@@ -1,0 +1,128 @@
+{
+  "arrays": {
+    "coverage_alpha": {
+      "byte_size": 11975232,
+      "dtype": "uint8",
+      "file": "coverage_alpha.uint8",
+      "sha256": "14d5717d9d43ef193f43f00e609c2c21c89198485b3de39126dee5150cb350ee",
+      "shape": [
+        11975232
+      ]
+    },
+    "coverage_x": {
+      "byte_size": 23950464,
+      "dtype": "int16",
+      "file": "coverage_x.int16",
+      "sha256": "bdd96f73d1f57f3dd8f64c65751d8b2fee063e0e70a4fcd95dc2ddff8aeddedb",
+      "shape": [
+        11975232
+      ]
+    },
+    "coverage_y": {
+      "byte_size": 23950464,
+      "dtype": "int16",
+      "file": "coverage_y.int16",
+      "sha256": "d905d19b1db1a755098e12488b569ad94c634d4accba552b10aba874a887ecd9",
+      "shape": [
+        11975232
+      ]
+    },
+    "font_sizes": {
+      "byte_size": 12,
+      "dtype": "int32",
+      "file": "font_sizes.int32",
+      "sha256": "368c6afbc38c1d8ea4fcb2592b96891805808bee31d5d6a8c91a3600c0369e1e",
+      "shape": [
+        3
+      ]
+    },
+    "glyph_advances_q6": {
+      "byte_size": 4560,
+      "dtype": "int32",
+      "file": "glyph_advances_q6.int32",
+      "sha256": "58e74c129f5fae699e96a683a0727019042b625b06595cadd6344d221420b6d7",
+      "shape": [
+        12,
+        95
+      ]
+    },
+    "glyph_layout_boxes": {
+      "byte_size": 9120,
+      "dtype": "int16",
+      "file": "glyph_layout_boxes.int16",
+      "sha256": "defd2bdcda32fe6c7cb2fa2c4745e4953e916dfc4c805c0d987d594d186b83bd",
+      "shape": [
+        12,
+        95,
+        4
+      ]
+    },
+    "glyph_phase_boxes": {
+      "byte_size": 875520,
+      "dtype": "int16",
+      "file": "glyph_phase_boxes.int16",
+      "sha256": "88c91b5f9d8c1b05aaced1813cdfaa503c9503812be10a343191291e8a0d8c27",
+      "shape": [
+        12,
+        95,
+        64,
+        6
+      ]
+    },
+    "glyph_phase_coverage_offsets": {
+      "byte_size": 583688,
+      "dtype": "int64",
+      "file": "glyph_phase_coverage_offsets.int64",
+      "sha256": "9f803aca57d359dd3b69d85dba39f9b1cf444c288f79d2fcfa59833c9dd667a3",
+      "shape": [
+        72961
+      ]
+    },
+    "pair_advances_q6": {
+      "byte_size": 433200,
+      "dtype": "int32",
+      "file": "pair_advances_q6.int32",
+      "sha256": "a90d5d53b4a438c65cb823999d85e754f0436eb1df85fe7082bbfb77859aa367",
+      "shape": [
+        12,
+        95,
+        95
+      ]
+    }
+  },
+  "artifact_identity": "a1e0d71d2214981f9e43cd1b81f188c6e01a7a57883cd8c9cfda3a0aa206d402",
+  "codepoint_count": 95,
+  "codepoint_start": 32,
+  "face_count": 4,
+  "font_sizes_px": [
+    28,
+    32,
+    36
+  ],
+  "fonts": [
+    {
+      "source_name": "Arial.ttf",
+      "source_sha256": "525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9"
+    },
+    {
+      "source_name": "Verdana.ttf",
+      "source_sha256": "0da8c12f3e15d95585434d2cf294b3113a3e3fc84bf9ba9d64f2ef834ef4bd98"
+    },
+    {
+      "source_name": "Courier New.ttf",
+      "source_sha256": "c886ca3172d8ce9189976992d145ec090500a4ff516ecb9d4df56b1a78336247"
+    },
+    {
+      "source_name": "Avenir Next.ttc",
+      "source_sha256": "98dec241f3ee712a37fad61aafdb83e225ed54c3e5b6e9f0abeb24eba13743ba"
+    }
+  ],
+  "format": "attn_demo_tinystories_sparse_glyph_coverage_v1",
+  "freetype_version": "2.14.3",
+  "layout_engine": "Pillow.ImageFont.Layout.BASIC",
+  "phase_count": 64,
+  "pillow_version": "12.3.0",
+  "raqm_available_at_build": false,
+  "size_count": 3,
+  "validation_candidate_count": 4096
+}
