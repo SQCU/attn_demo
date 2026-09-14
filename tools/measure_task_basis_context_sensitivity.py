@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import math
 from pathlib import Path
 import sys
 
@@ -125,6 +126,77 @@ def _intervened_values(values, arm):
             return values
 
 
+def summarize(reports, output):
+    groups = {}
+    reconstruction = []
+    for population in reports:
+        for record in population['stages']:
+            if record['arm'] == 'reference':
+                continue
+            key = record['stage'], record['arm']
+            group = groups.setdefault(key, {'calls': 0, 'identical_calls': 0,
+                'difference_squared_norm': 0., 'pair_energy': 0., 'sample_count': 0,
+                'nonfinite_scalars': 0})
+            group['calls'] += 1
+            group['identical_calls'] += record['bitwise_identical']
+            group['difference_squared_norm'] += record['sample_difference_squared_norm']
+            group['pair_energy'] += record['sample_pair_energy']
+            group['sample_count'] += record['sample_count']
+            group['nonfinite_scalars'] += record['nonfinite_scalars']
+        arms = {row['arm']: row['per_document'] for row in population['reconstruction']}
+        reference = arms['reference']
+        for arm, documents in arms.items():
+            error = sum(row['squared_error'] for row in documents)
+            count = sum(row['valid_scalars'] for row in documents)
+            target_energy = sum(row['target_squared_norm'] for row in documents)
+            original_error = sum(row['squared_error'] for row in reference)
+            reconstruction.append({'source_member': population['source_member'], 'arm': arm,
+                'coefficient_mse': error/count, 'zero_predictor_mse': target_energy/count,
+                'fraction_of_zero_predictor_error': error/target_energy if target_energy else None,
+                'reference_gain_over_this_arm': (error-original_error)/error if error else None,
+                'negated_target_mse': sum(row['error_against_negated_target'] for row in documents)/count,
+                'documents_where_reference_is_no_better': sum(a['squared_error'] >= b['squared_error']
+                    for a,b in zip(reference, documents, strict=True)),
+                'document_count': len(documents),
+                'per_document_reference_gain': [(b['squared_error']-a['squared_error'])/b['squared_error']
+                    if b['squared_error'] else None for a,b in zip(reference, documents, strict=True)]})
+    stage_summary = []
+    for (stage, arm), group in groups.items():
+        stage_summary.append({'stage': stage, 'arm': arm, **group,
+            'sample_rms_distance': math.sqrt(group['difference_squared_norm']/group['sample_count'])
+                if group['sample_count'] else None,
+            'relative_response': math.sqrt(group['difference_squared_norm']/group['pair_energy'])
+                if group['pair_energy'] else None})
+    write_json_atomic(output/'summary.json', {'stages': stage_summary, 'reconstruction': reconstruction}, indent=2)
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    import numpy as np
+    stages = ['selected_signal_coefficients', 'encoder.refined_embedding.input',
+              'encoder.refined_embedding.output']
+    stages += [f'encoder.layer_{i}.output' for i in range(8)]
+    stages += ['encoder.latent_projection.output', 'decoder.latent_embedding.input',
+               'decoder.latent_embedding.output']
+    stages += [f'decoder.layer_{i}.output' for i in range(8)]
+    stages += ['decoder.refined_unembedding.output', 'reconstructed_coefficients']
+    arms = ['identical_repeat', 'coefficient_negation', 'coefficient_sign_scramble',
+            'coefficient_zero', 'latent_zero', 'metadata_zero']
+    index = {(row['stage'], row['arm']): row for row in stage_summary}
+    matrix = np.array([[index[stage, arm]['relative_response'] or 0. for arm in arms] for stage in stages])
+    fig, ax = plt.subplots(figsize=(11, 12), constrained_layout=True)
+    im = ax.imshow(np.log10(np.maximum(matrix, 1e-8)), aspect='auto', vmin=-8, vmax=.31, cmap='magma')
+    for i, row in enumerate(matrix):
+        for j, value in enumerate(row):
+            ax.text(j, i, f'{value:.2g}', ha='center', va='center', fontsize=7,
+                    color='white' if value < .01 else 'black')
+    ax.set_xticks(range(len(arms)), [arm.replace('_', '\n') for arm in arms], fontsize=8)
+    ax.set_yticks(range(len(stages)), stages, fontsize=8)
+    ax.set_title('Does changing the input change the production output?\nRelative response; zero is sampled invariance. Full-byte equality is recorded separately.')
+    fig.colorbar(im, ax=ax, label='log10 relative response (display floor 1e-8)')
+    fig.savefig(output/'context-sensitivity.png', dpi=150)
+    plt.close(fig)
+
+
 @torch.no_grad()
 def measure(args):
     configuration = load_configuration(args.configuration).values
@@ -214,6 +286,7 @@ def measure(args):
             write_json_atomic(args.output/'context-sensitivity.json', {
                 'checkpoint': str(args.checkpoint), 'configuration': str(args.configuration),
                 'sample_count_limit': args.sample_count, 'populations': reports}, indent=2)
+            summarize(reports, args.output)
 
 
 def main():
