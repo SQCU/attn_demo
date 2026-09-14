@@ -1,0 +1,229 @@
+{
+  "source_revision": "694b0d75",
+  "noncontiguous_model_state": [
+    {
+      "name": "encoder.backbone.layers.0.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp.network.W_gate_up",
+      "shape": [
+        8,
+        512,
+        1408
+      ],
+      "stride": [
+        720896,
+        1,
+        512
+      ],
+      "dtype": "torch.bfloat16"
+    }
+  ]
+}

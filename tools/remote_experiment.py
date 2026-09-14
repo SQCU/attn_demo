@@ -599,7 +599,7 @@ def _sync_experiment(
             "--delay-updates",
             "--partial-dir=.rsync-partial",
             "--timeout=10",
-            "--rsh=ssh -o BatchMode=yes -o ConnectTimeout=6",
+            "--rsh=ssh -o BatchMode=yes -o ControlPath=none -o ConnectTimeout=6",
             "--exclude=.*",
             *sources,
             f"{ROOT}/",
