@@ -272,7 +272,7 @@ def _packed_schedule_suffix_divisors(
     """Factor every document's event digits in one compact packed program."""
 
     device = schedules.event_stages.device
-    event_documents = packed_owner_ids(schedules.document_event_offsets)
+    event_documents = packed_owner_ids(schedules.document_event_offsets, row_count=schedules.event_stages.shape[0])
     event_positions = torch.arange(
         schedules.event_stages.shape[0],
         dtype=torch.int64,

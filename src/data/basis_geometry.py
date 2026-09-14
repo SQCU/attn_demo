@@ -121,7 +121,7 @@ def pack_basis_geometry(
     )
     document_row_offsets = exclusive_prefix_offsets(document_counts)
     output = torch.zeros(
-        int(document_row_offsets[-1]),
+        document_count + axis_rows.shape[0] + refinement_stage_event_rows.shape[0] + source_rows.shape[0],
         descriptor_width,
         dtype=torch.int64,
         device=summary_rows.device,
@@ -157,7 +157,7 @@ def pack_basis_geometry(
     event_ends = event_begins + event_counts
     source_begins = event_ends
 
-    axis_documents = packed_owner_ids(axis_document_offsets)
+    axis_documents = packed_owner_ids(axis_document_offsets, row_count=axis_rows.shape[0])
     axis_positions = (
         document_row_offsets.index_select(0, axis_documents)
         + axis_begins.index_select(0, axis_documents)
@@ -175,7 +175,7 @@ def pack_basis_geometry(
     ] = axis_rows.to(torch.int64)
 
     event_documents = packed_owner_ids(
-        refinement_stage_event_document_offsets
+        refinement_stage_event_document_offsets, row_count=refinement_stage_event_rows.shape[0],
     )
     event_positions = (
         document_row_offsets.index_select(0, event_documents)
@@ -194,7 +194,7 @@ def pack_basis_geometry(
         + 1,
     ] = refinement_stage_event_rows.to(torch.int64)
 
-    source_documents = packed_owner_ids(source_document_offsets)
+    source_documents = packed_owner_ids(source_document_offsets, row_count=source_rows.shape[0])
     source_positions = (
         document_row_offsets.index_select(0, source_documents)
         + source_begins.index_select(0, source_documents)
@@ -260,7 +260,7 @@ def basis_geometry_with_ordering(
         geometry.values.shape[0] + document_count + block_documents.shape[0],
         geometry.values.shape[1],
     )
-    owners = packed_owner_ids(geometry.document_row_offsets)
+    owners = packed_owner_ids(geometry.document_row_offsets, row_count=geometry.values.shape[0])
     local = packed_owner_local_positions(geometry.document_row_offsets, owners)
     values.index_copy_(0, offsets.index_select(0, owners) + local, geometry.values)
     ordering_positions = offsets[:-1] + old_counts
@@ -327,7 +327,7 @@ def basis_geometry_selected_row_positions(
     """Recover selected document/complete ordinals from decoded prefix records."""
 
     intervals = select_records(geometry, BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD)
-    record_documents = packed_owner_ids(intervals.document_row_offsets)
+    record_documents = packed_owner_ids(intervals.document_row_offsets, row_count=intervals.values.shape[0])
     pair_offsets = exclusive_prefix_offsets(intervals.values[:, 1])
     pair_owners = packed_owner_ids(pair_offsets)
     pair_local = packed_owner_local_positions(pair_offsets, pair_owners)

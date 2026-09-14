@@ -301,6 +301,8 @@ def prepare_epsilon_ztc_inference_relation(
     censored_layout = prepare_packed_literal_prefix_layout(
         exclusive_prefix_offsets(geometry_token_counts),
         coefficient_document_offsets,
+        int(geometry_token_counts.sum()),
+        coefficient_node_positions.shape[0],
     )
     censored_sequence_positions = _censored_sequence_positions(
         censored_layout,

@@ -252,10 +252,16 @@ def unsigned_remainder(
     )
 
 
-def packed_owner_ids(owner_offsets: torch.Tensor) -> torch.Tensor:
-    """Row-aligned owner ids from one arbitrary exclusive-offset relation."""
+def packed_owner_ids(
+    owner_offsets: torch.Tensor,
+    *,
+    row_count: int | None = None,
+) -> torch.Tensor:
+    """Expand CSR owners, using an existing row extent to avoid device counting."""
 
-    return torch.repeat_interleave(owner_offsets.diff().to(dtype=torch.int64))
+    return torch.repeat_interleave(
+        owner_offsets.diff().to(dtype=torch.int64), output_size=row_count,
+    )
 
 
 def packed_owner_local_positions(

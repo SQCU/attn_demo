@@ -52,9 +52,9 @@ def prepare_coefficient_patches(
         complete_row_positions % coefficients_per_patch,
         torch.cat((starts, starts.new_tensor((blocks.shape[0],)))),
         owners,
-        exclusive_prefix_offsets(torch.bincount(
-            owners, minlength=document_offsets.shape[0] - 1,
-        )),
+        torch.searchsorted(
+            owners, torch.arange(document_offsets.shape[0], device=owners.device),
+        ),
         projection_family_ids.index_select(0, starts),
         coefficients_per_patch,
     )
@@ -78,6 +78,7 @@ def coefficient_patch_members(
     return positions, owners
 
 
+@torch.compile(fullgraph=True, dynamic=True)
 def pack_coefficient_patch_values(
     values: torch.Tensor,
     valid_counts: torch.Tensor,
@@ -94,7 +95,9 @@ def pack_coefficient_patch_values(
     destinations = (row_patch_positions[:, None] * width
                     + row_slots[:, None] * valid_counts[:, None] + lanes)
     packed = values.new_zeros(patch_count * width)
-    packed.index_copy_(0, destinations[live], values[live])
+    packed.scatter_add_(
+        0, destinations.flatten(), torch.where(live, values, 0).flatten(),
+    )
     return packed.view(patch_count, width)
 
 

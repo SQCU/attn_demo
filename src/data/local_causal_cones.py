@@ -153,7 +153,7 @@ def prepare_causal_schedule(
         stop_thresholds,
         right=True,
     )
-    request_group_ids = packed_owner_ids(request_group_offsets)
+    request_group_ids = packed_owner_ids(request_group_offsets, row_count=request_count)
     group_limits = request_group_offsets.index_select(
         0,
         request_group_ids + 1,
@@ -202,7 +202,7 @@ def prepare_causal_schedule(
     # group stop is the next nonempty group's start. Thus ordered reachable
     # starts are exactly preceding stops and this concatenation is valid CSR.
     span_request_offsets = torch.cat((span_starts, span_stops[-1:]))
-    span_ids = packed_owner_ids(span_request_offsets)
+    span_ids = packed_owner_ids(span_request_offsets, row_count=request_count)
     span_first_ordinals = span_request_offsets[:-1].index_select(0, span_ids)
 
     input_starts = torch.where(

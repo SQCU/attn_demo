@@ -244,7 +244,7 @@ def log_epsilon_measure(
     device = curve.document_offsets.device
     document_count = curve.document_offsets.shape[0] - 1
     level_counts = curve.document_offsets.diff()
-    level_documents = packed_owner_ids(curve.document_offsets)
+    level_documents = packed_owner_ids(curve.document_offsets, row_count=curve.log_epsilon.shape[0])
     level_positions = torch.arange(
         curve.log_epsilon.shape[0],
         dtype=torch.int64,

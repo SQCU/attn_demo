@@ -20,6 +20,8 @@ class PackedLiteralPrefixLayout(NamedTuple):
 def prepare_packed_literal_prefix_layout(
     literal_document_offsets: torch.Tensor,
     continuous_document_offsets: torch.Tensor,
+    literal_row_count: int,
+    continuous_row_count: int,
 ) -> PackedLiteralPrefixLayout:
     """Compile one packed interleave from the two caller-owned row layouts."""
 
@@ -30,25 +32,25 @@ def prepare_packed_literal_prefix_layout(
     )
     literal_lengths = literal_offsets.diff()
     continuous_lengths = continuous_offsets.diff()
-    literal_documents = packed_owner_ids(literal_offsets)
-    continuous_documents = packed_owner_ids(continuous_offsets)
+    literal_documents = packed_owner_ids(literal_offsets, row_count=literal_row_count)
+    continuous_documents = packed_owner_ids(continuous_offsets, row_count=continuous_row_count)
     literal_positions = (
-        torch.arange(literal_offsets[-1], device=literal_offsets.device)
+        torch.arange(literal_row_count, device=literal_offsets.device)
         + continuous_offsets[literal_documents]
     )
     continuous_positions = (
-        torch.arange(continuous_offsets[-1], device=literal_offsets.device)
+        torch.arange(continuous_row_count, device=literal_offsets.device)
         + literal_offsets[continuous_documents + 1]
     )
     document_offsets = exclusive_prefix_offsets(
         literal_lengths + continuous_lengths
     )
     physical_positions = torch.arange(
-        document_offsets[-1],
+        literal_row_count + continuous_row_count,
         dtype=torch.int64,
         device=literal_offsets.device,
     )
-    document_ids = packed_owner_ids(document_offsets)
+    document_ids = packed_owner_ids(document_offsets, row_count=literal_row_count + continuous_row_count)
     return PackedLiteralPrefixLayout(
         document_offsets=document_offsets,
         document_ids=document_ids,

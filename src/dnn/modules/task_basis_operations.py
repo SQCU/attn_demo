@@ -332,7 +332,7 @@ def _concatenate_document_token_sequences(
     )
     total_lengths = lengths.sum(0)
     document_offsets = exclusive_prefix_offsets(total_lengths)
-    token_ids = sequences[0].token_ids.new_empty(document_offsets[-1])
+    token_ids = sequences[0].token_ids.new_empty(sum(sequence.token_ids.shape[0] for sequence in sequences))
     preceding = torch.zeros_like(total_lengths)
     for sequence, namespace, sequence_lengths in zip(
         sequences,
@@ -340,7 +340,7 @@ def _concatenate_document_token_sequences(
         lengths,
         strict=True,
     ):
-        source_documents = packed_owner_ids(sequence.document_offsets)
+        source_documents = packed_owner_ids(sequence.document_offsets, row_count=sequence.token_ids.shape[0])
         source_positions = torch.arange(
             source_documents.shape[0],
             device=token_ids.device,
@@ -371,7 +371,7 @@ def _geometry_token_documents(
 ) -> PackedTokenDocuments:
     """Recover the exact first prefix from its fixed RVQ framing token."""
 
-    documents = packed_owner_ids(document_offsets)
+    documents = packed_owner_ids(document_offsets, row_count=token_ids.shape[0])
     local_ordinals = (
         torch.arange(token_ids.shape[0], device=token_ids.device)
         - document_offsets.index_select(0, documents)
@@ -463,7 +463,7 @@ def _geometry_rvq_fit_contribution(
         row_fit_numerator = row_fit_numerator + row_fit * active_float
         row_fit_count = row_fit_count + active_float
     document_count = rows.document_row_offsets.shape[0] - 1
-    document_ids = packed_owner_ids(rows.document_row_offsets)
+    document_ids = packed_owner_ids(rows.document_row_offsets, row_count=rows.values.shape[0])
     document_fit_numerator = grouped_sum(
         row_fit_numerator,
         document_ids,
@@ -702,6 +702,8 @@ def prepare_task_basis_document_encoding(
     literal_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
         patches.document_offsets,
+        metadata.token_ids.shape[0],
+        patches.document_ids.shape[0],
     )
     document = PreparedTaskBasisEncoding(
         metadata_tokens=metadata,
@@ -1202,6 +1204,8 @@ def _prepare_task_basis_document_decoding(
     sequence_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
         prepared.complete_patches.document_offsets,
+        metadata.token_ids.shape[0],
+        prepared.complete_patches.document_ids.shape[0],
     )
     causal_layout = prepare_causal_layout(
         sequence_layout.document_ids,
