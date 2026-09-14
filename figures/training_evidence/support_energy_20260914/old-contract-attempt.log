@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-support-20260914/tools/measure_task_basis_objective_gradients.py", line 93, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-support-20260914/tools/measure_task_basis_objective_gradients.py", line 30, in main
+    session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-support-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 804, in open_task_basis_checkpoint_evaluation_session
+    raise ValueError(
+ValueError: evaluation configuration does not match the checkpoint's resolved training contract: '94157fef1f7770ba65fe80ba8981107925212c29974e5a8b075bca7d9de8f100' != '514e033518b24bb04aa262061eb16757ebb05eb8efce1a1b2f4ab1017c6b8c21'

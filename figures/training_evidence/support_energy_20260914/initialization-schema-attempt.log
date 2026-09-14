@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+  File "/home/bigboi/attn_demo-runtime-support-20260914/tools/train_sit_task_basis.py", line 394, in train
+    experiment = open_task_basis_training_experiment(loaded_configuration)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-support-20260914/codec/task_basis_experiment.py", line 178, in open_task_basis_training_experiment
+    model = build_task_basis_codec(
+            ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-support-20260914/codec/task_basis_experiment.py", line 133, in build_task_basis_codec
+    model = task_basis_sit_config_from_mapping(values)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-support-20260914/codec/task_basis_configuration.py", line 181, in task_basis_sit_config_from_mapping
+    fields = literal_fields(
+             ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-support-20260914/codec/literal_numeric.py", line 106, in literal_fields
+    raise TypeError(
+TypeError: task-basis model has missing fields () and extra fields ('coefficient_support_energy',)
