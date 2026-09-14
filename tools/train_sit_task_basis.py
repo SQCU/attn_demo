@@ -550,7 +550,7 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 training_optimizer
             )
             _update_wallclock_learning_rate(
-                optimizer,
+                optimizer.optimizer,
                 optimizer_values,
                 (time.perf_counter() - started) / maximum_seconds,
             )

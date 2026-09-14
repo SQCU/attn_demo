@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/run_sit_task_basis_training.py", line 30, in run_task_basis_training
+    train_autoencoder(loaded_configuration)
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/train_sit_task_basis.py", line 552, in train
+    _update_wallclock_learning_rate(
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/train_sit_task_basis.py", line 143, in _update_wallclock_learning_rate
+    for group in optimizer.param_groups:
+                 ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: '_FP32MasterAdamW' object has no attribute 'param_groups'

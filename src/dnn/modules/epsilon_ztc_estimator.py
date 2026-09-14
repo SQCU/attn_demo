@@ -24,7 +24,6 @@ from torch.nn.attention.flex_attention import BlockMask
 from src.data.header import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
-    exclusive_prefix_offsets,
 )
 
 from .projected_attention_config import (
@@ -76,6 +75,8 @@ def _numerical_rms_normalize(
 def build_epsilon_ztc_cross_attention_mask(
     sequence: PackedEpsilonZTCCensoredSequenceLayout,
     *,
+    query_start: int,
+    query_stop: int,
     context_length: int,
     query_block_size: int,
     key_block_size: int,
@@ -83,7 +84,9 @@ def build_epsilon_ztc_cross_attention_mask(
     """Lower one bounded candidate cover to its exact present block relation."""
 
     candidates = sequence.candidates
-    query_count = candidates.edge_positions.shape[0]
+    parent_keys = candidates.parent_key_positions[query_start:query_stop]
+    query_documents = candidates.document_ids[query_start:query_stop]
+    query_count = parent_keys.shape[0]
     match query_count:
         case 0:
             return None
@@ -91,10 +94,9 @@ def build_epsilon_ztc_cross_attention_mask(
             pass
     key_count = sequence.sequence_positions.shape[0]
     key_block_count = -(-key_count // key_block_size)
-    parent_keys = candidates.parent_key_positions
     document_starts = sequence.document_offsets.index_select(
         0,
-        candidates.document_ids,
+        query_documents,
     )
     first_keys = torch.maximum(
         document_starts,
@@ -128,7 +130,7 @@ def build_epsilon_ztc_cross_attention_mask(
         safe_query = query_index.clamp_max(query_count - 1)
         safe_key = key_index.clamp_max(key_count - 1)
         same_document = (
-            candidates.document_ids[safe_query]
+            query_documents[safe_query]
             == sequence.document_ids[safe_key]
         )
         key_position = sequence.sequence_positions[safe_key]
@@ -137,7 +139,7 @@ def build_epsilon_ztc_cross_attention_mask(
             query_live
             & key_live
             & same_document
-            & key_index.le(candidates.parent_key_positions[safe_query])
+            & key_index.le(parent_keys[safe_query])
             & key_index.ge(first_keys[safe_query])
             & key_position.le(parent_position)
         )
@@ -256,27 +258,19 @@ class EpsilonZTCEstimator(nn.Module):
         attended_parts = []
         for begin in range(0, query.shape[2], self.config.query_block_size):
             limit = begin + self.config.query_block_size
-            tile_documents = candidates.document_ids[begin:limit]
-            tile_sequence = sequence._replace(candidates=candidates._replace(
-                edge_positions=candidates.edge_positions[begin:limit],
-                query_sequence_positions=candidates.query_sequence_positions[begin:limit],
-                parent_key_positions=candidates.parent_key_positions[begin:limit],
-                document_ids=tile_documents,
-                document_offsets=exclusive_prefix_offsets(torch.bincount(
-                    tile_documents, minlength=sequence.document_offsets.shape[0] - 1,
-                )),
-            ))
             attended_parts.append(self.attention(
                 q=query[:, :, begin:limit],
                 k=key,
                 v=value,
                 block_mask=build_epsilon_ztc_cross_attention_mask(
-                    tile_sequence,
+                    sequence,
+                    query_start=begin,
+                    query_stop=limit,
                     context_length=self.config.attention.context_length,
                     query_block_size=self.config.query_block_size,
                     key_block_size=self.config.key_block_size,
                 ),
-                positions=[tile_sequence.candidates.query_sequence_positions],
+                positions=[candidates.query_sequence_positions[begin:limit]],
                 kv_positions=[sequence.sequence_positions],
                 preprojected_output_layout="token_major",
             )[0])
