@@ -167,6 +167,7 @@ type coefficientOrderingMetadata =
   { orderingVersion : int
   , coefficientsPerPatch : int
   , patchPackingVersion : int
+  , selectedIntervalPayloadVersion : int
   , selectedCompleteRowIntervals : (int * int) list
   }
 

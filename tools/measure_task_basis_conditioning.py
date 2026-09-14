@@ -110,6 +110,7 @@ def main():
     parser.add_argument("--configuration", required=True, type=Path)
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output-suffix", default="conditioning")
     args = parser.parse_args()
     configuration = load_configuration(args.configuration).values
     checkpoint = load_task_basis_checkpoint(args.checkpoint.resolve(), task_basis_checkpoint_policy(configuration))
@@ -132,7 +133,7 @@ def main():
         erasures = []
         if arm == "erased":
             erasures = [module.register_forward_pre_hook(erase_coefficients) for name, module in stages.items() if name.endswith("basis_row_embedding")]
-        reports[arm] = str(evaluate_checkpoint_in_session(args.checkpoint.resolve(), checkpoint, session, output_suffix="conditioning_" + arm, publish_artifacts=True).relative_to(ROOT))
+        reports[arm] = str(evaluate_checkpoint_in_session(args.checkpoint.resolve(), checkpoint, session, output_suffix=args.output_suffix + "_" + arm, publish_artifacts=True).relative_to(ROOT))
         for handle in erasures:
             handle.remove()
     for handle in handles:

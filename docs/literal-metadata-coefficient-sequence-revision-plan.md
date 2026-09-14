@@ -66,7 +66,9 @@ integer source-synthesis operand rows.
 An ordering record additionally declares generalized Morton ordering version 1
 and the patch packing version and size. Exact selected complete-ordinal
 interval records recover which source rows occupy the sparse input patches;
-they use integer residual framing, not the lossy graph RVQ. Existing axis and
+they use integer residual framing, not the lossy graph RVQ. Interval payload
+version 2 packs seven `(start, count)` pairs per 16-column descriptor, with an
+explicit live-pair count. It does not spend one descriptor on each interval. Existing axis and
 refinement-event records carry the actual mixed-radix digit schedule. These
 records are literal attention context in both full backbones. The epsilon
 estimator receives the ordering declaration without selection intervals.

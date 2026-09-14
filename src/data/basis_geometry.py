@@ -249,28 +249,37 @@ def basis_geometry_with_ordering(
     document_count = geometry.document_row_offsets.shape[0] - 1
     interval_counts = torch.bincount(interval_documents, minlength=document_count)
     interval_offsets = exclusive_prefix_offsets(interval_counts)
+    pairs_per_record = (geometry.values.shape[1] - 2) // 2
+    block_counts = (interval_counts + pairs_per_record - 1) // pairs_per_record
+    block_offsets = exclusive_prefix_offsets(block_counts)
+    block_documents = packed_owner_ids(block_offsets)
+    block_local = packed_owner_local_positions(block_offsets, block_documents)
     old_counts = geometry.document_row_offsets.diff()
-    offsets = exclusive_prefix_offsets(old_counts + 1 + interval_counts)
+    offsets = exclusive_prefix_offsets(old_counts + 1 + block_counts)
     values = geometry.values.new_zeros(
-        geometry.values.shape[0] + document_count + begins.shape[0],
+        geometry.values.shape[0] + document_count + block_documents.shape[0],
         geometry.values.shape[1],
     )
     owners = packed_owner_ids(geometry.document_row_offsets)
     local = packed_owner_local_positions(geometry.document_row_offsets, owners)
     values.index_copy_(0, offsets.index_select(0, owners) + local, geometry.values)
     ordering_positions = offsets[:-1] + old_counts
-    values[ordering_positions, :4] = values.new_tensor(
-        (BASIS_GEOMETRY_ORDERING_RECORD, 1, coefficients_per_patch, 1),
+    values[ordering_positions, :5] = values.new_tensor(
+        (BASIS_GEOMETRY_ORDERING_RECORD, 1, coefficients_per_patch, 1, 2),
     )
-    interval_positions = (
-        ordering_positions.index_select(0, interval_documents) + 1
-        + torch.arange(begins.shape[0], device=begins.device)
-        - interval_offsets.index_select(0, interval_documents)
-    )
-    values[interval_positions, 0] = BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD
-    values[interval_positions, 1] = selected.index_select(0, begins)
-    values[interval_positions, 2] = ends - begins
-    values[offsets[:-1], SUMMARY_ORDERING_RECORD_COUNT_COLUMN] = 1 + interval_counts
+    block_positions = ordering_positions.index_select(0, block_documents) + 1 + block_local
+    values[block_positions, 0] = BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD
+    values[block_positions, 1] = (
+        interval_counts.index_select(0, block_documents) - block_local * pairs_per_record
+    ).clamp_max(pairs_per_record)
+    interval_local = (torch.arange(begins.shape[0], device=begins.device)
+                      - interval_offsets.index_select(0, interval_documents))
+    interval_positions = (ordering_positions.index_select(0, interval_documents)
+                          + 1 + interval_local // pairs_per_record)
+    columns = 2 + 2 * (interval_local % pairs_per_record)
+    values[interval_positions, columns] = selected.index_select(0, begins)
+    values[interval_positions, columns + 1] = ends - begins
+    values[offsets[:-1], SUMMARY_ORDERING_RECORD_COUNT_COLUMN] = 1 + block_counts
     values[offsets[:-1], SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN] = coefficients_per_patch
     return geometry._replace(values=values, document_row_offsets=offsets)
 
@@ -318,12 +327,18 @@ def basis_geometry_selected_row_positions(
     """Recover selected document/complete ordinals from decoded prefix records."""
 
     intervals = select_records(geometry, BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD)
-    interval_documents = packed_owner_ids(intervals.document_row_offsets)
-    offsets = exclusive_prefix_offsets(intervals.values[:, 2])
+    record_documents = packed_owner_ids(intervals.document_row_offsets)
+    pair_offsets = exclusive_prefix_offsets(intervals.values[:, 1])
+    pair_owners = packed_owner_ids(pair_offsets)
+    pair_local = packed_owner_local_positions(pair_offsets, pair_owners)
+    starts = intervals.values[pair_owners, 2 + 2 * pair_local]
+    counts = intervals.values[pair_owners, 3 + 2 * pair_local]
+    interval_documents = record_documents.index_select(0, pair_owners)
+    offsets = exclusive_prefix_offsets(counts)
     owners = packed_owner_ids(offsets)
     ordinals = (torch.arange(owners.shape[0], device=owners.device)
                 - offsets.index_select(0, owners)
-                + intervals.values[:, 1].index_select(0, owners))
+                + starts.index_select(0, owners))
     return interval_documents.index_select(0, owners), ordinals
 
 
