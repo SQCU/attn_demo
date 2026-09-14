@@ -75,4 +75,46 @@ committed under `runs/text_ocr_backbone_10min_20260913`, its corresponding
 `runs/remote_experiments/` directory, and
 `figures/training_evidence/text_ocr_backbone_10min_20260913`.
 
-Corrected-run results will be appended after collection.
+## Corrected readable-word run
+
+All eight fixed input pages produced successful, nonempty OCR; all target and
+reconstruction OCR invocations returned zero without timeout. Input strings were
+`kate`, `once`, `once,`, `once`, `tim`, `miriarr`, `the`, and `joe`: 33 normalized
+characters. These are OCR references, not manually corrected transcripts; the
+source clips a prefix, and OCR is imperfect on the partly clipped `Miriam` page.
+The native pages are 80×40 or 80×48, within the 4,096-row budget. This is a small
+word-structure diagnostic, not a sentence-level OCR benchmark.
+
+| Retained model state | State seconds | Updates / images | Coefficient MSE (16 images) | OCR normalized edit distance | Character error rate | Exact OCR matches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 0 | 0 / 0 | 0.5656968893 | 1.0 | 1.0 | 0 / 8 |
+| Within 600-second budget | 533.0671 | 2 / 1,280 | 0.4062677090 | 1.0 | 1.0 | 0 / 8 |
+| Final, outside budget | 809.3977 | 3 / 1,920 | 0.3727067994 | 1.0 | 1.0 | 0 / 8 |
+
+Every reconstruction OCR string is empty at every checkpoint. Consequently the
+edit distance is exactly the input character count: all 33 characters must be
+deleted, and there is **no measured text recovery**. Coefficient MSE improved
+28.18% within budget and 34.12% after the extra update. Neither improvement
+preserved this basic image structure. The reconstructed pages show colored grid
+patterns rather than words; the OCR emptiness is not an OCR process failure.
+
+The telemetry records update completion at 273.4650, 540.5063 and 809.3958
+seconds. The last two update rates are 2.3966 and 2.3802 images/s; total throughput
+is 1,920 / 809.3977 = 2.3721 images/s. The 600-second window credits only the
+1,280 images whose optimizer updates completed by the deadline (2.1333 credited
+images per budget second). The trainer overshot its nominal budget by 209.40
+seconds to finish the third update. This is not an exactly 600-second stopped
+workload; the strict-budget score deliberately excludes that extra update.
+
+The structural error reduction per training second is zero in this run. The
+small, short-text cohort and two in-budget optimizer updates limit broader
+conclusions: this measures failure of the present ten-minute training recipe,
+not an impossibility of learning the representation with more or different
+training. It provides a concrete outcome metric alongside coefficient loss.
+
+- [OCR trajectory and deadline accounting](../figures/training_evidence/text_ocr_backbone_10min_r2_20260913/ocr_summary/ocr_wallclock.json)
+- [Wallclock figure](../figures/training_evidence/text_ocr_backbone_10min_r2_20260913/ocr_summary/ocr_wallclock.png)
+- [Input and in-budget reconstruction pages](../figures/training_evidence/text_ocr_backbone_10min_r2_20260913/ocr_summary/ocr_pages.png)
+- [In-budget source evaluation](../figures/training_evidence/text_ocr_backbone_10min_r2_20260913/haar_tinystories/middle/eval.json)
+
+Checkpoint byte verification and cleanup are being completed before final delivery.
