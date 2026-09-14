@@ -1,0 +1,29 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "failed_evidence_retained",
+  "received_at": "2026-09-14T05:10:41.157618+00:00",
+  "island": "nkcut2",
+  "run_name": "text_full_backbone_20260913-8d3e38ec377a93f7",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "invocation_sha256": "8d3e38ec377a93f73f7055f617d0003290bb70871f33e170c12ec684628ef7ea",
+  "source_revision": "517115a3441751bb696bac4829f7a7982be4b4ec",
+  "configuration": "configs/text_full_backbone_20260913.json",
+  "manifest_sha256": "9d6709ab9d858a050a19bdc921b42a6247adbfdd061ffa77061dbd10c6320b6e",
+  "producer_returncode": 1,
+  "artifact_count": 5,
+  "controller_artifacts": [],
+  "retained_mappings": [
+    {
+      "remote": "runs/text_full_backbone_20260913",
+      "local": "runs/text_full_backbone_20260913"
+    },
+    {
+      "remote": "figures/training_evidence/text_full_backbone_20260913",
+      "local": "figures/training_evidence/text_full_backbone_20260913"
+    },
+    {
+      "remote": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7",
+      "local": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7"
+    }
+  ]
+}
