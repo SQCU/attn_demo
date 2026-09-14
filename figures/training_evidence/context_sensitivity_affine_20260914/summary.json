@@ -1,0 +1,34 @@
+{
+  "stages": [],
+  "reconstruction": [
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "coefficient_mse": 0.2897005036963729,
+      "zero_predictor_mse": 0.8050339068655813,
+      "fraction_of_zero_predictor_error": 0.3598612446329481,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 1.6502701019007666,
+      "documents_where_reference_is_no_better": 16,
+      "document_count": 16,
+      "per_document_reference_gain": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}
