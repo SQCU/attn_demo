@@ -1,0 +1,24 @@
+{
+  "configuration": "configs/text_isowallclock_corrected_20260914.json",
+  "checkpoint": "runs/text_isowallclock_corrected_20260914/initial.pt",
+  "measurements": [
+    {
+      "repeat": 0,
+      "documents": 16,
+      "preparation_seconds": 0.8828510334715247,
+      "joint_forward_backward_seconds": 17.881389346905053,
+      "backbone_calls": 16,
+      "objective": 6844364.0,
+      "selected_coefficient_rows": 56320
+    },
+    {
+      "repeat": 1,
+      "documents": 16,
+      "preparation_seconds": 0.2703733379021287,
+      "joint_forward_backward_seconds": 1.4605086660012603,
+      "backbone_calls": 16,
+      "objective": 6844364.5,
+      "selected_coefficient_rows": 56320
+    }
+  ]
+}
