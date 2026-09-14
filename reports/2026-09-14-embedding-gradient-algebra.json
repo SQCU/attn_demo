@@ -1,0 +1,42 @@
+{
+  "source_revision": "e1a710e6",
+  "gradient_evidence": "figures/training_evidence/text_patch_correspondence_20260914/final-gradients.json",
+  "checkpoint": "runs/text_patch_correspondence_20260914/initial.pt",
+  "observations": {
+    "encoder.metadata_embedding": {
+      "coefficient_norm": 0.09766583936606223,
+      "support_norm": 0.8936830177115231,
+      "support_to_coefficient_norm": 9.150415575315968,
+      "dot": -0.0032359738207345945,
+      "cosine": -0.037074799182164386,
+      "coefficient_dot_combined": 0.006302642358342875
+    },
+    "encoder.coarsest_basis_row_embedding": {
+      "coefficient_norm": 13.046570739530443,
+      "support_norm": 520.7517232302196,
+      "support_to_coefficient_norm": 39.91483537144121,
+      "dot": -18.879630381725406,
+      "cosine": -0.0027788582790184077,
+      "coefficient_dot_combined": 151.33337767984654
+    },
+    "encoder.refined_basis_row_embedding": {
+      "coefficient_norm": 8.918045369166194,
+      "support_norm": 1044.5451521994373,
+      "support_to_coefficient_norm": 117.12714041699236,
+      "dot": -532.8016166627383,
+      "cosine": -0.05719639262074241,
+      "coefficient_dot_combined": -453.2700834562317
+    },
+    "encoder.backbone": {
+      "coefficient_norm": 7.673353661451978,
+      "support_norm": 42.00330461953016,
+      "support_to_coefficient_norm": 5.473917464607275,
+      "dot": -15.056854192871368,
+      "cosine": -0.04671599139327038,
+      "coefficient_dot_combined": 43.82350222084711
+    }
+  },
+  "all_parameters_coefficient_norm_squared": 397.64538923859755,
+  "all_parameters_coefficient_dot_support": -566.7413372111558,
+  "caveat": "BF16 diagnostic gradients, 16 documents, initial checkpoint; production uses FP32 buckets and Adam. Dot products characterize raw gradients, not measured optimizer steps."
+}
