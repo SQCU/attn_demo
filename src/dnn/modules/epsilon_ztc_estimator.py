@@ -74,53 +74,80 @@ def _numerical_rms_normalize(
     return normalized + (values - values.detach())
 
 
+@torch.compile(fullgraph=True, dynamic=True)
+def _epsilon_ztc_attention_intervals(
+    parent_keys: torch.Tensor,
+    first_keys: torch.Tensor,
+    key_count: int,
+    query_block_size: int,
+    key_block_size: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Lower ordered parent intervals and their transpose without incidence tables."""
+
+    query_count = parent_keys.shape[0]
+    query_starts = torch.arange(
+        0, query_count, query_block_size, device=parent_keys.device,
+    )
+    query_ends = (query_starts + query_block_size - 1).clamp_max(query_count - 1)
+    first_blocks = first_keys[query_starts] // key_block_size
+    last_blocks = parent_keys[query_ends] // key_block_size
+    key_blocks = torch.arange(
+        -(-key_count // key_block_size), device=parent_keys.device,
+    )
+    # Both endpoints are monotone in the source's present CSR edge order.
+    # Inverting their intervals with two searches gives the exact transpose
+    # of the conservative block band, including blocks with no incident query.
+    first_queries = torch.searchsorted(last_blocks, key_blocks)
+    query_limits = torch.searchsorted(first_blocks, key_blocks, right=True)
+    kv_counts = last_blocks - first_blocks + 1
+    q_counts = query_limits - first_queries
+    widths = torch.stack((kv_counts.amax(), q_counts.amax()))
+    return first_blocks, kv_counts, first_queries, q_counts, widths
+
+
+@torch.compile(fullgraph=True, dynamic=True)
+def _epsilon_ztc_attention_indices(
+    first_blocks: torch.Tensor,
+    counts: torch.Tensor,
+    width: int,
+) -> torch.Tensor:
+    slots = torch.arange(width, device=first_blocks.device)
+    return torch.where(
+        slots[None, :] < counts[:, None],
+        first_blocks[:, None] + slots[None, :],
+        0,
+    ).to(torch.int32)
+
+
 def build_epsilon_ztc_cross_attention_mask(
     sequence: PackedEpsilonZTCCensoredSequenceLayout,
     *,
-    query_start: int,
-    query_stop: int,
     context_length: int,
     query_block_size: int,
     key_block_size: int,
-) -> BlockMask | None:
-    """Lower one bounded candidate cover to its exact present block relation."""
+) -> BlockMask:
+    """Lower the complete candidate cover to a sparse forward/backward band."""
 
     candidates = sequence.candidates
-    parent_keys = candidates.parent_key_positions[query_start:query_stop]
-    query_documents = candidates.document_ids[query_start:query_stop]
+    parent_keys = candidates.parent_key_positions
+    query_documents = candidates.document_ids
     query_count = parent_keys.shape[0]
-    match query_count:
-        case 0:
-            return None
-        case _:
-            pass
     key_count = sequence.sequence_positions.shape[0]
     key_block_count = -(-key_count // key_block_size)
-    document_starts = sequence.document_offsets.index_select(
-        0,
-        query_documents,
+    query_block_count = -(-query_count // query_block_size)
+    document_starts = sequence.document_offsets.index_select(0, query_documents)
+    first_keys = torch.maximum(document_starts, parent_keys - context_length + 1)
+    first_blocks, kv_counts, first_queries, q_counts, widths = (
+        _epsilon_ztc_attention_intervals(
+            parent_keys, first_keys, key_count, query_block_size, key_block_size,
+        )
     )
-    first_keys = torch.maximum(
-        document_starts,
-        parent_keys - context_length + 1,
-    )
-    key_blocks = torch.arange(
-        key_block_count,
-        dtype=torch.int64,
-        device=parent_keys.device,
-    )
-    # Sorted parent keys and monotone interval starts define a conservative
-    # contiguous block band. The element predicate retains exact document and
-    # parent boundaries, including gaps between the queries' visible intervals.
-    first_block = first_keys.amin() // key_block_size
-    last_block = parent_keys.amax() // key_block_size
-    kv_counts = (last_block - first_block + 1).reshape(1)
-    kv_indices = torch.where(
-        key_blocks < kv_counts[0], key_blocks + first_block, 0,
-    )[None, :]
-    live_key_blocks = (key_blocks >= first_block) & (key_blocks <= last_block)
-    q_counts = live_key_blocks.to(torch.int64)
-    q_indices = key_blocks.new_zeros((key_block_count, 1))
+    # BlockMask stores rectangular lists of sparse neighbours. Transfer only
+    # their two maximum degrees once per cover to allocate those lists; never
+    # construct a query-by-key incidence table (even at block resolution).
+    kv_width, q_width = widths.tolist()
+    kv_indices = _epsilon_ztc_attention_indices(first_blocks, kv_counts, kv_width)
+    q_indices = _epsilon_ztc_attention_indices(first_queries, q_counts, q_width)
     parent_sequence_positions = sequence.sequence_positions.index_select(
         0,
         parent_keys,
@@ -148,17 +175,8 @@ def build_epsilon_ztc_cross_attention_mask(
 
     block_mask = BlockMask(
         seq_lengths=(query_count, key_count),
-        kv_num_blocks=kv_counts.to(torch.int32).view(
-            1,
-            1,
-            1,
-        ),
-        kv_indices=kv_indices.to(torch.int32).view(
-            1,
-            1,
-            1,
-            kv_indices.shape[1],
-        ),
+        kv_num_blocks=kv_counts.to(torch.int32).view(1, 1, query_block_count),
+        kv_indices=kv_indices.view(1, 1, query_block_count, kv_width),
         full_kv_num_blocks=None,
         full_kv_indices=None,
         q_num_blocks=q_counts.to(torch.int32).view(
@@ -166,12 +184,7 @@ def build_epsilon_ztc_cross_attention_mask(
             1,
             key_block_count,
         ),
-        q_indices=q_indices.to(torch.int32).view(
-            1,
-            1,
-            key_block_count,
-            q_indices.shape[1],
-        ),
+        q_indices=q_indices.view(1, 1, key_block_count, q_width),
         full_q_num_blocks=None,
         full_q_indices=None,
         BLOCK_SIZE=(query_block_size, key_block_size),
@@ -258,26 +271,20 @@ class EpsilonZTCEstimator(nn.Module):
         ).permute(1, 0, 2)[None]
         key = key_rows.permute(1, 0, 2)[None]
         value = value_rows.permute(1, 0, 2)[None]
-        attended_parts = []
-        for begin in range(0, query.shape[2], self.config.query_block_size):
-            limit = begin + self.config.query_block_size
-            attended_parts.append(self.attention(
-                q=query[:, :, begin:limit],
-                k=key,
-                v=value,
-                block_mask=build_epsilon_ztc_cross_attention_mask(
-                    sequence,
-                    query_start=begin,
-                    query_stop=limit,
-                    context_length=self.config.attention.context_length,
-                    query_block_size=self.config.query_block_size,
-                    key_block_size=self.config.key_block_size,
-                ),
-                positions=[candidates.query_sequence_positions[begin:limit]],
-                kv_positions=[sequence.sequence_positions],
-                preprojected_output_layout="token_major",
-            )[0])
-        attended = torch.cat(attended_parts)
+        attended = self.attention(
+            q=query,
+            k=key,
+            v=value,
+            block_mask=build_epsilon_ztc_cross_attention_mask(
+                sequence,
+                context_length=self.config.attention.context_length,
+                query_block_size=self.config.query_block_size,
+                key_block_size=self.config.key_block_size,
+            ),
+            positions=[candidates.query_sequence_positions],
+            kv_positions=[sequence.sequence_positions],
+            preprojected_output_layout="token_major",
+        )[0]
         parent_states = states.index_select(
             0,
             candidates.parent_key_positions,

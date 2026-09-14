@@ -26,6 +26,7 @@ def main():
     parser.add_argument('--configuration', required=True, type=Path)
     parser.add_argument('--checkpoint', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--device-trace', action='store_true')
     args = parser.parse_args()
     configuration = load_configuration(args.configuration).values
     checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
@@ -36,8 +37,15 @@ def main():
     measurements = []
     weights = configuration['model']['task_basis_loss']
     for repeat in range(2):
+        torch.manual_seed(0)
         profile = cProfile.Profile()
+        device_profile = (torch.profiler.profile(
+            activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
+            record_shapes=True,
+        ) if args.device_trace and repeat == 1 else None)
         torch.cuda.synchronize()
+        if device_profile is not None:
+            device_profile.start()
         profile.enable()
         for population, layout in zip(session.populations, session.layouts, strict=True):
             for coordinate in population.selection_coordinates:
@@ -70,6 +78,16 @@ def main():
                     'backbone_calls': calls, 'objective': float(loss),
                     'selected_coefficient_rows': prepared.packed.encoder.rows.values.shape[0]})
         profile.disable()
+        if device_profile is not None:
+            device_profile.stop()
+            device_profile.export_chrome_trace(str(args.output/'device-trace.json'))
+            (args.output/'device-profile.txt').write_text(
+                device_profile.key_averages(group_by_input_shape=True).table(
+                    sort_by='self_cuda_time_total', row_limit=80))
+        if repeat == 1:
+            torch.save({name: parameter.grad.detach().cpu()
+                        for name, parameter in model.named_parameters()
+                        if parameter.grad is not None}, args.output/'gradients.pt')
         profile.dump_stats(args.output/f'pass-{repeat}.prof')
         output = io.StringIO()
         pstats.Stats(profile, stream=output).sort_stats('cumulative').print_stats(100)
