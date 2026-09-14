@@ -65,6 +65,8 @@ class TextNativeCoverageArena:
         glyph_capacity: int,
     ) -> None:
         if document_capacity > self.document_capacity:
+            self.candidate_capacity = 0
+            self.bound_byte_capacity = 0
             self.document_capacity = max(
                 document_capacity,
                 self.document_capacity * 2,
@@ -123,6 +125,7 @@ class TextNativeCoverageArena:
         self.reduction_workspace = sparse_keyed_segmented_reduction_workspace(
             self.candidate_documents,
             self.candidate_density,
+            self.document_capacity,
         )
 
 
@@ -144,6 +147,7 @@ class TextNativeCoverageArena:
                 middle = (low + high + 1) // 2
                 workspace_bytes = torch.ops.dc_attention.sparse_keyed_segmented_reduce_workspace_bytes(
                     integer.expand(middle), density.expand(middle, 1),
+                    self.document_capacity,
                 )
                 # 64 bytes: candidate and reduced triples/densities.
                 # 40 bytes: retained row index plus FP64 RGB moments; this
@@ -470,8 +474,9 @@ def reduce_authored_text_native_cell_densities(
     reduced_rows = arena.reduced_rows[:candidate_capacity]
     reduced_columns = arena.reduced_columns[:candidate_capacity]
     reduced_density = arena.reduced_density[:candidate_capacity]
-    # The pinned reducer orders (scale, document, ordinal). Bind the native
-    # document as its primary key and native row as its secondary key.
+    # Coverage already consists of source-ordered document intervals. Sort
+    # native row/column keys within those intervals; do not reconstruct them
+    # with a third global sort.
     sparse_keyed_segmented_reduce(
         candidate_rows,
         candidate_documents,
@@ -482,6 +487,11 @@ def reduce_authored_text_native_cell_densities(
         reduced_columns,
         reduced_density,
         arena.reduced_count,
+        torch.tensor(
+            tuple(offset - candidate_base for offset in coverage.document_candidate_offsets),
+            dtype=torch.int64,
+            device=scene.integer_values.device,
+        ),
         arena.reduction_workspace,
     )
     return TextNativeCellDensityRelation(

@@ -1,0 +1,7 @@
+{
+  "imports": [{"merge": "configs/text_support_baseline_20260913.json"}],
+  "name": "text_segmented_hotspots_20260913",
+  "checkpoint": {"directory": "runs/text_segmented_hotspots_20260913"},
+  "telemetry": {"path": "runs/text_segmented_hotspots_20260913/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/text_segmented_hotspots_20260913"}
+}
