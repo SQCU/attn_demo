@@ -676,24 +676,27 @@ def _ragged_lexicographic_order(
 
 
 
-@triton.jit(do_not_specialize=["position_count"])
-def _swap_permute_kernel(
-    positions,
+@triton.jit(do_not_specialize=["position_count", "document_count"])
+def _uniform_race_prefix_kernel(
+    document_offsets,
     cardinalities,
     document_keys,
+    output_documents,
+    output_ranks,
     output,
     position_count,
+    document_count,
     BLOCK: tl.constexpr,
 ):
     offsets = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = offsets < position_count
-    values = tl.load(positions + offsets, mask=live, other=0).to(tl.uint64)
-    cardinality = tl.load(
-        cardinalities + offsets, mask=live, other=1
-    ).to(tl.uint64)
-    document_key = tl.load(
-        document_keys + offsets, mask=live, other=0
-    ).to(tl.uint64)
+    document = find_ragged_segment(document_offsets, document_count, offsets, live)
+    rank = offsets - tl.load(document_offsets + document, live, other=0)
+    values = rank.to(tl.uint64)
+    tl.store(output_documents + offsets, document, live)
+    tl.store(output_ranks + offsets, rank, live)
+    cardinality = tl.load(cardinalities + document, live, other=1).to(tl.uint64)
+    document_key = tl.load(document_keys + document, live, other=0).to(tl.uint64)
     round_salt = tl.full(values.shape, 0x535741500000, tl.uint64)
     pair_salt = tl.full(values.shape, 0x5041495253574150, tl.uint64)
 
@@ -727,30 +730,6 @@ def _swap_permute_kernel(
     tl.store(output + offsets, values, mask=live)
 
 
-def _swap_permute(
-    positions: torch.Tensor,
-    cardinalities: torch.Tensor,
-    document_keys: torch.Tensor,
-) -> torch.Tensor:
-    """Apply a fixed counter-keyed bijection to arbitrary finite domains."""
-
-    result = torch.empty_like(positions)
-    position_count = positions.numel()
-    if position_count == 0:
-        return result
-    _swap_permute_kernel[
-        (triton.cdiv(position_count, _SWAP_BLOCK),)
-    ](
-        positions,
-        cardinalities,
-        document_keys,
-        result,
-        position_count,
-        BLOCK=_SWAP_BLOCK,
-    )
-    return result
-
-
 def _race_counts(
     populations: torch.Tensor,
     budgets: torch.Tensor,
@@ -778,35 +757,24 @@ def _uniform_race_prefix(
     floors = mandatory_row_counts.to(dtype=torch.int64, device=device)
     prefix_counts = _race_counts(document_row_counts, budgets, floors)
     prefix_offsets = exclusive_prefix_offsets(prefix_counts)
-    prefix_documents = packed_owner_ids(prefix_offsets)
-    prefix_positions = torch.arange(
-        prefix_documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    race_ranks = prefix_positions - prefix_offsets.index_select(
-        0,
-        prefix_documents,
-    )
-    row_cardinalities = document_row_counts.index_select(
-        0,
-        prefix_documents,
-    )
+    # One compact count observation supplies the exact output allocation. Do
+    # not expand document populations and random keys to coefficient-row size.
+    count = int(prefix_offsets[-1].item())
+    prefix_documents = torch.empty(count, dtype=torch.int64, device=device)
+    race_ranks = torch.empty_like(prefix_documents)
+    positions = torch.empty_like(prefix_documents)
     identity_keys = mix_uint64(
         mix_uint64(identities)
-        ^ identities.new_tensor(replay_seed)
-        ^ identities.new_tensor(0x554E49464F524D)
-    ).index_select(0, prefix_documents)
-    return RacePrefix(
-        document_offsets=prefix_offsets,
-        document_ids=prefix_documents,
-        complete_row_positions=_swap_permute(
-            race_ranks,
-            row_cardinalities,
-            identity_keys,
-        ),
-        race_ranks=race_ranks,
+        ^ replay_seed
+        ^ 0x554E49464F524D
     )
+    if count:
+        _uniform_race_prefix_kernel[(triton.cdiv(count, _SWAP_BLOCK),)](
+            prefix_offsets, document_row_counts, identity_keys,
+            prefix_documents, race_ranks, positions, count,
+            document_row_counts.shape[0], BLOCK=_SWAP_BLOCK,
+        )
+    return RacePrefix(prefix_offsets, prefix_documents, positions, race_ranks)
 
 
 def _block_race_prefix(

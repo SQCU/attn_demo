@@ -356,7 +356,7 @@ def finalize_fp32_training_gradients_(
     accumulator.finish()
     gradient_norm, gradient_finite = accumulator.norm_and_finiteness()
     finite_scale = (
-        gradient_norm.new_tensor(training_optimizer.maximum_gradient_norm)
+        training_optimizer.maximum_gradient_norm
         / gradient_norm.clamp_min(1.0e-12)
     ).clamp_max(1.0)
     torch._foreach_mul_(
