@@ -1,0 +1,56 @@
+{
+  "scope": "actual optimizer telemetry; first update separated; warm intervals include checkpoint work",
+  "limitations": "short runs, no confidence interval; wallclock learning rates prevent later-step numerical equivalence claims",
+  "runs": [
+    {
+      "name": "text_iteration_baseline_20260914",
+      "telemetry": "runs/text_iteration_baseline_20260914/training.jsonl",
+      "updates": 4,
+      "first_update_seconds": 76.07598254829645,
+      "first_update_loss": 6971775.0,
+      "warm_intervals": [
+        {
+          "seconds": 20.801516314037144,
+          "documents": 640
+        },
+        {
+          "seconds": 17.388072813861072,
+          "documents": 640
+        },
+        {
+          "seconds": 20.13788011483848,
+          "documents": 640
+        }
+      ],
+      "warm_mean_seconds": 19.4424897475789,
+      "warm_documents_per_second": 32.91759483014241,
+      "warm_throughput_ratio_to_baseline": 1.0,
+      "first_loss_relative_difference_to_baseline": 0.0
+    },
+    {
+      "name": "text_iteration_streamlined_20260914",
+      "telemetry": "runs/text_iteration_streamlined_20260914/training.jsonl",
+      "updates": 4,
+      "first_update_seconds": 82.63016219530255,
+      "first_update_loss": 6971680.5,
+      "warm_intervals": [
+        {
+          "seconds": 15.191395429894328,
+          "documents": 640
+        },
+        {
+          "seconds": 15.031441213563085,
+          "documents": 640
+        },
+        {
+          "seconds": 14.981689797714353,
+          "documents": 640
+        }
+      ],
+      "warm_mean_seconds": 15.068175480390588,
+      "warm_documents_per_second": 42.47362269127292,
+      "warm_throughput_ratio_to_baseline": 1.290301521433763,
+      "first_loss_relative_difference_to_baseline": 1.3554654302526975e-05
+    }
+  ]
+}

@@ -161,12 +161,14 @@ def build_epsilon_ztc_cross_attention_mask(
     )
 
     query_terminal, key_terminal = parent_keys.new_tensor((query_count, key_count)).unbind()
+    last_query = query_terminal - 1
+    last_key = key_terminal - 1
 
     def mask_mod(_batch, _head, query_index, key_index):
         query_live = query_index < query_terminal
         key_live = key_index < key_terminal
-        safe_query = query_index.clamp_max(query_terminal - 1)
-        safe_key = key_index.clamp_max(key_terminal - 1)
+        safe_query = query_index.clamp_max(last_query)
+        safe_key = key_index.clamp_max(last_key)
         same_document = (
             query_documents[safe_query]
             == sequence.document_ids[safe_key]
