@@ -1,0 +1,132 @@
+[
+  {
+    "identities": [
+      859,
+      735
+    ],
+    "target_rmse": 0.3725938591006954,
+    "target_identical": false,
+    "reconstruction_rmse": 0.01272648213099266,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      859,
+      1022
+    ],
+    "target_rmse": 0.37795739519127947,
+    "target_identical": false,
+    "reconstruction_rmse": 0.01083536638421845,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      859,
+      924
+    ],
+    "target_rmse": 0.3729260025056812,
+    "target_identical": false,
+    "reconstruction_rmse": 0.020117717132214975,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      859,
+      121
+    ],
+    "target_rmse": 0.34403097431848967,
+    "target_identical": false,
+    "reconstruction_rmse": 0.017661939985597584,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      735,
+      1022
+    ],
+    "target_rmse": 0.34463790904460057,
+    "target_identical": false,
+    "reconstruction_rmse": 0.011005675257049981,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      735,
+      924
+    ],
+    "target_rmse": 0.31034023756624285,
+    "target_identical": false,
+    "reconstruction_rmse": 0.01484347397758299,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      735,
+      121
+    ],
+    "target_rmse": 0.3488323628408293,
+    "target_identical": false,
+    "reconstruction_rmse": 0.015223778253901954,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      795,
+      927
+    ],
+    "target_rmse": 0.3575112709639348,
+    "target_identical": false,
+    "reconstruction_rmse": 0.013627245261060674,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      795,
+      892
+    ],
+    "target_rmse": 0.3455921715191709,
+    "target_identical": false,
+    "reconstruction_rmse": 0.01061701788732056,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      1022,
+      924
+    ],
+    "target_rmse": 0.3389832782751199,
+    "target_identical": false,
+    "reconstruction_rmse": 0.018231911626691844,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      1022,
+      121
+    ],
+    "target_rmse": 0.34624246931685215,
+    "target_identical": false,
+    "reconstruction_rmse": 0.016590801961539652,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      924,
+      121
+    ],
+    "target_rmse": 0.26290621279631243,
+    "target_identical": false,
+    "reconstruction_rmse": 0.010521759369183044,
+    "reconstruction_identical": false
+  },
+  {
+    "identities": [
+      927,
+      892
+    ],
+    "target_rmse": 0.359012710629714,
+    "target_identical": false,
+    "reconstruction_rmse": 0.01100335823828212,
+    "reconstruction_identical": false
+  }
+]
