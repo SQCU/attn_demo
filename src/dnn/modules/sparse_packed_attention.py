@@ -131,6 +131,27 @@ def _sparse_packed_local_causal_block_tensor_program(
     )
 
 
+def partition_sparse_attention_neighbors(
+    counts: torch.Tensor,
+    indices: torch.Tensor,
+    full: torch.Tensor,
+    neighbor_count: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Compact proven-full and boundary tiles in bounded neighbour lists."""
+
+    valid = torch.arange(indices.shape[1], device=indices.device)[None, :] < counts[:, None]
+    full = valid & full
+    partial = valid & ~full
+    partial_indices = torch.where(partial, indices, neighbor_count).sort(dim=-1).values
+    full_indices = torch.where(full, indices, neighbor_count).sort(dim=-1).values
+    return (
+        partial.sum(dim=-1).to(torch.int32),
+        torch.where(partial_indices < neighbor_count, partial_indices, 0),
+        full.sum(dim=-1).to(torch.int32),
+        torch.where(full_indices < neighbor_count, full_indices, 0),
+    )
+
+
 def _partition_attention_tiles(
     counts: torch.Tensor,
     indices: torch.Tensor,
@@ -154,10 +175,8 @@ def _partition_attention_tiles(
     last_row = document_ids.shape[0] - 1
     q0, q1 = query_start.clamp_max(last_row), query_end.clamp_max(last_row)
     k0, k1 = key_start.clamp_max(last_row), key_end.clamp_max(last_row)
-    valid = torch.arange(width, device=indices.device)[None, :] < counts[:, None]
     full = (
-        valid
-        & (query_end < terminal)
+        (query_end < terminal)
         & (key_end < terminal)
         & (document_ids[q0] == document_ids[q1])
         & (document_ids[q0] == document_ids[k0])
@@ -165,16 +184,7 @@ def _partition_attention_tiles(
         & ((positions[q0] - positions[k1]) >= 0)
         & ((positions[q1] - positions[k0]) < local_window)
     )
-    partial = valid & ~full
-    # Sort only bounded sparse neighbour lists, never token-pair relations.
-    partial_indices = torch.where(partial, indices, block_count).sort(dim=-1).values
-    full_indices = torch.where(full, indices, block_count).sort(dim=-1).values
-    return (
-        partial.sum(dim=-1).to(torch.int32),
-        torch.where(partial_indices < block_count, partial_indices, 0),
-        full.sum(dim=-1).to(torch.int32),
-        torch.where(full_indices < block_count, full_indices, 0),
-    )
+    return partition_sparse_attention_neighbors(counts, indices, full, block_count)
 
 
 @torch.compile(fullgraph=True, dynamic=True)

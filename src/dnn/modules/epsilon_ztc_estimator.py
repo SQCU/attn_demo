@@ -29,6 +29,7 @@ from .projected_attention_config import (
     ProjectedAttentionConfig,
     configured_projected_attention,
 )
+from .sparse_packed_attention import partition_sparse_attention_neighbors
 
 
 class EpsilonZTCEstimatorConfig(NamedTuple):
@@ -128,6 +129,43 @@ def _epsilon_ztc_attention_indices(
     ).to(torch.int32)
 
 
+@torch.compile(fullgraph=True, dynamic=True)
+def _partition_epsilon_ztc_attention_tiles(
+    counts: torch.Tensor,
+    indices: torch.Tensor,
+    first_keys: torch.Tensor,
+    parent_keys: torch.Tensor,
+    key_count: int,
+    query_block_size: int,
+    key_block_size: int,
+    *,
+    transpose: bool,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Prove complete tile visibility from monotone candidate intervals."""
+
+    owners = torch.arange(counts.shape[0], device=indices.device)[:, None]
+    query_blocks, key_blocks = (indices, owners) if transpose else (owners, indices)
+    query_start = query_blocks.to(torch.int64) * query_block_size
+    query_end = query_start + query_block_size - 1
+    key_start = key_blocks.to(torch.int64) * key_block_size
+    key_end = key_start + key_block_size - 1
+    query_count = parent_keys.shape[0]
+    q0 = query_start.clamp_max(query_count - 1)
+    q1 = query_end.clamp_max(query_count - 1)
+    # first_keys already includes the source-document boundary. If a query
+    # tile straddles documents, its latest first key exceeds its earliest
+    # parent and the common visible interval is empty.
+    full = (
+        (query_end < query_count)
+        & (key_end < key_count)
+        & (key_start >= first_keys[q1])
+        & (key_end <= parent_keys[q0])
+    )
+    neighbor_count = (-(-query_count // query_block_size) if transpose
+                      else -(-key_count // key_block_size))
+    return partition_sparse_attention_neighbors(counts, indices, full, neighbor_count)
+
+
 def build_epsilon_ztc_cross_attention_mask(
     sequence: EpsilonZTCAttentionContext,
     *,
@@ -155,6 +193,14 @@ def build_epsilon_ztc_cross_attention_mask(
     kv_width, q_width = widths.tolist()
     kv_indices = _epsilon_ztc_attention_indices(first_blocks, kv_counts, kv_width)
     q_indices = _epsilon_ztc_attention_indices(first_queries, q_counts, q_width)
+    kv_counts, kv_indices, full_kv_counts, full_kv_indices = _partition_epsilon_ztc_attention_tiles(
+        kv_counts, kv_indices, first_keys, parent_keys, key_count,
+        query_block_size, key_block_size, transpose=False,
+    )
+    q_counts, q_indices, full_q_counts, full_q_indices = _partition_epsilon_ztc_attention_tiles(
+        q_counts, q_indices, first_keys, parent_keys, key_count,
+        query_block_size, key_block_size, transpose=True,
+    )
     parent_sequence_positions = sequence.sequence_positions.index_select(
         0,
         parent_keys,
@@ -188,16 +234,16 @@ def build_epsilon_ztc_cross_attention_mask(
         seq_lengths=(query_count, key_count),
         kv_num_blocks=kv_counts.to(torch.int32).view(1, 1, query_block_count),
         kv_indices=kv_indices.view(1, 1, query_block_count, kv_width),
-        full_kv_num_blocks=None,
-        full_kv_indices=None,
+        full_kv_num_blocks=full_kv_counts.view(1, 1, query_block_count),
+        full_kv_indices=full_kv_indices.view(1, 1, query_block_count, kv_width),
         q_num_blocks=q_counts.to(torch.int32).view(
             1,
             1,
             key_block_count,
         ),
         q_indices=q_indices.view(1, 1, key_block_count, q_width),
-        full_q_num_blocks=None,
-        full_q_indices=None,
+        full_q_num_blocks=full_q_counts.view(1, 1, key_block_count),
+        full_q_indices=full_q_indices.view(1, 1, key_block_count, q_width),
         BLOCK_SIZE=(query_block_size, key_block_size),
         mask_mod=mask_mod,
     )
