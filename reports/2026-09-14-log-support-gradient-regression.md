@@ -70,6 +70,29 @@ The hard-coded four-column Haar kernel stride is reached through source-local
 layouts in this evaluator and has not been established as a live mixed-source
 failure. It is not claimed as the explanation or changed speculatively.
 
-The matched corrected ten-minute run is `text_ocr_backbone_10min_r3_20260914`.
-Its OCR result remains pending. The gradient correction alone does not establish
-recovered text, recovered historical throughput, or four-source acceptance.
+The matched corrected ten-minute run is `text_ocr_backbone_10min_r3_20260914`,
+executed from `4417a079b70fa1a3479b64b5f9188d468f6e37a8` on the same H200.
+It retains the same model initialization, readable input identities, source,
+physical/optimizer batches (320/640), and 600-second budget.
+
+| Checkpoint | Model-state seconds | Updates / documents | Coefficient MSE | OCR normalized edit distance | Exact strings |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial | 0 | 0 / 0 | 0.5656968893 | 1.0 | 0 / 8 |
+| In budget | 519.7963 | 2 / 1280 | 0.4070120179 | 1.0 | 0 / 8 |
+| Outside budget | 791.2331 | 3 / 1920 | 0.3186919166 | 1.0 | 0 / 8 |
+
+All output OCR strings remain empty. In-budget MSE is essentially the same as
+the earlier 0.4062677090. After the third, out-of-budget update, MSE is 14.49%
+lower than the earlier 0.3727067994. That later improvement cannot be credited
+to the strict ten-minute score. Update-completion telemetry reports 264.9288,
+527.1975, and 791.2309 seconds; the last update rate is 2.42394 documents/s.
+The checkpoint timestamp precedes its publication cost; the in-budget update
+also completed before the 600-second deadline.
+
+[Retained OCR trajectory](../figures/training_evidence/text_ocr_backbone_10min_r3_20260914/ocr_summary/ocr_wallclock.json)
+and [in-budget output pages](../figures/training_evidence/text_ocr_backbone_10min_r3_20260914/ocr_summary/ocr_pages.png)
+show that the repeated colored-grid failure persists. This corrects one measured
+training pathology; it does not establish recovered text, recovered historical
+throughput, or four-source acceptance. No additional source row-routing or
+Haar inverse defect was confirmed in this review. The remaining reconstruction
+failure must not be described as fixed.

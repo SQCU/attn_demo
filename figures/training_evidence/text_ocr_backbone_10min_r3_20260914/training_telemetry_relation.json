@@ -1,0 +1,58 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-14T07:36:39.389763+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "b4470a1db50024a38d211d03743d1ad1f79845c724e7f75b2d601b39805f7ae3",
+  "telemetry": "runs/text_ocr_backbone_10min_r3_20260914/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        264.92878933250904,
+        527.1974688004702,
+        791.2309198006988
+      ],
+      "mean": [
+        2.415743497007203,
+        2.440245633974691,
+        2.42393529143944
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        264.92878933250904,
+        527.1974688004702,
+        791.2309198006988
+      ],
+      "mean": [
+        234.82640075683594,
+        237.05618286132812,
+        231.11231994628906
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        264.92878933250904,
+        527.1974688004702,
+        791.2309198006988
+      ],
+      "mean": [
+        0.0,
+        0.00850190007062806,
+        -0.022511779823814512
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/text_ocr_backbone_10min_r3_20260914/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/text_ocr_backbone_10min_r3_20260914/training_overview.png",
+  "latest_training_step": 3,
+  "latest_training_seconds": 791.2309198006988
+}

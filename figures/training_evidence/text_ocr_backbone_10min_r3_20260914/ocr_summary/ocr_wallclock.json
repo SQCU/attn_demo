@@ -1,0 +1,97 @@
+{
+  "comparison": "error after synthesis and OCR",
+  "cohort_source_identities": [
+    121,
+    735,
+    795,
+    859,
+    892,
+    924,
+    927,
+    1022
+  ],
+  "reports": [
+    "figures/training_evidence/text_ocr_backbone_10min_r3_20260914/haar_tinystories/initial/eval.json",
+    "figures/training_evidence/text_ocr_backbone_10min_r3_20260914/haar_tinystories/middle/eval.json",
+    "figures/training_evidence/text_ocr_backbone_10min_r3_20260914/haar_tinystories/final/eval.json"
+  ],
+  "trajectory": [
+    {
+      "optimizer_updates_with_source_by_source": {
+        "haar_tinystories": 0
+      },
+      "next_microbatch_ordinal": 0,
+      "step": 0,
+      "training_seconds": 0.0,
+      "presented_documents": 0,
+      "presented_documents_by_source": {
+        "haar_tinystories": 0
+      },
+      "ocr_documents": 8,
+      "readable_input_documents": 8,
+      "ocr_failures": 0,
+      "normalized_edit_distance": 1.0,
+      "character_error_rate": 1.0,
+      "exact_string_matches": 0,
+      "mean_coefficient_mse": 0.5656968892876431
+    },
+    {
+      "optimizer_updates_with_source_by_source": {
+        "haar_tinystories": 2
+      },
+      "next_microbatch_ordinal": 1280,
+      "step": 2,
+      "training_seconds": 519.7962972307578,
+      "presented_documents": 1280,
+      "presented_documents_by_source": {
+        "haar_tinystories": 1280
+      },
+      "ocr_documents": 8,
+      "readable_input_documents": 8,
+      "ocr_failures": 0,
+      "normalized_edit_distance": 1.0,
+      "character_error_rate": 1.0,
+      "exact_string_matches": 0,
+      "mean_coefficient_mse": 0.40701201793128056
+    },
+    {
+      "optimizer_updates_with_source_by_source": {
+        "haar_tinystories": 3
+      },
+      "next_microbatch_ordinal": 1920,
+      "step": 3,
+      "training_seconds": 791.2330608228222,
+      "presented_documents": 1920,
+      "presented_documents_by_source": {
+        "haar_tinystories": 1920
+      },
+      "ocr_documents": 8,
+      "readable_input_documents": 8,
+      "ocr_failures": 0,
+      "normalized_edit_distance": 1.0,
+      "character_error_rate": 1.0,
+      "exact_string_matches": 0,
+      "mean_coefficient_mse": 0.3186919165726676
+    }
+  ],
+  "budget_seconds": 600.0,
+  "last_completed_checkpoint_within_budget": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_tinystories": 2
+    },
+    "next_microbatch_ordinal": 1280,
+    "step": 2,
+    "training_seconds": 519.7962972307578,
+    "presented_documents": 1280,
+    "presented_documents_by_source": {
+      "haar_tinystories": 1280
+    },
+    "ocr_documents": 8,
+    "readable_input_documents": 8,
+    "ocr_failures": 0,
+    "normalized_edit_distance": 1.0,
+    "character_error_rate": 1.0,
+    "exact_string_matches": 0,
+    "mean_coefficient_mse": 0.40701201793128056
+  }
+}
