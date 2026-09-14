@@ -33,8 +33,14 @@ def main():
             "warm_mean_seconds": statistics.mean(item["seconds"] for item in intervals),
             "warm_documents_per_second": documents / elapsed,
         })
+    matched_count = min(len(item["warm_intervals"]) for item in observations)
     baseline = observations[0]
     for item in observations:
+        matched = item["warm_intervals"][:matched_count]
+        item["matched_warm_mean_seconds"] = statistics.mean(row["seconds"] for row in matched)
+        item["matched_warm_documents_per_second"] = (
+            sum(row["documents"] for row in matched) / sum(row["seconds"] for row in matched)
+        )
         item["warm_throughput_ratio_to_baseline"] = (
             item["warm_documents_per_second"] / baseline["warm_documents_per_second"]
         )
@@ -46,12 +52,13 @@ def main():
     (args.output / "comparison.json").write_text(json.dumps({
         "scope": "actual optimizer telemetry; first update separated; warm intervals include checkpoint work",
         "limitations": "short runs, no confidence interval; wallclock learning rates prevent later-step numerical equivalence claims",
+        "matched_warm_update_count": matched_count,
         "runs": observations,
     }, indent=2) + "\n")
     fig, axes = plt.subplots(1, 2, figsize=(12, 4), layout="constrained")
     names = [item["name"].removeprefix("text_iteration_").removesuffix("_20260914") for item in observations]
-    for axis, field, title in zip(axes, ("first_update_seconds", "warm_mean_seconds"),
-                                  ("First optimizer update (seconds)", "Warm optimizer update (seconds)")):
+    for axis, field, title in zip(axes, ("first_update_seconds", "matched_warm_mean_seconds"),
+                                  ("First optimizer update (seconds)", f"First {matched_count} warm updates: mean seconds")):
         bars = axis.bar(names, [item[field] for item in observations])
         axis.bar_label(bars, fmt="%.2f")
         axis.set_title(title)
