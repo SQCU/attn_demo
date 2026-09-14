@@ -1,6 +1,7 @@
 {
   "scope": "actual optimizer telemetry; first update separated; warm intervals include checkpoint work",
   "limitations": "short runs, no confidence interval; wallclock learning rates prevent later-step numerical equivalence claims",
+  "matched_warm_update_count": 2,
   "runs": [
     {
       "name": "text_iteration_baseline_20260914",
@@ -24,6 +25,8 @@
       ],
       "warm_mean_seconds": 19.4424897475789,
       "warm_documents_per_second": 32.91759483014241,
+      "matched_warm_mean_seconds": 19.094794563949108,
+      "matched_warm_documents_per_second": 33.51698798626079,
       "warm_throughput_ratio_to_baseline": 1.0,
       "first_loss_relative_difference_to_baseline": 0.0
     },
@@ -49,8 +52,45 @@
       ],
       "warm_mean_seconds": 15.068175480390588,
       "warm_documents_per_second": 42.47362269127292,
+      "matched_warm_mean_seconds": 15.111418321728706,
+      "matched_warm_documents_per_second": 42.352080153836,
       "warm_throughput_ratio_to_baseline": 1.290301521433763,
       "first_loss_relative_difference_to_baseline": 1.3554654302526975e-05
+    },
+    {
+      "name": "text_iteration_intervals_20260914",
+      "telemetry": "runs/text_iteration_intervals_20260914/training.jsonl",
+      "updates": 6,
+      "first_update_seconds": 49.763042661361396,
+      "first_update_loss": 6971659.0,
+      "warm_intervals": [
+        {
+          "seconds": 14.819346903823316,
+          "documents": 640
+        },
+        {
+          "seconds": 13.563994156196713,
+          "documents": 640
+        },
+        {
+          "seconds": 13.711272456683218,
+          "documents": 640
+        },
+        {
+          "seconds": 17.00912682339549,
+          "documents": 640
+        },
+        {
+          "seconds": 18.515954667702317,
+          "documents": 640
+        }
+      ],
+      "warm_mean_seconds": 15.523939001560212,
+      "warm_documents_per_second": 41.22665001039219,
+      "matched_warm_mean_seconds": 14.191670530010015,
+      "matched_warm_documents_per_second": 45.09687556842883,
+      "warm_throughput_ratio_to_baseline": 1.25241987524074,
+      "first_loss_relative_difference_to_baseline": 1.6638517450720942e-05
     },
     {
       "name": "text_iteration_flash_warm_20260914",
@@ -70,6 +110,8 @@
       ],
       "warm_mean_seconds": 11.01103893853724,
       "warm_documents_per_second": 58.123488943453026,
+      "matched_warm_mean_seconds": 11.01103893853724,
+      "matched_warm_documents_per_second": 58.123488943453026,
       "warm_throughput_ratio_to_baseline": 1.765727090432189,
       "first_loss_relative_difference_to_baseline": 3.9588196693094654e-05
     }

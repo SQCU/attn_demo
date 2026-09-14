@@ -36,6 +36,28 @@ Machine-readable observations: `figures/training_evidence/iteration_comparison_2
 1. Dynamo lifted an unused symbolic tensor length into the scalar mask closure. DCA revision `8f6fd040fe8573101234033787f1c765f9d02536` removes only unused captured operands at its existing compilation boundary, preserving dynamic tensor shapes and the mask expression. Flash compilation passed the earlier symbolic-capture rejection after this change.
 2. DFT bundled its modified expert kernel package as `quack`, the same import and operator namespace installed by Flash's upstream dependency. Installing Flash overwrote `configured_tile_family` and prevented even the Triton model from starting. DFT revision `401707ffd9043257d8af50fc27628d7dcee1c948` moves its single bundled implementation to `dft_quack`, including operator registrations and callers. Upstream `quack-kernels` now has distinct ownership. No installation-order workaround or alternative expert implementation remains.
 3. Flash's captured-buffer lowering rejects `gather`, and rejects scalar-only subtraction on its realized captured buffers. Shared masks now use supported indexing and compute terminal-minus-one once outside the scalar program. These were compiler integration failures before any Flash optimizer update, not successful speed measurements.
-4. Field-head cover construction rebuilt geometry and coefficient intersections, edge identities and document offsets which neither head consumed. The named projection now returns only the five consumed positional tensors. The source-side censored sequence and its identities remain intact; only the unused intermediate work is removed. This correction is subsequent to the measured Triton arm and needs its own successful runtime observation.
+4. Field-head cover construction rebuilt geometry and coefficient intersections, edge identities and document offsets which neither head consumed. The named projection now returns only the three consumed positional tensors: key event positions, parent key positions and query event positions. Source-side sequence identities remain intact. The accepted-parent interval includes the document boundary and already proves same-document membership and causal event order, so the mask no longer reloads document IDs or event positions per pair. Explicit event positions still reach RoPE.
+5. Field-head masks classified every tile as partial. Full visibility now follows from the intersection of the queries' monotone visible intervals: `key_start >= first_key[last_query]` and `key_end <= parent_key[first_query]`, excluding terminal padding. One shared sparse-neighbour partitioner serves self-attention and field-head masks. The classifier visits bounded sparse neighbour lists, never a dense token-pair table.
 
-Failed Flash attempts retain distinct logs and source commits. No Flash speedup or recovered OCR learning is established by this report yet. Full local collection and further runtime evaluation remain active work.
+## Backend control and matched update observations
+
+Flash completed a full optimizer update at runtime `e2656b3d`. Cold first-update time was 132.084 seconds and whole-run time 150.733 seconds; the profiler recorded 76.930 seconds in ten CuTe compiler calls. There was no within-budget optimizer update and therefore no budget checkpoint in this cold run. The completed in-flight update is retained in middle/final checkpoints.
+
+The repeated Flash run (`bab9f7bf`) completed three updates at 98.808, 110.013 and 120.830 seconds. Its first update still incurred 63.740 seconds in ten compiler calls: the cache did **not** remove process-start compilation. The two warm intervals were 11.204 and 10.818 seconds.
+
+The final Triton control (`d03e6c69`) executes the same simplified intervals/full-tile dataflow with only the declared backend changed. It completed six updates. Compare the same first two warm update ordinals in every arm:
+
+| Actual configured trainer | Mean seconds / 640 documents | Documents / second |
+| --- | ---: | ---: |
+| Original Triton baseline | 19.095 | 33.517 |
+| Schedule + checkpoint changes, Triton | 15.111 | 42.352 |
+| Simplified field context and masks, Triton | 14.192 | 45.097 |
+| Same final dataflow, Flash | 11.011 | 58.123 |
+
+The matched observations show **42.3% less update time / 1.73× throughput** overall. The interval simplification improves the matched Triton window by 6.1%; Flash further reduces that window by 22.4%. These are short observed comparisons, not confidence intervals. Later Triton intervals rose to 17.009 and 18.516 seconds; all intervals remain in the JSON. Different wallclock learning-rate trajectories, sampled documents and expert routing can affect later cadence.
+
+Startup is a separate result. Final Triton's first update took 49.763 seconds, while repeated Flash took 98.808 seconds. Within the 120-second training budgets, final Triton retained five updates and repeated Flash retained two, with each completing one further in-flight update. Flash's better warm cadence does not make it the short-run winner. Portable defaults continue to select Triton.
+
+The obsolete objective-gradient probe called a removed private trainer signature and retained a separate gradient-only execution path. It has been deleted; its prior evidence and executed source commits remain preserved. The live profiling command observes the ordinary training policy.
+
+Failed Flash attempts retain distinct logs and source commits. Initial snapshots have been verified locally; remaining trained checkpoint collection and reconstruction evaluation are ongoing. No sub-second update or recovered OCR learning is established by these timing observations.
