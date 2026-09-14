@@ -182,6 +182,8 @@ def summarize(reports, output):
             'relative_response': math.sqrt(group['difference_squared_norm']/group['pair_energy'])
                 if group['pair_energy'] else None})
     write_json_atomic(output/'summary.json', {'stages': stage_summary, 'reconstruction': reconstruction}, indent=2)
+    if not stage_summary:
+        return
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -195,8 +197,7 @@ def summarize(reports, output):
     stages += sorted({stage for stage, _ in groups if stage.startswith('decoder.layer_') and stage.endswith('.output')},
                      key=lambda stage: int(stage.split('_')[1].split('.')[0]))
     stages += ['decoder.refined_unembedding.output', 'reconstructed_coefficients']
-    arms = ['identical_repeat', 'coefficient_negation', 'coefficient_double', 'coefficient_sign_scramble',
-            'coefficient_zero', 'latent_zero', 'latent_row_permutation', 'metadata_zero']
+    arms = list(dict.fromkeys(row['arm'] for row in stage_summary))
     index = {(row['stage'], row['arm']): row for row in stage_summary}
     matrix = np.array([[index[stage, arm]['relative_response'] or 0. for arm in arms] for stage in stages])
     fig, ax = plt.subplots(figsize=(11, 12), constrained_layout=True)
@@ -255,9 +256,7 @@ def measure(args):
                     'signal_squared_norm': float(signal.double().square().sum()),
                     'metadata_token_count': tokens.numel(),
                     'metadata_sha256': hashlib.sha256(tokens.view(torch.uint8).numpy().tobytes()).hexdigest()})
-            for arm in ['reference', 'identical_repeat', 'coefficient_negation', 'coefficient_double',
-                        'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero',
-                        'latent_row_permutation', 'metadata_zero']:
+            for arm in ['reference', *args.interventions]:
                 observation.begin(arm)
                 rows = encoding.document.rows
                 values = _intervened_values(rows.values, arm)
@@ -366,6 +365,11 @@ def main():
     parser.add_argument('--checkpoint', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--sample-count', type=int, default=8192)
+    interventions = ['identical_repeat', 'coefficient_negation', 'coefficient_double',
+                     'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero',
+                     'latent_row_permutation', 'metadata_zero']
+    parser.add_argument('--interventions', nargs='*', choices=interventions, default=interventions,
+                        help='Named counterfactuals after the reference; empty selects reference and correspondence only')
     measure(parser.parse_args())
 
 
