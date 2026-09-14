@@ -64,6 +64,9 @@ runs/**/eval.best.json
 runs/**/eval.final.json
 runs/mpsae_bandwidth/**
 runs/remote_experiments/**
+# In-progress transfer storage; completed artifacts retain their normal paths.
+**/.rsync-partial/
+runs/**/.cuda_profile.nsys-rep.*
 # TorchInductor's machine-local compiled programs are regenerated from the
 # committed source and accelerator target.
 runs/**/torchinductor_cache*/**
