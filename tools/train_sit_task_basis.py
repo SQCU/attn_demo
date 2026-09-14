@@ -585,12 +585,26 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                         optimizer_updates_with_source_by_source[
                             member.name
                         ] += 1
+            torch.cuda.synchronize(device)
             elapsed = time.perf_counter() - started
             checkpoint_progress.update(
                 step=step,
                 training_seconds=elapsed,
                 presented_documents=presented,
             )
+            if elapsed <= maximum_seconds:
+                publish_task_basis_checkpoint(
+                    checkpoint_publication,
+                    "budget",
+                    model.state_dict(),
+                    optimizer.state_dict(),
+                    **checkpoint_progress,
+                    optimizer_updates_with_source_by_source=dict(
+                        optimizer_updates_with_source_by_source
+                    ),
+                    next_microbatch_ordinal=presented,
+                )
+                elapsed = time.perf_counter() - started
             match middle_checkpoint_due(
                 saved_middle, elapsed, maximum_seconds
             ):
