@@ -24,6 +24,10 @@ from src.data.header import (
     PackedBasisEncoderPackets,
     PackedBasisRows,
     PackedCoefficientPreconditioning,
+    coefficient_patch_members,
+    prepare_coefficient_patches,
+    pack_coefficient_patch_values,
+    unpack_coefficient_patch_values,
     PackedCoefficientPopulationSigma,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
     SUMMARY_INTRINSIC_RVQ_TOKEN_COUNT_COLUMN,
@@ -31,6 +35,7 @@ from src.data.header import (
     TaskBasisNormalizedSpanExecution,
     basis_complete_row_membership,
     basis_graph_field_document_relation,
+    basis_geometry_with_ordering,
     coefficient_population_sigmas,
     exclusive_prefix_offsets,
     grouped_sum,
@@ -113,6 +118,7 @@ class _CapacityOwnedTransformerWorkspace(NamedTuple):
 def _task_basis_geometry_target(
     packet: BasisEncoderTensorPacket,
     sparsity_token_counts: torch.Tensor,
+    coefficients_per_patch: int,
 ) -> PackedIntegerDescriptorRows:
     """Form the exact integer header transmitted by this packet."""
 
@@ -126,8 +132,9 @@ def _task_basis_geometry_target(
         summary_positions,
         SUMMARY_REALIZED_RVQ_TOKEN_COUNT_COLUMN,
     ] = sparsity_token_counts[:, 1]
-    return packet.metadata_img._replace(
-        values=geometry_values,
+    return basis_geometry_with_ordering(
+        packet.metadata_img._replace(values=geometry_values), coefficients_per_patch,
+        packet.rows.layout.document_ids, packet.rows.layout.complete_row_positions,
     )
 
 
@@ -136,6 +143,7 @@ def _project_basis_rows(
     projection_family_ids: torch.Tensor,
     coarsest_projection: "ConfiguredProjection",
     refined_projection: "ConfiguredProjection",
+    output_lane_count: int,
 ) -> torch.Tensor:
     row_positions = torch.arange(
         values.shape[0],
@@ -148,16 +156,16 @@ def _project_basis_rows(
     refined_positions = row_positions[
         projection_family_ids == REFINED_BASIS_ROW_PROJECTION_FAMILY_ID
     ]
-    projected = torch.empty_like(values)
+    projected = values.new_empty(values.shape[0], output_lane_count)
     projected.index_copy_(
         0,
         coarsest_positions,
-        coarsest_projection(values.index_select(0, coarsest_positions)),
+        coarsest_projection(values.index_select(0, coarsest_positions), output_lane_count),
     )
     projected.index_copy_(
         0,
         refined_positions,
-        refined_projection(values.index_select(0, refined_positions)),
+        refined_projection(values.index_select(0, refined_positions), output_lane_count),
     )
     return projected
 
@@ -189,15 +197,26 @@ def embed_task_basis_rows(
     values: torch.Tensor,
     layout: PackedBasisLayout,
 ) -> torch.Tensor:
-    """Apply explicit row ``c_in`` and shared graph-stage projection scatter."""
+    """Normalize source rows, pack Morton locations, and project once per patch."""
 
-    return _embed_task_basis_row_values(
-        model,
-        values,
-        layout.rows.valid_counts,
-        layout.projection_family_ids,
-        layout.population_sigma_positions,
-        layout.population_sigma,
+    patches = prepare_coefficient_patches(
+        layout.rows.document_ids, layout.rows.document_offsets,
+        layout.rows.complete_row_positions, layout.projection_family_ids,
+        layout.rows.root_span_positions, layout.rows.refinement_stages,
+        model.config.coefficients_per_patch,
+    )
+    normalized = _normalized_task_basis_values(
+        values, layout.rows.valid_counts, layout.population_sigma_positions,
+        layout.population_sigma, model.encoder.coarsest_basis_row_embedding.weight.dtype,
+    )
+    packed = pack_coefficient_patch_values(
+        normalized, layout.rows.valid_counts, patches.row_patch_positions,
+        patches.row_slots, patches.document_ids.shape[0], patches.coefficients_per_patch,
+    )
+    return _project_basis_rows(
+        packed, patches.projection_family_ids,
+        model.encoder.coarsest_basis_row_embedding,
+        model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
     )
 
 
@@ -208,52 +227,28 @@ def _embed_task_basis_row_values(
     projection_family_ids: torch.Tensor,
     population_sigma_positions: torch.Tensor,
     population_sigma: PackedCoefficientPopulationSigma,
+    complete_row_positions: torch.Tensor,
 ) -> torch.Tensor:
-    """Own the production coefficient row embedding over aligned operands."""
+    """Embed a censored individual contribution at its production patch slot.
 
-    coarsest_projection = model.encoder.coarsest_basis_row_embedding
-    padded = F.pad(
-        _normalized_task_basis_values(
-            values,
-            valid_counts,
-            population_sigma_positions,
-            population_sigma,
-            coarsest_projection.weight.dtype,
-        ),
-        (0, model.config.hidden_dim - values.shape[1]),
+    Epsilon queries can expose different members of the same patch at different
+    times. They must never receive a future member through an aggregated key.
+    These keys use the same patch matrix columns as the full production input.
+    """
+
+    normalized = _normalized_task_basis_values(
+        values, valid_counts, population_sigma_positions, population_sigma,
+        model.encoder.coarsest_basis_row_embedding.weight.dtype,
+    )
+    packed = pack_coefficient_patch_values(
+        normalized, valid_counts, torch.arange(values.shape[0], device=values.device),
+        complete_row_positions % model.config.coefficients_per_patch,
+        values.shape[0], model.config.coefficients_per_patch,
     )
     return _project_basis_rows(
-        padded,
-        projection_family_ids,
-        coarsest_projection,
-        model.encoder.refined_basis_row_embedding,
+        packed, projection_family_ids, model.encoder.coarsest_basis_row_embedding,
+        model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
     )
-
-
-def _unembed_normalized_task_basis_rows(
-    model: "TaskBasisSpectralTokenizer",
-    hidden: torch.Tensor,
-    layout: PackedBasisLayout,
-) -> torch.Tensor:
-    """Emit normalized coefficient rows before the literal ``c_out``."""
-
-    coarsest_projection = model.decoder.coarsest_basis_row_unembedding
-    return _project_basis_rows(
-        hidden.to(dtype=coarsest_projection.weight.dtype),
-        layout.projection_family_ids,
-        coarsest_projection,
-        model.decoder.refined_basis_row_unembedding,
-    )
-
-
-def _select_task_basis_scalar_lanes(
-    normalized: torch.Tensor,
-    valid_counts: torch.Tensor,
-    lane_positions: torch.Tensor,
-) -> torch.Tensor:
-    selected = normalized.index_select(1, lane_positions).to(torch.float32)
-    live = lane_positions[None, :] < valid_counts[:, None]
-    return torch.where(live, selected, torch.zeros_like(selected))
 
 
 def task_basis_decoder_span_execution(
@@ -296,11 +291,18 @@ def execute_task_basis_autoembedding(
         packet.population_sigma,
         torch.float32,
     )
+    patches = prepare_coefficient_patches(
+        packet.document_ids, packet.document_offsets, packet.complete_row_positions,
+        packet.projection_family_ids, packet.root_span_positions, packet.refinement_stages,
+        model.config.coefficients_per_patch,
+    )
+    packed_values = pack_coefficient_patch_values(
+        normalized_target_values.to(model.encoder.coarsest_basis_row_embedding.weight.dtype),
+        packet.valid_counts, patches.row_patch_positions, patches.row_slots,
+        patches.document_ids.shape[0], patches.coefficients_per_patch,
+    )
     normalized = autoembed_coefficient_row_live_prefixes(
-        normalized_target_values.to(
-            dtype=model.encoder.coarsest_basis_row_embedding.weight.dtype,
-        ),
-        packet.projection_family_ids,
+        packed_values, patches.projection_family_ids,
         model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding,
         model.decoder.coarsest_basis_row_unembedding,
@@ -309,11 +311,10 @@ def execute_task_basis_autoembedding(
     return TaskBasisNormalizedSpanExecution(
         packet=packet,
         normalized_target_values=normalized_target_values,
-        normalized_output_values=_select_task_basis_scalar_lanes(
-            normalized,
-            packet.valid_counts,
-            torch.arange(packet.values.shape[1], device=normalized.device),
-        ),
+        normalized_output_values=unpack_coefficient_patch_values(
+            normalized, packet.valid_counts, patches.row_patch_positions,
+            patches.row_slots, patches.coefficients_per_patch,
+        ).to(torch.float32),
     )
 
 
@@ -520,6 +521,7 @@ def encode_task_basis_metadata(
     rows = _task_basis_geometry_target(
         packet,
         sparsity_token_counts,
+        model.config.coefficients_per_patch,
     )
     geometry = _encode_task_basis_geometry(model, rows)
     literal = _concatenate_document_token_sequences(
@@ -622,50 +624,29 @@ def encode_epsilon_ztc_geometry(
 ) -> PackedTokenDocuments:
     """Encode target-free geometry through the production metadata RVQ."""
 
-    encoded = _encode_task_basis_geometry(model, rows)
+    empty = rows.document_row_offsets.new_empty(0)
+    encoded = _encode_task_basis_geometry(model, basis_geometry_with_ordering(
+        rows, model.config.coefficients_per_patch, empty, empty,
+    ))
     return PackedTokenDocuments(
         encoded.token_ids,
         encoded.document_token_offsets,
     )
 
 
-def _literal_token_document_prefix(
-    token_ids: torch.Tensor,
-    document_offsets: torch.Tensor,
-    prefix_counts: torch.Tensor,
-) -> PackedTokenDocuments:
-    documents = packed_owner_ids(document_offsets)
-    local_ordinals = (
-        torch.arange(token_ids.shape[0], device=token_ids.device)
-        - document_offsets.index_select(0, documents)
-    )
-    retained = local_ordinals < prefix_counts.index_select(0, documents)
-    return PackedTokenDocuments(
-        token_ids=token_ids[retained],
-        document_offsets=exclusive_prefix_offsets(prefix_counts),
-    )
-
-
 def _prepare_epsilon_ztc_encoding(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
-    metadata: PackedTaskBasisMetadataTokens,
     *,
     physical_row_capacity: int,
 ) -> PreparedEpsilonZTCEncoding:
     """Retain the compact geometry/body relation shared by shallow A and B."""
 
     rate = packet.rate_observations
+    geometry_tokens = encode_epsilon_ztc_geometry(model, packet.metadata_img)
     relation = prepare_epsilon_ztc_relation(
-        packet,
-        metadata.geometry_token_counts,
-        rate.observed,
-        rate.sampled_log_epsilon,
-    )
-    geometry_tokens = _literal_token_document_prefix(
-        metadata.token_ids,
-        metadata.document_token_offsets,
-        metadata.geometry_token_counts,
+        packet, geometry_tokens.document_offsets.diff(),
+        rate.observed, rate.sampled_log_epsilon,
     )
     causal_layout = prepare_causal_layout(
         relation.sequence.document_ids,
@@ -697,15 +678,37 @@ def prepare_task_basis_document_encoding(
 
     packet = packed.encoder
     metadata = encode_task_basis_metadata(model, packet)
+    patches = prepare_coefficient_patches(
+        packet.content_layout.rows.document_ids, packet.content_layout.rows.document_offsets,
+        packet.content_layout.rows.complete_row_positions,
+        packet.content_layout.projection_family_ids,
+        packet.content_layout.rows.root_span_positions, packet.content_layout.rows.refinement_stages,
+        model.config.coefficients_per_patch,
+    )
+    complete_patches = prepare_coefficient_patches(
+        packet.complete_layout.rows.document_ids, packet.complete_layout.rows.document_offsets,
+        packet.complete_layout.rows.complete_row_positions,
+        packet.complete_layout.projection_family_ids,
+        packet.complete_layout.rows.root_span_positions, packet.complete_layout.rows.refinement_stages,
+        model.config.coefficients_per_patch,
+    )
+    selected_complete_patch_positions = complete_patches.row_patch_positions.index_select(
+        0, packet.content_layout.complete_row_storage_positions.index_select(
+            0, patches.row_offsets[:-1],
+        ),
+    )
     literal_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
-        packet.content_layout.rows.document_offsets,
+        patches.document_offsets,
     )
     document = PreparedTaskBasisEncoding(
         metadata_tokens=metadata,
         layout=packet.content_layout,
         complete_layout=packet.complete_layout,
         rows=packet.rows,
+        patches=patches,
+        complete_patches=complete_patches,
+        selected_complete_patch_positions=selected_complete_patch_positions,
         complete_row_route=packed.complete_row_route,
         value_scalar_capacity=packet.rows.values.shape[1],
         sequence_layout=literal_layout,
@@ -720,7 +723,6 @@ def prepare_task_basis_document_encoding(
     epsilon_ztc = _prepare_epsilon_ztc_encoding(
         model,
         packet,
-        metadata,
         physical_row_capacity=physical_row_capacity,
     )
     return TaskBasisEncoding(
@@ -789,17 +791,12 @@ def materialize_task_basis_encoder_span(
             positions.literal_row_positions,
         )
     )
-    body_layout = select_basis_layout_positions(
-        prepared.layout,
-        positions.continuous_row_positions,
+    coefficient_positions, _ = coefficient_patch_members(
+        prepared.patches, positions.continuous_row_positions,
     )
+    body_layout = select_basis_layout_positions(prepared.layout, coefficient_positions)
     body_rows = embed_task_basis_rows(
-        model,
-        prepared.rows.values.index_select(
-            0,
-            positions.continuous_row_positions,
-        ),
-        body_layout,
+        model, prepared.rows.values.index_select(0, coefficient_positions), body_layout,
     )
     raw_rows = model.encoder.metadata_embedding.weight.new_empty(
         span.input_physical_positions.shape[0],
@@ -860,16 +857,14 @@ def materialize_epsilon_ztc_key_rows(
     )
     match layout:
         case PackedBasisLayout() as basis_layout:
-            coefficient_embedding = embed_task_basis_rows(
-                model,
-                coefficient_values.index_select(
-                    0,
-                    coefficient.source_positions,
-                ),
-                select_basis_layout_positions(
-                    basis_layout,
-                    coefficient.source_positions,
-                ),
+            positions = coefficient.source_positions
+            coefficient_embedding = _embed_task_basis_row_values(
+                model, coefficient_values.index_select(0, positions),
+                basis_layout.rows.valid_counts.index_select(0, positions),
+                basis_layout.projection_family_ids.index_select(0, positions),
+                basis_layout.population_sigma_positions.index_select(0, positions),
+                basis_layout.population_sigma,
+                basis_layout.rows.complete_row_positions.index_select(0, positions),
             )
         case None:
             positions = coefficient.source_positions
@@ -884,6 +879,7 @@ def materialize_epsilon_ztc_key_rows(
                     0, positions
                 ),
                 coefficient_rows.population_sigma,
+                coefficient_rows.complete_row_positions.index_select(0, positions),
             )
     raw_rows = model.encoder.metadata_embedding.weight.new_empty(
         key_physical_positions.shape[0],
@@ -1211,7 +1207,7 @@ def _prepare_task_basis_document_decoding(
     metadata = prepared.metadata_tokens
     sequence_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
-        prepared.complete_layout.rows.document_offsets,
+        prepared.complete_patches.document_offsets,
     )
     causal_layout = prepare_causal_layout(
         sequence_layout.document_ids,
@@ -1234,6 +1230,7 @@ def _prepare_task_basis_document_decoding(
     )
     return TaskBasisDocumentDecoding(
         complete_layout=prepared.complete_layout,
+        patches=prepared.complete_patches,
         metadata_tokens=metadata,
         sequence_layout=sequence_layout,
         causal_layout=causal_layout,
@@ -1257,19 +1254,11 @@ def _prepare_task_basis_encoder_dependency(
         decoder_span.input_physical_positions,
     )
     body_ordinals = decoder_positions.continuous_row_positions
-    complete_storage_positions = (
-        prepared_decoding.complete_layout.complete_row_storage_positions
+    membership = packed_sorted_relation_intersection(
+        prepared_encoding.selected_complete_patch_positions, body_ordinals,
     )
-    target_storage_positions = complete_storage_positions.index_select(
-        0,
-        body_ordinals,
-    )
-    membership = basis_complete_row_membership(
-        prepared_decoding.complete_row_route.selected_membership,
-        target_storage_positions,
-    )
-    decoder_body_positions = membership.request_positions
-    encoder_body_positions = membership.member_positions
+    decoder_body_positions = membership.query_positions
+    encoder_body_positions = membership.source_positions
     encoder_order = torch.argsort(encoder_body_positions, stable=True)
     ordered_encoder_positions = encoder_body_positions.index_select(
         0,
@@ -1384,24 +1373,23 @@ def decode_task_basis_document_span(
         0,
         owned_positions.continuous_physical_positions,
     )
-    owned_layout = select_basis_layout_positions(
-        complete_layout,
-        owned_positions.continuous_row_positions,
+    patch_positions = owned_positions.continuous_row_positions
+    coefficient_positions, patch_owners = coefficient_patch_members(
+        prepared.patches, patch_positions,
     )
-    normalized = _unembed_normalized_task_basis_rows(
-        model,
-        owned_hidden_rows,
-        owned_layout,
+    owned_layout = select_basis_layout_positions(complete_layout, coefficient_positions)
+    normalized = _project_basis_rows(
+        owned_hidden_rows.to(model.decoder.coarsest_basis_row_unembedding.weight.dtype),
+        prepared.patches.projection_family_ids.index_select(0, patch_positions),
+        model.decoder.coarsest_basis_row_unembedding,
+        model.decoder.refined_basis_row_unembedding,
+        prepared.value_scalar_capacity * model.config.coefficients_per_patch,
     )
-    source_lane_positions = torch.arange(
-        prepared.value_scalar_capacity,
-        device=normalized.device,
-    )
-    normalized_values = _select_task_basis_scalar_lanes(
-        normalized,
-        owned_layout.rows.valid_counts,
-        source_lane_positions,
-    )
+    normalized_values = unpack_coefficient_patch_values(
+        normalized, owned_layout.rows.valid_counts, patch_owners,
+        prepared.patches.row_slots.index_select(0, coefficient_positions),
+        model.config.coefficients_per_patch,
+    ).to(torch.float32)
     return TaskBasisDecoderSpanOutput(
         layout=owned_layout,
         normalized_values=normalized_values,

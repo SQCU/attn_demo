@@ -1159,6 +1159,7 @@ type metadata =
 type rootedCoefficient =
   { temporalPrecedenceKey : temporalPrecedenceKey
   , sourceRootOrdinal : ordinal
+  , completeRowPosition : int
   , coefficient : coefficient
   }
 
@@ -1206,6 +1207,7 @@ fun compareRootedCoefficients
       schedule
       ({ temporalPrecedenceKey = leftKey
        , sourceRootOrdinal = leftOrdinal
+       , completeRowPosition = _
        , coefficient =
            ({ refinementStage = leftStage
             , mortonPath = leftPath
@@ -1215,6 +1217,7 @@ fun compareRootedCoefficients
        } : rootedCoefficient,
        { temporalPrecedenceKey = rightKey
        , sourceRootOrdinal = rightOrdinal
+       , completeRowPosition = _
        , coefficient =
            ({ refinementStage = rightStage
             , mortonPath = rightPath
@@ -1259,12 +1262,6 @@ fun dense ({weight, bias} : affine) input =
     (fn (row, offset) => offset + dot (Vector.sub (weight, row), input))
     bias
 
-fun padH hiddenDim input =
-  Vector.tabulate
-    (hiddenDim,
-     fn index =>
-       if index < Vector.length input then Vector.sub (input, index) else 0.0)
-
 fun prefix count input =
   Vector.tabulate (count, fn index => Vector.sub (input, index))
 
@@ -1275,6 +1272,7 @@ type coefficientAffinePair =
 
 type coefficientAffines =
   { hiddenDim : int
+  , coefficientsPerPatch : int
   , coarsest : coefficientAffinePair
   , refined : coefficientAffinePair
   }
@@ -1285,12 +1283,6 @@ fun coefficientAffinePairForFamily
   case projectionFamily of
       CoarsestProjection => coarsest
     | RefinedProjection => refined
-
-fun coefficientAffinePairForRow affines
-      (({refinementStage, ...}, _) : coefficient) =
-  coefficientAffinePairForFamily
-    affines
-    (coefficientProjectionFamilyForStage refinementStage)
 
 fun applyCoefficientCIn populationSigmas (coefficient : coefficient) =
   let
@@ -1306,46 +1298,91 @@ fun applyCoefficientCOut populationSigmas coefficient normalizedValues =
     Vector.map (fn value => sigma * value) normalizedValues
   end
 
-fun embedCoefficient
-      (affines as {hiddenDim, ...} : coefficientAffines)
-      populationSigmas
-      coefficient =
-  dense
-    (#embedding (coefficientAffinePairForRow affines coefficient))
-    (padH hiddenDim (applyCoefficientCIn populationSigmas coefficient))
+(** User correction, 2026-09-14: eight coefficient locations per patch by
+ * default, not one coefficient per projection. Complete Morton ordinals and
+ * patch slots survive selection. Channels remain cell-major value lanes. *)
+fun coefficientPatches ({coefficientsPerPatch = k, ...} : coefficientAffines)
+      (rows : rootedCoefficient list) =
+  let
+    fun key ({completeRowPosition, sourceRootOrdinal, temporalPrecedenceKey, coefficient, ...} : rootedCoefficient) =
+      (completeRowPosition div k, sourceRootOrdinal, temporalPrecedenceKey,
+       #refinementStage (coefficientLayout coefficient),
+       coefficientProjectionFamilyForStage
+         (#refinementStage (coefficientLayout coefficient)))
+    fun build ([], current, reversed) =
+          List.rev (if List.null current then reversed else List.rev current :: reversed)
+      | build (row :: rest, [], reversed) = build (rest, [row], reversed)
+      | build (row :: rest, current as first :: _, reversed) =
+          if key row = key first then build (rest, row :: current, reversed)
+          else build (rest, [row], List.rev current :: reversed)
+  in build (rows, [], []) end
 
-fun unembedNormalizedCoefficient
-      affines
-      ((layout as {refinementStage, validCount, ...}, _) : coefficient)
-      hidden =
-  ( layout
-  ,
-      prefix
-        validCount
-        (dense
-          (#unembedding
-            (coefficientAffinePairForFamily
-              affines
-              (coefficientProjectionFamilyForStage refinementStage)))
-          hidden)
-  )
+fun denseRectangle count ({weight, bias} : affine) input =
+  Vector.tabulate (count, fn row =>
+    Vector.sub (bias, row) + dot
+      (prefix (Vector.length input) (Vector.sub (weight, row)), input))
+
+fun patchAffinePair affines (patch : rootedCoefficient list) =
+  coefficientAffinePairForFamily affines
+    (coefficientProjectionFamilyForStage
+      (#refinementStage (coefficientLayout (#coefficient (hd patch)))))
+
+fun normalizedPatchValues
+      ({coefficientsPerPatch = k, ...} : coefficientAffines)
+      populationSigmas (patch : rootedCoefficient list) =
+  let
+    val channels = #validCount (coefficientLayout (#coefficient (hd patch)))
+    fun value scalarPosition =
+      case List.find
+        (fn ({completeRowPosition, ...} : rootedCoefficient) =>
+          completeRowPosition mod k = scalarPosition div channels) patch of
+          NONE => 0.0
+        | SOME {coefficient, ...} =>
+            Vector.sub (applyCoefficientCIn populationSigmas coefficient,
+                        scalarPosition mod channels)
+  in Vector.tabulate (k * channels, value) end
+
+fun embedCoefficientPatch (affines as {hiddenDim, ...} : coefficientAffines)
+      populationSigmas patch =
+  denseRectangle hiddenDim (#embedding (patchAffinePair affines patch))
+    (normalizedPatchValues affines populationSigmas patch)
+
+fun rootedCoefficientWithValues
+      ({temporalPrecedenceKey, sourceRootOrdinal, completeRowPosition, coefficient}
+       : rootedCoefficient) values =
+  { temporalPrecedenceKey = temporalPrecedenceKey
+  , sourceRootOrdinal = sourceRootOrdinal
+  , completeRowPosition = completeRowPosition
+  , coefficient = (coefficientLayout coefficient, values)
+  }
+
+fun unembedNormalizedCoefficientPatch
+      (affines as {coefficientsPerPatch = k, ...} : coefficientAffines)
+      (patch : rootedCoefficient list) hidden =
+  let
+    val channels = #validCount (coefficientLayout (#coefficient (hd patch)))
+    val values = denseRectangle (k * channels)
+      (#unembedding (patchAffinePair affines patch)) hidden
+  in List.map
+    (fn row as {completeRowPosition, ...} : rootedCoefficient =>
+      rootedCoefficientWithValues row
+        (Vector.tabulate (channels, fn lane =>
+          Vector.sub (values, (completeRowPosition mod k) * channels + lane))))
+    patch
+  end
 
 fun restoreCoefficient populationSigmas (coefficient : coefficient) =
   ( coefficientLayout coefficient
-  , applyCoefficientCOut
-      populationSigmas
-      coefficient
-      (coefficientValues coefficient)
+  , applyCoefficientCOut populationSigmas coefficient (coefficientValues coefficient)
   )
 
-fun unembedCoefficient affines populationSigmas coefficient hidden =
-  restoreCoefficient
-    populationSigmas
-    (unembedNormalizedCoefficient affines coefficient hidden)
-
-fun autoembedCoefficient affines populationSigmas coefficient =
-  unembedCoefficient affines populationSigmas coefficient
-    (embedCoefficient affines populationSigmas coefficient)
+fun autoembedCoefficientPatch affines populationSigmas patch =
+  List.map
+    (fn row as {coefficient, ...} : rootedCoefficient =>
+      rootedCoefficientWithValues row
+        (applyCoefficientCOut populationSigmas coefficient (coefficientValues coefficient)))
+    (unembedNormalizedCoefficientPatch affines patch
+      (embedCoefficientPatch affines populationSigmas patch))
 
 fun headerRVQTokens
       ({ metadataImageTokens
@@ -1387,10 +1424,8 @@ fun headerRVQTokensAtRate
   @ takePrefix realizedCount realizedGraphTokens
 
 fun bodyCoefficientEmbeddings affines populationSigmas rootedCoefficients =
-  List.map
-    (fn ({coefficient, ...} : rootedCoefficient) =>
-      embedCoefficient affines populationSigmas coefficient)
-    rootedCoefficients
+  List.map (embedCoefficientPatch affines populationSigmas)
+    (coefficientPatches affines rootedCoefficients)
 
 (** The header occurs once.  A temporal key names one availability class;
  * equal-key roots share the stage-major frontier.  Consequently stage is
@@ -1458,15 +1493,9 @@ fun autoembedDocument
       ({metadata, graph, coefficients} : basisDocument) =
   { metadata = metadata
   , graph = graph
-  , coefficients =
-      List.map
-        (fn {temporalPrecedenceKey, sourceRootOrdinal, coefficient} =>
-          { temporalPrecedenceKey = temporalPrecedenceKey
-          , sourceRootOrdinal = sourceRootOrdinal
-          , coefficient =
-              autoembedCoefficient affines populationSigmas coefficient
-          })
-        coefficients
+  , coefficients = List.concat
+      (List.map (autoembedCoefficientPatch affines populationSigmas)
+        (coefficientPatches affines coefficients))
   }
 
 (** Autoembedding evidence is coefficient-native.  The exact same reduction

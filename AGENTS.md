@@ -135,6 +135,17 @@ serialization.
 
 ## Representation and sequence invariants
 
+> "there is no specification which ever asked for 'single coefficient per projection' inputs. use a standard config which is similar to the jpeg 8x8 dct or whatever (8 coefficients per patch) as an a priori configuration."
+>
+> — User, 2026-09-14
+
+The default shared neural projection packs eight coefficient locations per patch.
+Source rows retain individual identities for selection, preconditioning, loss and
+synthesis; they are not individual attention tokens. Packing and unembedding use
+the same complete Morton ordinals and document-local channel stride. The exact
+ordering law, patch size and selected ordinal intervals belong in metadata-img.
+This correction supersedes the earlier single-row pad-to-H interpretation.
+
 A raster amplitude, Haar coefficient, chirplet coefficient, Fourier
 coefficient, and learned coordinate are sampled representations with declared
 support, resolution, normalization, and boundary laws. Primary error belongs
@@ -165,7 +176,7 @@ Every geometry declares total support rank `R > 0` and temporal rank
 `0 <= T <= R`; axes `[0,T)` are temporal and `[T,R)` are non-temporal support.
 Channels are coefficient value lanes, never axes, branches, fixed model width,
 or attention-context multipliers. Basis orientation is an explicit row address.
-Every neural coefficient row meets the shared boundary at H rank.
+Every neural coefficient patch meets the shared boundary at H rank.
 
 > “instead of treating this like a choice ablate it from the architecture entirely and stop supporting fixed channel count architectures at all. i do not want the 'option' to bloat a context dim by a constant multiple in any SELF ATTENTION USING ARCHITECTURE WHERE THE COST OF MULTIPLYING CONTEXT IS STRICTLY QUADRATIC”
 >

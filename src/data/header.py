@@ -92,6 +92,12 @@ from .text_requested_haar import (
     TextHaarTransform,
 )
 from .basis_geometry import (
+    basis_geometry_selected_row_positions,
+    basis_geometry_with_ordering,
+    BASIS_GEOMETRY_ORDERING_RECORD,
+    BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD,
+    SUMMARY_ORDERING_RECORD_COUNT_COLUMN,
+    SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN,
     stacked_axis_records,
     BASIS_GEOMETRY_AXIS_RECORD,
     BASIS_GEOMETRY_SUMMARY_RECORD,
@@ -139,6 +145,13 @@ from .source_sampling import (
     right_closed_counter_uniforms,
     right_closed_counter_uniforms_tl,
     unsigned_remainder,
+)
+from .coefficient_patches import (
+    PackedCoefficientPatches,
+    coefficient_patch_members,
+    pack_coefficient_patch_values,
+    prepare_coefficient_patches,
+    unpack_coefficient_patch_values,
 )
 from .basis_rows import (
     BasisCompleteRowMembershipIndex,
@@ -427,6 +440,17 @@ from .haar_coefficient_source import (
 
 
 __all__ = [
+    "basis_geometry_selected_row_positions",
+    "basis_geometry_with_ordering",
+    "BASIS_GEOMETRY_ORDERING_RECORD",
+    "BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD",
+    "SUMMARY_ORDERING_RECORD_COUNT_COLUMN",
+    "SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN",
+    "PackedCoefficientPatches",
+    "coefficient_patch_members",
+    "pack_coefficient_patch_values",
+    "prepare_coefficient_patches",
+    "unpack_coefficient_patch_values",
     "box_muller_normal",
     "aligned_ragged_cartesian_product_positions",
     "coordinate_uniforms",

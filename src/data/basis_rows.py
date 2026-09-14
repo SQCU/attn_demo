@@ -134,9 +134,9 @@ class PackedBasisRows(NamedTuple):
 
     ``values`` stores only the source coefficient's scalar coordinates.
     ``valid_counts`` names the meaningful prefix when documents have different
-    channel counts.  Zero-extension to model rank belongs exclusively to the
-    shared coefficient embedding; it is not source storage, a learned type,
-    channel table, orientation pack, or task axis.  Addresses remain explicit
+    channel counts. The shared coefficient embedding packs eight locations
+    into each neural token by default; source rows retain individual identities.
+    Carrier capacity is not a learned type, channel table or task axis.  Addresses remain explicit
     and are never inferred by the model from values or width.
     ``complete_row_positions`` retains each selected row's ordinal in its
     source-authored complete relation. It is alignment storage, not a token,

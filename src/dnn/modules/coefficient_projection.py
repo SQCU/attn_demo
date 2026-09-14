@@ -9,6 +9,20 @@ from de_fault_transformer.factorized_projection import ConfiguredProjection
 from .coefficient_projection_triton import apply_coefficient_row_affines
 
 
+class CoefficientPatchProjection(ConfiguredProjection):
+    """Production affine over only the live input/output rectangle.
+
+    H is parameter capacity, not an instruction to allocate zero carrier
+    lanes. Calling the module retains ordinary hooks and parameter ownership.
+    """
+
+    def forward(self, values: torch.Tensor, output_lane_count: int) -> torch.Tensor:
+        return F.linear(
+            values, self.weight[:output_lane_count, :values.shape[1]],
+            None if self.bias is None else self.bias[:output_lane_count],
+        )
+
+
 def initialize_coefficient_projection_biases_(
     *projections: ConfiguredProjection,
 ) -> None:
@@ -83,6 +97,7 @@ def autoembed_coefficient_row_live_prefixes(
 
 
 __all__ = [
+    "CoefficientPatchProjection",
     "autoembed_coefficient_row_live_prefixes",
     "initialize_coefficient_projection_biases_",
 ]

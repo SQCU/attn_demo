@@ -13,6 +13,63 @@ from codec.task_basis_checkpoint_state import load_task_basis_checkpoint, task_b
 from codec.sit_task_basis_checkpoint_evaluation import open_task_basis_checkpoint_evaluation_session, evaluate_checkpoint_in_session
 from src.artifact_publication import write_json_atomic
 
+from codec.task_basis_experiment import resolve_pdf_runtime
+from codec.task_basis_source_operations import prepare_task_basis_sources, pack_task_basis_sources
+from src.data.header import (
+    TaskBasisSource, prepare_coefficient_patches, pack_coefficient_patch_values,
+    unpack_coefficient_patch_values, basis_geometry_selected_row_positions,
+)
+from src.dnn.modules.task_basis_operations import (
+    prepare_task_basis_document_encoding, decode_task_basis_geometry,
+)
+
+
+def measure_patch_correspondence(session):
+    """Measure reversible packing and transmitted identities on real source rows."""
+    observations = []
+    for population, layout in zip(session.populations, session.layouts, strict=True):
+        for coordinate in population.selection_coordinates:
+            prepared = pack_task_basis_sources(prepare_task_basis_sources(
+                (TaskBasisSource(population.member, population.source, population.plan),),
+                (layout,), *coordinate,
+                resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf),
+                session.device, maximum_rows_per_cover=session.physical_row_capacity,
+                value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
+                retain_terminal_source_form=False,
+            ))
+            packet = prepared.packed.encoder
+            rows = packet.rows
+            patches = prepare_coefficient_patches(
+                rows.layout.document_ids, rows.layout.document_offsets,
+                rows.layout.complete_row_positions, packet.content_layout.projection_family_ids,
+                rows.layout.root_span_positions, rows.layout.refinement_stages,
+                session.model.config.coefficients_per_patch,
+            )
+            packed = pack_coefficient_patch_values(
+                rows.values, rows.layout.valid_counts, patches.row_patch_positions,
+                patches.row_slots, patches.document_ids.shape[0], patches.coefficients_per_patch,
+            )
+            recovered = unpack_coefficient_patch_values(
+                packed, rows.layout.valid_counts, patches.row_patch_positions,
+                patches.row_slots, patches.coefficients_per_patch,
+            )
+            encoding = prepare_task_basis_document_encoding(
+                session.model, prepared.packed, physical_row_capacity=session.physical_row_capacity,
+            )
+            decoded = decode_task_basis_geometry(session.model, encoding.document.metadata_tokens)
+            documents, ordinals = basis_geometry_selected_row_positions(decoded)
+            observations.append({
+                'source': population.member.name,
+                'coefficient_rows': rows.values.shape[0],
+                'neural_patches': patches.document_ids.shape[0],
+                'coefficients_per_patch': patches.coefficients_per_patch,
+                'packing_squared_error': (recovered.double() - rows.values.double()).square().sum().item(),
+                'transmitted_selected_row_count': ordinals.shape[0],
+                'selected_ordinal_distance': (ordinals - rows.layout.complete_row_positions).abs().sum().item(),
+                'selected_document_distance': (documents - rows.layout.document_ids).abs().sum().item(),
+            })
+    return observations
+
 
 class ConditioningObservations:
     def __init__(self, names):
@@ -58,6 +115,9 @@ def main():
     checkpoint = load_task_basis_checkpoint(args.checkpoint.resolve(), task_basis_checkpoint_policy(configuration))
     session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name="cuda:0")
     model = session.model
+    with torch.no_grad():
+        correspondence = measure_patch_correspondence(session)
+    write_json_atomic(args.output, {"checkpoint": str(args.checkpoint), "patch_correspondence": correspondence}, indent=2)
     stages = {name: module for name, module in model.named_modules() if name in (
         "encoder.coarsest_basis_row_embedding", "encoder.refined_basis_row_embedding",
         "encoder.backbone", "encoder.latent_projection", "decoder.latent_embedding",
@@ -77,7 +137,7 @@ def main():
             handle.remove()
     for handle in handles:
         handle.remove()
-    write_json_atomic(args.output, {"checkpoint": str(args.checkpoint), "reports": reports, "observations": observations.records}, indent=2)
+    write_json_atomic(args.output, {"checkpoint": str(args.checkpoint), "patch_correspondence": correspondence, "reports": reports, "observations": observations.records}, indent=2)
 
 
 if __name__ == "__main__":

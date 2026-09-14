@@ -22,11 +22,29 @@ and therefore share one stage-major frontier. No value inside a span selects
 an embedder, unembedder, basis, metric, evaluator, or model path.
 The source and model configuration select those functions before execution.
 
-Every sequence row has model rank H. Runtime coefficient channels are the
-codomain/value lanes of one basis row and are zero-extended to H immediately
-before the shared coefficient embedding. They are not refinement axes, Morton
-digits, or graph branches; they never multiply attention context and never
-select a parameter bank.
+Every neural sequence row has model rank H. The shared projection consumes a
+patch of coefficient locations, with `coefficients_per_patch = 8` in the base
+configuration. Source coefficient rows remain distinct for selection, population
+preconditioning, loss and synthesis. They are not individual attention tokens.
+
+> "there is no specification which ever asked for 'single coefficient per projection' inputs. use a standard config which is similar to the jpeg 8x8 dct or whatever (8 coefficients per patch) as an a priori configuration."
+>
+> — User, 2026-09-14
+
+A patch groups present rows with the same document, root, refinement stage and
+`complete_row_position // K`; slot is `complete_row_position % K`. Root and
+stage boundaries keep availability classes and ancestor levels separate. A
+partial patch retains its vacant slots. Every scalar uses the cell-major lane
+`slot * document_channel_count + channel`; a batch's carrier width never changes
+this address. Normalize each coefficient before packing, project the live
+`K*C -> H` rectangle, and unembed through `H -> K*C` before gathering the exact
+same source rows. Do not allocate H-wide zero input lanes or compute discarded
+output lanes. Standalone autoembedding composes these production patch affines.
+
+The epsilon estimator's censored keys represent individual available
+contributions through their actual production patch matrix columns. Combining
+future patch members into those keys would leak the censored target. Its source
+edge relation remains distinct from the encoder/decoder patch sequence.
 
 ## Geometry header
 
@@ -45,6 +63,14 @@ exact document `support_rms` computed under that law. It is not a network
 preconditioning operand or a second support authority. The prologue is
 followed by source-declared axis records, refinement-stage records, and exact
 integer source-synthesis operand rows.
+An ordering record additionally declares generalized Morton ordering version 1
+and the patch packing version and size. Exact selected complete-ordinal
+interval records recover which source rows occupy the sparse input patches;
+they use integer residual framing, not the lossy graph RVQ. Existing axis and
+refinement-event records carry the actual mixed-radix digit schedule. These
+records are literal attention context in both full backbones. The epsilon
+estimator receives the ordering declaration without selection intervals.
+
 Their local record tags parse the grammar of the source-selected synthesis
 functional; they cannot select that functional or any model path. A 231-axis
 document therefore has more geometry records than a two-axis document without

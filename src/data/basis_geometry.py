@@ -25,6 +25,8 @@ BASIS_GEOMETRY_SUMMARY_RECORD = 1
 BASIS_GEOMETRY_AXIS_RECORD = 2
 BASIS_GEOMETRY_REFINEMENT_STAGE_EVENT_RECORD = 3
 BASIS_GEOMETRY_SOURCE_RECORD = 4
+BASIS_GEOMETRY_ORDERING_RECORD = 5
+BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD = 6
 
 BASIS_GEOMETRY_RECORD_TAG_COLUMN = 0
 
@@ -38,6 +40,8 @@ SUMMARY_REFINEMENT_STAGE_COUNT_COLUMN = 10
 SUMMARY_REFINEMENT_STAGE_EVENT_COUNT_COLUMN = 11
 SUMMARY_SOURCE_RECORD_COUNT_COLUMN = 12
 SUMMARY_ADDRESS_COLUMN_COUNT_COLUMN = 13
+SUMMARY_ORDERING_RECORD_COUNT_COLUMN = 14
+SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN = 15
 
 AXIS_LOCAL_ORDINAL_COLUMN = 1
 AXIS_EXTENT_COLUMN = 2
@@ -217,6 +221,60 @@ def summary_positions(geometry: PackedIntegerDescriptorRows) -> torch.Tensor:
     return geometry.document_row_offsets[:-1]
 
 
+def basis_geometry_with_ordering(
+    geometry: PackedIntegerDescriptorRows,
+    coefficients_per_patch: int,
+    selected_document_ids: torch.Tensor,
+    selected_complete_row_positions: torch.Tensor,
+) -> PackedIntegerDescriptorRows:
+    """Prefix exact Morton/patch grammar and run-coded selected correspondence.
+
+    Ordering version 1 means temporal key, stage, stable root ordinal,
+    generalized Morton prefix, then explicit non-refinable coordinates. The
+    existing axis/event records carry its ordered mixed-radix digit schedule.
+    Patch version 1 groups complete ordinal // K, split by source root and refinement stage;
+    slot = ordinal % K and scalar lane = slot * document channel count + lane.
+    Selection intervals are (complete ordinal start, count), never lossy RVQ
+    estimates. They use the geometry codec's exact residual framing.
+    """
+
+    selected = selected_complete_row_positions
+    begins = torch.cat((
+        torch.ones_like(selected[:1], dtype=torch.bool),
+        (selected_document_ids[1:] != selected_document_ids[:-1])
+        | (selected[1:] != selected[:-1] + 1),
+    )).nonzero().flatten()
+    ends = torch.cat((begins[1:], begins.new_tensor((selected.shape[0],))))
+    interval_documents = selected_document_ids.index_select(0, begins)
+    document_count = geometry.document_row_offsets.shape[0] - 1
+    interval_counts = torch.bincount(interval_documents, minlength=document_count)
+    interval_offsets = exclusive_prefix_offsets(interval_counts)
+    old_counts = geometry.document_row_offsets.diff()
+    offsets = exclusive_prefix_offsets(old_counts + 1 + interval_counts)
+    values = geometry.values.new_zeros(
+        geometry.values.shape[0] + document_count + begins.shape[0],
+        geometry.values.shape[1],
+    )
+    owners = packed_owner_ids(geometry.document_row_offsets)
+    local = packed_owner_local_positions(geometry.document_row_offsets, owners)
+    values.index_copy_(0, offsets.index_select(0, owners) + local, geometry.values)
+    ordering_positions = offsets[:-1] + old_counts
+    values[ordering_positions, :4] = values.new_tensor(
+        (BASIS_GEOMETRY_ORDERING_RECORD, 1, coefficients_per_patch, 1),
+    )
+    interval_positions = (
+        ordering_positions.index_select(0, interval_documents) + 1
+        + torch.arange(begins.shape[0], device=begins.device)
+        - interval_offsets.index_select(0, interval_documents)
+    )
+    values[interval_positions, 0] = BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD
+    values[interval_positions, 1] = selected.index_select(0, begins)
+    values[interval_positions, 2] = ends - begins
+    values[offsets[:-1], SUMMARY_ORDERING_RECORD_COUNT_COLUMN] = 1 + interval_counts
+    values[offsets[:-1], SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN] = coefficients_per_patch
+    return geometry._replace(values=values, document_row_offsets=offsets)
+
+
 def summary_rows(geometry: PackedIntegerDescriptorRows) -> torch.Tensor:
     """Return full-width summary records in document order."""
 
@@ -254,6 +312,21 @@ def select_records(
     )
 
 
+def basis_geometry_selected_row_positions(
+    geometry: PackedIntegerDescriptorRows,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Recover selected document/complete ordinals from decoded prefix records."""
+
+    intervals = select_records(geometry, BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD)
+    interval_documents = packed_owner_ids(intervals.document_row_offsets)
+    offsets = exclusive_prefix_offsets(intervals.values[:, 2])
+    owners = packed_owner_ids(offsets)
+    ordinals = (torch.arange(owners.shape[0], device=owners.device)
+                - offsets.index_select(0, owners)
+                + intervals.values[:, 1].index_select(0, owners))
+    return interval_documents.index_select(0, owners), ordinals
+
+
 def basis_geometry_with_body_row_counts(
     geometry: PackedIntegerDescriptorRows,
     document_row_counts: torch.Tensor,
@@ -269,6 +342,12 @@ def basis_geometry_with_body_row_counts(
 
 
 __all__ = [
+    "basis_geometry_with_ordering",
+    "basis_geometry_selected_row_positions",
+    "BASIS_GEOMETRY_ORDERING_RECORD",
+    "BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD",
+    "SUMMARY_ORDERING_RECORD_COUNT_COLUMN",
+    "SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN",
     "AXIS_DIGIT_COUNT_COLUMN",
     "AXIS_EXTENT_COLUMN",
     "AXIS_LOCAL_ORDINAL_COLUMN",

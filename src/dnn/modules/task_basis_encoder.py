@@ -13,11 +13,12 @@ from src.data.header import (
     PackedBasisLayout,
     PackedBasisCompleteRowRoute,
     PackedBasisRows,
+    PackedCoefficientPatches,
     PackedLiteralPrefixLayout,
     PreparedEpsilonZTCRelation,
 )
 
-from .coefficient_projection import initialize_coefficient_projection_biases_
+from .coefficient_projection import CoefficientPatchProjection, initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator
 from .task_basis_decoder import TaskBasisDocumentDecoding
@@ -35,6 +36,9 @@ class PreparedTaskBasisEncoding(NamedTuple):
     layout: PackedBasisLayout
     complete_layout: PackedBasisLayout
     rows: PackedBasisRows
+    patches: PackedCoefficientPatches
+    complete_patches: PackedCoefficientPatches
+    selected_complete_patch_positions: torch.Tensor
     complete_row_route: PackedBasisCompleteRowRoute
     value_scalar_capacity: int
     sequence_layout: PackedLiteralPrefixLayout
@@ -88,7 +92,7 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.coarsest_basis_row_embedding = ConfiguredProjection(
+        self.coarsest_basis_row_embedding = CoefficientPatchProjection(
             config.hidden_dim,
             config.hidden_dim,
             config.basis_row_embedding,
@@ -96,7 +100,7 @@ class TaskBasisEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.refined_basis_row_embedding = ConfiguredProjection(
+        self.refined_basis_row_embedding = CoefficientPatchProjection(
             config.hidden_dim,
             config.hidden_dim,
             config.basis_row_embedding,

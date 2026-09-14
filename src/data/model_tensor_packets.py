@@ -292,8 +292,9 @@ class BasisAutoembeddingTensorPacket(NamedTuple):
     realized rows. It retains only operands consumed by affine replay and its
     document loss: coefficient values and widths, document ownership, graph-
     stage projection family, and the population-preconditioning foreign key.
-    Source addresses and root, node, complete-row, graph, metadata, and lazy
-    source authorities end at packet construction.
+    Complete ordinals, roots and stages retain the production patch membership
+    and sparse slot correspondence. Addresses, graph and lazy source authorities
+    end at packet construction.
     """
 
     values: torch.Tensor
@@ -303,6 +304,9 @@ class BasisAutoembeddingTensorPacket(NamedTuple):
     projection_family_ids: torch.Tensor
     population_sigma_positions: torch.Tensor
     population_sigma: PackedCoefficientPopulationSigma
+    complete_row_positions: torch.Tensor
+    root_span_positions: torch.Tensor
+    refinement_stages: torch.Tensor
 
 
 class TaskBasisNormalizedSpanExecution(NamedTuple):
@@ -431,6 +435,9 @@ def allocate_basis_autoembedding_packet(
             projection_family_ids=projection_family_ids,
             population_sigma_positions=population_sigma_positions,
             population_sigma=population,
+            complete_row_positions=torch.cat(tuple(rows.complete_row_positions for rows in group_rows)),
+            root_span_positions=torch.cat(tuple(rows.root_span_positions for rows in group_rows)),
+            refinement_stages=torch.cat(tuple(rows.refinement_stages for rows in group_rows)),
         ),
         group_row_offsets=group_row_offsets,
     )
@@ -455,6 +462,9 @@ def task_basis_autoembedding_packet(
             coefficient_preconditioning.complete_row_sigma_positions
         ),
         population_sigma=coefficient_preconditioning.population,
+        complete_row_positions=layout.complete_row_positions,
+        root_span_positions=layout.root_span_positions,
+        refinement_stages=layout.refinement_stages,
     )
 
 

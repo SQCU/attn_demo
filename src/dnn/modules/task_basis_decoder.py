@@ -13,11 +13,12 @@ from src.data.header import (
     CausalLayout,
     CausalSchedule,
     PackedBasisLayout,
+    PackedCoefficientPatches,
     PackedBasisCompleteRowRoute,
     PackedLiteralPrefixLayout,
 )
 
-from .coefficient_projection import initialize_coefficient_projection_biases_
+from .coefficient_projection import CoefficientPatchProjection, initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
@@ -32,6 +33,7 @@ class TaskBasisDocumentDecoding(NamedTuple):
     """
 
     complete_layout: PackedBasisLayout
+    patches: PackedCoefficientPatches
     metadata_tokens: PackedTaskBasisMetadataTokens
     sequence_layout: PackedLiteralPrefixLayout
     causal_layout: CausalLayout
@@ -84,7 +86,7 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.coarsest_basis_row_unembedding = ConfiguredProjection(
+        self.coarsest_basis_row_unembedding = CoefficientPatchProjection(
             config.hidden_dim,
             config.hidden_dim,
             config.basis_row_unembedding,
@@ -92,7 +94,7 @@ class TaskBasisDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.refined_basis_row_unembedding = ConfiguredProjection(
+        self.refined_basis_row_unembedding = CoefficientPatchProjection(
             config.hidden_dim,
             config.hidden_dim,
             config.basis_row_unembedding,
