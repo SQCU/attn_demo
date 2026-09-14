@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .source_sampling import (
     exclusive_prefix_offsets,
@@ -85,6 +87,18 @@ def prepare_causal_layout(
         logical_positions,
         cone_starts,
     )
+
+
+@triton.jit
+def _mark_causal_cover_starts(successors, group_offsets, starts):
+    """Visit only selected covers in each independent request group."""
+
+    group = tl.program_id(0)
+    current = tl.load(group_offsets + group)
+    stop = tl.load(group_offsets + group + 1)
+    while current < stop:
+        tl.store(starts + current, True)
+        current = tl.load(successors + current)
 
 
 def prepare_causal_schedule(
@@ -169,34 +183,16 @@ def prepare_causal_schedule(
         candidate_stops,
     )
 
-    group_count = request_group_offsets.shape[0] - 1
-    group_sentinels = request_count + request_group_ids
-    finished = candidate_stops.ge(group_limits)
-    candidate_successors = torch.where(
-        finished,
-        group_sentinels,
-        candidate_stops,
+    # The selected covers are one strictly advancing successor chain per
+    # request group. Walking those chains is O(number of covers); propagating
+    # reachability across every request for log2(request_count) rounds retained
+    # many full-size temporary arrays and launches for a tiny set of cuts.
+    reachable = torch.zeros(request_count, dtype=torch.bool,
+                            device=request_end_positions.device)
+    _mark_causal_cover_starts[(request_group_offsets.shape[0] - 1,)](
+        candidate_stops, request_group_offsets, reachable,
     )
-    sentinel_positions = torch.arange(
-        request_count,
-        request_count + group_count,
-        dtype=torch.int64,
-        device=request_end_positions.device,
-    )
-    successors = torch.cat((candidate_successors, sentinel_positions))
-    reachable = torch.zeros_like(successors, dtype=torch.bool)
-    nonempty_group_starts = request_group_offsets[:-1][
-        request_group_offsets.diff() > 0
-    ]
-    reachable.index_fill_(0, nonempty_group_starts, True)
-    jumps = successors
-    for _level in range((request_count + 1).bit_length()):
-        propagated = torch.zeros_like(successors)
-        propagated.index_add_(0, jumps, reachable.to(torch.int64))
-        reachable |= propagated > 0
-        jumps = jumps.index_select(0, jumps)
-
-    span_starts = torch.nonzero(reachable[:request_count]).flatten()
+    span_starts = torch.nonzero(reachable).flatten()
     span_stops = candidate_stops.index_select(0, span_starts)
     # Every reachable nonterminal start points to its selected stop, and every
     # group stop is the next nonempty group's start. Thus ordered reachable
