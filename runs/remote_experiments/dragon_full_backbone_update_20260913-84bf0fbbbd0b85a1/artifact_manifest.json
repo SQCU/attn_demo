@@ -1,0 +1,43 @@
+{
+  "artifacts": [
+    {
+      "path": "runs/dragon_full_backbone_update_20260913/initial.pt",
+      "sha256": "4f8384f29bdf2defc7bcbd9c81416c73607d2693e606cfbd60222e6c4da8a93d",
+      "size": 335301847
+    },
+    {
+      "path": "runs/dragon_full_backbone_update_20260913/training.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1/workload.log",
+      "sha256": "e90100d53ddb50c0bdfff96d461aa6ea2d6f0ef2953b7c642f1b771b9e177305",
+      "size": 2700
+    },
+    {
+      "path": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1/producer_exit",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "size": 2
+    }
+  ],
+  "command": [
+    "env",
+    "CUDA_VISIBLE_DEVICES=0",
+    ".venv/bin/python",
+    "tools/run_sit_task_basis_training.py",
+    "configs/dragon_full_backbone_update_20260913.json"
+  ],
+  "generated_at": "2026-09-14T05:17:27.388438+00:00",
+  "invocation_sha256": "84bf0fbbbd0b85a1edb30da64a82892e9e76f5728ab6306893e19c5f9422cd50",
+  "job_directory": "runs/remote_experiments/dragon_full_backbone_update_20260913-84bf0fbbbd0b85a1",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "producer_returncode": 1,
+  "retained_roots": [
+    "runs/dragon_full_backbone_update_20260913",
+    "figures/training_evidence/dragon_full_backbone_update_20260913"
+  ],
+  "schema": "attn-demo.remote-artifact-manifest/v1",
+  "source_revision": "694b0d75cbdc3f9191909a6df46da4c35f0bdf1f",
+  "source_worktree_status": ""
+}
