@@ -243,6 +243,7 @@ class EpsilonZTCEstimator(nn.Module):
         self,
         states: torch.Tensor,
         sequence: PackedEpsilonZTCCensoredSequenceLayout,
+        block_mask: BlockMask,
     ) -> ContinuousEpsilonZTCField:
         """Estimate the continuous field without receiving either target."""
 
@@ -275,12 +276,7 @@ class EpsilonZTCEstimator(nn.Module):
             q=query,
             k=key,
             v=value,
-            block_mask=build_epsilon_ztc_cross_attention_mask(
-                sequence,
-                context_length=self.config.attention.context_length,
-                query_block_size=self.config.query_block_size,
-                key_block_size=self.config.key_block_size,
-            ),
+            block_mask=block_mask,
             positions=[candidates.query_sequence_positions],
             kv_positions=[sequence.sequence_positions],
             preprojected_output_layout="token_major",

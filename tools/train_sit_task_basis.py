@@ -47,9 +47,8 @@ from src.dnn.modules.task_basis_operations import (
     TaskBasisOptimizerRouterLoadCounts,
     accumulate_task_basis_optimizer_router_load_counts_,
     allocate_task_basis_optimizer_router_load_counts,
-    encode_deep_epsilon_ztc_span,
+    encode_epsilon_ztc_span,
     epsilon_ztc_candidate_spans,
-    estimate_deep_epsilon_ztc_span,
     execute_packed_task_basis_forward,
     execute_shallow_epsilon_ztc_span,
     prepare_task_basis_document_encoding,
@@ -171,12 +170,12 @@ def _train_epsilon_ztc(
     backbone_call_count = 0
     spans = epsilon_ztc_candidate_spans(encoding)
     for span in spans:
-        deep_states = encode_deep_epsilon_ztc_span(
+        encoded = encode_epsilon_ztc_span(
             model, encoding, span, workspace, record_router_loads=True,
         )
         backbone_call_count += 1
-        deep = estimate_deep_epsilon_ztc_span(
-            model, encoding, span, deep_states,
+        deep = model.encoder.epsilon_ztc_deep(
+            encoded.deep_rows, encoded.sequence, encoded.block_mask,
         )
         objective_rows = epsilon_ztc_objective_rows(
             relation,
@@ -187,18 +186,14 @@ def _train_epsilon_ztc(
             objective_rows,
         )
         scaled_deep_objective = objective_scale * deep_objective
-        scaled_deep_objective.backward()
         deep_detached = ContinuousEpsilonZTCField(
             *(value.detach() for value in deep)
         )
         scaled_objective = scaled_objective + scaled_deep_objective.detach()
-        del deep_states, deep, deep_objective
-        del scaled_deep_objective
+        del deep, deep_objective
 
         shallow = execute_shallow_epsilon_ztc_span(
-            model,
-            encoding,
-            span,
+            model, span, encoded,
         )
         shallow_objective = epsilon_ztc_shallow_span_objective(
             shallow,
@@ -206,9 +201,10 @@ def _train_epsilon_ztc(
             objective_rows,
         )
         scaled_shallow_objective = objective_scale * shallow_objective
-        scaled_shallow_objective.backward()
+        (scaled_deep_objective + scaled_shallow_objective).backward()
         scaled_objective = scaled_objective + scaled_shallow_objective.detach()
         del shallow, shallow_objective, scaled_shallow_objective
+        del scaled_deep_objective, encoded
         del deep_detached, objective_rows
     return _EpsilonZTCTraining(
         scaled_objective=scaled_objective,

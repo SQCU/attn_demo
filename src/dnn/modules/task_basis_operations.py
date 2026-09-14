@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import torch
 import torch.nn.functional as F
+from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
     straight_through_integer_atoms,
@@ -66,6 +67,7 @@ from .packed_literal_prefix import (
 )
 from .epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
+    build_epsilon_ztc_cross_attention_mask,
     epsilon_ztc_log_field_error,
 )
 from .task_basis_decoder import (
@@ -767,6 +769,15 @@ class EpsilonZTCCandidateSpan(NamedTuple):
     deep_span: PackedCausalSpan
 
 
+class EpsilonZTCSpanEncoding(NamedTuple):
+    """One embedding and one visibility relation shared by both field heads."""
+
+    raw_rows: torch.Tensor
+    deep_rows: torch.Tensor
+    sequence: PackedEpsilonZTCCensoredSequenceLayout
+    block_mask: BlockMask
+
+
 class TaskBasisDecoderEncoderDependencySpan(NamedTuple):
     """Bounded encoder outputs and their decoder-body scatter positions."""
 
@@ -1050,10 +1061,10 @@ def _epsilon_ztc_span_sequence(
         candidate_positions,
     )
     return PackedEpsilonZTCCensoredSequenceLayout(
-        document_offsets=exclusive_prefix_offsets(torch.bincount(
+        document_offsets=torch.searchsorted(
             key_document_ids,
-            minlength=document_count,
-        )),
+            torch.arange(document_count + 1, device=key_document_ids.device),
+        ),
         document_ids=key_document_ids,
         sequence_positions=sequence.sequence_positions.index_select(
             0,
@@ -1080,69 +1091,61 @@ def _epsilon_ztc_span_sequence(
                 ),
             ),
             document_ids=candidate_document_ids,
-            document_offsets=exclusive_prefix_offsets(torch.bincount(
+            document_offsets=torch.searchsorted(
                 candidate_document_ids,
-                minlength=document_count,
-            )),
+                torch.arange(document_count + 1, device=candidate_document_ids.device),
+            ),
         ),
     )
 
 
 @torch.no_grad()
-def encode_deep_epsilon_ztc_span(
+def encode_epsilon_ztc_span(
     model: "TaskBasisSpectralTokenizer",
     prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
     span: EpsilonZTCCandidateSpan,
     workspace: PackedCausalTransformerWorkspace,
     *,
     record_router_loads: bool,
-) -> torch.Tensor:
-    """Execute one bounded deep carrier with explicit receipt ownership."""
+) -> EpsilonZTCSpanEncoding:
+    """Embed the dependency union once and retain both censored head inputs."""
 
     raw_rows = materialize_epsilon_ztc_key_rows(
-        model,
-        prepared,
-        span.deep_span.input_physical_positions,
+        model, prepared, span.deep_span.input_physical_positions,
     )
-    return continue_packed_causal_transformer(
-        model.encoder.backbone,
-        raw_rows,
-        span.deep_span,
-        workspace,
+    deep_rows = continue_packed_causal_transformer(
+        model.encoder.backbone, raw_rows, span.deep_span, workspace,
         record_router_loads=record_router_loads,
     )
-
-
-def estimate_deep_epsilon_ztc_span(
-    model: "TaskBasisSpectralTokenizer",
-    prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
-    span: EpsilonZTCCandidateSpan,
-    states: torch.Tensor,
-) -> ContinuousEpsilonZTCField:
-    """Estimate the deep field over one bounded candidate cover."""
-
     sequence = _epsilon_ztc_span_sequence(prepared, span)
-    return model.encoder.epsilon_ztc_deep(
-        states,
+    config = model.config.epsilon_ztc_estimator
+    return EpsilonZTCSpanEncoding(
+        raw_rows,
+        deep_rows,
         sequence,
+        build_epsilon_ztc_cross_attention_mask(
+            sequence,
+            context_length=config.attention.context_length,
+            query_block_size=config.query_block_size,
+            key_block_size=config.key_block_size,
+        ),
     )
 
 
 def execute_shallow_epsilon_ztc_span(
     model: "TaskBasisSpectralTokenizer",
-    prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
     span: EpsilonZTCCandidateSpan,
+    encoded: EpsilonZTCSpanEncoding,
 ) -> ContinuousEpsilonZTCField:
-    """Estimate the shallow field over one bounded candidate cover."""
+    """Select the shallow visibility union from the already embedded carrier."""
 
-    sequence = _epsilon_ztc_span_sequence(prepared, span)
-    with torch.no_grad():
-        states = materialize_epsilon_ztc_key_rows(
-            model,
-            prepared,
-            span.deep_span.output_physical_positions,
-        )
-    return model.encoder.epsilon_ztc_shallow(states, sequence)
+    positions = torch.searchsorted(
+        span.deep_span.input_physical_positions,
+        span.deep_span.output_physical_positions,
+    )
+    return model.encoder.epsilon_ztc_shallow(
+        encoded.raw_rows.index_select(0, positions), encoded.sequence, encoded.block_mask,
+    )
 
 
 def execute_epsilon_ztc_field(
@@ -1164,17 +1167,11 @@ def execute_epsilon_ztc_field(
     )
     backbone_call_count = 0
     for prepared, span in spans:
-        deep = estimate_deep_epsilon_ztc_span(
-            model,
-            prepared,
-            span,
-            encode_deep_epsilon_ztc_span(
-                model,
-                prepared,
-                span,
-                workspace,
-                record_router_loads=True,
-            ),
+        encoded = encode_epsilon_ztc_span(
+            model, prepared, span, workspace, record_router_loads=True,
+        )
+        deep = model.encoder.epsilon_ztc_deep(
+            encoded.deep_rows, encoded.sequence, encoded.block_mask,
         )
         deep_log_critical.index_copy_(
             0, span.candidate_positions, deep.log_critical_epsilon.detach()
@@ -1637,12 +1634,11 @@ __all__ = [
     "decode_task_basis_geometry",
     "embed_task_basis_rows",
     "encode_epsilon_ztc_geometry",
-    "encode_deep_epsilon_ztc_span",
+    "encode_epsilon_ztc_span",
     "encode_task_basis_content_dependencies",
     "execute_epsilon_ztc_field",
     "epsilon_ztc_candidate_spans",
     "epsilon_ztc_execution_workspace",
-    "estimate_deep_epsilon_ztc_span",
     "execute_shallow_epsilon_ztc_span",
     "execute_packed_task_basis_forward",
     "prepare_epsilon_ztc_inference_plan",
