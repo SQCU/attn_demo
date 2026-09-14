@@ -1,0 +1,1915 @@
+{
+  "reference": "figures/training_evidence/profile_full_tiles_20260914/gradients.pt",
+  "missing_parameters": [],
+  "additional_parameters": [],
+  "parameters": [
+    {
+      "parameter": "decoder.backbone.layers.0.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0011324378369197419,
+      "measured_energy": 0.0011324839090471883,
+      "difference_energy": 1.0526335358918004e-09,
+      "inner_product": 0.0011324603466666971,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00022972401660631414,
+      "measured_energy": 0.00022978173358445542,
+      "difference_energy": 4.367484707223923e-10,
+      "inner_product": 0.00022975265672114942,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.010727373252905181,
+      "measured_energy": 0.010727525057362186,
+      "difference_energy": 3.626794864430849e-09,
+      "inner_product": 0.010727447341736251,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.3810499243975193,
+      "measured_energy": 0.38105413732687654,
+      "difference_energy": 3.651860459666107e-07,
+      "inner_product": 0.38105184826917493,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 1.1822735015132071e-05,
+      "measured_energy": 1.1823143091726697e-05,
+      "difference_energy": 1.1123393070488936e-11,
+      "inner_product": 1.182293349173285e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 1.0748027995657651e-05,
+      "measured_energy": 1.074785694255572e-05,
+      "difference_energy": 5.192811862234928e-12,
+      "inner_product": 1.0747939872700754e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 9.274708634109396e-09,
+      "measured_energy": 9.275280966959927e-09,
+      "difference_energy": 1.1049392532833912e-14,
+      "inner_product": 9.274989275838395e-09,
+      "maximum_absolute_difference": 2.9802322387695312e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.7719073095270985e-10,
+      "measured_energy": 1.771962479628984e-10,
+      "difference_energy": 3.796168735533279e-17,
+      "inner_product": 1.7719347047696044e-10,
+      "maximum_absolute_difference": 3.725290298461914e-09
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.822001478646809e-10,
+      "measured_energy": 1.8220679114709055e-10,
+      "difference_energy": 7.621286145527954e-17,
+      "inner_product": 1.82203431399455e-10,
+      "maximum_absolute_difference": 7.450580596923828e-09
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.003508762574178692,
+      "measured_energy": 0.0035083653314218317,
+      "difference_energy": 2.8855885072904817e-09,
+      "inner_product": 0.0035085625100060077,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.0.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.3488177050522617,
+      "measured_energy": 0.34882231561088795,
+      "difference_energy": 3.5663849857190034e-07,
+      "inner_product": 0.3488198320123256,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0011167895737040912,
+      "measured_energy": 0.0011167776401315166,
+      "difference_energy": 9.073863882491651e-10,
+      "inner_product": 0.0011167831532246097,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00028357564150854886,
+      "measured_energy": 0.0002836325414526386,
+      "difference_energy": 2.010384081430061e-10,
+      "inner_product": 0.00028360399096138966,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.009541596401828167,
+      "measured_energy": 0.00954189306663289,
+      "difference_energy": 1.0196586686106457e-08,
+      "inner_product": 0.009541739635937185,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.46373873570512547,
+      "measured_energy": 0.4637377861788045,
+      "difference_energy": 4.227591114565728e-07,
+      "inner_product": 0.4637380495624092,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 2.1966649610408786e-05,
+      "measured_energy": 2.19631562010112e-05,
+      "difference_energy": 4.791562976884863e-11,
+      "inner_product": 2.1964878947895103e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 1.1223617441552141e-05,
+      "measured_energy": 1.1222899654784828e-05,
+      "difference_energy": 1.5962628293732654e-11,
+      "inner_product": 1.1223250566854336e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 1.115151927272713e-06,
+      "measured_energy": 1.1150577117019198e-06,
+      "difference_energy": 1.0951953606458615e-12,
+      "inner_product": 1.1151042718896362e-06,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.2335923673352915e-09,
+      "measured_energy": 1.2333942686501527e-09,
+      "difference_energy": 7.537866899811002e-16,
+      "inner_product": 1.2334929410993771e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.2364328225261176e-09,
+      "measured_energy": 1.2365102807676347e-09,
+      "difference_energy": 1.7383753658846654e-15,
+      "inner_product": 1.2364706824591932e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.0032316409640190235,
+      "measured_energy": 0.003231856653707072,
+      "difference_energy": 1.914470334390422e-09,
+      "inner_product": 0.003231747851627881,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.1.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.4094158941867229,
+      "measured_energy": 0.4094149143045973,
+      "difference_energy": 3.877692988800098e-07,
+      "inner_product": 0.40941521036101075,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0009249493954897048,
+      "measured_energy": 0.0009248807352619792,
+      "difference_energy": 1.1077432304773538e-09,
+      "inner_product": 0.0009249145115042268,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00023861679936406158,
+      "measured_energy": 0.00023864633481010533,
+      "difference_energy": 1.964056452197216e-10,
+      "inner_product": 0.00023863146888426084,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.008432311016406402,
+      "measured_energy": 0.008433533178163088,
+      "difference_energy": 5.073900410934584e-09,
+      "inner_product": 0.00843291956033454,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.4070953471641585,
+      "measured_energy": 0.40710540685378227,
+      "difference_energy": 3.691943589922888e-07,
+      "inner_product": 0.40710019241179085,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 1.1034153051311779e-05,
+      "measured_energy": 1.1034304552776306e-05,
+      "difference_energy": 9.204703301070587e-12,
+      "inner_product": 1.1034224199692394e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 1.0432497358536594e-05,
+      "measured_energy": 1.0432425514205562e-05,
+      "difference_energy": 4.49655324481293e-12,
+      "inner_product": 1.0432459188094455e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 4.1252273290313845e-09,
+      "measured_energy": 4.1258578077401666e-09,
+      "difference_energy": 2.1626598301945863e-15,
+      "inner_product": 4.12554148705586e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.4849539437817433e-10,
+      "measured_energy": 1.4849398170001303e-10,
+      "difference_energy": 3.302581461344517e-17,
+      "inner_product": 1.4849467152618637e-10,
+      "maximum_absolute_difference": 3.725290298461914e-09
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.4234295179067217e-10,
+      "measured_energy": 1.423440522855234e-10,
+      "difference_energy": 5.2693919648690024e-18,
+      "inner_product": 1.423434994034018e-10,
+      "maximum_absolute_difference": 1.862645149230957e-09
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.002925368749067486,
+      "measured_energy": 0.002925273184488742,
+      "difference_energy": 1.3278284755739532e-09,
+      "inner_product": 0.002925320302863876,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.2.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.4014562071790707,
+      "measured_energy": 0.40146385686959407,
+      "difference_energy": 3.6353509808297507e-07,
+      "inner_product": 0.4014598502567833,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0009010110702893925,
+      "measured_energy": 0.0009009956832886079,
+      "difference_energy": 2.9445978988462684e-10,
+      "inner_product": 0.0009010032295591053,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00036286627194082044,
+      "measured_energy": 0.00036284410893633323,
+      "difference_energy": 1.4155659977532764e-10,
+      "inner_product": 0.00036285511966027695,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.007943744900297256,
+      "measured_energy": 0.00794266222797213,
+      "difference_energy": 6.141736008657972e-09,
+      "inner_product": 0.007943200493266689,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.5878614618904003,
+      "measured_energy": 0.5878712463550466,
+      "difference_energy": 5.001414665768006e-07,
+      "inner_product": 0.5878661040519902,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 0.0002306279442585045,
+      "measured_energy": 0.0002306465515449654,
+      "difference_energy": 2.6466491962620364e-10,
+      "inner_product": 0.00023063711556927513,
+      "maximum_absolute_difference": 9.5367431640625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 0.00011517843209977206,
+      "measured_energy": 0.0001151827043409551,
+      "difference_energy": 6.323793531542294e-11,
+      "inner_product": 0.0001151805366013959,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 5.488242448459592e-05,
+      "measured_energy": 5.4886068412461774e-05,
+      "difference_energy": 1.942151197664814e-11,
+      "inner_product": 5.4884236737772864e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 5.257307632886932e-08,
+      "measured_energy": 5.257571416532466e-08,
+      "difference_energy": 8.567582407414953e-15,
+      "inner_product": 5.2574390963305785e-08,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 5.422575558224175e-08,
+      "measured_energy": 5.422312057976214e-08,
+      "difference_energy": 1.7110038429482555e-14,
+      "inner_product": 5.422442952598273e-08,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.002581212538539956,
+      "measured_energy": 0.0025808332200209865,
+      "difference_energy": 1.8636672772384e-09,
+      "inner_product": 0.0025810219474468325,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.3.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.4696856379908856,
+      "measured_energy": 0.4696961638119102,
+      "difference_energy": 4.0129086574062224e-07,
+      "inner_product": 0.46969070025596493,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0006722441771183085,
+      "measured_energy": 0.0006723105184969214,
+      "difference_energy": 9.077467666429584e-10,
+      "inner_product": 0.0006722768939342316,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00024078943518035523,
+      "measured_energy": 0.00024082277253700823,
+      "difference_energy": 1.4686141192044033e-10,
+      "inner_product": 0.00024080603042797577,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.007471695086962882,
+      "measured_energy": 0.00747151908979049,
+      "difference_energy": 3.0821070140518714e-09,
+      "inner_product": 0.007471605547323179,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.5960200043775492,
+      "measured_energy": 0.5960210962835812,
+      "difference_energy": 5.253447538633958e-07,
+      "inner_product": 0.5960202876581883,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 1.633232364316021e-05,
+      "measured_energy": 1.633290178964998e-05,
+      "difference_energy": 1.569986199255224e-11,
+      "inner_product": 1.6332604866474096e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 1.4405872858947943e-05,
+      "measured_energy": 1.440674325571759e-05,
+      "difference_energy": 9.556028735017944e-12,
+      "inner_product": 1.44063032793184e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 6.473872790067962e-07,
+      "measured_energy": 6.478420515479873e-07,
+      "difference_energy": 1.5854265293343328e-12,
+      "inner_product": 6.47613872564127e-07,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 5.948984107311071e-10,
+      "measured_energy": 5.952352239119604e-10,
+      "difference_energy": 1.207739016166788e-15,
+      "inner_product": 5.950662134520257e-10,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 4.711196424689711e-10,
+      "measured_energy": 4.717108601159132e-10,
+      "difference_energy": 2.1648451125266463e-15,
+      "inner_product": 4.714141688698859e-10,
+      "maximum_absolute_difference": 2.9802322387695312e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.002083751012547558,
+      "measured_energy": 0.0020836053193106605,
+      "difference_energy": 5.533627960700518e-10,
+      "inner_product": 0.002083677889247711,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.4.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.4396503732357244,
+      "measured_energy": 0.4396527863663244,
+      "difference_energy": 4.0989914998246803e-07,
+      "inner_product": 0.43965137485144945,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0007853190570825674,
+      "measured_energy": 0.0007853713797274509,
+      "difference_energy": 6.011342534861797e-10,
+      "inner_product": 0.0007853449178378824,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.0003937289904191489,
+      "measured_energy": 0.0003937497025673954,
+      "difference_energy": 3.3275571187374453e-10,
+      "inner_product": 0.0003937391801154162,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.007212934749237121,
+      "measured_energy": 0.007214181847519541,
+      "difference_energy": 5.034003436321655e-09,
+      "inner_product": 0.007213555781376613,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.6804103668478734,
+      "measured_energy": 0.680419613158167,
+      "difference_energy": 5.947419235840124e-07,
+      "inner_product": 0.6804146926320582,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 0.0004044594208167169,
+      "measured_energy": 0.0004044860514040244,
+      "difference_energy": 4.5267630515159e-10,
+      "inner_product": 0.0004044725097722181,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 0.00018069745762052964,
+      "measured_energy": 0.00018070738738250653,
+      "difference_energy": 1.1489964315509314e-10,
+      "inner_product": 0.00018070236505169648,
+      "maximum_absolute_difference": 9.5367431640625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 5.6753783994615874e-05,
+      "measured_energy": 5.67538865167809e-05,
+      "difference_energy": 3.0054923794359734e-11,
+      "inner_product": 5.675382022823649e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 7.149748629511608e-08,
+      "measured_energy": 7.150107365279479e-08,
+      "difference_energy": 5.009004550114021e-14,
+      "inner_product": 7.149925492893269e-08,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 8.86625955117998e-08,
+      "measured_energy": 8.866386667277847e-08,
+      "difference_energy": 2.942179106683179e-14,
+      "inner_product": 8.86632163813936e-08,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.0022581030319912595,
+      "measured_energy": 0.002257927381732417,
+      "difference_energy": 1.8510226313766515e-09,
+      "inner_product": 0.0022580142813505223,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.5.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.5139076523533133,
+      "measured_energy": 0.5139150271379429,
+      "difference_energy": 4.635204565814782e-07,
+      "inner_product": 0.5139111079853999,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0006913861213755368,
+      "measured_energy": 0.0006913951373093141,
+      "difference_energy": 5.263496305474291e-10,
+      "inner_product": 0.0006913903661676102,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00036953835870356944,
+      "measured_energy": 0.0003695443565512879,
+      "difference_energy": 4.363293060194451e-11,
+      "inner_product": 0.0003695413358109634,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.006761038677296938,
+      "measured_energy": 0.006761428193669872,
+      "difference_energy": 6.826354592703865e-09,
+      "inner_product": 0.006761230022306108,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.782037880347165,
+      "measured_energy": 0.7820321352832407,
+      "difference_energy": 6.164990578541466e-07,
+      "inner_product": 0.782034699565674,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 0.0002378726882203424,
+      "measured_energy": 0.00023786164843650254,
+      "difference_energy": 2.0143283723651596e-10,
+      "inner_product": 0.00023786706761200386,
+      "maximum_absolute_difference": 9.5367431640625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 4.794228327425918e-05,
+      "measured_energy": 4.793599591972594e-05,
+      "difference_energy": 3.1634466361108816e-11,
+      "inner_product": 4.793912377975939e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 1.9899208850701213e-05,
+      "measured_energy": 1.9896135346137364e-05,
+      "difference_energy": 1.0062781742717738e-11,
+      "inner_product": 1.9897667067028418e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.7873823093852824e-08,
+      "measured_energy": 1.787122720198114e-08,
+      "difference_energy": 6.8348782579844e-15,
+      "inner_product": 1.7872521730477852e-08,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.8713773434352158e-08,
+      "measured_energy": 1.870830242764954e-08,
+      "difference_energy": 1.988064338940285e-14,
+      "inner_product": 1.8711027990679154e-08,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.001906776195251686,
+      "measured_energy": 0.0019066547951768517,
+      "difference_energy": 1.6980136302527362e-09,
+      "inner_product": 0.0019067146462074538,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.6.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.4976185902199113,
+      "measured_energy": 0.49762280586464946,
+      "difference_energy": 4.5630516799462937e-07,
+      "inner_product": 0.4976204698896964,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0007242275150911581,
+      "measured_energy": 0.0007242526271231675,
+      "difference_energy": 4.681992571420324e-10,
+      "inner_product": 0.0007242398370075342,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.00047510739328014023,
+      "measured_energy": 0.00047506902280548217,
+      "difference_energy": 3.3105033666637473e-10,
+      "inner_product": 0.00047508804251764286,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.00644785668569714,
+      "measured_energy": 0.006447585632217034,
+      "difference_energy": 2.4727455638640095e-09,
+      "inner_product": 0.006447719922584305,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.760669469770041,
+      "measured_energy": 0.7606743422833757,
+      "difference_energy": 6.461906783595834e-07,
+      "inner_product": 0.7606715829313693,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 0.0003332487667156354,
+      "measured_energy": 0.0003332586169672938,
+      "difference_energy": 4.835382004449304e-10,
+      "inner_product": 0.0003332534500723644,
+      "maximum_absolute_difference": 9.5367431640625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 5.499265085216273e-05,
+      "measured_energy": 5.49884092663917e-05,
+      "difference_energy": 4.705257561129869e-11,
+      "inner_product": 5.4990506532989415e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 3.586820956284408e-05,
+      "measured_energy": 3.5844251618870546e-05,
+      "difference_energy": 9.84435055717027e-11,
+      "inner_product": 3.5856181369104526e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 3.05331372121845e-08,
+      "measured_energy": 3.050928527240291e-08,
+      "difference_energy": 7.662691350039143e-14,
+      "inner_product": 3.0521172928836955e-08,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 2.8047888820141826e-08,
+      "measured_energy": 2.803382315488587e-08,
+      "difference_energy": 9.900427459325284e-14,
+      "inner_product": 2.804080648537655e-08,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.002236805440923537,
+      "measured_energy": 0.002236526854307344,
+      "difference_energy": 1.6264187472108804e-09,
+      "inner_product": 0.002236665334406067,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.backbone.layers.7.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.6696682838390509,
+      "measured_energy": 0.669667194877138,
+      "difference_energy": 5.45238436445423e-07,
+      "inner_product": 0.6696674667388762,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.output_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.017409721331446804,
+      "measured_energy": 0.017410232665852732,
+      "difference_energy": 8.457618605461903e-09,
+      "inner_product": 0.017409972769840465,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.backbone.output_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.016812607504338217,
+      "measured_energy": 0.016815122451596665,
+      "difference_energy": 1.0442665399068574e-08,
+      "inner_product": 0.01681385975663474,
+      "maximum_absolute_difference": 6.103515625e-05
+    },
+    {
+      "parameter": "decoder.coarsest_basis_row_unembedding.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0003109680294528516,
+      "measured_energy": 0.0003109680294528516,
+      "difference_energy": 0.0,
+      "inner_product": 0.0003109680294528516,
+      "maximum_absolute_difference": 0.0
+    },
+    {
+      "parameter": "decoder.coarsest_basis_row_unembedding.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.3277540059692988,
+      "measured_energy": 0.327746196294764,
+      "difference_energy": 2.2949784672654516e-07,
+      "inner_product": 0.32774998638310804,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "decoder.latent_embedding.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.007077555421872717,
+      "measured_energy": 0.007077787300275418,
+      "difference_energy": 2.3530333237431478e-09,
+      "inner_product": 0.007077670184557405,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "decoder.latent_embedding.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 2.906198916276494,
+      "measured_energy": 2.906240037029786,
+      "difference_energy": 1.9845765548143213e-06,
+      "inner_product": 2.906218484364862,
+      "maximum_absolute_difference": 0.000244140625
+    },
+    {
+      "parameter": "decoder.metadata_embedding.weight",
+      "scalar_count": 3181056,
+      "reference_energy": 0.0004364344115204769,
+      "measured_energy": 0.0004364897128678669,
+      "difference_energy": 2.244021651907129e-10,
+      "inner_product": 0.00043646194999308937,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "decoder.refined_basis_row_unembedding.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.06369028985500336,
+      "measured_energy": 0.06369028985500336,
+      "difference_energy": 0.0,
+      "inner_product": 0.06369028985500336,
+      "maximum_absolute_difference": 0.0
+    },
+    {
+      "parameter": "decoder.refined_basis_row_unembedding.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 32.96112195395715,
+      "measured_energy": 32.96103706282352,
+      "difference_energy": 2.0142616364182686e-05,
+      "inner_product": 32.96106943708216,
+      "maximum_absolute_difference": 0.0009765625
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.00025020234750705583,
+      "measured_energy": 0.0002502105824240264,
+      "difference_energy": 7.963518733333785e-11,
+      "inner_product": 0.00025020642514794744,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 2.6175144800855144e-05,
+      "measured_energy": 2.6174078158597985e-05,
+      "difference_energy": 2.3784019892447716e-11,
+      "inner_product": 2.6174599587716618e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0017744673938786537,
+      "measured_energy": 0.0017750719195470666,
+      "difference_energy": 2.1548409723237683e-09,
+      "inner_product": 0.001774768579292374,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.03564567243334394,
+      "measured_energy": 0.03564523903059882,
+      "difference_energy": 3.79852640094709e-08,
+      "inner_product": 0.03564543673933937,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 6.807646687422045e-06,
+      "measured_energy": 6.807737448209897e-06,
+      "difference_energy": 4.209361920478519e-12,
+      "inner_product": 6.8076899631350105e-06,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 5.82810430245551e-06,
+      "measured_energy": 5.828215104436591e-06,
+      "difference_energy": 1.487238340811033e-12,
+      "inner_product": 5.8281589598268814e-06,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 5.598176091838298e-07,
+      "measured_energy": 5.597897288357887e-07,
+      "difference_energy": 1.6773209340556483e-13,
+      "inner_product": 5.598035851437626e-07,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 3.5371558447165705e-09,
+      "measured_energy": 3.5373289591825836e-09,
+      "difference_energy": 4.761951466827896e-16,
+      "inner_product": 3.5372421638520037e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 5.590750601957629e-09,
+      "measured_energy": 5.590696201029422e-09,
+      "difference_energy": 3.3306690738754696e-16,
+      "inner_product": 5.590723234960072e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.0006751142990830559,
+      "measured_energy": 0.0006751116794280576,
+      "difference_energy": 5.481130563429829e-10,
+      "inner_product": 0.0006751127151990285,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.0.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.029876934752763568,
+      "measured_energy": 0.029876985728043478,
+      "difference_energy": 3.456171915146225e-08,
+      "inner_product": 0.029876942959543948,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.00014342306290981988,
+      "measured_energy": 0.00014341898225911365,
+      "difference_energy": 2.062121584600618e-10,
+      "inner_product": 0.00014342091947838753,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 2.066551174748077e-05,
+      "measured_energy": 2.0669010378202707e-05,
+      "difference_energy": 2.177935956582111e-11,
+      "inner_product": 2.0667250173161955e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.001131735758949759,
+      "measured_energy": 0.001131987463018902,
+      "difference_energy": 1.200842092430321e-09,
+      "inner_product": 0.0011318610105632843,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.040158000583231324,
+      "measured_energy": 0.040158605482247325,
+      "difference_energy": 4.4743836456284745e-08,
+      "inner_product": 0.0401582806608211,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 6.65505854778102e-06,
+      "measured_energy": 6.65548422675885e-06,
+      "difference_energy": 8.105402047198548e-12,
+      "inner_product": 6.655267334568911e-06,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 6.006929603562431e-06,
+      "measured_energy": 6.0071255477826534e-06,
+      "difference_energy": 3.5642158951739504e-12,
+      "inner_product": 6.007025793564594e-06,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 9.067408266847556e-07,
+      "measured_energy": 9.068017085649432e-07,
+      "difference_energy": 8.307893362854654e-13,
+      "inner_product": 9.067708522301813e-07,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 7.257187057883413e-09,
+      "measured_energy": 7.25735928595994e-09,
+      "difference_energy": 3.699487547900726e-15,
+      "inner_product": 7.257271322177902e-09,
+      "maximum_absolute_difference": 2.9802322387695312e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 6.679944581087855e-09,
+      "measured_energy": 6.68001989205351e-09,
+      "difference_energy": 3.480500731915283e-16,
+      "inner_product": 6.679982062545646e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.00038440806298068993,
+      "measured_energy": 0.00038439280625001906,
+      "difference_energy": 5.080358746355365e-10,
+      "inner_product": 0.00038440018059741714,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.1.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.03235899833533628,
+      "measured_energy": 0.03235959552094164,
+      "difference_energy": 3.505977646190257e-08,
+      "inner_product": 0.03235927939825073,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 9.725986460962233e-05,
+      "measured_energy": 9.728093256766712e-05,
+      "difference_energy": 1.7077494973705143e-10,
+      "inner_product": 9.727031320116986e-05,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 2.013609942225908e-05,
+      "measured_energy": 2.0133643248487765e-05,
+      "difference_energy": 1.4361740963142466e-11,
+      "inner_product": 2.013486415450294e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.000857454645385225,
+      "measured_energy": 0.0008576375764557387,
+      "difference_energy": 7.036951021888171e-10,
+      "inner_product": 0.0008575457590729307,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.04536957860342768,
+      "measured_energy": 0.04537030472705435,
+      "difference_energy": 4.751178907312463e-08,
+      "inner_product": 0.045369917909346476,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 8.520622010421617e-06,
+      "measured_energy": 8.520996769462565e-06,
+      "difference_energy": 7.65389510687256e-12,
+      "inner_product": 8.520805562994538e-06,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 2.2401706804523996e-06,
+      "measured_energy": 2.240179378362179e-06,
+      "difference_energy": 1.1095329165592377e-12,
+      "inner_product": 2.240174474640831e-06,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 1.8213484758526357e-07,
+      "measured_energy": 1.8213604853676544e-07,
+      "difference_energy": 9.583290107653686e-14,
+      "inner_product": 1.8213540014456396e-07,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.2414524402514122e-09,
+      "measured_energy": 1.2413845971678307e-09,
+      "difference_energy": 3.124670661103224e-16,
+      "inner_product": 1.2414183624760884e-09,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 9.076337649978884e-10,
+      "measured_energy": 9.076670431535166e-10,
+      "difference_energy": 4.556211928500155e-16,
+      "inner_product": 9.076501762651061e-10,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.0002686026008221779,
+      "measured_energy": 0.00026860686992675813,
+      "difference_energy": 2.1388058915007986e-10,
+      "inner_product": 0.0002686046284341735,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.2.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.03159311337522227,
+      "measured_energy": 0.03159313995020252,
+      "difference_energy": 3.550396409008361e-08,
+      "inner_product": 0.03159310891073035,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 8.266588444660883e-05,
+      "measured_energy": 8.267993271217355e-05,
+      "difference_energy": 4.5113149327313806e-11,
+      "inner_product": 8.267288602281653e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 2.2417399939383964e-05,
+      "measured_energy": 2.2418597494869297e-05,
+      "difference_energy": 1.3682791011326856e-11,
+      "inner_product": 2.2417991875731125e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0006921799618284652,
+      "measured_energy": 0.0006921470943856978,
+      "difference_energy": 2.3197110898820483e-10,
+      "inner_product": 0.000692163412121527,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.0400358754959108,
+      "measured_energy": 0.04003646153615354,
+      "difference_energy": 4.359298446215119e-08,
+      "inner_product": 0.04003614671953994,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 1.6564980486175655e-05,
+      "measured_energy": 1.6565266468432628e-05,
+      "difference_energy": 1.8643220855771765e-11,
+      "inner_product": 1.6565114155693716e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 1.5286592494091203e-05,
+      "measured_energy": 1.52865446709146e-05,
+      "difference_energy": 8.21783508311743e-12,
+      "inner_product": 1.5286564473585362e-05,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 5.541708302094352e-06,
+      "measured_energy": 5.54122675205279e-06,
+      "difference_energy": 3.2652822443864624e-12,
+      "inner_product": 5.541465894432449e-06,
+      "maximum_absolute_difference": 9.5367431640625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.9033044476471448e-08,
+      "measured_energy": 1.903288838046944e-08,
+      "difference_energy": 4.5737068646301e-16,
+      "inner_product": 1.90329661997851e-08,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.7620792651903326e-08,
+      "measured_energy": 1.762021172377546e-08,
+      "difference_energy": 5.500001766956669e-15,
+      "inner_product": 1.762049943783851e-08,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.00021837820516655337,
+      "measured_energy": 0.00021837529481423418,
+      "difference_energy": 1.9303772646824898e-10,
+      "inner_product": 0.00021837665347153055,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.3.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.030355933848341378,
+      "measured_energy": 0.030356314506173127,
+      "difference_energy": 3.3513980679302886e-08,
+      "inner_product": 0.030356107420266912,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 8.530726592420601e-05,
+      "measured_energy": 8.529862611107719e-05,
+      "difference_energy": 1.105148333957473e-10,
+      "inner_product": 8.53028907602249e-05,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 3.0342404911565257e-05,
+      "measured_energy": 3.0341469633158452e-05,
+      "difference_energy": 1.9509591858701825e-11,
+      "inner_product": 3.0341927517565925e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0006183355322045281,
+      "measured_energy": 0.0006184207380590667,
+      "difference_energy": 5.335505925962991e-10,
+      "inner_product": 0.0006183778683565011,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.046696026986420044,
+      "measured_energy": 0.046697617246144255,
+      "difference_energy": 4.610486355964127e-08,
+      "inner_product": 0.04669679906385037,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 3.107931506888692e-05,
+      "measured_energy": 3.108080313939194e-05,
+      "difference_energy": 3.429816966743851e-11,
+      "inner_product": 3.108004195505459e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 6.3297103401364786e-06,
+      "measured_energy": 6.329989194014708e-06,
+      "difference_energy": 4.055008550847887e-12,
+      "inner_product": 6.329847739571317e-06,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 1.4675637611555342e-06,
+      "measured_energy": 1.4676678863989416e-06,
+      "difference_energy": 8.678892158978449e-13,
+      "inner_product": 1.46761538983263e-06,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 4.486423466754227e-09,
+      "measured_energy": 4.486480116683658e-09,
+      "difference_energy": 4.935871047821727e-15,
+      "inner_product": 4.4864493237834185e-09,
+      "maximum_absolute_difference": 2.9802322387695312e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 3.744528105084833e-09,
+      "measured_energy": 3.7441076719060015e-09,
+      "difference_energy": 3.502860707656902e-15,
+      "inner_product": 3.7443161370650634e-09,
+      "maximum_absolute_difference": 2.9802322387695312e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.00023635406871009174,
+      "measured_energy": 0.00023635733326888067,
+      "difference_energy": 1.9337364586960188e-10,
+      "inner_product": 0.00023635560430266324,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.4.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.04240792346674428,
+      "measured_energy": 0.04240843566917586,
+      "difference_energy": 4.1741976416269256e-08,
+      "inner_product": 0.04240815869697187,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 6.826680168493804e-05,
+      "measured_energy": 6.826358684654255e-05,
+      "difference_energy": 7.768030663157788e-11,
+      "inner_product": 6.826515542558698e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 3.383095204181896e-05,
+      "measured_energy": 3.382859982560549e-05,
+      "difference_energy": 1.3320358704937973e-11,
+      "inner_product": 3.382976927353287e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.000525348840900719,
+      "measured_energy": 0.0005254282036144531,
+      "difference_energy": 2.8775559712812537e-10,
+      "inner_product": 0.0005253883783797875,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.04250230430739596,
+      "measured_energy": 0.0425032844943749,
+      "difference_energy": 4.0202107032926046e-08,
+      "inner_product": 0.042502774299831916,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 1.2924982599112975e-05,
+      "measured_energy": 1.2925056128800371e-05,
+      "difference_energy": 1.3674007246369143e-11,
+      "inner_product": 1.292501252695305e-05,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 1.0069613647967534e-06,
+      "measured_energy": 1.0069990170188232e-06,
+      "difference_energy": 9.25454638722253e-13,
+      "inner_product": 1.0069797281804688e-06,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 1.3826280394955636e-07,
+      "measured_energy": 1.3826905450946124e-07,
+      "difference_energy": 8.125208163997373e-14,
+      "inner_product": 1.3826588860346798e-07,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 4.772333103387202e-11,
+      "measured_energy": 4.7710972412784117e-11,
+      "difference_energy": 8.199395396451875e-17,
+      "inner_product": 4.7717110726351086e-11,
+      "maximum_absolute_difference": 3.725290298461914e-09
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.5219476829280677e-10,
+      "measured_energy": 1.522178321258225e-10,
+      "difference_energy": 1.9336915152868422e-16,
+      "inner_product": 1.5220620352473887e-10,
+      "maximum_absolute_difference": 7.450580596923828e-09
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.00017242334090998497,
+      "measured_energy": 0.00017242416405708477,
+      "difference_energy": 1.0006008436721017e-10,
+      "inner_product": 0.0001724237024534927,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.5.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.03717500479828911,
+      "measured_energy": 0.03717577303171735,
+      "difference_energy": 3.698858356359973e-08,
+      "inner_product": 0.03717537042071145,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 6.24251663116776e-05,
+      "measured_energy": 6.241735437823026e-05,
+      "difference_energy": 5.093926669363924e-11,
+      "inner_product": 6.242123487532059e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 3.0230414619443176e-05,
+      "measured_energy": 3.0225527485865144e-05,
+      "difference_energy": 2.4528802600176647e-11,
+      "inner_product": 3.022795878825286e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0004723549568028673,
+      "measured_energy": 0.0004722913536951978,
+      "difference_energy": 3.4088731837300656e-10,
+      "inner_product": 0.0004723229848053734,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.050330996599986036,
+      "measured_energy": 0.05033229325552045,
+      "difference_energy": 4.739163406939709e-08,
+      "inner_product": 0.05033162123193621,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 8.363497614228428e-06,
+      "measured_energy": 8.364049141782067e-06,
+      "difference_energy": 9.483108131222049e-12,
+      "inner_product": 8.363768636451184e-06,
+      "maximum_absolute_difference": 2.384185791015625e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 2.9428729966677577e-06,
+      "measured_energy": 2.9427539384522965e-06,
+      "difference_energy": 2.3137955371148234e-12,
+      "inner_product": 2.9428123106622586e-06,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 5.721429103790149e-07,
+      "measured_energy": 5.720410198847647e-07,
+      "difference_energy": 8.986934506720439e-13,
+      "inner_product": 5.720915157851644e-07,
+      "maximum_absolute_difference": 4.76837158203125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 8.601593956298893e-10,
+      "measured_energy": 8.599766204337814e-10,
+      "difference_energy": 6.183044053424853e-16,
+      "inner_product": 8.600676988796327e-10,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 7.139483890865288e-10,
+      "measured_energy": 7.13745151181025e-10,
+      "difference_energy": 6.987752881887225e-16,
+      "inner_product": 7.138464207461328e-10,
+      "maximum_absolute_difference": 1.4901161193847656e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.00017580121398515382,
+      "measured_energy": 0.00017582585656433124,
+      "difference_energy": 1.463137041169772e-10,
+      "inner_product": 0.00017581346211789048,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.6.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.044718487127208016,
+      "measured_energy": 0.04471962118712542,
+      "difference_energy": 4.4903326902214384e-08,
+      "inner_product": 0.04471903170550327,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.attention_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 5.4196787748928e-05,
+      "measured_energy": 5.4203842906885846e-05,
+      "difference_energy": 4.735306591285848e-11,
+      "inner_product": 5.4200291651373966e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.attention_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 3.431646490485805e-05,
+      "measured_energy": 3.4313152737484344e-05,
+      "difference_energy": 1.6472812697232442e-11,
+      "inner_product": 3.431480058476485e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0004143705476780113,
+      "measured_energy": 0.0004143931243074661,
+      "difference_energy": 2.9761881847889526e-10,
+      "inner_product": 0.00041438168718332946,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.050138729571504975,
+      "measured_energy": 0.05014001108799997,
+      "difference_energy": 5.2126202654591156e-08,
+      "inner_product": 0.05013934426665114,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.mlp.network.W_down",
+      "scalar_count": 2883584,
+      "reference_energy": 1.0210099107663518e-06,
+      "measured_energy": 1.0210384570843438e-06,
+      "difference_energy": 1.1067712593724393e-12,
+      "inner_product": 1.0210236305397184e-06,
+      "maximum_absolute_difference": 1.1920928955078125e-07
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.mlp.network.W_gate_up",
+      "scalar_count": 5767168,
+      "reference_energy": 9.131111561991232e-07,
+      "measured_energy": 9.131594473324979e-07,
+      "difference_energy": 7.19673423732913e-13,
+      "inner_product": 9.131349419290987e-07,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.mlp.network.gate.weight",
+      "scalar_count": 4096,
+      "reference_energy": 4.058215046852333e-08,
+      "measured_energy": 4.0594388742649084e-08,
+      "difference_energy": 4.724758375845413e-14,
+      "inner_product": 4.0588245981794335e-08,
+      "maximum_absolute_difference": 5.960464477539063e-08
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.mlp_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.4072367956333897e-10,
+      "measured_energy": 1.4073258115031924e-10,
+      "difference_energy": 4.2094996379696964e-17,
+      "inner_product": 1.4072810930933091e-10,
+      "maximum_absolute_difference": 3.725290298461914e-09
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.mlp_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 1.0533687203550815e-10,
+      "measured_energy": 1.0535015921793355e-10,
+      "difference_energy": 5.1753461614331535e-17,
+      "inner_product": 1.0534348974999004e-10,
+      "maximum_absolute_difference": 3.725290298461914e-09
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.00014753761056095262,
+      "measured_energy": 0.00014753217580019558,
+      "difference_energy": 3.559914804462377e-11,
+      "inner_product": 0.00014753487538100008,
+      "maximum_absolute_difference": 2.86102294921875e-06
+    },
+    {
+      "parameter": "encoder.backbone.layers.7.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.04222678798584022,
+      "measured_energy": 0.04222750514404587,
+      "difference_energy": 3.9450976542799166e-08,
+      "inner_product": 0.04222712683945478,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.output_norm.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0005821789123672261,
+      "measured_energy": 0.0005821442408233679,
+      "difference_energy": 9.042224746735883e-10,
+      "inner_product": 0.0005821611244840597,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.backbone.output_norm.weight",
+      "scalar_count": 512,
+      "reference_energy": 0.0010381158319567874,
+      "measured_energy": 0.001037886082660755,
+      "difference_energy": 1.1160397050957727e-09,
+      "inner_product": 0.0010380003992889186,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "encoder.coarsest_basis_row_embedding.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.9362699381672428,
+      "measured_energy": 0.9363012412868557,
+      "difference_energy": 8.892457117326558e-07,
+      "inner_product": 0.9362851451041934,
+      "maximum_absolute_difference": 0.00048828125
+    },
+    {
+      "parameter": "encoder.coarsest_basis_row_embedding.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.1513114999778431,
+      "measured_energy": 0.15131221193310845,
+      "difference_energy": 1.5818654497401496e-08,
+      "inner_product": 0.15131184804614856,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_deep.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.3108800664133474e-05,
+      "measured_energy": 1.3103096148162768e-05,
+      "difference_energy": 4.8563264520851135e-11,
+      "inner_product": 1.3105924124515861e-05,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_deep.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.0027663104611909254,
+      "measured_energy": 0.0027657635136089736,
+      "difference_energy": 6.0582129346770495e-09,
+      "inner_product": 0.002766033958293482,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_deep.field_projection.operation.operations.0.bias",
+      "scalar_count": 2,
+      "reference_energy": 3.8757920265197754e-05,
+      "measured_energy": 3.8757920265197754e-05,
+      "difference_energy": 0.0,
+      "inner_product": 3.8757920265197754e-05,
+      "maximum_absolute_difference": 0.0
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_deep.field_projection.operation.operations.0.weight",
+      "scalar_count": 1024,
+      "reference_energy": 0.05328482813285973,
+      "measured_energy": 0.053275906555086294,
+      "difference_energy": 5.309414063958684e-08,
+      "inner_product": 0.05328034079690269,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_deep.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 5.46310447844674e-06,
+      "measured_energy": 5.460695709974111e-06,
+      "difference_energy": 1.6103905497163504e-11,
+      "inner_product": 5.4618920422576775e-06,
+      "maximum_absolute_difference": 1.9073486328125e-06
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_deep.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.0033839323933091197,
+      "measured_energy": 0.003383351042924262,
+      "difference_energy": 7.421548793076024e-09,
+      "inner_product": 0.0033836380073422948,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_shallow.attention_output.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.0021403591076456507,
+      "measured_energy": 0.0021405045012734547,
+      "difference_energy": 5.39337463578704e-10,
+      "inner_product": 0.002140431534790821,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_shallow.attention_output.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.02234755454773505,
+      "measured_energy": 0.02234787947907143,
+      "difference_energy": 1.0656148661055555e-08,
+      "inner_product": 0.022347711685328907,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_shallow.field_projection.operation.operations.0.bias",
+      "scalar_count": 2,
+      "reference_energy": 0.006256595253944397,
+      "measured_energy": 0.006256595253944397,
+      "difference_energy": 0.0,
+      "inner_product": 0.006256595253944397,
+      "maximum_absolute_difference": 0.0
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_shallow.field_projection.operation.operations.0.weight",
+      "scalar_count": 1024,
+      "reference_energy": 0.09457247255755874,
+      "measured_energy": 0.09457583619843035,
+      "difference_energy": 3.158220351906493e-08,
+      "inner_product": 0.09457413858689279,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_shallow.qkv.operation.operations.0.bias",
+      "scalar_count": 1536,
+      "reference_energy": 0.0006249410043013923,
+      "measured_energy": 0.000624966948525678,
+      "difference_energy": 6.67815688630528e-11,
+      "inner_product": 0.0006249539430227507,
+      "maximum_absolute_difference": 7.62939453125e-06
+    },
+    {
+      "parameter": "encoder.epsilon_ztc_shallow.qkv.operation.operations.0.weight",
+      "scalar_count": 786432,
+      "reference_energy": 0.020102929807373087,
+      "measured_energy": 0.020103406590923363,
+      "difference_energy": 1.0451756496867414e-08,
+      "inner_product": 0.020103162973269976,
+      "maximum_absolute_difference": 1.52587890625e-05
+    },
+    {
+      "parameter": "encoder.intrinsic_sparsity_rvq.base_field",
+      "scalar_count": 1,
+      "reference_energy": 0.9449983798660924,
+      "measured_energy": 0.9449983798660924,
+      "difference_energy": 0.0,
+      "inner_product": 0.9449983798660924,
+      "maximum_absolute_difference": 0.0
+    },
+    {
+      "parameter": "encoder.intrinsic_sparsity_rvq.codebook",
+      "scalar_count": 524288,
+      "reference_energy": 0.0034081117959765005,
+      "measured_energy": 0.003408111747285027,
+      "difference_energy": 4.858102647922352e-16,
+      "inner_product": 0.003408111771630521,
+      "maximum_absolute_difference": 1.979060471057892e-09
+    },
+    {
+      "parameter": "encoder.latent_projection.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 0.002053383850796564,
+      "measured_energy": 0.0020540005585161225,
+      "difference_energy": 3.0923850147246412e-09,
+      "inner_product": 0.002053690658463836,
+      "maximum_absolute_difference": 3.0517578125e-05
+    },
+    {
+      "parameter": "encoder.latent_projection.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 1.5759053168412878,
+      "measured_energy": 1.5759027913876693,
+      "difference_energy": 1.0265591362870752e-06,
+      "inner_product": 1.5759035408349102,
+      "maximum_absolute_difference": 0.0001220703125
+    },
+    {
+      "parameter": "encoder.metadata_embedding.weight",
+      "scalar_count": 3181056,
+      "reference_energy": 6.62918619877269e-05,
+      "measured_energy": 6.628509941453951e-05,
+      "difference_energy": 5.774686583824139e-11,
+      "inner_product": 6.62884518277003e-05,
+      "maximum_absolute_difference": 3.814697265625e-06
+    },
+    {
+      "parameter": "encoder.metadata_rvq.codebooks.0",
+      "scalar_count": 32768,
+      "reference_energy": 0.04040576451803093,
+      "measured_energy": 0.040405766931179206,
+      "difference_energy": 2.986013518852518e-16,
+      "inner_product": 0.04040576572460492,
+      "maximum_absolute_difference": 7.450580596923828e-09
+    },
+    {
+      "parameter": "encoder.metadata_rvq.codebooks.1",
+      "scalar_count": 32768,
+      "reference_energy": 0.0011282941702937972,
+      "measured_energy": 0.0011282940438672605,
+      "difference_energy": 2.8883347511544667e-17,
+      "inner_product": 0.0011282941070805141,
+      "maximum_absolute_difference": 3.725290298461914e-09
+    },
+    {
+      "parameter": "encoder.realized_sparsity_rvq.base_field",
+      "scalar_count": 1,
+      "reference_energy": 3.994698374993334,
+      "measured_energy": 3.994698374993334,
+      "difference_energy": 0.0,
+      "inner_product": 3.994698374993334,
+      "maximum_absolute_difference": 0.0
+    },
+    {
+      "parameter": "encoder.realized_sparsity_rvq.codebook",
+      "scalar_count": 524288,
+      "reference_energy": 0.029540269134589833,
+      "measured_energy": 0.029540268928699397,
+      "difference_energy": 2.8916214041274646e-15,
+      "inner_product": 0.029540269031643168,
+      "maximum_absolute_difference": 7.450580596923828e-09
+    },
+    {
+      "parameter": "encoder.refined_basis_row_embedding.operation.operations.0.bias",
+      "scalar_count": 512,
+      "reference_energy": 1.5366069491412873,
+      "measured_energy": 1.5366633117248512,
+      "difference_energy": 1.922744559124112e-07,
+      "inner_product": 1.5366350342958413,
+      "maximum_absolute_difference": 0.000244140625
+    },
+    {
+      "parameter": "encoder.refined_basis_row_embedding.operation.operations.0.weight",
+      "scalar_count": 262144,
+      "reference_energy": 0.4544322059275947,
+      "measured_energy": 0.4544383429349308,
+      "difference_energy": 3.962394146128645e-08,
+      "inner_product": 0.454435254619292,
+      "maximum_absolute_difference": 6.103515625e-05
+    }
+  ]
+}
