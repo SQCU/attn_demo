@@ -1227,9 +1227,9 @@ fun compareRootedCoefficients
        } : rootedCoefficient) =
   case compareOrdinalLists (leftKey, rightKey) of
       EQUAL =>
-        case Int.compare (leftStage, rightStage) of
+        (case Int.compare (leftStage, rightStage) of
             EQUAL =>
-              case IntInf.compare (leftOrdinal, rightOrdinal) of
+              (case IntInf.compare (leftOrdinal, rightOrdinal) of
                   EQUAL =>
                     let
                       val stageSchedule = takeStages (leftStage, schedule)
@@ -1242,8 +1242,8 @@ fun compareRootedCoefficients
                             compareAddressVectors (leftAddress, rightAddress)
                         | order => order
                     end
-                | order => order
-          | order => order
+                | order => order)
+          | order => order)
     | order => order
 
 type affine =
@@ -1930,7 +1930,7 @@ type policyOutput =
 
 fun measureEveryOutput measure outputs =
   List.map
-    (fn {completeTarget, conditioning, reconstruction, ...} =>
+    (fn ({completeTarget, conditioning, reconstruction, ...} : policyOutput) =>
       measure
         { completeTarget = completeTarget
         , conditioning = conditioning
