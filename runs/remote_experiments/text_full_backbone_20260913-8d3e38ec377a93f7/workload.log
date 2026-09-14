@@ -1,0 +1,44 @@
+[W914 04:53:24.098534413 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 61209575424 bytes (free: 57077661696, total: 150109880320).
+[W914 04:53:25.241836967 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 15302918144 bytes (free: 11168907264, total: 150109880320).
+[W914 04:53:25.242498260 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 15302918144 bytes (free: 11168907264, total: 150109880320).
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/run_sit_task_basis_training.py", line 30, in run_task_basis_training
+    train_autoencoder(loaded_configuration)
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/train_sit_task_basis.py", line 532, in train
+    logical_update = _gradient_accumulation_update(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/tools/train_sit_task_basis.py", line 354, in _gradient_accumulation_update
+    packed_cover = prepare_task_basis_autoencoding_microbatch(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/codec/task_basis_source_operations.py", line 386, in prepare_task_basis_autoencoding_microbatch
+    layouts = complete_source_layouts(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/codec/task_basis_source_operations.py", line 492, in complete_source_layouts
+    complete = tuple(complete_task_basis_source_layout(plan) for plan in plans)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/codec/task_basis_source_operations.py", line 492, in <genexpr>
+    complete = tuple(complete_task_basis_source_layout(plan) for plan in plans)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/codec/task_basis_source_operations.py", line 893, in complete_task_basis_source_layout
+    return compile_explicit_haar_task_basis_layout(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/src/data/haar_coefficient_source.py", line 1182, in compile_explicit_haar_task_basis_layout
+    unranked = unrank_haar_rows(
+               ^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/src/data/haar_coefficient_source.py", line 912, in unrank_haar_rows
+    addresses, stages = _unrank_haar_coordinates(layout, documents, complete_row_positions)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-backbone-20260913/src/data/haar_coefficient_source.py", line 893, in _unrank_haar_coordinates
+    result = _HaarCoordinates(documents.new_empty((count, 4)), torch.empty_like(documents))
+                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 14.25 GiB. GPU 0 has a total capacity of 139.80 GiB of which 10.40 GiB is free. Process 1373615 has 27.16 GiB memory in use. Including non-PyTorch memory, this process has 102.12 GiB memory in use. Of the allocated memory 101.41 GiB is allocated by PyTorch, and 87.35 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
+Collecting data...
+Generating '/tmp/nsys-report-9e08.qdstrm'
+[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [0%                          ] cuda_profile.nsys-rep[1/1] [==============62%           ] cuda_profile.nsys-rep[1/1] [==============63%           ] cuda_profile.nsys-rep[1/1] [=================73%        ] cuda_profile.nsys-rep[1/1] [====================84%     ] cuda_profile.nsys-rep[1/1] [====================85%     ] cuda_profile.nsys-rep[1/1] [=====================86%    ] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep[1/1] [========================100%] cuda_profile.nsys-rep
+Generated:
+	/home/bigboi/attn_demo-runtime-backbone-20260913/runs/text_full_backbone_20260913/cuda_profile.nsys-rep

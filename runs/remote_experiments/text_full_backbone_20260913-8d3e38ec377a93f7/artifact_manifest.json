@@ -1,0 +1,54 @@
+{
+  "artifacts": [
+    {
+      "path": "runs/text_full_backbone_20260913/cuda_profile.nsys-rep",
+      "sha256": "f1342c03468b8c3d0e1b5f73760f85082017479b3e6326e3a9a91a0d84776eec",
+      "size": 233549
+    },
+    {
+      "path": "runs/text_full_backbone_20260913/initial.pt",
+      "sha256": "743723423d6644ec96bd58327154d4365ffb123488e2e81cf37dcccf1a32fc75",
+      "size": 335307031
+    },
+    {
+      "path": "runs/text_full_backbone_20260913/training.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7/workload.log",
+      "sha256": "e1d0eb37eb252626a5a3bf8070b1d79046bd2815c911a2484932e916ecee1f36",
+      "size": 4937
+    },
+    {
+      "path": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7/producer_exit",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "size": 2
+    }
+  ],
+  "command": [
+    "env",
+    "CUDA_VISIBLE_DEVICES=0",
+    "nsys",
+    "profile",
+    "--trace=cuda,nvtx",
+    "--sample=none",
+    "--cpuctxsw=none",
+    "--output=runs/text_full_backbone_20260913/cuda_profile",
+    ".venv/bin/python",
+    "tools/run_sit_task_basis_training.py",
+    "configs/text_full_backbone_20260913.json"
+  ],
+  "generated_at": "2026-09-14T04:53:28.289111+00:00",
+  "invocation_sha256": "8d3e38ec377a93f73f7055f617d0003290bb70871f33e170c12ec684628ef7ea",
+  "job_directory": "runs/remote_experiments/text_full_backbone_20260913-8d3e38ec377a93f7",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "producer_returncode": 1,
+  "retained_roots": [
+    "runs/text_full_backbone_20260913",
+    "figures/training_evidence/text_full_backbone_20260913"
+  ],
+  "schema": "attn-demo.remote-artifact-manifest/v1",
+  "source_revision": "517115a3441751bb696bac4829f7a7982be4b4ec",
+  "source_worktree_status": ""
+}
