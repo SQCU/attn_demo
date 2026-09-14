@@ -1,0 +1,54 @@
+{
+  "artifacts": [
+    {
+      "path": "runs/dragon_full_backbone_20260913/cuda_profile.nsys-rep",
+      "sha256": "7364d2d7ee51a19f41b008015e96d1a255a96d347a4a79d74d61791b6a4499e5",
+      "size": 229410078
+    },
+    {
+      "path": "runs/dragon_full_backbone_20260913/initial.pt",
+      "sha256": "4b002aa6ba7a7d1be364b27086f41630c79a295c7ea205b68cae706b65a0e7f6",
+      "size": 335301847
+    },
+    {
+      "path": "runs/dragon_full_backbone_20260913/training.jsonl",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "path": "runs/remote_experiments/dragon_full_backbone_20260913-9e18f24151c5ca9f/workload.log",
+      "sha256": "119c161213e8e1353fd7810333f2aab805de9795cd4109a7e804e32aabfdbd3a",
+      "size": 7892
+    },
+    {
+      "path": "runs/remote_experiments/dragon_full_backbone_20260913-9e18f24151c5ca9f/producer_exit",
+      "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+      "size": 2
+    }
+  ],
+  "command": [
+    "env",
+    "CUDA_VISIBLE_DEVICES=0",
+    "nsys",
+    "profile",
+    "--trace=cuda,nvtx",
+    "--sample=none",
+    "--cpuctxsw=none",
+    "--output=runs/dragon_full_backbone_20260913/cuda_profile",
+    ".venv/bin/python",
+    "tools/run_sit_task_basis_training.py",
+    "configs/dragon_full_backbone_20260913.json"
+  ],
+  "generated_at": "2026-09-14T05:10:12.811269+00:00",
+  "invocation_sha256": "9e18f24151c5ca9f77de9664663ede19953c334b3899490e1112451d1d23f025",
+  "job_directory": "runs/remote_experiments/dragon_full_backbone_20260913-9e18f24151c5ca9f",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "producer_returncode": 1,
+  "retained_roots": [
+    "runs/dragon_full_backbone_20260913",
+    "figures/training_evidence/dragon_full_backbone_20260913"
+  ],
+  "schema": "attn-demo.remote-artifact-manifest/v1",
+  "source_revision": "3d67fe45d2ef7a88faf5a6106d101e947826120d",
+  "source_worktree_status": ""
+}
