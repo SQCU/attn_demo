@@ -69,5 +69,25 @@
       "exact_string_matches": 0,
       "mean_coefficient_mse": 0.4020104195839884
     }
-  ]
+  ],
+  "budget_seconds": 600.0,
+  "last_completed_checkpoint_within_budget": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_tinystories": 2
+    },
+    "next_microbatch_ordinal": 1280,
+    "step": 2,
+    "training_seconds": 466.0249707531184,
+    "presented_documents": 1280,
+    "presented_documents_by_source": {
+      "haar_tinystories": 1280
+    },
+    "ocr_documents": 8,
+    "readable_input_documents": 4,
+    "ocr_failures": 0,
+    "normalized_edit_distance": 1.0,
+    "character_error_rate": 1.0,
+    "exact_string_matches": 0,
+    "mean_coefficient_mse": 0.43527495157759327
+  }
 }
