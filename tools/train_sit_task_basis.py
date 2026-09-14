@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import math
 import time
 from pathlib import Path
@@ -21,6 +23,8 @@ from codec.task_basis_experiment import (
 from codec.sit_configuration_io import LoadedConfiguration
 from codec.repository_paths import repository_reference
 from codec.task_basis_checkpoint_state import (
+    TaskBasisCheckpointTensorState,
+    TaskBasisCheckpointSnapshot,
     publish_task_basis_checkpoint,
     task_basis_checkpoint_publication,
 )
@@ -460,6 +464,8 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
         member.name: 0 for member in source_members
     }
     saved_middle = False
+    budget_snapshot = None
+    budget_progress = None
     previous_loss = None
     last_telemetry_step = None
     layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
@@ -589,18 +595,18 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 presented_documents=presented,
             )
             if elapsed <= maximum_seconds:
-                publish_task_basis_checkpoint(
-                    checkpoint_publication,
-                    "budget",
-                    model.state_dict(),
-                    optimizer.state_dict(),
-                    **checkpoint_progress,
-                    optimizer_updates_with_source_by_source=dict(
-                        optimizer_updates_with_source_by_source
-                    ),
-                    next_microbatch_ordinal=presented,
+                state = TaskBasisCheckpointTensorState(
+                    model.state_dict(), optimizer.state_dict(),
                 )
-                elapsed = time.perf_counter() - started
+                if budget_snapshot is None:
+                    budget_snapshot = TaskBasisCheckpointSnapshot(state)
+                else:
+                    budget_snapshot.capture(state)
+                budget_progress = deepcopy({
+                    **checkpoint_progress,
+                    "optimizer_updates_with_source_by_source": optimizer_updates_with_source_by_source,
+                    "next_microbatch_ordinal": presented,
+                })
             match middle_checkpoint_due(
                 saved_middle, elapsed, maximum_seconds
             ):
@@ -653,6 +659,10 @@ def train(loaded_configuration: LoadedConfiguration) -> Path:
                 presented_documents=presented,
             )
     checkpoint_progress["training_seconds"] = time.perf_counter() - started
+    if budget_snapshot is not None:
+        publish_task_basis_checkpoint(
+            checkpoint_publication, "budget", *budget_snapshot.state, **budget_progress,
+        )
     return publish_task_basis_checkpoint(
         checkpoint_publication,
         "final",

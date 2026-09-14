@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
 from typing import Literal, NamedTuple, TypeAlias
 
 import torch
+from torch.utils._pytree import tree_leaves
 
 from src.artifact_publication import atomic_binary_publication
 from codec.task_basis_formats import (
@@ -37,6 +39,33 @@ class CheckpointModelStateFiniteness(NamedTuple):
     floating_element_count: int
     nonfinite_tensor_count: int
     nonfinite_element_count: int
+
+
+class TaskBasisCheckpointTensorState(NamedTuple):
+    model_state: Mapping[str, object]
+    optimizer_state: Mapping[str, object]
+
+
+class TaskBasisCheckpointSnapshot:
+    """Retain the last committed update in reusable device-owned tensor storage."""
+
+    def __init__(self, state: TaskBasisCheckpointTensorState) -> None:
+        self._buffers = tuple(
+            torch.empty_like(value) for value in tree_leaves(state)
+            if isinstance(value, torch.Tensor)
+        )
+        self.capture(state)
+
+    @torch.no_grad()
+    def capture(self, state: TaskBasisCheckpointTensorState) -> None:
+        tensors = tuple(value for value in tree_leaves(state)
+                        if isinstance(value, torch.Tensor))
+        torch._foreach_copy_(self._buffers, tensors)
+        # Keep state_dict attributes (including _metadata), optimizer scalar
+        # state and mapping structure. Only tensor storage is substituted.
+        self.state = deepcopy(state, memo={
+            id(value): buffer for value, buffer in zip(tensors, self._buffers, strict=True)
+        })
 
 
 class BoundTaskBasisCheckpoint(NamedTuple):
@@ -322,6 +351,8 @@ __all__ = [
     "BoundTaskBasisCheckpoint",
     "CheckpointModelStateFiniteness",
     "TaskBasisCheckpointPublication",
+    "TaskBasisCheckpointTensorState",
+    "TaskBasisCheckpointSnapshot",
     "TaskBasisCheckpointPolicy",
     "bind_task_basis_checkpoint_envelope",
     "load_task_basis_checkpoint",
