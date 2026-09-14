@@ -214,7 +214,7 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
     *,
     positions: torch.Tensor,
     logical_row_terminal: torch.Tensor,
-    local_window: int,
+    local_window: torch.Tensor,
     block_size: int,
     tensors: SparseAttentionBandTensors,
 ) -> BlockMask:
@@ -240,9 +240,9 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
             key_index < logical_row_terminal
         )
         same_document = (
-            document_ids[query_index] == document_ids[key_index]
+            torch.gather(document_ids, 0, query_index) == torch.gather(document_ids, 0, key_index)
         )
-        distance = positions[query_index] - positions[key_index]
+        distance = torch.gather(positions, 0, query_index) - torch.gather(positions, 0, key_index)
         return (
             within_terminal
             & same_document
@@ -276,6 +276,7 @@ def build_capacity_padded_local_causal_block_mask(
     document_ids: torch.Tensor,
     positions: torch.Tensor,
     local_window: int,
+    window_operand: torch.Tensor,
     row_terminal: torch.Tensor,
     block_size: int = ATTENTION_BLOCK_SIZE,
 ) -> BlockMask:
@@ -297,7 +298,7 @@ def build_capacity_padded_local_causal_block_mask(
     return _build_sparse_packed_local_causal_block_mask_from_tensors(
         positions=positions,
         logical_row_terminal=row_terminal,
-        local_window=local_window,
+        local_window=window_operand,
         block_size=block_size,
         tensors=tensors,
     )

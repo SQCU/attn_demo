@@ -289,6 +289,9 @@ class PackedCausalTransformer(nn.Module):
             dtype=dtype,
         )
         self.config = config
+        self.register_buffer("attention_window", torch.tensor(
+            config.attention.context_length, dtype=torch.int64, device=device,
+        ), persistent=False)
         self.recompute_layers = False
 
     def enable_layer_recomputation_(self) -> None:
@@ -519,6 +522,7 @@ def continue_packed_causal_transformer(
         document_ids=carrier_documents,
         positions=carrier_positions,
         local_window=backbone.config.attention.context_length,
+        window_operand=backbone.attention_window,
         row_terminal=workspace.terminal,
     )
     states = backbone(

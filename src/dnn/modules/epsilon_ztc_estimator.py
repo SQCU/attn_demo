@@ -152,23 +152,25 @@ def build_epsilon_ztc_cross_attention_mask(
         parent_keys,
     )
 
+    query_terminal, key_terminal = parent_keys.new_tensor((query_count, key_count)).unbind()
+
     def mask_mod(_batch, _head, query_index, key_index):
-        query_live = query_index < query_count
-        key_live = key_index < key_count
-        safe_query = query_index.clamp_max(query_count - 1)
-        safe_key = key_index.clamp_max(key_count - 1)
+        query_live = query_index < query_terminal
+        key_live = key_index < key_terminal
+        safe_query = query_index.clamp_max(query_terminal - 1)
+        safe_key = key_index.clamp_max(key_terminal - 1)
         same_document = (
-            query_documents[safe_query]
-            == sequence.document_ids[safe_key]
+            torch.gather(query_documents, 0, safe_query)
+            == torch.gather(sequence.document_ids, 0, safe_key)
         )
-        key_position = sequence.sequence_positions[safe_key]
-        parent_position = parent_sequence_positions[safe_query]
+        key_position = torch.gather(sequence.sequence_positions, 0, safe_key)
+        parent_position = torch.gather(parent_sequence_positions, 0, safe_query)
         return (
             query_live
             & key_live
             & same_document
-            & key_index.le(parent_keys[safe_query])
-            & key_index.ge(first_keys[safe_query])
+            & key_index.le(torch.gather(parent_keys, 0, safe_query))
+            & key_index.ge(torch.gather(first_keys, 0, safe_query))
             & key_position.le(parent_position)
         )
 
