@@ -1123,13 +1123,26 @@ def encode_epsilon_ztc_span(
     )
     sequence = _epsilon_ztc_span_sequence(prepared, span)
     config = model.config.epsilon_ztc_estimator
+    original = _epsilon_ztc_sequence(prepared)
+    parents = original.candidates.parent_key_positions.index_select(0, span.candidate_positions)
+    documents = original.candidates.document_ids.index_select(0, span.candidate_positions)
+    # A physical cover can omit gaps between visible intervals. Define the
+    # context window in the source stream, then lower BOTH interval endpoints.
+    # Subtracting context from a compacted parent would admit older keys.
+    first_keys = torch.searchsorted(
+        span.deep_span.output_physical_positions,
+        torch.maximum(
+            original.document_offsets.index_select(0, documents),
+            parents - config.attention.context_length + 1,
+        ),
+    )
     return EpsilonZTCSpanEncoding(
         raw_rows,
         deep_rows,
         sequence,
         build_epsilon_ztc_cross_attention_mask(
             sequence,
-            context_length=config.attention.context_length,
+            first_key_positions=first_keys,
             query_block_size=config.query_block_size,
             key_block_size=config.key_block_size,
         ),

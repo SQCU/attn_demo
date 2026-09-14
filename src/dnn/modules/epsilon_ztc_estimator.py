@@ -122,7 +122,7 @@ def _epsilon_ztc_attention_indices(
 def build_epsilon_ztc_cross_attention_mask(
     sequence: PackedEpsilonZTCCensoredSequenceLayout,
     *,
-    context_length: int,
+    first_key_positions: torch.Tensor,
     query_block_size: int,
     key_block_size: int,
 ) -> BlockMask:
@@ -135,8 +135,7 @@ def build_epsilon_ztc_cross_attention_mask(
     key_count = sequence.sequence_positions.shape[0]
     key_block_count = -(-key_count // key_block_size)
     query_block_count = -(-query_count // query_block_size)
-    document_starts = sequence.document_offsets.index_select(0, query_documents)
-    first_keys = torch.maximum(document_starts, parent_keys - context_length + 1)
+    first_keys = first_key_positions
     first_blocks, kv_counts, first_queries, q_counts, widths = (
         _epsilon_ztc_attention_intervals(
             parent_keys, first_keys, key_count, query_block_size, key_block_size,
