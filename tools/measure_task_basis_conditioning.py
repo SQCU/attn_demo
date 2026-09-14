@@ -30,6 +30,7 @@ from src.data.header import (
     pack_coefficient_patch_values, unpack_coefficient_patch_values,
     basis_geometry_selected_row_positions, PackedCoefficientPreconditioning,
     task_basis_autoembedding_packet,
+    REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
 )
 from src.dnn.modules.task_basis_operations import (
     prepare_task_basis_document_encoding, task_basis_document_execution_workspace,
@@ -143,6 +144,7 @@ def permute_latent_rows(module, operands):
 def summarize(reports, output):
     groups = {}
     reconstruction = []
+    reconstruction_by_family = []
     for population in reports:
         for record in population['stages']:
             if record['arm'] == 'reference':
@@ -159,6 +161,19 @@ def summarize(reports, output):
             group['nonfinite_scalars'] += record['nonfinite_scalars']
         arms = {row['arm']: row['per_document'] for row in population['reconstruction']}
         reference = arms['reference']
+        reference_families = population['reconstruction'][0]['per_projection_family']
+        for arm_record in population['reconstruction']:
+            for current, original in zip(arm_record['per_projection_family'], reference_families, strict=True):
+                error, count = current['squared_error'], current['valid_scalars']
+                energy = current['target_squared_norm']
+                reconstruction_by_family.append({
+                    'source_member': population['source_member'], 'arm': arm_record['arm'],
+                    **current,
+                    'coefficient_mse': error / count if count else None,
+                    'zero_predictor_mse': energy / count if count else None,
+                    'fraction_of_zero_predictor_error': error / energy if energy else None,
+                    'reference_gain_over_this_arm': (error-original['squared_error'])/error if error else None,
+                })
         for arm, documents in arms.items():
             error = sum(row['squared_error'] for row in documents)
             count = sum(row['valid_scalars'] for row in documents)
@@ -181,7 +196,10 @@ def summarize(reports, output):
                 if group['sample_count'] else None,
             'relative_response': math.sqrt(group['difference_squared_norm']/group['pair_energy'])
                 if group['pair_energy'] else None})
-    write_json_atomic(output/'summary.json', {'stages': stage_summary, 'reconstruction': reconstruction}, indent=2)
+    write_json_atomic(output/'summary.json', {
+        'stages': stage_summary, 'reconstruction': reconstruction,
+        'reconstruction_by_projection_family': reconstruction_by_family,
+    }, indent=2)
     if not stage_summary:
         return
     import matplotlib
@@ -276,8 +294,9 @@ def measure(args):
                 if arm == 'latent_row_permutation':
                     interventions.append(model.decoder.latent_embedding.register_forward_pre_hook(
                         permute_latent_rows, prepend=True))
-                sums = torch.zeros((document_count, 4), dtype=torch.float64, device=session.device)
-                counts = torch.zeros(document_count, dtype=torch.int64, device=session.device)
+                family_count = REFINED_BASIS_ROW_PROJECTION_FAMILY_ID + 1
+                sums = torch.zeros((document_count * family_count, 4), dtype=torch.float64, device=session.device)
+                counts = torch.zeros(document_count * family_count, dtype=torch.int64, device=session.device)
                 def terminal(output):
                     target = materialize_task_basis_values(prepared, acquisition, output.layout.complete_row_storage_positions)
                     sigma = coefficient_population_sigmas(output.layout.population_sigma,
@@ -294,13 +313,22 @@ def measure(args):
                         (reconstructed.square()*live).sum(1),
                         ((reconstructed+target).square()*live).sum(1),
                     ), dim=1)
-                    sums.index_add_(0, output.layout.rows.document_ids, columns)
-                    counts.index_add_(0, output.layout.rows.document_ids, output.layout.rows.valid_counts.to(torch.int64))
+                    groups = output.layout.rows.document_ids * family_count + output.layout.projection_family_ids
+                    sums.index_add_(0, groups, columns)
+                    counts.index_add_(0, groups, output.layout.rows.valid_counts.to(torch.int64))
                 execution = execute_packed_task_basis_forward(model, variant, workspace, terminal,
                     physical_row_capacity=session.physical_row_capacity)
                 for intervention in interventions:
                     intervention.remove()
+                sums = sums.view(document_count, family_count, 4)
+                counts = counts.view(document_count, family_count)
+                family_sums, family_counts = sums.sum(0).cpu().tolist(), counts.sum(0).cpu().tolist()
+                sums, counts = sums.sum(1), counts.sum(1)
                 arm_metrics.append({'arm': arm, 'backbone_calls': execution.physical_backbone_call_count,
+                    'per_projection_family': [{'projection_family_id': i, 'valid_scalars': n,
+                        'squared_error': s[0], 'target_squared_norm': s[1],
+                        'reconstruction_squared_norm': s[2], 'error_against_negated_target': s[3]}
+                        for i, (n, s) in enumerate(zip(family_counts, family_sums, strict=True))],
                     'per_document': [{'document_ordinal': i, 'valid_scalars': n,
                         'squared_error': s[0], 'target_squared_norm': s[1],
                         'reconstruction_squared_norm': s[2], 'error_against_negated_target': s[3]}
