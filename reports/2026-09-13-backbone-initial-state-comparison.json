@@ -1,0 +1,1222 @@
+[
+  {
+    "name": "encoder.metadata_rvq.codebooks.0",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.metadata_rvq.codebooks.1",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.intrinsic_sparsity_rvq.codebook",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.intrinsic_sparsity_rvq.base_field",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.realized_sparsity_rvq.codebook",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.realized_sparsity_rvq.base_field",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.metadata_embedding.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.coarsest_basis_row_embedding.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.coarsest_basis_row_embedding.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.refined_basis_row_embedding.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.refined_basis_row_embedding.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.0.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.1.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.2.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.3.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.4.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.5.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.6.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.layers.7.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.output_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.backbone.output_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_shallow.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_shallow.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_shallow.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_shallow.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_shallow.field_projection.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_shallow.field_projection.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_deep.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_deep.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_deep.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_deep.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_deep.field_projection.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.epsilon_ztc_deep.field_projection.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.latent_projection.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "encoder.latent_projection.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.latent_embedding.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.latent_embedding.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.metadata_embedding.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.0.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.1.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.2.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.3.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.4.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.5.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.6.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.attention_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.attention_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.qkv.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.qkv.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.attention_output.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.attention_output.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp.network.W_gate_up",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp.network.W_down",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp.network.expert_bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp.network._last_loads",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.layers.7.mlp.network.gate.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.output_norm.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.backbone.output_norm.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.coarsest_basis_row_unembedding.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.coarsest_basis_row_unembedding.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.refined_basis_row_unembedding.operation.operations.0.weight",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  },
+  {
+    "name": "decoder.refined_basis_row_unembedding.operation.operations.0.bias",
+    "changed_elements": 0,
+    "max_abs": 0.0
+  }
+]

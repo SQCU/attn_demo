@@ -63,6 +63,28 @@ also match their local sizes and hashes. The corrected optimizer run uses
 Dragon source geometry. They are development diagnostics, not original-text
 throughput measurements or four-source joint acceptance.
 
+Both corrected runs complete the existing training/checkpoint/evaluation path:
+
+| Layer recomputation | Source | First-update loss | First-update seconds | Initial / final mean coefficient MSE |
+|---|---|---:|---:|---:|
+| Disabled | `7dc1170f` | 166.4537354 | 218.1600 | 0.17601368 / 0.15900786 |
+| Enabled | `45708206` | 166.4523926 | 198.2706 | 0.17621185 / 0.15908859 |
+
+Each row is one 640-document optimizer update, followed by initial, middle and
+final evaluation of six documents. Both final states have zero nonfinite
+elements among 166,478,086 floating model-state elements. Both encoder and
+decoder backbone weights change. All six evaluated documents improve in the
+disabled run. Startup/compilation and checkpoint publication are included in
+the timing, and cache histories differ; this table does not establish a
+steady-state speed comparison between recomputation settings.
+
+The two initial checkpoint model states are bit-identical. Their evaluations
+are not: 21 of 24 initial representative PNGs match byte-for-byte and initial
+mean coefficient MSE differs by about 0.0001982. Final model-state differences
+excluding router-load receipts have maximum absolute difference 0.0001221.
+The retained comparisons document successful learning and finite execution,
+not bitwise equivalence or an isolated recomputation-error bound.
+
 ## Remaining work
 
 Complete-target preparation still eagerly expands whole-microbatch layouts.

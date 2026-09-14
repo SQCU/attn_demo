@@ -1,0 +1,2448 @@
+{
+  "default_source_revision": "7dc1170f",
+  "recompute_source_revision": "45708206",
+  "step": 1,
+  "documents": 640,
+  "model_state_rows": [
+    {
+      "name": "encoder.metadata_rvq.codebooks.0",
+      "elements": 32768,
+      "changed_after_update": 93,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 8.100359438767413e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.metadata_rvq.codebooks.1",
+      "elements": 32768,
+      "changed_after_update": 100,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 8.066741941092914e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.intrinsic_sparsity_rvq.codebook",
+      "elements": 524288,
+      "changed_after_update": 524288,
+      "update_max_abs": 0.0016995668411254883,
+      "update_squared_error_sum": 0.2955183637314839,
+      "recomputation_changed_elements": 108329,
+      "recomputation_max_abs": 1.4901161193847656e-08,
+      "recomputation_squared_error_sum": 6.948647465190053e-12
+    },
+    {
+      "name": "encoder.intrinsic_sparsity_rvq.base_field",
+      "elements": 1,
+      "changed_after_update": 1,
+      "update_max_abs": 3.399998604436405e-05,
+      "update_squared_error_sum": 1.1559990510169502e-09,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.realized_sparsity_rvq.codebook",
+      "elements": 524288,
+      "changed_after_update": 524288,
+      "update_max_abs": 0.0016989931464195251,
+      "update_squared_error_sum": 0.02622526327676039,
+      "recomputation_changed_elements": 26683,
+      "recomputation_max_abs": 1.4901161193847656e-08,
+      "recomputation_squared_error_sum": 2.221376820721766e-12
+    },
+    {
+      "name": "encoder.realized_sparsity_rvq.base_field",
+      "elements": 1,
+      "changed_after_update": 1,
+      "update_max_abs": 3.3999953302554786e-05,
+      "update_squared_error_sum": 1.1559968245759061e-09,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 7.275957614183426e-12,
+      "recomputation_squared_error_sum": 5.293955920339377e-23
+    },
+    {
+      "name": "encoder.metadata_embedding.weight",
+      "elements": 3181056,
+      "changed_after_update": 864,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.3296142606922245e-06,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.coarsest_basis_row_embedding.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 522,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.2511138187676352e-06,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.coarsest_basis_row_embedding.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.951442290097475e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.refined_basis_row_embedding.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 549,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.316210386903549e-06,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.refined_basis_row_embedding.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.951442290097475e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.950795411990839e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 276983,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006493696175562239,
+      "recomputation_changed_elements": 174,
+      "recomputation_max_abs": 0.0001220703125,
+      "recomputation_squared_error_sum": 2.63342106496256e-07
+    },
+    {
+      "name": "encoder.backbone.layers.0.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 463,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.0264717644759003e-06,
+      "recomputation_changed_elements": 10,
+      "recomputation_max_abs": 3.0517578125e-05,
+      "recomputation_squared_error_sum": 2.051820047199726e-09
+    },
+    {
+      "name": "encoder.backbone.layers.0.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92356,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021585908383737768,
+      "recomputation_changed_elements": 17,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 4.285277555027278e-08
+    },
+    {
+      "name": "encoder.backbone.layers.0.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 205,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.904603088107251e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.4318695068359375e-05,
+      "update_squared_error_sum": 8.961422684434584e-08,
+      "recomputation_changed_elements": 50,
+      "recomputation_max_abs": 1.1920928955078125e-07,
+      "recomputation_squared_error_sum": 1.2632104563758961e-13
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 5474191,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0021713967475978473,
+      "recomputation_changed_elements": 39514,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.1743669001118594e-07
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 2609334,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0009147291863738367,
+      "recomputation_changed_elements": 12838,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 6.850126224950188e-08
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1613356.0,
+      "update_squared_error_sum": 5391327258332.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 84.0,
+      "recomputation_squared_error_sum": 15424.0
+    },
+    {
+      "name": "encoder.backbone.layers.0.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 225,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 6.550482467559959e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.950795411990839e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 277769,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006517666126098448,
+      "recomputation_changed_elements": 119,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.4717557451915386e-07
+    },
+    {
+      "name": "encoder.backbone.layers.1.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 435,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 9.491930086369393e-07,
+      "recomputation_changed_elements": 13,
+      "recomputation_max_abs": 3.0517578125e-05,
+      "recomputation_squared_error_sum": 2.9731381800957024e-09
+    },
+    {
+      "name": "encoder.backbone.layers.1.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92963,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021735920254934565,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.8172507882118225e-08
+    },
+    {
+      "name": "encoder.backbone.layers.1.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 167,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 3.7937310537472513e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.193450927734375e-05,
+      "update_squared_error_sum": 6.551386302205975e-08,
+      "recomputation_changed_elements": 45,
+      "recomputation_max_abs": 5.960464477539063e-08,
+      "recomputation_squared_error_sum": 3.038628376694774e-14
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 5284882,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0018903921239102545,
+      "recomputation_changed_elements": 41709,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.238207314767803e-07
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 2460166,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0007915545030435739,
+      "recomputation_changed_elements": 14202,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 7.90476003541441e-08
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1303125.0,
+      "update_squared_error_sum": 4852277771440.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 143.0,
+      "recomputation_squared_error_sum": 50356.0
+    },
+    {
+      "name": "encoder.backbone.layers.1.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 175,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 4.0157901726178835e-08,
+      "recomputation_changed_elements": 3,
+      "recomputation_max_abs": 2.384185791015625e-07,
+      "recomputation_squared_error_sum": 5.695444116327053e-14
+    },
+    {
+      "name": "encoder.backbone.layers.2.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.2.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.949822252659942e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.2.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 277641,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006512307843449919,
+      "recomputation_changed_elements": 125,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.5837205846835174e-07
+    },
+    {
+      "name": "encoder.backbone.layers.2.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 408,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.0063557205342022e-06,
+      "recomputation_changed_elements": 10,
+      "recomputation_max_abs": 3.0517578125e-05,
+      "recomputation_squared_error_sum": 1.4283614291343838e-09
+    },
+    {
+      "name": "encoder.backbone.layers.2.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92844,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021735571917558434,
+      "recomputation_changed_elements": 10,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.127853804267943e-08
+    },
+    {
+      "name": "encoder.backbone.layers.2.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 200,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.411808989246424e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.9669532775878906e-05,
+      "update_squared_error_sum": 4.8555857627176346e-08,
+      "recomputation_changed_elements": 44,
+      "recomputation_max_abs": 1.1920928955078125e-07,
+      "recomputation_squared_error_sum": 3.942159099157294e-14
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 5221693,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0016734709426821758,
+      "recomputation_changed_elements": 40664,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.1754246831165935e-07
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 2402443,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0007015668397111601,
+      "recomputation_changed_elements": 13420,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 7.323935591384728e-08
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1826429.0,
+      "update_squared_error_sum": 6740105145040.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 321.0,
+      "recomputation_squared_error_sum": 147804.0
+    },
+    {
+      "name": "encoder.backbone.layers.2.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 89,
+      "update_max_abs": 1.52587890625e-05,
+      "update_squared_error_sum": 5.236756805970799e-09,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.950308263891202e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 277154,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006482198956483255,
+      "recomputation_changed_elements": 127,
+      "recomputation_max_abs": 0.0001220703125,
+      "recomputation_squared_error_sum": 1.5537210727115808e-07
+    },
+    {
+      "name": "encoder.backbone.layers.3.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 417,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 9.328220613724625e-07,
+      "recomputation_changed_elements": 14,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 1.1794440979429055e-09
+    },
+    {
+      "name": "encoder.backbone.layers.3.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92429,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0002172168993034931,
+      "recomputation_changed_elements": 15,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 4.057081071096036e-08
+    },
+    {
+      "name": "encoder.backbone.layers.3.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 168,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.152185262285002e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.3126602172851562e-05,
+      "update_squared_error_sum": 4.895780911966588e-08,
+      "recomputation_changed_elements": 39,
+      "recomputation_max_abs": 5.960464477539063e-08,
+      "recomputation_squared_error_sum": 1.587076824127731e-14
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 4990222,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0013675290629596452,
+      "recomputation_changed_elements": 31781,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 9.267130136722455e-08
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 2216950,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0005740285885619223,
+      "recomputation_changed_elements": 10319,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 5.4168347934125696e-08
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 2047550.0,
+      "update_squared_error_sum": 6430488673732.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 430.0,
+      "recomputation_squared_error_sum": 336288.0
+    },
+    {
+      "name": "encoder.backbone.layers.3.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 118,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 1.9588028976613714e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.949338515165437e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 277494,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.000648443063050485,
+      "recomputation_changed_elements": 145,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.9379642554499604e-07
+    },
+    {
+      "name": "encoder.backbone.layers.4.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 398,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 9.328320267343315e-07,
+      "recomputation_changed_elements": 9,
+      "recomputation_max_abs": 3.0517578125e-05,
+      "recomputation_squared_error_sum": 3.2487150747328997e-09
+    },
+    {
+      "name": "encoder.backbone.layers.4.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92818,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021767960124700913,
+      "recomputation_changed_elements": 12,
+      "recomputation_max_abs": 0.0001220703125,
+      "recomputation_squared_error_sum": 3.70264530147324e-08
+    },
+    {
+      "name": "encoder.backbone.layers.4.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 188,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.6689820010215044e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.811981201171875e-05,
+      "update_squared_error_sum": 3.8883978645059495e-08,
+      "recomputation_changed_elements": 79,
+      "recomputation_max_abs": 5.960464477539063e-08,
+      "recomputation_squared_error_sum": 5.381220642697304e-14
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 4986709,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0014681697135366827,
+      "recomputation_changed_elements": 44256,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.3382213762228338e-07
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 2252170,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0006131769945129821,
+      "recomputation_changed_elements": 15094,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 8.40304216092401e-08
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1998058.0,
+      "update_squared_error_sum": 7763803003858.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 194.0,
+      "recomputation_squared_error_sum": 77706.0
+    },
+    {
+      "name": "encoder.backbone.layers.4.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 119,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 2.9130153400558356e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.5.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.5.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.947916861259728e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 2.384185791015625e-07,
+      "recomputation_squared_error_sum": 5.684341886080802e-14
+    },
+    {
+      "name": "encoder.backbone.layers.5.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 276575,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006471082776169654,
+      "recomputation_changed_elements": 144,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.5732676419966118e-07
+    },
+    {
+      "name": "encoder.backbone.layers.5.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 417,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 9.467059888196381e-07,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 5.694522631216614e-10
+    },
+    {
+      "name": "encoder.backbone.layers.5.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 93013,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0002185178484679154,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.9561412267776745e-08
+    },
+    {
+      "name": "encoder.backbone.layers.5.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 180,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.2907799979730044e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.8835067749023438e-05,
+      "update_squared_error_sum": 3.6668345713541245e-08,
+      "recomputation_changed_elements": 46,
+      "recomputation_max_abs": 5.960464477539063e-08,
+      "recomputation_squared_error_sum": 3.18252368902705e-14
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 4270091,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0012227186156118079,
+      "recomputation_changed_elements": 23438,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 6.393098864114756e-08
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 1858668,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0005271394034612294,
+      "recomputation_changed_elements": 7550,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 3.564875737088739e-08
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 2129742.0,
+      "update_squared_error_sum": 6871985787838.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 227.0,
+      "recomputation_squared_error_sum": 96384.0
+    },
+    {
+      "name": "encoder.backbone.layers.5.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 113,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 3.5277196275274036e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.949181058895192e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 275687,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006417321499509699,
+      "recomputation_changed_elements": 139,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.5032649399327608e-07
+    },
+    {
+      "name": "encoder.backbone.layers.6.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 398,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.946445291257987e-07,
+      "recomputation_changed_elements": 7,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 5.650235834764317e-10
+    },
+    {
+      "name": "encoder.backbone.layers.6.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92685,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021693044581984127,
+      "recomputation_changed_elements": 11,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.987530933751259e-08
+    },
+    {
+      "name": "encoder.backbone.layers.6.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 183,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.3600107346719597e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.704692840576172e-05,
+      "update_squared_error_sum": 2.9007393152248335e-08,
+      "recomputation_changed_elements": 63,
+      "recomputation_max_abs": 5.960464477539063e-08,
+      "recomputation_squared_error_sum": 1.719354910181825e-14
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 4779643,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0012701317043531946,
+      "recomputation_changed_elements": 37594,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.0704559750172919e-07
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 2128915,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0005441262621681608,
+      "recomputation_changed_elements": 12443,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 6.149321445815728e-08
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1558563.0,
+      "update_squared_error_sum": 5653968881224.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 526.0,
+      "recomputation_squared_error_sum": 370356.0
+    },
+    {
+      "name": "encoder.backbone.layers.6.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 110,
+      "update_max_abs": 1.5597790479660034e-05,
+      "update_squared_error_sum": 8.895926120744413e-09,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.949984256403695e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 275497,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006416367342322528,
+      "recomputation_changed_elements": 127,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.4651040444128155e-07
+    },
+    {
+      "name": "encoder.backbone.layers.7.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 403,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.957718193869368e-07,
+      "recomputation_changed_elements": 13,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 1.0322844801180509e-09
+    },
+    {
+      "name": "encoder.backbone.layers.7.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92999,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021830945416137938,
+      "recomputation_changed_elements": 9,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.1714519132510759e-08
+    },
+    {
+      "name": "encoder.backbone.layers.7.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 177,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.354737939138431e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.609325408935547e-05,
+      "update_squared_error_sum": 2.622145811989791e-08,
+      "recomputation_changed_elements": 61,
+      "recomputation_max_abs": 5.960464477539063e-08,
+      "recomputation_squared_error_sum": 3.5859661594306314e-14
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 3176614,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0010989494741979093,
+      "recomputation_changed_elements": 20390,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 5.5698626549978567e-08
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 1436377,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.000490169373105077,
+      "recomputation_changed_elements": 7069,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 3.5613302081196154e-08
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1606746.0,
+      "update_squared_error_sum": 6563667498340.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 857.0,
+      "recomputation_squared_error_sum": 1143832.0
+    },
+    {
+      "name": "encoder.backbone.layers.7.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 93,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 1.7027502963173902e-08,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.output_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.backbone.output_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.950794275122462e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.epsilon_ztc_shallow.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 277419,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006486846322127442,
+      "recomputation_changed_elements": 146,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.7934521867970545e-07
+    },
+    {
+      "name": "encoder.epsilon_ztc_shallow.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 452,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.0234755336568924e-06,
+      "recomputation_changed_elements": 9,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 9.351879270980135e-10
+    },
+    {
+      "name": "encoder.epsilon_ztc_shallow.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92173,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0002160821709202669,
+      "recomputation_changed_elements": 6,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.6996651197587198e-08
+    },
+    {
+      "name": "encoder.epsilon_ztc_shallow.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 183,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.537544100458035e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.epsilon_ztc_shallow.field_projection.operation.operations.0.weight",
+      "elements": 1024,
+      "changed_after_update": 355,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.531697517355497e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.epsilon_ztc_shallow.field_projection.operation.operations.0.bias",
+      "elements": 2,
+      "changed_after_update": 1,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 9.313225746154785e-10,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.epsilon_ztc_deep.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 270112,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0006220451536346077,
+      "recomputation_changed_elements": 132,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.179371148666078e-07
+    },
+    {
+      "name": "encoder.epsilon_ztc_deep.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 402,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 9.07922924398008e-07,
+      "recomputation_changed_elements": 6,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 2.774527274596039e-10
+    },
+    {
+      "name": "encoder.epsilon_ztc_deep.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 93053,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021802654738615188,
+      "recomputation_changed_elements": 93,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.4859991862389436e-07
+    },
+    {
+      "name": "encoder.epsilon_ztc_deep.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 177,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.459400315681705e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.epsilon_ztc_deep.field_projection.operation.operations.0.weight",
+      "elements": 1024,
+      "changed_after_update": 358,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.251870289854857e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.epsilon_ztc_deep.field_projection.operation.operations.0.bias",
+      "elements": 2,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "encoder.latent_projection.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92418,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021715330759376067,
+      "recomputation_changed_elements": 19,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.613484184621484e-08
+    },
+    {
+      "name": "encoder.latent_projection.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 177,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.2552193235678715e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 3.0517578125e-05,
+      "recomputation_squared_error_sum": 9.313225746154785e-10
+    },
+    {
+      "name": "decoder.latent_embedding.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92746,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021758688790324038,
+      "recomputation_changed_elements": 21,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.3612305222187047e-08
+    },
+    {
+      "name": "decoder.latent_embedding.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 190,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.7118584234340233e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.metadata_embedding.weight",
+      "elements": 3181056,
+      "changed_after_update": 567,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.282591900249381e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 1.9073486328125e-06,
+      "recomputation_squared_error_sum": 3.637978807091713e-12
+    },
+    {
+      "name": "decoder.backbone.layers.0.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.0.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.930094744144299e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 2.384185791015625e-07,
+      "recomputation_squared_error_sum": 5.684341886080802e-14
+    },
+    {
+      "name": "decoder.backbone.layers.0.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 261234,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005892446642432297,
+      "recomputation_changed_elements": 226,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.760117685298962e-07
+    },
+    {
+      "name": "decoder.backbone.layers.0.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 407,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 9.241703839979465e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 9.5367431640625e-07,
+      "recomputation_squared_error_sum": 9.203748874142548e-13
+    },
+    {
+      "name": "decoder.backbone.layers.0.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92421,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021644143967404343,
+      "recomputation_changed_elements": 28,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 3.035042084320594e-08
+    },
+    {
+      "name": "decoder.backbone.layers.0.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 160,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 3.5795915209746454e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.637505531311035e-06,
+      "update_squared_error_sum": 4.0311633053269494e-10,
+      "recomputation_changed_elements": 88,
+      "recomputation_max_abs": 1.4901161193847656e-08,
+      "recomputation_squared_error_sum": 1.0759184020195942e-15
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 2239196,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0001513388655891046,
+      "recomputation_changed_elements": 10801,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 2.2540064722164223e-08
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 819059,
+      "update_max_abs": 3.0994415283203125e-05,
+      "update_squared_error_sum": 5.461115294533297e-05,
+      "recomputation_changed_elements": 3169,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.1076632284327211e-08
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1741508.0,
+      "update_squared_error_sum": 4951542933312.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 630.0,
+      "recomputation_squared_error_sum": 730608.0
+    },
+    {
+      "name": "decoder.backbone.layers.0.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 7,
+      "update_max_abs": 9.5367431640625e-07,
+      "update_squared_error_sum": 3.254285729781259e-12,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.920572903050925e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 2.384185791015625e-07,
+      "recomputation_squared_error_sum": 5.684341886080802e-14
+    },
+    {
+      "name": "decoder.backbone.layers.1.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 262772,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005942872962035322,
+      "recomputation_changed_elements": 197,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.656975900663285e-07
+    },
+    {
+      "name": "decoder.backbone.layers.1.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 395,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.757619731625255e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92732,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021669969519702245,
+      "recomputation_changed_elements": 30,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 3.867706355274031e-08
+    },
+    {
+      "name": "decoder.backbone.layers.1.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 182,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.284602255211212e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.682209014892578e-06,
+      "update_squared_error_sum": 4.1662241041196235e-10,
+      "recomputation_changed_elements": 55,
+      "recomputation_max_abs": 1.4901161193847656e-08,
+      "recomputation_squared_error_sum": 5.839010504590087e-16
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 2215710,
+      "update_max_abs": 3.24249267578125e-05,
+      "update_squared_error_sum": 0.0001563235567031626,
+      "recomputation_changed_elements": 9376,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.8750425915245204e-08
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 790835,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 5.013990333557287e-05,
+      "recomputation_changed_elements": 2589,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 7.976271876596636e-09
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1693772.0,
+      "update_squared_error_sum": 4965579013078.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 139.0,
+      "recomputation_squared_error_sum": 42652.0
+    },
+    {
+      "name": "decoder.backbone.layers.1.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 8,
+      "update_max_abs": 4.76837158203125e-07,
+      "update_squared_error_sum": 6.195183255286452e-13,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.2.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.2.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.919264509657296e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 3.5762786865234375e-07,
+      "recomputation_squared_error_sum": 1.4210854715202004e-13
+    },
+    {
+      "name": "decoder.backbone.layers.2.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 261066,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005873803485831189,
+      "recomputation_changed_elements": 204,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.3394598523484152e-07
+    },
+    {
+      "name": "decoder.backbone.layers.2.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 406,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.961700501686209e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 1.9073486328125e-06,
+      "recomputation_squared_error_sum": 3.865352482534945e-12
+    },
+    {
+      "name": "decoder.backbone.layers.2.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92539,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0002157404456786902,
+      "recomputation_changed_elements": 36,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.9253514417272586e-08
+    },
+    {
+      "name": "decoder.backbone.layers.2.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 177,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.0529994294047356e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.384185791015625e-06,
+      "update_squared_error_sum": 3.02905182936249e-10,
+      "recomputation_changed_elements": 90,
+      "recomputation_max_abs": 7.450580596923828e-09,
+      "recomputation_squared_error_sum": 5.7992770493022245e-16
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 2357275,
+      "update_max_abs": 3.0875205993652344e-05,
+      "update_squared_error_sum": 0.00012944088620644618,
+      "recomputation_changed_elements": 11122,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 2.2923150695079215e-08
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 838073,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 4.2102171312109786e-05,
+      "recomputation_changed_elements": 3197,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.1008671079159028e-08
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1551535.0,
+      "update_squared_error_sum": 4324569757382.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 343.0,
+      "recomputation_squared_error_sum": 155642.0
+    },
+    {
+      "name": "decoder.backbone.layers.2.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 12,
+      "update_max_abs": 3.814697265625e-06,
+      "update_squared_error_sum": 1.276170280561928e-10,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.910053459956544e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 7.152557373046875e-07,
+      "recomputation_squared_error_sum": 5.115907697472721e-13
+    },
+    {
+      "name": "decoder.backbone.layers.3.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 256986,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005736368825423048,
+      "recomputation_changed_elements": 178,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 7.732230959678343e-08
+    },
+    {
+      "name": "decoder.backbone.layers.3.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 387,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.671499074353051e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92324,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021649994988424113,
+      "recomputation_changed_elements": 24,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.2393123855213304e-08
+    },
+    {
+      "name": "decoder.backbone.layers.3.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 183,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.367432211438427e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.996755599975586e-06,
+      "update_squared_error_sum": 2.158736554389455e-10,
+      "recomputation_changed_elements": 80,
+      "recomputation_max_abs": 7.450580596923828e-09,
+      "recomputation_squared_error_sum": 2.6230028068519777e-16
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 1849062,
+      "update_max_abs": 3.123283386230469e-05,
+      "update_squared_error_sum": 0.00011422143501915106,
+      "recomputation_changed_elements": 8366,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.8436655369491813e-08
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 689554,
+      "update_max_abs": 3.075599670410156e-05,
+      "update_squared_error_sum": 3.9298118028271444e-05,
+      "recomputation_changed_elements": 2459,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 9.639677721907264e-09
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1675662.0,
+      "update_squared_error_sum": 4540218525168.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 508.0,
+      "recomputation_squared_error_sum": 373696.0
+    },
+    {
+      "name": "decoder.backbone.layers.3.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 15,
+      "update_max_abs": 3.814697265625e-06,
+      "update_squared_error_sum": 5.775291356258094e-11,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.905562971975087e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 7.152557373046875e-07,
+      "recomputation_squared_error_sum": 5.258016244624741e-13
+    },
+    {
+      "name": "decoder.backbone.layers.4.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 255970,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005700314816559548,
+      "recomputation_changed_elements": 202,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.4276145613237312e-07
+    },
+    {
+      "name": "decoder.backbone.layers.4.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 387,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.450900281786744e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92200,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021604360051724516,
+      "recomputation_changed_elements": 28,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.857678544325836e-08
+    },
+    {
+      "name": "decoder.backbone.layers.4.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 197,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.881230779574253e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 2.175569534301758e-06,
+      "update_squared_error_sum": 2.2532869934554223e-10,
+      "recomputation_changed_elements": 72,
+      "recomputation_max_abs": 7.450580596923828e-09,
+      "recomputation_squared_error_sum": 3.858455303309624e-16
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 1520684,
+      "update_max_abs": 3.4332275390625e-05,
+      "update_squared_error_sum": 0.0001012613122057461,
+      "recomputation_changed_elements": 5996,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.0454379846588651e-08
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 568208,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 3.4512771491567785e-05,
+      "recomputation_changed_elements": 1695,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 4.790409506052833e-09
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1802861.0,
+      "update_squared_error_sum": 5395856451622.0,
+      "recomputation_changed_elements": 6,
+      "recomputation_max_abs": 81.0,
+      "recomputation_squared_error_sum": 10122.0
+    },
+    {
+      "name": "decoder.backbone.layers.4.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 12,
+      "update_max_abs": 1.9073486328125e-06,
+      "update_squared_error_sum": 2.1376678205342614e-11,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.5.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.5.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.894328438671437e-07,
+      "recomputation_changed_elements": 3,
+      "recomputation_max_abs": 4.76837158203125e-07,
+      "recomputation_squared_error_sum": 3.694822225952521e-13
+    },
+    {
+      "name": "decoder.backbone.layers.5.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 254252,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005649552231933132,
+      "recomputation_changed_elements": 197,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.1648341104696092e-07
+    },
+    {
+      "name": "decoder.backbone.layers.5.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 369,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 7.874035790056411e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 4.76837158203125e-07,
+      "recomputation_squared_error_sum": 2.3092638912203256e-13
+    },
+    {
+      "name": "decoder.backbone.layers.5.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92867,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021713136800569663,
+      "recomputation_changed_elements": 21,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 2.6744150227742125e-08
+    },
+    {
+      "name": "decoder.backbone.layers.5.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 174,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.1849511944747064e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.6689300537109375e-06,
+      "update_squared_error_sum": 1.6244758165530666e-10,
+      "recomputation_changed_elements": 61,
+      "recomputation_max_abs": 7.450580596923828e-09,
+      "recomputation_squared_error_sum": 2.50726464008042e-16
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 1722447,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 8.685379919613717e-05,
+      "recomputation_changed_elements": 7485,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.617311659702513e-08
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 612491,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 2.7223144404080253e-05,
+      "recomputation_changed_elements": 2051,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 6.7363724492529785e-09
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1595867.0,
+      "update_squared_error_sum": 3997930692872.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 380.0,
+      "recomputation_squared_error_sum": 219970.0
+    },
+    {
+      "name": "decoder.backbone.layers.5.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 6,
+      "update_max_abs": 1.9073486328125e-06,
+      "update_squared_error_sum": 8.015144103978855e-12,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.6.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.6.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.898512256408139e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 3.5762786865234375e-07,
+      "recomputation_squared_error_sum": 1.8474111129762605e-13
+    },
+    {
+      "name": "decoder.backbone.layers.6.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 251778,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005576161268404693,
+      "recomputation_changed_elements": 186,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.4620923597009764e-07
+    },
+    {
+      "name": "decoder.backbone.layers.6.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 391,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 8.664143900105614e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 9.5367431640625e-07,
+      "recomputation_squared_error_sum": 9.094947017729282e-13
+    },
+    {
+      "name": "decoder.backbone.layers.6.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92484,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021670752305621315,
+      "recomputation_changed_elements": 39,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 4.7316639582156705e-08
+    },
+    {
+      "name": "decoder.backbone.layers.6.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 175,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 4.338264716352569e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.4901161193847656e-06,
+      "update_squared_error_sum": 1.2405021029202713e-10,
+      "recomputation_changed_elements": 118,
+      "recomputation_max_abs": 3.725290298461914e-09,
+      "recomputation_squared_error_sum": 2.998041353071074e-16
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 1637670,
+      "update_max_abs": 3.075599670410156e-05,
+      "update_squared_error_sum": 7.749308466777057e-05,
+      "recomputation_changed_elements": 9828,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 2.0464712354603106e-08
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 598652,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 2.6418588374300375e-05,
+      "recomputation_changed_elements": 2911,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 1.0792864383236158e-08
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1359868.0,
+      "update_squared_error_sum": 3959479502056.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 575.0,
+      "recomputation_squared_error_sum": 861894.0
+    },
+    {
+      "name": "decoder.backbone.layers.6.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 6,
+      "update_max_abs": 9.5367431640625e-07,
+      "update_squared_error_sum": 1.3216094885137863e-12,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 2.384185791015625e-07,
+      "recomputation_squared_error_sum": 5.684341886080802e-14
+    },
+    {
+      "name": "decoder.backbone.layers.7.attention_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.7.attention_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.905584430365707e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.7.qkv.operation.operations.0.weight",
+      "elements": 786432,
+      "changed_after_update": 246461,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.0005394006946615279,
+      "recomputation_changed_elements": 229,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 1.4213349347654003e-07
+    },
+    {
+      "name": "decoder.backbone.layers.7.qkv.operation.operations.0.bias",
+      "elements": 1536,
+      "changed_after_update": 348,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 7.444853054039413e-07,
+      "recomputation_changed_elements": 1,
+      "recomputation_max_abs": 1.52587890625e-05,
+      "recomputation_squared_error_sum": 2.3283064365386963e-10
+    },
+    {
+      "name": "decoder.backbone.layers.7.attention_output.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 92081,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 0.00021532575383023217,
+      "recomputation_changed_elements": 41,
+      "recomputation_max_abs": 6.103515625e-05,
+      "recomputation_squared_error_sum": 4.2954184265085824e-08
+    },
+    {
+      "name": "decoder.backbone.layers.7.attention_output.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 178,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 3.894674591720104e-07,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 1.8551945686340332e-06,
+      "update_squared_error_sum": 1.6092309570880376e-10,
+      "recomputation_changed_elements": 52,
+      "recomputation_max_abs": 3.725290298461914e-09,
+      "recomputation_squared_error_sum": 8.428216797659255e-17
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp.network.W_gate_up",
+      "elements": 5767168,
+      "changed_after_update": 1208367,
+      "update_max_abs": 3.147125244140625e-05,
+      "update_squared_error_sum": 7.376907697680395e-05,
+      "recomputation_changed_elements": 4526,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 9.26006482196629e-09
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp.network.W_down",
+      "elements": 2883584,
+      "changed_after_update": 467796,
+      "update_max_abs": 3.0517578125e-05,
+      "update_squared_error_sum": 2.5750661470031434e-05,
+      "recomputation_changed_elements": 1367,
+      "recomputation_max_abs": 7.62939453125e-06,
+      "recomputation_squared_error_sum": 4.96688966923895e-09
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp.network.expert_bias",
+      "elements": 8,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp.network._last_loads",
+      "elements": 8,
+      "changed_after_update": 8,
+      "update_max_abs": 1722158.0,
+      "update_squared_error_sum": 4832961006734.0,
+      "recomputation_changed_elements": 8,
+      "recomputation_max_abs": 168.0,
+      "recomputation_squared_error_sum": 59500.0
+    },
+    {
+      "name": "decoder.backbone.layers.7.mlp.network.gate.weight",
+      "elements": 4096,
+      "changed_after_update": 10,
+      "update_max_abs": 3.814697265625e-06,
+      "update_squared_error_sum": 3.5215386162690265e-11,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.output_norm.weight",
+      "elements": 512,
+      "changed_after_update": 0,
+      "update_max_abs": 0.0,
+      "update_squared_error_sum": 0.0,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.backbone.output_norm.bias",
+      "elements": 512,
+      "changed_after_update": 512,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 5.924959225467319e-07,
+      "recomputation_changed_elements": 2,
+      "recomputation_max_abs": 4.76837158203125e-07,
+      "recomputation_squared_error_sum": 2.8421709430404007e-13
+    },
+    {
+      "name": "decoder.coarsest_basis_row_unembedding.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 567,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.2701001566028935e-06,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.coarsest_basis_row_unembedding.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 3,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 3.470972842478659e-09,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.refined_basis_row_unembedding.operation.operations.0.weight",
+      "elements": 262144,
+      "changed_after_update": 554,
+      "update_max_abs": 6.103515625e-05,
+      "update_squared_error_sum": 1.3201525632666744e-06,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    },
+    {
+      "name": "decoder.refined_basis_row_unembedding.operation.operations.0.bias",
+      "elements": 512,
+      "changed_after_update": 3,
+      "update_max_abs": 3.409385681152344e-05,
+      "update_squared_error_sum": 3.4871732168539893e-09,
+      "recomputation_changed_elements": 0,
+      "recomputation_max_abs": 0.0,
+      "recomputation_squared_error_sum": 0.0
+    }
+  ]
+}

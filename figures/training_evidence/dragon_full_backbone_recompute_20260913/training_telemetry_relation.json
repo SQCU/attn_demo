@@ -1,0 +1,46 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-14T05:30:23.274811+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "a7853ddf65e2be56e5fe70aa6e3ff9b767aca2fd3e7ebcc8bcf534d65776d4ca",
+  "telemetry": "runs/dragon_full_backbone_recompute_20260913/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        198.27062171138823
+      ],
+      "mean": [
+        3.2279113994589337
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        198.27062171138823
+      ],
+      "mean": [
+        166.452392578125
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        198.27062171138823
+      ],
+      "mean": [
+        0.0
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/dragon_full_backbone_recompute_20260913/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/dragon_full_backbone_recompute_20260913/training_overview.png",
+  "latest_training_step": 1,
+  "latest_training_seconds": 198.27062171138823
+}
