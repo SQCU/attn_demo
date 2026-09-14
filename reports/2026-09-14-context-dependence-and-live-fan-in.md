@@ -65,3 +65,7 @@ The retained full-batch gradients are nonzero through the actual reconstruction 
 - `6411bcac`: reuse decoder correspondence and omit identity intersections/sorts.
 
 Artifacts live under `figures/training_evidence/context_sensitivity*_20260914`, the corresponding `profile_*_live_fan_in_20260914` roots, and `text_isowallclock_attention_20260914/haar_tinystories/budget_live_fan_in`. The first attempted observation failed because a temporary runtime environment omitted CUTLASS's package-path initialization; its log and source revision are retained. No model result was produced by that failed attempt. The source-only runtime branch preserves every executed implementation.
+
+## Retention
+
+The final inventory verifies 215 runtime output files (7,367,625,224 bytes), eight current source/configuration files, and the two pre-existing checkpoint inputs against runtime SHA-256 records, with zero mismatches. It includes all four short-run checkpoints, complete profile gradient snapshots, raw profiles, observation JSON, and rendered artifacts. See `figures/training_evidence/context_sensitivity_20260914/artifact-retention.json` and `remote-artifacts.sha256`. The source-only runtime branch retains every executed implementation; local commits retain the actual evidence.
