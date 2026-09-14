@@ -17,7 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 cuda = [
-    "flash-attn-4==4.0.0b30; sys_platform == 'linux'",
+    "flash-attn-4==4.0.0b16; sys_platform == 'linux'",
     # Torch 2.13's CUDA wheel owns the 13.0 runtime libraries. DCA additionally
     # compiles its checked-in kernels with nvcc, so extend that same toolkit
     # selection on Linux with its compiler instead of installing a second CUDA
