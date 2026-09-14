@@ -1088,6 +1088,7 @@ def _epsilon_ztc_span_sequence(
     )
 
 
+@torch.no_grad()
 def encode_deep_epsilon_ztc_span(
     model: "TaskBasisSpectralTokenizer",
     prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
@@ -1135,14 +1136,13 @@ def execute_shallow_epsilon_ztc_span(
     """Estimate the shallow field over one bounded candidate cover."""
 
     sequence = _epsilon_ztc_span_sequence(prepared, span)
-    return model.encoder.epsilon_ztc_shallow(
-        materialize_epsilon_ztc_key_rows(
+    with torch.no_grad():
+        states = materialize_epsilon_ztc_key_rows(
             model,
             prepared,
             span.deep_span.output_physical_positions,
-        ),
-        sequence,
-    )
+        )
+    return model.encoder.epsilon_ztc_shallow(states, sequence)
 
 
 def execute_epsilon_ztc_field(

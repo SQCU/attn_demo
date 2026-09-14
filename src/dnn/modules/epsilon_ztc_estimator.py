@@ -64,12 +64,14 @@ def _numerical_rms_normalize(
     values: torch.Tensor,
     epsilon: float,
 ) -> torch.Tensor:
-    """Apply parameter-free RMS normalization as numerical conditioning."""
+    """Condition forward magnitudes with an identity straight-through Jacobian."""
 
-    reciprocal = torch.rsqrt(
-        values.to(torch.float32).square().mean(-1, keepdim=True) + epsilon
-    )
-    return values * reciprocal.to(values.dtype)
+    with torch.no_grad():
+        reciprocal = torch.rsqrt(
+            values.to(torch.float32).square().mean(-1, keepdim=True) + epsilon
+        )
+        normalized = values * reciprocal.to(values.dtype)
+    return normalized + (values - values.detach())
 
 
 def build_epsilon_ztc_cross_attention_mask(
@@ -231,6 +233,7 @@ class EpsilonZTCEstimator(nn.Module):
     ) -> ContinuousEpsilonZTCField:
         """Estimate the continuous field without receiving either target."""
 
+        states = states.detach()
         candidates = sequence.candidates
         match candidates.edge_positions.shape[0]:
             case 0:
@@ -369,10 +372,10 @@ def epsilon_ztc_shallow_span_objective(
     ) + epsilon_ztc_log_field_error(
         shallow.positive_precision.log(), deep.positive_precision.detach().log(),
     )
-    return (
-        (shallow_field_error + shallow_deep_agreement)
-        / targets.objective_denominators
-    ).sum()
+    return _normalized_estimator_objective(
+        shallow_field_error + shallow_deep_agreement,
+        targets.objective_denominators,
+    )
 
 
 def epsilon_ztc_deep_span_objective(
@@ -399,13 +402,22 @@ def epsilon_ztc_deep_span_objective(
         targets.realized_present.to(torch.float32),
         reduction="none",
     )
-    return (deep_field_error / targets.objective_denominators).sum() + (
-        deep_realized_bce
-        / targets.objective_denominators.index_select(
-            0,
-            targets.rate_positions,
-        )
-    ).sum()
+    candidate_error = deep_field_error.index_add(
+        0, targets.rate_positions, deep_realized_bce,
+    )
+    return _normalized_estimator_objective(
+        candidate_error, targets.objective_denominators,
+    )
+
+
+def _normalized_estimator_objective(
+    candidate_error: torch.Tensor,
+    objective_denominators: torch.Tensor,
+) -> torch.Tensor:
+    """Detached per-candidate magnitude scaling, independent of physical spans."""
+
+    magnitude = candidate_error.detach().clamp_min(1.0)
+    return (candidate_error / magnitude / objective_denominators).sum()
 
 
 
