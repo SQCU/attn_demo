@@ -1,0 +1,29 @@
+{
+  "imports": [
+    {
+      "merge": "configs/text_full_backbone_20260913.json"
+    },
+    {
+      "merge": "configs/data/sources/haar_tinystories_readable_prefix.json"
+    }
+  ],
+  "name": "text_ocr_backbone_10min_r2_20260913",
+  "training": {
+    "maximum_training_seconds": 600.0,
+    "telemetry_every_steps": 1
+  },
+  "checkpoint": {
+    "directory": "runs/text_ocr_backbone_10min_r2_20260913"
+  },
+  "telemetry": {
+    "path": "runs/text_ocr_backbone_10min_r2_20260913/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/text_ocr_backbone_10min_r2_20260913"
+  },
+  "execution": {
+    "task_basis_document_continuation": {
+      "physical_row_capacity": 8192
+    }
+  }
+}
