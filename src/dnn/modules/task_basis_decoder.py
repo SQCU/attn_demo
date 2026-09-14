@@ -19,6 +19,7 @@ from src.data.header import (
 
 from .coefficient_projection import CoefficientPatchProjection, initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
+from .packed_literal_prefix import PackedLiteralPrefixSpanPositions
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
@@ -46,6 +47,7 @@ class TaskBasisEncoderDependency(NamedTuple):
 
     causal_schedule: CausalSchedule
     decoder_body_positions: torch.Tensor
+    decoder_input_positions: PackedLiteralPrefixSpanPositions
 
 
 class TaskBasisDecoderSpanOutput(NamedTuple):

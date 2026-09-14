@@ -62,6 +62,7 @@ from .packed_causal_transformer import (
     install_packed_causal_transformer_optimizer_loads_,
 )
 from .packed_literal_prefix import (
+    PackedLiteralPrefixSpanPositions,
     packed_literal_prefix_span_positions,
     packed_sorted_relation_intersection,
 )
@@ -1280,19 +1281,12 @@ def _prepare_task_basis_encoder_dependency(
     )
     decoder_body_positions = membership.query_positions
     encoder_body_positions = membership.source_positions
-    encoder_order = torch.argsort(encoder_body_positions, stable=True)
-    ordered_encoder_positions = encoder_body_positions.index_select(
-        0,
-        encoder_order,
-    )
-    ordered_decoder_positions = decoder_body_positions.index_select(
-        0,
-        encoder_order,
-    )
+    # Both sides of the shared sorted-unique intersection are in ascending
+    # order already; sorting them again is an identity permutation.
     encoder_layout = prepared_encoding.sequence_layout
     owned_physical = encoder_layout.continuous_positions.index_select(
         0,
-        ordered_encoder_positions,
+        encoder_body_positions,
     )
     owned_count = owned_physical.shape[0]
     schedule = prepare_causal_schedule(
@@ -1310,7 +1304,8 @@ def _prepare_task_basis_encoder_dependency(
     )
     return TaskBasisEncoderDependency(
         causal_schedule=schedule,
-        decoder_body_positions=ordered_decoder_positions,
+        decoder_body_positions=decoder_body_positions,
+        decoder_input_positions=decoder_positions,
     )
 
 
@@ -1318,16 +1313,13 @@ def materialize_task_basis_decoder_span(
     model: "TaskBasisSpectralTokenizer",
     prepared: TaskBasisDocumentDecoding,
     span: PackedCausalSpan,
+    positions: PackedLiteralPrefixSpanPositions,
     selected_content_latents: torch.Tensor,
     selected_decoder_body_positions: torch.Tensor,
 ) -> torch.Tensor:
     """Materialize bounded raw H rows in one absolute decoder position space."""
 
     decoder = model.decoder
-    positions = packed_literal_prefix_span_positions(
-        prepared.sequence_layout,
-        span.input_physical_positions,
-    )
     header_rows = decoder.metadata_embedding(
         prepared.metadata_tokens.token_ids.index_select(
             0,
@@ -1365,6 +1357,7 @@ def decode_task_basis_document_span(
     model: "TaskBasisSpectralTokenizer",
     prepared: TaskBasisDocumentDecoding,
     span: PackedCausalSpan,
+    input_positions: PackedLiteralPrefixSpanPositions,
     workspace: PackedCausalTransformerWorkspace,
     selected_content_latents: torch.Tensor,
     selected_decoder_body_positions: torch.Tensor,
@@ -1376,6 +1369,7 @@ def decode_task_basis_document_span(
         model,
         prepared,
         span,
+        input_positions,
         selected_content_latents,
         selected_decoder_body_positions,
     )
@@ -1386,21 +1380,18 @@ def decode_task_basis_document_span(
         workspace,
         record_router_loads=True,
     )
-    owned_positions = packed_literal_prefix_span_positions(
-        prepared.sequence_layout,
+    # Decoder requests are constructed from continuous_positions only.
+    # The schedule's owned outputs therefore already are the body rows.
+    patch_positions = torch.searchsorted(
+        prepared.sequence_layout.continuous_positions,
         span.output_physical_positions,
     )
-    owned_hidden_rows = owned_hidden.index_select(
-        0,
-        owned_positions.continuous_physical_positions,
-    )
-    patch_positions = owned_positions.continuous_row_positions
     coefficient_positions, patch_owners = coefficient_patch_members(
         prepared.patches, patch_positions,
     )
     owned_layout = select_basis_layout_positions(complete_layout, coefficient_positions)
     normalized = _project_basis_rows(
-        owned_hidden_rows.to(model.decoder.coarsest_basis_row_unembedding.weight.dtype),
+        owned_hidden.to(model.decoder.coarsest_basis_row_unembedding.weight.dtype),
         prepared.patches.projection_family_ids.index_select(0, patch_positions),
         model.decoder.coarsest_basis_row_unembedding,
         model.decoder.refined_basis_row_unembedding,
@@ -1566,6 +1557,7 @@ def execute_packed_task_basis_forward(
             model,
             decoding,
             decoder_span,
+            dependency.decoder_input_positions,
             workspace.decoder,
             selected_content_latents,
             selected_decoder_body_positions,
