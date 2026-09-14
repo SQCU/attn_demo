@@ -34,7 +34,7 @@ layers, latent maps, and unembedding with these interventions:
 
 - original coefficients and an identical repeat;
 - coefficient sign inversion, amplitude doubling, seeded coordinate sign scrambling, and zeros;
-- zero encoder latents at the decoder latent embedding input;
+- zero encoder latents and a seeded permutation of latent rows at the decoder latent embedding input;
 - zero metadata embeddings in both backbones, preserving sequence extents.
 
 Value interventions deliberately hold metadata fixed. Sign interventions
@@ -69,3 +69,5 @@ Run through the existing checkpoint/session/source path:
       --configuration configs/text_isowallclock_attention_20260914.json \
       --checkpoint runs/text_isowallclock_attention_20260914/budget.pt \
       --output figures/training_evidence/context_sensitivity_20260914
+
+Latent-row permutation preserves the exact multiset of decoder input vectors per continuation, including zero rows. It breaks their assignment to output positions without changing their marginal scale. Improvement over this control is stronger evidence of useful correspondence than improvement over a potentially out-of-distribution all-zero latent alone. It is still an intervention, not a valid alternate source sample.

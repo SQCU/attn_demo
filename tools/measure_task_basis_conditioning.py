@@ -133,6 +133,12 @@ def _intervened_values(values, arm):
             return values
 
 
+def permute_latent_rows(module, operands):
+    generator = torch.Generator(device=operands[0].device).manual_seed(37531)
+    order = torch.randperm(operands[0].shape[0], device=operands[0].device, generator=generator)
+    return (operands[0].index_select(0, order), *operands[1:])
+
+
 def summarize(reports, output):
     groups = {}
     reconstruction = []
@@ -189,7 +195,7 @@ def summarize(reports, output):
                      key=lambda stage: int(stage.split('_')[1].split('.')[0]))
     stages += ['decoder.refined_unembedding.output', 'reconstructed_coefficients']
     arms = ['identical_repeat', 'coefficient_negation', 'coefficient_double', 'coefficient_sign_scramble',
-            'coefficient_zero', 'latent_zero', 'metadata_zero']
+            'coefficient_zero', 'latent_zero', 'latent_row_permutation', 'metadata_zero']
     index = {(row['stage'], row['arm']): row for row in stage_summary}
     matrix = np.array([[index[stage, arm]['relative_response'] or 0. for arm in arms] for stage in stages])
     fig, ax = plt.subplots(figsize=(11, 12), constrained_layout=True)
@@ -249,7 +255,8 @@ def measure(args):
                     'metadata_token_count': tokens.numel(),
                     'metadata_sha256': hashlib.sha256(tokens.view(torch.uint8).numpy().tobytes()).hexdigest()})
             for arm in ['reference', 'identical_repeat', 'coefficient_negation', 'coefficient_double',
-                        'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero', 'metadata_zero']:
+                        'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero',
+                        'latent_row_permutation', 'metadata_zero']:
                 observation.begin(arm)
                 rows = encoding.document.rows
                 values = _intervened_values(rows.values, arm)
@@ -266,6 +273,9 @@ def measure(args):
                     interventions.extend(module.register_forward_hook(
                         lambda module, operands, output: torch.zeros_like(output), prepend=True)
                         for module in (model.encoder.metadata_embedding, model.decoder.metadata_embedding))
+                if arm == 'latent_row_permutation':
+                    interventions.append(model.decoder.latent_embedding.register_forward_pre_hook(
+                        permute_latent_rows, prepend=True))
                 sums = torch.zeros((document_count, 4), dtype=torch.float64, device=session.device)
                 counts = torch.zeros(document_count, dtype=torch.int64, device=session.device)
                 def terminal(output):
