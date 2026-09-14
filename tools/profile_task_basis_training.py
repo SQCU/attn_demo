@@ -28,10 +28,14 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--device-trace', action='store_true')
     parser.add_argument('--reference-gradients', type=Path)
+    parser.add_argument('--physical-row-capacity', type=int,
+                        help='Explicit allocator-capacity intervention; checkpoint and task contract stay bound')
     args = parser.parse_args()
     configuration = load_configuration(args.configuration).values
     checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
     session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
+    if args.physical_row_capacity is not None:
+        session = session._replace(physical_row_capacity=args.physical_row_capacity)
     model = session.model
     model.load_state_dict(checkpoint.model_state, strict=True)
     model.train()
