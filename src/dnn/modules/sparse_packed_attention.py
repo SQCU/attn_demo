@@ -240,9 +240,9 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
             key_index < logical_row_terminal
         )
         same_document = (
-            torch.gather(document_ids, 0, query_index) == torch.gather(document_ids, 0, key_index)
+            document_ids[query_index] == document_ids[key_index]
         )
-        distance = torch.gather(positions, 0, query_index) - torch.gather(positions, 0, key_index)
+        distance = positions[query_index] - positions[key_index]
         return (
             within_terminal
             & same_document

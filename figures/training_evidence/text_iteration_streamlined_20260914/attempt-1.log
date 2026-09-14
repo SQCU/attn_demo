@@ -1,0 +1,75 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py", line 45, in <module>
+    from quack.gemm_interface import configured_tile_family as _quack_tile_family
+ImportError: cannot import name 'configured_tile_family' from 'quack.gemm_interface' (/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/quack/gemm_interface.py)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 58, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 38, in main
+    checkpoint = train_autoencoder(loaded)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 542, in train
+    logical_update = _gradient_accumulation_update(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 370, in _gradient_accumulation_update
+    objective_part, model_call_count = _packed_training_cover_round(
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 270, in _packed_training_cover_round
+    field = _train_epsilon_ztc(
+            ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 177, in _train_epsilon_ztc
+    encoded = encode_epsilon_ztc_span(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/task_basis_operations.py", line 1129, in encode_epsilon_ztc_span
+    deep_rows = continue_packed_causal_transformer(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 528, in continue_packed_causal_transformer
+    states = backbone(
+             ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 386, in forward
+    states = transformer_block(
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py", line 46, in transformer_block
+    return operation(hidden_states, *operands, **keyword_operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 258, in forward
+    self.mlp(normalized, terminal, route_storage),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 131, in forward
+    return self.network.forward_with_terminal_offset(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 3654, in forward_with_terminal_offset
+    self._ensure_training_execution(token_capacity * self.top_k)
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 2043, in _ensure_training_execution
+    workspace._prepare_grouped_expert_rows_(self, routed_rows)
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/human_sand_execution.py", line 138, in _prepare_grouped_expert_rows_
+    module.prepare_quack_expert_programs_(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 1886, in prepare_quack_expert_programs_
+    from .sm120_quack_grouped_experts import (  # noqa: PLC0415
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py", line 50, in <module>
+    raise RuntimeError(
+RuntimeError: the selected QuACK grouped-expert kernel is unavailable; hydrate the repository-vendored QuACK/CUTLASS-DSL payload
