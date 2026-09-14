@@ -1169,11 +1169,6 @@ def compile_explicit_haar_task_basis_layout(
 
     device = layout.source_shapes.device
     document_count = layout.source_shapes.shape[0]
-    document_positions = torch.arange(
-        document_count,
-        dtype=torch.int64,
-        device=device,
-    )
     document_row_counts = layout.document_row_offsets.diff()
     documents = torch.repeat_interleave(document_row_counts)
     global_complete_positions = torch.arange(
