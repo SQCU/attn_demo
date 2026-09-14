@@ -96,6 +96,8 @@ class ContextSensitivityObservation:
 def _install_observers(model, observation):
     modules = [('encoder.coarsest_embedding', model.encoder.coarsest_basis_row_embedding),
                ('encoder.refined_embedding', model.encoder.refined_basis_row_embedding),
+               ('encoder.metadata_embedding', model.encoder.metadata_embedding),
+               ('decoder.metadata_embedding', model.decoder.metadata_embedding),
                ('encoder.latent_projection', model.encoder.latent_projection),
                ('decoder.latent_embedding', model.decoder.latent_embedding),
                ('decoder.coarsest_unembedding', model.decoder.coarsest_basis_row_unembedding),
@@ -152,7 +154,7 @@ def measure(args):
             arm_metrics = []
             document_count = encoding.document.rows.layout.document_offsets.numel() - 1
             for arm in ['reference', 'identical_repeat', 'coefficient_negation',
-                        'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero']:
+                        'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero', 'metadata_zero']:
                 observation.begin(arm)
                 rows = encoding.document.rows
                 values = _intervened_values(rows.values, arm)
@@ -160,11 +162,15 @@ def measure(args):
                 # The immutable prepared metadata and complete-row relation are
                 # deliberately identical in all arms. Only value flow changes.
                 variant = encoding._replace(document=encoding.document._replace(rows=rows._replace(values=values)))
-                intervention = None
+                interventions = []
                 if arm == 'latent_zero':
-                    intervention = model.decoder.latent_embedding.register_forward_pre_hook(
+                    interventions.append(model.decoder.latent_embedding.register_forward_pre_hook(
                         lambda module, operands: (torch.zeros_like(operands[0]), *operands[1:]),
-                        prepend=True)
+                        prepend=True))
+                if arm == 'metadata_zero':
+                    interventions.extend(module.register_forward_hook(
+                        lambda module, operands, output: torch.zeros_like(output), prepend=True)
+                        for module in (model.encoder.metadata_embedding, model.decoder.metadata_embedding))
                 sums = torch.zeros((document_count, 4), dtype=torch.float64, device=session.device)
                 counts = torch.zeros(document_count, dtype=torch.int64, device=session.device)
                 def terminal(output):
@@ -187,7 +193,7 @@ def measure(args):
                     counts.index_add_(0, output.layout.rows.document_ids, output.layout.rows.valid_counts.to(torch.int64))
                 execution = execute_packed_task_basis_forward(model, variant, workspace, terminal,
                     physical_row_capacity=session.physical_row_capacity)
-                if intervention is not None:
+                for intervention in interventions:
                     intervention.remove()
                 arm_metrics.append({'arm': arm, 'backbone_calls': execution.physical_backbone_call_count,
                     'per_document': [{'document_ordinal': i, 'valid_scalars': n,
