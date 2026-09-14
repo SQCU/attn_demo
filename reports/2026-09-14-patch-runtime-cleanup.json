@@ -1,0 +1,17 @@
+{
+  "runtime_host": "nkcut2",
+  "runtime_machine_id": "b172d66265e45791b2a16bdd42145d5c",
+  "runtime_revision": "12738e10098d920f8e9eb033915968f5efb3eea1",
+  "evidence_commit_before_cleanup": "6a69a47e",
+  "verified_artifact_count": 509,
+  "removed_remote_paths": [
+    "/home/bigboi/attn_demo-runtime-patches-20260914",
+    "/tmp/attn-patch-poly-20260914"
+  ],
+  "remote_cleanup_exit_code": 0,
+  "remote_post_cleanup_find_output": "",
+  "removed_local_worktree": "/tmp/attn-patch-correspondence",
+  "local_worktree_remove_exit_code": 0,
+  "retained_source_branch": "patch-correspondence-20260914",
+  "uncommitted_manifest_artifacts": []
+}

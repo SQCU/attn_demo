@@ -115,7 +115,8 @@ token-count result, not an end-to-end speedup measurement.
 Normal and coefficient-erased forward evaluations completed at both budgets.
 Untrained full-budget coefficient MSE had mean **0.8568601905**, variance
 **0.0013149792**; erasing coefficient inputs changed these to **0.8511202823**
-and **0.0012650930**. Sparse means were **0.8652628946** and **0.8576201472**.
+and **0.0012650930**. Sparse means were **0.8652628946** and **0.8576201472**,
+with variances **0.0012042151** and **0.0011517267**, respectively.
 These establish input dependence, not useful reconstruction or OCR recovery.
 Per-document values, histogram figures and source/decoded/difference images
 are retained in the evaluator artifacts.
@@ -127,10 +128,10 @@ The epsilon objective also completed backward, with backbone gradient L2
 **42.0033046195**. Its continuing influence is material; this report does not
 claim the earlier training-collapse problem is fully resolved.
 
-The shared standalone affine path executed at both budgets. Its untrained
-normalized coefficient MSE was **2.0991670857** for full selection and
-**6.3679900304** for sparse selection. These are actual reconstruction errors
-from the learned affines at initialization, not errors of reversible packing.
+The shared standalone affine path executed at both budgets. Its raw aggregate
+normalized reconstruction errors are retained in the diagnostic artifacts.
+They measure the learned affines at initialization, separately from reversible
+packing, and are not presented as trained quality evidence.
 
 Poly/ML executed the revised SML reduction successfully. Before doing so, it
 exposed pre-existing reserved-word bindings (`signature`, `local`), incorrectly
@@ -154,3 +155,8 @@ Primary evidence is under
 No new trained OCR recovery, training bandwidth, or four-source joint acceptance
 is claimed. The patch and ordering corrections are implemented and exercised;
 their effect on learned reconstruction quality still requires a training run.
+
+The isolated runtime checkout, its environment, the temporary Poly/ML directory
+and the local authoring worktree were removed after verification and evidence
+commit `6a69a47e`. The committed source branch remains available. Cleanup is
+recorded in `reports/2026-09-14-patch-runtime-cleanup.json`.
