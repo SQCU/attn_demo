@@ -451,3 +451,59 @@ coefficient, audio, motion, or pulse-echo synthesis failure then has a named
 location after the exact inverse scale.  The former hundred-fold audio number
 has no evidentiary status under the corrected contract and must not be carried
 forward as a baseline.
+
+## 2026-09-14 estimator-gradient isolation and recovered loss weighting
+
+> "then put a stopgrad and a ste and then a loss magnitude normalization on the pre-embedding distilled field estimator head on the first embedding layer. then a stopgrad and a ste and a loss magnitude normalization on the other one too until we better understand what we're working with. finally look up the loss weighting scheme based on the rms of the ztc field of each coefficient patch that was used in previous implementatinos and somehow regressed or dropped from this one."
+>
+> — User, 2026-09-14
+
+Both instances of `EpsilonZTCEstimator` stop gradients at their incoming
+production states. Their numerical RMS normalization keeps its normalized
+forward value and uses an identity straight-through derivative inside the head.
+Shallow distillation keeps detached deep targets. Feature production for these
+heads runs without autograd; reconstruction still differentiates through the
+production embedding/backbone on its own path.
+
+Each head's combined candidate loss is divided by its detached magnitude,
+floored at one, before the existing candidate/document averages. This is a
+provisional isolation and loss-magnitude treatment, not gradient balancing
+between reconstruction and the estimator. No candidate-span size enters the
+normalization. The one floor is the fixed unit-loss normalization law, not a
+source-dependent parameter. The reported normalized objective saturates at one
+per candidate; it is not a raw support-error quality metric.
+
+Historical `500b9353` introduced `epsilon_energy_balanced_band_distortion` in
+`codec/sit_continuous_experiment.py`. At successful-era `b524ee5c`, it computes
+complete-document coefficient RMS to define epsilon-relative live gates, then
+aggregates target and error energy over each document/resolution band:
+
+```
+g_i = sigmoid((abs(target_i) - epsilon) / temperature)
+N = sum_i g_i * target_i**2
+E = sum_i g_i * (prediction_i-target_i)**2
+relative = E / (stopgrad(N) + delta)
+surrogate = E / sqrt(stopgrad(N) + delta)
+loss = surrogate + stopgrad(relative-surrogate)
+```
+
+Thus the displayed value is relative squared error while the backward uses
+inverse square-root target-energy weighting. Its output derivative is
+`2*g_i*(prediction_i-target_i)/sqrt(N+delta)`. For binary support and negligible
+delta, the zero-predictor gradient norm is two independently of target energy;
+soft gates give a norm at most two. Plain relative squared error instead has a
+zero-predictor gradient norm proportional to `1/sqrt(N)`.
+
+This recovered scope is document-by-resolution-band over packed coefficients,
+not a separate RMS of predicted log-ZTC values in each neural patch. The
+support RMS defines gates; gated target energy defines the derivative weight.
+Neither quantity replaces the neural population `c_in/c_out` relation.
+
+The codec version was removed by `f92df3ae` on August 3. `de7c23ec` restored the
+construction in `src/losses/spectral_support_preserving.py` on August 4;
+`410433d7` unified its dense/counted reduction on August 11. It remains in
+`749ceb31`, immediately before the shared task-basis port, and was deleted in
+`9d2b8d55` on August 26. The current plain normalized coefficient MSE does not
+carry that target-energy STE. This section recovers the exact history and
+algebra; the estimator-isolation change does not silently substitute a new
+reconstruction objective.
