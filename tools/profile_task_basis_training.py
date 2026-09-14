@@ -1,0 +1,83 @@
+"""Profile production ragged preparation and joint forward/backward, without optimizer updates."""
+from __future__ import annotations
+import argparse
+import cProfile
+import io
+from pathlib import Path
+import pstats
+import sys
+import time
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import torch
+from codec.sit_configuration_io import load_configuration
+from codec.task_basis_checkpoint_state import load_task_basis_checkpoint, task_basis_checkpoint_policy
+from codec.sit_task_basis_checkpoint_evaluation import open_task_basis_checkpoint_evaluation_session
+from codec.task_basis_experiment import resolve_pdf_runtime
+from codec.task_basis_source_operations import prepare_task_basis_sources, pack_task_basis_sources
+from src.data.header import TaskBasisSource
+from src.dnn.modules.task_basis_operations import allocate_task_basis_optimizer_router_load_counts
+from tools.train_sit_task_basis import _packed_training_cover_round
+from src.artifact_publication import write_json_atomic
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--configuration', required=True, type=Path)
+    parser.add_argument('--checkpoint', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    args = parser.parse_args()
+    configuration = load_configuration(args.configuration).values
+    checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
+    session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
+    model = session.model
+    args.output.mkdir(parents=True, exist_ok=True)
+    measurements = []
+    weights = configuration['model']['task_basis_loss']
+    for repeat in range(2):
+        profile = cProfile.Profile()
+        torch.cuda.synchronize()
+        started = time.perf_counter()
+        profile.enable()
+        for population, layout in zip(session.populations, session.layouts, strict=True):
+            for coordinate in population.selection_coordinates:
+                with torch.no_grad():
+                    prepared = pack_task_basis_sources(prepare_task_basis_sources(
+                        (TaskBasisSource(population.member, population.source, population.plan),),
+                        (layout,), *coordinate,
+                        resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf),
+                        session.device, maximum_rows_per_cover=session.physical_row_capacity,
+                        value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
+                        retain_terminal_source_form=False,
+                    ))
+                torch.cuda.synchronize()
+                prepared_at = time.perf_counter()
+                count = prepared.packed.encoder.rows.layout.document_offsets.shape[0] - 1
+                model.zero_grad(set_to_none=True)
+                loss, calls = _packed_training_cover_round(
+                    model, prepared, count, session.physical_row_capacity,
+                    allocate_task_basis_optimizer_router_load_counts(model, session.device),
+                    weights['coefficient_value'], weights['realized_support'],
+                    weights['intrinsic_sparsity_field'], weights['epsilon_ztc_estimator'],
+                    weights['metadata_rvq'], configuration['model']['coefficient_support_energy'],
+                )
+                torch.cuda.synchronize()
+                finished = time.perf_counter()
+                measurements.append({'repeat': repeat, 'documents': count,
+                    'preparation_seconds': prepared_at-started,
+                    'joint_forward_backward_seconds': finished-prepared_at,
+                    'backbone_calls': calls, 'objective': float(loss),
+                    'selected_coefficient_rows': prepared.packed.encoder.rows.values.shape[0]})
+        profile.disable()
+        profile.dump_stats(args.output/f'pass-{repeat}.prof')
+        output = io.StringIO()
+        pstats.Stats(profile, stream=output).sort_stats('cumulative').print_stats(100)
+        pstats.Stats(profile, stream=output).sort_stats('tottime').print_stats(70)
+        (args.output/f'pass-{repeat}.txt').write_text(output.getvalue())
+        write_json_atomic(args.output/'profile.json', {'configuration': str(args.configuration),
+            'checkpoint': str(args.checkpoint), 'measurements': measurements}, indent=2)
+        print(measurements[-1], flush=True)
+    model.zero_grad(set_to_none=True)
+
+if __name__ == '__main__':
+    main()
