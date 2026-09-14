@@ -18,9 +18,11 @@ from codec.task_basis_source_operations import prepare_task_basis_sources, pack_
 from src.data.header import (
     TaskBasisSource, prepare_coefficient_patches, pack_coefficient_patch_values,
     unpack_coefficient_patch_values, basis_geometry_selected_row_positions,
+    PackedCoefficientPreconditioning, task_basis_autoembedding_packet,
 )
 from src.dnn.modules.task_basis_operations import (
     prepare_task_basis_document_encoding, decode_task_basis_geometry,
+    execute_task_basis_autoembedding,
 )
 
 
@@ -58,6 +60,17 @@ def measure_patch_correspondence(session):
             )
             decoded = decode_task_basis_geometry(session.model, encoding.document.metadata_tokens)
             documents, ordinals = basis_geometry_selected_row_positions(decoded)
+            autoembedding = execute_task_basis_autoembedding(
+                session.model,
+                task_basis_autoembedding_packet(rows, PackedCoefficientPreconditioning(
+                    population=packet.content_layout.population_sigma,
+                    complete_row_sigma_positions=packet.content_layout.population_sigma_positions,
+                )),
+            )
+            normalized_error = (
+                autoembedding.normalized_output_values.double()
+                - autoembedding.normalized_target_values.double()
+            ).square().sum()
             observations.append({
                 'source': population.member.name,
                 'coefficient_rows': rows.values.shape[0],
@@ -67,6 +80,9 @@ def measure_patch_correspondence(session):
                 'transmitted_selected_row_count': ordinals.shape[0],
                 'selected_ordinal_distance': (ordinals - rows.layout.complete_row_positions).abs().sum().item(),
                 'selected_document_distance': (documents - rows.layout.document_ids).abs().sum().item(),
+                'production_autoembedding_normalized_mse': (
+                    normalized_error / rows.layout.valid_counts.sum(dtype=torch.int64)
+                ).item(),
             })
     return observations
 
