@@ -71,3 +71,26 @@ Run through the existing checkpoint/session/source path:
       --output figures/training_evidence/context_sensitivity_20260914
 
 Latent-row permutation preserves the exact multiset of decoder input vectors per continuation, including zero rows. It breaks their assignment to output positions without changing their marginal scale. Improvement over this control is stronger evidence of useful correspondence than improvement over a potentially out-of-distribution all-zero latent alone. It is still an intervention, not a valid alternate source sample.
+
+## Live projection fan-in
+
+The observed RGB patch projection consumes D = K*C = 8*3 = 24 lanes. Its
+parameter bank is H by H with H = 512, and `_TorchLinear` initializes using
+fan-in H. Selecting the live H by D rectangle retained variance 1/(3H), rather
+than the ordinary live-fan-in variance 1/(3D). Under independent unit-variance
+inputs, the output variance is D/(3H), a factor D/H below that initialization
+law. This is a projection scale mismatch; it is not evidence of rank loss.
+
+The corrected production embedding is
+
+    E_d(x) = W[:, :D_d] (sqrt(H/D_d) x) + b,
+    D_d = K * source_declared_channel_count[d].
+
+The unembedding consumes H lanes and needs no analogous gain. Missing patch
+slots do not change D_d. Batch carrier capacity does not change D_d. Population
+c_in/c_out and normalized coefficient targets remain unchanged. The same
+`coefficient_projection_input` operation precedes the full embedding, each
+censored patch-column contribution, and the fused standalone affine replay.
+The replay's intercept remains W_out*b_in + b_out; only its input-dependent
+term receives the gain. This changes the function of an existing checkpoint
+and is reported as a controlled model intervention, not as retrained recovery.

@@ -51,7 +51,7 @@ from src.data.header import (
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
 )
-from .coefficient_projection import autoembed_coefficient_row_live_prefixes
+from .coefficient_projection import autoembed_coefficient_row_live_prefixes, coefficient_projection_input
 from .packed_causal_transformer import (
     PackedCausalSpan,
     PackedCausalTransformerWorkspace,
@@ -215,8 +215,13 @@ def embed_task_basis_rows(
         normalized, counts, owners, patches.row_slots.index_select(0, positions),
         patch_positions.shape[0], patches.coefficients_per_patch,
     )
+    input_lane_counts = layout.rows.valid_counts.index_select(
+        0, patches.row_offsets.index_select(0, patch_positions),
+    ) * patches.coefficients_per_patch
     return _project_basis_rows(
-        packed, patches.projection_family_ids.index_select(0, patch_positions),
+        coefficient_projection_input(packed, input_lane_counts,
+                                     model.encoder.coarsest_basis_row_embedding.weight.shape[1]),
+        patches.projection_family_ids.index_select(0, patch_positions),
         model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
     )
@@ -248,7 +253,9 @@ def _embed_task_basis_row_values(
         values.shape[0], model.config.coefficients_per_patch,
     )
     return _project_basis_rows(
-        packed, projection_family_ids, model.encoder.coarsest_basis_row_embedding,
+        coefficient_projection_input(packed, valid_counts * model.config.coefficients_per_patch,
+                                     model.encoder.coarsest_basis_row_embedding.weight.shape[1]),
+        projection_family_ids, model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
     )
 
@@ -305,6 +312,7 @@ def execute_task_basis_autoembedding(
     )
     normalized = autoembed_coefficient_row_live_prefixes(
         packed_values, patches.projection_family_ids,
+        packet.valid_counts.index_select(0, patches.row_offsets[:-1]) * patches.coefficients_per_patch,
         model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding,
         model.decoder.coarsest_basis_row_unembedding,

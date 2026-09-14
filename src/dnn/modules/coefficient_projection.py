@@ -9,6 +9,23 @@ from de_fault_transformer.factorized_projection import ConfiguredProjection
 from .coefficient_projection_triton import apply_coefficient_row_affines
 
 
+@torch.compile(fullgraph=True, dynamic=True)
+def coefficient_projection_input(
+    values: torch.Tensor,
+    input_lane_counts: torch.Tensor,
+    parameter_lane_count: int,
+) -> torch.Tensor:
+    """Realize live fan-in under the one capacity-sized parameter bank.
+
+    Kaiming initialization uses the bank width. Each document instead declares
+    K*C input lanes, independently of missing slots or a batch's carrier width.
+    The gain belongs to the neural affine, never population c_in or c_out.
+    """
+
+    gains = (parameter_lane_count / input_lane_counts.to(torch.float32)).sqrt()
+    return (values.float() * gains[:, None]).to(values.dtype)
+
+
 class CoefficientPatchProjection(ConfiguredProjection):
     """Production affine over only the live input/output rectangle.
 
@@ -69,6 +86,7 @@ def _torch_bf16_autoembedding_affine(
 def autoembed_coefficient_row_live_prefixes(
     values: torch.Tensor,
     projection_family_ids: torch.Tensor,
+    input_lane_counts: torch.Tensor,
     coarsest_embedding: ConfiguredProjection,
     refined_embedding: ConfiguredProjection,
     coarsest_unembedding: ConfiguredProjection,
@@ -93,11 +111,15 @@ def autoembed_coefficient_row_live_prefixes(
             values.shape[1], refined_embedding, refined_unembedding,
         ),
     ))
-    return apply_coefficient_row_affines(values, projection_family_ids, affines)
+    return apply_coefficient_row_affines(
+        coefficient_projection_input(values, input_lane_counts, coarsest_embedding.weight.shape[1]),
+        projection_family_ids, affines,
+    )
 
 
 __all__ = [
     "CoefficientPatchProjection",
+    "coefficient_projection_input",
     "autoembed_coefficient_row_live_prefixes",
     "initialize_coefficient_projection_biases_",
 ]
