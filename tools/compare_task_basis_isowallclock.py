@@ -75,6 +75,19 @@ def compare(baseline_root, corrected_root, output):
                 images[arm, stage, identity] = (target, reconstruction)
                 documents.append({"source_identity": identity, **ocr[identity],
                                   **structural_metrics(target, reconstruction)})
+            for document in documents:
+                identity = document["source_identity"]
+                target, reconstruction = images[arm, stage, identity]
+                mismatched = [structural_metrics(images[arm, stage, other["source_identity"]][0], reconstruction)
+                              for other in documents if other["source_identity"] != identity
+                              and images[arm, stage, other["source_identity"]][0].shape == target.shape]
+                for key in ("grayscale_correlation", "signed_edge_cosine"):
+                    mismatch = moments(row[key] for row in mismatched)["mean"]
+                    document[f"mismatched_{key}"] = mismatch
+                    document[f"paired_gain_{key}"] = (
+                        document[key] - mismatch
+                        if document[key] is not None and mismatch is not None else None
+                    )
             eligible = [row for row in documents if row["source_identity"] in cohort]
             distances = [row["character_edit_distance"] for row in eligible]
             normalized = [row["character_edit_distance"] / max(len(row["target_text"]), len(row["reconstruction_text"]), 1) for row in eligible]
@@ -86,12 +99,14 @@ def compare(baseline_root, corrected_root, output):
                 "ocr_nonempty_outputs": sum(bool(row["reconstruction_text"]) for row in eligible),
                 "ocr_runtime_failures": sum(row["reconstruction_return_code"] != 0 or row["reconstruction_timed_out"] for row in eligible),
                 "structure": {key: moments(row[key] for row in documents) for key in
-                              ("grayscale_correlation", "signed_edge_cosine", "rgb_raster_mse")},
+                              ("grayscale_correlation", "signed_edge_cosine", "rgb_raster_mse",
+                               "paired_gain_grayscale_correlation", "paired_gain_signed_edge_cosine")},
                 "documents": documents})
     output.mkdir(parents=True, exist_ok=True)
     write_json_atomic(output/"comparison.json", {"budget_seconds": 600,
         "cohort_source_identities": sorted(cohort), "observations": observations,
         "structure_domain": "error and correlation after source RGB synthesis; fixed luminance coefficients; signed central-difference edges",
+        "mismatched_control": "Every different-identity target with matching native raster geometry; no rescaling. Positive paired gain measures input-specific alignment beyond a shared spatial pattern.",
         "scope": "single-source diagnostic; initialization and last completed update within 600 seconds; no statistical replication"}, indent=2)
     identities = [row["source_identity"] for row in observations[0]["documents"]]
     figure, axes = plt.subplots(len(identities), 3, figsize=(12, 2.1*len(identities)), squeeze=False, constrained_layout=True)
