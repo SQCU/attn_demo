@@ -185,6 +185,7 @@ def task_basis_sit_config_from_mapping(
         integers=("initialization_seed", "hidden_dim", "latent_dim", "coefficients_per_patch"),
         mappings=(
             "task_basis_loss",
+            "coefficient_support_energy",
             "basis_row_embedding",
             "basis_row_unembedding",
             "metadata_rvq",
@@ -202,6 +203,7 @@ def task_basis_sit_config_from_mapping(
             pass
     dtype_from_name(fields.pop("dtype"), "model dtype")
     fields.pop("initialization_seed")
+    fields.pop("coefficient_support_energy")
     literal_fields(
         fields.pop("task_basis_loss"),
         "task-basis loss",
