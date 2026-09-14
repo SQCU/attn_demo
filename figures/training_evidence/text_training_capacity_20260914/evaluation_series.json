@@ -1,0 +1,19 @@
+{
+  "format": "sit_task_basis_evaluation_series_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "status": "complete",
+  "evaluation_scope": "single_source",
+  "checkpoint_directory": "runs/text_training_capacity_20260914",
+  "configuration": "configs/text_training_capacity_20260914.json",
+  "checkpoints": {
+    "initial": "runs/text_training_capacity_20260914/initial.pt",
+    "middle": "runs/text_training_capacity_20260914/middle.pt",
+    "final": "runs/text_training_capacity_20260914/final.pt"
+  },
+  "reports": {
+    "initial": "figures/training_evidence/text_training_capacity_20260914/initial/eval.json",
+    "middle": "figures/training_evidence/text_training_capacity_20260914/middle/eval.json",
+    "final": "figures/training_evidence/text_training_capacity_20260914/final/eval.json"
+  },
+  "training_trajectory": "figures/training_evidence/text_training_capacity_20260914/training_trajectory.json",
+  "maximum_training_seconds": 90.0
+}
