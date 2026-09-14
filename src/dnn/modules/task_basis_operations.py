@@ -60,6 +60,7 @@ from .packed_literal_prefix import (
 )
 from .epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
+    epsilon_ztc_log_field_error,
 )
 from .task_basis_decoder import (
     TaskBasisDecoderSpanOutput,
@@ -538,8 +539,8 @@ def encode_task_basis_metadata(
         ),
         (0, intrinsic_namespace, realized_namespace),
     )
-    intrinsic_residual = (
-        intrinsic.reconstructed_values - packet.intrinsic_sparsity.values.detach()
+    intrinsic_error = epsilon_ztc_log_field_error(
+        intrinsic.reconstructed_values, packet.intrinsic_sparsity.values.detach(),
     )
     edge_documents, edge_document_offsets = basis_graph_field_document_relation(
         packet.intrinsic_sparsity
@@ -560,7 +561,7 @@ def encode_task_basis_metadata(
         edge_counts.clamp_min(1).to(torch.float32).reciprocal()
     )
     intrinsic_loss = grouped_sum(
-        intrinsic_residual.square().mean(1),
+        intrinsic_error.mean(1),
         edge_documents,
         document_count,
     ) * edge_normalization

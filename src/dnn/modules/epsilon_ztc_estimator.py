@@ -339,6 +339,21 @@ def epsilon_ztc_objective_rows(
     )
 
 
+def epsilon_ztc_log_field_error(
+    prediction: torch.Tensor,
+    target: torch.Tensor,
+) -> torch.Tensor:
+    """Unit-Huber error on log support with a bounded field derivative.
+
+    Exact zero support has the declared finite log-tiny coordinate. Its
+    machine-dependent magnitude must not amplify the shared encoder gradient.
+    Keep the exact target and the quadratic neighborhood, with unit slope
+    outside that neighborhood, for both header reconstruction and estimation.
+    """
+
+    return F.smooth_l1_loss(prediction, target, reduction="none", beta=1.0)
+
+
 def epsilon_ztc_shallow_span_objective(
     shallow: ContinuousEpsilonZTCField,
     deep: ContinuousEpsilonZTCField,
@@ -346,16 +361,14 @@ def epsilon_ztc_shallow_span_objective(
 ) -> torch.Tensor:
     """Return the shallow objective for one disjoint candidate cover."""
 
-    shallow_field_error = (
-        shallow.log_critical_epsilon - targets.log_critical_epsilon
-    ).square()
-    shallow_deep_agreement = (
-        shallow.log_critical_epsilon
-        - deep.log_critical_epsilon.detach()
-    ).square() + (
-        shallow.positive_precision.log()
-        - deep.positive_precision.detach().log()
-    ).square()
+    shallow_field_error = epsilon_ztc_log_field_error(
+        shallow.log_critical_epsilon, targets.log_critical_epsilon,
+    )
+    shallow_deep_agreement = epsilon_ztc_log_field_error(
+        shallow.log_critical_epsilon, deep.log_critical_epsilon.detach(),
+    ) + epsilon_ztc_log_field_error(
+        shallow.positive_precision.log(), deep.positive_precision.detach().log(),
+    )
     return (
         (shallow_field_error + shallow_deep_agreement)
         / targets.objective_denominators
@@ -368,9 +381,9 @@ def epsilon_ztc_deep_span_objective(
 ) -> torch.Tensor:
     """Return the deep objective for one disjoint candidate cover."""
 
-    deep_field_error = (
-        deep.log_critical_epsilon - targets.log_critical_epsilon
-    ).square()
+    deep_field_error = epsilon_ztc_log_field_error(
+        deep.log_critical_epsilon, targets.log_critical_epsilon,
+    )
     deep_rate_field = ContinuousEpsilonZTCField(
         *(
             value.index_select(0, targets.rate_positions)
@@ -398,6 +411,7 @@ def epsilon_ztc_deep_span_objective(
 
 
 __all__ = [
+    "epsilon_ztc_log_field_error",
     "ContinuousEpsilonZTCField",
     "EpsilonZTCObjectiveRows",
     "EpsilonZTCEstimator",
