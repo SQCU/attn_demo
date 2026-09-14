@@ -34,6 +34,7 @@ from src.data.header import (
 from src.dnn.modules.task_basis_operations import (
     prepare_task_basis_document_encoding, task_basis_document_execution_workspace,
     execute_packed_task_basis_forward, decode_task_basis_geometry, execute_task_basis_autoembedding,
+    embed_task_basis_rows, _project_basis_rows,
 )
 
 
@@ -322,6 +323,13 @@ def measure(args):
             affine = execute_task_basis_autoembedding(model, task_basis_autoembedding_packet(
                 packet.rows, PackedCoefficientPreconditioning(
                     packet.content_layout.population_sigma, packet.content_layout.population_sigma_positions)))
+            embedded = embed_task_basis_rows(model, packet.rows.values, packet.content_layout,
+                patches, torch.arange(patches.document_ids.numel(), device=session.device))
+            sequential = _project_basis_rows(embedded, patches.projection_family_ids,
+                model.decoder.coarsest_basis_row_unembedding, model.decoder.refined_basis_row_unembedding,
+                packet.rows.values.shape[1] * patches.coefficients_per_patch)
+            sequential = unpack_coefficient_patch_values(sequential, packet.rows.layout.valid_counts,
+                patches.row_patch_positions, patches.row_slots, patches.coefficients_per_patch)
             correspondence = {
                 'packing_squared_error': float((recovered.double()-packet.rows.values.double()).square().sum()),
                 'transmitted_selected_row_count': ordinals.numel(),
@@ -330,6 +338,11 @@ def measure(args):
                 'production_autoembedding_normalized_mse': float(
                     (affine.normalized_output_values.double()-affine.normalized_target_values.double()).square().sum()
                     / packet.rows.layout.valid_counts.sum(dtype=torch.int64)),
+                'sequential_vs_composed_affine_normalized_mse': float(
+                    (sequential.double()-affine.normalized_output_values.double()).square().sum()
+                    / packet.rows.layout.valid_counts.sum(dtype=torch.int64)),
+                'sequential_vs_composed_affine_maximum_difference': float(
+                    (sequential.double()-affine.normalized_output_values.double()).abs().max()),
             }
             reports.append({'source_member': population.member.name,
                 'selection': str(coordinate),
