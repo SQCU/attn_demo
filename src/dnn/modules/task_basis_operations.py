@@ -332,15 +332,17 @@ def _concatenate_document_token_sequences(
     )
     total_lengths = lengths.sum(0)
     document_offsets = exclusive_prefix_offsets(total_lengths)
-    token_ids = sequences[0].token_ids.new_empty(sum(sequence.token_ids.shape[0] for sequence in sequences))
+    # RVQ token carriers can retain unused capacity after their logical prefix.
+    # Read the three live extents together; carrier shape is not token count.
+    row_counts = torch.stack(tuple(
+        sequence.document_offsets[-1] for sequence in sequences
+    )).tolist()
+    token_ids = sequences[0].token_ids.new_empty(sum(row_counts))
     preceding = torch.zeros_like(total_lengths)
-    for sequence, namespace, sequence_lengths in zip(
-        sequences,
-        namespaces,
-        lengths,
-        strict=True,
+    for sequence, namespace, sequence_lengths, row_count in zip(
+        sequences, namespaces, lengths, row_counts, strict=True,
     ):
-        source_documents = packed_owner_ids(sequence.document_offsets, row_count=sequence.token_ids.shape[0])
+        source_documents = packed_owner_ids(sequence.document_offsets, row_count=row_count)
         source_positions = torch.arange(
             source_documents.shape[0],
             device=token_ids.device,
