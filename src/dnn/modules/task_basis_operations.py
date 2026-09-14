@@ -60,7 +60,6 @@ from .packed_literal_prefix import (
 )
 from .epsilon_ztc_estimator import (
     ContinuousEpsilonZTCField,
-    build_epsilon_ztc_cross_attention_mask,
 )
 from .task_basis_decoder import (
     TaskBasisDecoderSpanOutput,
@@ -972,9 +971,7 @@ def _prepare_epsilon_ztc_schedule(
             device=candidates.parent_key_positions.device,
         ),
         physical_row_capacity=physical_row_capacity,
-        maximum_requests_per_span=(
-            model.config.epsilon_ztc_estimator.query_block_size
-        ),
+        maximum_requests_per_span=physical_row_capacity,
     )
 
 
@@ -1137,18 +1134,6 @@ def estimate_deep_epsilon_ztc_span(
     return model.encoder.epsilon_ztc_deep(
         states,
         sequence,
-        build_epsilon_ztc_cross_attention_mask(
-            sequence,
-            context_length=(
-                model.config.epsilon_ztc_estimator.attention.context_length
-            ),
-            query_block_size=(
-                model.config.epsilon_ztc_estimator.query_block_size
-            ),
-            key_block_size=(
-                model.config.epsilon_ztc_estimator.key_block_size
-            ),
-        ),
     )
 
 
@@ -1167,18 +1152,6 @@ def execute_shallow_epsilon_ztc_span(
             span.deep_span.output_physical_positions,
         ),
         sequence,
-        build_epsilon_ztc_cross_attention_mask(
-            sequence,
-            context_length=(
-                model.config.epsilon_ztc_estimator.attention.context_length
-            ),
-            query_block_size=(
-                model.config.epsilon_ztc_estimator.query_block_size
-            ),
-            key_block_size=(
-                model.config.epsilon_ztc_estimator.key_block_size
-            ),
-        ),
     )
 
 

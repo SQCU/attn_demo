@@ -4,7 +4,6 @@ from typing import NamedTuple
 
 import torch
 from torch.nn.attention.flex_attention import BlockMask
-from dc_attention import lower_block_mask_to_csr
 
 from src.data.header import exclusive_prefix_offsets
 
@@ -198,11 +197,6 @@ def _build_sparse_packed_local_causal_block_mask_from_tensors(
         full_q_indices=None,
         BLOCK_SIZE=(block_size, block_size),
         mask_mod=mask_mod,
-    )
-    lower_block_mask_to_csr(
-        block_mask,
-        block_m=block_size,
-        block_n=block_size,
     )
     return block_mask
 

@@ -76,18 +76,26 @@ def packed_causal_spans(
         output_start,
         output_stop,
     ) in schedule.span_bounds:
-        input_positions = schedule.input_physical_positions[
-            input_start:input_stop
-        ]
-        output_positions = schedule.output_physical_positions[
-            output_start:output_stop
-        ]
+        input_ordinals = torch.arange(input_stop - input_start, device=layout.document_ids.device)
+        input_offsets = schedule.input_offsets[request_start:request_stop + 1] - input_start
+        input_owners = torch.searchsorted(input_offsets[1:], input_ordinals, right=True)
+        input_positions = (
+            schedule.input_starts[request_start:request_stop].index_select(0, input_owners)
+            + input_ordinals - input_offsets.index_select(0, input_owners)
+        )
+        output_ordinals = torch.arange(output_stop - output_start, device=layout.document_ids.device)
+        output_offsets = schedule.output_offsets[request_start:request_stop + 1] - output_start
+        output_owners = torch.searchsorted(output_offsets[1:], output_ordinals, right=True)
+        output_positions = (
+            schedule.output_starts[request_start:request_stop].index_select(0, output_owners)
+            + output_ordinals - output_offsets.index_select(0, output_owners)
+        )
         yield PackedCausalSpan(
             input_positions,
             output_positions,
             layout.document_ids.index_select(0, input_positions),
             layout.logical_positions.index_select(0, input_positions),
-            schedule.output_input_positions[output_start:output_stop],
+            torch.searchsorted(input_positions, output_positions),
             document_count,
             request_start,
             request_stop,
@@ -487,26 +495,30 @@ def continue_packed_causal_transformer(
                 "prepared causal span exceeds the configured row capacity: "
                 f"rows={row_count}, capacity={workspace.row_capacity}"
             )
-    carrier_capacity = workspace.states.shape[0]
-    workspace.states.detach_().zero_()
+    carrier_capacity = padded_row_capacity(row_count)
+    carrier_positions = workspace.logical_positions[:carrier_capacity]
+    carrier_documents = workspace.document_ids[:carrier_capacity]
+    workspace.states.detach_()
+    workspace.states[row_count:carrier_capacity].zero_()
     workspace.states[:row_count].copy_(raw_states)
-    torch.arange(carrier_capacity, out=workspace.logical_positions)
+    carrier_states = workspace.states[:carrier_capacity]
+    torch.arange(carrier_capacity, out=carrier_positions)
     workspace.logical_positions[:row_count].copy_(
         span.input_logical_positions
     )
-    workspace.document_ids.fill_(span.document_count)
+    carrier_documents.fill_(span.document_count)
     workspace.document_ids[:row_count].copy_(span.document_ids)
     workspace.terminal.fill_(row_count)
     block_mask = build_capacity_padded_local_causal_block_mask(
         document_count=span.document_count + 1,
-        document_ids=workspace.document_ids,
-        positions=workspace.logical_positions,
+        document_ids=carrier_documents,
+        positions=carrier_positions,
         local_window=backbone.config.attention.context_length,
         row_terminal=workspace.terminal,
     )
     states = backbone(
-        workspace.states,
-        workspace.logical_positions,
+        carrier_states,
+        carrier_positions,
         block_mask,
         workspace.terminal,
         workspace,

@@ -14,7 +14,6 @@ from typing import NamedTuple
 import torch
 
 import torch.nn.functional as F
-from dc_attention import lower_block_mask_to_csr
 from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
     IndependentProjectionConfig,
@@ -25,6 +24,7 @@ from torch.nn.attention.flex_attention import BlockMask
 from src.data.header import (
     PackedEpsilonZTCCensoredSequenceLayout,
     PreparedEpsilonZTCRelation,
+    exclusive_prefix_offsets,
 )
 
 from .projected_attention_config import (
@@ -174,11 +174,6 @@ def build_epsilon_ztc_cross_attention_mask(
         BLOCK_SIZE=(query_block_size, key_block_size),
         mask_mod=mask_mod,
     )
-    lower_block_mask_to_csr(
-        block_mask,
-        block_m=query_block_size,
-        block_n=key_block_size,
-    )
     return block_mask
 
 
@@ -232,7 +227,6 @@ class EpsilonZTCEstimator(nn.Module):
         self,
         states: torch.Tensor,
         sequence: PackedEpsilonZTCCensoredSequenceLayout,
-        block_mask: BlockMask | None,
     ) -> ContinuousEpsilonZTCField:
         """Estimate the continuous field without receiving either target."""
 
@@ -243,7 +237,6 @@ class EpsilonZTCEstimator(nn.Module):
                 return ContinuousEpsilonZTCField(empty, empty)
             case _:
                 pass
-        causal_mask = block_mask
         normalized = _numerical_rms_normalize(
             states,
             self.config.normalization_eps,
@@ -261,15 +254,34 @@ class EpsilonZTCEstimator(nn.Module):
         ).permute(1, 0, 2)[None]
         key = key_rows.permute(1, 0, 2)[None]
         value = value_rows.permute(1, 0, 2)[None]
-        attended = self.attention(
-            q=query,
-            k=key,
-            v=value,
-            block_mask=causal_mask,
-            positions=[candidates.query_sequence_positions],
-            kv_positions=[sequence.sequence_positions],
-            preprojected_output_layout="token_major",
-        )[0]
+        attended_parts = []
+        for begin in range(0, query.shape[2], self.config.query_block_size):
+            limit = begin + self.config.query_block_size
+            tile_documents = candidates.document_ids[begin:limit]
+            tile_sequence = sequence._replace(candidates=candidates._replace(
+                edge_positions=candidates.edge_positions[begin:limit],
+                query_sequence_positions=candidates.query_sequence_positions[begin:limit],
+                parent_key_positions=candidates.parent_key_positions[begin:limit],
+                document_ids=tile_documents,
+                document_offsets=exclusive_prefix_offsets(torch.bincount(
+                    tile_documents, minlength=sequence.document_offsets.shape[0] - 1,
+                )),
+            ))
+            attended_parts.append(self.attention(
+                q=query[:, :, begin:limit],
+                k=key,
+                v=value,
+                block_mask=build_epsilon_ztc_cross_attention_mask(
+                    tile_sequence,
+                    context_length=self.config.attention.context_length,
+                    query_block_size=self.config.query_block_size,
+                    key_block_size=self.config.key_block_size,
+                ),
+                positions=[tile_sequence.candidates.query_sequence_positions],
+                kv_positions=[sequence.sequence_positions],
+                preprojected_output_layout="token_major",
+            )[0])
+        attended = torch.cat(attended_parts)
         parent_states = states.index_select(
             0,
             candidates.parent_key_positions,

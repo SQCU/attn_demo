@@ -15,7 +15,6 @@ import torch
 from .source_sampling import (
     exclusive_prefix_offsets,
     packed_owner_ids,
-    packed_owner_local_positions,
 )
 
 
@@ -32,9 +31,10 @@ class CausalSchedule(NamedTuple):
     """Capacity covers and their precompiled exact input/output relation."""
 
     layout: CausalLayout
-    input_physical_positions: torch.Tensor
-    output_physical_positions: torch.Tensor
-    output_input_positions: torch.Tensor
+    input_starts: torch.Tensor
+    input_offsets: torch.Tensor
+    output_starts: torch.Tensor
+    output_offsets: torch.Tensor
     span_bounds: tuple[tuple[int, int, int, int, int, int], ...]
 
 
@@ -115,6 +115,7 @@ def prepare_causal_schedule(
             empty = request_end_positions.new_empty(0)
             return CausalSchedule(
                 layout,
+                empty,
                 empty,
                 empty,
                 empty,
@@ -211,15 +212,6 @@ def prepare_causal_schedule(
     )
     input_lengths = request_end_positions - input_starts + 1
     request_input_offsets = exclusive_prefix_offsets(input_lengths)
-    input_owner_ids = packed_owner_ids(request_input_offsets)
-    input_local_positions = packed_owner_local_positions(
-        request_input_offsets,
-        input_owner_ids,
-    )
-    input_physical_positions = input_starts.index_select(
-        0,
-        input_owner_ids,
-    ) + input_local_positions
     span_input_offsets = request_input_offsets.index_select(
         0,
         span_request_offsets,
@@ -236,27 +228,9 @@ def prepare_causal_schedule(
     )
     output_lengths = request_end_positions - output_starts + 1
     request_output_offsets = exclusive_prefix_offsets(output_lengths)
-    output_owner_ids = packed_owner_ids(request_output_offsets)
-    output_local_positions = packed_owner_local_positions(
-        request_output_offsets,
-        output_owner_ids,
-    )
-    output_physical_positions = output_starts.index_select(
-        0,
-        output_owner_ids,
-    ) + output_local_positions
     span_output_offsets = request_output_offsets.index_select(
         0,
         span_request_offsets,
-    )
-    input_span_ids = packed_owner_ids(span_input_offsets)
-    output_span_ids = packed_owner_ids(span_output_offsets)
-    relation_stride = layout.logical_positions.shape[0] + 1
-    input_keys = input_span_ids * relation_stride + input_physical_positions
-    output_keys = output_span_ids * relation_stride + output_physical_positions
-    output_input_positions = (
-        torch.searchsorted(input_keys, output_keys)
-        - span_input_offsets.index_select(0, output_span_ids)
     )
     span_physical_row_counts = (
         span_input_offsets.diff()
@@ -304,9 +278,10 @@ def prepare_causal_schedule(
         ))
     return CausalSchedule(
         layout,
-        input_physical_positions,
-        output_physical_positions,
-        output_input_positions,
+        input_starts,
+        request_input_offsets,
+        output_starts,
+        request_output_offsets,
         tuple(span_bounds),
     )
 

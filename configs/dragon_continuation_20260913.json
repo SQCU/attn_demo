@@ -1,0 +1,73 @@
+{
+  "imports": [
+    {
+      "merge": "configs/dragon_affine_dispatch_baseline_20260913.json"
+    }
+  ],
+  "name": "dragon_continuation_20260913",
+  "training": {
+    "maximum_training_seconds": 15.0
+  },
+  "task_basis_source_members": {
+    "haar_dragon": {
+      "source": {
+        "parameters": {
+          "geometry": {
+            "minimum_coefficients": 1024,
+            "maximum_coefficients": 4096
+          }
+        }
+      }
+    }
+  },
+  "evaluation": {
+    "members": {
+      "haar_dragon": {
+        "selections": [
+          {
+            "pdf": "current_epsilon_pdf_v1",
+            "budget": 256
+          }
+        ]
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/dragon_continuation_20260913"
+  },
+  "telemetry": {
+    "path": "runs/dragon_continuation_20260913/training.jsonl"
+  },
+  "presentation": {
+    "output_directory": "figures/training_evidence/dragon_continuation_20260913",
+    "members": {
+      "haar_dragon": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "current_epsilon_pdf_v1",
+              "budget": 256
+            },
+            "source_identities": [
+              5000000,
+              5000001,
+              5000002,
+              5000003,
+              5000004,
+              5000005
+            ]
+          }
+        ]
+      }
+    },
+    "training_trajectory_selection": {
+      "pdf": "current_epsilon_pdf_v1",
+      "budget": 256
+    }
+  },
+  "execution": {
+    "task_basis_document_continuation": {
+      "physical_row_capacity": 8192
+    }
+  }
+}
