@@ -27,6 +27,8 @@ _SSH_BASE = (
     "-o",
     "BatchMode=yes",
     "-o",
+    "ControlPath=none",
+    "-o",
     f"ConnectTimeout={_PROBE_TIMEOUT_SECONDS}",
 )
 
