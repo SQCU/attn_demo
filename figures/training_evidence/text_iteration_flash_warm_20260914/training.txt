@@ -1,0 +1,216 @@
+         82957496 function calls (79623402 primitive calls) in 139.243 seconds
+
+   Ordered by: cumulative time
+   List reduced from 14670 to 100 due to restriction <100>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       10    0.000    0.000   63.740    6.374 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:1238(__call__)
+       10    0.001    0.000   63.740    6.374 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:1269(_compile)
+  5584/10    0.027    0.000   63.487    6.349 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:2667(_func)
+  5584/10    0.017    0.000   63.486    6.349 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:2682(_func_impl)
+       10    0.002    0.000   63.481    6.348 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:2167(generate_mlir)
+       10    0.000    0.000   47.041    4.704 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:1819(generate_original_ir)
+       10    0.001    0.000   46.575    4.658 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:1832(build_ir_module)
+       10    0.001    0.000   45.337    4.534 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass.py:2150(launch)
+       10    0.009    0.001   45.335    4.534 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:2890(kernel_wrapper)
+  5584/36    0.040    0.000   44.870    1.246 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:864(jit_wrapper)
+   402/20    0.001    0.000   44.813    2.241 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:269(ir_loop)
+   402/20    0.001    0.000   44.812    2.241 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:298(if_executor)
+   402/20    0.001    0.000   44.812    2.241 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:143(if_execute)
+   402/20    0.005    0.000   44.812    2.241 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:463(_if_execute_dynamic)
+  2912/20    0.111    0.000   44.811    2.241 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:182(scf_execute_dynamic)
+       10    0.000    0.000   43.765    4.376 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:276(ir_while_loop)
+       10    0.000    0.000   43.765    4.376 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:282(while_executor)
+       10    0.000    0.000   43.765    4.376 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:164(while_execute)
+       10    0.000    0.000   43.765    4.376 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:545(_while_execute_dynamic)
+   402/62    0.002    0.000   43.724    0.705 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:495(then_builder)
+       10    0.000    0.000   43.547    4.355 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:638(after_block_builder)
+   374/54    0.001    0.000   42.840    0.793 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:516(else_builder)
+383613/98409    3.060    0.000   42.766    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/op.py:220(wrapper)
+      852    0.004    0.000   35.246    0.041 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/function.py:327(apply_boxed)
+      852    0.005    0.000   35.240    0.041 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py:3471(backward)
+      852    0.013    0.000   35.142    0.041 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py:3519(_backward_impl)
+      852    0.007    0.000   35.117    0.041 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/utils.py:112(call_func_at_runtime_with_args)
+      852    0.061    0.000   34.866    0.041 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/interface.py:1250(_flash_attn_bwd)
+       14    0.018    0.001   34.301    2.450 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/mask.py:145(apply_mask)
+ 1843/551    0.004    0.000   32.477    0.059 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:241(ir_loop)
+ 1843/551    0.008    0.000   32.476    0.059 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/ast_helpers.py:108(for_execute)
+ 1843/551    0.022    0.000   32.473    0.059 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:284(_loop_execute_range_dynamic)
+ 1843/551    0.013    0.000   31.565    0.057 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass_ast_decorators.py:420(for_body_builder)
+     1956    0.145    0.000   29.686    0.015 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/interface.py:292(_flash_attn_fwd)
+   291256    2.573    0.000   25.363    0.000 /usr/lib/python3.12/inspect.py:1677(getframeinfo)
+        2    0.001    0.000   23.241   11.621 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:157(__call__)
+        2    0.000    0.000   22.944   11.472 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:401(kernel)
+        2    0.000    0.000   22.725   11.362 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:579(if_region_8)
+        2    0.001    0.000   22.451   11.226 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:337(__call__)
+        2    0.000    0.000   21.879   10.939 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:623(kernel)
+        2    0.000    0.000   21.852   10.926 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:579(else_block_9)
+        2    0.000    0.000   21.793   10.897 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:936(mma)
+        2    0.000    0.000   21.762   10.881 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:1044(while_region_2)
+        2    0.000    0.000   21.725   10.863 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:1044(while_after_block_3)
+        2    0.000    0.000   21.702   10.851 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:755(if_region_2)
+        2    0.000    0.000   21.360   10.680 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:365(consume_block_sparse_loads)
+        2    0.000    0.000   20.531   10.266 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:755(else_block_7)
+        2    0.000    0.000   20.435   10.218 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:1102(mma)
+        2    0.000    0.000   20.273   10.136 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:1304(while_region_4)
+        2    0.000    0.000   20.196   10.098 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:1304(while_after_block_5)
+        2    0.000    0.000   20.174   10.087 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:1340(if_region_6)
+        2    0.000    0.000   19.919    9.960 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:1340(then_block_8)
+        2    0.000    0.000   19.597    9.798 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:1349(consume_block_sparse_mma_bwd_sm90)
+        2    0.000    0.000   19.456    9.728 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:486(if_region_12)
+        2    0.000    0.000   19.449    9.724 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:486(then_block_15)
+        4    0.005    0.001   19.448    4.862 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_bwd_sm90.py:1461(mma_one_m_block)
+416556/403425    5.749    0.000   18.276    0.000 {built-in method builtins.next}
+      576    0.011    0.000   18.120    0.031 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/subclass_codegen.py:codegen(compiled_function_backward):1(_compiled_backward)
+      576    0.026    0.000   18.017    0.031 /tmp/torchinductor_bigboi/7w/c7w7rp7tqy5t7elqfsu5e4ybkje6tcqxestdim76qfjce2cnzhlm.py:222(call)
+      576    0.020    0.000   17.962    0.031 /tmp/torchinductor_bigboi/sw/cswss2bynljki7lguqsobo6gdchiipqoljkvuwfuzfnu457ldxix.py:12(cutedsl_fused_flex_attention_backward_d3617f6f_main)
+   143/24    0.002    0.000   17.214    0.717 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_tensor.py:566(backward)
+   145/26    0.003    0.000   17.213    0.662 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/graph.py:966(_engine_run_backward)
+   143/24    0.003    0.000   17.213    0.717 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/__init__.py:255(backward)
+   145/26    0.826    0.006   17.213    0.662 {method 'run_backward' of 'torch._C._EngineBase' objects}
+      276    0.001    0.000   17.083    0.062 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/subclass_codegen.py:codegen(compiled_function_backward):13(impl_fn)
+      276    0.012    0.000   17.060    0.062 /tmp/torchinductor_bigboi/vy/cvygfjsqaodjag6mxjysrduhprgbrh3abmgwntpg3jtp7gilktuc.py:206(call)
+      276    0.010    0.000   17.033    0.062 /tmp/torchinductor_bigboi/ht/chtuguewqo6vyy3rwbj7odxi3t56cvzqyheuwqcjluw67psxwjvd.py:12(cutedsl_fused_flex_attention_backward_e93791da_main)
+        2    0.000    0.000   16.951    8.476 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:1416(loop_body_0)
+        2    0.000    0.000   16.942    8.471 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:1421(if_region_1)
+        2    0.000    0.000   16.926    8.463 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:1421(then_block_2)
+       10    0.016    0.002   16.398    1.640 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/cutlass.py:812(compile_and_cache)
+       10    0.001    0.000   16.366    1.637 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:1964(compile_and_cache)
+      852    0.003    0.000   12.989    0.015 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/utils.py:91(g)
+      852    0.003    0.000   12.900    0.015 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py:3459(forward)
+      276    0.008    0.000   12.594    0.046 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py:2236(flex_attention)
+      276    0.002    0.000   12.491    0.045 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/subclass_codegen.py:codegen(compiled_function_forward):1(_compiled_forward)
+      276    0.006    0.000   12.445    0.045 /tmp/torchinductor_bigboi/2y/c2ybfh2ww7igmoc3uqvgukjx4cszwumpatw3tnbwny45mtpm4dro.py:188(call)
+      276    0.007    0.000   12.416    0.045 /tmp/torchinductor_bigboi/ke/ckejbr6i7fw52y5f47s3nuvkodbc74rjalncl3ahl3zeq6asu222.py:12(cutedsl_fused_flex_attention_0f24b503_main)
+27899/27585    0.025    0.000   11.755    0.000 /usr/lib/python3.12/contextlib.py:141(__exit__)
+   291426    2.312    0.000   11.083    0.000 /usr/lib/python3.12/inspect.py:1063(findsource)
+        7    0.002    0.000   10.898    1.557 /home/bigboi/attn_demo-runtime-iteration-20260914/src/artifact_publication.py:28(flush_file_durable)
+        8    0.000    0.000   10.890    1.361 /home/bigboi/attn_demo-runtime-iteration-20260914/src/artifact_publication.py:43(atomic_binary_publication)
+        6    0.001    0.000   10.740    1.790 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:1409(mma_one_n_block_intrawg_overlap)
+       11   10.649    0.968   10.649    0.968 {built-in method posix.fsync}
+        4    0.000    0.000   10.456    2.614 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/flash_fwd_sm90.py:1268(first_half_block_overlap)
+        2    0.000    0.000    9.617    4.809 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparse_utils.py:501(loop_body_14)
+      128    0.017    0.000    8.736    0.068 /tmp/torchinductor_bigboi/wh/cwh5qxb4k2vl3g2ppjm365wnos5ygwtnnpkr5srjgxj26dedme6w.py:44(mask_mod)
+   587004    1.225    0.000    8.205    0.000 /usr/lib/python3.12/inspect.py:944(getsourcefile)
+       10    0.000    0.000    8.170    0.817 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/dsl.py:1532(compile_and_jit)
+       10    0.001    0.000    8.164    0.816 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:188(compile_and_jit)
+       10    6.611    0.661    7.702    0.770 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:111(compile)
+     4256    0.097    0.000    6.826    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cute/tensor.py:1585(_apply_op)
+   132/33    0.004    0.000    6.503    0.197 /usr/lib/python3.12/threading.py:637(wait)
+ 1900/277    7.419    0.004    6.152    0.022 {method 'acquire' of '_thread.lock' objects}
+   291256    0.388    0.000    6.142    0.000 /usr/lib/python3.12/inspect.py:1670(_get_code_position)
+       64    0.011    0.000    6.126    0.096 /tmp/torchinductor_bigboi/sw/cswss2bynljki7lguqsobo6gdchiipqoljkvuwfuzfnu457ldxix.py:50(mask_mod)
+   379/68    0.002    0.000    6.113    0.090 /usr/lib/python3.12/threading.py:323(wait)
+337841/242802    0.811    0.000    5.753    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/lru_cache_ir.py:66(wrapper)
+      456    0.008    0.000    5.707    0.013 /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_literal_prefix.py:48(packed_sorted_relation_intersection)
+      128    0.011    0.000    5.688    0.044 /tmp/torchinductor_bigboi/ke/ckejbr6i7fw52y5f47s3nuvkodbc74rjalncl3ahl3zeq6asu222.py:44(mask_mod)
+
+
+         82957496 function calls (79623402 primitive calls) in 139.243 seconds
+
+   Ordered by: internal time
+   List reduced from 14670 to 100 due to restriction <100>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       11   10.649    0.968   10.649    0.968 {built-in method posix.fsync}
+ 1900/277    7.419    0.004    6.152    0.022 {method 'acquire' of '_thread.lock' objects}
+ 1056/356    6.768    0.006    2.172    0.006 {built-in method torch.nonzero}
+       10    6.611    0.661    7.702    0.770 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:111(compile)
+416556/403425    5.749    0.000   18.276    0.000 {built-in method builtins.next}
+4673/3175    3.150    0.001    3.355    0.001 {method 'read' of '_io.BufferedReader' objects}
+383613/98409    3.060    0.000   42.766    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/op.py:220(wrapper)
+15112291/15084987    2.951    0.000    3.328    0.000 {built-in method builtins.isinstance}
+      230    2.901    0.013    3.580    0.016 /usr/lib/python3.12/concurrent/futures/_base.py:428(result)
+   291256    2.573    0.000   25.363    0.000 /usr/lib/python3.12/inspect.py:1677(getframeinfo)
+  380/134    2.481    0.007    0.771    0.006 {built-in method torch.repeat_interleave}
+   291426    2.312    0.000   11.083    0.000 /usr/lib/python3.12/inspect.py:1063(findsource)
+     7920    2.217    0.000    2.264    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:440(backend_impl)
+        2    2.002    1.001    2.002    1.001 {method 'recvfrom' of '_socket.socket' objects}
+   587120    1.726    0.000    3.285    0.000 /usr/lib/python3.12/inspect.py:904(getfile)
+    23276    1.288    0.000    1.335    0.000 {built-in method torch.empty_like}
+        6    1.236    0.206    1.236    0.206 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cutlass_dsl/tvm_ffi_provider.py:573(_create_tvm_ffi_function)
+   587004    1.225    0.000    8.205    0.000 /usr/lib/python3.12/inspect.py:944(getsourcefile)
+     7920    1.187    0.000    1.249    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/utils.py:205(fill_defaults)
+  500/188    1.174    0.002    0.466    0.002 {built-in method torch.bincount}
+    48240    1.122    0.000    2.064    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/typing.py:1577(from_mlir_type)
+1290927/1285787    1.102    0.000    3.528    0.000 {built-in method builtins.any}
+   704552    1.099    0.000    1.099    0.000 {method 'match' of 're.Pattern' objects}
+   307750    1.003    0.000    1.036    0.000 {built-in method posix.stat}
+       10    0.900    0.090    0.900    0.090 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir/execution_engine.py:10(lookup)
+     4680    0.882    0.000    0.882    0.000 {built-in method torch._C._nn.linear}
+      138    0.863    0.006    0.863    0.006 {method 'uniform_' of 'torch._C.TensorBase' objects}
+   145/26    0.826    0.006   17.213    0.662 {method 'run_backward' of 'torch._C._EngineBase' objects}
+   209/70    0.822    0.004    0.538    0.008 /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/task_basis_operations.py:145(_project_basis_rows)
+15698/880    0.813    0.000    0.245    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+337841/242802    0.811    0.000    5.753    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/lru_cache_ir.py:66(wrapper)
+6753/6599    0.779    0.000    0.770    0.000 {method 'update' of '_hashlib.HASH' objects}
+  2995408    0.756    0.000    0.756    0.000 {method 'endswith' of 'str' objects}
+     3912    0.735    0.000    0.950    0.000 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/rope.py:714(_apply_literal)
+   103/39    0.696    0.007    0.332    0.009 /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py:267(_basis_coefficient_target_measure)
+    30118    0.686    0.000    0.949    0.000 {built-in method torch.empty}
+    32761    0.659    0.000    2.718    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cute/core.py:194(_pack_x)
+  2347992    0.657    0.000    1.082    0.000 /usr/lib/python3.12/inspect.py:954(<genexpr>)
+2570281/2568683    0.626    0.000    0.696    0.000 {built-in method builtins.hasattr}
+    40695    0.568    0.000    2.730    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:1458(binary_magic_impl)
+  1761012    0.554    0.000    0.866    0.000 /usr/lib/python3.12/inspect.py:951(<genexpr>)
+    30345    0.546    0.000    2.254    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cute/core.py:291(_unpack_x_tuple)
+  2037832    0.540    0.000    0.605    0.000 {built-in method builtins.getattr}
+446052/150491    0.531    0.000    1.046    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/expr.py:432(is_number)
+908270/610450    0.495    0.000    1.609    0.000 {built-in method builtins.all}
+   587120    0.482    0.000    4.032    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/package/package_importer.py:738(_patched_getfile)
+       10    0.461    0.046    0.461    0.046 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:177(jit)
+   291759    0.422    0.000    1.426    0.000 /usr/lib/python3.12/linecache.py:52(checkcache)
+   130284    0.406    0.000    0.714    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/arith.py:472(__init__)
+   291524    0.404    0.000    0.825    0.000 /usr/lib/python3.12/inspect.py:981(getmodule)
+    274/3    0.399    0.001    0.000    0.000 {method 'new_tensor' of 'torch._C.TensorBase' objects}
+  1468789    0.399    0.000    0.617    0.000 /usr/lib/python3.12/inspect.py:295(isclass)
+  1655918    0.399    0.000    0.566    0.000 /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tinystories_corpus.py:99(<genexpr>)
+   291256    0.388    0.000    6.142    0.000 /usr/lib/python3.12/inspect.py:1670(_get_code_position)
+1812088/1802950    0.352    0.000    0.358    0.000 {built-in method builtins.len}
+     1281    0.351    0.000    0.351    0.000 {built-in method builtins.compile}
+348837/348765    0.350    0.000    0.942    0.000 {method 'join' of 'str' objects}
+     13/3    0.340    0.026    0.133    0.044 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/guards.py:2009(add_python_lambda_leaf_guard_to_root)
+      216    0.336    0.002    0.336    0.002 {built-in method cuda_utils.load_binary}
+    16656    0.332    0.000    2.681    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py:708(run)
+  1190410    0.329    0.000    0.511    0.000 /usr/lib/python3.12/inspect.py:291(ismodule)
+    37255    0.326    0.000    3.511    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/vector.py:136(__init__)
+   981765    0.323    0.000    0.343    0.000 {method 'get' of 'dict' objects}
+   3183/0    0.321    0.000    0.000          /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py:1076(compile_wrapper)
+    26080    0.320    0.000    1.505    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cute/core.py:1532(__init__)
+   291256    0.314    0.000    0.533    0.000 /usr/lib/python3.12/inspect.py:1655(__new__)
+    16866    0.306    0.000    0.331    0.000 {built-in method cuda_utils.launch}
+114309/91806    0.305    0.000    1.007    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/cache.py:69(wrapper)
+  1169095    0.299    0.000    0.474    0.000 /usr/lib/python3.12/inspect.py:468(istraceback)
+  13408/5    0.298    0.000    0.013    0.003 {built-in method apply}
+815323/813465    0.297    0.000    0.325    0.000 {built-in method __new__ of type object at 0xa43b40}
+  3354/49    0.295    0.000    0.331    0.007 {built-in method builtins.exec}
+  1169073    0.290    0.000    0.433    0.000 /usr/lib/python3.12/inspect.py:478(isframe)
+13483/4546    0.281    0.000    0.166    0.000 {method 'index_select' of 'torch._C.TensorBase' objects}
+   337841    0.281    0.000    0.499    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir_helpers/lru_cache_ir.py:33(get_ir_context)
+       13    0.272    0.021    0.273    0.021 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/async_compile.py:381(wakeup)
+       13    0.269    0.021    0.271    0.021 {built-in method torch._C._dynamo.guards.profile_guard_manager}
+   298691    0.262    0.000    0.262    0.000 {built-in method sys._getframe}
+120298/68674    0.250    0.000    1.405    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/cute/tuple.py:332(transform_leaf)
+   297812    0.226    0.000    0.382    0.000 /usr/lib/python3.12/re/__init__.py:280(_compile)
+   354185    0.223    0.000    0.433    0.000 /usr/lib/python3.12/ast.py:269(iter_child_nodes)
+752001/272724    0.222    0.000    0.760    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/expr.py:482(<genexpr>)
+   877942    0.220    0.000    0.342    0.000 /usr/lib/python3.12/inspect.py:299(ismethod)
+   877669    0.217    0.000    0.322    0.000 /usr/lib/python3.12/inspect.py:492(iscode)
+   880054    0.214    0.000    0.333    0.000 /usr/lib/python3.12/inspect.py:371(isfunction)
+    51119    0.211    0.000    0.518    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/typing.py:1695(__init__)
+   847867    0.209    0.000    0.209    0.000 {method 'append' of 'list' objects}
+113796/135    0.206    0.000    0.533    0.004 /usr/lib/python3.12/ast.py:207(_fix)
+   301180    0.203    0.000    1.141    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:212(expr)
+   297486    0.202    0.000    0.538    0.000 /usr/lib/python3.12/inspect.py:1764(currentframe)
+     7920    0.201    0.000    4.087    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/autograd.py:108(autograd_impl)
+  44289/4    0.195    0.000    0.004    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py:1423(_fn)
+ 2868/205    0.188    0.000    1.710    0.008 /home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dft_quack/gemm_interface.py:704(gemm)
+      757    0.186    0.000    0.330    0.000 <frozen importlib._bootstrap_external>:751(_compile_bytecode)
+22336/8209    0.183    0.000    1.524    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/utils/tree_utils.py:740(_tree_flatten)
+     8069    0.182    0.000    0.183    0.000 {built-in method torch.zeros}
+76313/17708    0.179    0.000    0.296    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/basic.py:677(free_symbols)
+48582/46515    0.175    0.000    2.674    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/recording.py:270(wrapper)
+     8473    0.173    0.000    0.381    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/facts.py:599(deduce_all_facts)
+1915/1827    0.172    0.000    1.895    0.001 {built-in method torch.empty_strided}
+
+

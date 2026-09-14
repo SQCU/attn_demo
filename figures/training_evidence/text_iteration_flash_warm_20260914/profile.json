@@ -1,0 +1,7 @@
+{
+  "configuration": "configs/text_iteration_flash_warm_20260914.json",
+  "final_checkpoint": "/home/bigboi/attn_demo-runtime-iteration-20260914/runs/text_iteration_flash_warm_20260914/final.pt",
+  "elapsed_seconds_including_initialization_and_publication": 139.51798675954342,
+  "telemetry": "runs/text_iteration_flash_warm_20260914/training.jsonl",
+  "scope": "normal trainer; actual FP32 accumulation and optimizer updates; CPU call profiling"
+}
