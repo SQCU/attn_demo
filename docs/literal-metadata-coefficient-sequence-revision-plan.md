@@ -783,8 +783,9 @@ and the measured before/after intervention.
 
 ## Coefficient body
 
-For one coefficient value vector `c` of runtime codomain width C, shared model
-rank H, literal graph refinement stage `s`, and population foreign key into a
+For a patch of coefficient value vectors `c_j` of declared codomain width C,
+configured patch size K, shared model rank H, literal graph refinement stage
+`s`, and each row's population foreign key into a
 realized `(statistical_class, resolution_band, scale) -> sigma` relation, the
 projection family is the total shared reduction
 
@@ -792,21 +793,32 @@ projection family is the total shared reduction
 p(s) = coarsest when s == 0, else refined
 ```
 
-and the coefficient boundary is
+let `S` place each present source row at its immutable cell-major patch slot
+and leave missing slots zero. Write `D = K*C` and `z_j = c_j / sigma_j`.
+The coefficient boundary is
 
 ```text
-c_in(c)[i] = c[i] / sigma
-pad_H(c_in(c))[i] = c_in(c)[i] when i < C, else 0
-body_coefficient_embedding(c) = W_embed[p(s)] pad_H(c_in(c)) + b_embed[p(s)]
+x = S(z)                                      (* D live parameter lanes *)
+g = sqrt(H / D)                               (* declared affine fan-in gain *)
+h = W_embed[p(s)][:, :D] (g*x) + b_embed[p(s)]
 ```
 
-The decoder first emits the normalized coefficient row and then applies the
-exact matching population `c_out`:
+The decoder emits one normalized patch and gathers precisely those same
+source rows before applying each row's matching population `c_out`:
 
 ```text
-c_hat_normalized = prefix_C(W_unembed[p(s)] h + b_unembed[p(s)])
-c_hat = sigma * c_hat_normalized
+x_hat = W_unembed[p(s)][:D, :] h_decoder + b_unembed[p(s)][:D]
+z_hat_j = x_hat[slot_j*C : (slot_j+1)*C]
+c_hat_j = sigma_j * z_hat_j
 ```
+
+The H-by-H banks own parameter capacity; execution reads only the displayed
+rectangles. No H-wide zero extension is materialized. `g` belongs to the
+learned affine's fan-in realization, not population `c_in` or `c_out`. The
+embedding and unembedding weights are independently learned; matching slot
+and population foreign keys does not assert that their matrix product is the
+identity. For backbone-free autoembedding the actual linear part is
+`g * W_unembed[:D, :] @ W_embed[:, :D]`, with both affine biases retained.
 
 Finite sources may configure the realized sigma by an exact sparse class/band
 table. An open-resolution source supplies a scale-covariant factor and a
