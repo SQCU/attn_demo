@@ -1,0 +1,40 @@
+{
+  "schema": "attn-demo.local-artifact-receipt/v1",
+  "status": "evidence_complete",
+  "received_at": "2026-09-14T00:55:59.538969+00:00",
+  "island": "nkcut2",
+  "run_name": "text_binary_ranges_20260913-ef5ce97767557f68",
+  "machine_identity": "b172d66265e45791b2a16bdd42145d5c",
+  "invocation_sha256": "ef5ce97767557f6822c7a53a2877ba8362457b7542a9549a68e9868b19734278",
+  "source_revision": "f9cd3f28b76cf647393704b88ad98b720759b839",
+  "configuration": "configs/text_binary_ranges_20260913.json",
+  "manifest_sha256": "69512203b08017e0873d372b600a0d92c13324d1b486fd6ed239b8b85f9c9366",
+  "producer_returncode": 0,
+  "artifact_count": 117,
+  "controller_artifacts": [
+    {
+      "path": "figures/training_evidence/text_binary_ranges_20260913/training_overview.png",
+      "size": 15378,
+      "sha256": "006350e844d63ccb57831189cb2d92edce2df8845b87b41a31ec7f1fb80a2687"
+    },
+    {
+      "path": "figures/training_evidence/text_binary_ranges_20260913/training_telemetry_relation.json",
+      "size": 29997,
+      "sha256": "7ee3eb4ff32c87acb3c8c672efcb7339ba75cf236e4a41df8f3adc640aaeef59"
+    }
+  ],
+  "retained_mappings": [
+    {
+      "remote": "runs/text_binary_ranges_20260913",
+      "local": "runs/text_binary_ranges_20260913"
+    },
+    {
+      "remote": "figures/training_evidence/text_binary_ranges_20260913",
+      "local": "figures/training_evidence/text_binary_ranges_20260913"
+    },
+    {
+      "remote": "runs/remote_experiments/text_binary_ranges_20260913-ef5ce97767557f68",
+      "local": "runs/remote_experiments/text_binary_ranges_20260913-ef5ce97767557f68"
+    }
+  ]
+}

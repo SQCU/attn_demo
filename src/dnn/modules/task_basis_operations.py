@@ -937,7 +937,7 @@ def encode_task_basis_content_dependencies(
 
 
 def _epsilon_ztc_sequence(
-    prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
+    prepared: TaskBasisEncoding | EpsilonZTCInferencePlan | EpsilonZTCInferenceInput,
 ) -> PackedEpsilonZTCCensoredSequenceLayout:
     match prepared:
         case TaskBasisEncoding(epsilon_ztc=epsilon):
@@ -1013,7 +1013,7 @@ def prepare_epsilon_ztc_inference_plan(
 
 
 def _epsilon_ztc_causal_schedule(
-    prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
+    prepared: TaskBasisEncoding | EpsilonZTCInferencePlan | EpsilonZTCInferenceInput,
 ) -> CausalSchedule:
     match prepared:
         case TaskBasisEncoding(epsilon_ztc=epsilon):
@@ -1023,7 +1023,7 @@ def _epsilon_ztc_causal_schedule(
 
 
 def epsilon_ztc_candidate_spans(
-    prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
+    prepared: TaskBasisEncoding | EpsilonZTCInferencePlan | EpsilonZTCInferenceInput,
 ) -> Iterator[EpsilonZTCCandidateSpan]:
     """Yield the retained physical covers of the complete candidate relation."""
 

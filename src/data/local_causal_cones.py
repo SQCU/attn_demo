@@ -28,7 +28,7 @@ class CausalLayout(NamedTuple):
 
 
 class CausalSchedule(NamedTuple):
-    """Capacity covers and their precompiled exact input/output relation."""
+    """Capacity covers and compact request intervals expanded only on consumption."""
 
     layout: CausalLayout
     input_starts: torch.Tensor
