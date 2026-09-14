@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal, NamedTuple, TypeAlias
 
@@ -120,11 +121,51 @@ def task_basis_telemetry_record_format(
             raise TypeError(f"unsupported training policy: {unsupported!r}")
 
 
-class TaskBasisCheckpointPublication(NamedTuple):
-    """Static checkpoint identity shared by one policy's three publications."""
+class TaskBasisCheckpointPublication:
+    """One bounded CPU snapshot and durable writer owned by a training run."""
 
-    directory: Path
-    envelope: Mapping[str, object]
+    def __init__(self, directory: Path, envelope: Mapping[str, object]) -> None:
+        self.directory = directory
+        self.envelope = envelope
+        self._writer = ThreadPoolExecutor(max_workers=1)
+        self._pending = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        try:
+            if self._pending is not None:
+                self._pending.result()
+        finally:
+            self._writer.shutdown(wait=True)
+
+    def publish(self, path: Path, payload: Mapping[str, object]) -> Path:
+        if self._pending is not None:
+            self._pending.result()
+        # Snapshot on the producing streams before later optimizer mutations.
+        # Only the writer waits for D2H completion; training can enqueue its
+        # next work while serialization and durable filesystem flush proceed.
+        tensors = {id(value): value for value in tree_leaves(payload)
+                   if isinstance(value, torch.Tensor)}
+        copies = tuple(torch.empty_like(value, device="cpu", pin_memory=True)
+                       for value in tensors.values())
+        torch._foreach_copy_(copies, tuple(tensors.values()), non_blocking=True)
+        events = []
+        for device in dict.fromkeys(value.device for value in tensors.values() if value.is_cuda):
+            event = torch.cuda.Event()
+            event.record(torch.cuda.current_stream(device))
+            events.append(event)
+        snapshot = deepcopy(payload, memo=dict(zip(tensors, copies, strict=True)))
+        self._pending = self._writer.submit(self._write, path, snapshot, tuple(events))
+        return path
+
+    @staticmethod
+    def _write(path: Path, snapshot, events) -> None:
+        for event in events:
+            event.synchronize()
+        with atomic_binary_publication(path) as stream:
+            torch.save(snapshot, stream)
 
 
 def task_basis_checkpoint_publication(
@@ -167,25 +208,18 @@ def publish_task_basis_checkpoint(
     """Publish one initial, middle, or final checkpoint from shared identity."""
 
     path = publication.directory / f"{checkpoint_label}.pt"
-    with atomic_binary_publication(path) as stream:
-        torch.save(
-            {
-                **publication.envelope,
-                "model_state": model_state,
-                "optimizer_state": optimizer_state,
-                "training_state": {
-                    **policy_state,
-                    "step": step,
-                    "training_seconds": training_seconds,
-                    "presented_documents": presented_documents,
-                    "presented_documents_by_source": dict(
-                        presented_documents_by_source
-                    ),
-                },
-            },
-            stream,
-        )
-    return path
+    return publication.publish(path, {
+        **publication.envelope,
+        "model_state": model_state,
+        "optimizer_state": optimizer_state,
+        "training_state": {
+            **policy_state,
+            "step": step,
+            "training_seconds": training_seconds,
+            "presented_documents": presented_documents,
+            "presented_documents_by_source": dict(presented_documents_by_source),
+        },
+    })
 
 
 def _finite_checkpoint_model_state(
