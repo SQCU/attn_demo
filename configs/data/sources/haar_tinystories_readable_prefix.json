@@ -23,7 +23,8 @@
               ],
               "minimum_line_em_count": 0.0,
               "candidate_scales": [
-                28
+                14,
+                16
               ],
               "candidate_column_counts": [
                 1
@@ -33,11 +34,11 @@
         },
         "geometry": {
           "depth_step_probability": 0.0,
-          "minimum_aspect_ratio": 1.6,
+          "minimum_aspect_ratio": 0.5,
           "maximum_aspect_ratio": 2.0
         },
         "query_depth": {
-          "target_coarsest_dimension": 10,
+          "target_coarsest_dimension": 8,
           "minimum_levels": 3
         },
         "chromatic": {
