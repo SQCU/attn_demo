@@ -203,10 +203,11 @@ class _PackedCausalBlock(nn.Module):
             self.attention_norm.eps,
             terminal,
         )
-        qkv = self.qkv.forward_with_terminal_offset(
-            normalized,
-            terminal,
-        )
+        # Continuations already expose their block-rounded live extent (at
+        # most one attention block of padding), not the workspace capacity.
+        # Use the configured matrix kernel; the attention mask removes pad
+        # queries/keys and the residual epilogue removes pad output gradients.
+        qkv = self.qkv(normalized)
         qkv = qkv.view(
             states.shape[0],
             3,
@@ -226,10 +227,7 @@ class _PackedCausalBlock(nn.Module):
             position_basis=position_basis,
             preprojected_output_layout="token_major",
         )
-        projected = self.attention_output.forward_with_terminal_offset(
-            attended[0],
-            terminal,
-        )
+        projected = self.attention_output(attended[0])
         return counted_add_layer_norm(
             states,
             projected,
