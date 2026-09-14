@@ -1,0 +1,223 @@
+"""Observe input dependence through the production coefficient autoencoder.
+
+Interventions preserve metadata, support, ordering, preconditioning and weights.
+No substitute embedding, attention, decoder or synthesis implementation is used.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import torch
+from codec.sit_configuration_io import load_configuration
+from codec.task_basis_checkpoint_state import load_task_basis_checkpoint, task_basis_checkpoint_policy
+from codec.sit_task_basis_checkpoint_evaluation import open_task_basis_checkpoint_evaluation_session
+from codec.task_basis_experiment import resolve_pdf_runtime
+from codec.task_basis_source_operations import (
+    prepare_task_basis_sources, pack_task_basis_sources,
+    task_basis_acquisition_workspace, materialize_task_basis_values,
+    release_task_basis_acquisition_workspace_,
+)
+from src.artifact_publication import write_json_atomic
+from src.data.header import TaskBasisSource, live_scalar_mask, coefficient_population_sigmas, restore_coefficient_values
+from src.dnn.modules.task_basis_operations import (
+    prepare_task_basis_document_encoding, task_basis_document_execution_workspace,
+    execute_packed_task_basis_forward,
+)
+
+
+class ContextSensitivityObservation:
+    """Bounded activation samples plus streaming full-byte identity receipts.
+
+    At most sample_count coordinates are retained per invocation; full hidden
+    states are transferred one at a time for hashing and immediately released.
+    These transfers belong to evaluation and are not throughput measurements.
+    """
+
+    def __init__(self, sample_count):
+        self.sample_count = sample_count
+        self.reference = {}
+        self.records = []
+        self.ordinals = {}
+        self.arm = 'reference'
+
+    def begin(self, arm):
+        self.arm = arm
+        self.ordinals = {}
+
+    def observe(self, stage, value):
+        ordinal = self.ordinals.get(stage, 0)
+        self.ordinals[stage] = ordinal + 1
+        key = stage, ordinal
+        cpu = value.detach().contiguous().cpu()
+        digest = hashlib.sha256(cpu.view(torch.uint8).numpy().tobytes()).hexdigest()
+        flat = cpu.float().flatten()
+        # A fixed sampling map makes raw RMS distance a pullback pseudometric.
+        generator = torch.Generator().manual_seed(73471)
+        if flat.numel() <= self.sample_count:
+            positions = torch.arange(flat.numel())
+        else:
+            positions = torch.randint(flat.numel(), (self.sample_count,), generator=generator)
+        sample = flat[positions].double()
+        record = {'arm': self.arm, 'stage': stage, 'invocation': ordinal,
+                  'shape': list(cpu.shape), 'scalar_count': cpu.numel(),
+                  'sample_count': sample.numel(), 'sha256': digest,
+                  'nonfinite_scalars': int((~torch.isfinite(flat)).sum()),
+                  'full_squared_norm': float(torch.linalg.vector_norm(flat, dtype=torch.float64).square())}
+        if self.arm == 'reference':
+            self.reference[key] = (sample, digest, list(cpu.shape))
+        else:
+            previous, previous_digest, previous_shape = self.reference[key]
+            record['same_shape'] = previous_shape == list(cpu.shape)
+            record['bitwise_identical'] = previous_digest == digest
+            delta = sample - previous
+            energy = (sample.square().sum() + previous.square().sum()) / 2
+            record.update(sample_difference_squared_norm=float(delta.square().sum()),
+                          sample_pair_energy=float(energy),
+                          sample_changed_coordinates=int((delta != 0).sum()))
+        self.records.append(record)
+
+    def input_hook(self, name):
+        def hook(module, operands):
+            self.observe(name + '.input', operands[0])
+        return hook
+
+    def output_hook(self, name):
+        def hook(module, operands, output):
+            self.observe(name + '.output', output)
+        return hook
+
+
+def _install_observers(model, observation):
+    modules = [('encoder.coarsest_embedding', model.encoder.coarsest_basis_row_embedding),
+               ('encoder.refined_embedding', model.encoder.refined_basis_row_embedding),
+               ('encoder.latent_projection', model.encoder.latent_projection),
+               ('decoder.latent_embedding', model.decoder.latent_embedding),
+               ('decoder.coarsest_unembedding', model.decoder.coarsest_basis_row_unembedding),
+               ('decoder.refined_unembedding', model.decoder.refined_basis_row_unembedding)]
+    for name, backbone in [('encoder', model.encoder.backbone), ('decoder', model.decoder.backbone)]:
+        modules.append((name + '.backbone', backbone))
+        modules.extend((f'{name}.layer_{i}', layer) for i, layer in enumerate(backbone.layers))
+    return [handle for name, module in modules for handle in (
+        module.register_forward_pre_hook(observation.input_hook(name)),
+        module.register_forward_hook(observation.output_hook(name)),
+    )]
+
+
+def _intervened_values(values, arm):
+    match arm:
+        case 'coefficient_negation':
+            return -values
+        case 'coefficient_sign_scramble':
+            generator = torch.Generator(device=values.device).manual_seed(91371)
+            signs = torch.randint(2, values.shape, device=values.device, generator=generator) * 2 - 1
+            return values * signs
+        case 'coefficient_zero':
+            return torch.zeros_like(values)
+        case _:
+            return values
+
+
+@torch.no_grad()
+def measure(args):
+    configuration = load_configuration(args.configuration).values
+    checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
+    session = open_task_basis_checkpoint_evaluation_session(checkpoint, configuration, device_name='cuda:0')
+    model = session.model
+    model.load_state_dict(checkpoint.model_state, strict=True)
+    args.output.mkdir(parents=True, exist_ok=True)
+    reports = []
+    for population, layout in zip(session.populations, session.layouts, strict=True):
+        for coordinate in population.selection_coordinates:
+            prepared = pack_task_basis_sources(prepare_task_basis_sources(
+                (TaskBasisSource(population.member, population.source, population.plan),),
+                (layout,), *coordinate,
+                resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf), session.device,
+                maximum_rows_per_cover=session.physical_row_capacity,
+                value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
+                retain_terminal_source_form=False,
+            ))
+            encoding = prepare_task_basis_document_encoding(
+                model, prepared.packed, physical_row_capacity=session.physical_row_capacity)
+            workspace = task_basis_document_execution_workspace(
+                model, encoding.document, physical_row_capacity=session.physical_row_capacity)
+            acquisition = task_basis_acquisition_workspace(prepared)
+            observation = ContextSensitivityObservation(args.sample_count)
+            handles = _install_observers(model, observation)
+            arm_metrics = []
+            document_count = encoding.document.rows.layout.document_offsets.numel() - 1
+            for arm in ['reference', 'identical_repeat', 'coefficient_negation',
+                        'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero']:
+                observation.begin(arm)
+                rows = encoding.document.rows
+                values = _intervened_values(rows.values, arm)
+                observation.observe('selected_signal_coefficients', values[live_scalar_mask(values, rows.layout.valid_counts)])
+                # The immutable prepared metadata and complete-row relation are
+                # deliberately identical in all arms. Only value flow changes.
+                variant = encoding._replace(document=encoding.document._replace(rows=rows._replace(values=values)))
+                intervention = None
+                if arm == 'latent_zero':
+                    intervention = model.decoder.latent_embedding.register_forward_pre_hook(
+                        lambda module, operands: (torch.zeros_like(operands[0]), *operands[1:]),
+                        prepend=True)
+                sums = torch.zeros((document_count, 4), dtype=torch.float64, device=session.device)
+                counts = torch.zeros(document_count, dtype=torch.int64, device=session.device)
+                def terminal(output):
+                    target = materialize_task_basis_values(prepared, acquisition, output.layout.complete_row_storage_positions)
+                    sigma = coefficient_population_sigmas(output.layout.population_sigma,
+                        output.layout.population_sigma_positions, output.normalized_values)
+                    reconstructed = restore_coefficient_values(output.normalized_values, sigma)
+                    live = live_scalar_mask(reconstructed, output.layout.rows.valid_counts)
+                    observation.observe('reconstructed_coefficients', reconstructed[live])
+                    observation.observe('target_coefficients', target[live])
+                    target = target.double()
+                    reconstructed = reconstructed.double()
+                    columns = torch.stack((
+                        ((reconstructed-target).square()*live).sum(1),
+                        (target.square()*live).sum(1),
+                        (reconstructed.square()*live).sum(1),
+                        ((reconstructed+target).square()*live).sum(1),
+                    ), dim=1)
+                    sums.index_add_(0, output.layout.rows.document_ids, columns)
+                    counts.index_add_(0, output.layout.rows.document_ids, output.layout.rows.valid_counts.to(torch.int64))
+                execution = execute_packed_task_basis_forward(model, variant, workspace, terminal,
+                    physical_row_capacity=session.physical_row_capacity)
+                if intervention is not None:
+                    intervention.remove()
+                arm_metrics.append({'arm': arm, 'backbone_calls': execution.physical_backbone_call_count,
+                    'per_document': [{'document_ordinal': i, 'valid_scalars': n,
+                        'squared_error': s[0], 'target_squared_norm': s[1],
+                        'reconstruction_squared_norm': s[2], 'error_against_negated_target': s[3]}
+                        for i, (n, s) in enumerate(zip(counts.cpu().tolist(), sums.cpu().tolist(), strict=True))]})
+                print(population.member.name, arm, 'coefficient MSE', float(sums[:,0].sum()/counts.sum()), flush=True)
+            for handle in handles:
+                handle.remove()
+            release_task_basis_acquisition_workspace_(acquisition)
+            reports.append({'source_member': population.member.name,
+                'selection': str(coordinate),
+                'document_count': document_count,
+                'metadata_token_counts': encoding.document.metadata_tokens.document_token_offsets.diff().cpu().tolist(),
+                'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
+                'complete_patch_counts': encoding.document.complete_patches.document_offsets.diff().cpu().tolist(),
+                'stages': observation.records, 'reconstruction': arm_metrics})
+            write_json_atomic(args.output/'context-sensitivity.json', {
+                'checkpoint': str(args.checkpoint), 'configuration': str(args.configuration),
+                'sample_count_limit': args.sample_count, 'populations': reports}, indent=2)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--configuration', required=True, type=Path)
+    parser.add_argument('--checkpoint', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--sample-count', type=int, default=8192)
+    measure(parser.parse_args())
+
+
+if __name__ == '__main__':
+    main()
