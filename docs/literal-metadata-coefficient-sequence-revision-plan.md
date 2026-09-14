@@ -738,6 +738,21 @@ every source still contributes its exact
 intrinsic-field error. Deep B fits the exact field and observed swept
 outcomes. Shallow A fits the exact field and detached agreement with B.
 
+### Log-field objective derivative
+
+The exact finite critical-log-epsilon target is retained, including the
+`log(tiny)` coordinate for zero support. Header intrinsic-field reconstruction,
+shallow/deep field regression, and detached log-field agreement share the unit
+Huber residual law: `r*r/2` for `abs(r) <= 1`, otherwise `abs(r)-1/2`.
+Its derivative is bounded by one. Squaring the machine-floor coordinate gave
+zero-support rows hundreds of times the coefficient-embedding gradient in the
+retained text evaluation cohort; it is not a useful measure of their learning
+priority. Swept-outcome likelihood remains binary cross entropy. Coefficient
+value loss remains population-normalized squared error. These training losses
+are distinct from the unchanged coefficient MSE and source-form diagnostics.
+See `reports/2026-09-14-log-support-gradient-regression.md` for source history
+and the measured before/after intervention.
+
 ## Coefficient body
 
 For one coefficient value vector `c` of runtime codomain width C, shared model
