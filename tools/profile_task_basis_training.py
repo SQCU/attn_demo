@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--checkpoint', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--device-trace', action='store_true')
+    parser.add_argument('--reference-gradients', type=Path)
     args = parser.parse_args()
     configuration = load_configuration(args.configuration).values
     checkpoint = load_task_basis_checkpoint(args.checkpoint, task_basis_checkpoint_policy(configuration))
@@ -96,6 +97,26 @@ def main():
         write_json_atomic(args.output/'profile.json', {'configuration': str(args.configuration),
             'checkpoint': str(args.checkpoint), 'measurements': measurements}, indent=2)
         print(measurements[-1], flush=True)
+    if args.reference_gradients is not None:
+        reference = torch.load(args.reference_gradients, map_location='cpu', weights_only=True)
+        measured = torch.load(args.output/'gradients.pt', map_location='cpu', weights_only=True)
+        rows = []
+        for name in sorted(reference.keys() & measured.keys()):
+            left, right = reference[name].double(), measured[name].double()
+            ref_energy, measured_energy = left.square().sum(), right.square().sum()
+            difference_energy = (right-left).square().sum()
+            rows.append({'parameter': name, 'scalar_count': left.numel(),
+                'reference_energy': float(ref_energy),
+                'measured_energy': float(measured_energy),
+                'difference_energy': float(difference_energy),
+                'inner_product': float((left*right).sum()),
+                'maximum_absolute_difference': float((right-left).abs().max())})
+        write_json_atomic(args.output/'gradient-comparison.json', {
+            'reference': str(args.reference_gradients),
+            'missing_parameters': sorted(reference.keys()-measured.keys()),
+            'additional_parameters': sorted(measured.keys()-reference.keys()),
+            'parameters': rows,
+        }, indent=2)
     model.zero_grad(set_to_none=True)
 
 if __name__ == '__main__':
