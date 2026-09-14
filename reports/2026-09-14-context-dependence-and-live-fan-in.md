@@ -42,7 +42,11 @@ The attention projections retained custom counted-matrix kernels after continuat
 
 Raising only the physical allocator capacity from the legacy leaf override of 8,192 to the default 65,536 reduces backbone calls from 16 to 4 and warm joint forward/backward to 0.600276 seconds. Preparation decreases from 0.270675 to 0.166755 seconds. Encoder/decoder task bodies are still 18,304 block-rounded rows; the two censored field covers contain 17,792 and 2,432 rows. It does not allocate or attend a dense cross-document token matrix. Relative gradient L2 difference under changed cover grouping is 0.002895, cosine 0.9999958100, with all 212 names present. This profile accumulates leaf gradients in model dtype; it is not the production FP32 accumulation transaction.
 
-These are 16-document profiles, not a subsecond 640-document optimizer update. Full 320/640 training bandwidth is being measured separately with the corrected scale, configured GEMMs and default physical capacity. The original under-one-second full-update target is not yet established.
+These are 16-document profiles, not a subsecond 640-document optimizer update. The normal 320/640 training transaction then completed four updates in 109.58 seconds under a 90-second budget (an update already started was allowed to finish). Its last two intervals were 19.17 and 21.64 seconds per 640 documents, or 33.38 and 29.58 documents/second. The first interval includes cold execution and the second includes the middle checkpoint. Final OCR character error was 0.91847 with zero recovered target words; this short run is a bandwidth diagnostic, not a successful reconstruction or ten-minute acceptance comparison.
+
+The full 640-document profiler measures source planning separately from cover preparation/forward/backward. With model-dtype leaf gradient accumulation and no optimizer update, the warm latter phase took 16.73571 seconds across 70 backbone calls: 46 censored encoder calls, 12 differentiable encoder calls and 12 differentiable decoder calls. Device attention forward took 6.313 seconds and backward 1.503 seconds. The CPU profile attributes 8.301 seconds to 496 `nonzero` calls, including waits for pending device work; those CPU and device durations must not be added together.
+
+Every sparse attention tile was labeled partially masked even when all its pairs were visible. The shared mask lowering now partitions bounded sparse neighbour lists using document/position endpoints and the true terminal. Interior tiles bypass the per-pair predicate; boundary tiles retain the exact predicate. The transpose uses the same endpoint law. No token-pair matrix is allocated. Warm full-batch cover/forward/backward time fell to 14.64591 seconds; device attention forward fell to 4.029 seconds and backward to 1.259 seconds. The same 212 gradient names are present, with relative L2 difference 0.00112527 and cosine 0.9999993669 under changed BF16 accumulation order. These are profiler observations, not an updated production optimizer bandwidth claim. The under-one-second full-update target remains unmet.
 
 ## Executed revisions and evidence
 
@@ -51,5 +55,8 @@ These are 16-document profiles, not a subsecond 640-document optimizer update. F
 - `f684852a`: sequential/composed affine observation, normal source rendering/OCR, and counted-projection training profile.
 - `cc1e5b12`: configured-GEMM profile and full retained gradient comparison.
 - `bfac6e6b`: default-capacity profile, with the capacity intervention explicitly recorded.
+- `53107e0c`: short full 320/640 training run and normal checkpoint evaluation series.
+- `b92cbec3`: full 640-document CPU/device profile and gradients.
+- `8297eff3`: full-tile sparse attention partition and matched full-batch gradients.
 
 Artifacts live under `figures/training_evidence/context_sensitivity*_20260914`, the corresponding `profile_*_live_fan_in_20260914` roots, and `text_isowallclock_attention_20260914/haar_tinystories/budget_live_fan_in`. The first attempted observation failed because a temporary runtime environment omitted CUTLASS's package-path initialization; its log and source revision are retained. No model result was produced by that failed attempt. The source-only runtime branch preserves every executed implementation.
