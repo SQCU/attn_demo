@@ -1,0 +1,82 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py", line 44, in <module>
+    from quack.gemm_interface import gemm as _quack_gemm
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/quack/__init__.py", line 5, in <module>
+    import quack.dsl as _quack_dsl  # noqa: F401
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/quack/dsl/__init__.py", line 5, in <module>
+    import quack.dsl.cute_tensor_indexing  # noqa: F401
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/quack/dsl/cute_tensor_indexing.py", line 17, in <module>
+    from cutlass.cutlass_dsl import dsl_user_op
+ModuleNotFoundError: No module named 'cutlass'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/tools/measure_task_basis_conditioning.py", line 360, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/tools/measure_task_basis_conditioning.py", line 356, in main
+    measure(parser.parse_args())
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/tools/measure_task_basis_conditioning.py", line 299, in measure
+    execution = execute_packed_task_basis_forward(model, variant, workspace, terminal,
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/src/dnn/modules/task_basis_operations.py", line 1537, in execute_packed_task_basis_forward
+    dependency_latent_parts.append(encode_task_basis_content_dependencies(
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/src/dnn/modules/task_basis_operations.py", line 924, in encode_task_basis_content_dependencies
+    hidden = continue_packed_causal_transformer(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/src/dnn/modules/packed_causal_transformer.py", line 526, in continue_packed_causal_transformer
+    states = backbone(
+             ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/src/dnn/modules/packed_causal_transformer.py", line 385, in forward
+    states = transformer_block(
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py", line 46, in transformer_block
+    return operation(hidden_states, *operands, **keyword_operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/src/dnn/modules/packed_causal_transformer.py", line 260, in forward
+    self.mlp(normalized, terminal, route_storage),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-sensitivity-20260914/src/dnn/modules/packed_causal_transformer.py", line 131, in forward
+    return self.network.forward_with_terminal_offset(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 3654, in forward_with_terminal_offset
+    self._ensure_training_execution(token_capacity * self.top_k)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 2043, in _ensure_training_execution
+    workspace._prepare_grouped_expert_rows_(self, routed_rows)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/human_sand_execution.py", line 138, in _prepare_grouped_expert_rows_
+    module.prepare_quack_expert_programs_(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py", line 1886, in prepare_quack_expert_programs_
+    from .sm120_quack_grouped_experts import (  # noqa: PLC0415
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py", line 50, in <module>
+    raise RuntimeError(
+RuntimeError: the selected QuACK grouped-expert kernel is unavailable; hydrate the repository-vendored QuACK/CUTLASS-DSL payload
