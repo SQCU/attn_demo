@@ -1,0 +1,2 @@
+{'repeat': 0, 'documents': 16, 'preparation_seconds': 0.746815993450582, 'joint_forward_backward_seconds': 15.626269444823265, 'backbone_calls': 16, 'objective': 6844365.0, 'selected_coefficient_rows': 56320}
+{'repeat': 1, 'documents': 16, 'preparation_seconds': 0.2883291784673929, 'joint_forward_backward_seconds': 4.336633434519172, 'backbone_calls': 16, 'objective': 6844364.0, 'selected_coefficient_rows': 56320}

@@ -1,0 +1,186 @@
+         10779836 function calls (9962114 primitive calls) in 17.909 seconds
+
+   Ordered by: cumulative time
+   List reduced from 9942 to 100 due to restriction <100>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      5/4    0.000    0.000    2.110    0.527 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/dsl/torch_library_op.py:45(dec)
+  227/101    0.053    0.000    1.931    0.019 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/gemm_interface.py:704(gemm)
+      752    0.003    0.000    1.560    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:2280(_output_from_cache_entry)
+      752    0.019    0.000    1.558    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:2197(_get_output_tensor_from_cache_entry)
+19165/17550    0.074    0.000    1.522    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/recording.py:270(wrapper)
+      506    0.006    0.000    1.465    0.003 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:2090(_make_cache_entry)
+      624    0.008    0.000    1.465    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:862(__call__)
+      624    0.016    0.000    1.427    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/autograd.py:108(autograd_impl)
+      624    0.005    0.000    1.411    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/autograd.py:34(forward_no_grad)
+      497    0.010    0.000    1.403    0.003 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:2013(_get_output_info_for_cache_entry)
+ 1248/624    0.012    0.000    1.403    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_ops.py:879(redispatch)
+      624    0.006    0.000    1.396    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:814(adinplaceorview_impl)
+       50    0.002    0.000    1.321    0.026 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:2742(wrap_tensor)
+        9    0.000    0.000    1.297    0.144 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/aot_autograd_result.py:164(load)
+        5    0.000    0.000    1.291    0.258 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/aot_autograd_result.py:463(_load_and_post_compile)
+      624    1.280    0.002    1.283    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:440(backend_impl)
+      624    0.001    0.000    1.263    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:497(wrapped_fn)
+       82    0.001    0.000    1.257    0.015 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:4877(wrap_to_fake_tensor_and_record)
+       82    0.003    0.000    1.257    0.015 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:4902(_wrap_to_fake_tensor_and_record_impl)
+    14479    0.018    0.000    1.249    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:1413(wrapper)
+       82    0.000    0.000    1.232    0.015 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:4960(<lambda>)
+    14463    0.181    0.000    1.229    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:1458(binary_magic_impl)
+1112/1088    0.013    0.000    1.128    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builtin.py:3088(_call_getattr)
+      8/7    0.000    0.000    1.124    0.161 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:235(inner)
+      8/7    0.000    0.000    1.124    0.161 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:432(inner)
+      8/7    0.000    0.000    1.123    0.160 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:281(__init__)
+      8/7    0.000    0.000    1.122    0.160 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:740(_register_to_dispatcher)
+      8/7    0.000    0.000    1.122    0.160 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:792(_register_adinplaceorview_dispatcher_impl)
+   396/13    0.003    0.000    1.090    0.084 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/function.py:313(apply)
+  596/152    0.006    0.000    1.085    0.007 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/lazy.py:36(realize)
+     19/7    0.000    0.000    1.082    0.155 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:66(custom_op)
+      6/5    0.000    0.000    1.079    0.216 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:802(_register_mutation_version_bump)
+      128    0.001    0.000    1.075    0.008 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py:3321(run_grouped_expert_rows)
+     5485    0.014    0.000    1.065    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:8096(evaluate_sym_node)
+      112    0.002    0.000    1.051    0.009 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builtin.py:1401(_handle_insert_op_in_graph)
+  744/502    0.002    0.000    1.047    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/user_defined.py:3363(var_getattr)
+       10    0.000    0.000    1.029    0.103 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/dnn/modules/task_basis_operations.py:1131(execute_shallow_epsilon_ztc_span)
+     5485    0.013    0.000    1.026    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:8186(evaluate_expr)
+61527/11273    0.026    0.000    1.003    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/assumptions.py:497(getit)
+      558    0.002    0.000    1.000    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:8213(_inner_evaluate_expr)
+      558    0.018    0.000    0.999    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:8257(_evaluate_expr)
+ 2995/814    0.085    0.000    0.988    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/assumptions.py:509(_ask)
+       24    0.000    0.000    0.987    0.041 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/graph.py:966(_engine_run_backward)
+       21    0.000    0.000    0.987    0.047 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_tensor.py:566(backward)
+       24    0.787    0.033    0.986    0.041 {method 'run_backward' of 'torch._C._EngineBase' objects}
+       21    0.001    0.000    0.986    0.047 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/__init__.py:255(backward)
+1088/1080    0.019    0.000    0.975    0.001 {method 'as_strided' of 'torch._C.TensorBase' objects}
+2685/2062    0.010    0.000    0.962    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/relational.py:836(__new__)
+      230    0.058    0.000    0.959    0.004 {method 'set_' of 'torch._C.TensorBase' objects}
+   144/32    0.007    0.000    0.942    0.029 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/autograd/grad_mode.py:294(__exit__)
+       64    0.001    0.000    0.940    0.015 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/meta_utils.py:1356(view_from_base)
+1333/1332    0.004    0.000    0.919    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/relational.py:864(_eval_relation)
+1333/1332    0.011    0.000    0.902    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/relational.py:1291(is_ge)
+       80    0.002    0.000    0.860    0.011 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/ffn.py:4774(execute_quack_expert_object_program)
+11442/8397    0.022    0.000    0.844    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:2760(wrapper)
+    80/18    0.001    0.000    0.813    0.045 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/meta_utils.py:2210(__call__)
+   144/18    0.003    0.000    0.812    0.045 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/meta_utils.py:1036(meta_tensor)
+      128    0.001    0.000    0.801    0.006 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py:300(forward)
+    72/40    0.001    0.000    0.797    0.020 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_prims_common/wrappers.py:128(_fn)
+    98/26    0.003    0.000    0.779    0.030 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:3316(from_tensor)
+  504/495    0.007    0.000    0.764    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:7103(_maybe_evaluate_static)
+      125    0.001    0.000    0.762    0.006 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:1014(__torch_dispatch__)
+    98/26    0.003    0.000    0.745    0.029 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_subclasses/fake_tensor.py:451(from_real_tensor)
+     2238    0.002    0.000    0.745    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:547(evaluate)
+        1    0.000    0.000    0.742    0.742 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/codec/task_basis_source_operations.py:2079(prepare_task_basis_sources)
+     1946    0.010    0.000    0.725    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py:370(<lambda>)
+     1946    0.036    0.000    0.715    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py:708(run)
+     2214    0.004    0.000    0.709    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:573(guard_bool)
+   1127/5    0.004    0.000    0.705    0.141 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_stats.py:24(wrapper)
+      768    0.001    0.000    0.697    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/assumptions/wrapper.py:161(is_extended_nonnegative)
+       13    0.000    0.000    0.683    0.053 /usr/lib/python3.12/threading.py:1115(join)
+       13    0.000    0.000    0.683    0.053 /usr/lib/python3.12/threading.py:1153(_wait_for_tstate_lock)
+       80    0.002    0.000    0.670    0.008 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/sm120_quack_grouped_experts.py:253(__call__)
+ 1010/235    0.005    0.000    0.627    0.003 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builtin.py:1566(call_function)
+  659/658    0.001    0.000    0.622    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/relational.py:1283(is_le)
+        6    0.000    0.000    0.592    0.099 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/guards.py:3185(SHAPE_ENV)
+      128    0.000    0.000    0.581    0.005 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/gemm_interface.py:1310(gemm_act)
+     6348    0.007    0.000    0.579    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/_trace_wrapped_higher_order_op.py:142(__torch_function__)
+        8    0.000    0.000    0.578    0.072 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/higher_order_ops.py:1577(get_hop_args)
+    24/16    0.001    0.000    0.577    0.036 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/higher_order_ops.py:1111(validate_args_and_maybe_create_graph_inputs)
+      128    0.001    0.000    0.573    0.004 {built-in method torch._ops.quack.}
+      931    0.055    0.000    0.571    0.001 {built-in method builtins.eval}
+      982    0.003    0.000    0.567    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/aot_autograd.py:1269(forward)
+      982    0.002    0.000    0.563    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py:2547(__call__)
+      448    0.002    0.000    0.561    0.001 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/cache/jit.py:393(wrapper)
+      982    0.004    0.000    0.561    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py:1129(runtime_wrapper)
+       16    0.000    0.000    0.554    0.035 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/utils.py:5768(inline_call)
+      273    0.006    0.000    0.545    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/symbolic_shapes.py:2517(_maybe_evaluate_static_worker)
+  836/213    0.003    0.000    0.545    0.003 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:787(__call__)
+  836/213    0.006    0.000    0.543    0.003 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:796(_call_impl)
+  395/111    0.002    0.000    0.542    0.005 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py:503(impl)
+      128    0.001    0.000    0.541    0.004 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/gemm_interface.py:1957(gemm_gated_out)
+  404/104    0.022    0.000    0.539    0.005 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/variables/builder.py:1034(_wrap)
+        4    0.000    0.000    0.539    0.135 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/cute_dsl_utils.py:75(get_max_active_clusters)
+      128    0.003    0.000    0.539    0.004 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/gemm_interface.py:1757(gemm_gated_tuned)
+        4    0.011    0.003    0.539    0.135 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/utils/hardware_info.py:45(get_max_active_clusters)
+        6    0.000    0.000    0.535    0.089 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/aot_autograd_result.py:592(_check_guards)
+      128    0.011    0.000    0.532    0.004 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/gemm_act.py:506(gemm_act)
+        4    0.006    0.002    0.528    0.132 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/utils/hardware_info.py:198(_get_device_function)
+        1    0.000    0.000    0.528    0.528 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/rmsnorm.py:1(<module>)
+
+
+         10779836 function calls (9962114 primitive calls) in 17.909 seconds
+
+   Ordered by: internal time
+   List reduced from 9942 to 70 due to restriction <70>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      624    1.280    0.002    1.283    0.002 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/custom_ops.py:440(backend_impl)
+       24    0.787    0.033    0.986    0.041 {method 'run_backward' of 'torch._C._EngineBase' objects}
+6258/6107    0.456    0.000    0.450    0.000 {method 'update' of '_hashlib.HASH' objects}
+1517938/1507108    0.354    0.000    0.420    0.000 {built-in method builtins.isinstance}
+      6/1    0.291    0.048    0.093    0.093 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/guards.py:2009(add_python_lambda_leaf_guard_to_root)
+      139    0.269    0.002    0.269    0.002 {built-in method torch.nonzero}
+     1932    0.249    0.000    0.356    0.000 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/dc_attention/rope.py:714(_apply_literal)
+      118    0.241    0.002    0.241    0.002 {built-in method torch._C._nn.linear}
+    13290    0.232    0.000    0.240    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py:321(mark_dynamo_propagated_dynamic_indices)
+      127    0.207    0.002    0.207    0.002 {built-in method cuda_utils.load_binary}
+       85    0.194    0.002    0.194    0.002 {built-in method torch.bincount}
+    26217    0.191    0.000    0.203    0.000 /usr/lib/python3.12/collections/__init__.py:447(_make)
+       42    0.186    0.004    0.186    0.004 {built-in method torch.repeat_interleave}
+        6    0.186    0.031    0.186    0.031 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/async_compile.py:381(wakeup)
+    14463    0.181    0.000    1.229    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:1458(binary_magic_impl)
+    10174    0.165    0.000    0.276    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+148079/55442    0.162    0.000    0.316    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/expr.py:432(is_number)
+  1655/79    0.161    0.000    0.187    0.002 {built-in method builtins.exec}
+3749/2442    0.157    0.000    0.015    0.000 {method 'read' of '_io.BufferedReader' objects}
+      838    0.146    0.000    0.424    0.001 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/dnn/modules/epsilon_ztc_estimator.py:77(build_epsilon_ztc_cross_attention_mask)
+        6    0.144    0.024    0.145    0.024 {built-in method torch._C._dynamo.guards.profile_guard_manager}
+     4585    0.135    0.000    0.287    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/facts.py:599(deduce_all_facts)
+   363538    0.125    0.000    0.141    0.000 {built-in method builtins.getattr}
+       26    0.124    0.005    0.293    0.011 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/dnn/modules/task_basis_operations.py:142(_project_basis_rows)
+233097/139875    0.118    0.000    0.443    0.000 {built-in method builtins.all}
+32132/32114    0.117    0.000    0.193    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_config_module.py:436(__getattr__)
+       23    0.102    0.004    0.103    0.004 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/data/coefficient_patches.py:81(pack_coefficient_patch_values)
+    976/0    0.100    0.000    0.000          /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py:1076(compile_wrapper)
+   319765    0.098    0.000    0.113    0.000 {method 'get' of 'dict' objects}
+      724    0.096    0.000    0.096    0.000 {built-in method builtins.compile}
+      624    0.093    0.000    0.098    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_library/utils.py:205(fill_defaults)
+        4    0.091    0.023    0.091    0.023 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:111(compile)
+        2    0.086    0.043    0.104    0.052 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/dnn/modules/task_basis_graph_field_rvq.py:138(forward)
+ 2995/814    0.085    0.000    0.988    0.001 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/assumptions.py:509(_ask)
+57229/44182    0.083    0.000    0.508    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/cache.py:69(wrapper)
+   109002    0.078    0.000    0.383    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/sym_node.py:212(expr)
+      427    0.078    0.000    0.078    0.000 {built-in method marshal.loads}
+     2949    0.077    0.000    0.109    0.000 {method 'index_select' of 'torch._C.TensorBase' objects}
+        4    0.076    0.019    0.076    0.019 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/base_dsl/compiler.py:177(jit)
+   105274    0.075    0.000    0.075    0.000 {built-in method builtins.id}
+30453/8567    0.074    0.000    0.124    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/basic.py:677(free_symbols)
+19165/17550    0.074    0.000    1.522    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/experimental/recording.py:270(wrapper)
+   937/40    0.072    0.000    0.030    0.001 {built-in method torch.empty_strided}
+47067/46887    0.070    0.000    0.165    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/sympify.py:124(sympify)
+  10103/7    0.068    0.000    0.000    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/symbolic_convert.py:1556(step)
+250635/101809    0.067    0.000    0.208    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/expr.py:482(<genexpr>)
+  16712/1    0.065    0.000    0.013    0.013 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py:1423(_fn)
+  956/248    0.061    0.000    0.023    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/guards.py:1552(get_guard_manager_from_source)
+   2123/6    0.059    0.000    0.026    0.004 {built-in method apply}
+      230    0.058    0.000    0.959    0.004 {method 'set_' of 'torch._C.TensorBase' objects}
+        4    0.056    0.014    0.057    0.014 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/nvidia_cutlass_dsl/dsl_packages/cutlass/_mlir/execution_engine.py:10(lookup)
+   137156    0.055    0.000    0.085    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/facts.py:633(<genexpr>)
+43955/43519    0.055    0.000    0.209    0.000 {built-in method builtins.next}
+      931    0.055    0.000    0.571    0.001 {built-in method builtins.eval}
+        8    0.054    0.007    0.086    0.011 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/data/task_metric_relation.py:267(_basis_coefficient_target_measure)
+  227/101    0.053    0.000    1.931    0.019 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/quack/gemm_interface.py:704(gemm)
+293703/288606    0.052    0.000    0.053    0.000 {built-in method builtins.len}
+154092/149454    0.049    0.000    0.148    0.000 {built-in method builtins.hasattr}
+   247598    0.046    0.000    0.046    0.000 /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/sympy/core/basic.py:906(args)
+   175731    0.046    0.000    0.046    0.000 {method 'append' of 'list' objects}
+    14597    0.045    0.000    0.073    0.000 {built-in method posix.stat}
+     19/0    0.045    0.002    0.000          /home/bigboi/attn_demo-runtime-iso-corrected-20260914/src/dnn/modules/epsilon_ztc_estimator.py:229(forward)
+3161/3140    0.044    0.000    0.284    0.000 {built-in method builtins.__build_class__}
+    63027    0.044    0.000    0.059    0.000 /usr/lib/python3.12/logging/__init__.py:1517(debug)
+43766/695    0.043    0.000    0.313    0.000 /usr/lib/python3.12/ast.py:403(visit)
+     1692    0.042    0.000    0.146    0.000 /home/bigboi/attn_demo-runtime-iso-corrected-20260914/.venv/lib/python3.12/site-packages/dc_attention/rope.py:546(build_basis)
+ 1109/103    0.042    0.000    0.023    0.000 {built-in method torch.arange}
+     3187    0.042    0.000    0.159    0.000 {built-in method torch.empty}
+    167/0    0.042    0.000    0.000          /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/guards.py:2417(id_match_unchecked)
+     1937    0.040    0.000    0.040    0.000 {method 'clone' of 'torch._C.TensorBase' objects}
+
+
