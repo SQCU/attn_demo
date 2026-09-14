@@ -1,0 +1,747 @@
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] TRACED GRAPH
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]  ===== __compiled_fn_1_18c05748_74a8_4767_a73b_80f1b3791174 =====
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]  /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/_lazy_graph_module.py class GraphModule(torch.nn.Module):
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]     def forward(self, s59: "Sym(s59)", s76: "Sym(s76)", L_values_: "bf16[s59, s76][s76, 1]cuda:0", L_coefficients_per_patch_: "Sym(s28)", L_valid_counts_: "i64[s59][1]cuda:0", L_row_patch_positions_: "i64[s59][1]cuda:0", L_row_slots_: "i64[s59][1]cuda:0", L_patch_count_: "Sym(s0)"):
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         l_values_ = L_values_
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         l_coefficients_per_patch_ = L_coefficients_per_patch_
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         l_valid_counts_ = L_valid_counts_
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         l_row_patch_positions_ = L_row_patch_positions_
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         l_row_slots_ = L_row_slots_
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         l_patch_count_ = L_patch_count_
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:92 in pack_coefficient_patch_values, code: width = coefficients_per_patch * values.shape[1]
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         mul: "Sym(s28*s76)" = l_coefficients_per_patch_ * s76;  l_coefficients_per_patch_ = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:93 in pack_coefficient_patch_values, code: lanes = torch.arange(values.shape[1], device=values.device)[None, :]
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         arange: "i64[s76][1]cuda:0" = torch.arange(s76, device = device(type='cuda', index=0));  s76 = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         lanes: "i64[1, s76][s76, 1]cuda:0" = arange[(None, slice(None, None, None))];  arange = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:94 in pack_coefficient_patch_values, code: live = lanes < valid_counts[:, None]
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         getitem_5: "i64[s59, 1][1, 1]cuda:0" = l_valid_counts_[(slice(None, None, None), None)]
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         live: "b8[s59, s76][s76, 1]cuda:0" = lanes < getitem_5;  getitem_5 = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:95 in pack_coefficient_patch_values, code: destinations = (row_patch_positions[:, None] * width
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         getitem_6: "i64[s59, 1][1, 1]cuda:0" = l_row_patch_positions_[(slice(None, None, None), None)];  l_row_patch_positions_ = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         mul_1: "i64[s59, 1][1, 1]cuda:0" = getitem_6 * mul;  getitem_6 = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:96 in pack_coefficient_patch_values, code: + row_slots[:, None] * valid_counts[:, None] + lanes)
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         getitem_7: "i64[s59, 1][1, 1]cuda:0" = l_row_slots_[(slice(None, None, None), None)];  l_row_slots_ = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         getitem_8: "i64[s59, 1][1, 1]cuda:0" = l_valid_counts_[(slice(None, None, None), None)];  l_valid_counts_ = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         mul_2: "i64[s59, 1][1, 1]cuda:0" = getitem_7 * getitem_8;  getitem_7 = getitem_8 = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:95 in pack_coefficient_patch_values, code: destinations = (row_patch_positions[:, None] * width
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         add: "i64[s59, 1][1, 1]cuda:0" = mul_1 + mul_2;  mul_1 = mul_2 = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         destinations: "i64[s59, s76][s76, 1]cuda:0" = add + lanes;  add = lanes = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:97 in pack_coefficient_patch_values, code: packed = values.new_zeros(patch_count * width)
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         mul_3: "Sym(s0*s28*s76)" = l_patch_count_ * mul
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         packed: "bf16[s0*s28*s76][1]cuda:0" = l_values_.new_zeros(mul_3);  mul_3 = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:99 in pack_coefficient_patch_values, code: 0, destinations.flatten(), torch.where(live, values, 0).flatten(),
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         flatten: "i64[s59*s76][1]cuda:0" = destinations.flatten();  destinations = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         where: "bf16[s59, s76][s76, 1]cuda:0" = torch.where(live, l_values_, 0);  live = l_values_ = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         flatten_1: "bf16[s59*s76][1]cuda:0" = where.flatten();  where = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:98 in pack_coefficient_patch_values, code: packed.scatter_add_(
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         scatter_add_: "bf16[s0*s28*s76][1]cuda:0" = packed.scatter_add_(0, flatten, flatten_1);  flatten = flatten_1 = scatter_add_ = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_patches.py:101 in pack_coefficient_patch_values, code: return packed.view(patch_count, width)
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         view: "bf16[s0, s28*s76][s28*s76, 1]cuda:0" = packed.view(l_patch_count_, mul);  packed = l_patch_count_ = mul = None
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code]         return (view,)
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.070000 789639 torch/_dynamo/output_graph.py:2835] [0/0] [__graph_code] 
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code] TRACED GRAPH
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]  ===== __compiled_fn_3_b8bfbf69_0115_4e09_a484_9b8e87cad17b =====
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]  /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/_lazy_graph_module.py class GraphModule(torch.nn.Module):
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]     def forward(self, s65: "Sym(s59)", L_input_lane_counts_: "i64[s59][1]cuda:0", L_parameter_lane_count_: "Sym(s51)", s76: "Sym(s76)", L_values_: "bf16[s59, s76][s76, 1]cuda:0"):
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         l_input_lane_counts_ = L_input_lane_counts_
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         l_parameter_lane_count_ = L_parameter_lane_count_
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         l_values_ = L_values_
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code] 
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/coefficient_projection.py:25 in coefficient_projection_input, code: gains = (parameter_lane_count / input_lane_counts.to(torch.float32)).sqrt()
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         to: "f32[s59][1]cuda:0" = l_input_lane_counts_.to(torch.float32);  l_input_lane_counts_ = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         truediv: "f32[s59][1]cuda:0" = l_parameter_lane_count_ / to;  l_parameter_lane_count_ = to = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         gains: "f32[s59][1]cuda:0" = truediv.sqrt();  truediv = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code] 
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/coefficient_projection.py:26 in coefficient_projection_input, code: return (values.float() * gains[:, None]).to(values.dtype)
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         float_1: "f32[s59, s76][s76, 1]cuda:0" = l_values_.float();  l_values_ = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         getitem: "f32[s59, 1][1, 1]cuda:0" = gains[(slice(None, None, None), None)];  gains = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         mul: "f32[s59, s76][s76, 1]cuda:0" = float_1 * getitem;  float_1 = getitem = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         to_1: "bf16[s59, s76][s76, 1]cuda:0" = mul.to(torch.bfloat16);  mul = None
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code]         return (to_1,)
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code] 
+V0914 23:12:25.802000 789639 torch/_dynamo/output_graph.py:2835] [1/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] TRACED GRAPH
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]  ===== __compiled_fn_5_34e60388_bf0c_4876_9ff8_d3ccd4501c6f =====
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]  /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/_lazy_graph_module.py class GraphModule(torch.nn.Module):
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]     def forward(self, s77: "Sym(s77)", L_document_ids_: "i64[s77][1]cuda:0", L_block_size_: "Sym(s17)", L_positions_: "i64[s77][1]cuda:0", L_document_count_: "Sym(s1)", L_local_window_: "Sym(s20)", L_logical_row_terminal_: "i32[][]cuda:0"):
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         l_document_ids_ = L_document_ids_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         l_block_size_ = L_block_size_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         l_positions_ = L_positions_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         l_document_count_ = L_document_count_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         l_local_window_ = L_local_window_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         l_logical_row_terminal_ = L_logical_row_terminal_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:42 in _sparse_packed_local_causal_block_tensor_program, code: block_count = -(-row_count // block_size)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         neg: "Sym(-s77)" = -s77
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         floordiv: "Sym(((-s77)//s17))" = neg // l_block_size_;  neg = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         neg_1: "Sym(-(((-s77)//s17)))" = -floordiv;  floordiv = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:43 in _sparse_packed_local_causal_block_tensor_program, code: query_blocks = torch.arange(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_blocks: "i64[-(((-s77)//s17))][1]cuda:0" = torch.arange(neg_1, dtype = torch.int64, device = device(type='cuda', index=0))
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:49 in _sparse_packed_local_causal_block_tensor_program, code: positions.new_zeros(document_count)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         new_zeros: "i64[s1][1]cuda:0" = l_positions_.new_zeros(l_document_count_)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:50 in _sparse_packed_local_causal_block_tensor_program, code: .scatter_reduce(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         scatter_reduce: "i64[s1][1]cuda:0" = new_zeros.scatter_reduce(0, l_document_ids_, l_positions_, reduce = 'amax', include_self = True);  new_zeros = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:57 in _sparse_packed_local_causal_block_tensor_program, code: .add(1)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         position_extents: "i64[s1][1]cuda:0" = scatter_reduce.add(1);  scatter_reduce = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/source_sampling.py:18 in exclusive_prefix_offsets, code: counts.shape[0] + 1,
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_1: "Sym(s1 + 1)" = l_document_count_ + 1;  l_document_count_ = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/source_sampling.py:17 in exclusive_prefix_offsets, code: offsets = torch.empty(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         offsets: "i64[s1 + 1][1]cuda:0" = torch.empty(add_1, dtype = torch.int64, device = device(type='cuda', index=0));  add_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/source_sampling.py:22 in exclusive_prefix_offsets, code: offsets[:1].zero_()
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_2: "i64[1][1]cuda:0" = offsets[slice(None, 1, None)]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         zero_: "i64[1][1]cuda:0" = getitem_2.zero_();  getitem_2 = zero_ = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/data/source_sampling.py:23 in exclusive_prefix_offsets, code: torch.cumsum(counts, dim=0, out=offsets[1:])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_3: "i64[s1][1]cuda:0" = offsets[slice(1, None, None)]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         cumsum: "i64[s1][1]cuda:0" = torch.cumsum(position_extents, dim = 0, out = getitem_3);  getitem_3 = cumsum = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:60 in _sparse_packed_local_causal_block_tensor_program, code: global_positions = positions + position_bases.index_select(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         index_select: "i64[s77][1]cuda:0" = offsets.index_select(0, l_document_ids_)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         global_positions: "i64[s77][1]cuda:0" = l_positions_ + index_select;  index_select = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:64 in _sparse_packed_local_causal_block_tensor_program, code: query_starts = query_blocks * block_size
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_starts: "i64[-(((-s77)//s17))][1]cuda:0" = query_blocks * l_block_size_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:65 in _sparse_packed_local_causal_block_tensor_program, code: query_start_documents = document_ids.index_select(0, query_starts)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_start_documents: "i64[-(((-s77)//s17))][1]cuda:0" = l_document_ids_.index_select(0, query_starts)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:66 in _sparse_packed_local_causal_block_tensor_program, code: query_start_positions = global_positions.index_select(0, query_starts)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_start_positions: "i64[-(((-s77)//s17))][1]cuda:0" = global_positions.index_select(0, query_starts);  query_starts = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:68 in _sparse_packed_local_causal_block_tensor_program, code: position_bases.index_select(0, query_start_documents),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         index_select_3: "i64[-(((-s77)//s17))][1]cuda:0" = offsets.index_select(0, query_start_documents);  query_start_documents = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:69 in _sparse_packed_local_causal_block_tensor_program, code: query_start_positions - local_window + 1,
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub: "i64[-(((-s77)//s17))][1]cuda:0" = query_start_positions - l_local_window_;  query_start_positions = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_3: "i64[-(((-s77)//s17))][1]cuda:0" = sub + 1;  sub = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:67 in _sparse_packed_local_causal_block_tensor_program, code: first_visible_positions = torch.maximum(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         first_visible_positions: "i64[-(((-s77)//s17))][1]cuda:0" = torch.maximum(index_select_3, add_3);  index_select_3 = add_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:71 in _sparse_packed_local_causal_block_tensor_program, code: first_key_rows = torch.searchsorted(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         first_key_rows: "i64[-(((-s77)//s17))][1]cuda:0" = torch.searchsorted(global_positions, first_visible_positions);  first_visible_positions = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:75 in _sparse_packed_local_causal_block_tensor_program, code: first_key_blocks = torch.div(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         first_key_blocks: "i64[-(((-s77)//s17))][1]cuda:0" = torch.div(first_key_rows, l_block_size_, rounding_mode = 'floor');  first_key_rows = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:80 in _sparse_packed_local_causal_block_tensor_program, code: candidate_counts = query_blocks - first_key_blocks + 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_1: "i64[-(((-s77)//s17))][1]cuda:0" = query_blocks - first_key_blocks
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         candidate_counts: "i64[-(((-s77)//s17))][1]cuda:0" = sub_1 + 1;  sub_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:81 in _sparse_packed_local_causal_block_tensor_program, code: maximum_candidates = -(-(local_window + block_size - 1) // block_size)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_5: "Sym(s17 + s20)" = l_local_window_ + l_block_size_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_2: "Sym(s17 + s20 - 1)" = add_5 - 1;  add_5 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         neg_2: "Sym(-s17 - s20 + 1)" = -sub_2;  sub_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         floordiv_1: "Sym(((-s17 - s20 + 1)//s17))" = neg_2 // l_block_size_;  neg_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         neg_3: "Sym(-(((-s17 - s20 + 1)//s17)))" = -floordiv_1;  floordiv_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:82 in _sparse_packed_local_causal_block_tensor_program, code: candidate_slots = torch.arange(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         candidate_slots: "i64[-(((-s17 - s20 + 1)//s17))][1]cuda:0" = torch.arange(neg_3, dtype = torch.int64, device = device(type='cuda', index=0))
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:87 in _sparse_packed_local_causal_block_tensor_program, code: candidate_indices = first_key_blocks[:, None] + candidate_slots[None, :]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_4: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = first_key_blocks[(slice(None, None, None), None)];  first_key_blocks = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_5: "i64[1, -(((-s17 - s20 + 1)//s17))][-(((-s17 - s20 + 1)//s17)), 1]cuda:0" = candidate_slots[(None, slice(None, None, None))]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         candidate_indices: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_4 + getitem_5;  getitem_4 = getitem_5 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:89 in _sparse_packed_local_causal_block_tensor_program, code: candidate_slots[None, :] < candidate_counts[:, None],
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_6: "i64[1, -(((-s17 - s20 + 1)//s17))][-(((-s17 - s20 + 1)//s17)), 1]cuda:0" = candidate_slots[(None, slice(None, None, None))]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_7: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = candidate_counts[(slice(None, None, None), None)]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_6 < getitem_7;  getitem_6 = getitem_7 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:91 in _sparse_packed_local_causal_block_tensor_program, code: torch.zeros_like(candidate_indices),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         zeros_like: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.zeros_like(candidate_indices)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:88 in _sparse_packed_local_causal_block_tensor_program, code: candidate_indices = torch.where(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         where: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(lt, candidate_indices, zeros_like);  lt = candidate_indices = zeros_like = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:92 in _sparse_packed_local_causal_block_tensor_program, code: ).to(torch.int32)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         candidate_indices_1: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = where.to(torch.int32);  where = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:94 in _sparse_packed_local_causal_block_tensor_program, code: (query_blocks + 1) * block_size - 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_7: "i64[-(((-s77)//s17))][1]cuda:0" = query_blocks + 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         mul_1: "i64[-(((-s77)//s17))][1]cuda:0" = add_7 * l_block_size_;  add_7 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_3: "i64[-(((-s77)//s17))][1]cuda:0" = mul_1 - 1;  mul_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:95 in _sparse_packed_local_causal_block_tensor_program, code: ).clamp_max(row_count - 1)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_4: "Sym(s77 - 1)" = s77 - 1;  s77 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_end_rows: "i64[-(((-s77)//s17))][1]cuda:0" = sub_3.clamp_max(sub_4);  sub_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:96 in _sparse_packed_local_causal_block_tensor_program, code: key_end_documents = document_ids.index_select(0, key_end_rows).to(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         index_select_4: "i64[-(((-s77)//s17))][1]cuda:0" = l_document_ids_.index_select(0, key_end_rows)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_end_documents: "i64[-(((-s77)//s17))][1]cuda:0" = index_select_4.to(torch.int64);  index_select_4 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:99 in _sparse_packed_local_causal_block_tensor_program, code: key_end_positions = global_positions.index_select(0, key_end_rows)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_end_positions: "i64[-(((-s77)//s17))][1]cuda:0" = global_positions.index_select(0, key_end_rows);  key_end_rows = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:101 in _sparse_packed_local_causal_block_tensor_program, code: position_bases.index_select(0, key_end_documents)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         index_select_6: "i64[-(((-s77)//s17))][1]cuda:0" = offsets.index_select(0, key_end_documents);  offsets = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:102 in _sparse_packed_local_causal_block_tensor_program, code: + position_extents.index_select(0, key_end_documents)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         index_select_7: "i64[-(((-s77)//s17))][1]cuda:0" = position_extents.index_select(0, key_end_documents);  position_extents = key_end_documents = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:101 in _sparse_packed_local_causal_block_tensor_program, code: position_bases.index_select(0, key_end_documents)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_8: "i64[-(((-s77)//s17))][1]cuda:0" = index_select_6 + index_select_7;  index_select_6 = index_select_7 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         document_end_positions: "i64[-(((-s77)//s17))][1]cuda:0" = add_8 - 1;  add_8 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:107 in _sparse_packed_local_causal_block_tensor_program, code: key_end_positions + local_window - 1,
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_9: "i64[-(((-s77)//s17))][1]cuda:0" = key_end_positions + l_local_window_;  key_end_positions = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_6: "i64[-(((-s77)//s17))][1]cuda:0" = add_9 - 1;  add_9 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:105 in _sparse_packed_local_causal_block_tensor_program, code: last_visible_positions = torch.minimum(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         last_visible_positions: "i64[-(((-s77)//s17))][1]cuda:0" = torch.minimum(document_end_positions, sub_6);  document_end_positions = sub_6 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:109 in _sparse_packed_local_causal_block_tensor_program, code: last_query_rows = torch.searchsorted(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         searchsorted_1: "i64[-(((-s77)//s17))][1]cuda:0" = torch.searchsorted(global_positions, last_visible_positions, right = True);  global_positions = last_visible_positions = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         last_query_rows: "i64[-(((-s77)//s17))][1]cuda:0" = searchsorted_1 - 1;  searchsorted_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:114 in _sparse_packed_local_causal_block_tensor_program, code: last_query_blocks = torch.div(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         last_query_blocks: "i64[-(((-s77)//s17))][1]cuda:0" = torch.div(last_query_rows, l_block_size_, rounding_mode = 'floor');  last_query_rows = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:119 in _sparse_packed_local_causal_block_tensor_program, code: query_counts = (last_query_blocks - query_blocks + 1).to(torch.int32)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_8: "i64[-(((-s77)//s17))][1]cuda:0" = last_query_blocks - query_blocks;  last_query_blocks = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_10: "i64[-(((-s77)//s17))][1]cuda:0" = sub_8 + 1;  sub_8 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_counts: "i32[-(((-s77)//s17))][1]cuda:0" = add_10.to(torch.int32);  add_10 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:120 in _sparse_packed_local_causal_block_tensor_program, code: query_indices = query_blocks[:, None] + candidate_slots[None, :]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_8: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_blocks[(slice(None, None, None), None)];  query_blocks = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_9: "i64[1, -(((-s17 - s20 + 1)//s17))][-(((-s17 - s20 + 1)//s17)), 1]cuda:0" = candidate_slots[(None, slice(None, None, None))]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_indices: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_8 + getitem_9;  getitem_8 = getitem_9 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:122 in _sparse_packed_local_causal_block_tensor_program, code: candidate_slots[None, :] < query_counts[:, None],
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_10: "i64[1, -(((-s17 - s20 + 1)//s17))][-(((-s17 - s20 + 1)//s17)), 1]cuda:0" = candidate_slots[(None, slice(None, None, None))];  candidate_slots = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_11: "i32[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_counts[(slice(None, None, None), None)]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_10 < getitem_11;  getitem_10 = getitem_11 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:124 in _sparse_packed_local_causal_block_tensor_program, code: torch.zeros_like(query_indices),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         zeros_like_1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.zeros_like(query_indices)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:121 in _sparse_packed_local_causal_block_tensor_program, code: query_indices = torch.where(
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         where_1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(lt_1, query_indices, zeros_like_1);  lt_1 = query_indices = zeros_like_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:125 in _sparse_packed_local_causal_block_tensor_program, code: ).to(torch.int32)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_indices_1: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = where_1.to(torch.int32);  where_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:127 in _sparse_packed_local_causal_block_tensor_program, code: candidate_counts.to(torch.int32),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         kv_counts: "i32[-(((-s77)//s17))][1]cuda:0" = candidate_counts.to(torch.int32);  candidate_counts = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:148 in _partition_attention_tiles, code: owners = torch.arange(block_count, device=indices.device)[:, None]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         arange_2: "i64[-(((-s77)//s17))][1]cuda:0" = torch.arange(neg_1, device = device(type='cuda', index=0))
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         owners: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = arange_2[(slice(None, None, None), None)];  arange_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:150 in _partition_attention_tiles, code: query_start = query_blocks.to(torch.int64) * block_size
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         to_5: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = owners.to(torch.int64);  owners = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_start: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = to_5 * l_block_size_;  to_5 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:151 in _partition_attention_tiles, code: key_start = key_blocks.to(torch.int64) * block_size
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         to_6: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = candidate_indices_1.to(torch.int64)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_start: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = to_6 * l_block_size_;  to_6 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:152 in _partition_attention_tiles, code: query_end = query_start + block_size - 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_12: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_start + l_block_size_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_end: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = add_12 - 1;  add_12 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:153 in _partition_attention_tiles, code: key_end = key_start + block_size - 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_13: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = key_start + l_block_size_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_end: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = add_13 - 1;  add_13 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:155 in _partition_attention_tiles, code: q0, q1 = query_start.clamp_max(last_row), query_end.clamp_max(last_row)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         q0: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_start.clamp_max(sub_4);  query_start = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         q1: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_end.clamp_max(sub_4)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:156 in _partition_attention_tiles, code: k0, k1 = key_start.clamp_max(last_row), key_end.clamp_max(last_row)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         k0: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = key_start.clamp_max(sub_4);  key_start = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         k1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = key_end.clamp_max(sub_4)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:157 in _partition_attention_tiles, code: valid = torch.arange(width, device=indices.device)[None, :] < counts[:, None]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         arange_3: "i64[-(((-s17 - s20 + 1)//s17))][1]cuda:0" = torch.arange(neg_3, device = device(type='cuda', index=0))
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_16: "i64[1, -(((-s17 - s20 + 1)//s17))][-(((-s17 - s20 + 1)//s17)), 1]cuda:0" = arange_3[(None, slice(None, None, None))];  arange_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_17: "i32[-(((-s77)//s17)), 1][1, 1]cuda:0" = kv_counts[(slice(None, None, None), None)];  kv_counts = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         valid: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_16 < getitem_17;  getitem_16 = getitem_17 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:160 in _partition_attention_tiles, code: & (query_end < terminal)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_3: "b8[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_end < l_logical_row_terminal_;  query_end = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and_: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = valid & lt_3;  lt_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:161 in _partition_attention_tiles, code: & (key_end < terminal)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_4: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = key_end < l_logical_row_terminal_;  key_end = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and_ & lt_4;  and_ = lt_4 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:162 in _partition_attention_tiles, code: & (document_ids[q0] == document_ids[q1])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_18: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_document_ids_[q0]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_19: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_document_ids_[q1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         eq: "b8[-(((-s77)//s17)), 1][1, 1]cuda:0" = getitem_18 == getitem_19;  getitem_18 = getitem_19 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__2: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__1 & eq;  and__1 = eq = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:163 in _partition_attention_tiles, code: & (document_ids[q0] == document_ids[k0])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_20: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_document_ids_[q0]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_21: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_document_ids_[k0]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         eq_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_20 == getitem_21;  getitem_20 = getitem_21 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__3: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__2 & eq_1;  and__2 = eq_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:164 in _partition_attention_tiles, code: & (document_ids[q0] == document_ids[k1])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_22: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_document_ids_[q0]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_23: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_document_ids_[k1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         eq_2: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_22 == getitem_23;  getitem_22 = getitem_23 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__4: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__3 & eq_2;  and__3 = eq_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:165 in _partition_attention_tiles, code: & ((positions[q0] - positions[k1]) >= 0)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_24: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_positions_[q0];  q0 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_25: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_positions_[k1];  k1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_12: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_24 - getitem_25;  getitem_24 = getitem_25 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         ge: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sub_12 >= 0;  sub_12 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__5: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__4 & ge;  and__4 = ge = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:166 in _partition_attention_tiles, code: & ((positions[q1] - positions[k0]) < local_window)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_26: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_positions_[q1];  q1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_27: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_positions_[k0];  k0 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_13: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_26 - getitem_27;  getitem_26 = getitem_27 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_5: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sub_13 < l_local_window_;  sub_13 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__5 & lt_5;  and__5 = lt_5 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:168 in _partition_attention_tiles, code: partial = valid & ~full
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         invert: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = ~full
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = valid & invert;  valid = invert = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:170 in _partition_attention_tiles, code: partial_indices = torch.where(partial, indices, block_count).sort(dim=-1).values
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         where_2: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(partial, candidate_indices_1, neg_1)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sort = where_2.sort(dim = -1);  where_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_indices: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sort[0];  sort = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:171 in _partition_attention_tiles, code: full_indices = torch.where(full, indices, block_count).sort(dim=-1).values
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         where_3: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(full, candidate_indices_1, neg_1);  candidate_indices_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sort_1 = where_3.sort(dim = -1);  where_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_indices: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sort_1[0];  sort_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:173 in _partition_attention_tiles, code: partial.sum(dim=-1).to(torch.int32),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sum_1: "i64[-(((-s77)//s17))][1]cuda:0" = partial.sum(dim = -1);  partial = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_kv_counts: "i32[-(((-s77)//s17))][1]cuda:0" = sum_1.to(torch.int32);  sum_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:174 in _partition_attention_tiles, code: torch.where(partial_indices < block_count, partial_indices, 0),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_6: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = partial_indices < neg_1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_kv_indices: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(lt_6, partial_indices, 0);  lt_6 = partial_indices = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:175 in _partition_attention_tiles, code: full.sum(dim=-1).to(torch.int32),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sum_2: "i64[-(((-s77)//s17))][1]cuda:0" = full.sum(dim = -1);  full = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_kv_counts: "i32[-(((-s77)//s17))][1]cuda:0" = sum_2.to(torch.int32);  sum_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:176 in _partition_attention_tiles, code: torch.where(full_indices < block_count, full_indices, 0),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_7: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = full_indices < neg_1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_kv_indices: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(lt_7, full_indices, 0);  lt_7 = full_indices = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:148 in _partition_attention_tiles, code: owners = torch.arange(block_count, device=indices.device)[:, None]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         arange_4: "i64[-(((-s77)//s17))][1]cuda:0" = torch.arange(neg_1, device = device(type='cuda', index=0))
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         owners_1: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = arange_4[(slice(None, None, None), None)];  arange_4 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:150 in _partition_attention_tiles, code: query_start = query_blocks.to(torch.int64) * block_size
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         to_9: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = query_indices_1.to(torch.int64)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_start_1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = to_9 * l_block_size_;  to_9 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:151 in _partition_attention_tiles, code: key_start = key_blocks.to(torch.int64) * block_size
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         to_10: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = owners_1.to(torch.int64);  owners_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_start_1: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = to_10 * l_block_size_;  to_10 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:152 in _partition_attention_tiles, code: query_end = query_start + block_size - 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_14: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = query_start_1 + l_block_size_
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         query_end_1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = add_14 - 1;  add_14 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:153 in _partition_attention_tiles, code: key_end = key_start + block_size - 1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         add_15: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = key_start_1 + l_block_size_;  l_block_size_ = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         key_end_1: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = add_15 - 1;  add_15 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:155 in _partition_attention_tiles, code: q0, q1 = query_start.clamp_max(last_row), query_end.clamp_max(last_row)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         q0_1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = query_start_1.clamp_max(sub_4);  query_start_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         q1_1: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = query_end_1.clamp_max(sub_4)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:156 in _partition_attention_tiles, code: k0, k1 = key_start.clamp_max(last_row), key_end.clamp_max(last_row)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         k0_1: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = key_start_1.clamp_max(sub_4);  key_start_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         k1_1: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = key_end_1.clamp_max(sub_4);  sub_4 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:157 in _partition_attention_tiles, code: valid = torch.arange(width, device=indices.device)[None, :] < counts[:, None]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         arange_5: "i64[-(((-s17 - s20 + 1)//s17))][1]cuda:0" = torch.arange(neg_3, device = device(type='cuda', index=0));  neg_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_36: "i64[1, -(((-s17 - s20 + 1)//s17))][-(((-s17 - s20 + 1)//s17)), 1]cuda:0" = arange_5[(None, slice(None, None, None))];  arange_5 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_37: "i32[-(((-s77)//s17)), 1][1, 1]cuda:0" = query_counts[(slice(None, None, None), None)];  query_counts = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         valid_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_36 < getitem_37;  getitem_36 = getitem_37 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:160 in _partition_attention_tiles, code: & (query_end < terminal)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_9: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = query_end_1 < l_logical_row_terminal_;  query_end_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__8: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = valid_1 & lt_9;  lt_9 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:161 in _partition_attention_tiles, code: & (key_end < terminal)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_10: "b8[-(((-s77)//s17)), 1][1, 1]cuda:0" = key_end_1 < l_logical_row_terminal_;  key_end_1 = l_logical_row_terminal_ = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__9: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__8 & lt_10;  and__8 = lt_10 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:162 in _partition_attention_tiles, code: & (document_ids[q0] == document_ids[q1])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_38: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_document_ids_[q0_1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_39: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_document_ids_[q1_1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         eq_3: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_38 == getitem_39;  getitem_38 = getitem_39 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__10: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__9 & eq_3;  and__9 = eq_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:163 in _partition_attention_tiles, code: & (document_ids[q0] == document_ids[k0])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_40: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_document_ids_[q0_1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_41: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_document_ids_[k0_1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         eq_4: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_40 == getitem_41;  getitem_40 = getitem_41 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__11: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__10 & eq_4;  and__10 = eq_4 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:164 in _partition_attention_tiles, code: & (document_ids[q0] == document_ids[k1])
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_42: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_document_ids_[q0_1]
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_43: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_document_ids_[k1_1];  l_document_ids_ = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         eq_5: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_42 == getitem_43;  getitem_42 = getitem_43 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__12: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__11 & eq_5;  and__11 = eq_5 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:165 in _partition_attention_tiles, code: & ((positions[q0] - positions[k1]) >= 0)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_44: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_positions_[q0_1];  q0_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_45: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_positions_[k1_1];  k1_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_17: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_44 - getitem_45;  getitem_44 = getitem_45 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         ge_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sub_17 >= 0;  sub_17 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         and__13: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__12 & ge_1;  and__12 = ge_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:166 in _partition_attention_tiles, code: & ((positions[q1] - positions[k0]) < local_window)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_46: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = l_positions_[q1_1];  q1_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         getitem_47: "i64[-(((-s77)//s17)), 1][1, 1]cuda:0" = l_positions_[k0_1];  l_positions_ = k0_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sub_18: "i64[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = getitem_46 - getitem_47;  getitem_46 = getitem_47 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_11: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sub_18 < l_local_window_;  sub_18 = l_local_window_ = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:159 in _partition_attention_tiles, code: valid
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = and__13 & lt_11;  and__13 = lt_11 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:168 in _partition_attention_tiles, code: partial = valid & ~full
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         invert_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = ~full_1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_1: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = valid_1 & invert_1;  valid_1 = invert_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:170 in _partition_attention_tiles, code: partial_indices = torch.where(partial, indices, block_count).sort(dim=-1).values
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         where_6: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(partial_1, query_indices_1, neg_1)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sort_2 = where_6.sort(dim = -1);  where_6 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_indices_1: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sort_2[0];  sort_2 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:171 in _partition_attention_tiles, code: full_indices = torch.where(full, indices, block_count).sort(dim=-1).values
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         where_7: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(full_1, query_indices_1, neg_1);  query_indices_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sort_3 = where_7.sort(dim = -1);  where_7 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_indices_1: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = sort_3[0];  sort_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:173 in _partition_attention_tiles, code: partial.sum(dim=-1).to(torch.int32),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sum_3: "i64[-(((-s77)//s17))][1]cuda:0" = partial_1.sum(dim = -1);  partial_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_q_counts: "i32[-(((-s77)//s17))][1]cuda:0" = sum_3.to(torch.int32);  sum_3 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:174 in _partition_attention_tiles, code: torch.where(partial_indices < block_count, partial_indices, 0),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_12: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = partial_indices_1 < neg_1
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         partial_q_indices: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(lt_12, partial_indices_1, 0);  lt_12 = partial_indices_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:175 in _partition_attention_tiles, code: full.sum(dim=-1).to(torch.int32),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         sum_4: "i64[-(((-s77)//s17))][1]cuda:0" = full_1.sum(dim = -1);  full_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_q_counts: "i32[-(((-s77)//s17))][1]cuda:0" = sum_4.to(torch.int32);  sum_4 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:176 in _partition_attention_tiles, code: torch.where(full_indices < block_count, full_indices, 0),
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         lt_13: "b8[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = full_indices_1 < neg_1;  neg_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         full_q_indices: "i32[-(((-s77)//s17)), -(((-s17 - s20 + 1)//s17))][Max(1, -(((-s17 - s20 + 1)//s17))), 1]cuda:0" = torch.where(lt_13, full_indices_1, 0);  lt_13 = full_indices_1 = None
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code]         return (partial_kv_counts, partial_kv_indices, partial_q_counts, partial_q_indices, full_kv_counts, full_kv_indices, full_q_counts, full_q_indices)
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:28.369000 789639 torch/_dynamo/output_graph.py:2835] [2/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] TRACED GRAPH
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]  ===== __compiled_fn_7_5f65c9c6_dbcc_4285_b5cb_56a1074f0348 =====
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]  /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/_lazy_graph_module.py class GraphModule(torch.nn.Module):
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]     def forward(self, s50: "Sym(s37)", L_query_: "bf16[1, 8, s37, 64][512, 64, 512, 1]cuda:0", L_key_: "bf16[1, 8, s37, 64][512, 64, 512, 1]cuda:0", s13: "Sym(s13)", s96: "Sym(s96)", L_value_: "bf16[1, 8, s37, 64][512, 64, s13, 1]cuda:0", L_block_mask_BLOCK_SIZE_0_: "Sym(s59)", s22: "Sym(s22)", s72: "Sym(s72)", L_block_mask_kv_indices: "i32[1, 1, s22, s72][s22*s72, s22*s72, s72, 1]cuda:0", L_block_mask_seq_lengths_0_: "Sym(s37)", L_block_mask_seq_lengths_1_: "Sym(s37)", L_block_mask_kv_num_blocks: "i32[1, 1, s22][s22, s22, 1]cuda:0", L_block_mask_mask_mod_closure_2_cell_contents: "i32[][]cuda:0", L_block_mask_mask_mod_closure_0_cell_contents: "i64[s37][1]cuda:0", L_block_mask_mask_mod_closure_3_cell_contents: "i64[s37][1]cuda:0", L_block_mask_mask_mod_closure_1_cell_contents: "i64[][]cuda:0", L_block_mask_full_kv_num_blocks: "i32[1, 1, s22][s22, s22, 1]cuda:0", L_block_mask_full_kv_indices: "i32[1, 1, s22, s72][s22*s72, s22*s72, s72, 1]cuda:0", L_block_mask_q_num_blocks: "i32[1, 1, s22][s22, s22, 1]cuda:0", L_block_mask_q_indices: "i32[1, 1, s22, s72][s22*s72, s22*s72, s72, 1]cuda:0", L_block_mask_full_q_num_blocks: "i32[1, 1, s22][s22, s22, 1]cuda:0", L_block_mask_full_q_indices: "i32[1, 1, s22, s72][s22*s72, s22*s72, s72, 1]cuda:0", L_block_mask_BLOCK_SIZE_1_: "Sym(s32)"):
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_query_ = L_query_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_key_ = L_key_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_value_ = L_value_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_block_size_0_ = L_block_mask_BLOCK_SIZE_0_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_kv_indices = L_block_mask_kv_indices
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_seq_lengths_0_ = L_block_mask_seq_lengths_0_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_seq_lengths_1_ = L_block_mask_seq_lengths_1_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_kv_num_blocks = L_block_mask_kv_num_blocks
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_mask_mod_closure_2_cell_contents = L_block_mask_mask_mod_closure_2_cell_contents
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_mask_mod_closure_0_cell_contents = L_block_mask_mask_mod_closure_0_cell_contents
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_mask_mod_closure_3_cell_contents = L_block_mask_mask_mod_closure_3_cell_contents
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_mask_mod_closure_1_cell_contents = L_block_mask_mask_mod_closure_1_cell_contents
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_full_kv_num_blocks = L_block_mask_full_kv_num_blocks
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_full_kv_indices = L_block_mask_full_kv_indices
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_q_num_blocks = L_block_mask_q_num_blocks
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_q_indices = L_block_mask_q_indices
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_full_q_num_blocks = L_block_mask_full_q_num_blocks
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_full_q_indices = L_block_mask_full_q_indices
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         l_block_mask_block_size_1_ = L_block_mask_BLOCK_SIZE_1_
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py:2393 in flex_attention, code: scale = 1.0 / math.sqrt(query.size(-1))
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         size_13: "Sym(64)" = l_query_.size(-1)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         _sym_sqrt: "Sym(8.00000000000000)" = torch._sym_sqrt(size_13);  size_13 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         truediv: "Sym(0.125000000000000)" = 1.0 / _sym_sqrt;  _sym_sqrt = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         # File: /home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py:2462 in flex_attention, code: out, lse, max_scores = flex_attention_hop(
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         score_mod_0 = self.score_mod_0
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         mask_fn_0 = self.mask_fn_0
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         flex_attention = torch.ops.higher_order.flex_attention(l_query_, l_key_, l_value_, score_mod_0, (l_block_mask_seq_lengths_0_, l_block_mask_seq_lengths_1_, l_block_mask_kv_num_blocks, l_block_mask_kv_indices, l_block_mask_full_kv_num_blocks, l_block_mask_full_kv_indices, l_block_mask_q_num_blocks, l_block_mask_q_indices, l_block_mask_full_q_num_blocks, l_block_mask_full_q_indices, None, None, None, None, l_block_mask_block_size_0_, l_block_mask_block_size_1_, mask_fn_0), truediv, {'BACKEND': 'FLASH', 'PRESCALE_QK': False, 'ROWS_GUARANTEED_SAFE': False, 'BLOCKS_ARE_CONTIGUOUS': False, 'WRITE_DQ': True, 'OUTPUT_LOGSUMEXP': False, 'OUTPUT_MAX': False}, (), (l_block_mask_mask_mod_closure_2_cell_contents, l_block_mask_seq_lengths_0_, l_block_mask_mask_mod_closure_0_cell_contents, l_block_mask_mask_mod_closure_3_cell_contents, l_block_mask_mask_mod_closure_1_cell_contents));  l_query_ = l_key_ = l_value_ = score_mod_0 = l_block_mask_seq_lengths_0_ = l_block_mask_seq_lengths_1_ = l_block_mask_kv_num_blocks = l_block_mask_kv_indices = l_block_mask_full_kv_num_blocks = l_block_mask_full_kv_indices = l_block_mask_q_num_blocks = l_block_mask_q_indices = l_block_mask_full_q_num_blocks = l_block_mask_full_q_indices = l_block_mask_block_size_0_ = l_block_mask_block_size_1_ = mask_fn_0 = truediv = l_block_mask_mask_mod_closure_2_cell_contents = l_block_mask_mask_mod_closure_0_cell_contents = l_block_mask_mask_mod_closure_3_cell_contents = l_block_mask_mask_mod_closure_1_cell_contents = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         out: "bf16[1, 8, s37, 64][512*s37, 64, 512, 1]cuda:0" = flex_attention[0];  flex_attention = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         return (out,)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]     class score_mod_0(torch.nn.Module):
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         def forward(self, child: "bf16[][]cuda:0", child_1: "i32[][]cuda:0", child_2: "i32[][]cuda:0", child_3: "i32[][]cuda:0", child_4: "i32[][]cuda:0"):
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             return child
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]     class mask_fn_0(torch.nn.Module):
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]         def forward(self, child: "i32[][]cuda:0", child_1: "i32[][]cuda:0", child_2: "i32[][]cuda:0", child_3: "i32[][]cuda:0", l_block_mask_mask_mod_closure_2_cell_contents: "i32[][]cuda:0", s37: "Sym(s37)", l_block_mask_mask_mod_closure_0_cell_contents: "i64[s37][1]cuda:0", l_block_mask_mask_mod_closure_3_cell_contents: "i64[s37][1]cuda:0", l_block_mask_mask_mod_closure_1_cell_contents: "i64[][]cuda:0"):
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:238 in mask_mod, code: query_index < logical_row_terminal
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             lt: "b8[][]cuda:0" = child_2 < l_block_mask_mask_mod_closure_2_cell_contents
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:240 in mask_mod, code: key_index < logical_row_terminal
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             lt_1: "b8[][]cuda:0" = child_3 < l_block_mask_mask_mod_closure_2_cell_contents;  l_block_mask_mask_mod_closure_2_cell_contents = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:237 in mask_mod, code: within_terminal = (
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             within_terminal: "b8[][]cuda:0" = lt & lt_1;  lt = lt_1 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:243 in mask_mod, code: torch.gather(document_ids, 0, query_index) == torch.gather(document_ids, 0, key_index)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             gather: "i64[][]cuda:0" = torch.gather(l_block_mask_mask_mod_closure_0_cell_contents, 0, child_2)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             gather_1: "i64[][]cuda:0" = torch.gather(l_block_mask_mask_mod_closure_0_cell_contents, 0, child_3);  l_block_mask_mask_mod_closure_0_cell_contents = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             same_document: "b8[][]cuda:0" = gather == gather_1;  gather = gather_1 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:245 in mask_mod, code: distance = torch.gather(positions, 0, query_index) - torch.gather(positions, 0, key_index)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             gather_2: "i64[][]cuda:0" = torch.gather(l_block_mask_mask_mod_closure_3_cell_contents, 0, child_2);  child_2 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             gather_3: "i64[][]cuda:0" = torch.gather(l_block_mask_mask_mod_closure_3_cell_contents, 0, child_3);  l_block_mask_mask_mod_closure_3_cell_contents = child_3 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             distance: "i64[][]cuda:0" = gather_2 - gather_3;  gather_2 = gather_3 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:247 in mask_mod, code: within_terminal
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             and__1: "b8[][]cuda:0" = within_terminal & same_document;  within_terminal = same_document = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:249 in mask_mod, code: & distance.ge(0)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             ge: "b8[][]cuda:0" = distance.ge(0)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:247 in mask_mod, code: within_terminal
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             and__2: "b8[][]cuda:0" = and__1 & ge;  and__1 = ge = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:250 in mask_mod, code: & distance.lt(local_window)
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             lt_2: "b8[][]cuda:0" = distance.lt(l_block_mask_mask_mod_closure_1_cell_contents);  distance = l_block_mask_mask_mod_closure_1_cell_contents = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             # File: /home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py:247 in mask_mod, code: within_terminal
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             and__3: "b8[][]cuda:0" = and__2 & lt_2;  and__2 = lt_2 = None
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code]             return and__3
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+V0914 23:12:30.298000 789639 torch/_dynamo/output_graph.py:2835] [3/0] [__graph_code] 
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 58, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 38, in main
+    checkpoint = train_autoencoder(loaded)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 542, in train
+    logical_update = _gradient_accumulation_update(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 370, in _gradient_accumulation_update
+    objective_part, model_call_count = _packed_training_cover_round(
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 270, in _packed_training_cover_round
+    field = _train_epsilon_ztc(
+            ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 177, in _train_epsilon_ztc
+    encoded = encode_epsilon_ztc_span(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/task_basis_operations.py", line 1129, in encode_epsilon_ztc_span
+    deep_rows = continue_packed_causal_transformer(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 528, in continue_packed_causal_transformer
+    states = backbone(
+             ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 386, in forward
+    states = transformer_block(
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py", line 46, in transformer_block
+    return operation(hidden_states, *operands, **keyword_operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 249, in forward
+    states, normalized = self._attention_residual(
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 221, in _attention_residual
+    attended = self.attention(
+               ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/projected_attention.py", line 200, in forward
+    attended = flex_attention(
+               ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/flex.py", line 51, in attend
+    return operation(
+           ^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1183, in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1079, in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1059, in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1847, in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1523, in codegen_and_compile
+    graph.run(*example_inputs)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1092, in run
+    return super().run(*args)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/interpreter.py", line 197, in run
+    self.env[node] = self.run_node(node)
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1940, in run_node
+    result = super().run_node(n)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/interpreter.py", line 294, in run_node
+    return getattr(self, n.op)(n.target, args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1518, in call_function
+    raise LoweringException(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1495, in call_function
+    out = lowerings[target](*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/lowering.py", line 521, in wrapped
+    out = decomp_fn(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/kernel/flex/flex_attention.py", line 193, in flex_attention
+    raise RuntimeError(
+torch._inductor.exc.InductorError: LoweringException: RuntimeError: BACKEND='FLASH' but flash attention cannot be used: NYI: score_mod or mask_mod captures a dynamic scalar (SymInt/SymFloat). The FLASH backend cannot inline symbolic values into the CuteDSL template. Workarounds: use BACKEND='TRITON', compile with dynamic=False, or pass the value as a tensor on device instead of capturing a Python scalar.
+  target: flex_attention
+  args[0]: TensorBox(StorageBox(
+    InputBuffer(name='arg1_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[1]: TensorBox(StorageBox(
+    InputBuffer(name='arg2_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[2]: TensorBox(StorageBox(
+    InputBuffer(name='arg5_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, s13, 1]))
+  ))
+  args[3]: Subgraph(name='sdpa_score0', graph_module=<lambda>(), graph=None)
+  args[4]: (s37, s71, TensorBox(StorageBox(
+    InputBuffer(name='arg12_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg9_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg17_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg18_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg19_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg20_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg21_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg22_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), None, None, None, None, s59, s32, Subgraph(name='sdpa_mask0', graph_module=<lambda>(), graph=None))
+  args[5]: 0.125
+  args[6]: {'BACKEND': 'FLASH', 'PRESCALE_QK': False, 'ROWS_GUARANTEED_SAFE': False, 'BLOCKS_ARE_CONTIGUOUS': False, 'WRITE_DQ': True, 'OUTPUT_LOGSUMEXP': False, 'OUTPUT_MAX': False}
+  args[7]: ()
+  args[8]: (TensorBox(StorageBox(
+    InputBuffer(name='arg13_1', layout=FixedLayout('cuda:0', torch.int32, size=[], stride=[]))
+  )), s37, TensorBox(StorageBox(
+    InputBuffer(name='arg14_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg15_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg16_1', layout=FixedLayout('cuda:0', torch.int64, size=[], stride=[]))
+  )))RuntimeError: BACKEND='FLASH' but flash attention cannot be used: NYI: score_mod or mask_mod captures a dynamic scalar (SymInt/SymFloat). The FLASH backend cannot inline symbolic values into the CuteDSL template. Workarounds: use BACKEND='TRITON', compile with dynamic=False, or pass the value as a tensor on device instead of capturing a Python scalar.
+  target: flex_attention
+  args[0]: TensorBox(StorageBox(
+    InputBuffer(name='arg1_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[1]: TensorBox(StorageBox(
+    InputBuffer(name='arg2_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[2]: TensorBox(StorageBox(
+    InputBuffer(name='arg5_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, s13, 1]))
+  ))
+  args[3]: Subgraph(name='sdpa_score0', graph_module=<lambda>(), graph=None)
+  args[4]: (s37, s71, TensorBox(StorageBox(
+    InputBuffer(name='arg12_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg9_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg17_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg18_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg19_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg20_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg21_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg22_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), None, None, None, None, s59, s32, Subgraph(name='sdpa_mask0', graph_module=<lambda>(), graph=None))
+  args[5]: 0.125
+  args[6]: {'BACKEND': 'FLASH', 'PRESCALE_QK': False, 'ROWS_GUARANTEED_SAFE': False, 'BLOCKS_ARE_CONTIGUOUS': False, 'WRITE_DQ': True, 'OUTPUT_LOGSUMEXP': False, 'OUTPUT_MAX': False}
+  args[7]: ()
+  args[8]: (TensorBox(StorageBox(
+    InputBuffer(name='arg13_1', layout=FixedLayout('cuda:0', torch.int32, size=[], stride=[]))
+  )), s37, TensorBox(StorageBox(
+    InputBuffer(name='arg14_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg15_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg16_1', layout=FixedLayout('cuda:0', torch.int64, size=[], stride=[]))
+  )))
+Found from : 
+   File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 2462, in flex_attention
+    out, lse, max_scores = flex_attention_hop(
+                           ^^^^^^^^^^^^^^^^^^^
+
+
+Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+

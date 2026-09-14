@@ -1,0 +1,224 @@
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 58, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 38, in main
+    checkpoint = train_autoencoder(loaded)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 542, in train
+    logical_update = _gradient_accumulation_update(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 370, in _gradient_accumulation_update
+    objective_part, model_call_count = _packed_training_cover_round(
+                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 270, in _packed_training_cover_round
+    field = _train_epsilon_ztc(
+            ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 177, in _train_epsilon_ztc
+    encoded = encode_epsilon_ztc_span(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/task_basis_operations.py", line 1095, in encode_epsilon_ztc_span
+    deep_rows = continue_packed_causal_transformer(
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 528, in continue_packed_causal_transformer
+    states = backbone(
+             ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 386, in forward
+    states = transformer_block(
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py", line 46, in transformer_block
+    return operation(hidden_states, *operands, **keyword_operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 249, in forward
+    states, normalized = self._attention_residual(
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 221, in _attention_residual
+    attended = self.attention(
+               ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/projected_attention.py", line 200, in forward
+    attended = flex_attention(
+               ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/flex.py", line 86, in attend
+    return operation(
+           ^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1183, in compile_wrapper
+    raise e.remove_dynamo_frames() from None  # see TORCHDYNAMO_VERBOSE=1
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1079, in _compile_fx_inner
+    raise InductorError(e, currentframe()).with_traceback(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1059, in _compile_fx_inner
+    mb_compiled_graph = fx_codegen_and_compile(
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1847, in fx_codegen_and_compile
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/compile_fx.py", line 1523, in codegen_and_compile
+    graph.run(*example_inputs)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1092, in run
+    return super().run(*args)
+           ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/interpreter.py", line 197, in run
+    self.env[node] = self.run_node(node)
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1940, in run_node
+    result = super().run_node(n)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/interpreter.py", line 294, in run_node
+    return getattr(self, n.op)(n.target, args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1518, in call_function
+    raise LoweringException(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/graph.py", line 1495, in call_function
+    out = lowerings[target](*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/lowering.py", line 521, in wrapped
+    out = decomp_fn(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/kernel/flex/flex_attention.py", line 229, in flex_attention
+    mask_graph_buffer = build_subgraph_buffer(
+                        ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/kernel/flex/common.py", line 168, in build_subgraph_buffer
+    return build_subgraph_module_buffer(args, subgraph.graph_module)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/kernel/flex/common.py", line 135, in build_subgraph_module_buffer
+    pw_subgraph.run(*args)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/interpreter.py", line 197, in run
+    self.env[node] = self.run_node(node)
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/fx/interpreter.py", line 294, in run_node
+    return getattr(self, n.op)(n.target, args, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/subgraph_lowering.py", line 126, in call_function
+    return lowerings[target](*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/lowering.py", line 521, in wrapped
+    out = decomp_fn(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/lowering.py", line 4351, in gather
+    assert isinstance(x, TensorBox)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+torch._inductor.exc.InductorError: LoweringException: AssertionError: While executing %gather : [num_users=1] = call_function[target=torch.ops.aten.gather.default](args = (%arg5_1, 0, %arg2_1), kwargs = {})
+Original traceback:
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 2462, in flex_attention
+    out, lse, max_scores = flex_attention_hop(
+                           ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py", line 243, in mask_mod
+    torch.gather(document_ids, 0, query_index) == torch.gather(document_ids, 0, key_index)
+
+Use tlparse to see full graph. (https://github.com/pytorch/tlparse?tab=readme-ov-file#tlparse-parse-structured-pt2-logs)
+  target: flex_attention
+  args[0]: TensorBox(StorageBox(
+    InputBuffer(name='arg1_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[1]: TensorBox(StorageBox(
+    InputBuffer(name='arg2_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[2]: TensorBox(StorageBox(
+    InputBuffer(name='arg5_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, s13, 1]))
+  ))
+  args[3]: Subgraph(name='sdpa_score0', graph_module=<lambda>(), graph=None)
+  args[4]: (s37, s71, TensorBox(StorageBox(
+    InputBuffer(name='arg12_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg9_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg17_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg18_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg19_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg20_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg21_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg22_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), None, None, None, None, s59, s32, Subgraph(name='sdpa_mask0', graph_module=<lambda>(), graph=None))
+  args[5]: 0.125
+  args[6]: {'BACKEND': 'FLASH', 'PRESCALE_QK': False, 'ROWS_GUARANTEED_SAFE': False, 'BLOCKS_ARE_CONTIGUOUS': False, 'WRITE_DQ': True, 'OUTPUT_LOGSUMEXP': False, 'OUTPUT_MAX': False}
+  args[7]: ()
+  args[8]: (TensorBox(StorageBox(
+    InputBuffer(name='arg13_1', layout=FixedLayout('cuda:0', torch.int32, size=[], stride=[]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg14_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg15_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg16_1', layout=FixedLayout('cuda:0', torch.int64, size=[], stride=[]))
+  )))AssertionError: While executing %gather : [num_users=1] = call_function[target=torch.ops.aten.gather.default](args = (%arg5_1, 0, %arg2_1), kwargs = {})
+Original traceback:
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 2462, in flex_attention
+    out, lse, max_scores = flex_attention_hop(
+                           ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/sparse_packed_attention.py", line 243, in mask_mod
+    torch.gather(document_ids, 0, query_index) == torch.gather(document_ids, 0, key_index)
+
+Use tlparse to see full graph. (https://github.com/pytorch/tlparse?tab=readme-ov-file#tlparse-parse-structured-pt2-logs)
+  target: flex_attention
+  args[0]: TensorBox(StorageBox(
+    InputBuffer(name='arg1_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[1]: TensorBox(StorageBox(
+    InputBuffer(name='arg2_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, 512, 1]))
+  ))
+  args[2]: TensorBox(StorageBox(
+    InputBuffer(name='arg5_1', layout=FixedLayout('cuda:0', torch.bfloat16, size=[1, 8, s37, 64], stride=[512, 64, s13, 1]))
+  ))
+  args[3]: Subgraph(name='sdpa_score0', graph_module=<lambda>(), graph=None)
+  args[4]: (s37, s71, TensorBox(StorageBox(
+    InputBuffer(name='arg12_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg9_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg17_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg18_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg19_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg20_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg21_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22], stride=[s22, s22, 1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg22_1', layout=FixedLayout('cuda:0', torch.int32, size=[1, 1, s22, s72], stride=[s22*s72, s22*s72, s72, 1]))
+  )), None, None, None, None, s59, s32, Subgraph(name='sdpa_mask0', graph_module=<lambda>(), graph=None))
+  args[5]: 0.125
+  args[6]: {'BACKEND': 'FLASH', 'PRESCALE_QK': False, 'ROWS_GUARANTEED_SAFE': False, 'BLOCKS_ARE_CONTIGUOUS': False, 'WRITE_DQ': True, 'OUTPUT_LOGSUMEXP': False, 'OUTPUT_MAX': False}
+  args[7]: ()
+  args[8]: (TensorBox(StorageBox(
+    InputBuffer(name='arg13_1', layout=FixedLayout('cuda:0', torch.int32, size=[], stride=[]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg14_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg15_1', layout=FixedLayout('cuda:0', torch.int64, size=[s37], stride=[1]))
+  )), TensorBox(StorageBox(
+    InputBuffer(name='arg16_1', layout=FixedLayout('cuda:0', torch.int64, size=[], stride=[]))
+  )))
+Found from : 
+   File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 2462, in flex_attention
+    out, lse, max_scores = flex_attention_hop(
+                           ^^^^^^^^^^^^^^^^^^^
+
+
+Set TORCHDYNAMO_VERBOSE=1 for the internal stack trace (please do this especially if you're reporting a bug to PyTorch). For even more developer context, set TORCH_LOGS="+dynamo"
+

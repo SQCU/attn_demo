@@ -18,3 +18,24 @@ The complete profile records 34.94 seconds in native kernel builds, including 32
 - First Flash execution at `19f25734` failed before any optimizer update because dynamic mask closures captured Python symbolic scalars. Revision `be3f7e67` moves mask limits to device operands and uses nonnegative gathers instead of indexing with implicit negative-index wrapping. The mathematical visibility relation is unchanged. The failed source revision, log, and initial checkpoint remain retained.
 
 The [PyTorch Flash integration documentation](https://pytorch.org/blog/flexattention-flashattention-4-fast-and-flexible/) describes support for the same custom masks and sparse block relation on Hopper. Its reported performance is not evidence for this repository; the actual comparison is still running.
+
+## Actual streamlined Triton result
+
+Runtime `a88847e1` completed four real optimizer updates with unchanged 320/640 document geometry. Warm intervals were **15.191, 15.031 and 14.982 seconds**, mean **15.068 seconds**, compared with baseline mean **19.442 seconds**: **22.5% less update time, 29.0% more throughput (32.918 → 42.474 documents/second)**. This is a short profiled observation, not a confidence interval or the requested sub-second result.
+
+The first update took 82.630 seconds versus 76.076 baseline. Entire-run wall time was 146.534 seconds versus 148.136 baseline. Newly namespaced expert kernels compiled during startup; warm cadence improvement must not be represented as a comparable improvement in total cold-run time. First-update objective relative difference was 0.00001355. Later objectives are not numerical-equivalence measurements because the configured learning rate depends on elapsed wall time.
+
+The durable checkpoint owner now snapshots tensors once to pinned CPU storage and records device completion events. One bounded writer waits for those events, serializes and fsyncs the immutable snapshot while training can continue. Subsequent publication and trainer exit drain the writer. The run completed all four publications. Baseline's synchronous fsync cost was 9.85 seconds. Profiled CPU call totals can include asynchronous compiler/profiler effects; actual optimizer telemetry and outer elapsed time own the throughput claim.
+
+![Actual optimizer timing](../figures/training_evidence/iteration_comparison_20260914/iteration_seconds.png)
+
+Machine-readable observations: `figures/training_evidence/iteration_comparison_20260914/comparison.json`. Baseline checkpoints and their SHA-256 receipt are committed locally; streamlined checkpoint collection is in progress.
+
+## Additional defects exposed and corrected
+
+1. Dynamo lifted an unused symbolic tensor length into the scalar mask closure. DCA revision `8f6fd040fe8573101234033787f1c765f9d02536` removes only unused captured operands at its existing compilation boundary, preserving dynamic tensor shapes and the mask expression. Flash compilation passed the earlier symbolic-capture rejection after this change.
+2. DFT bundled its modified expert kernel package as `quack`, the same import and operator namespace installed by Flash's upstream dependency. Installing Flash overwrote `configured_tile_family` and prevented even the Triton model from starting. DFT revision `401707ffd9043257d8af50fc27628d7dcee1c948` moves its single bundled implementation to `dft_quack`, including operator registrations and callers. Upstream `quack-kernels` now has distinct ownership. No installation-order workaround or alternative expert implementation remains.
+3. Flash's captured-buffer lowering rejects `gather`, and rejects scalar-only subtraction on its realized captured buffers. Shared masks now use supported indexing and compute terminal-minus-one once outside the scalar program. These were compiler integration failures before any Flash optimizer update, not successful speed measurements.
+4. Field-head cover construction rebuilt geometry and coefficient intersections, edge identities and document offsets which neither head consumed. The named projection now returns only the five consumed positional tensors. The source-side censored sequence and its identities remain intact; only the unused intermediate work is removed. This correction is subsequent to the measured Triton arm and needs its own successful runtime observation.
+
+Failed Flash attempts retain distinct logs and source commits. No Flash speedup or recovered OCR learning is established by this report yet. Full local collection and further runtime evaluation remain active work.
