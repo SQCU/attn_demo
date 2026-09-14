@@ -1,0 +1,11 @@
+{
+  "imports": [
+    {"merge": "configs/dragon_continuation_20260913.json"},
+    {"merge": "configs/training/sit_task_basis_10min.json"}
+  ],
+  "name": "dragon_full_backbone_20260913",
+  "training": {"maximum_training_seconds": 15.0, "telemetry_every_steps": 1},
+  "checkpoint": {"directory": "runs/dragon_full_backbone_20260913"},
+  "telemetry": {"path": "runs/dragon_full_backbone_20260913/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/dragon_full_backbone_20260913"}
+}
