@@ -67,7 +67,7 @@ def task_basis_support_energy_span_objective(
     complete_patch_counts: torch.Tensor,
     configuration: Mapping[str, object],
 ) -> torch.Tensor:
-    """Epsilon-relative patch error with the recovered target-energy STE.
+    """Epsilon-relative patch error with the historical prediction-bounded STE.
 
     Complete neural patches are indivisible decoder outputs. Only their compact
     target/error energy reductions survive each epsilon, never a dense epsilon
@@ -103,7 +103,9 @@ def task_basis_support_energy_span_objective(
             (live * squared_error).sum(1), patch_owners, patch_count,
         )
         relative = error_energy / target_energy
-        surrogate = error_energy / target_energy.sqrt()
+        surrogate = (2.0 ** 0.5) * error_energy / (
+            target_energy + error_energy.detach()
+        ).sqrt()
         patch_objective = patch_objective + (
             relative.detach() + (surrogate - surrogate.detach())
         )

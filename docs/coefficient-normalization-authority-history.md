@@ -530,3 +530,25 @@ standalone affine policy and published coefficient MSE keep their original
 metric. Decoder-owned patch membership is passed intact to the shared loss;
 there is no reconstruction of wide row identities, duplicate target acquisition,
 second model forward, host scalar read, or epsilon-by-coefficient materialization.
+
+The first patch-domain execution exposed the historical unbounded surrogate's
+prediction-excursion problem on zero-energy patches: its encoder-backbone
+coefficient gradient norm was 22,706, versus 7.67 for ordinary MSE. That exact
+executed revision and evidence remain retained. The active construction therefore
+uses the historical `epsilon_prediction_bounded_band_distortion` surrogate,
+also present at `b524ee5c:codec/sit_continuous_experiment.py`:
+
+```
+relative = E / (stopgrad(N) + delta)
+surrogate = sqrt(2) * E / sqrt(stopgrad(N + E) + delta)
+loss = stopgrad(relative) + surrogate - stopgrad(surrogate)
+```
+
+For fixed gates in [0,1], its per-patch, per-epsilon output-gradient norm is
+at most `2*sqrt(2)`, before patch/document averaging. At a zero predictor with
+nonzero target energy it agrees with the original energy-balanced derivative
+(up to denominator stabilization). Its denominator cannot disappear merely
+because the target patch is zero while prediction is nonzero. Reported relative
+error may still be large and is not the backward surrogate's magnitude. This
+bounds the output derivative, not the shared network parameter Jacobian; the
+estimator stop-gradient remains independently necessary.
