@@ -1,0 +1,253 @@
+{
+  "format": "audio_dataset_service_relation_v1",
+  "dataset": "ghost_in_the_shell_audio_v1",
+  "digest": "885f270b57bb60616596e5b1142b748e046417a0315f112e76987ee0b98fbd67",
+  "reachable_replica_count": 2,
+  "desired_replica_count": 2,
+  "replicas": [
+    [
+      "10.0.0.127",
+      49860
+    ],
+    [
+      "127.0.0.1",
+      49860
+    ]
+  ],
+  "final_service_metrics": [
+    {
+      "protocol": "attn_demo_dataset_service_v2",
+      "range_request_count": 59772,
+      "range_batch_count": 2776,
+      "bytes_sent": 445834725,
+      "started_at": 4504380.849695431,
+      "started_cpu_at": 18.56618119,
+      "wall_seconds": 848.4448430659249,
+      "process_cpu_seconds": 3.589021134000003
+    },
+    {
+      "protocol": "attn_demo_dataset_service_v2",
+      "range_request_count": 59772,
+      "range_batch_count": 2776,
+      "bytes_sent": 445834725,
+      "started_at": 4504380.849695431,
+      "started_cpu_at": 18.56618119,
+      "wall_seconds": 848.4450134001672,
+      "process_cpu_seconds": 3.589154648000001
+    }
+  ],
+  "relations": [
+    {
+      "concurrent_clients": 1,
+      "source_identities": [
+        5000000,
+        5000001
+      ],
+      "bytes": {
+        "values": [
+          768000.0,
+          3072000.0
+        ],
+        "mean": 1920000.0,
+        "variance": 1327104000000.0,
+        "minimum": 768000.0,
+        "maximum": 3072000.0,
+        "p50": 1920000.0,
+        "p95": 2956800.0,
+        "p99": 3048960.0
+      },
+      "client_seconds": {
+        "values": [
+          0.2890737000852823,
+          0.019864541478455067
+        ],
+        "mean": 0.1544691207818687,
+        "variance": 0.01811839276944897,
+        "minimum": 0.019864541478455067,
+        "maximum": 0.2890737000852823,
+        "p50": 0.1544691207818687,
+        "p95": 0.27561324215494093,
+        "p99": 0.28638160849921407
+      },
+      "client_goodput_bytes_per_second": {
+        "values": [
+          2656761.925327088,
+          154647415.51330888
+        ],
+        "mean": 78652088.71931799,
+        "variance": 5775289694525470.0,
+        "minimum": 2656761.925327088,
+        "maximum": 154647415.51330888,
+        "p50": 78652088.71931799,
+        "p95": 147047882.83390978,
+        "p99": 153127508.97742906
+      },
+      "aggregate_goodput_bytes_per_second": 12203165.488768497,
+      "wall_seconds": 0.31467245146632195,
+      "client_process_cpu_seconds": 0.31005620999999994,
+      "client_cpu_core_fraction": 0.9853300107943639,
+      "client_transport": {
+        "range_batch_count": 2.0,
+        "range_wait_seconds": 0.00263837818056345,
+        "range_retry_count": 0.0,
+        "range_count": 2.0,
+        "bytes_received": 3840000.0,
+        "range_cpu_seconds": 0.002387925999999485
+      },
+      "service_transport": [
+        {
+          "range_batch_count": 2.0,
+          "started_at": 0.0,
+          "wall_seconds": 0.315182588994503,
+          "bytes_sent": 3840000.0,
+          "process_cpu_seconds": 0.00139458300000328,
+          "range_request_count": 2.0,
+          "started_cpu_at": 0.0
+        },
+        {
+          "range_batch_count": 2.0,
+          "started_at": 0.0,
+          "wall_seconds": 0.3151874663308263,
+          "bytes_sent": 3840000.0,
+          "process_cpu_seconds": 0.0013784050000005266,
+          "range_request_count": 2.0,
+          "started_cpu_at": 0.0
+        }
+      ],
+      "device_energy": {
+        "values": [
+          719.90576171875,
+          2798.202392578125
+        ],
+        "mean": 1759.0540771484375,
+        "variance": 1079829.2214603573,
+        "minimum": 719.90576171875,
+        "maximum": 2798.202392578125,
+        "p50": 1759.0540771484375,
+        "p95": 2694.287561035156,
+        "p99": 2777.4194262695314
+      }
+    },
+    {
+      "concurrent_clients": 4,
+      "source_identities": [
+        5000002,
+        5000003,
+        5000004,
+        5000005,
+        5000006,
+        5000007,
+        5000008,
+        5000009
+      ],
+      "bytes": {
+        "values": [
+          768000.0,
+          6144000.0,
+          3072000.0,
+          768000.0,
+          3072000.0,
+          768000.0,
+          6144000.0,
+          6144000.0
+        ],
+        "mean": 3360000.0,
+        "variance": 5446656000000.0,
+        "minimum": 768000.0,
+        "maximum": 6144000.0,
+        "p50": 3072000.0,
+        "p95": 6144000.0,
+        "p99": 6144000.0
+      },
+      "client_seconds": {
+        "values": [
+          0.02829489577561617,
+          0.030162001959979534,
+          0.027463089674711227,
+          0.02430642396211624,
+          0.027629694901406765,
+          0.025046668015420437,
+          0.023558988235890865,
+          0.02826042380183935
+        ],
+        "mean": 0.026840273290872574,
+        "variance": 4.5727457552823935e-06,
+        "minimum": 0.023558988235890865,
+        "maximum": 0.030162001959979534,
+        "p50": 0.027546392288058996,
+        "p95": 0.029508514795452356,
+        "p99": 0.030031304527074098
+      },
+      "client_goodput_bytes_per_second": {
+        "values": [
+          27142704.680391263,
+          203700006.6557972,
+          111859227.653791,
+          31596585.379938956,
+          111184723.93423313,
+          30662761.19151525,
+          260792184.21782404,
+          217406506.11191872
+        ],
+        "mean": 124293087.47817619,
+        "variance": 7591434674770931.0,
+        "minimum": 27142704.680391263,
+        "maximum": 260792184.21782404,
+        "p50": 111521975.79401207,
+        "p95": 245607196.88075715,
+        "p99": 257755186.75041065
+      },
+      "aggregate_goodput_bytes_per_second": 346725928.8855409,
+      "wall_seconds": 0.07752520870417356,
+      "client_process_cpu_seconds": 0.21724326799999982,
+      "client_cpu_core_fraction": 2.802227451318097,
+      "client_transport": {
+        "range_batch_count": 8.0,
+        "range_wait_seconds": 0.027136308141052723,
+        "range_retry_count": 0.0,
+        "range_count": 8.0,
+        "bytes_received": 26880000.0,
+        "range_cpu_seconds": 0.06505568700000097
+      },
+      "service_transport": [
+        {
+          "range_batch_count": 8.0,
+          "started_at": 0.0,
+          "wall_seconds": 0.07802140526473522,
+          "bytes_sent": 26880000.0,
+          "process_cpu_seconds": 0.0052072400000007235,
+          "range_request_count": 8.0,
+          "started_cpu_at": 0.0
+        },
+        {
+          "range_batch_count": 8.0,
+          "started_at": 0.0,
+          "wall_seconds": 0.07806862704455853,
+          "bytes_sent": 26880000.0,
+          "process_cpu_seconds": 0.00522707300000036,
+          "range_request_count": 8.0,
+          "started_cpu_at": 0.0
+        }
+      ],
+      "device_energy": {
+        "values": [
+          1291.281982421875,
+          3768.145263671875,
+          1518.91015625,
+          448.124267578125,
+          4385.81103515625,
+          478.82110595703125,
+          7666.12109375,
+          6849.7802734375
+        ],
+        "mean": 3300.874397277832,
+        "variance": 7045195.940174765,
+        "minimum": 448.124267578125,
+        "maximum": 7666.12109375,
+        "p50": 2643.5277099609375,
+        "p95": 7380.401806640624,
+        "p99": 7608.9772363281245
+      }
+    }
+  ]
+}

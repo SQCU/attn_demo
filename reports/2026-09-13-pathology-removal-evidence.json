@@ -1,0 +1,221 @@
+{
+  "dragon_continuation_20260913": {
+    "artifact_manifests": [
+      "runs/remote_experiments/dragon_continuation_20260913-93cc57459d28b019/artifact_manifest.json"
+    ],
+    "checked_artifacts": 93,
+    "mismatches": [],
+    "last_telemetry": {
+      "format": "sit_task_basis_production_autoembedding_telemetry_v1",
+      "step": 37,
+      "training_seconds": 15.304256683215499,
+      "presented_documents": 23680,
+      "documents_per_second": 1720.7738493108668,
+      "loss": 0.006412317510694265,
+      "d_loss_d_second": -0.02452122032801885
+    },
+    "mean_documents_per_second": {
+      "6-24": 1756.0539933838797,
+      "35-48": 1728.8249206195114
+    }
+  },
+  "dragon_streaming_20260913": {
+    "artifact_manifests": [
+      "runs/remote_experiments/dragon_streaming_20260913-763a64f21f94fffc/artifact_manifest.json"
+    ],
+    "checked_artifacts": 93,
+    "mismatches": [],
+    "last_telemetry": {
+      "format": "sit_task_basis_production_autoembedding_telemetry_v1",
+      "step": 36,
+      "training_seconds": 15.106706969439983,
+      "presented_documents": 23040,
+      "documents_per_second": 1745.0856710205087,
+      "loss": 0.015532384626567364,
+      "d_loss_d_second": -0.06928510948235236
+    },
+    "mean_documents_per_second": {
+      "6-24": 1696.9725575881957,
+      "35-48": 1745.0856710205087
+    }
+  },
+  "dragon_streaming_full_20260913": {
+    "artifact_manifests": [
+      "runs/remote_experiments/dragon_streaming_full_20260913-2dcf3fd26fa7340c/artifact_manifest.json"
+    ],
+    "checked_artifacts": 93,
+    "mismatches": [],
+    "last_telemetry": {
+      "format": "sit_task_basis_production_autoembedding_telemetry_v1",
+      "step": 26,
+      "training_seconds": 15.34824746940285,
+      "presented_documents": 16640,
+      "documents_per_second": 1235.0973724789187,
+      "loss": 0.16042272746562958,
+      "d_loss_d_second": -0.04295140612215614
+    },
+    "mean_documents_per_second": {
+      "6-24": 1181.2040787273736
+    }
+  },
+  "text_continuation_20260913": {
+    "artifact_manifests": [
+      "runs/remote_experiments/text_continuation_20260913-8b8132bcf7a7fd99/artifact_manifest.json"
+    ],
+    "checked_artifacts": 117,
+    "mismatches": [],
+    "last_telemetry": {
+      "format": "sit_task_basis_production_autoembedding_telemetry_v1",
+      "step": 57,
+      "training_seconds": 120.47353163547814,
+      "presented_documents": 36480,
+      "documents_per_second": 521.3693574554675,
+      "loss": 0.021015852689743042,
+      "d_loss_d_second": 0.00033768785949879227
+    },
+    "mean_documents_per_second": {
+      "6-24": 395.37097228277145,
+      "35-48": 472.42236093684414
+    }
+  },
+  "text_binary_ranges_20260913": {
+    "artifact_manifests": [
+      "runs/remote_experiments/text_binary_ranges_20260913-ef5ce97767557f68/artifact_manifest.json"
+    ],
+    "checked_artifacts": 117,
+    "mismatches": [],
+    "last_telemetry": {
+      "format": "sit_task_basis_production_autoembedding_telemetry_v1",
+      "step": 170,
+      "training_seconds": 120.11731410678476,
+      "presented_documents": 108800,
+      "documents_per_second": 991.8308058623298,
+      "loss": 2.9675107725779526e-05,
+      "d_loss_d_second": 2.4958580106436958e-05
+    },
+    "mean_documents_per_second": {
+      "6-24": 851.1972699659938,
+      "35-48": 907.5989847159015
+    }
+  },
+  "text-continuation-kernels": {
+    "total_ns": 17966518770,
+    "top4": [
+      {
+        "Time (%)": "43.5",
+        "Total Time (ns)": "7816290861",
+        "Instances": "1844",
+        "Avg (ns)": "4238769.4",
+        "Med (ns)": "4525425.0",
+        "Min (ns)": "80000",
+        "Max (ns)": "7625766",
+        "StdDev (ns)": "1145647.8",
+        "Name": "_text_haar_row_tiles_kernel"
+      },
+      {
+        "Time (%)": "18.0",
+        "Total Time (ns)": "3237361294",
+        "Instances": "42312",
+        "Avg (ns)": "76511.7",
+        "Med (ns)": "34048.0",
+        "Min (ns)": "5504",
+        "Max (ns)": "2554231",
+        "StdDev (ns)": "322143.8",
+        "Name": "void cub::CUB_300001_SM_900::detail::radix_sort::DeviceRadixSortOnesweepKernel<cub::CUB_300001_SM_900::detail::radix::policy_hub<long, long, unsigned long long>::Policy1000, (cub::CUB_300001_SM_900::SortOrder)0, long, long, unsigned long long, int, int, cub::CUB_300001_SM_900::detail::identity_decomposer_t>(T7 *, T7 *, T5 *, const T5 *, T3 *, const T3 *, T4 *, const T4 *, T6, int, int, T8)"
+      },
+      {
+        "Time (%)": "12.7",
+        "Total Time (ns)": "2287970358",
+        "Instances": "693",
+        "Avg (ns)": "3301544.5",
+        "Med (ns)": "1050908.0",
+        "Min (ns)": "1504",
+        "Max (ns)": "8487427",
+        "StdDev (ns)": "3053575.5",
+        "Name": "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)"
+      },
+      {
+        "Time (%)": "3.4",
+        "Total Time (ns)": "609920779",
+        "Instances": "1763",
+        "Avg (ns)": "345956.2",
+        "Med (ns)": "186880.0",
+        "Min (ns)": "10400",
+        "Max (ns)": "2694423",
+        "StdDev (ns)": "620939.6",
+        "Name": "_text_column_moments_kernel"
+      }
+    ]
+  },
+  "text-binary-kernels": {
+    "total_ns": 52965273505,
+    "top4": [
+      {
+        "Time (%)": "43.9",
+        "Total Time (ns)": "23245803512",
+        "Instances": "5342",
+        "Avg (ns)": "4351516.9",
+        "Med (ns)": "4531250.5",
+        "Min (ns)": "60640",
+        "Max (ns)": "7689320",
+        "StdDev (ns)": "1015710.2",
+        "Name": "_text_haar_row_tiles_kernel"
+      },
+      {
+        "Time (%)": "17.9",
+        "Total Time (ns)": "9461536672",
+        "Instances": "126264",
+        "Avg (ns)": "74934.6",
+        "Med (ns)": "34048.0",
+        "Min (ns)": "5440",
+        "Max (ns)": "2555608",
+        "StdDev (ns)": "316236.9",
+        "Name": "void cub::CUB_300001_SM_900::detail::radix_sort::DeviceRadixSortOnesweepKernel<cub::CUB_300001_SM_900::detail::radix::policy_hub<long, long, unsigned long long>::Policy1000, (cub::CUB_300001_SM_900::SortOrder)0, long, long, unsigned long long, int, int, cub::CUB_300001_SM_900::detail::identity_decomposer_t>(T7 *, T7 *, T5 *, const T5 *, T3 *, const T3 *, T4 *, const T4 *, T6, int, int, T8)"
+      },
+      {
+        "Time (%)": "12.8",
+        "Total Time (ns)": "6797194980",
+        "Instances": "1823",
+        "Avg (ns)": "3728576.5",
+        "Med (ns)": "4368723.0",
+        "Min (ns)": "1376",
+        "Max (ns)": "8490023",
+        "StdDev (ns)": "2998425.0",
+        "Name": "void at::native::vectorized_gather_kernel<(int)16, long>(char *, char *, T2 *, int, long, long, long, long, bool)"
+      },
+      {
+        "Time (%)": "3.6",
+        "Total Time (ns)": "1930008851",
+        "Instances": "5261",
+        "Avg (ns)": "366852.1",
+        "Med (ns)": "186720.0",
+        "Min (ns)": "10048",
+        "Max (ns)": "2706135",
+        "StdDev (ns)": "655100.8",
+        "Name": "_text_column_moments_kernel"
+      }
+    ]
+  },
+  "audio_delivery": {
+    "source_revision": "da37dcf9",
+    "exit_code": 0,
+    "host": "nkcut2",
+    "report": "runs/dataset_binary_v2_20260913/audio_delivery/dataset_service.json",
+    "replica_note": "Both discovered endpoints address the same deployed service; this is not two-machine replication."
+  },
+  "text_initial_comparison": {
+    "numeric_column_max_absolute_differences": {
+      "/0/task_relation/tables/0/total_coefficient_mse": 3.1308289294429414e-14,
+      "/0/task_relation/tables/1/coefficient_histogram_kl": 0.0,
+      "/0/secondary_synthesis_relation/tables/0/error_after_orthonormal_haar_2d_inverse_synthesis_against_source_authored_sampled_field_mse": 5.084821452783217e-14,
+      "/0/secondary_synthesis_relation/tables/0/spatial_correlation_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": 0.0,
+      "/0/secondary_synthesis_relation/tables/0/gradient_cosine_error_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": 0.0,
+      "/0/secondary_synthesis_relation/tables/0/color_histogram_w1_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": 0.0,
+      "/0/secondary_synthesis_relation/tables/0/color_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": 0.0,
+      "/0/secondary_synthesis_relation/tables/0/chroma_histogram_kl_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": 0.0,
+      "/0/secondary_synthesis_relation/tables/0/color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction": 0.0
+    },
+    "png_count": 32,
+    "png_mismatches": []
+  }
+}
