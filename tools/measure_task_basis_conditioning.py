@@ -33,7 +33,7 @@ from src.data.header import (
     task_basis_population_normalized_document_error, task_basis_task_coordinate_span_values,
     pack_coefficient_patch_values, unpack_coefficient_patch_values,
     basis_geometry_selected_row_positions, PackedCoefficientPreconditioning,
-    task_basis_autoembedding_packet,
+    task_basis_autoembedding_packet, pack_basis_encoder_packets,
     REFINED_BASIS_ROW_PROJECTION_FAMILY_ID,
 )
 from src.dnn.modules.task_basis_operations import (
@@ -337,6 +337,7 @@ def measure(args):
     model.load_state_dict(checkpoint.model_state, strict=True)
     args.output.mkdir(parents=True, exist_ok=True)
     reports = []
+    source_packets = []
     for population, layout in zip(session.populations, session.layouts, strict=True):
         for coordinate in population.selection_coordinates:
             prepared = pack_task_basis_sources(prepare_task_basis_sources(
@@ -466,6 +467,7 @@ def measure(args):
                 handle.remove()
             release_task_basis_acquisition_workspace_(acquisition)
             packet = prepared.packed.encoder
+            source_packets.append(packet)
             patches = encoding.document.patches
             packed_values = pack_coefficient_patch_values(
                 packet.rows.values, packet.rows.layout.valid_counts, patches.row_patch_positions,
@@ -516,6 +518,43 @@ def measure(args):
                 'checkpoint': str(args.checkpoint), 'configuration': str(args.configuration),
                 'sample_count_limit': args.sample_count, 'populations': reports}, indent=2)
             summarize(reports, args.output)
+
+    # Observe the real heterogeneous packing path after source-wise execution.
+    # These are the production packets, with their original coefficient keys.
+    torch.cuda.synchronize(session.device)
+    baseline = torch.cuda.memory_allocated(session.device)
+    torch.cuda.reset_peak_memory_stats(session.device)
+    started = perf_counter()
+    packed = pack_basis_encoder_packets(tuple(source_packets)).encoder
+    torch.cuda.synchronize(session.device)
+    elapsed = perf_counter() - started
+    peak = torch.cuda.max_memory_allocated(session.device) - baseline
+    relations = []
+    row_base = complete_base = population_base = 0
+    for packet in source_packets:
+        layout = packet.content_layout
+        limit = row_base + packet.rows.values.shape[0]
+        for name, offset in (
+            ('complete_row_storage_positions', complete_base),
+            ('projection_family_ids', 0),
+            ('population_sigma_positions', population_base),
+        ):
+            observed = getattr(packed.content_layout, name)[row_base:limit]
+            expected = getattr(layout, name) + offset
+            relations.append({'column': name, 'row_begin': row_base,
+                'row_count': limit - row_base,
+                'unequal_scalars': int((observed != expected).sum())})
+        row_base = limit
+        complete_base += packet.complete_row_count
+        population_base += layout.population_sigma.statistical_class_ids.numel()
+    write_json_atomic(args.output/'heterogeneous-packing.json', {
+        'source_packet_count': len(source_packets),
+        'constructed_row_count': row_base,
+        'complete_row_count': complete_base,
+        'packing_seconds': elapsed,
+        'additional_peak_allocated_bytes': peak,
+        'relations': relations,
+    }, indent=2)
 
 
 def main():
