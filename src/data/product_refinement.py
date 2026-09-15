@@ -774,6 +774,50 @@ def _causal_product_order(
     return _stable_lexicographic_order(leading_coordinates.unbind(1), order)
 
 
+@triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
+def _requested_ancestor_nodes_kernel(
+    parents, seeds, offsets, output, count,
+    STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+    live = row < count
+    begin = tl.load(offsets + row, live, other=0)
+    end = tl.load(offsets + row + 1, live, other=0)
+    length = end - begin
+    node = tl.load(seeds + row * STRIDES[1], live, other=-1)
+    for distance in range(tl.max(length, axis=0)):
+        active = live & (distance < length)
+        tl.store(output + begin + distance, node, active)
+        node = tl.load(
+            parents + node * STRIDES[0],
+            active & (node >= 0) & (distance + 1 < length), other=-1,
+        )
+
+
+def close_product_refinement_nodes(
+    index: ProductRefinementIndex,
+    node_positions: torch.Tensor,
+) -> torch.Tensor:
+    """Close requested nodes through actual CSR parents, including connectors.
+
+    Source stages bound each path length. Scratch storage follows requested
+    paths rather than the complete-node namespace; one device walk emits them
+    before causal coalescing. No full-domain mask or inverse map is constructed.
+    """
+
+    offsets = exclusive_prefix_offsets(index.node_stages.index_select(0, node_positions) + 1)
+    ancestors = torch.empty(
+        int(offsets[-1]), dtype=torch.int64, device=node_positions.device,
+    )
+    if node_positions.shape[0]:
+        _requested_ancestor_nodes_kernel[(triton.cdiv(node_positions.shape[0], 256),)](
+            index.parent_positions, node_positions, offsets, ancestors, node_positions.shape[0],
+            STRIDES=(index.parent_positions.stride(0), node_positions.stride(0)), BLOCK=256,
+        )
+    closed = torch.unique(ancestors, sorted=True)
+    return closed[closed >= 0]
+
+
 def reindex_product_refinement(
     index: ProductRefinementIndex,
     causal_node_positions: torch.Tensor,
@@ -1710,6 +1754,7 @@ __all__ = [
     "plane_morton_order",
     "refinement_schedule_event_rows",
     "reindex_product_refinement",
+    "close_product_refinement_nodes",
     "schedule_morton_ranks",
     "select_ragged_rows",
 ]

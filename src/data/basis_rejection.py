@@ -24,7 +24,7 @@ from .document_lowering import (
     SelectedTaskBasisDocumentLayout,
     TaskBasisGeometryLayout,
 )
-from .product_refinement import reindex_product_refinement
+from .product_refinement import close_product_refinement_nodes, reindex_product_refinement
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
@@ -1623,8 +1623,9 @@ def select_nodes(
     complete: CompleteTaskBasisDocumentLayout,
     causal_node_positions: torch.Tensor,
 ) -> SelectedTaskBasisDocumentLayout:
-    """Induce the selected relation from its closed, ordered node positions."""
+    """Close requested nodes and induce their causally ordered relation."""
 
+    causal_node_positions = close_product_refinement_nodes(complete.topology.index, causal_node_positions)
     topology = complete.topology._replace(
         index=reindex_product_refinement(complete.topology.index, causal_node_positions),
         node_mandatory=complete.topology.node_mandatory.index_select(0, causal_node_positions),
