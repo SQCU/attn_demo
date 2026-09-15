@@ -1594,7 +1594,7 @@ def construct_product_refinement_index(
         ordinals = torch.empty_like(order)
         ordinals.index_copy_(0, order, _ordinals_within_span(node_root_position_parts[part].index_select(0, order)))
         node_ordinal_parts[part] = ordinals
-    del path_ranks, node_representative_parts, child_representatives, representatives, parents, order
+    del path_ranks, node_representative_parts, child_representatives, representatives, parents, order, ordinals
 
     node_root_positions_old = torch.cat(node_root_position_parts)
     node_stages_old = torch.cat(node_stage_parts)
@@ -1647,11 +1647,14 @@ def construct_product_refinement_index(
     node_morton_ordinals = node_ordinals_old.index_select(0, node_order)
     parent_positions = mapped_parents_old.index_select(0, node_order)
     coefficient_nodes = old_to_new.index_select(0, coefficient_nodes_old)
+    del node_root_positions_old, node_source_root_ordinals_old, node_stages_old, node_ordinals_old
+    del parent_positions_old, mapped_parents_old, old_to_new, coefficient_nodes_old
     coefficient_row_positions = torch.argsort(coefficient_nodes, stable=True)
     coefficient_node_positions = coefficient_nodes.index_select(
         0,
         coefficient_row_positions,
     )
+    del coefficient_nodes
     node_coefficient_counts = torch.bincount(
         coefficient_node_positions,
         minlength=node_stages.shape[0],
@@ -1671,19 +1674,17 @@ def construct_product_refinement_index(
     coefficient_row_positions.index_copy_(
         0, tied_positions, tied_rows.index_select(0, tied_order)
     )
+    del tied_positions, tied_rows, tied_order, tied_nodes, node_coefficient_counts
     child_offsets, child_positions = _present_child_relation(
         parent_positions,
         node_morton_ordinals,
     )
-    causal_node_edge_values, causal_node_edge_offsets = select_ragged_rows(
+    old_child_positions = node_order.index_select(0, child_positions)
+    del node_order
+    edge_values, edge_offsets = select_ragged_rows(
         node_edge_values_old,
         node_edge_offsets_old,
-        node_order,
-    )
-    edge_values, edge_offsets = select_ragged_rows(
-        causal_node_edge_values,
-        causal_node_edge_offsets,
-        child_positions,
+        old_child_positions,
     )
     return ProductRefinementIndex(
         root_spans=packed_root_spans,
