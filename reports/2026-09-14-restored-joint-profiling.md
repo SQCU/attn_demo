@@ -413,3 +413,31 @@ complete-node namespace. It uses one ragged allocation extent read and causal
 coalescing rather than a complete-domain Boolean mask or inverse table. Source
 callers no longer need to remember a separate closure call. The selected
 coefficient cost remains distinct from the count of structural nodes.
+
+
+Runtime `15a2431e` completed the repaired sparse comparison on all seven source
+cases. Every compared source identity, row-address, declared-depth, parent,
+child, edge-digit and coefficient-node relation has zero unequal scalars and
+matching shape. The audio case realizes 346 structural nodes for 4,069 requested
+rows instead of enumerating its 4,608,000-row universe; additional PyTorch peak
+allocation during that lowering was 1,515,008 bytes. The other cases used
+1,216,000–2,470,400 additional bytes. These are allocation increments for the
+requested lowerer, with the diagnostic's reference state already resident, not
+whole-process memory or training bandwidth.
+
+A second complete-population run at `15a2431e` also matches all seven full
+layout hashes from `0885156a`. Thus restoring depth and connector closure has
+not changed those complete source declarations. The allocation figure was
+published from the retained measurement JSON through the committed production
+evaluation publisher (`a918ea64`), not by rerunning model computation.
+
+The next migration must preserve the distinction between request-local
+serialization permutations and source-native row identities: the new lowerer's
+permutations index its explicit request. Passing those request-local indices to
+a source as though they were whole-source ordinals would read the wrong
+coefficients. Existing compact selected-value acquisition already retains the
+correct `TaskBasisLayoutSelection` source keys. Training must use that same
+construction for values, graph fields and metadata; full-domain metric
+baselines and source synthesis still need their own correct source-key routing.
+`complete_source_layouts` still allocates an all-position request and remains
+in training preparation, so the larger dense-domain pathology is not yet fixed.

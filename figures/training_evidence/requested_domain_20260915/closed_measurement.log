@@ -1,0 +1,10 @@
+member=haar_dragon documents=1 prefixes=1 classes=4
+member=haar_tinystories documents=1 prefixes=1 classes=16
+member=haar_animatrix_raster documents=1 prefixes=1 classes=7
+member=haar_utena_raster documents=1 prefixes=1 classes=7
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+member=audio_chirplet documents=1 prefixes=1 classes=3
+member=motion_chirplet documents=1 prefixes=1 classes=1
+member=pulse_echo documents=1 prefixes=1 classes=1
+/home/bigboi/attn_demo-runtime-iteration-20260914/figures/training_evidence/requested_domain_20260915/complete_closed.json

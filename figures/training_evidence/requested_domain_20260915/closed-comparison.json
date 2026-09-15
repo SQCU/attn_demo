@@ -1,0 +1,34 @@
+{
+  "before_revision": "0885156a793559f5be8b7ed06997ab756ebafbc4",
+  "after_revision": "15a2431e",
+  "members": [
+    {
+      "source_member": "haar_dragon",
+      "layout_sha256_equal": true
+    },
+    {
+      "source_member": "haar_tinystories",
+      "layout_sha256_equal": true
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "layout_sha256_equal": true
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "layout_sha256_equal": true
+    },
+    {
+      "source_member": "audio_chirplet",
+      "layout_sha256_equal": true
+    },
+    {
+      "source_member": "motion_chirplet",
+      "layout_sha256_equal": true
+    },
+    {
+      "source_member": "pulse_echo",
+      "layout_sha256_equal": true
+    }
+  ]
+}
