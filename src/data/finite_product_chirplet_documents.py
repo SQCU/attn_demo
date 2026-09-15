@@ -1583,7 +1583,6 @@ def _compact_emission_closure_nodes(
     group: AffineGeneratorRun,
     emission: FiniteProductEmission,
     closure_roots: torch.Tensor,
-    closure_stages: torch.Tensor,
     closure_coordinates: torch.Tensor,
     closure_activation_ranks: torch.Tensor,
     coordinate_extents: torch.Tensor,
@@ -1611,21 +1610,16 @@ def _compact_emission_closure_nodes(
                     root_positions, torch.iinfo(torch.int64).max
                 ),
             )
-        case stage:
-            candidate_positions = torch.nonzero(closure_stages.eq(stage)).flatten()
-    if candidate_positions.numel() == 0:
-        return (candidate_positions,) * 3
+    if closure_roots.numel() == 0:
+        return (closure_roots,) * 3
     local_coordinate_parts: list[torch.Tensor] = []
     present = torch.ones(
-        candidate_positions.shape[0],
+        closure_roots.shape[0],
         dtype=torch.bool,
         device=closure_coordinates.device,
     )
     for axis_position, axis in enumerate(emission.coordinate_axes):
-        requested_axis = closure_coordinates[:, axis_position].index_select(
-            0,
-            candidate_positions,
-        )
+        requested_axis = closure_coordinates[:, axis_position].contiguous()
         insertions = torch.searchsorted(axis, requested_axis)
         present &= insertions.lt(axis.shape[0]) & axis.index_select(
             0,
@@ -1641,11 +1635,10 @@ def _compact_emission_closure_nodes(
     # This fixed-stage Cartesian coordinate lookup is injective and preserves
     # that order, so its activation ranks need no second grouping reduction.
     present_positions = torch.nonzero(present).flatten()
-    closure_positions = candidate_positions.index_select(0, present_positions)
     return (
-        closure_roots.index_select(0, closure_positions),
+        closure_roots.index_select(0, present_positions),
         local_ordinals.index_select(0, present_positions),
-        closure_activation_ranks.index_select(0, closure_positions),
+        closure_activation_ranks.index_select(0, present_positions),
     )
 
 
@@ -1852,6 +1845,10 @@ def select_compact_finite_product_task_basis_layout(
         reduce="amin",
         include_self=True,
     )
+    # Stage slices retain the original root/coordinate order within each stage.
+    stage_order = torch.argsort(closure_keys[:, 1], stable=True)
+    closure_keys = closure_keys.index_select(0, stage_order)
+    closure_activation_ranks = closure_activation_ranks.index_select(0, stage_order)
     closure_roots = closure_keys[:, 0]
 
     address_parts: list[torch.Tensor] = []
@@ -1874,7 +1871,9 @@ def select_compact_finite_product_task_basis_layout(
             ).flatten()
             group_keys = closure_keys.index_select(0, group_positions)
             group_roots = group_keys[:, 0]
-            group_stages = group_keys[:, 1]
+            stage_offsets = exclusive_prefix_offsets(torch.bincount(
+                group_keys[:, 1], minlength=maximum_stage + 1,
+            )).to(device="cpu").tolist()
             group_coordinates = group_keys[:, 2:]
             group_activation_ranks = closure_activation_ranks.index_select(0, group_positions)
             for emission_position in range(
@@ -1882,6 +1881,7 @@ def select_compact_finite_product_task_basis_layout(
             ):
                 emission = emissions[emission_position]
                 coordinate_extents = layout.row_index.emissions.coordinate_extents[emission_position]
+                stage_slice = slice(stage_offsets[emission.stage], stage_offsets[emission.stage + 1])
                 (
                     emission_roots,
                     local_nodes,
@@ -1889,10 +1889,9 @@ def select_compact_finite_product_task_basis_layout(
                 ) = _compact_emission_closure_nodes(
                     group,
                     emission,
-                    group_roots,
-                    group_stages,
-                    group_coordinates,
-                    group_activation_ranks,
+                    group_roots[stage_slice],
+                    group_coordinates[stage_slice],
+                    group_activation_ranks[stage_slice],
                     coordinate_extents,
                 )
                 if local_nodes.numel() == 0:
