@@ -696,3 +696,31 @@ and `figures/training_evidence/generator_storage_20260915`. The latter includes
 `comparison.json` against the preceding `fdae53b2` baseline. The remaining source
 cost needs caller attribution, and no restored-mixture training throughput or
 reconstruction-quality result is claimed by these preparation diagnostics.
+
+
+## Constructed loss authority and external source attribution
+
+The backbone and standalone autoembedding trainers both consume
+`task_basis_population_normalized_document_error` through `src/data/header.py`.
+Its normalized execution contains the constructed target, prediction, valid
+lanes and document ownership. Counts come from that packet. No complete-domain
+expansion is required by this coefficient loss. Complete-source reporting and
+support-significance preparation remain separate costs upstream.
+
+Revision `05287609` removes the support objective's inline lane-mask construction
+in favour of `live_scalar_mask`, and hoists invariant target squares and absolute
+values out of its epsilon loop. It preserves the support gates, population law,
+STE and document reduction. The affine correspondence evaluator now uses the
+header's masked float64 row-error reduction instead of an unmasked rectangular
+sum. Revision `e2a31f30` adds observations of the actual shared support objective
+and its output gradients to the existing conditioning evaluation.
+
+The external stack capture at runtime `9d95cab0` completed all seven source
+cases without PyTorch event profiling. Its retained stacks contain 2,045 samples
+inside source preparation: 1,062 at selection and 950 at complete-value
+preparation. Inclusive samples include 723 at finite-product layout selection,
+608 at audio materialization and 478 at audio PCM request compilation. These
+are sampled caller attribution, not independent additive kernel timings or
+optimizer-update measurements. Both selection and complete-value acquisition
+remain material costs. Raw stacks, results and per-frame counts are retained in
+`figures/training_evidence/source_call_attribution_20260915/`.

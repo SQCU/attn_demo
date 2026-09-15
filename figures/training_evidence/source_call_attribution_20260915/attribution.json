@@ -1,0 +1,2087 @@
+{
+  "source_preparation_samples": 2045,
+  "inclusive_frames": [
+    {
+      "name": "<module>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/measure_task_basis_conditioning.py",
+      "line": 651,
+      "samples": 2045
+    },
+    {
+      "name": "main",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/measure_task_basis_conditioning.py",
+      "line": 647,
+      "samples": 2045
+    },
+    {
+      "name": "measure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/measure_task_basis_conditioning.py",
+      "line": 348,
+      "samples": 2045
+    },
+    {
+      "name": "decorate_context",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py",
+      "line": 124,
+      "samples": 2045
+    },
+    {
+      "name": "<genexpr>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1232,
+      "samples": 1062
+    },
+    {
+      "name": "_select_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1231,
+      "samples": 1062
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2052,
+      "samples": 1062
+    },
+    {
+      "name": "_select_source",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1187,
+      "samples": 1060
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2105,
+      "samples": 953
+    },
+    {
+      "name": "_complete_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2022,
+      "samples": 950
+    },
+    {
+      "name": "_fold_complete_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1916,
+      "samples": 880
+    },
+    {
+      "name": "_retain_complete_value_covers",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1950,
+      "samples": 880
+    },
+    {
+      "name": "task_basis_source_complete_value_covers",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1860,
+      "samples": 851
+    },
+    {
+      "name": "materialize_planned_task_basis_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1339,
+      "samples": 844
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1886,
+      "samples": 723
+    },
+    {
+      "name": "materialize_audio_source_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_autoencoding.py",
+      "line": 370,
+      "samples": 608
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1106,
+      "samples": 478
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1654,
+      "samples": 262
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1911,
+      "samples": 261
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 332,
+      "samples": 250
+    },
+    {
+      "name": "_compact_emission_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 308,
+      "samples": 238
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1648,
+      "samples": 217
+    },
+    {
+      "name": "materialize_audio_source_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_autoencoding.py",
+      "line": 384,
+      "samples": 204
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1616,
+      "samples": 197
+    },
+    {
+      "name": "analyze_audio_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1263,
+      "samples": 197
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1526,
+      "samples": 180
+    },
+    {
+      "name": "_fold_complete_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1917,
+      "samples": 65
+    },
+    {
+      "name": "fn",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_jit_internal.py",
+      "line": 635,
+      "samples": 49
+    },
+    {
+      "name": "fn",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_jit_internal.py",
+      "line": 637,
+      "samples": 49
+    },
+    {
+      "name": "accumulate_task_basis_coefficient_metric_baseline_",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 409,
+      "samples": 46
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 727,
+      "samples": 44
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1074,
+      "samples": 41
+    },
+    {
+      "name": "_return_inverse",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 1118,
+      "samples": 38
+    },
+    {
+      "name": "_unique_impl",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 973,
+      "samples": 35
+    },
+    {
+      "name": "materialize_audio_source_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_autoencoding.py",
+      "line": 376,
+      "samples": 32
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 744,
+      "samples": 30
+    },
+    {
+      "name": "butterfly_fold",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar.py",
+      "line": 267,
+      "samples": 29
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1169,
+      "samples": 29
+    },
+    {
+      "name": "lower_declared_document_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py",
+      "line": 662,
+      "samples": 22
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1979,
+      "samples": 22
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1159,
+      "samples": 21
+    },
+    {
+      "name": "accumulate_task_basis_coefficient_metric_baseline_",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 421,
+      "samples": 19
+    },
+    {
+      "name": "_accumulate_normalized_group_histogram_column_",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 173,
+      "samples": 18
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 723,
+      "samples": 18
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 721,
+      "samples": 18
+    },
+    {
+      "name": "_basis_coefficient_target_measure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 308,
+      "samples": 16
+    },
+    {
+      "name": "_basis_coefficient_target_measure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 310,
+      "samples": 16
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 741,
+      "samples": 15
+    },
+    {
+      "name": "task_basis_source_complete_value_covers",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1774,
+      "samples": 14
+    },
+    {
+      "name": "select_basis_row_layout_positions",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_rows.py",
+      "line": 201,
+      "samples": 13
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 740,
+      "samples": 13
+    },
+    {
+      "name": "task_basis_source_complete_value_covers",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1801,
+      "samples": 12
+    },
+    {
+      "name": "_acquire_planned_haar_transform",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1431,
+      "samples": 12
+    },
+    {
+      "name": "accumulate_normalized_group_histogram_counts_",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 132,
+      "samples": 12
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1451,
+      "samples": 12
+    },
+    {
+      "name": "acquire_raster_catalog_haar_transform",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 872,
+      "samples": 11
+    },
+    {
+      "name": "_basis_coefficient_target_measure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 287,
+      "samples": 11
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1645,
+      "samples": 11
+    },
+    {
+      "name": "read_dataset_position_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 909,
+      "samples": 11
+    },
+    {
+      "name": "read_dataset_position_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 883,
+      "samples": 11
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 735,
+      "samples": 11
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1639,
+      "samples": 10
+    },
+    {
+      "name": "_unique_consecutive_impl",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 1053,
+      "samples": 10
+    },
+    {
+      "name": "materialize_raster_catalog_sampled_fields",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 851,
+      "samples": 9
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1425,
+      "samples": 9
+    },
+    {
+      "name": "_consecutive_return_counts",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 1187,
+      "samples": 9
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 734,
+      "samples": 9
+    },
+    {
+      "name": "mixed_radix_ordinals",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 268,
+      "samples": 8
+    },
+    {
+      "name": "bind_configured_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 516,
+      "samples": 7
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2091,
+      "samples": 7
+    },
+    {
+      "name": "_decode_catalog_member",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 751,
+      "samples": 7
+    },
+    {
+      "name": "load",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/PIL/ImageFile.py",
+      "line": 412,
+      "samples": 7
+    },
+    {
+      "name": "accumulate_normalized_group_histogram_counts_",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 140,
+      "samples": 7
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1918,
+      "samples": 7
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1636,
+      "samples": 7
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1615,
+      "samples": 7
+    },
+    {
+      "name": "analyze_audio_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1244,
+      "samples": 7
+    },
+    {
+      "name": "read_dataset_position_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 858,
+      "samples": 7
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1395,
+      "samples": 7
+    },
+    {
+      "name": "_realize_source_acquisition_route",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 541,
+      "samples": 6
+    },
+    {
+      "name": "<lambda>",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 370,
+      "samples": 6
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2075,
+      "samples": 6
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2124,
+      "samples": 6
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2115,
+      "samples": 6
+    },
+    {
+      "name": "materialize_selected_task_basis_documents",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py",
+      "line": 440,
+      "samples": 6
+    },
+    {
+      "name": "select_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_rejection.py",
+      "line": 1580,
+      "samples": 6
+    },
+    {
+      "name": "_packed_stage_edge_digits",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 492,
+      "samples": 6
+    },
+    {
+      "name": "prepare_task_basis_sources",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2082,
+      "samples": 5
+    },
+    {
+      "name": "_compact_emission_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 315,
+      "samples": 5
+    },
+    {
+      "name": "<genexpr>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 316,
+      "samples": 5
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1907,
+      "samples": 5
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1948,
+      "samples": 5
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1940,
+      "samples": 5
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1577,
+      "samples": 5
+    },
+    {
+      "name": "_occupied_coordinate_prefix_runs",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 639,
+      "samples": 5
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 2021,
+      "samples": 5
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 745,
+      "samples": 5
+    },
+    {
+      "name": "_author_tinystories_text",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tinystories_source.py",
+      "line": 728,
+      "samples": 4
+    },
+    {
+      "name": "prepare_tinystories_haar_acquisition",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tinystories_source.py",
+      "line": 207,
+      "samples": 4
+    },
+    {
+      "name": "prepare",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tinystories_source.py",
+      "line": 185,
+      "samples": 4
+    },
+    {
+      "name": "task_basis_encoder_packet",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/model_tensor_packets.py",
+      "line": 247,
+      "samples": 4
+    },
+    {
+      "name": "_fold_complete_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1933,
+      "samples": 4
+    },
+    {
+      "name": "refinement_log_epsilon_rate_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 297,
+      "samples": 4
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1840,
+      "samples": 4
+    },
+    {
+      "name": "_unique_impl",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 965,
+      "samples": 4
+    },
+    {
+      "name": "_compact_emission_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 310,
+      "samples": 4
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 354,
+      "samples": 4
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1642,
+      "samples": 4
+    },
+    {
+      "name": "_packed_stage_event_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 377,
+      "samples": 4
+    },
+    {
+      "name": "_packed_stage_event_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 380,
+      "samples": 4
+    },
+    {
+      "name": "select_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_rejection.py",
+      "line": 1578,
+      "samples": 4
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 728,
+      "samples": 4
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1149,
+      "samples": 4
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1111,
+      "samples": 4
+    },
+    {
+      "name": "launch_metadata",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py",
+      "line": 485,
+      "samples": 3
+    },
+    {
+      "name": "run",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 760,
+      "samples": 3
+    },
+    {
+      "name": "_init_handles",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py",
+      "line": 469,
+      "samples": 3
+    },
+    {
+      "name": "prepare_epsilon_ztc_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/epsilon_ztc_estimator_relation.py",
+      "line": 168,
+      "samples": 3
+    },
+    {
+      "name": "task_basis_source_complete_value_covers",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1816,
+      "samples": 3
+    },
+    {
+      "name": "select_ragged_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 736,
+      "samples": 3
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1934,
+      "samples": 3
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1658,
+      "samples": 3
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1930,
+      "samples": 3
+    },
+    {
+      "name": "_compact_emission_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 314,
+      "samples": 3
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1651,
+      "samples": 3
+    },
+    {
+      "name": "close_product_refinement_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 866,
+      "samples": 3
+    },
+    {
+      "name": "_audio_chirplet_window_spectra",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 242,
+      "samples": 3
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1509,
+      "samples": 3
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1124,
+      "samples": 3
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1530,
+      "samples": 3
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1476,
+      "samples": 3
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1468,
+      "samples": 3
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1511,
+      "samples": 3
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1117,
+      "samples": 3
+    },
+    {
+      "name": "materialize_requested_finite_product_task_basis_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 2119,
+      "samples": 3
+    },
+    {
+      "name": "materialize_planned_task_basis_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1387,
+      "samples": 3
+    },
+    {
+      "name": "analyze_selected_finite_product_chirplets",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1553,
+      "samples": 3
+    },
+    {
+      "name": "_select_source",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1176,
+      "samples": 2
+    },
+    {
+      "name": "select_compact_haar_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py",
+      "line": 1098,
+      "samples": 2
+    },
+    {
+      "name": "_do_compile",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 884,
+      "samples": 2
+    },
+    {
+      "name": "run",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 739,
+      "samples": 2
+    },
+    {
+      "name": "prepare_tinystories_haar_acquisition",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tinystories_source.py",
+      "line": 221,
+      "samples": 2
+    },
+    {
+      "name": "_load",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/sparse_keyed_segmented_reduce.py",
+      "line": 23,
+      "samples": 2
+    },
+    {
+      "name": "ensure_candidate_capacity",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/text_native_coverage_triton.py",
+      "line": 123,
+      "samples": 2
+    },
+    {
+      "name": "sparse_keyed_segmented_reduction_workspace",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/sparse_keyed_segmented_reduce.py",
+      "line": 36,
+      "samples": 2
+    },
+    {
+      "name": "ensure_built",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 2458,
+      "samples": 2
+    },
+    {
+      "name": "bind_working_set_capacity",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/text_native_coverage_triton.py",
+      "line": 137,
+      "samples": 2
+    },
+    {
+      "name": "_complete_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2009,
+      "samples": 2
+    },
+    {
+      "name": "intrinsic_refinement_field",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 362,
+      "samples": 2
+    },
+    {
+      "name": "task_basis_encoder_packet",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/model_tensor_packets.py",
+      "line": 229,
+      "samples": 2
+    },
+    {
+      "name": "_bind_sparse_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 451,
+      "samples": 2
+    },
+    {
+      "name": "materialize_raster_catalog_sampled_fields",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 854,
+      "samples": 2
+    },
+    {
+      "name": "_select_planned_haar_transform_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1464,
+      "samples": 2
+    },
+    {
+      "name": "select_packed_haar_transform_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar.py",
+      "line": 672,
+      "samples": 2
+    },
+    {
+      "name": "coefficient_support",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py",
+      "line": 510,
+      "samples": 2
+    },
+    {
+      "name": "complete_task_basis_documents_from_row_energy",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py",
+      "line": 560,
+      "samples": 2
+    },
+    {
+      "name": "_decode_catalog_member",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 764,
+      "samples": 2
+    },
+    {
+      "name": "_basis_coefficient_target_measure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 288,
+      "samples": 2
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1638,
+      "samples": 2
+    },
+    {
+      "name": "mixed_radix_ordinals",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 259,
+      "samples": 2
+    },
+    {
+      "name": "mixed_radix_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 243,
+      "samples": 2
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 338,
+      "samples": 2
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1641,
+      "samples": 2
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1897,
+      "samples": 2
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 350,
+      "samples": 2
+    },
+    {
+      "name": "mixed_radix_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 242,
+      "samples": 2
+    },
+    {
+      "name": "_present_child_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 755,
+      "samples": 2
+    },
+    {
+      "name": "reindex_product_refinement",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 902,
+      "samples": 2
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1470,
+      "samples": 2
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1143,
+      "samples": 2
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1125,
+      "samples": 2
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 717,
+      "samples": 2
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1134,
+      "samples": 2
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1122,
+      "samples": 2
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1519,
+      "samples": 2
+    },
+    {
+      "name": "audio_chirplet_demodulations",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_types.py",
+      "line": 58,
+      "samples": 2
+    },
+    {
+      "name": "_audio_chirplet_window_spectra",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 230,
+      "samples": 2
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1141,
+      "samples": 2
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1471,
+      "samples": 2
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1177,
+      "samples": 2
+    },
+    {
+      "name": "reindex_product_refinement",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 916,
+      "samples": 2
+    },
+    {
+      "name": "materialize_planned_task_basis_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1369,
+      "samples": 2
+    },
+    {
+      "name": "compile_finite_product_task_basis_source_blocks",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 2097,
+      "samples": 2
+    },
+    {
+      "name": "_analyze_blocks",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1201,
+      "samples": 2
+    },
+    {
+      "name": "_chirp_phase",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1124,
+      "samples": 2
+    },
+    {
+      "name": "_mandatory_haar_paths",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py",
+      "line": 999,
+      "samples": 1
+    },
+    {
+      "name": "_haar_closure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py",
+      "line": 1056,
+      "samples": 1
+    },
+    {
+      "name": "_coalesce_haar_paths",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py",
+      "line": 963,
+      "samples": 1
+    },
+    {
+      "name": "_haar_closure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py",
+      "line": 1084,
+      "samples": 1
+    },
+    {
+      "name": "_haar_row_roots",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py",
+      "line": 814,
+      "samples": 1
+    },
+    {
+      "name": "author_text_scene",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/sparse_renderers/text.py",
+      "line": 229,
+      "samples": 1
+    },
+    {
+      "name": "author_text_scene",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/sparse_renderers/text.py",
+      "line": 242,
+      "samples": 1
+    },
+    {
+      "name": "compile",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py",
+      "line": 270,
+      "samples": 1
+    },
+    {
+      "name": "author_text_scene",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/sparse_renderers/text.py",
+      "line": 269,
+      "samples": 1
+    },
+    {
+      "name": "__init__",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py",
+      "line": 424,
+      "samples": 1
+    },
+    {
+      "name": "hash",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py",
+      "line": 75,
+      "samples": 1
+    },
+    {
+      "name": "visit_Attribute",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 186,
+      "samples": 1
+    },
+    {
+      "name": "visit_Assign",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 253,
+      "samples": 1
+    },
+    {
+      "name": "compile",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/compiler/compiler.py",
+      "line": 246,
+      "samples": 1
+    },
+    {
+      "name": "visit_Name",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 160,
+      "samples": 1
+    },
+    {
+      "name": "get_cache_key",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/cache.py",
+      "line": 316,
+      "samples": 1
+    },
+    {
+      "name": "visit_FunctionDef",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 199,
+      "samples": 1
+    },
+    {
+      "name": "author_text_scene",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/sparse_renderers/text.py",
+      "line": 305,
+      "samples": 1
+    },
+    {
+      "name": "cache_key",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 511,
+      "samples": 1
+    },
+    {
+      "name": "<genexpr>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 1794,
+      "samples": 1
+    },
+    {
+      "name": "_canonical_flag_for_hash",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 1597,
+      "samples": 1
+    },
+    {
+      "name": "_artifact_source_hash",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 1793,
+      "samples": 1
+    },
+    {
+      "name": "_artifact_source_hash",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 1810,
+      "samples": 1
+    },
+    {
+      "name": "_grouped_moe_source_location",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 214,
+      "samples": 1
+    },
+    {
+      "name": "<genexpr>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 1811,
+      "samples": 1
+    },
+    {
+      "name": "_canonical_flag_for_hash",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 1601,
+      "samples": 1
+    },
+    {
+      "name": "_grouped_moe_source_root",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/_build.py",
+      "line": 233,
+      "samples": 1
+    },
+    {
+      "name": "_complete_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 2004,
+      "samples": 1
+    },
+    {
+      "name": "prepare_epsilon_ztc_inference_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/epsilon_ztc_estimator_relation.py",
+      "line": 251,
+      "samples": 1
+    },
+    {
+      "name": "_bind_sparse_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 477,
+      "samples": 1
+    },
+    {
+      "name": "packed_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 176,
+      "samples": 1
+    },
+    {
+      "name": "_acquire_staging",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 147,
+      "samples": 1
+    },
+    {
+      "name": "packed_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 189,
+      "samples": 1
+    },
+    {
+      "name": "run",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 708,
+      "samples": 1
+    },
+    {
+      "name": "packed_haar_transform",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar.py",
+      "line": 635,
+      "samples": 1
+    },
+    {
+      "name": "_analyze_packed_haar_sampled_fields",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar.py",
+      "line": 597,
+      "samples": 1
+    },
+    {
+      "name": "acquire_raster_catalog_haar_transform",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/raster_catalog_source.py",
+      "line": 871,
+      "samples": 1
+    },
+    {
+      "name": "__call__",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 1110,
+      "samples": 1
+    },
+    {
+      "name": "live_row_energy",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_rows.py",
+      "line": 257,
+      "samples": 1
+    },
+    {
+      "name": "_fold_complete_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1927,
+      "samples": 1
+    },
+    {
+      "name": "__call__",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/triton/runtime/jit.py",
+      "line": 1113,
+      "samples": 1
+    },
+    {
+      "name": "pack_basis_geometry",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_geometry.py",
+      "line": 131,
+      "samples": 1
+    },
+    {
+      "name": "refinement_subtree_maximum",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 203,
+      "samples": 1
+    },
+    {
+      "name": "complete_task_basis_documents_from_row_energy",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py",
+      "line": 580,
+      "samples": 1
+    },
+    {
+      "name": "critical_epsilon_field",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 118,
+      "samples": 1
+    },
+    {
+      "name": "log_epsilon_rate_curve",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 167,
+      "samples": 1
+    },
+    {
+      "name": "log_epsilon_rate_curve",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 174,
+      "samples": 1
+    },
+    {
+      "name": "prepare_epsilon_ztc_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/epsilon_ztc_estimator_relation.py",
+      "line": 167,
+      "samples": 1
+    },
+    {
+      "name": "reindex_product_refinement",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 907,
+      "samples": 1
+    },
+    {
+      "name": "_edge_digits_for_old_children",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 801,
+      "samples": 1
+    },
+    {
+      "name": "_bind_sparse_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 453,
+      "samples": 1
+    },
+    {
+      "name": "tobytes",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/PIL/Image.py",
+      "line": 889,
+      "samples": 1
+    },
+    {
+      "name": "select_basis_row_layout_positions",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_rows.py",
+      "line": 205,
+      "samples": 1
+    },
+    {
+      "name": "_select_planned_haar_transform_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1459,
+      "samples": 1
+    },
+    {
+      "name": "_basis_coefficient_target_measure",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 302,
+      "samples": 1
+    },
+    {
+      "name": "prepare_epsilon_ztc_inference_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/epsilon_ztc_estimator_relation.py",
+      "line": 322,
+      "samples": 1
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1610,
+      "samples": 1
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 353,
+      "samples": 1
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1657,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1947,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1943,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1919,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1900,
+      "samples": 1
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1655,
+      "samples": 1
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1659,
+      "samples": 1
+    },
+    {
+      "name": "mixed_radix_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 240,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1950,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1901,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1951,
+      "samples": 1
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 352,
+      "samples": 1
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1592,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1946,
+      "samples": 1
+    },
+    {
+      "name": "_compact_emission_closure_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1622,
+      "samples": 1
+    },
+    {
+      "name": "lower_compact_finite_product_emission_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 347,
+      "samples": 1
+    },
+    {
+      "name": "_packed_stage_edge_digits",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 511,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1575,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1752,
+      "samples": 1
+    },
+    {
+      "name": "select_activation_rank_node_budget",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_rejection.py",
+      "line": 1222,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 2012,
+      "samples": 1
+    },
+    {
+      "name": "close_product_refinement_nodes",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 865,
+      "samples": 1
+    },
+    {
+      "name": "_return_output",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 1102,
+      "samples": 1
+    },
+    {
+      "name": "_bind_sparse_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 471,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1100,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 720,
+      "samples": 1
+    },
+    {
+      "name": "_audio_chirplet_window_spectra",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 225,
+      "samples": 1
+    },
+    {
+      "name": "audio_chirplet_window_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_types.py",
+      "line": 34,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1119,
+      "samples": 1
+    },
+    {
+      "name": "_accumulate_normalized_group_histogram_column_",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/task_metric_relation.py",
+      "line": 165,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1152,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 750,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 738,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 710,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1083,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1167,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1130,
+      "samples": 1
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1400,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1116,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1176,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 763,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 762,
+      "samples": 1
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1528,
+      "samples": 1
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1510,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 711,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 714,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1091,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 751,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1105,
+      "samples": 1
+    },
+    {
+      "name": "<genexpr>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 930,
+      "samples": 1
+    },
+    {
+      "name": "read_dataset_position_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 922,
+      "samples": 1
+    },
+    {
+      "name": "_audio_chirplet_window_spectra",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 244,
+      "samples": 1
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1525,
+      "samples": 1
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1508,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1180,
+      "samples": 1
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1416,
+      "samples": 1
+    },
+    {
+      "name": "compile_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1477,
+      "samples": 1
+    },
+    {
+      "name": "read_dataset_position_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 895,
+      "samples": 1
+    },
+    {
+      "name": "_forward_finite_product_pyramid",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 718,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1099,
+      "samples": 1
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1537,
+      "samples": 1
+    },
+    {
+      "name": "evaluate_finite_product_value_plan",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1538,
+      "samples": 1
+    },
+    {
+      "name": "compile_audio_pcm_request",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py",
+      "line": 1118,
+      "samples": 1
+    },
+    {
+      "name": "_validated_range_destination",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 753,
+      "samples": 1
+    },
+    {
+      "name": "cpu_tensor_byte_view",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 453,
+      "samples": 1
+    },
+    {
+      "name": "<genexpr>",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 783,
+      "samples": 1
+    },
+    {
+      "name": "read_dataset_ranges",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 782,
+      "samples": 1
+    },
+    {
+      "name": "read_dataset_position_rows",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py",
+      "line": 933,
+      "samples": 1
+    },
+    {
+      "name": "pack_basis_geometry",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_geometry.py",
+      "line": 188,
+      "samples": 1
+    },
+    {
+      "name": "refinement_log_epsilon_rate_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 305,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1825,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1958,
+      "samples": 1
+    },
+    {
+      "name": "_packed_schedule_suffix_divisors",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 348,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1550,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1561,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1605,
+      "samples": 1
+    },
+    {
+      "name": "_stable_ragged_lexicographic_order",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 664,
+      "samples": 1
+    },
+    {
+      "name": "_causal_product_order",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 816,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1690,
+      "samples": 1
+    },
+    {
+      "name": "_present_child_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 749,
+      "samples": 1
+    },
+    {
+      "name": "reindex_product_refinement",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 911,
+      "samples": 1
+    },
+    {
+      "name": "_bind_sparse_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 452,
+      "samples": 1
+    },
+    {
+      "name": "compile_finite_product_source_blocks",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 965,
+      "samples": 1
+    },
+    {
+      "name": "acquire_requested_motion_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/motion_chirplet_source_documents.py",
+      "line": 264,
+      "samples": 1
+    },
+    {
+      "name": "materialize_planned_task_basis_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1375,
+      "samples": 1
+    },
+    {
+      "name": "packed_owner_ids",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/source_sampling.py",
+      "line": 262,
+      "samples": 1
+    },
+    {
+      "name": "_packed_motion_field_positions",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/motion_chirplet_source_documents.py",
+      "line": 207,
+      "samples": 1
+    },
+    {
+      "name": "_analyze_blocks",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 1213,
+      "samples": 1
+    },
+    {
+      "name": "complete_task_basis_documents_from_row_energy",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py",
+      "line": 571,
+      "samples": 1
+    },
+    {
+      "name": "log_epsilon_rate_curve",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 205,
+      "samples": 1
+    },
+    {
+      "name": "refinement_log_epsilon_rate_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 302,
+      "samples": 1
+    },
+    {
+      "name": "select_compact_finite_product_task_basis_layout",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet_documents.py",
+      "line": 1927,
+      "samples": 1
+    },
+    {
+      "name": "mixed_radix_coordinates",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 241,
+      "samples": 1
+    },
+    {
+      "name": "_packed_stage_event_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 389,
+      "samples": 1
+    },
+    {
+      "name": "construct_product_refinement_index",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py",
+      "line": 1758,
+      "samples": 1
+    },
+    {
+      "name": "_bind_sparse_coefficient_preconditioning",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/coefficient_population_preconditioning.py",
+      "line": 454,
+      "samples": 1
+    },
+    {
+      "name": "compile_finite_product_source_blocks",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/finite_product_chirplet.py",
+      "line": 933,
+      "samples": 1
+    },
+    {
+      "name": "_consecutive_return_inverse",
+      "file": "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/functional.py",
+      "line": 1223,
+      "samples": 1
+    },
+    {
+      "name": "materialize_planned_task_basis_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py",
+      "line": 1381,
+      "samples": 1
+    },
+    {
+      "name": "coordinate_uniforms",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/source_sampling.py",
+      "line": 199,
+      "samples": 1
+    },
+    {
+      "name": "_packed_pulse_echo_field_positions",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/pulse_echo_source_documents.py",
+      "line": 529,
+      "samples": 1
+    },
+    {
+      "name": "acquire_requested_pulse_echo_source_values",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/pulse_echo_source_documents.py",
+      "line": 564,
+      "samples": 1
+    },
+    {
+      "name": "log_epsilon_rate_curve",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/basis_refinement_graph.py",
+      "line": 202,
+      "samples": 1
+    },
+    {
+      "name": "prepare_epsilon_ztc_inference_relation",
+      "file": "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/epsilon_ztc_estimator_relation.py",
+      "line": 291,
+      "samples": 1
+    }
+  ]
+}
