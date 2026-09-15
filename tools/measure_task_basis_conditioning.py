@@ -382,8 +382,17 @@ def measure(args):
             domain_correspondence = _requested_domain_correspondence(
                 population.plan, layout.complete, prepared.packed.encoder, session.device,
             )
+            torch.cuda.synchronize(session.device)
+            metadata_allocated_before = torch.cuda.memory_allocated(session.device)
+            torch.cuda.reset_peak_memory_stats(session.device)
+            metadata_started = perf_counter()
             encoding = prepare_task_basis_document_encoding(
                 model, prepared.packed)
+            torch.cuda.synchronize(session.device)
+            metadata_encoding_seconds = perf_counter() - metadata_started
+            metadata_encoding_peak_bytes = (
+                torch.cuda.max_memory_allocated(session.device) - metadata_allocated_before
+            )
             workspace = task_basis_document_execution_workspace(
                 model, encoding)
             acquisition = task_basis_acquisition_workspace(prepared)
@@ -575,6 +584,8 @@ def measure(args):
                 'patch_and_metadata_correspondence': correspondence,
                 'requested_domain_correspondence': domain_correspondence,
                 'metadata_token_counts': encoding.document.metadata_tokens.document_token_offsets.diff().cpu().tolist(),
+                'metadata_encoding_seconds': metadata_encoding_seconds,
+                'metadata_encoding_additional_peak_bytes': metadata_encoding_peak_bytes,
                 'geometry_token_counts': encoding.document.metadata_tokens.geometry_token_counts.cpu().tolist(),
                 'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
                 'decoder_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
