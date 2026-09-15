@@ -14,8 +14,7 @@ retain every basis coordinate used by synthesis and metrics, while refinement
 coordinates name only the support product used by Morton/causal lowering. No
 tensor value, rank, tag, or statistic selects those meanings.
 
-All documents are canonicalized in one document-primary complete-address
-relation. One packed occupied product-refinement index is then constructed
+One packed occupied product-refinement index is constructed directly
 from their explicit root-span positions, ragged refinement coordinates, and
 literal schedules. That index establishes the sole causal serialization of
 coefficient rows and global graph-node positions.
@@ -54,7 +53,6 @@ from .product_refinement import (
     pack_product_refinement_indices,
     construct_product_refinement_index,
     lexicographic_relation_order,
-    select_ragged_rows,
     source_order_values,
 )
 
@@ -652,45 +650,19 @@ def lower_declared_document_layout(
         dtype=torch.int64,
         device=coefficients.addresses.device,
     )
-    coefficient_documents = packed_owner_ids(coefficients.document_offsets)
-    address_order = lexicographic_relation_order(coefficients.addresses)
-    canonical_input_positions = address_order.index_select(
-        0,
-        torch.argsort(
-            coefficient_documents.index_select(0, address_order),
-            stable=True,
-        ),
-    )
-    canonical_addresses = coefficients.addresses.index_select(
-        0,
-        canonical_input_positions,
-    )
-    (
-        canonical_refinement_coordinate_values,
-        canonical_refinement_coordinate_offsets,
-    ) = select_ragged_rows(
-        coefficients.refinement_coordinate_values,
-        coefficients.refinement_coordinate_offsets,
-        canonical_input_positions,
-    )
     canonical_events, packed_schedules = _packed_declared_schedules(
         geometry.refinement_schedule
     )
     packed_index = construct_product_refinement_index(
-        coefficients.root_span_positions.index_select(
-            0,
-            canonical_input_positions,
-        ),
+        coefficients.root_span_positions,
         root_spans,
-        canonical_refinement_coordinate_values,
-        canonical_refinement_coordinate_offsets,
-        coefficients.refinement_stages.index_select(
-            0,
-            canonical_input_positions,
-        ),
+        coefficients.refinement_coordinate_values,
+        coefficients.refinement_coordinate_offsets,
+        coefficients.refinement_stages,
         packed_schedules,
         geometry.axis_geometry.document_offsets.diff(),
         declared_stage_counts,
+        coefficients.addresses,
     )
     serialized_positions = packed_index.coefficient_row_positions
     serialized_nodes = packed_index.coefficient_node_positions
@@ -723,7 +695,7 @@ def lower_declared_document_layout(
         include_self=True,
     )
     rows = PackedBasisRowLayout(
-        addresses=canonical_addresses.index_select(0, serialized_positions),
+        addresses=coefficients.addresses.index_select(0, serialized_positions),
         root_span_positions=serialized_roots,
         refinement_stages=serialized_stages,
         refinement_node_positions=serialized_nodes,
@@ -745,10 +717,7 @@ def lower_declared_document_layout(
             document_maximum_refinement_stages
         ),
     )
-    serialized_input_row_positions = canonical_input_positions.index_select(
-        0,
-        serialized_positions,
-    )
+    serialized_input_row_positions = serialized_positions
     input_serialized_row_positions = torch.empty_like(
         serialized_input_row_positions
     )

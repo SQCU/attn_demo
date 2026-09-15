@@ -1377,14 +1377,17 @@ def construct_product_refinement_index(
     schedules: PackedProductRefinementSchedules,
     axis_counts: torch.Tensor,
     declared_stage_counts: torch.Tensor,
+    coefficient_addresses: torch.Tensor,
 ) -> ProductRefinementIndex:
     """Construct one packed occupied prefix forest for ragged documents.
 
     ``coefficient_root_span_positions`` maps input coefficient rows to the
     explicit ``root_spans`` relation.  Lower coordinate digits are ignored for
     a coefficient at an earlier stage.  Duplicate rows may share a graph node;
-    their stable input order is retained beneath the declared causal/Morton
-    keys through ``coefficient_row_positions``. Refinement coordinates remain
+    their address order breaks ties beneath the declared causal/Morton keys.
+    Only rows sharing a node need that address sort; neither source addresses
+    nor refinement coordinates are globally copied into a preliminary order.
+    Refinement coordinates remain
     row-offset-framed and schedules retain exact document-local event
     namespaces; high-water tensors below are bounded schedule scratch only.
     """
@@ -1465,6 +1468,10 @@ def construct_product_refinement_index(
         event_capacity=event_capacity,
         digit_ordinal_count=digit_ordinal_count,
     )
+    stage_event_capacities = torch.bincount(
+        event_documents * maximum_stage + packed_schedules.event_stages,
+        minlength=document_count * maximum_stage,
+    ).reshape(document_count, maximum_stage).amax(0).to(device="cpu").tolist()
 
     node_root_position_parts: list[torch.Tensor] = []
     node_stage_parts: list[torch.Tensor] = []
@@ -1504,7 +1511,7 @@ def construct_product_refinement_index(
             event_documents,
             event_local_positions,
             document_count=document_count,
-            event_capacity=event_capacity,
+            event_capacity=0 if stage == 0 else stage_event_capacities[stage - 1],
         )
         representatives = occupied.representative_coefficient_positions
         count = representatives.shape[0]
@@ -1542,7 +1549,7 @@ def construct_product_refinement_index(
                         event_documents,
                         event_local_positions,
                         document_count=document_count,
-                        event_capacity=event_capacity,
+                        event_capacity=stage_event_capacities[stage - 1],
                     )
                 )
                 node_edge_value_parts.append(
@@ -1621,11 +1628,24 @@ def construct_product_refinement_index(
         0,
         coefficient_row_positions,
     )
-    node_coefficient_offsets = exclusive_prefix_offsets(
-        torch.bincount(
-            coefficient_node_positions,
-            minlength=node_stages.shape[0],
-        )
+    node_coefficient_counts = torch.bincount(
+        coefficient_node_positions,
+        minlength=node_stages.shape[0],
+    )
+    node_coefficient_offsets = exclusive_prefix_offsets(node_coefficient_counts)
+    tied_positions = torch.nonzero(
+        node_coefficient_counts.index_select(0, coefficient_node_positions) > 1
+    ).flatten()
+    tied_rows = coefficient_row_positions.index_select(0, tied_positions)
+    tied_order = lexicographic_relation_order(
+        coefficient_addresses.index_select(0, tied_rows)
+    )
+    tied_nodes = coefficient_node_positions.index_select(0, tied_positions)
+    tied_order = tied_order.index_select(
+        0, torch.argsort(tied_nodes.index_select(0, tied_order), stable=True)
+    )
+    coefficient_row_positions.index_copy_(
+        0, tied_positions, tied_rows.index_select(0, tied_order)
     )
     child_offsets, child_positions = _present_child_relation(
         parent_positions,

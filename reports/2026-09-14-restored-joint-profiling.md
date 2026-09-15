@@ -86,3 +86,38 @@ different coordinates; its uniform sampling law and full target are retained.
 This is not an exact selected-input pairing with the former storage order.
 The subsequent unprofiled run uses `joint_iteration_affine_audio_20260914`.
 Runtime validation of the source compression and training remains outstanding.
+
+The unprofiled runtime `26bb266f` reached Haar layout lowering, then failed
+before any backbone execution. The retained
+`joint_iteration_affine_audio_20260914/run.log` records 111.84 GiB process
+memory (102.78 GiB allocated by PyTorch) and a failed 3.37 GiB allocation in
+the complete-address lexicographic sort. No optimizer update completed.
+
+This is a layout/dataflow regression, not evidence of two interchangeable
+Haar transforms. `haar.py` owns sampled-field analysis/synthesis;
+`text_requested_haar.py` evaluates requested coefficients from the typeset
+text source using shared Haar weights. `haar_coefficient_source.py` owns the
+compact layout, unranking and selection. The unconditional training call to
+`complete_source_layouts` expands that compact authority before selection.
+Commit `3ef8702c` introduced this compact-to-complete bridge on September 3;
+the global address canonicalization it invokes dates to `f6a4d3d8` on
+September 1. Centralized imports did not remove the eager execution strategy.
+
+The current correction removes preliminary global address ordering and the
+copies of addresses, refinement coordinates, roots and stages into that
+order. The shared product-refinement constructor now resolves address ties
+only among coefficients sharing the same causal graph node. Unique-node
+rows require no address sort. Source-row positions flow directly through the
+graph serialization permutation and its inverse; address tie-breaking remains
+part of the same shared ordering owner.
+
+It also replaces whole-document event bounds inside each graph-stage loop
+with the maximum declared event count for that stage. This removes sorting
+of absent event columns and repeated empty digit extraction. The compact
+per-stage counts cross to the host once, rather than synchronizing per stage.
+
+These changes do **not** yet make full training compact. The complete Haar
+row expansion, complete graph and complete decoder patch relation still
+exist. Eliminating those dependencies is outstanding; moving an expansion
+into a shared module does not satisfy that requirement, and removing full
+target rows or reducing TinyStories content would change the task.

@@ -1,0 +1,45 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+[W915 01:47:35.980636462 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 14480834560 bytes (free: 12534153216, total: 150109880320).
+[W915 01:47:36.453865244 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 7241465856 bytes (free: 727187456, total: 150109880320).
+[W915 01:47:37.283215739 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 3621781504 bytes (free: 733478912, total: 150109880320).
+[W915 01:47:37.283522669 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 3621781504 bytes (free: 733478912, total: 150109880320).
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/run_sit_task_basis_training.py", line 30, in run_task_basis_training
+    train_autoencoder(loaded_configuration)
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 515, in train
+    logical_update = _gradient_accumulation_update(
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 335, in _gradient_accumulation_update
+    packed_cover = prepare_task_basis_autoencoding_microbatch(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 385, in prepare_task_basis_autoencoding_microbatch
+    layouts = complete_source_layouts(
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 491, in complete_source_layouts
+    complete = tuple(complete_task_basis_source_layout(plan) for plan in plans)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 491, in <genexpr>
+    complete = tuple(complete_task_basis_source_layout(plan) for plan in plans)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 892, in complete_task_basis_source_layout
+    return compile_explicit_haar_task_basis_layout(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/haar_coefficient_source.py", line 1363, in compile_explicit_haar_task_basis_layout
+    prepared = lower_declared_document_layout(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/document_lowering.py", line 656, in lower_declared_document_layout
+    address_order = lexicographic_relation_order(coefficients.addresses)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py", line 228, in lexicographic_relation_order
+    return _stable_lexicographic_order(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/product_refinement.py", line 146, in _stable_lexicographic_order
+    values[:, column].index_select(0, refined),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 3.37 GiB. GPU 0 has a total capacity of 139.80 GiB of which 699.50 MiB is free. Process 1373615 has 27.16 GiB memory in use. Including non-PyTorch memory, this process has 111.84 GiB memory in use. Of the allocated memory 102.78 GiB is allocated by PyTorch, and 8.39 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)
