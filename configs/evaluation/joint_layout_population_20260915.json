@@ -1,0 +1,16 @@
+{
+  "imports": [{"merge": "configs/joint_iteration_single_haar_rows_20260915.json"}],
+  "population": {
+    "evaluation": {
+      "members": {
+        "haar_dragon": {"source_identities": [5000000]},
+        "haar_tinystories": {"source_identities": [859]},
+        "haar_animatrix_raster": {"source_identities": [0]},
+        "haar_utena_raster": {"source_identities": [0]},
+        "audio_chirplet": {"source_identities": [6000000]},
+        "motion_chirplet": {"source_identities": [10000000]},
+        "pulse_echo": {"source_identities": [8000000]}
+      }
+    }
+  }
+}

@@ -8,6 +8,8 @@ layout, its source-declared statistical coordinates, and bounded value spans.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import hashlib
+from time import perf_counter
 from typing import NamedTuple
 
 import torch
@@ -66,6 +68,29 @@ class RetainedSourceCoefficientPopulation(NamedTuple):
     source_member: str
     source_identities: tuple[int, ...]
     identity_prefixes: tuple[PopulationIdentityPrefix, ...]
+    layout_measurements: tuple[dict[str, object], ...]
+
+
+def _layout_digest(layout) -> str:
+    """Content identity of source rows, metadata, permutations and exact CSR."""
+
+    digest = hashlib.sha256()
+    pending = [layout.topology.node_mandatory, layout.prepared]
+    while pending:
+        value = pending.pop()
+        match value:
+            case torch.Tensor():
+                digest.update(f"{value.dtype}:{tuple(value.shape)};".encode())
+                host = value.detach().contiguous().view(torch.uint8).cpu().numpy()
+                digest.update(memoryview(host).cast("B"))
+            case tuple():
+                digest.update(f"{type(value).__name__}:{len(value)};".encode())
+                pending.extend(reversed(value))
+            case int():
+                digest.update(f"int:{value};".encode())
+            case unsupported:
+                raise TypeError(f"unsupported layout measurement value {type(unsupported)}")
+    return digest.hexdigest()
 
 
 def _coefficient_population_span_moments(
@@ -315,6 +340,7 @@ def measure_task_basis_source_coefficient_population(
     )
     next_prefix_ordinal = 0
     retained_prefixes = []
+    layout_measurements = []
     cumulative_moments = None
     layout_template_cache = TaskBasisDocumentLayoutTemplateCache(
         documents_per_pack
@@ -335,6 +361,11 @@ def measure_task_basis_source_coefficient_population(
                 identities[document_begin:document_limit],
                 layout_template_cache=layout_template_cache,
             )
+            # Explicit population diagnostics own synchronization and timing;
+            # this observer does not run in training or source preparation.
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+            layout_started = perf_counter()
             routed_layout = complete_source_layouts(
                 (planned,),
                 acquisition_partitions(
@@ -343,6 +374,13 @@ def measure_task_basis_source_coefficient_population(
                     device,
                 ),
             )[0]
+            torch.cuda.synchronize(device)
+            layout_measurements.append({
+                "source_identities": list(identities[document_begin:document_limit]),
+                "lowering_seconds": perf_counter() - layout_started,
+                "peak_allocated_bytes": torch.cuda.max_memory_allocated(device),
+                "layout_sha256": _layout_digest(routed_layout.complete),
+            })
             complete_layout = routed_layout.complete
             task_source = TaskBasisSource(member, source, planned)
             layout = complete_layout.prepared.rows
@@ -422,6 +460,7 @@ def measure_task_basis_source_coefficient_population(
         member.name,
         identities,
         tuple(retained_prefixes),
+        tuple(layout_measurements),
     )
 
 
@@ -448,6 +487,7 @@ def coefficient_population_measurement_receipt(
             {
                 "source_member": population.source_member,
                 "source_identities": list(population.source_identities),
+                "layout_measurements": list(population.layout_measurements),
                 "identity_prefixes": [
                     {
                         "source_identity_count": prefix.source_identity_count,
