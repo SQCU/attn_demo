@@ -23,7 +23,7 @@ from .basis_rows import (
     PackedBasisRefinementTopology,
 )
 from .product_refinement import (
-    bounded_maximum_stage,
+    refinement_subtree_maximum,
     ProductRefinementIndex,
 )
 from .source_sampling import exclusive_prefix_offsets
@@ -62,28 +62,6 @@ class LogEpsilonRateCurve(NamedTuple):
     achieved_coefficient_rows: torch.Tensor
     upper_log_epsilon: torch.Tensor
     observed: torch.Tensor
-
-
-def critical_refinement_field(
-    own_log_epsilon: torch.Tensor,
-    parent_positions: torch.Tensor,
-    node_stages: torch.Tensor,
-) -> torch.Tensor:
-    """Compute every node's maximum descendant transition coordinate."""
-
-    critical = own_log_epsilon.clone()
-    maximum_stage = bounded_maximum_stage(node_stages)
-    for stage in reversed(range(1, maximum_stage + 1)):
-        children = torch.nonzero(node_stages.eq(stage)).flatten()
-        parents = parent_positions.index_select(0, children)
-        critical.scatter_reduce_(
-            0,
-            parents,
-            critical.index_select(0, children),
-            reduce="amax",
-            include_self=True,
-        )
-    return critical
 
 
 def refinement_topology(
@@ -136,40 +114,8 @@ def critical_epsilon_field(
         include_self=True,
     )
     return PackedBasisCriticalEpsilonField(
-        critical_refinement_field(
-            own_log_epsilon,
-            index.parent_positions,
-            index.node_stages,
-        )
+        refinement_subtree_maximum(own_log_epsilon, index)
     )
-
-
-def _ancestor_closed_node_mask(
-    index: ProductRefinementIndex,
-    retained: torch.Tensor,
-) -> torch.Tensor:
-    """Close one node mask through the canonical parent relation."""
-
-    maximum_stage = bounded_maximum_stage(index.node_stages)
-    for stage in reversed(range(1, maximum_stage + 1)):
-        selected = torch.nonzero(
-            index.node_stages.eq(stage) & retained
-        ).flatten()
-        retained[
-            index.parent_positions.index_select(0, selected)
-        ] = True
-    return retained
-
-
-def _minimum_retained_node_mask(
-    topology: PackedBasisRefinementTopology,
-) -> torch.Tensor:
-    """Return roots plus the ancestor closure of source-mandatory nodes."""
-
-    index = topology.index
-    retained = topology.node_mandatory.clone()
-    retained[index.parent_positions < 0] = True
-    return _ancestor_closed_node_mask(index, retained)
 
 
 def close_refinement_node_mask(
@@ -183,8 +129,9 @@ def close_refinement_node_mask(
     """
 
     index = topology.index
-    raw_retained = _minimum_retained_node_mask(topology) | retained_nodes
-    return _ancestor_closed_node_mask(index, raw_retained)
+    raw_retained = topology.node_mandatory | retained_nodes
+    raw_retained[index.parent_positions < 0] = True
+    return refinement_subtree_maximum(raw_retained, index)
 
 
 def minimum_refinement_coefficient_row_floor(
@@ -193,7 +140,7 @@ def minimum_refinement_coefficient_row_floor(
     """Count unavoidable root/mandatory coefficient rows per document."""
 
     index = topology.index
-    retained = _minimum_retained_node_mask(topology)
+    retained = close_refinement_node_mask(topology, topology.node_mandatory)
     node_documents = index.root_spans.document_ids.index_select(
         0,
         index.node_root_span_positions,
@@ -226,7 +173,7 @@ def log_epsilon_rate_curve(
     """
 
     index = topology.index
-    minimum_retained = _minimum_retained_node_mask(topology)
+    minimum_retained = close_refinement_node_mask(topology, topology.node_mandatory)
     node_counts = index.node_coefficient_offsets.diff()
     node_documents = index.root_spans.document_ids.index_select(
         0,
@@ -481,7 +428,6 @@ __all__ = [
     "LogEpsilonRateCurve",
     "PackedRefinementLogEpsilonRateCoordinates",
     "close_refinement_node_mask",
-    "critical_refinement_field",
     "intrinsic_refinement_field",
     "log_epsilon_rate_curve",
     "minimum_refinement_coefficient_row_floor",

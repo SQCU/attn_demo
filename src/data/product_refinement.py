@@ -164,6 +164,54 @@ def source_order_values(
     return source_values
 
 
+@triton.jit
+def _refinement_subtree_maximum_kernel(
+    parents, child_offsets, pending_children, maximum, count,
+    PARENT_STRIDE: tl.constexpr, OFFSET_STRIDE: tl.constexpr, VALUE_STRIDE: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    node = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    first_child = tl.load(child_offsets + node * OFFSET_STRIDE, node < count, other=0)
+    last_child = tl.load(child_offsets + (node + 1) * OFFSET_STRIDE, node < count, other=1)
+    active = (node < count) & (first_child == last_child)
+    # A lane continues only when it completes a parent's last child. There
+    # is no polling: all other lanes retire, and each edge is processed once.
+    while tl.sum(active.to(tl.int32), 0) > 0:
+        parent = tl.load(parents + node * PARENT_STRIDE, active, other=-1)
+        contribute = active & (parent >= 0)
+        value = tl.load(maximum + node * VALUE_STRIDE, contribute, other=0, cache_modifier=".cg")
+        tl.atomic_max(maximum + parent * VALUE_STRIDE, value, contribute, sem="relaxed", scope="gpu")
+        # Publish the maximum before completing this child. The last child's
+        # acquire observes contributions from the other SMs before continuing.
+        remaining = tl.atomic_add(pending_children + parent, -1, contribute, sem="acq_rel", scope="gpu")
+        active = contribute & (remaining == 1)
+        node = parent
+
+
+def refinement_subtree_maximum(
+    values: torch.Tensor,
+    index: ProductRefinementIndex,
+) -> torch.Tensor:
+    """Inclusive descendant maximum over the present forest, one visit per edge.
+
+    Float fields and Boolean ancestor closure share this reduction. Boolean
+    fields use integer atomics internally and return their original dtype.
+    CSR child counts provide completion state; depth and arity need no host
+    reads, stage scans, fixed dimensionality, or synchronization loop.
+    """
+
+    maximum = values.to(torch.int32) if values.dtype == torch.bool else values.clone()
+    pending_children = index.child_offsets.diff()
+    if values.numel():
+        _refinement_subtree_maximum_kernel[(triton.cdiv(values.numel(), 256),)](
+            index.parent_positions, index.child_offsets, pending_children, maximum, values.numel(),
+            PARENT_STRIDE=index.parent_positions.stride(0),
+            OFFSET_STRIDE=index.child_offsets.stride(0),
+            VALUE_STRIDE=maximum.stride(0), BLOCK=256,
+        )
+    return maximum.to(values.dtype)
+
+
 def bounded_maximum_stage(node_stages: torch.Tensor) -> int:
     """The empty-safe maximum stage of one node relation."""
 
@@ -1738,6 +1786,7 @@ def construct_product_refinement_index(
 __all__ = [
     "PackedCausalRootSpans",
     "bounded_maximum_stage",
+    "refinement_subtree_maximum",
     "concatenate_offsets",
     "leading_bases",
     "mixed_radix_coordinates",
