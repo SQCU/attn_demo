@@ -159,3 +159,31 @@ still request the expanded relation. A complete correction must remove that
 dependency through graph fields, decoder rows and complete-target accounting.
 The changes above remove confirmed duplicate work; they do not establish that
 the overall dense-preparation regression has been fixed.
+
+`ca465cbe` replaces repeated complete-coefficient ancestor discovery. Each
+stage now coalesces its own coefficient rows with one representative per
+distinct child node. A fused coordinate-prefix kernel uses the declared
+per-axis schedule products; it does not encode a fixed-dimensional Morton word.
+The shared event digits and parent ranks then order each occupied frontier
+once. The previous full-coefficient traversal and its helper are deleted.
+Complete targets, missing intermediate ancestors and address tie-breaks remain.
+
+The existing complete-source population evaluator now records exact layout
+content hashes, lowering time and peak allocated bytes. The separate diagnostic
+configuration takes the first existing evaluation identity from each of the
+seven members and retains its full content and complete coefficient domain.
+It changes no training population, batch, corpus, renderer, template or source
+definition. Synchronization and hashing belong to that explicit evaluator,
+not to training preparation.
+
+Runtime `8b1decee` measured the old algorithm and `f3812638` measured the
+replacement. All seven layout SHA-256 hashes match exactly, covering row
+addresses, ordering, metadata, permutations and CSR relations. Row/scalar
+counts match; raw and scale-covariant FP64 squared-sum relative differences
+are below 8e-15. Those floating reductions are not bitwise identical.
+The retained `joint_layout_population_20260915/comparison.json` records both
+outcomes without converting approximate moment agreement into exact equality.
+Peak allocated memory fell for every measured source. First-execution lowering
+times increased; the new Triton specializations were compiled in those calls,
+so these are not evidence of improved warm throughput. Warm measurement and
+the unchanged full joint training workload follow separately.

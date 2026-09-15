@@ -1,0 +1,65 @@
+[
+  {
+    "source": "haar_dragon",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.8659160928800702,
+    "after_seconds": 1.2922876020893455,
+    "before_peak_bytes": 16135680,
+    "after_peak_bytes": 13974528
+  },
+  {
+    "source": "haar_tinystories",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.25697982870042324,
+    "after_seconds": 1.0592985562980175,
+    "before_peak_bytes": 116333568,
+    "after_peak_bytes": 107923968
+  },
+  {
+    "source": "haar_animatrix_raster",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.31492326129227877,
+    "after_seconds": 1.3141701836138964,
+    "before_peak_bytes": 752999936,
+    "after_peak_bytes": 609935360
+  },
+  {
+    "source": "haar_utena_raster",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.3061891980469227,
+    "after_seconds": 1.3140713376924396,
+    "before_peak_bytes": 764948992,
+    "after_peak_bytes": 620362752
+  },
+  {
+    "source": "audio_chirplet",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.5977303516119719,
+    "after_seconds": 3.213530453853309,
+    "before_peak_bytes": 2213036032,
+    "after_peak_bytes": 1870005248
+  },
+  {
+    "source": "motion_chirplet",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.14398988150060177,
+    "after_seconds": 0.7635661056265235,
+    "before_peak_bytes": 59641856,
+    "after_peak_bytes": 41234944
+  },
+  {
+    "source": "pulse_echo",
+    "exact_layout": true,
+    "exact_coefficient_moments": false,
+    "before_seconds": 0.14046265557408333,
+    "after_seconds": 0.9671121072024107,
+    "before_peak_bytes": 53964800,
+    "after_peak_bytes": 35557888
+  }
+]
