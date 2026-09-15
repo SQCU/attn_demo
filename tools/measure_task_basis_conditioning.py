@@ -362,9 +362,19 @@ def measure(args):
                 ('source_metadata_img', source_packet.metadata_img.values),
                 ('source_intrinsic_field', source_packet.intrinsic_sparsity.values),
                 ('source_realized_field', source_packet.realized_sparsity.values),
-                ('source_parent_relation', source_packet.realized_sparsity.index.parent_positions),
+                ('source_parent_relation', layout.complete.topology.index.parent_positions),
             ):
                 observation.observe(name, values)
+            relation = encoding.epsilon_ztc.relation
+            for product_name, product in (
+                ('censored_sequence', relation.sequence),
+                ('candidate', relation.sequence.candidates),
+                ('epsilon_target', relation.targets),
+                ('rate_target', relation.targets.rate),
+            ):
+                for column, values in product._asdict().items():
+                    if isinstance(values, torch.Tensor):
+                        observation.observe(f'{product_name}_{column}', values)
             handles = _install_observers(model, observation)
             arm_metrics = []
             document_count = encoding.document.rows.layout.document_offsets.numel() - 1
