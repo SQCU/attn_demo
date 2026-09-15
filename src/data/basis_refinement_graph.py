@@ -68,49 +68,41 @@ class LogEpsilonRateCurve(NamedTuple):
 def refinement_topology(
     *,
     index: ProductRefinementIndex,
-    coefficient_mandatory: torch.Tensor,
+    serialized_coefficient_mandatory: torch.Tensor,
 ) -> PackedBasisRefinementTopology:
     """Publish one value-free ordered forest and its mandatory-node closure."""
 
-    mandatory_values = coefficient_mandatory.index_select(
-        0,
-        index.coefficient_row_positions,
-    )
     node_count = index.node_stages.shape[0]
     mandatory_count = torch.zeros(
         node_count,
         dtype=torch.int64,
-        device=mandatory_values.device,
+        device=serialized_coefficient_mandatory.device,
     ).index_add(
         0,
         index.coefficient_node_positions,
-        mandatory_values.to(torch.int64),
+        serialized_coefficient_mandatory.to(torch.int64),
     )
     return PackedBasisRefinementTopology(index, mandatory_count > 0)
 
 
 def critical_epsilon_field(
     topology: PackedBasisRefinementTopology,
-    coefficient_own_log_epsilon: torch.Tensor,
+    serialized_coefficient_log_epsilon: torch.Tensor,
 ) -> PackedBasisCriticalEpsilonField:
     """Reduce coefficient support values to the critical node field."""
 
     index = topology.index
-    epsilon_values = coefficient_own_log_epsilon.index_select(
-        0,
-        index.coefficient_row_positions,
-    )
     node_count = index.node_stages.shape[0]
     own_log_epsilon = torch.full(
         (node_count,),
         -torch.inf,
-        dtype=epsilon_values.dtype,
-        device=epsilon_values.device,
+        dtype=serialized_coefficient_log_epsilon.dtype,
+        device=serialized_coefficient_log_epsilon.device,
     )
     own_log_epsilon.scatter_reduce_(
         0,
         index.coefficient_node_positions,
-        epsilon_values,
+        serialized_coefficient_log_epsilon,
         reduce="amax",
         include_self=True,
     )

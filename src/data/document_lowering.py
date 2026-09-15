@@ -53,7 +53,6 @@ from .product_refinement import (
     pack_product_refinement_indices,
     construct_product_refinement_index,
     lexicographic_relation_order,
-    source_order_values,
 )
 
 
@@ -456,19 +455,15 @@ def complete_task_basis_document_layout(
     """Attach mandatory structure without reading any coefficient value.
 
     ``serialized_coefficient_mandatory`` aligns with the prepared row layout.
-    The topology owns the source-order coefficient namespace, so the mask
-    crosses that one explicit swizzle before node reduction.
+    The topology's coefficient-node incidence has this same serialized order;
+    node reduction consumes the mask directly.
     """
 
-    source_positions = prepared.refinement_index.coefficient_row_positions
     return CompleteTaskBasisDocumentLayout(
         prepared,
         refinement_topology(
             index=prepared.refinement_index,
-            coefficient_mandatory=source_order_values(
-                serialized_coefficient_mandatory,
-                source_positions,
-            ),
+            serialized_coefficient_mandatory=serialized_coefficient_mandatory,
         ),
     )
 
@@ -572,17 +567,13 @@ def complete_task_basis_documents_from_row_energy(
             / support_rms.index_select(0, rows.document_ids)
         ).clamp_min(torch.finfo(row_energy.dtype).tiny)
     )
-    source_positions = topology.index.coefficient_row_positions
     return CompleteTaskBasisDocuments(
         statistics=support.statistics,
         layout=layout,
         geometry=support.geometry,
         intrinsic_critical_epsilon=critical_epsilon_field(
             topology,
-            source_order_values(
-                serialized_log_epsilon,
-                source_positions,
-            ),
+            serialized_log_epsilon,
         ),
     )
 

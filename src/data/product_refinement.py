@@ -149,21 +149,6 @@ def _stable_lexicographic_order(
     return refined
 
 
-def source_order_values(
-    serialized_values: torch.Tensor,
-    serialized_source_positions: torch.Tensor,
-) -> torch.Tensor:
-    """Scatter serialized-order values back to source-authored row order."""
-
-    source_values = torch.empty_like(serialized_values)
-    source_values.index_copy_(
-        0,
-        serialized_source_positions,
-        serialized_values,
-    )
-    return source_values
-
-
 @triton.jit
 def _refinement_subtree_maximum_kernel(
     parents, child_offsets, pending_children, maximum, count,
@@ -1791,7 +1776,6 @@ __all__ = [
     "leading_bases",
     "mixed_radix_coordinates",
     "mixed_radix_ordinals",
-    "source_order_values",
     "PackedProductRefinementSchedules",
     "ProductRefinementIndex",
     "ProductRefinementSchedule",
