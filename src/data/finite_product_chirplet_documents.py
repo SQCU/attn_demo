@@ -1586,6 +1586,7 @@ def _compact_emission_closure_nodes(
     closure_stages: torch.Tensor,
     closure_coordinates: torch.Tensor,
     closure_activation_ranks: torch.Tensor,
+    coordinate_extents: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Resolve bounded ancestor coordinates inside one Cartesian emission."""
 
@@ -1634,9 +1635,7 @@ def _compact_emission_closure_nodes(
     local_coordinates = torch.stack(tuple(local_coordinate_parts), dim=1)
     local_ordinals = mixed_radix_ordinals(
         local_coordinates,
-        local_coordinates.new_tensor(
-            tuple(axis.shape[0] for axis in emission.coordinate_axes)
-        ),
+        coordinate_extents,
     )
     # The closure is already unique and ordered by root, stage, coordinates.
     # This fixed-stage Cartesian coordinate lookup is injective and preserves
@@ -1882,6 +1881,7 @@ def select_compact_finite_product_task_basis_layout(
                 group.emission_begin, group.emission_limit
             ):
                 emission = emissions[emission_position]
+                coordinate_extents = layout.row_index.emissions.coordinate_extents[emission_position]
                 (
                     emission_roots,
                     local_nodes,
@@ -1893,6 +1893,7 @@ def select_compact_finite_product_task_basis_layout(
                     group_stages,
                     group_coordinates,
                     group_activation_ranks,
+                    coordinate_extents,
                 )
                 if local_nodes.numel() == 0:
                     continue
@@ -1916,6 +1917,7 @@ def select_compact_finite_product_task_basis_layout(
                         local_nodes,
                         node_address_origins,
                         root_local,
+                        coordinate_extents,
                     )
                 )
                 addresses = node_addresses.repeat_interleave(factor, dim=0)

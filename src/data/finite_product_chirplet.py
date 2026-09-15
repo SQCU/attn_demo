@@ -303,10 +303,8 @@ class FiniteProductStructure(NamedTuple):
 def _compact_emission_coordinates(
     emission: FiniteProductEmission,
     local_node_ordinals: torch.Tensor,
+    coordinate_extents: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    coordinate_extents = local_node_ordinals.new_tensor(
-        tuple(axis.shape[0] for axis in emission.coordinate_axes)
-    )
     coordinate_positions = mixed_radix_coordinates(
         local_node_ordinals,
         coordinate_extents,
@@ -326,12 +324,14 @@ def lower_compact_finite_product_emission_nodes(
     local_node_ordinals: torch.Tensor,
     node_address_origins: torch.Tensor,
     repeat_ordinals: torch.Tensor,
+    coordinate_extents: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Unrank requested node coordinates and their explicit address projection."""
 
     coordinates, coordinate_positions = _compact_emission_coordinates(
         emission,
         local_node_ordinals,
+        coordinate_extents,
     )
     addresses = emission.node_address[None].expand(
         local_node_ordinals.shape[0], -1
