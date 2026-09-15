@@ -110,7 +110,7 @@ viz = [
 requires-dist = [
     { name = "cuda-toolkit", extras = ["nvcc"], marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = "==13.0.3" },
     { name = "dc-attention" },
-    { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=401707ffd9043257d8af50fc27628d7dcee1c948" },
+    { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=2545405ee7e01c982a2d49413806833579a5c071" },
     { name = "flash-attn-4", marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = "==4.0.0b16" },
     { name = "matplotlib", marker = "extra == 'viz'", specifier = ">=3.8" },
     { name = "ninja", marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = ">=1.13" },
@@ -418,7 +418,7 @@ dependencies = [
 [[package]]
 name = "de-fault-transformer"
 version = "0.1.0"
-source = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=401707ffd9043257d8af50fc27628d7dcee1c948#401707ffd9043257d8af50fc27628d7dcee1c948" }
+source = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=2545405ee7e01c982a2d49413806833579a5c071#2545405ee7e01c982a2d49413806833579a5c071" }
 dependencies = [
     { name = "affine" },
     { name = "dc-attention" },

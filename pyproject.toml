@@ -41,7 +41,7 @@ explicit = true
 torch = [
   { index = "pytorch-cu130", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "401707ffd9043257d8af50fc27628d7dcee1c948" }
+de-fault-transformer = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git", rev = "2545405ee7e01c982a2d49413806833579a5c071" }
 
 [tool.uv]
 override-dependencies = [
