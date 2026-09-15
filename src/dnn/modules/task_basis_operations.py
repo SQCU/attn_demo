@@ -1428,6 +1428,7 @@ def _capacity_owned_transformer_workspace(
     workspace = backbone.allocate_execution_workspace(
         row_capacity=required_row_capacity,
         device=device,
+        expert_load_counts=backbone.allocate_expert_load_counts(device=device),
     )
     cache_by_device[device] = _CapacityOwnedTransformerWorkspace(
         row_capacity=required_row_capacity,

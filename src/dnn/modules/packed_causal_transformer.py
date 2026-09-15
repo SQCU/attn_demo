@@ -304,6 +304,7 @@ class PackedCausalTransformer(nn.Module):
         *,
         row_capacity: int,
         device: torch.device | str,
+        expert_load_counts: tuple[torch.Tensor, ...],
     ) -> PackedCausalTransformerWorkspace:
         """Allocate the complete stable native FFN carrier outside forward."""
 
@@ -317,9 +318,7 @@ class PackedCausalTransformer(nn.Module):
                 )
                 for layer in self.layers
             ),
-            expert_load_counts=self.allocate_expert_load_counts(
-                device=device,
-            ),
+            expert_load_counts=expert_load_counts,
             row_capacity=row_capacity,
             states=carrier.new_empty((padded_capacity, self.config.hidden_dim)),
             logical_positions=torch.empty(
@@ -503,7 +502,8 @@ def continue_packed_causal_transformer(
         # counts still belong to the single enclosing document execution.
         workspace = backbone.allocate_execution_workspace(
             row_capacity=row_count, device=raw_states.device,
-        )._replace(expert_load_counts=workspace.expert_load_counts)
+            expert_load_counts=workspace.expert_load_counts,
+        )
     carrier_positions = workspace.logical_positions[:carrier_capacity]
     carrier_documents = workspace.document_ids[:carrier_capacity]
     workspace.states.detach_()
