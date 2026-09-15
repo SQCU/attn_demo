@@ -1,0 +1,23 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+haar_dragon reference coefficient MSE 1.510116026909966
+haar_dragon coefficient_negation coefficient MSE 1.5160662330675059
+haar_dragon latent_zero coefficient MSE 1.4727114610245227
+haar_tinystories reference coefficient MSE 21.766871872649684
+haar_tinystories coefficient_negation coefficient MSE 21.941230198764917
+haar_tinystories latent_zero coefficient MSE 20.648201581925502
+haar_animatrix_raster reference coefficient MSE 1.5314413226766221
+haar_animatrix_raster coefficient_negation coefficient MSE 1.5379244102918626
+haar_animatrix_raster latent_zero coefficient MSE 1.6181741634836737
+haar_utena_raster reference coefficient MSE 8.903942427143381
+haar_utena_raster coefficient_negation coefficient MSE 8.86014245418433
+haar_utena_raster latent_zero coefficient MSE 9.07578603913977
+audio_chirplet reference coefficient MSE 0.0018194593958358045
+audio_chirplet coefficient_negation coefficient MSE 0.00182539327918995
+audio_chirplet latent_zero coefficient MSE 0.001831778088079346
+motion_chirplet reference coefficient MSE 0.023782557092214884
+motion_chirplet coefficient_negation coefficient MSE 0.02378051855554571
+motion_chirplet latent_zero coefficient MSE 0.023770350331810148
+pulse_echo reference coefficient MSE 0.0001467688068124082
+pulse_echo coefficient_negation coefficient MSE 0.00014665411918525847
+pulse_echo latent_zero coefficient MSE 0.0001465326408281632
