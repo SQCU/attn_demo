@@ -1,0 +1,22 @@
+Process 860223: .venv/bin/python tools/run_sit_task_basis_training.py configs/joint_iteration_single_haar_rows_20260915.json
+Python v3.12.3 (/usr/bin/python3.12)
+
+Thread 860223 (active): "MainThread"
+    <genexpr> (src/data/finite_product_chirplet.py:592)
+    _dense_coordinate_axes (src/data/finite_product_chirplet.py:589)
+    compile_compact_finite_product_chirplet_structure (src/data/finite_product_chirplet.py:1302)
+    compile_compact_finite_product_task_basis_document_plan (src/data/finite_product_chirplet_documents.py:1372)
+    plan_pulse_echo_source (src/data/pulse_echo_source_documents.py:661)
+    plan_task_basis_source (codec/task_basis_source_operations.py:856)
+    _plan_cover (codec/task_basis_source_operations.py:316)
+    <genexpr> (codec/task_basis_source_operations.py:343)
+    plan_covers (codec/task_basis_source_operations.py:342)
+    train (train_sit_task_basis.py:497)
+    run_task_basis_training (run_sit_task_basis_training.py:30)
+    main (run_sit_task_basis_training.py:44)
+    <module> (run_sit_task_basis_training.py:49)
+Thread 860326 (idle): "ThreadPoolExecutor-1_0"
+    _worker (concurrent/futures/thread.py:89)
+    run (threading.py:1010)
+    _bootstrap_inner (threading.py:1073)
+    _bootstrap (threading.py:1030)

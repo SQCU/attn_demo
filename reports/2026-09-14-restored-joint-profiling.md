@@ -142,3 +142,20 @@ the actual row relation again. It now uses `_unrank_haar_coordinates` and
 `_haar_row_roots`, the same owners used by compact selection, and releases
 ordinal and refinement scratch before graph lowering. There is no replacement
 row-packet wrapper or alternate unranking algorithm.
+
+Runtime `42a4846b` exercised the packet deletion on the same full joint
+workload. It passed the previous allocation, then failed in
+`_occupied_packed_stage_runs` at its group-position `argsort`, requesting
+6.80 GiB with 107.56 GiB process memory (98.18 GiB PyTorch allocated).
+The source and logs are retained under `joint_iteration_single_haar_rows_20260915`;
+the name refers to eliminating the duplicate row carrier, not to changing the
+source mixture or the eight-coefficient projection patch. No update completed.
+
+The remaining large algorithm is the complete occupied-prefix constructor:
+at each stage it enumerates all coefficients at that stage or deeper and
+sorts that population to rediscover ancestor groups. Compact selection has
+already implemented source-authored ancestry, but full-training consumers
+still request the expanded relation. A complete correction must remove that
+dependency through graph fields, decoder rows and complete-target accounting.
+The changes above remove confirmed duplicate work; they do not establish that
+the overall dense-preparation regression has been fixed.
