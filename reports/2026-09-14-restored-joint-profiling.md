@@ -915,3 +915,37 @@ not a training comparison. The successful reports and artifacts use the
 OCR audit are in `figures/training_evidence/metric_serialization_evaluation_20260915/`.
 Full restored-mixture optimizer training and the subsecond-update target remain
 unproven, with complete-domain expansion still unresolved.
+
+## Rejected descendants in neural graph-field metadata
+
+The shared packet builder still sent full-source intrinsic and realized edge
+fields into RVQ, even though the literal selection rule omits rejected
+descendant intervals before embedding and attention. `351e9337` projects both
+fields onto the already constructed accepted-parent frontier. Negative immediate
+frontier labels remain; exact critical-epsilon targets, source RMS, population
+preconditioning and coefficient selection remain unchanged. RVQ reconstruction
+loss consumes that same projected field product. Original edge namespace size
+is now explicit as `edge_count`, rather than inferred from field length.
+
+At runtime `5bf7a544`, all 126 source/estimator columns outside the intentionally
+projected fields remain byte-identical. Every projected intrinsic value matches
+its exact estimator target with zero squared error; every realized frontier
+label matches with zero unequal scalars. Both coefficient and support gradients
+are finite, and all packed row and estimator correspondence distances are zero.
+
+| Source | Full source edges | Presented frontier edges | Metadata tokens before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Dragon Haar | 23,040 | 9,936 | 18,906 | 18,704 |
+| TinyStories Haar | 97,920 | 12,484 | 28,172 | 26,834 |
+| Animatrix Haar | 1,526,229 | 4,860 | 24,423 | 650 |
+| Utena Haar | 1,553,242 | 13,336 | 44,458 | 20,398 |
+| Audio chirplet | 5,633,680 | 1,173 | 92,642 | 4,630 |
+| Motion chirplet | 48 | 34 | 668 | 668 |
+| Pulse echo | 18 | 18 | 662 | 662 |
+
+This is a correction to the neural field domain, not a claim that changing
+initial-checkpoint outputs improves reconstruction. Geometry/ordering metadata
+still dominates several image contexts, and complete source preparation still
+materializes its full target authority. Neither issue is solved by this packet
+projection. Verified results and the comparison are retained in
+`figures/training_evidence/frontier_metadata_20260915/`.

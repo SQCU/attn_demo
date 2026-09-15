@@ -1,0 +1,125 @@
+{
+  "runtime_revision": "5bf7a544",
+  "reference_runtime_revision": "857aca69",
+  "sources": [
+    {
+      "source": "haar_dragon",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 23040,
+      "frontier_edge_count": 9936,
+      "metadata_tokens_before": [
+        18906
+      ],
+      "metadata_tokens_after": [
+        18704
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    },
+    {
+      "source": "haar_tinystories",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 97920,
+      "frontier_edge_count": 12484,
+      "metadata_tokens_before": [
+        28172
+      ],
+      "metadata_tokens_after": [
+        26834
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 1526229,
+      "frontier_edge_count": 4860,
+      "metadata_tokens_before": [
+        24423
+      ],
+      "metadata_tokens_after": [
+        650
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    },
+    {
+      "source": "haar_utena_raster",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 1553242,
+      "frontier_edge_count": 13336,
+      "metadata_tokens_before": [
+        44458
+      ],
+      "metadata_tokens_after": [
+        20398
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    },
+    {
+      "source": "audio_chirplet",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 5633680,
+      "frontier_edge_count": 1173,
+      "metadata_tokens_before": [
+        92642
+      ],
+      "metadata_tokens_after": [
+        4630
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    },
+    {
+      "source": "motion_chirplet",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 48,
+      "frontier_edge_count": 34,
+      "metadata_tokens_before": [
+        668
+      ],
+      "metadata_tokens_after": [
+        668
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    },
+    {
+      "source": "pulse_echo",
+      "unchanged_source_and_estimator_columns": 18,
+      "compared_columns": 18,
+      "source_edge_count": 18,
+      "frontier_edge_count": 18,
+      "metadata_tokens_before": [
+        662
+      ],
+      "metadata_tokens_after": [
+        662
+      ],
+      "intrinsic_target_squared_error": 0.0,
+      "realized_target_unequal_scalars": 0,
+      "nonfinite_coefficient_gradients": 0,
+      "nonfinite_support_gradients": 0
+    }
+  ]
+}

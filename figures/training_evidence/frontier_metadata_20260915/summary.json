@@ -1,0 +1,301 @@
+{
+  "stages": [],
+  "reconstruction": [
+    {
+      "source_member": "haar_dragon",
+      "arm": "reference",
+      "coefficient_mse": 1.5036097482875548,
+      "zero_predictor_mse": 1.4973518576576381,
+      "fraction_of_zero_predictor_error": 1.004179305350251,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 1.541447770789104,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "coefficient_mse": 21.55600072889222,
+      "zero_predictor_mse": 21.344837577659067,
+      "fraction_of_zero_predictor_error": 1.0098929378340253,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 21.55437328013688,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "arm": "reference",
+      "coefficient_mse": 1.180895456016656,
+      "zero_predictor_mse": 0.5244968926907216,
+      "fraction_of_zero_predictor_error": 2.2514822727710433,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 1.1632781633846725,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "arm": "reference",
+      "coefficient_mse": 8.912604224786094,
+      "zero_predictor_mse": 7.2827024798405375,
+      "fraction_of_zero_predictor_error": 1.223804521667243,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 8.133381137839681,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "audio_chirplet",
+      "arm": "reference",
+      "coefficient_mse": 0.00182751352693267,
+      "zero_predictor_mse": 0.001749692710992358,
+      "fraction_of_zero_predictor_error": 1.044476847535231,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 0.001823799741295642,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "motion_chirplet",
+      "arm": "reference",
+      "coefficient_mse": 0.023782937362091975,
+      "zero_predictor_mse": 0.023455545944621098,
+      "fraction_of_zero_predictor_error": 1.01395795340871,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 0.023749643692624153,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "pulse_echo",
+      "arm": "reference",
+      "coefficient_mse": 0.0001467719267973752,
+      "zero_predictor_mse": 0.00014605536469661587,
+      "fraction_of_zero_predictor_error": 1.0049060991511525,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 0.0001466614423420063,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    }
+  ],
+  "reconstruction_by_projection_family": [
+    {
+      "source_member": "haar_dragon",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 4608,
+      "squared_error": 18436.324946095632,
+      "target_squared_norm": 18360.514444088054,
+      "reconstruction_squared_norm": 308.5794060945573,
+      "error_against_negated_target": 18901.86275426956,
+      "coefficient_mse": 4.000938573371448,
+      "zero_predictor_mse": 3.9844866415121647,
+      "fraction_of_zero_predictor_error": 1.0041289966159956,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_dragon",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 7677,
+      "squared_error": 35.52081161697837,
+      "target_squared_norm": 34.45312723602881,
+      "reconstruction_squared_norm": 0.7188335097519475,
+      "error_against_negated_target": 34.8231098745836,
+      "coefficient_mse": 0.004626913067210938,
+      "zero_predictor_mse": 0.004487837336984345,
+      "fraction_of_zero_predictor_error": 1.0309894766194996,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 1152,
+      "squared_error": 264455.8501900983,
+      "target_squared_norm": 261925.15780062525,
+      "reconstruction_squared_norm": 2530.2032096384964,
+      "error_against_negated_target": 264454.8718304301,
+      "coefficient_mse": 229.56236995668255,
+      "zero_predictor_mse": 227.3655883685983,
+      "fraction_of_zero_predictor_error": 1.0096618912468094,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 11133,
+      "squared_error": 359.6187643426246,
+      "target_squared_norm": 296.17184091637176,
+      "reconstruction_squared_norm": 53.93949928065424,
+      "error_against_negated_target": 340.6039160514271,
+      "coefficient_mse": 0.03230205374495865,
+      "zero_predictor_mse": 0.026603057658885456,
+      "fraction_of_zero_predictor_error": 1.214223348276273,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 13005,
+      "squared_error": 15357.54540549661,
+      "target_squared_norm": 6821.082089442834,
+      "reconstruction_squared_norm": 8421.906870714314,
+      "error_against_negated_target": 15128.432514817667,
+      "coefficient_mse": 1.180895456016656,
+      "zero_predictor_mse": 0.5244968926907216,
+      "fraction_of_zero_predictor_error": 2.2514822727710433,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 0,
+      "squared_error": 0.0,
+      "target_squared_norm": 0.0,
+      "reconstruction_squared_norm": 0.0,
+      "error_against_negated_target": 0.0,
+      "coefficient_mse": null,
+      "zero_predictor_mse": null,
+      "fraction_of_zero_predictor_error": null,
+      "reference_gain_over_this_arm": null
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 5874,
+      "squared_error": 108780.68765098245,
+      "target_squared_norm": 88801.87976342284,
+      "reconstruction_squared_norm": 15205.31645132444,
+      "error_against_negated_target": 99233.70477851231,
+      "coefficient_mse": 18.519013900405593,
+      "zero_predictor_mse": 15.117786817062111,
+      "fraction_of_zero_predictor_error": 1.2249818127812742,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 6402,
+      "squared_error": 630.4418124916444,
+      "target_squared_norm": 600.5758790996009,
+      "reconstruction_squared_norm": 20.486061950031804,
+      "error_against_negated_target": 611.682069607621,
+      "coefficient_mse": 0.09847575952696727,
+      "zero_predictor_mse": 0.09381066527641377,
+      "fraction_of_zero_predictor_error": 1.0497288260008366,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "audio_chirplet",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 14268,
+      "squared_error": 25.37676170246749,
+      "target_squared_norm": 24.277112119262362,
+      "reconstruction_squared_norm": 1.119660374041087,
+      "error_against_negated_target": 25.416783284139235,
+      "coefficient_mse": 0.001778578756831195,
+      "zero_predictor_mse": 0.0017015077179185845,
+      "fraction_of_zero_predictor_error": 1.045295732779214,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "audio_chirplet",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 2008,
+      "squared_error": 4.367848461888648,
+      "target_squared_norm": 4.200886444849257,
+      "reconstruction_squared_norm": 0.11672843868938612,
+      "error_against_negated_target": 4.267381305188633,
+      "coefficient_mse": 0.002175223337593948,
+      "zero_predictor_mse": 0.0020920749227336935,
+      "fraction_of_zero_predictor_error": 1.0397444727990932,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "motion_chirplet",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 3072,
+      "squared_error": 271.92778766487845,
+      "target_squared_norm": 270.9200715881508,
+      "reconstruction_squared_norm": 1.3380252331429803,
+      "error_against_negated_target": 272.58840597770893,
+      "coefficient_mse": 0.08851816004716095,
+      "zero_predictor_mse": 0.08819012747010117,
+      "fraction_of_zero_predictor_error": 1.0037196065644762,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "motion_chirplet",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 21504,
+      "squared_error": 312.56168094589395,
+      "target_squared_norm": 305.5234255468573,
+      "reconstruction_squared_norm": 6.298833632201019,
+      "error_against_negated_target": 311.08283741222226,
+      "coefficient_mse": 0.014535048407082122,
+      "zero_predictor_mse": 0.01420774858383823,
+      "fraction_of_zero_predictor_error": 1.0230367127706783,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "pulse_echo",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 512,
+      "squared_error": 0.07327110116167099,
+      "target_squared_norm": 0.07326789457473838,
+      "reconstruction_squared_norm": 0.00032938594409514594,
+      "error_against_negated_target": 0.07392345987599618,
+      "coefficient_mse": 0.00014310761945638865,
+      "zero_predictor_mse": 0.0001431013565912859,
+      "fraction_of_zero_predictor_error": 1.0000437652392118,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "pulse_echo",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 4096,
+      "squared_error": 0.6030539375206339,
+      "target_squared_norm": 0.5997552259472675,
+      "reconstruction_squared_norm": 0.002717976031035767,
+      "error_against_negated_target": 0.6018924664359689,
+      "coefficient_mse": 0.0001472299652149985,
+      "zero_predictor_mse": 0.0001464246157097821,
+      "fraction_of_zero_predictor_error": 1.0055000964237641,
+      "reference_gain_over_this_arm": 0.0
+    }
+  ]
+}

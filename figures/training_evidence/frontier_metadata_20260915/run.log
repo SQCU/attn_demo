@@ -1,0 +1,23 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+USDT:2026-09-15 06:22:51 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:22:52 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_dragon reference coefficient MSE 1.5036097482875548
+USDT:2026-09-15 06:23:21 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:23:21 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_tinystories reference coefficient MSE 21.55600072889222
+USDT:2026-09-15 06:23:32 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:23:32 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_animatrix_raster reference coefficient MSE 1.180895456016656
+USDT:2026-09-15 06:23:41 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:23:41 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_utena_raster reference coefficient MSE 8.912604224786094
+USDT:2026-09-15 06:23:51 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:24:11 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+audio_chirplet reference coefficient MSE 0.00182751352693267
+USDT:2026-09-15 06:24:50 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:24:50 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+motion_chirplet reference coefficient MSE 0.023782937362091975
+USDT:2026-09-15 06:24:56 920768:920768 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 06:24:56 920768:920768 SyncActivityProfilerHandler.cpp:59] profiler_stop
+pulse_echo reference coefficient MSE 0.0001467719267973752
