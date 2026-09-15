@@ -1,0 +1,96 @@
+{
+  "runtime_revision": "15b7ea9b",
+  "observations": [
+    {
+      "source_member": "haar_dragon",
+      "valid_scalars": 12285,
+      "mse_implied_gradient_l2": 0.014475132034620305,
+      "observed_gradient_l2": 0.014475128908097734,
+      "gradient_relative_error": 2.15992680629995e-07,
+      "geometry_tokens": [
+        18546
+      ],
+      "metadata_tokens": [
+        18906
+      ]
+    },
+    {
+      "source_member": "haar_tinystories",
+      "valid_scalars": 12285,
+      "mse_implied_gradient_l2": 0.007859363902188186,
+      "observed_gradient_l2": 0.007859363322428706,
+      "gradient_relative_error": 7.376671795622514e-08,
+      "geometry_tokens": [
+        26636
+      ],
+      "metadata_tokens": [
+        28172
+      ]
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "valid_scalars": 13005,
+      "mse_implied_gradient_l2": 0.005224881617771264,
+      "observed_gradient_l2": 0.00522488464667803,
+      "gradient_relative_error": 5.797082092140471e-07,
+      "geometry_tokens": [
+        575
+      ],
+      "metadata_tokens": [
+        24423
+      ]
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "valid_scalars": 12276,
+      "mse_implied_gradient_l2": 0.009722437969609378,
+      "observed_gradient_l2": 0.009722436318786975,
+      "gradient_relative_error": 1.6979510775172457e-07,
+      "geometry_tokens": [
+        20186
+      ],
+      "metadata_tokens": [
+        44458
+      ]
+    },
+    {
+      "source_member": "audio_chirplet",
+      "valid_scalars": 16276,
+      "mse_implied_gradient_l2": 0.011118286644219745,
+      "observed_gradient_l2": 0.011118286224159654,
+      "gradient_relative_error": 3.7781009321058434e-08,
+      "geometry_tokens": [
+        4610
+      ],
+      "metadata_tokens": [
+        92642
+      ]
+    },
+    {
+      "source_member": "motion_chirplet",
+      "valid_scalars": 24576,
+      "mse_implied_gradient_l2": 0.017265044494042824,
+      "observed_gradient_l2": 0.01726504045047291,
+      "gradient_relative_error": 2.3420558892262022e-07,
+      "geometry_tokens": [
+        660
+      ],
+      "metadata_tokens": [
+        668
+      ]
+    },
+    {
+      "source_member": "pulse_echo",
+      "valid_scalars": 4608,
+      "mse_implied_gradient_l2": 0.03947319196081345,
+      "observed_gradient_l2": 0.03947320823156336,
+      "gradient_relative_error": 4.121974714887955e-07,
+      "geometry_tokens": [
+        654
+      ],
+      "metadata_tokens": [
+        662
+      ]
+    }
+  ]
+}

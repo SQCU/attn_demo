@@ -468,3 +468,19 @@ namespace cardinality. `task_basis_coefficient_layout`, exported through the
 shared header, is the sole binder of projection and population columns. This
 removes the duplicate complete-row layout allocation in multi-source packing;
 it does not remove complete-source preparation or complete intrinsic fields.
+
+Runtime `15b7ea9b` completed all seven source-wise production evaluations after
+this packet change. Packing squared error and transmitted document/row identity
+distances are zero, requested-domain correspondence remains exact, and all
+normalized output gradients are finite. Observed gradient L2 matches
+`2 * sqrt(document_MSE / valid_scalar_count)` within `5.8e-7` relative error.
+This measures the actual shared coefficient objective's output gradient, not
+full-backbone backward performance or learned reconstruction quality.
+Artifacts are retained in `figures/training_evidence/source_side_target_20260915`.
+
+Prefix accounting now separates geometry from fields: audio has 4,610 geometry
+tokens out of 92,642 metadata tokens; TinyStories has 26,636 out of 28,172.
+Consequently complete intrinsic fields explain most of this audio prefix, while
+geometry dominates this text case. Removing only one of those mechanisms cannot
+resolve both costs. The selected identity intervals required by the executable
+sequence contract must remain recoverable through any representation change.
