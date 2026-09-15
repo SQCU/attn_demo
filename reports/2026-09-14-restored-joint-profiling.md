@@ -441,3 +441,30 @@ construction for values, graph fields and metadata; full-domain metric
 baselines and source synthesis still need their own correct source-key routing.
 `complete_source_layouts` still allocates an all-position request and remains
 in training preparation, so the larger dense-domain pathology is not yet fixed.
+
+## Keep loss and model packing on the constructed relation
+
+> “loss etc obvious has to work the same way the data has been constructed,
+> trivially by using the same singular header instead of bespoke bs...”
+>
+> — User, 2026-09-14
+
+The backbone and standalone autoembedding trainers both consume
+`task_basis_population_normalized_document_error` from `src/data/header.py`.
+For document d its value objective is the sum of squared errors before `c_out`
+over its valid constructed coefficient lanes, divided by the int64 count of
+those same lanes. Document averaging belongs to the optimizer batch reduction.
+No complete-universe denominator or renderer-derived target is substituted.
+Task-coordinate reporting remains after `c_out`, aligned through source-authored
+complete-row identities.
+
+Commit `aef33269` removes another independent reconstruction of this relation.
+Previously multi-source packet packing concatenated every complete target row
+layout and its population foreign keys, then gathered selected rows again.
+It now packs the existing constructed layouts directly, rebasing their storage
+and population keys once. The complete target layout resides in `TaskBasisTarget`
+for source-side reporting and acquisition; the neural packet carries only its
+namespace cardinality. `task_basis_coefficient_layout`, exported through the
+shared header, is the sole binder of projection and population columns. This
+removes the duplicate complete-row layout allocation in multi-source packing;
+it does not remove complete-source preparation or complete intrinsic fields.
