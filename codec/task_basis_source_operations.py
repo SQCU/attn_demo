@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from itertools import accumulate
 from typing import NamedTuple
 
@@ -486,26 +486,23 @@ def acquisition_partitions(
 def complete_source_layouts(
     plans: tuple[HaarTaskBasisSourcePlan | FiniteProductSourcePlan, ...],
     partitions: tuple[BytePartition, ...],
-) -> tuple[RoutedLayout, ...]:
-    """Compile complete layouts and bind their retained physical routes."""
+) -> Iterator[RoutedLayout]:
+    """Lower one source group at a time under its precomputed physical route."""
 
     domains = tuple(_coefficient_layout(plan) for plan in plans)
     row_counts = torch.stack(tuple(domain.document_row_offsets[-1] for domain in domains)).tolist()
-    complete = tuple(
-        lower_task_basis_source_rows(
-            plan,
-            torch.arange(count, dtype=torch.int64, device=domain.document_row_offsets.device),
-        )
-        for plan, domain, count in zip(plans, domains, row_counts, strict=True)
-    )
     routes = row_routes(
         partitions,
-        tuple(layout.prepared.rows.document_offsets for layout in complete),
+        tuple(domain.document_row_offsets for domain in domains),
     )
-    return tuple(
-        RoutedLayout(layout, route)
-        for layout, route in zip(complete, routes, strict=True)
-    )
+    for plan, domain, count, route in zip(plans, domains, row_counts, routes, strict=True):
+        yield RoutedLayout(
+            lower_task_basis_source_rows(
+                plan,
+                torch.arange(count, dtype=torch.int64, device=domain.document_row_offsets.device),
+            ),
+            route,
+        )
 
 
 def task_basis_acquisition_workspace(
@@ -617,10 +614,10 @@ def prepare_task_basis_autoembedding_microbatch(
 
     match selection.pdf:
         case CurrentEpsilonPDF() | FrozenEpsilonPDF():
-            edge_layouts = complete_source_layouts(
+            edge_layouts = tuple(complete_source_layouts(
                 tuple(group.plan for group in planned_groups),
                 partitions,
-            )
+            ))
         case UniformPDF() | LogLinearPDF() | PriorPDF():
             edge_layouts = ()
         case unsupported:
@@ -2037,7 +2034,7 @@ def _complete_source_values(
 
 def prepare_task_basis_sources(
     groups: tuple[TaskBasisSource, ...],
-    layouts: tuple[RoutedLayout, ...],
+    layouts: Iterable[RoutedLayout],
     policy: Selection,
     selection_replay_seed: int,
     pdf_runtime: object,
@@ -2048,6 +2045,12 @@ def prepare_task_basis_sources(
     retain_terminal_source_form: bool,
 ) -> tuple[_PreparedSource, ...]:
     """Lower compact source plans directly into final encoder authorities."""
+
+    match policy.pdf:
+        case CurrentEpsilonPDF() | FrozenEpsilonPDF():
+            # Packed estimator inference and subsequent source preparation both
+            # consume these layouts. Independent PDFs need only one traversal.
+            layouts = tuple(layouts)
 
     selected_sources = _select_sources(
         groups,
@@ -2061,16 +2064,9 @@ def prepare_task_basis_sources(
     )
     selections = selected_sources
     prepared_sources = []
-    for group_position, (
-        group,
-        (selection, compact_selection),
-        layout,
-    ) in enumerate(zip(
-        groups,
-        selections,
-        layouts,
-        strict=True,
-    )):
+    layout_iterator = iter(layouts)
+    for group, (selection, compact_selection) in zip(groups, selections, strict=True):
+        layout = next(layout_iterator)
         complete_layout = layout.complete
         route = _realize_source_acquisition_route(group.source, group.plan, layout.row_route, device)
         complete_row_storage_positions = (
@@ -2142,6 +2138,8 @@ def prepare_task_basis_sources(
             ),
             route,
         ))
+        # Drop temporary graph owners before requesting the next source layout.
+        del layout, complete_layout, complete, selected_layout, target
     del selected_sources
     return tuple(prepared_sources)
 

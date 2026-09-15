@@ -861,10 +861,10 @@ def open_task_basis_checkpoint_evaluation_session(
         value_acquisition_byte_capacity,
         device,
     )
-    layouts = complete_source_layouts(
+    layouts = tuple(complete_source_layouts(
         tuple(population.plan for population in populations),
         partitions,
-    )
+    ))
     pdfs = []
     for population in populations:
         for coordinate in population.selection_coordinates:

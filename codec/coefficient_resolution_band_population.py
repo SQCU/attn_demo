@@ -366,14 +366,14 @@ def measure_task_basis_source_coefficient_population(
             torch.cuda.synchronize(device)
             torch.cuda.reset_peak_memory_stats(device)
             layout_started = perf_counter()
-            routed_layout = complete_source_layouts(
+            routed_layout = next(complete_source_layouts(
                 (planned,),
                 acquisition_partitions(
                     (planned,),
                     value_acquisition_byte_capacity,
                     device,
                 ),
-            )[0]
+            ))
             torch.cuda.synchronize(device)
             layout_measurements.append({
                 "source_identities": list(identities[document_begin:document_limit]),
