@@ -99,6 +99,15 @@ source, codec, trainer, evaluator, generator, and renderer imports shared names
 from this header. Reimplementation is a defect to remove, not a wrapper, legacy
 path, fallback, or alternative.
 
+> “loss etc obvious has to work the same way the data has been constructed, trivially by using the same singular header instead of bespoke bs...”
+>
+> — User, 2026-09-14
+
+Losses consume the constructed row, patch, validity and preconditioning
+relations through this same header. Do not independently reconstruct target
+identity, support or normalization in a trainer or evaluator. The algebra
+remains in `docs/coefficient-normalization-authority-history.md`.
+
 Do not restore root-level `wavelets.py`, `morton.py`, `mortcoder.py`, or the
 `highdim.py` block-DCT codec. Private `_format_v1_*` archive order functions in
 `coefficients.py` are not public imports. Neural row embedding/unembedding is

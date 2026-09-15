@@ -949,3 +949,28 @@ still dominates several image contexts, and complete source preparation still
 materializes its full target authority. Neither issue is solved by this packet
 projection. Verified results and the comparison are retained in
 `figures/training_evidence/frontier_metadata_20260915/`.
+
+### Constructed-data loss ownership review
+
+Source review at `e3f8aff0` confirms that both training entry points import
+`task_basis_population_normalized_document_error` from `src/data/header.py`.
+Its implementation in `task_basis_document_execution.py` consumes one
+`TaskBasisNormalizedSpanExecution`: aligned normalized predictions and targets,
+plus the constructed packet's valid scalar counts and document ownership.
+The live-scalar denominator is reduced from that packet. It does not expand
+the complete source domain or invent a target ordering.
+
+The decoder unpacks using `prepared.patches.row_patch_positions` and
+`row_slots`, retaining `prepared.layout`. The backbone trainer binds its
+constructed target values to that output layout. The support-energy objective
+uses those same patch owners and patch document IDs; task-coordinate reporting
+applies the packet's matching population sigma through the shared header.
+Normalized-coordinate training error and error after `c_out` intentionally
+measure different coordinates, as specified in the normalization authority.
+
+This review required no new loss implementation. The retained seven-source
+frontier diagnostic above provides correspondence and finite-gradient evidence,
+not successful full-mixture training. Complete-domain expansion remains in
+upstream source preparation; moving or duplicating it inside loss construction
+would repeat the defect rather than remove it. No runtime was executed for this
+documentation-only review.
