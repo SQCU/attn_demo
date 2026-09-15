@@ -509,13 +509,6 @@ def basis_complete_row_storage_positions(
     )
 
 
-class BasisRefinementSelection(NamedTuple):
-    """The retained refinement nodes and their coefficient rows."""
-
-    node_positions: torch.Tensor
-    coefficient_positions: torch.Tensor
-
-
 class PackedBasisRefinementTopology(NamedTuple):
     """One value-free explicit prefix-closed forest over coefficient rows.
 
@@ -561,7 +554,6 @@ __all__ = [
     "PackedBasisRefinementTopology",
     "PackedBasisRows",
     "PackedBasisRateObservations",
-    "BasisRefinementSelection",
     "REFINED_BASIS_ROW_PROJECTION_FAMILY_ID",
     "live_row_energy",
     "live_scalar_mask",

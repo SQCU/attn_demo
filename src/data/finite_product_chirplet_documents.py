@@ -2026,7 +2026,7 @@ def select_compact_finite_product_task_basis_layout(
         minimum_retained_nodes,
         coefficient_row_budgets,
     )
-    selected = select_nodes(bounded, retained_nodes)
+    selected = select_nodes(bounded, retained_nodes.nonzero().flatten())
     selected_complete = serialized_complete_positions.index_select(
         0, selected.complete_row_storage_positions
     )

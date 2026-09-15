@@ -10,9 +10,7 @@ from triton.language.extra.cuda import libdevice
 from .ragged_search_triton import find_ragged_segment
 
 from .basis_refinement_graph import (
-    induced_refinement_topology,
     log_epsilon_rate_curve,
-    select_refinement_nodes_from_node_mask,
 )
 from .basis_rows import (
     PackedBasisGraphField,
@@ -26,6 +24,7 @@ from .document_lowering import (
     SelectedTaskBasisDocumentLayout,
     TaskBasisGeometryLayout,
 )
+from .product_refinement import reindex_product_refinement
 from .source_sampling import (
     exclusive_prefix_offsets,
     mix_uint64,
@@ -1622,16 +1621,17 @@ def epsilon_row_pdf(
 
 def select_nodes(
     complete: CompleteTaskBasisDocumentLayout,
-    retained_nodes: torch.Tensor,
+    causal_node_positions: torch.Tensor,
 ) -> SelectedTaskBasisDocumentLayout:
-    """Induce the selected relation from one already closed node mask."""
+    """Induce the selected relation from its closed, ordered node positions."""
 
-    selected = select_refinement_nodes_from_node_mask(
-        complete.topology,
-        retained_nodes,
+    topology = complete.topology._replace(
+        index=reindex_product_refinement(complete.topology.index, causal_node_positions),
+        node_mandatory=complete.topology.node_mandatory.index_select(0, causal_node_positions),
     )
-    coefficient_positions = selected.coefficient_positions
-    topology = induced_refinement_topology(complete.topology, selected)
+    coefficient_positions = complete.prepared.input_serialized_row_positions.index_select(
+        0, topology.index.coefficient_row_positions,
+    )
     selected_layout = select_basis_row_layout_positions(
         complete.prepared.rows,
         coefficient_positions,

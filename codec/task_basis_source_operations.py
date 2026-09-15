@@ -2096,18 +2096,15 @@ def prepare_task_basis_sources(
                 compact_selection.complete_row_storage_positions,
             )
         )
-        retained_nodes = torch.zeros_like(
-            complete_layout.topology.node_mandatory
-        )
-        retained_nodes.index_fill_(
-            0,
-            complete_layout.prepared.rows.refinement_node_positions.index_select(
-                0,
-                complete_row_storage_positions,
+        selected_layout = select_nodes(
+            complete_layout,
+            torch.unique(
+                complete_layout.prepared.rows.refinement_node_positions.index_select(
+                    0, complete_row_storage_positions,
+                ),
+                sorted=True,
             ),
-            True,
         )
-        selected_layout = select_nodes(complete_layout, retained_nodes)
         preconditioning = bind_configured_coefficient_preconditioning(
             group.member.coefficient_preconditioning,
             task_basis_source_coefficient_row_boundary(

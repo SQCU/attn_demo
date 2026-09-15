@@ -18,7 +18,6 @@ from typing import NamedTuple
 import torch
 
 from .basis_rows import (
-    BasisRefinementSelection,
     PackedBasisGraphField,
     PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
@@ -26,7 +25,6 @@ from .basis_rows import (
 from .product_refinement import (
     bounded_maximum_stage,
     ProductRefinementIndex,
-    reindex_product_refinement,
 )
 from .source_sampling import exclusive_prefix_offsets
 
@@ -187,21 +185,6 @@ def close_refinement_node_mask(
     index = topology.index
     raw_retained = _minimum_retained_node_mask(topology) | retained_nodes
     return _ancestor_closed_node_mask(index, raw_retained)
-
-
-def select_refinement_nodes_from_node_mask(
-    topology: PackedBasisRefinementTopology,
-    retained_nodes: torch.Tensor,
-) -> BasisRefinementSelection:
-    """Realize one node relation from an already ancestor-closed mask."""
-
-    index = topology.index
-    return BasisRefinementSelection(
-        node_positions=torch.nonzero(retained_nodes).flatten(),
-        coefficient_positions=torch.nonzero(
-            retained_nodes.index_select(0, index.coefficient_node_positions)
-        ).flatten(),
-    )
 
 
 def minimum_refinement_coefficient_row_floor(
@@ -441,25 +424,6 @@ def refinement_log_epsilon_rate_coordinates(
     )
 
 
-def induced_refinement_topology(
-    topology: PackedBasisRefinementTopology,
-    selection: BasisRefinementSelection,
-) -> PackedBasisRefinementTopology:
-    """Restrict the complete forest to the accepted causal frontier."""
-
-    index = reindex_product_refinement(
-        topology.index,
-        selection.node_positions,
-    )
-    return topology._replace(
-        index=index,
-        node_mandatory=topology.node_mandatory.index_select(
-            0,
-            selection.node_positions,
-        ),
-    )
-
-
 def intrinsic_refinement_field(
     topology: PackedBasisRefinementTopology,
     critical_epsilon: PackedBasisCriticalEpsilonField,
@@ -514,7 +478,6 @@ __all__ = [
     "PackedRefinementLogEpsilonRateCoordinates",
     "close_refinement_node_mask",
     "critical_refinement_field",
-    "induced_refinement_topology",
     "intrinsic_refinement_field",
     "log_epsilon_rate_curve",
     "minimum_refinement_coefficient_row_floor",
@@ -522,5 +485,4 @@ __all__ = [
     "realized_refinement_field",
     "critical_epsilon_field",
     "refinement_topology",
-    "select_refinement_nodes_from_node_mask",
 ]
