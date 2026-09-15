@@ -1,0 +1,31 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py:56: UserWarning: Profiler won't be using warmup, this can skew profiler results
+  schedule=torch.profiler.schedule(
+USDT:2026-09-15 01:01:56 846590:846590 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 01:02:12 846590:846590 SyncActivityProfilerHandler.cpp:59] profiler_stop
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 92, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/profile_task_basis_training.py", line 68, in main
+    checkpoint = train_autoencoder(loaded)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 394, in train
+    experiment = open_task_basis_training_experiment(loaded_configuration)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_experiment.py", line 203, in open_task_basis_training_experiment
+    sources[name] = open_task_basis_source(
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 235, in open_task_basis_source
+    return open_audio_chirplet_source(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_autoencoding.py", line 80, in open_audio_chirplet_source
+    return open_audio_chirplet_rate_authority(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_rate_authority.py", line 150, in open_audio_chirplet_rate_authority
+    donor = open_audio_opus_donor_population(
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py", line 765, in open_audio_opus_donor_population
+    dataset = open_dataset_client(
+              ^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/dataset_service.py", line 693, in open_dataset_client
+    raise RuntimeError(
+RuntimeError: no reachable replica for dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48
