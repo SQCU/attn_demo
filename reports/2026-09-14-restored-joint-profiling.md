@@ -863,3 +863,14 @@ work without a further elapsed-time speedup claim. Forward-path evidence and
 verified hashes are retained in
 `figures/training_evidence/pyramid_value_reuse_20260915/`; inverse synthesis is
 being exercised separately through the normal checkpoint evaluation path.
+
+The first ordinary checkpoint evaluation exposed a configuration inconsistency
+before inverse synthesis: `joint_layout_population_20260915.json` narrowed the
+diagnostic identities in `4e9f37d7` but inherited the full training presentation
+identity lists. The dragon artifact request therefore contained five identities
+absent from the declared evaluation population. Its `KeyError` is retained in
+`figures/training_evidence/pyramid_reuse_evaluation_20260915/run.log` with a
+verified SHA-256 receipt. The diagnostic now imports a separately authored
+presentation fragment naming exactly its seven existing evaluation identities.
+It retains the selection, source records, source distributions and model defaults;
+it does not change the training corpus or establish joint-training acceptance.

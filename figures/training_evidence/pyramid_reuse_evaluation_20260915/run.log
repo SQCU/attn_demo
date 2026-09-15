@@ -1,0 +1,31 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/eval_sit_task_basis_checkpoint.py", line 71, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/eval_sit_task_basis_checkpoint.py", line 59, in main
+    evaluate_checkpoint(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 1042, in evaluate_checkpoint
+    return evaluate_checkpoint_in_session(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 961, in evaluate_checkpoint_in_session
+    _evaluate_selection(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 696, in _evaluate_selection
+    _accumulate_task_basis_metric_result(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 339, in _accumulate_task_basis_metric_result
+    reconstruction_receipt = _consume_required_source_form_artifacts(
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 243, in _consume_required_source_form_artifacts
+    arrival = publish_task_basis_evaluation_artifacts(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 2902, in publish_task_basis_evaluation_artifacts
+    return publish_haar_task_basis_evaluation_artifacts(*operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/haar_task_basis_evaluation.py", line 162, in publish_haar_task_basis_evaluation_artifacts
+    selected_representative_packed_field_pairs(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/field_temporal_metric_relation.py", line 146, in selected_representative_packed_field_pairs
+    selected = representative_document_indices(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_artifacts.py", line 34, in representative_document_indices
+    raise KeyError(
+KeyError: 'representative identities are absent or non-unique: [1, 0, 0, 0, 0, 0]'

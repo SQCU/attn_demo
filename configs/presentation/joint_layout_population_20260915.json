@@ -1,0 +1,97 @@
+{
+  "presentation": {
+    "members": {
+      "haar_dragon": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              5000000
+            ]
+          }
+        ]
+      },
+      "haar_tinystories": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              859
+            ]
+          }
+        ]
+      },
+      "haar_animatrix_raster": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              0
+            ]
+          }
+        ]
+      },
+      "haar_utena_raster": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              0
+            ]
+          }
+        ]
+      },
+      "audio_chirplet": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              6000000
+            ]
+          }
+        ]
+      },
+      "motion_chirplet": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              10000000
+            ]
+          }
+        ]
+      },
+      "pulse_echo": {
+        "cases": [
+          {
+            "selection": {
+              "pdf": "uniform_pdf_v1",
+              "budget": 4096
+            },
+            "source_identities": [
+              8000000
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
