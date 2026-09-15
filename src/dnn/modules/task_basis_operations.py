@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import TYPE_CHECKING, NamedTuple
 
 import torch
@@ -16,8 +16,6 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data.header import (
     BasisAutoembeddingTensorPacket,
     BasisEncoderTensorPacket,
-    CausalLayout,
-    CausalSchedule,
     COARSEST_BASIS_ROW_PROJECTION_FAMILY_ID,
     PackedEpsilonZTCCensoredSequenceLayout,
     PackedBasisLayout,
@@ -44,8 +42,6 @@ from src.data.header import (
     packed_owner_ids,
     precondition_coefficient_values,
     prepare_epsilon_ztc_relation,
-    prepare_causal_layout,
-    prepare_causal_schedule,
     prepare_packed_literal_prefix_layout,
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
@@ -55,9 +51,8 @@ from .packed_causal_transformer import (
     PackedCausalSpan,
     PackedCausalTransformerWorkspace,
     accumulate_packed_causal_transformer_expert_load_counts_,
-    continue_packed_causal_transformer,
+    execute_packed_causal_transformer,
     packed_causal_document_span,
-    packed_causal_spans,
     reset_packed_causal_transformer_expert_load_counts_,
     install_packed_causal_transformer_optimizer_loads_,
 )
@@ -675,8 +670,6 @@ def encode_epsilon_ztc_geometry(
 def _prepare_epsilon_ztc_encoding(
     model: "TaskBasisSpectralTokenizer",
     packet: BasisEncoderTensorPacket,
-    *,
-    physical_row_capacity: int,
 ) -> PreparedEpsilonZTCEncoding:
     """Retain the compact geometry/body relation shared by shallow A and B."""
 
@@ -686,31 +679,15 @@ def _prepare_epsilon_ztc_encoding(
         packet, geometry_tokens.document_offsets.diff(),
         rate.observed, rate.sampled_log_epsilon,
     )
-    causal_layout = prepare_causal_layout(
-        relation.sequence.document_ids,
-        relation.sequence.document_offsets,
-        relation.sequence.sequence_positions,
-        layer_count=model.encoder.backbone.config.num_layers,
-        local_window=model.encoder.backbone.config.attention.context_length,
-    )
     return PreparedEpsilonZTCEncoding(
         relation,
         geometry_tokens.token_ids,
-        causal_layout,
-        _prepare_epsilon_ztc_schedule(
-            model,
-            relation.sequence,
-            causal_layout,
-            physical_row_capacity=physical_row_capacity,
-        ),
     )
 
 
 def prepare_task_basis_document_encoding(
     model: "TaskBasisSpectralTokenizer",
     packed: PackedBasisEncoderPackets,
-    *,
-    physical_row_capacity: int,
 ) -> TaskBasisEncoding:
     """Prepare one selected document and its releasable edge relation once."""
 
@@ -756,7 +733,6 @@ def prepare_task_basis_document_encoding(
     epsilon_ztc = _prepare_epsilon_ztc_encoding(
         model,
         packet,
-        physical_row_capacity=physical_row_capacity,
     )
     return TaskBasisEncoding(
         document,
@@ -779,8 +755,6 @@ class EpsilonZTCInferencePlan(NamedTuple):
 
     sequence: PackedEpsilonZTCCensoredSequenceLayout
     geometry_token_ids: torch.Tensor
-    causal_layout: CausalLayout
-    causal_schedule: CausalSchedule
 
 
 class EpsilonZTCInferenceInput(NamedTuple):
@@ -939,7 +913,7 @@ def encode_task_basis_content_dependencies(
     """Encode the selected coefficient sequence and emit its content latents."""
 
     backbone = model.encoder.backbone
-    hidden = continue_packed_causal_transformer(
+    hidden = execute_packed_causal_transformer(
         backbone,
         materialize_task_basis_encoder_span(
             model,
@@ -963,123 +937,34 @@ def _epsilon_ztc_sequence(
             return sequence
 
 
-def _prepare_epsilon_ztc_schedule(
-    model: "TaskBasisSpectralTokenizer",
-    sequence: PackedEpsilonZTCCensoredSequenceLayout,
-    causal_layout: CausalLayout,
-    *,
-    physical_row_capacity: int,
-) -> CausalSchedule:
-    """Prepare the sole bounded execution relation for one edge sequence."""
-
-    candidates = sequence.candidates
-    candidate_count = candidates.parent_key_positions.shape[0]
-    sequence_starts = sequence.document_offsets.index_select(
-        0,
-        candidates.document_ids,
-    )
-    key_starts = torch.maximum(
-        sequence_starts,
-        candidates.parent_key_positions
-        - model.config.epsilon_ztc_estimator.attention.context_length
-        + 1,
-    )
-    return prepare_causal_schedule(
-        causal_layout,
-        candidates.parent_key_positions,
-        causal_layout.cone_starts.index_select(0, key_starts),
-        key_starts,
-        candidates.parent_key_positions.new_tensor((0, candidate_count)),
-        torch.arange(
-            candidate_count + 1,
-            dtype=torch.int64,
-            device=candidates.parent_key_positions.device,
-        ),
-        physical_row_capacity=physical_row_capacity,
-        maximum_requests_per_span=physical_row_capacity,
-    )
-
-
-def prepare_epsilon_ztc_inference_plan(
-    model: "TaskBasisSpectralTokenizer",
-    sequence: PackedEpsilonZTCCensoredSequenceLayout,
-    geometry_token_ids: torch.Tensor,
-    *,
-    physical_row_capacity: int,
-) -> EpsilonZTCInferencePlan:
-    """Prepare target-free operands and their one retained causal schedule."""
-
-    causal_layout = prepare_causal_layout(
-        sequence.document_ids,
-        sequence.document_offsets,
-        sequence.sequence_positions,
-        layer_count=model.encoder.backbone.config.num_layers,
-        local_window=model.encoder.backbone.config.attention.context_length,
-    )
-    return EpsilonZTCInferencePlan(
-        sequence,
-        geometry_token_ids,
-        causal_layout,
-        _prepare_epsilon_ztc_schedule(
-            model,
-            sequence,
-            causal_layout,
-            physical_row_capacity=physical_row_capacity,
-        ),
-    )
-
-
-def _epsilon_ztc_causal_schedule(
+def epsilon_ztc_candidate_span(
     prepared: TaskBasisEncoding | EpsilonZTCInferencePlan | EpsilonZTCInferenceInput,
-) -> CausalSchedule:
-    match prepared:
-        case TaskBasisEncoding(epsilon_ztc=epsilon):
-            return epsilon.causal_schedule
-        case EpsilonZTCInferenceInput(plan=EpsilonZTCInferencePlan(causal_schedule=schedule)) | EpsilonZTCInferencePlan(causal_schedule=schedule):
-            return schedule
-
-
-def epsilon_ztc_candidate_spans(
-    prepared: TaskBasisEncoding | EpsilonZTCInferencePlan | EpsilonZTCInferenceInput,
-) -> Iterator[EpsilonZTCCandidateSpan]:
-    """Yield the retained physical covers of the complete candidate relation."""
+) -> EpsilonZTCCandidateSpan:
+    """Present the censored ragged sequence and its candidate queries once."""
 
     sequence = _epsilon_ztc_sequence(prepared)
-    for deep_span in packed_causal_spans(_epsilon_ztc_causal_schedule(prepared)):
-        candidate_positions = torch.arange(
-            deep_span.request_start,
-            deep_span.request_stop,
-            dtype=torch.int64,
-            device=sequence.sequence_positions.device,
-        )
-        yield EpsilonZTCCandidateSpan(
-            candidate_positions,
-            deep_span,
-        )
+    positions = torch.arange(sequence.document_ids.shape[0], device=sequence.document_ids.device)
+    candidate_count = sequence.candidates.parent_key_positions.shape[0]
+    return EpsilonZTCCandidateSpan(
+        torch.arange(candidate_count, device=positions.device),
+        PackedCausalSpan(
+            positions, positions, sequence.document_ids, sequence.sequence_positions,
+            positions, sequence.document_offsets.shape[0] - 1, 0, candidate_count,
+        ),
+    )
 
 
-def _epsilon_ztc_span_sequence(
+def _epsilon_ztc_attention_context(
     prepared: TaskBasisEncoding | EpsilonZTCInferenceInput,
-    span: EpsilonZTCCandidateSpan,
 ) -> EpsilonZTCAttentionContext:
-    """Project a physical cover to its consumed attention coordinates."""
+    """Present the source-authored key and query coordinates to both heads."""
 
     sequence = _epsilon_ztc_sequence(prepared)
     candidates = sequence.candidates
-    key_positions = span.deep_span.output_physical_positions
-    candidate_positions = span.candidate_positions
     return EpsilonZTCAttentionContext(
-        sequence_positions=sequence.sequence_positions.index_select(
-            0,
-            key_positions,
-        ),
-        query_sequence_positions=candidates.query_sequence_positions.index_select(
-            0, candidate_positions,
-        ),
-        parent_key_positions=torch.searchsorted(
-            key_positions,
-            candidates.parent_key_positions.index_select(0, candidate_positions),
-        ),
+        sequence_positions=sequence.sequence_positions,
+        query_sequence_positions=candidates.query_sequence_positions,
+        parent_key_positions=candidates.parent_key_positions,
     )
 
 
@@ -1097,24 +982,18 @@ def encode_epsilon_ztc_span(
     raw_rows = materialize_epsilon_ztc_key_rows(
         model, prepared, span.deep_span.input_physical_positions,
     )
-    deep_rows = continue_packed_causal_transformer(
+    deep_rows = execute_packed_causal_transformer(
         model.encoder.backbone, raw_rows, span.deep_span, workspace,
         record_router_loads=record_router_loads,
     )
-    sequence = _epsilon_ztc_span_sequence(prepared, span)
+    sequence = _epsilon_ztc_attention_context(prepared)
     config = model.config.epsilon_ztc_estimator
     original = _epsilon_ztc_sequence(prepared)
-    parents = original.candidates.parent_key_positions.index_select(0, span.candidate_positions)
-    documents = original.candidates.document_ids.index_select(0, span.candidate_positions)
-    # A physical cover can omit gaps between visible intervals. Define the
-    # context window in the source stream, then lower BOTH interval endpoints.
-    # Subtracting context from a compacted parent would admit older keys.
-    first_keys = torch.searchsorted(
-        span.deep_span.output_physical_positions,
-        torch.maximum(
-            original.document_offsets.index_select(0, documents),
-            parents - config.attention.context_length + 1,
-        ),
+    parents = original.candidates.parent_key_positions
+    documents = original.candidates.document_ids
+    first_keys = torch.maximum(
+        original.document_offsets.index_select(0, documents),
+        parents - config.attention.context_length + 1,
     )
     return EpsilonZTCSpanEncoding(
         raw_rows,
@@ -1129,61 +1008,22 @@ def encode_epsilon_ztc_span(
     )
 
 
-def execute_shallow_epsilon_ztc_span(
-    model: "TaskBasisSpectralTokenizer",
-    span: EpsilonZTCCandidateSpan,
-    encoded: EpsilonZTCSpanEncoding,
-) -> ContinuousEpsilonZTCField:
-    """Select the shallow visibility union from the already embedded carrier."""
-
-    positions = torch.searchsorted(
-        span.deep_span.input_physical_positions,
-        span.deep_span.output_physical_positions,
-    )
-    return model.encoder.epsilon_ztc_shallow(
-        encoded.raw_rows.index_select(0, positions), encoded.sequence, encoded.block_mask,
-    )
-
-
 def execute_epsilon_ztc_field(
     model: "TaskBasisSpectralTokenizer",
-    candidate_count: int,
-    spans: Iterator[tuple[EpsilonZTCInferenceInput, EpsilonZTCCandidateSpan]],
+    prepared: EpsilonZTCInferenceInput,
+    span: EpsilonZTCCandidateSpan,
     workspace: PackedCausalTransformerWorkspace,
 ) -> EpsilonZTCFieldExecution:
-    """Fold bounded physical covers into one complete logical edge field."""
+    """Evaluate the complete censored edge field with one encoder pass."""
 
-    reference = model.encoder.metadata_embedding.weight
-    deep_log_critical = reference.new_empty(
-        (candidate_count,),
-        dtype=torch.float32,
+    encoded = encode_epsilon_ztc_span(
+        model, prepared, span, workspace, record_router_loads=True,
     )
-    deep_precision = reference.new_empty(
-        (candidate_count,),
-        dtype=torch.float32,
-    )
-    backbone_call_count = 0
-    for prepared, span in spans:
-        encoded = encode_epsilon_ztc_span(
-            model, prepared, span, workspace, record_router_loads=True,
-        )
-        deep = model.encoder.epsilon_ztc_deep(
-            encoded.deep_rows, encoded.sequence, encoded.block_mask,
-        )
-        deep_log_critical.index_copy_(
-            0, span.candidate_positions, deep.log_critical_epsilon.detach()
-        )
-        deep_precision.index_copy_(
-            0, span.candidate_positions, deep.positive_precision.detach()
-        )
-        backbone_call_count += 1
-        del deep
     return EpsilonZTCFieldExecution(
-        deep=ContinuousEpsilonZTCField(
-            deep_log_critical,
-            deep_precision,
+        deep=model.encoder.epsilon_ztc_deep(
+            encoded.deep_rows, encoded.sequence, encoded.block_mask,
         ),
-        backbone_call_count=backbone_call_count,
+        backbone_call_count=1,
     )
 
 
@@ -1273,7 +1113,7 @@ def decode_task_basis_document_span(
         selected_content_latents,
         selected_decoder_body_positions,
     )
-    owned_hidden = continue_packed_causal_transformer(
+    owned_hidden = execute_packed_causal_transformer(
         model.decoder.backbone,
         raw_rows,
         span,
@@ -1352,12 +1192,11 @@ def _capacity_owned_transformer_workspace(
 
 def task_basis_document_execution_workspace(
     model: "TaskBasisSpectralTokenizer",
-    prepared: PreparedTaskBasisEncoding,
-    *,
-    physical_row_capacity: int,
+    encoding: TaskBasisEncoding,
 ) -> TaskBasisExecutionWorkspace:
     """Own independent carriers for one header-once document execution."""
 
+    prepared = encoding.document
     device = prepared.rows.values.device
     return TaskBasisExecutionWorkspace(
         encoder=_capacity_owned_transformer_workspace(
@@ -1370,7 +1209,7 @@ def task_basis_document_execution_workspace(
             model._epsilon_ztc_encoder_workspace_by_device,
             model.encoder.backbone,
             device,
-            physical_row_capacity,
+            encoding.epsilon_ztc.relation.sequence.document_ids.shape[0],
         ),
         decoder=_capacity_owned_transformer_workspace(
             model._decoder_workspace_by_device,
@@ -1385,8 +1224,6 @@ def task_basis_document_execution_workspace(
 def epsilon_ztc_execution_workspace(
     model: "TaskBasisSpectralTokenizer",
     inference: EpsilonZTCInferencePlan,
-    *,
-    physical_row_capacity: int,
 ) -> PackedCausalTransformerWorkspace:
     """Acquire the capacity-owned epsilon-ZTC execution carrier."""
 
@@ -1394,7 +1231,7 @@ def epsilon_ztc_execution_workspace(
         model._epsilon_ztc_encoder_workspace_by_device,
         model.encoder.backbone,
         inference.sequence.sequence_positions.device,
-        physical_row_capacity,
+        inference.sequence.document_ids.shape[0],
     )
 
 
@@ -1514,11 +1351,9 @@ __all__ = [
     "encode_epsilon_ztc_span",
     "encode_task_basis_content_dependencies",
     "execute_epsilon_ztc_field",
-    "epsilon_ztc_candidate_spans",
+    "epsilon_ztc_candidate_span",
     "epsilon_ztc_execution_workspace",
-    "execute_shallow_epsilon_ztc_span",
     "execute_packed_task_basis_forward",
-    "prepare_epsilon_ztc_inference_plan",
     "prepare_task_basis_document_encoding",
     "reset_task_basis_execution_router_load_counts_",
     "task_basis_decoder_span_execution",

@@ -50,9 +50,6 @@ The one concept-per-definition map:
   storage positions directly in request order and emits only absent complete
   rows for source acquisition. Decoder targets, metric baselines, and target
   presentation consume that same bounded materialization span.
-- Bounded causal execution: `prepare_causal_layout` composes the one exact
-  present-row cone map and `prepare_causal_schedule` lowers every consumer to
-  the same capacity-cover CSR without an alternate reachability API.
 - Support/value measurement: decoder-owned
   `basis_coefficient_metric_cover` spans feed the one mergeable
   `TaskBasisCoefficientMetricAccumulator`.
@@ -352,12 +349,6 @@ from .epsilon_ztc_estimator_relation import (
     prepare_epsilon_ztc_inference_relation,
     prepare_epsilon_ztc_relation,
 )
-from .local_causal_cones import (
-    CausalLayout,
-    CausalSchedule,
-    prepare_causal_layout,
-    prepare_causal_schedule,
-)
 from .product_refinement import (
     PackedCausalRootSpans,
     ProductRefinementSchedule,
@@ -463,8 +454,6 @@ __all__ = [
     "live_scalar_mask",
     "live_row_energy",
     "leading_bases",
-    "CausalLayout",
-    "CausalSchedule",
     "integer_range",
     "float_range",
     "haar_coefficient_row_boundary",
@@ -725,8 +714,6 @@ __all__ = [
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",
     "prepare_epsilon_ztc_inference_relation",
-    "prepare_causal_layout",
-    "prepare_causal_schedule",
     "prepare_packed_literal_prefix_layout",
     "product_to",
     "recovered_audio_chirplet_functional",

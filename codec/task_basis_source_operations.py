@@ -210,14 +210,13 @@ from src.data.tinystories_source import (
     prepare_tinystories_haar_acquisition,
     tinystories_source_configuration_from_mapping,
 )
-from src.dnn.modules.packed_literal_prefix import packed_sorted_relation_intersection
 from src.dnn.modules.task_basis_operations import (
     encode_epsilon_ztc_geometry,
     epsilon_ztc_execution_workspace,
     execute_epsilon_ztc_field,
-    prepare_epsilon_ztc_inference_plan,
+    EpsilonZTCInferencePlan,
     EpsilonZTCInferenceInput,
-    epsilon_ztc_candidate_spans,
+    epsilon_ztc_candidate_span,
 )
 from src.dnn.modules.task_basis_tokenizer import TaskBasisSpectralTokenizer
 
@@ -1040,49 +1039,32 @@ def _prepare_edge_inputs(
     return tuple(prepared)
 
 
-def _epsilon_ztc_value_covers(groups, inputs, layouts, inference, device):
-    """Bind only the current exact coefficient dependency cover to the model."""
+def _epsilon_ztc_values(groups, inputs, layouts, inference, device):
+    """Bind the source-authored censored coefficient relation once."""
 
-    row_bases = [0]
-    for source in inputs:
-        row_bases.append(row_bases[-1] + source.layout.rows.addresses.shape[0])
-    for span in epsilon_ztc_candidate_spans(inference):
-        coefficient = packed_sorted_relation_intersection(
-            inference.sequence.coefficient_key_positions, span.deep_span.input_physical_positions,
+    selections = tuple(TaskBasisLayoutSelection(
+        source.layout.rows, source.layout.complete_row_storage_positions,
+    ) for source in inputs)
+    allocation = allocate_basis_autoembedding_packet(
+        tuple(selection.rows for selection in selections),
+        tuple(source.preconditioning for source in inputs),
+        value_scalar_capacity=max(_value_scalar_capacity(group.plan) for group in groups),
+        value_dtype=torch.float32,
+    )
+    routes = row_routes(
+        tuple(layout.row_route.partition for layout in layouts),
+        tuple(selection.rows.document_offsets for selection in selections),
+    )
+    for group, selection, route, begin, limit in zip(
+        groups, selections, routes, allocation.group_row_offsets, allocation.group_row_offsets[1:],
+    ):
+        _acquire_selected_source_values_(
+            allocation.packet.values[begin:limit], group.member.source_case,
+            group.source, group.plan, selection, route, device,
         )
-        selections = []
-        conditionings = []
-        for source, begin, limit in zip(inputs, row_bases, row_bases[1:]):
-            positions = coefficient.source_positions
-            positions = positions[(positions >= begin) & (positions < limit)] - begin
-            selections.append(TaskBasisLayoutSelection(
-                select_basis_row_layout_positions(source.layout.rows, positions),
-                source.layout.complete_row_storage_positions.index_select(0, positions),
-            ))
-            conditionings.append(source.preconditioning._replace(
-                complete_row_sigma_positions=source.preconditioning.complete_row_sigma_positions.index_select(0, positions),
-            ))
-        allocation = allocate_basis_autoembedding_packet(
-            tuple(selection.rows for selection in selections), tuple(conditionings),
-            value_scalar_capacity=max(_value_scalar_capacity(group.plan) for group in groups),
-            value_dtype=torch.float32,
-        )
-        routes = row_routes(
-            tuple(layout.row_route.partition for layout in layouts),
-            tuple(selection.rows.document_offsets for selection in selections),
-        )
-        for group, selection, route, begin, limit in zip(
-            groups, selections, routes, allocation.group_row_offsets, allocation.group_row_offsets[1:],
-        ):
-            _acquire_selected_source_values_(
-                allocation.packet.values[begin:limit], group.member.source_case,
-                group.source, group.plan, selection, route, device,
-            )
-        yield EpsilonZTCInferenceInput(
-            inference,
-            inference.sequence.coefficient_key_positions.index_select(0, coefficient.source_positions),
-            allocation.packet,
-        ), span
+    return EpsilonZTCInferenceInput(
+        inference, inference.sequence.coefficient_key_positions, allocation.packet,
+    )
 
 
 def _epsilon_ztc_pdfs(
@@ -1091,8 +1073,6 @@ def _epsilon_ztc_pdfs(
     inputs: tuple[_EdgeSource, ...],
     layouts: tuple[RoutedLayout, ...],
     configured_budget: int | UniformBudget,
-    *,
-    physical_row_capacity: int,
 ) -> tuple[torch.Tensor, ...]:
     """Evaluate one packed edge field and lower it to source PDFs."""
 
@@ -1120,21 +1100,18 @@ def _epsilon_ztc_pdfs(
         edge_counts.append(edge_count)
         document_base += document_count
     sequence = pack_epsilon_ztc_inference_relations(tuple(relations))
-    inference = prepare_epsilon_ztc_inference_plan(
-        estimator_model,
+    inference = EpsilonZTCInferencePlan(
         sequence,
         geometry_tokens.token_ids,
-        physical_row_capacity=physical_row_capacity,
     )
     with torch.no_grad():
         execution = execute_epsilon_ztc_field(
             estimator_model,
-            sequence.candidates.edge_positions.shape[0],
-            _epsilon_ztc_value_covers(groups, inputs, layouts, inference, sequence.sequence_positions.device),
+            _epsilon_ztc_values(groups, inputs, layouts, inference, sequence.sequence_positions.device),
+            epsilon_ztc_candidate_span(inference),
             epsilon_ztc_execution_workspace(
                 estimator_model,
                 inference,
-                physical_row_capacity=physical_row_capacity,
             ),
         )
     fields = tuple(torch.split(
@@ -1264,7 +1241,6 @@ def _select_sources(
                 edge_inputs,
                 edge_layouts,
                 policy.budget,
-                physical_row_capacity=maximum_rows_per_cover,
             )
         case UniformPDF() | LogLinearPDF() | PriorPDF():
             pdfs = (policy.pdf,) * len(groups)

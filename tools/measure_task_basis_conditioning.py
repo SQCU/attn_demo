@@ -276,9 +276,9 @@ def measure(args):
                 retain_terminal_source_form=False,
             ))
             encoding = prepare_task_basis_document_encoding(
-                model, prepared.packed, physical_row_capacity=session.physical_row_capacity)
+                model, prepared.packed)
             workspace = task_basis_document_execution_workspace(
-                model, encoding.document, physical_row_capacity=session.physical_row_capacity)
+                model, encoding)
             acquisition = task_basis_acquisition_workspace(prepared)
             observation = ContextSensitivityObservation(args.sample_count)
             handles = _install_observers(model, observation)

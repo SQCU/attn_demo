@@ -337,51 +337,7 @@ order only among already available, same-stage incomparable nodes. A sparse or
 local causal mask may remove allowed pairs, but it may never add a pair that
 reverses this order.
 
-### Exact bounded continuation of the one logical sequence
-
-Carrier capacity is a physical execution bound, not a serialization rule. Let
-one transformer trunk contain `L` strictly local-causal layers, each with
-window `W` including the query row, and let `P` be the ordered set of logical
-positions actually present in this stream. For a physical call owning the new
-output set `O_0 = P intersect [first, limit)`, define the reverse dependency
-sets
-
-```text
-O_(r+1) = union over q in O_r of {p in P | 0 <= q - p < W}
-raw input = O_L.
-```
-
-`O_L` lies inside the numeric envelope
-`[first - L * (W - 1), limit)`, but holes in `P` are not dependencies and are
-not charged against carrier capacity. The schedule chooses the largest owned
-range whose exact `O_L` cardinality fits that capacity. Recomputed rows keep
-their original absolute document positions for RoPE and the causal mask;
-positions never restart at a physical-call boundary. By induction over the
-local layers, output on `O_0` equals the one unbounded logical call. Gradient
-paths from those new outputs through recomputed context remain live. Outputs
-outside `O_0` are discarded, and only `O_0` owns coefficient outputs, losses,
-metric contributions, and receipt rows. Adjacent owned sets partition the
-logical outputs exactly; their physical inputs may overlap only through this
-same present-row transitive closure.
-
-This overlap is neither another logical transmission nor another document.
-In particular, copying raw prefix rows into a bounded carrier when they lie in
-the dependency cone does not add header tokens, header rate, header targets, or
-header-owned loss. Re-running metadata or graph-field RVQ preparation for each
-call, resetting sequence positions, detaching overlap state, or assigning the
-overlap a second output receipt changes the declared computation.
-
-Encoder, epsilon-ZTC censored-encoder, and decoder continuation ranges are
-constructed independently. The encoder's one logical body is the selected
-conditioning coefficient relation; the epsilon-ZTC path consumes its one
-already prepared geometry/selected-coefficient relation; the decoder's one
-logical body is the complete decoder coefficient relation. Their body
-cardinalities and logical position relations differ, so each has its own owned
-ranges and exact overlap slices. A selected-row identity relation scatters
-encoder results into the complete decoder layout; it never supplies a shared
-physical schedule for another stream. A continuation span is only a bounded
-input carrier plus disjoint output ownership inside one logical stream. It is
-never a document, a new header, or a source/rate policy.
+### One execution of each packed logical sequence
 
 The September 14 user correction rejects the encoder/decoder chunk replay:
 
@@ -396,8 +352,7 @@ the complete microbatch coefficient loss before the next microbatch. Document
 IDs and absolute local positions retain independent causal domains. The
 outer dependency replay schedule is deleted, not treated as checkpointing.
 
-The same capacity bounds source acquisition and materialization, not merely
-transformer invocation. The source first constructs the value-free complete
+Source acquisition retains its storage bounds. The source first constructs the value-free complete
 row layout and refinement topology, then realizes the complete row PDF and one
 scalar budget per document. The one selection reduction resolves stable
 complete-row positions and rejected descendant intervals without reading a
@@ -405,12 +360,11 @@ coefficient payload. Only the accepted positions may request conditioning
 coefficient values from the source. Those requested `C`-lane rows are
 normalized/projected to `H` after selection. Encoder and decoder activation
 storage follows their actual packed extents; the former physical capacity
-does not partition their model calls. The remaining
-epsilon-ZTC execution unit owns a bounded set of candidate edges plus the union
-of their parent-bounded K/V positions; parent positions are remapped only
-inside that physical carrier. This estimator replay remains an unresolved
-implementation cost, not a training semantic or a justification for restoring
-the deleted encoder/decoder loop. Decoder target values retain their stable
+does not partition their model calls. The epsilon-ZTC encoder likewise runs
+once on its geometry/selected-coefficient sequence with the target-bearing
+intrinsic and realized headers excluded. Both heads consume that one pass;
+their query masks retain the source-authored document and parent bounds.
+Decoder target values retain their stable
 complete-row positions. Conditioning rejection never removes those positions
 from the complete decoder layout.
 The separate trunk-free autoembedding policy uses the same bounded
@@ -418,18 +372,9 @@ The separate trunk-free autoembedding policy uses the same bounded
 unembedding, but it has its own optimizer step and never adds an objective or
 backward pass to backbone training.
 
-The epsilon-ZTC candidate cuts are authored as one packed device schedule
-before any physical-call loop. For every possible candidate start, one
-vectorized monotone search computes the rightmost candidate stop whose exact
-candidate-plus-K/V dependency charge fits the carrier. Those stops form a
-forward-only successor forest; parallel pointer doubling marks the cuts
-reachable from every nonempty document start. Only the resulting compact
-candidate/K/V bounds cross to the host to issue bounded calls. Those calls
-partition ownership of the one ragged relation over every accepted-parent
-candidate edge. They are physical continuations of one logical field
-evaluation, not a
-serial proposal process, repeated estimator fields, or independently sampled
-prefixes.
+The former causal-cone compiler, host-dispatched span schedule and repeated
+censored-encoder calls are deleted. Estimator losses retain their existing
+normalization and stop-gradient boundaries.
 
 Source planning first produces the value-free complete coefficient-row layout
 `L` and its source-authored refinement relation. It does not acquire the

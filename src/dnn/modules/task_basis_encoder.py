@@ -8,8 +8,6 @@ from de_fault_transformer.integer_metadata_rvq import IntegerMetadataRVQ
 from torch import nn
 
 from src.data.header import (
-    CausalLayout,
-    CausalSchedule,
     PackedBasisLayout,
     PackedBasisCompleteRowRoute,
     PackedBasisRows,
@@ -49,8 +47,6 @@ class PreparedEpsilonZTCEncoding(NamedTuple):
 
     relation: PreparedEpsilonZTCRelation
     geometry_token_ids: torch.Tensor
-    causal_layout: CausalLayout
-    causal_schedule: CausalSchedule
 
 
 class TaskBasisEncoding(NamedTuple):

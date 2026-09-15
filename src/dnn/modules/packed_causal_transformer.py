@@ -6,7 +6,6 @@ literal row order before this module runs; the transformer never infers a
 basis, channel count, orientation, refinement stage, or modality.
 """
 
-from collections.abc import Iterator
 from typing import NamedTuple
 
 import torch
@@ -21,7 +20,7 @@ from de_fault_transformer.counted_terminal import (
     counted_layer_norm,
 )
 
-from src.data.header import CausalSchedule, PackedLiteralPrefixLayout
+from src.data.header import PackedLiteralPrefixLayout
 
 from .capacity_execution import padded_row_capacity
 from .projected_attention_config import configured_projected_attention
@@ -74,47 +73,6 @@ def packed_causal_document_span(layout: PackedLiteralPrefixLayout) -> PackedCaus
         0,
         layout.continuous_positions.shape[0],
     )
-
-
-def packed_causal_spans(
-    schedule: CausalSchedule,
-) -> Iterator[PackedCausalSpan]:
-    """Yield the already-compiled CSR slices without rebuilding reachability."""
-
-    layout = schedule.layout
-    document_count = layout.document_offsets.shape[0] - 1
-    for (
-        request_start,
-        request_stop,
-        input_start,
-        input_stop,
-        output_start,
-        output_stop,
-    ) in schedule.span_bounds:
-        input_ordinals = torch.arange(input_stop - input_start, device=layout.document_ids.device)
-        input_offsets = schedule.input_offsets[request_start:request_stop + 1] - input_start
-        input_owners = torch.searchsorted(input_offsets[1:], input_ordinals, right=True)
-        input_positions = (
-            schedule.input_starts[request_start:request_stop].index_select(0, input_owners)
-            + input_ordinals - input_offsets.index_select(0, input_owners)
-        )
-        output_ordinals = torch.arange(output_stop - output_start, device=layout.document_ids.device)
-        output_offsets = schedule.output_offsets[request_start:request_stop + 1] - output_start
-        output_owners = torch.searchsorted(output_offsets[1:], output_ordinals, right=True)
-        output_positions = (
-            schedule.output_starts[request_start:request_stop].index_select(0, output_owners)
-            + output_ordinals - output_offsets.index_select(0, output_owners)
-        )
-        yield PackedCausalSpan(
-            input_positions,
-            output_positions,
-            layout.document_ids.index_select(0, input_positions),
-            layout.logical_positions.index_select(0, input_positions),
-            torch.searchsorted(input_positions, output_positions),
-            document_count,
-            request_start,
-            request_stop,
-        )
 
 
 class _PackedSequenceMLP(nn.Module):
@@ -485,7 +443,7 @@ def install_packed_causal_transformer_optimizer_loads_(
         )
 
 
-def continue_packed_causal_transformer(
+def execute_packed_causal_transformer(
     backbone: PackedCausalTransformer,
     raw_states: torch.Tensor,
     span: PackedCausalSpan,
@@ -493,23 +451,9 @@ def continue_packed_causal_transformer(
     *,
     record_router_loads: bool,
 ) -> torch.Tensor:
-    """Recompute one exact suffix from bounded raw inputs.
-
-    ``raw_states`` is aligned with ``span.input_physical_positions``.  The span
-    must have been constructed with this backbone's layer count and local
-    window.  Document-local logical positions are passed unchanged to attention;
-    no hidden state, KV state, or span-local position reset crosses calls.
-    """
+    """Execute a complete ragged sequence with its original causal positions."""
 
     row_count = raw_states.shape[0]
-    match row_count <= workspace.row_capacity:
-        case True:
-            pass
-        case False:
-            raise ValueError(
-                "prepared causal span exceeds the configured row capacity: "
-                f"rows={row_count}, capacity={workspace.row_capacity}"
-            )
     carrier_capacity = padded_row_capacity(row_count)
     # Encoder and decoder each run once before their joint backward. Their
     # independent owned carriers therefore remain live through backward and
@@ -543,6 +487,8 @@ def continue_packed_causal_transformer(
         workspace,
         record_router_loads=record_router_loads,
     )
+    if span.output_input_positions is span.input_physical_positions:
+        return states[:row_count]
     return states.index_select(0, span.output_input_positions)
 
 
@@ -551,8 +497,7 @@ __all__ = [
     "PackedCausalSpan",
     "PackedCausalTransformer",
     "PackedCausalTransformerWorkspace",
-    "continue_packed_causal_transformer",
-    "packed_causal_spans",
+    "execute_packed_causal_transformer",
     "reset_packed_causal_transformer_expert_load_counts_",
     "install_packed_causal_transformer_optimizer_loads_",
 ]

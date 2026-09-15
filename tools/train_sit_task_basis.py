@@ -52,9 +52,8 @@ from src.dnn.modules.task_basis_operations import (
     accumulate_task_basis_optimizer_router_load_counts_,
     allocate_task_basis_optimizer_router_load_counts,
     encode_epsilon_ztc_span,
-    epsilon_ztc_candidate_spans,
+    epsilon_ztc_candidate_span,
     execute_packed_task_basis_forward,
-    execute_shallow_epsilon_ztc_span,
     prepare_task_basis_document_encoding,
     reset_task_basis_execution_router_load_counts_,
     install_task_basis_optimizer_router_loads_,
@@ -167,60 +166,38 @@ def _train_epsilon_ztc(
     *,
     objective_scale: float,
 ) -> _EpsilonZTCTraining:
-    """Backpropagate bounded covers of one packed present-edge field."""
+    """Train both heads from one censored encoder pass over the microbatch."""
 
     relation = encoding.epsilon_ztc.relation
-    scaled_objective = relation.targets.log_critical_epsilon.new_zeros(())
-    backbone_call_count = 0
-    spans = epsilon_ztc_candidate_spans(encoding)
-    for span in spans:
-        encoded = encode_epsilon_ztc_span(
-            model, encoding, span, workspace, record_router_loads=True,
-        )
-        backbone_call_count += 1
-        deep = model.encoder.epsilon_ztc_deep(
-            encoded.deep_rows, encoded.sequence, encoded.block_mask,
-        )
-        objective_rows = epsilon_ztc_objective_rows(
-            relation,
-            span.candidate_positions,
-        )
-        deep_objective = epsilon_ztc_deep_span_objective(
-            deep,
-            objective_rows,
-        )
-        scaled_deep_objective = objective_scale * deep_objective
-        deep_detached = ContinuousEpsilonZTCField(
-            *(value.detach() for value in deep)
-        )
-        scaled_objective = scaled_objective + scaled_deep_objective.detach()
-        del deep, deep_objective
-
-        shallow = execute_shallow_epsilon_ztc_span(
-            model, span, encoded,
-        )
-        shallow_objective = epsilon_ztc_shallow_span_objective(
-            shallow,
-            deep_detached,
-            objective_rows,
-        )
-        scaled_shallow_objective = objective_scale * shallow_objective
-        (scaled_deep_objective + scaled_shallow_objective).backward()
-        scaled_objective = scaled_objective + scaled_shallow_objective.detach()
-        del shallow, shallow_objective, scaled_shallow_objective
-        del scaled_deep_objective, encoded
-        del deep_detached, objective_rows
+    span = epsilon_ztc_candidate_span(encoding)
+    encoded = encode_epsilon_ztc_span(
+        model, encoding, span, workspace, record_router_loads=True,
+    )
+    deep = model.encoder.epsilon_ztc_deep(
+        encoded.deep_rows, encoded.sequence, encoded.block_mask,
+    )
+    objective_rows = epsilon_ztc_objective_rows(relation, span.candidate_positions)
+    deep_objective = epsilon_ztc_deep_span_objective(deep, objective_rows)
+    shallow = model.encoder.epsilon_ztc_shallow(
+        encoded.raw_rows, encoded.sequence, encoded.block_mask,
+    )
+    shallow_objective = epsilon_ztc_shallow_span_objective(
+        shallow,
+        ContinuousEpsilonZTCField(*(value.detach() for value in deep)),
+        objective_rows,
+    )
+    scaled_objective = objective_scale * (deep_objective + shallow_objective)
+    scaled_objective.backward()
     return _EpsilonZTCTraining(
-        scaled_objective=scaled_objective,
-        backbone_call_count=backbone_call_count,
+        scaled_objective=scaled_objective.detach(),
+        backbone_call_count=1,
     )
 
 
-def _packed_training_cover_round(
+def _packed_training_microbatch(
     model,
     prepared_microbatch,
     optimizer_batch_size: int,
-    physical_row_capacity: int,
     optimizer_router_load_counts: TaskBasisOptimizerRouterLoadCounts,
     coefficient_value_weight: float,
     realized_support_weight: float,
@@ -236,7 +213,6 @@ def _packed_training_cover_round(
     encoding = prepare_task_basis_document_encoding(
         model,
         packed,
-        physical_row_capacity=physical_row_capacity,
     )
     prepared_encoding = encoding.document
     objective_parts = []
@@ -263,8 +239,7 @@ def _packed_training_cover_round(
 
     workspace = task_basis_document_execution_workspace(
         model,
-        prepared_encoding,
-        physical_row_capacity=physical_row_capacity,
+        encoding,
     )
     reset_task_basis_execution_router_load_counts_(workspace)
     field = _train_epsilon_ztc(
@@ -366,11 +341,10 @@ def _gradient_accumulation_update(
             maximum_rows_per_cover=physical_row_capacity,
             value_acquisition_byte_capacity=value_acquisition_byte_capacity,
         )
-        objective_part, model_call_count = _packed_training_cover_round(
+        objective_part, model_call_count = _packed_training_microbatch(
             model,
             packed_cover,
             optimizer_batch_size,
-            physical_row_capacity,
             optimizer_router_load_counts,
             coefficient_value_weight,
             realized_support_weight,

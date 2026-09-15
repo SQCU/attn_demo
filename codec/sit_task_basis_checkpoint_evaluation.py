@@ -125,7 +125,6 @@ def _evaluate_task_basis_microbatch(
             encoding = prepare_task_basis_document_encoding(
                 model,
                 packed,
-                physical_row_capacity=physical_row_capacity,
             )
             document_encoding = encoding.document
             metric_accumulators = (
@@ -140,8 +139,7 @@ def _evaluate_task_basis_microbatch(
 
             workspace = task_basis_document_execution_workspace(
                 model,
-                document_encoding,
-                physical_row_capacity=physical_row_capacity,
+                encoding,
             )
             reset_task_basis_execution_router_load_counts_(workspace)
             def accumulate_metrics(output: TaskBasisDecoderSpanOutput) -> None:
