@@ -733,3 +733,24 @@ document correspondence errors remain zero. This is an initial-checkpoint,
 source-wise diagnostic, not optimizer training or evidence of reconstruction
 recovery. Results, comparison, figure and verified remote SHA-256 receipt are
 retained in `figures/training_evidence/constructed_loss_authority_20260915/`.
+
+## Repeated generator ownership and empty audio intersections
+
+Source review of the externally sampled callers found two further regressions:
+
+- `3ef8702c1` placed the affine-generator root membership calculation inside
+  every emission lookup. All emissions of that generator have the same root
+  membership. `52413dc1` and `ab763ebc` restrict the already selected ancestor
+  closure once per generator, preserving sorted identities and activation
+  ranks; emission lookups then select their stage and exact coordinate axes.
+  Mandatory stage-zero emissions retain their existing construction.
+- `0c75b0979` introduced audio request traversal over every source template and
+  every active pyramid batch. Empty intersections still built leaf ranges,
+  window metadata and downstream analysis work. `1190cfd7` omits an empty
+  intersection immediately and omits templates with no requested leaves.
+  Window records carry explicit source-template identities, so removing an
+  empty record does not renumber any source or coefficient identity. The empty
+  request remains an empty int64 source-position relation.
+
+These changes retain the authored sources, requested coefficients, analysis,
+selection PDF and loss operands. They do not resolve complete-source expansion.
