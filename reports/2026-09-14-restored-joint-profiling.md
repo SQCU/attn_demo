@@ -897,3 +897,21 @@ It does not turn undefined conditioning into zero or change losses. The failed
 report log and completed artifacts are retained under the
 `initial_constructed_identity_20260915` suffix, with a verified receipt in
 `figures/training_evidence/constructed_identity_evaluation_20260915/`.
+
+The final ordinary evaluation at runtime `8271d192` completed successfully for
+all seven source identities. It retained eight JSON reports, sixteen image
+artifacts and nine audio/video artifacts; all 34 remote files including the log
+match their local SHA-256 receipts. Every primary coefficient metric value is
+finite. The only undefined secondary metric is the cross-image color-histogram
+conditioning statistic, once for each of the four singleton image populations;
+its retained value is `null` and its undefined count remains one.
+
+Tesseract ran on the TinyStories target and reconstruction without timeout, but
+recognized no characters in either. The authored target is 512 by 192 pixels;
+this sampled case supplies no parsable target string, so character error is
+undefined, not successful OCR recovery. This is an initial-checkpoint evaluation,
+not a training comparison. The successful reports and artifacts use the
+`initial_metric_serialization_20260915` suffix; the verified receipt and metric/
+OCR audit are in `figures/training_evidence/metric_serialization_evaluation_20260915/`.
+Full restored-mixture optimizer training and the subsecond-update target remain
+unproven, with complete-domain expansion still unresolved.

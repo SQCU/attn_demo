@@ -1,0 +1,132 @@
+{
+  "runtime_revision": "8271d192",
+  "checkpoint": "initial.pt",
+  "sources": [
+    {
+      "source": "audio_chirplet",
+      "source_identities": [
+        6000000
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [],
+      "ocr": []
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "source_identities": [
+        0
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [
+        {
+          "metric": "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+          "count": 1
+        }
+      ],
+      "ocr": []
+    },
+    {
+      "source": "haar_dragon",
+      "source_identities": [
+        5000000
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [
+        {
+          "metric": "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+          "count": 1
+        }
+      ],
+      "ocr": []
+    },
+    {
+      "source": "haar_tinystories",
+      "source_identities": [
+        859
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [
+        {
+          "metric": "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+          "count": 1
+        }
+      ],
+      "ocr": [
+        {
+          "character_error": null,
+          "documents": [
+            {
+              "source_identity": 859,
+              "target_text": "",
+              "reconstruction_text": "",
+              "character_edit_distance": 0,
+              "target_character_count": 0,
+              "reconstruction_character_count": 0,
+              "target_return_code": 0,
+              "reconstruction_return_code": 0,
+              "target_timed_out": false,
+              "reconstruction_timed_out": false,
+              "character_recovery": 0.0,
+              "mismatched_character_recovery": 0.0,
+              "word_support": 0.0,
+              "mismatched_word_support": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "haar_utena_raster",
+      "source_identities": [
+        0
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [
+        {
+          "metric": "color_histogram_conditioning_after_source_authored_sampled_field_target_and_orthonormal_haar_2d_inverse_synthesis_reconstruction",
+          "count": 1
+        }
+      ],
+      "ocr": []
+    },
+    {
+      "source": "motion_chirplet",
+      "source_identities": [
+        10000000
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [],
+      "ocr": []
+    },
+    {
+      "source": "pulse_echo",
+      "source_identities": [
+        8000000
+      ],
+      "publication_status": [
+        "complete"
+      ],
+      "nonfinite_primary_values": 0,
+      "undefined_secondary_metrics": [],
+      "ocr": []
+    }
+  ]
+}

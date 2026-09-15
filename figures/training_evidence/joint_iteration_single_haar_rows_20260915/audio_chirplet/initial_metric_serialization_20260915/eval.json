@@ -1,0 +1,348 @@
+{
+  "format": "sit_task_basis_evaluation_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_training_v22_named_complete_row_pdf_budget_fp32_master_wallclock_population_rms_packed_ragged_320_640",
+  "checkpoint": "runs/joint_iteration_single_haar_rows_20260915/initial.pt",
+  "checkpoint_configuration_reference": "configs/joint_iteration_single_haar_rows_20260915.json",
+  "training_contract_sha256": "e9bd1b7830d475778d3bedcf02711c2947aede707071144913ba5444e316cd3f",
+  "training_state": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_dragon": 0,
+      "haar_tinystories": 0,
+      "haar_animatrix_raster": 0,
+      "haar_utena_raster": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    },
+    "next_microbatch_ordinal": 0,
+    "step": 0,
+    "training_seconds": 0.0,
+    "presented_documents": 0,
+    "presented_documents_by_source": {
+      "haar_dragon": 0,
+      "haar_tinystories": 0,
+      "haar_animatrix_raster": 0,
+      "haar_utena_raster": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    }
+  },
+  "basis_execution": "literal_metadata_coefficient_autoencoder",
+  "source_member": "audio_chirplet",
+  "basis": "source_assigned_complex_audio_chirplet_frame_v2",
+  "source_contract": {
+    "dataset": {
+      "case": "audio_chirplet_rate_authority_datasets_v1",
+      "media": {
+        "case": "content_addressed_blobs_v1",
+        "descriptor": {
+          "format": "attn_demo_dataset_v1",
+          "identity": "ghost_in_the_shell_audio_v1",
+          "digest": "885f270b57bb60616596e5b1142b748e046417a0315f112e76987ee0b98fbd67",
+          "blobs": [
+            {
+              "name": "manifest.json",
+              "sha256": "ab72ede79291ba0fc1f142c16f072c13c75e604c8de181a06c29108061235995",
+              "byte_length": 1701
+            },
+            {
+              "name": "audio_population.f32le",
+              "sha256": "ceca4dedcb1334a0b795fdfe8a18c36733813bab6e04df9140010e78a7998419",
+              "byte_length": 3387211776
+            }
+          ]
+        }
+      },
+      "donor": {
+        "case": "content_addressed_blobs_v1",
+        "descriptor": {
+          "format": "attn_demo_dataset_v1",
+          "identity": "ghost_in_the_shell_audio_opus_donor_v1",
+          "digest": "47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48",
+          "blobs": [
+            {
+              "name": "opus_donor_manifest.json",
+              "sha256": "a88a8013101a1ae2b2d2350ca8a06c1eacd66df5830cee80f41bc0c504b5f216",
+              "byte_length": 484045
+            },
+            {
+              "name": "opus_donor_packets.bin",
+              "sha256": "a6e99a4438dda1b9ea3e246ac4af3ab426fd6762fc81f12ec32a8d94ff982870",
+              "byte_length": 49460646
+            }
+          ]
+        }
+      }
+    },
+    "task_basis_source": {
+      "name": "source_assigned_complex_audio_chirplet_frame_v2",
+      "audio_chirplet": {
+        "window_lengths": [
+          256,
+          1024,
+          4096
+        ],
+        "hop_lengths": [
+          128,
+          512,
+          2048
+        ],
+        "chirp_rates_hz_per_second": [
+          -2048,
+          -512,
+          -128,
+          -32,
+          0,
+          32,
+          128,
+          512,
+          2048
+        ],
+        "chirp_rate_assignment_law": "sample_identity_phase_window_round_robin_v1",
+        "window_law": "rectangular_v1",
+        "boundary_law": "zero_extension_v1",
+        "support_rms_law": "document_coefficient_row_l2_rms_v1"
+      }
+    },
+    "coefficient_preconditioning": {
+      "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+      "entries": [
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 0,
+          "population_root_mean_square": 0.0601632202941713
+        },
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 1,
+          "population_root_mean_square": 0.060138531080130044
+        },
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 2,
+          "population_root_mean_square": 0.060045278966540314
+        }
+      ]
+    },
+    "source": {
+      "case": "audio_chirplet_codec_rate_authority_v1",
+      "manifest_blob": "manifest.json",
+      "discovery": {
+        "multicast_group": "239.77.12.1",
+        "multicast_port": 49850,
+        "discovery_timeout_seconds": 2.0,
+        "range_timeout_seconds": 10.0,
+        "range_retry_count": 5,
+        "desired_replica_count": 2,
+        "range_worker_count": 2,
+        "seed_endpoints": [
+          "10.77.12.1:49860",
+          "127.0.0.1:49860"
+        ]
+      },
+      "rate_authority": {
+        "case": "opus_packet_reanalysis_v1",
+        "packet_manifest_blob": "opus_donor_manifest.json",
+        "packet_blob": "opus_donor_packets.bin",
+        "donor_discovery": {
+          "multicast_group": "239.77.12.1",
+          "multicast_port": 49850,
+          "discovery_timeout_seconds": 2.0,
+          "range_timeout_seconds": 10.0,
+          "range_retry_count": 5,
+          "desired_replica_count": 2,
+          "range_worker_count": 2,
+          "seed_endpoints": [
+            "127.0.0.1:49861",
+            "127.0.0.1:49860",
+            "10.77.12.1:49860"
+          ]
+        },
+        "duration_classes_seconds": [
+          2,
+          8,
+          16
+        ],
+        "configured_bitrates_bits_per_second": [
+          16000,
+          32000,
+          64000,
+          128000
+        ],
+        "sampling_seed": 72517,
+        "decoder_timeout_seconds": 120.0
+      }
+    }
+  },
+  "interpretation": {
+    "secondary_interpretation": "source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
+    "presentation": "sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual"
+  },
+  "source_identities": [
+    6000000
+  ],
+  "outputs": [
+    {
+      "pdf": "uniform_pdf_v1",
+      "budget": 4096,
+      "selection_replay_seed": 92756,
+      "task_relation": {
+        "basis": "source_assigned_complex_audio_chirplet_frame_v2",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 1,
+            "coordinates": [
+              {
+                "source_identity": 6000000
+              }
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.0017119439588167812
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 1,
+                "undefined_count": 0,
+                "mean": 0.0017119439588167812,
+                "variance": 0.0,
+                "minimum": 0.0017119439588167812,
+                "maximum": 0.0017119439588167812,
+                "values_retained": true,
+                "values": [
+                  0.0017119439588167812
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "scalar_lane"
+            ],
+            "population_retained": true,
+            "population_row_count": 4,
+            "coordinates": [
+              {
+                "source_identity": 6000000,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 6000000,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 6000000,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 6000000,
+                "scalar_lane": 3
+              }
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                4.7289511435693665,
+                4.39589631773113,
+                4.432736110120031,
+                4.5677272790907075
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 4,
+                "undefined_count": 0,
+                "mean": 4.531327712627808,
+                "variance": 0.01711047892613138,
+                "minimum": 4.39589631773113,
+                "maximum": 4.7289511435693665,
+                "values_retained": true,
+                "values": [
+                  4.7289511435693665,
+                  4.39589631773113,
+                  4.432736110120031,
+                  4.5677272790907075
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
+        "retained_population_tables": [],
+        "tables": []
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [
+          6000000
+        ],
+        "published_source_identities": [
+          6000000
+        ],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": [
+        {
+          "case": "source_selected_presentation_artifacts_v6_literal_source_case_pdf_budget",
+          "source_case": "source_assigned_complex_audio_chirplet_frame_v2",
+          "source_form_functional": "source_assigned_canonical_dual_audio_chirplet_synthesis_v2",
+          "presentation_functional": "sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual",
+          "pdf": "uniform_pdf_v1",
+          "budget": 4096,
+          "selection_replay_seed": 92756,
+          "difference_color": {
+            "gain": 4.0,
+            "lane_reduction": "mean",
+            "signed_rgb": [
+              "positive",
+              "absolute",
+              "negative"
+            ],
+            "clamp": [
+              0.0,
+              1.0
+            ],
+            "denominator_law": "target_linf_clamped_float32_tiny"
+          },
+          "representatives": [
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_6000000",
+              "source_identity": 6000000,
+              "document_index": 0,
+              "target_audio": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/audio_chirplet/initial_metric_serialization_20260915/artifacts/source_identity_6000000_uniform_pdf_budget_4096_replay_92756_target_sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual.wav",
+              "reconstruction_audio": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/audio_chirplet/initial_metric_serialization_20260915/artifacts/source_identity_6000000_uniform_pdf_budget_4096_replay_92756_reconstruction_sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual.wav",
+              "difference_video": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/audio_chirplet/initial_metric_serialization_20260915/artifacts/source_identity_6000000_uniform_pdf_budget_4096_replay_92756_difference_sampled_waveform_amplitude_after_source_assigned_chirplet_canonical_dual.mp4",
+              "target_sample_rate": 48000,
+              "reconstruction_sample_rate": 48000,
+              "target_sample_count": 768000,
+              "reconstruction_sample_count": 768000,
+              "target_channel_count": 2,
+              "reconstruction_channel_count": 2,
+              "difference_video_frame_count": 96,
+              "difference_video_frame_rate": 24,
+              "difference_denominator": 0.576217532157898
+            }
+          ],
+          "publication_case": "model_reconstruction"
+        }
+      ]
+    }
+  ]
+}

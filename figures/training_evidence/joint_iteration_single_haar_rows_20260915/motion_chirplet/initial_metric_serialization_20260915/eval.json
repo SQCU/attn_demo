@@ -1,0 +1,486 @@
+{
+  "format": "sit_task_basis_evaluation_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_training_v22_named_complete_row_pdf_budget_fp32_master_wallclock_population_rms_packed_ragged_320_640",
+  "checkpoint": "runs/joint_iteration_single_haar_rows_20260915/initial.pt",
+  "checkpoint_configuration_reference": "configs/joint_iteration_single_haar_rows_20260915.json",
+  "training_contract_sha256": "e9bd1b7830d475778d3bedcf02711c2947aede707071144913ba5444e316cd3f",
+  "training_state": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_dragon": 0,
+      "haar_tinystories": 0,
+      "haar_animatrix_raster": 0,
+      "haar_utena_raster": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    },
+    "next_microbatch_ordinal": 0,
+    "step": 0,
+    "training_seconds": 0.0,
+    "presented_documents": 0,
+    "presented_documents_by_source": {
+      "haar_dragon": 0,
+      "haar_tinystories": 0,
+      "haar_animatrix_raster": 0,
+      "haar_utena_raster": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    }
+  },
+  "basis_execution": "literal_metadata_coefficient_autoencoder",
+  "source_member": "motion_chirplet",
+  "basis": "finite_product_motion_chirplet_r3_t1_v1",
+  "source_contract": {
+    "dataset": {
+      "case": "procedural_source_v1",
+      "identity": "parametric_scene_motion_v1"
+    },
+    "task_basis_source": {
+      "name": "finite_product_motion_chirplet_r3_t1_v1",
+      "motion_chirplet": {
+        "block_extents": [
+          4,
+          8,
+          8
+        ],
+        "chirp_rates_cycles_per_block": [
+          0.125,
+          0.0,
+          0.0
+        ],
+        "boundary_law": "periodic_block_zero_extended_terminal_v1",
+        "support_rms_law": "document_coefficient_row_l2_rms_v1"
+      }
+    },
+    "coefficient_preconditioning": {
+      "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+      "entries": [
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 0,
+          "population_root_mean_square": 0.11395574093823253
+        }
+      ]
+    },
+    "source": {
+      "case": "parametric_scene_motion_chirplet_v1",
+      "scene": {
+        "volume_identities": [
+          "opus_a_v1",
+          "opus_b_v1"
+        ],
+        "volume_extent_ranges": [
+          [
+            12,
+            20
+          ],
+          [
+            20,
+            32
+          ],
+          [
+            20,
+            32
+          ]
+        ],
+        "target_translation_ranges": [
+          [
+            -0.2,
+            0.2
+          ],
+          [
+            -0.12,
+            0.12
+          ],
+          [
+            -0.2,
+            0.2
+          ]
+        ],
+        "target_rotation_ranges": [
+          [
+            -0.35,
+            0.35
+          ],
+          [
+            -0.35,
+            0.35
+          ],
+          [
+            -0.55,
+            0.55
+          ]
+        ],
+        "target_scale_ranges": [
+          [
+            0.78,
+            1.22
+          ],
+          [
+            0.78,
+            1.22
+          ],
+          [
+            0.78,
+            1.22
+          ]
+        ],
+        "trajectory_amplitude_ranges": [
+          [
+            0.04,
+            0.18
+          ],
+          [
+            0.03,
+            0.12
+          ],
+          [
+            0.04,
+            0.18
+          ]
+        ],
+        "trajectory_period_ranges": [
+          [
+            6.0,
+            16.0
+          ],
+          [
+            5.0,
+            14.0
+          ],
+          [
+            7.0,
+            18.0
+          ]
+        ],
+        "pivot_y_range": [
+          -0.2,
+          0.2
+        ],
+        "emitter_translation_ranges": [
+          [
+            -0.08,
+            0.08
+          ],
+          [
+            -0.05,
+            0.05
+          ],
+          [
+            -0.08,
+            0.08
+          ]
+        ],
+        "receiver_translation_ranges": [
+          [
+            -0.08,
+            0.08
+          ],
+          [
+            -0.05,
+            0.05
+          ],
+          [
+            -0.08,
+            0.08
+          ]
+        ],
+        "target_gain_range": [
+          0.65,
+          1.35
+        ],
+        "target_rgb_ranges": [
+          [
+            0.55,
+            1.0
+          ],
+          [
+            0.08,
+            0.72
+          ],
+          [
+            0.16,
+            0.9
+          ]
+        ],
+        "background_scatterer_count_range": [
+          0,
+          12
+        ],
+        "background_reflectivity_range": [
+          0.0,
+          0.16
+        ],
+        "background_rgb_ranges": [
+          [
+            0.08,
+            0.78
+          ],
+          [
+            0.12,
+            0.88
+          ],
+          [
+            0.18,
+            0.96
+          ]
+        ],
+        "background_scale_ranges": [
+          [
+            0.02,
+            0.12
+          ],
+          [
+            0.02,
+            0.12
+          ],
+          [
+            0.02,
+            0.12
+          ]
+        ],
+        "noise_standard_deviation_range": [
+          0.0,
+          0.025
+        ],
+        "receiver_dropout_probability_range": [
+          0.0,
+          0.15
+        ],
+        "sampling_seed": 314159
+      },
+      "support_extent_ranges": [
+        [
+          8,
+          16
+        ],
+        [
+          16,
+          32
+        ],
+        [
+          16,
+          32
+        ]
+      ],
+      "temporal_root_block_extents": [
+        2
+      ],
+      "frame_rate": 12
+    }
+  },
+  "interpretation": {
+    "secondary_interpretation": "finite_product_motion_chirplet_exact_dual_chromatic_field",
+    "presentation": "chromatic_motion_field"
+  },
+  "source_identities": [
+    10000000
+  ],
+  "outputs": [
+    {
+      "pdf": "uniform_pdf_v1",
+      "budget": 4096,
+      "selection_replay_seed": 92756,
+      "task_relation": {
+        "basis": "finite_product_motion_chirplet_r3_t1_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 1,
+            "coordinates": [
+              {
+                "source_identity": 10000000
+              }
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.01296292648815741
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 1,
+                "undefined_count": 0,
+                "mean": 0.01296292648815741,
+                "variance": 0.0,
+                "minimum": 0.01296292648815741,
+                "maximum": 0.01296292648815741,
+                "values_retained": true,
+                "values": [
+                  0.01296292648815741
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "scalar_lane"
+            ],
+            "population_retained": true,
+            "population_row_count": 6,
+            "coordinates": [
+              {
+                "source_identity": 10000000,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 10000000,
+                "scalar_lane": 1
+              },
+              {
+                "source_identity": 10000000,
+                "scalar_lane": 2
+              },
+              {
+                "source_identity": 10000000,
+                "scalar_lane": 3
+              },
+              {
+                "source_identity": 10000000,
+                "scalar_lane": 4
+              },
+              {
+                "source_identity": 10000000,
+                "scalar_lane": 5
+              }
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                8.1491316692141,
+                4.401400618500396,
+                1.6446460338103515,
+                0.6244838620174518,
+                2.5717529403915553,
+                1.2651408484349191
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 6,
+                "undefined_count": 0,
+                "mean": 3.109425995394796,
+                "variance": 6.513138244156989,
+                "minimum": 0.6244838620174518,
+                "maximum": 8.1491316692141,
+                "values_retained": true,
+                "values": [
+                  8.1491316692141,
+                  4.401400618500396,
+                  1.6446460338103515,
+                  0.6244838620174518,
+                  2.5717529403915553,
+                  1.2651408484349191
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "finite_product_motion_chirplet_exact_dual_chromatic_field",
+        "retained_population_tables": [
+          "secondary_document"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 1,
+            "coordinates": [
+              {
+                "source_identity": 10000000
+              }
+            ],
+            "columns": {
+              "error_after_finite_product_motion_chirplet_exact_dual_chromatic_field_mse": [
+                0.03370674319826294
+              ]
+            },
+            "distributions": {
+              "error_after_finite_product_motion_chirplet_exact_dual_chromatic_field_mse": {
+                "count": 1,
+                "undefined_count": 0,
+                "mean": 0.03370674319826294,
+                "variance": 0.0,
+                "minimum": 0.03370674319826294,
+                "maximum": 0.03370674319826294,
+                "values_retained": true,
+                "values": [
+                  0.03370674319826294
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [
+          10000000
+        ],
+        "published_source_identities": [
+          10000000
+        ],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": [
+        {
+          "case": "source_selected_presentation_artifacts_v6_literal_source_case_pdf_budget",
+          "source_case": "finite_product_motion_chirplet_r3_t1_v1",
+          "source_form_functional": "finite_product_motion_chirplet_exact_dual_chromatic_field",
+          "presentation_functional": "chromatic_motion_field",
+          "pdf": "uniform_pdf_v1",
+          "budget": 4096,
+          "selection_replay_seed": 92756,
+          "difference_color": {
+            "gain": 4.0,
+            "lane_reduction": "mean",
+            "signed_rgb": [
+              "positive",
+              "absolute",
+              "negative"
+            ],
+            "clamp": [
+              0.0,
+              1.0
+            ],
+            "denominator_law": "target_linf_clamped_float32_tiny"
+          },
+          "representatives": [
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_10000000",
+              "source_identity": 10000000,
+              "document_index": 0,
+              "source_form_videos": {
+                "target": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/motion_chirplet/initial_metric_serialization_20260915/artifacts/source_identity_10000000_uniform_pdf_budget_4096_replay_92756_target_chromatic_motion_field.mp4",
+                "reconstruction": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/motion_chirplet/initial_metric_serialization_20260915/artifacts/source_identity_10000000_uniform_pdf_budget_4096_replay_92756_reconstruction_chromatic_motion_field.mp4",
+                "difference": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/motion_chirplet/initial_metric_serialization_20260915/artifacts/source_identity_10000000_uniform_pdf_budget_4096_replay_92756_difference_chromatic_motion_field.mp4"
+              },
+              "frame_count": 14,
+              "frame_rate": 12,
+              "difference_denominator": 0.6837018132209778
+            }
+          ],
+          "publication_case": "model_reconstruction"
+        }
+      ]
+    }
+  ]
+}

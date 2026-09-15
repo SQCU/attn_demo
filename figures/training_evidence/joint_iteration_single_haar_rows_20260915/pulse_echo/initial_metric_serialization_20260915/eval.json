@@ -1,0 +1,494 @@
+{
+  "format": "sit_task_basis_evaluation_v26_pdf_budget_model_reconstruction_mse_histogram_kl",
+  "checkpoint_format": "sit_task_basis_training_v22_named_complete_row_pdf_budget_fp32_master_wallclock_population_rms_packed_ragged_320_640",
+  "checkpoint": "runs/joint_iteration_single_haar_rows_20260915/initial.pt",
+  "checkpoint_configuration_reference": "configs/joint_iteration_single_haar_rows_20260915.json",
+  "training_contract_sha256": "e9bd1b7830d475778d3bedcf02711c2947aede707071144913ba5444e316cd3f",
+  "training_state": {
+    "optimizer_updates_with_source_by_source": {
+      "haar_dragon": 0,
+      "haar_tinystories": 0,
+      "haar_animatrix_raster": 0,
+      "haar_utena_raster": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    },
+    "next_microbatch_ordinal": 0,
+    "step": 0,
+    "training_seconds": 0.0,
+    "presented_documents": 0,
+    "presented_documents_by_source": {
+      "haar_dragon": 0,
+      "haar_tinystories": 0,
+      "haar_animatrix_raster": 0,
+      "haar_utena_raster": 0,
+      "audio_chirplet": 0,
+      "motion_chirplet": 0,
+      "pulse_echo": 0
+    }
+  },
+  "basis_execution": "literal_metadata_coefficient_autoencoder",
+  "source_member": "pulse_echo",
+  "basis": "finite_product_pulse_echo_chirplet_v1",
+  "source_contract": {
+    "dataset": {
+      "case": "procedural_source_v1",
+      "identity": "procedural_amongus_pulse_echo_v1"
+    },
+    "task_basis_source": {
+      "name": "finite_product_pulse_echo_chirplet_v1",
+      "pulse_echo": {
+        "block_extents": [
+          4,
+          8,
+          2,
+          2
+        ],
+        "chirp_rates_cycles_per_block": [
+          0.125,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "boundary_law": "periodic_block_zero_extended_terminal_v1",
+        "support_rms_law": "document_coefficient_row_l2_rms_v1"
+      }
+    },
+    "coefficient_preconditioning": {
+      "law": "edm_population_root_mean_square_by_statistical_class_and_resolution_band_v1",
+      "entries": [
+        {
+          "statistical_class_id": 0,
+          "resolution_band_id": 0,
+          "population_root_mean_square": 0.00904259036076719
+        }
+      ]
+    },
+    "source": {
+      "case": "pulse_echo_amongus_v1",
+      "scene": {
+        "volume_identities": [
+          "opus_a_v1",
+          "opus_b_v1"
+        ],
+        "volume_extent_ranges": [
+          [
+            12,
+            20
+          ],
+          [
+            20,
+            32
+          ],
+          [
+            20,
+            32
+          ]
+        ],
+        "target_translation_ranges": [
+          [
+            -0.2,
+            0.2
+          ],
+          [
+            -0.12,
+            0.12
+          ],
+          [
+            -0.2,
+            0.2
+          ]
+        ],
+        "target_rotation_ranges": [
+          [
+            -0.25,
+            0.25
+          ],
+          [
+            -0.35,
+            0.35
+          ],
+          [
+            -0.25,
+            0.25
+          ]
+        ],
+        "target_scale_ranges": [
+          [
+            0.75,
+            1.25
+          ],
+          [
+            0.75,
+            1.25
+          ],
+          [
+            0.75,
+            1.25
+          ]
+        ],
+        "trajectory_amplitude_ranges": [
+          [
+            0.02,
+            0.1
+          ],
+          [
+            0.01,
+            0.06
+          ],
+          [
+            0.02,
+            0.08
+          ]
+        ],
+        "trajectory_period_ranges": [
+          [
+            5.0,
+            13.0
+          ],
+          [
+            4.0,
+            11.0
+          ],
+          [
+            6.0,
+            15.0
+          ]
+        ],
+        "pivot_y_range": [
+          -0.2,
+          0.2
+        ],
+        "emitter_translation_ranges": [
+          [
+            -0.06,
+            0.06
+          ],
+          [
+            -0.04,
+            0.04
+          ],
+          [
+            -0.06,
+            0.06
+          ]
+        ],
+        "receiver_translation_ranges": [
+          [
+            -0.06,
+            0.06
+          ],
+          [
+            -0.04,
+            0.04
+          ],
+          [
+            -0.06,
+            0.06
+          ]
+        ],
+        "target_gain_range": [
+          0.65,
+          1.35
+        ],
+        "target_rgb_ranges": [
+          [
+            0.2,
+            1.0
+          ],
+          [
+            0.2,
+            1.0
+          ],
+          [
+            0.2,
+            1.0
+          ]
+        ],
+        "background_scatterer_count_range": [
+          0,
+          12
+        ],
+        "background_reflectivity_range": [
+          0.0,
+          0.16
+        ],
+        "background_rgb_ranges": [
+          [
+            0.05,
+            0.9
+          ],
+          [
+            0.05,
+            0.9
+          ],
+          [
+            0.05,
+            0.9
+          ]
+        ],
+        "background_scale_ranges": [
+          [
+            0.03,
+            0.16
+          ],
+          [
+            0.03,
+            0.16
+          ],
+          [
+            0.03,
+            0.16
+          ]
+        ],
+        "noise_standard_deviation_range": [
+          0.0,
+          0.035
+        ],
+        "receiver_dropout_probability_range": [
+          0.0,
+          0.25
+        ],
+        "sampling_seed": 271828
+      },
+      "support_extent_ranges": [
+        [
+          4,
+          12
+        ],
+        [
+          8,
+          24
+        ],
+        [
+          2,
+          6
+        ],
+        [
+          2,
+          6
+        ]
+      ],
+      "temporal_root_block_extents": [
+        2,
+        2
+      ],
+      "pulse_interval_seconds_range": [
+        0.0015,
+        0.0025
+      ],
+      "fast_time_sample_interval_seconds_range": [
+        2e-07,
+        3e-07
+      ],
+      "elevation_pitch_range": [
+        0.06,
+        0.1
+      ],
+      "azimuth_pitch_range": [
+        0.06,
+        0.1
+      ],
+      "range_minimum": 0.35,
+      "range_maximum": 1.85,
+      "carrier_cycles_per_range_unit": 12.0,
+      "transmit_chirp_cycles_per_window": 2.0,
+      "transmit_window_fraction": 0.5,
+      "sensor_rgb_response": [
+        0.3,
+        0.55,
+        0.15
+      ]
+    }
+  },
+  "interpretation": {
+    "secondary_interpretation": "finite_product_pulse_echo_chirplet_exact_dual_receiver_field",
+    "presentation": "slow_time_range_beam_maximum_projection_phase_false_color"
+  },
+  "source_identities": [
+    8000000
+  ],
+  "outputs": [
+    {
+      "pdf": "uniform_pdf_v1",
+      "budget": 4096,
+      "selection_replay_seed": 92756,
+      "task_relation": {
+        "basis": "finite_product_pulse_echo_chirplet_v1",
+        "retained_population_tables": [
+          "document",
+          "coefficient_component_histogram"
+        ],
+        "tables": [
+          {
+            "name": "document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 1,
+            "coordinates": [
+              {
+                "source_identity": 8000000
+              }
+            ],
+            "columns": {
+              "total_coefficient_mse": [
+                0.0001467718916287273
+              ]
+            },
+            "distributions": {
+              "total_coefficient_mse": {
+                "count": 1,
+                "undefined_count": 0,
+                "mean": 0.0001467718916287273,
+                "variance": 0.0,
+                "minimum": 0.0001467718916287273,
+                "maximum": 0.0001467718916287273,
+                "values_retained": true,
+                "values": [
+                  0.0001467718916287273
+                ]
+              }
+            }
+          },
+          {
+            "name": "coefficient_component_histogram",
+            "axes": [
+              "source_identity",
+              "scalar_lane"
+            ],
+            "population_retained": true,
+            "population_row_count": 2,
+            "coordinates": [
+              {
+                "source_identity": 8000000,
+                "scalar_lane": 0
+              },
+              {
+                "source_identity": 8000000,
+                "scalar_lane": 1
+              }
+            ],
+            "columns": {
+              "coefficient_histogram_kl": [
+                13.579342489246942,
+                12.854479709122698
+              ]
+            },
+            "distributions": {
+              "coefficient_histogram_kl": {
+                "count": 2,
+                "undefined_count": 0,
+                "mean": 13.21691109918482,
+                "variance": 0.13135651250235014,
+                "minimum": 12.854479709122698,
+                "maximum": 13.579342489246942,
+                "values_retained": true,
+                "values": [
+                  13.579342489246942,
+                  12.854479709122698
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "secondary_synthesis_relation": {
+        "basis": "finite_product_pulse_echo_chirplet_exact_dual_receiver_field",
+        "retained_population_tables": [
+          "secondary_document"
+        ],
+        "tables": [
+          {
+            "name": "secondary_document",
+            "axes": [
+              "source_identity"
+            ],
+            "population_retained": true,
+            "population_row_count": 1,
+            "coordinates": [
+              {
+                "source_identity": 8000000
+              }
+            ],
+            "columns": {
+              "error_after_finite_product_pulse_echo_chirplet_exact_dual_receiver_field_mse": [
+                0.000422536737361284
+              ]
+            },
+            "distributions": {
+              "error_after_finite_product_pulse_echo_chirplet_exact_dual_receiver_field_mse": {
+                "count": 1,
+                "undefined_count": 0,
+                "mean": 0.000422536737361284,
+                "variance": 0.0,
+                "minimum": 0.000422536737361284,
+                "maximum": 0.000422536737361284,
+                "values_retained": true,
+                "values": [
+                  0.000422536737361284
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "representative_artifact_publication": {
+        "status": "complete",
+        "requested_source_identities": [
+          8000000
+        ],
+        "published_source_identities": [
+          8000000
+        ],
+        "source_form_artifact_cases": [
+          "model_reconstruction"
+        ]
+      },
+      "artifacts": [
+        {
+          "case": "source_selected_presentation_artifacts_v6_literal_source_case_pdf_budget",
+          "source_case": "finite_product_pulse_echo_chirplet_v1",
+          "source_form_functional": "finite_product_pulse_echo_chirplet_exact_dual_receiver_field",
+          "presentation_functional": "slow_time_range_beam_maximum_projection_phase_false_color",
+          "pdf": "uniform_pdf_v1",
+          "budget": 4096,
+          "selection_replay_seed": 92756,
+          "difference_color": {
+            "gain": 4.0,
+            "lane_reduction": "mean",
+            "signed_rgb": [
+              "positive",
+              "absolute",
+              "negative"
+            ],
+            "clamp": [
+              0.0,
+              1.0
+            ],
+            "denominator_law": "target_linf_clamped_float32_tiny"
+          },
+          "representatives": [
+            {
+              "case": "source_form_representative_v1",
+              "representative": "source_identity_8000000",
+              "source_identity": 8000000,
+              "document_index": 0,
+              "source_form_videos": {
+                "target": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/pulse_echo/initial_metric_serialization_20260915/artifacts/source_identity_8000000_uniform_pdf_budget_4096_replay_92756_target_slow_time_range_beam_maximum_projection_phase_false_color.mp4",
+                "reconstruction": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/pulse_echo/initial_metric_serialization_20260915/artifacts/source_identity_8000000_uniform_pdf_budget_4096_replay_92756_reconstruction_slow_time_range_beam_maximum_projection_phase_false_color.mp4",
+                "difference": "figures/training_evidence/joint_iteration_single_haar_rows_20260915/pulse_echo/initial_metric_serialization_20260915/artifacts/source_identity_8000000_uniform_pdf_budget_4096_replay_92756_difference_slow_time_range_beam_maximum_projection_phase_false_color.mp4"
+              },
+              "frame_count": 7,
+              "frame_rate": 12,
+              "difference_denominator": 0.047895971685647964
+            }
+          ],
+          "publication_case": "model_reconstruction"
+        }
+      ]
+    }
+  ]
+}
