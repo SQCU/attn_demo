@@ -4,3 +4,6 @@ haar_dragon reference coefficient MSE 1.5101160269099663
 haar_tinystories reference coefficient MSE 21.768160352296356
 haar_animatrix_raster reference coefficient MSE 1.53144132267662
 haar_utena_raster reference coefficient MSE 8.902891475744875
+audio_chirplet reference coefficient MSE 0.0018194593958358032
+motion_chirplet reference coefficient MSE 0.023782557092214846
+pulse_echo reference coefficient MSE 0.00014676880681240806

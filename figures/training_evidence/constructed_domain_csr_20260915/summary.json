@@ -56,6 +56,48 @@
       "per_document_reference_gain": [
         0.0
       ]
+    },
+    {
+      "source_member": "audio_chirplet",
+      "arm": "reference",
+      "coefficient_mse": 0.0018194593958358032,
+      "zero_predictor_mse": 0.0017496927109923544,
+      "fraction_of_zero_predictor_error": 1.0398736786209049,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 0.0018214400759445054,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "motion_chirplet",
+      "arm": "reference",
+      "coefficient_mse": 0.023782557092214846,
+      "zero_predictor_mse": 0.023455545944621098,
+      "fraction_of_zero_predictor_error": 1.0139417410434968,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 0.023749826216743045,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "pulse_echo",
+      "arm": "reference",
+      "coefficient_mse": 0.00014676880681240806,
+      "zero_predictor_mse": 0.0001460553646966156,
+      "fraction_of_zero_predictor_error": 1.0048847374916658,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 0.00014666454925483748,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
     }
   ],
   "reconstruction_by_projection_family": [
@@ -169,6 +211,90 @@
       "coefficient_mse": 0.10092566663841673,
       "zero_predictor_mse": 0.09381066527641366,
       "fraction_of_zero_predictor_error": 1.0758442693166996,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "audio_chirplet",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 14268,
+      "squared_error": 25.208834355119034,
+      "target_squared_norm": 24.277112119262306,
+      "reconstruction_squared_norm": 0.95851523365367,
+      "error_against_negated_target": 25.26242035071292,
+      "coefficient_mse": 0.001766809248326257,
+      "zero_predictor_mse": 0.0017015077179185804,
+      "fraction_of_zero_predictor_error": 1.0383786272139621,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "audio_chirplet",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 2008,
+      "squared_error": 4.404686771504498,
+      "target_squared_norm": 4.200886444849252,
+      "reconstruction_squared_norm": 0.19312610358292076,
+      "error_against_negated_target": 4.383338325359851,
+      "coefficient_mse": 0.002193569109314989,
+      "zero_predictor_mse": 0.0020920749227336913,
+      "fraction_of_zero_predictor_error": 1.0485136480908994,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "motion_chirplet",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 3072,
+      "squared_error": 271.94517742221774,
+      "target_squared_norm": 270.9200715881505,
+      "reconstruction_squared_norm": 1.3389978999187993,
+      "error_against_negated_target": 272.5729615539204,
+      "coefficient_mse": 0.0885238207754615,
+      "zero_predictor_mse": 0.08819012747010108,
+      "fraction_of_zero_predictor_error": 1.0037837943422132,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "motion_chirplet",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 21504,
+      "squared_error": 312.5349456760544,
+      "target_squared_norm": 305.52342554685765,
+      "reconstruction_squared_norm": 6.295431065548851,
+      "error_against_negated_target": 311.10276754875673,
+      "coefficient_mse": 0.014533805137465328,
+      "zero_predictor_mse": 0.014207748583838246,
+      "fraction_of_zero_predictor_error": 1.0229492063223853,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "pulse_echo",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 512,
+      "squared_error": 0.07326589821598078,
+      "target_squared_norm": 0.07326789457473837,
+      "reconstruction_squared_norm": 0.0003288224412715281,
+      "error_against_negated_target": 0.07392753581603899,
+      "coefficient_mse": 0.00014309745745308747,
+      "zero_predictor_mse": 0.00014310135659128588,
+      "fraction_of_zero_predictor_error": 0.9999727526119159,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "pulse_echo",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 4096,
+      "squared_error": 0.6030447635755957,
+      "target_squared_norm": 0.5997552259472663,
+      "reconstruction_squared_norm": 0.002718509415658268,
+      "error_against_negated_target": 0.6019027071502522,
+      "coefficient_mse": 0.00014722772548232316,
+      "zero_predictor_mse": 0.0001464246157097818,
+      "fraction_of_zero_predictor_error": 1.005484800275202,
       "reference_gain_over_this_arm": 0.0
     }
   ]
