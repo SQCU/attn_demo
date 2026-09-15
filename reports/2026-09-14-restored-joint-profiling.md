@@ -37,9 +37,27 @@ graph. The two independent workspaces now follow the actual sequence extents
 and remain owned through backward, removing the old per-span duplicate
 workspace allocation. This is not activation checkpointing.
 
-The separate censored-estimator replay remains to be removed. No successful
-training update or subsecond performance is established by source inspection.
+Commit `867f1b2e` also deletes censored-estimator replay and the unused
+`local_causal_cones.py` scheduler. Each physical microbatch now executes one
+ordinary encoder, one decoder and one label-censored encoder pass. Both
+estimator heads share the latter pass and retain their stop-gradient and loss
+normalization rules. No successful training update or subsecond performance
+is established by source inspection.
 Runtime revision `e6da4a5e` executes the deletion on the restored seven-member
 workload, with the exact `47f059ae…` donor now served on H200 port 49861. Its
 outputs are retained separately under `after_replay_deletion/` so they do not
 overwrite the failed initialization trace.
+
+The `e6da4a5e` run remained in source planning for more than nine minutes before
+any update completed. A live stack and ten-second py-spy sample are retained
+in that same directory. Of 999 main-thread samples, 994 ended at
+`tensor_product.py:28`, the blocking per-tensor `tensor.to(device=target)` call
+under `compile_audio_frame`. This is a sampled hotspot observation, not a
+measurement of transformer execution or a completed optimizer update.
+
+Commit `5f4da61b` replaces individual leaf transfers with one packed transfer
+per source device/dtype and views reconstructing the original product. Tensor
+identity sharing is retained. The following run uses the separate
+`joint_iteration_no_replay_20260914` output mapping and CPU call profiling;
+it does not record every initialization CUDA event. Runtime improvement and
+complete-mixture reconstruction remain to be demonstrated.

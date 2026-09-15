@@ -1,0 +1,7 @@
+{
+  "imports": [{"merge": "configs/joint_iteration_device_trace_20260914.json"}],
+  "name": "joint_iteration_no_replay_20260914",
+  "checkpoint": {"directory": "runs/joint_iteration_no_replay_20260914"},
+  "telemetry": {"path": "runs/joint_iteration_no_replay_20260914/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/joint_iteration_no_replay_20260914"}
+}
