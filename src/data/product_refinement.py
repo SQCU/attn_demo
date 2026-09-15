@@ -712,30 +712,45 @@ def _present_child_relation(
     return child_offsets, child_positions
 
 
+@triton.jit(do_not_specialize=["count"], do_not_specialize_on_alignment=["count"])
+def _child_edge_rows_kernel(
+    parents, child_offsets, children, requested_children, edge_rows, count,
+    STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK).to(tl.int64)
+    live = row < count
+    child = tl.load(requested_children + row * STRIDES[3], live, other=0)
+    parent = tl.load(parents + child * STRIDES[0], live, other=0)
+    low = tl.load(child_offsets + parent * STRIDES[1], live, other=0)
+    high = tl.load(child_offsets + (parent + 1) * STRIDES[1], live, other=0)
+    searching = live & (low < high)
+    while tl.sum(searching.to(tl.int32), 0) > 0:
+        middle = (low + high) // 2
+        candidate = tl.load(children + middle * STRIDES[2], searching, other=0)
+        before = candidate < child
+        low = tl.where(searching & before, middle + 1, low)
+        high = tl.where(searching & ~before, middle, high)
+        searching = live & (low < high)
+    tl.store(edge_rows + row, low, live)
+
+
 def _edge_digits_for_old_children(
     index: ProductRefinementIndex,
     old_child_positions: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    edge_rows_by_child = torch.full(
-        (index.node_stages.shape[0],),
-        -1,
-        dtype=torch.int64,
-        device=index.node_stages.device,
+    # Siblings retain their causal/Morton order inside the parent's CSR segment.
+    # Search that segment, without constructing a complete-node inverse table.
+    edge_rows = torch.empty_like(old_child_positions)
+    operands = (
+        index.parent_positions, index.child_offsets,
+        index.child_positions, old_child_positions,
     )
-    edge_rows_by_child.scatter_(
-        0,
-        index.child_positions,
-        torch.arange(
-            index.child_positions.shape[0],
-            dtype=torch.int64,
-            device=index.child_positions.device,
-        ),
-    )
-    return select_ragged_rows(
-        index.edge_digit_values,
-        index.edge_digit_offsets,
-        edge_rows_by_child.index_select(0, old_child_positions),
-    )
+    if old_child_positions.shape[0]:
+        _child_edge_rows_kernel[(triton.cdiv(old_child_positions.shape[0], 256),)](
+            *operands, edge_rows, old_child_positions.shape[0],
+            STRIDES=tuple(value.stride(0) for value in operands), BLOCK=256,
+        )
+    return select_ragged_rows(index.edge_digit_values, index.edge_digit_offsets, edge_rows)
 
 
 def _causal_product_order(
@@ -773,25 +788,10 @@ def reindex_product_refinement(
     never renumbered.
     """
 
-    old_to_new = torch.full(
-        (index.node_stages.shape[0],),
-        -1,
-        dtype=torch.int64,
-        device=index.node_stages.device,
-    )
-    old_to_new.scatter_(
-        0,
-        causal_node_positions,
-        torch.arange(
-            causal_node_positions.shape[0],
-            dtype=torch.int64,
-            device=causal_node_positions.device,
-        ),
-    )
     old_parents = index.parent_positions.index_select(0, causal_node_positions)
     parent_positions = torch.where(
         old_parents >= 0,
-        old_to_new.index_select(0, old_parents.clamp_min(0)),
+        torch.searchsorted(causal_node_positions, old_parents),
         old_parents,
     )
     node_root_span_positions = index.node_root_span_positions.index_select(
@@ -816,37 +816,12 @@ def reindex_product_refinement(
         index,
         old_child_positions,
     )
-    mapped_coefficient_nodes = torch.where(
-        index.coefficient_node_positions >= 0,
-        old_to_new.index_select(
-            0,
-            index.coefficient_node_positions.clamp_min(0),
-        ),
-        index.coefficient_node_positions,
+    coefficient_row_positions, node_coefficient_offsets = select_ragged_rows(
+        index.coefficient_row_positions,
+        index.node_coefficient_offsets,
+        causal_node_positions,
     )
-    retained_coefficients = mapped_coefficient_nodes >= 0
-    coefficient_row_positions = index.coefficient_row_positions[
-        retained_coefficients
-    ]
-    coefficient_node_positions = mapped_coefficient_nodes[retained_coefficients]
-    coefficient_order = torch.argsort(
-        coefficient_node_positions,
-        stable=True,
-    )
-    coefficient_row_positions = coefficient_row_positions.index_select(
-        0,
-        coefficient_order,
-    )
-    coefficient_node_positions = coefficient_node_positions.index_select(
-        0,
-        coefficient_order,
-    )
-    node_coefficient_offsets = exclusive_prefix_offsets(
-        torch.bincount(
-            coefficient_node_positions,
-            minlength=node_stages.shape[0],
-        )
-    )
+    coefficient_node_positions = torch.repeat_interleave(node_coefficient_offsets.diff())
     return ProductRefinementIndex(
         root_spans=index.root_spans,
         schedules=index.schedules,
