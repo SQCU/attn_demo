@@ -648,3 +648,51 @@ All three runs, logs, comparisons and figures are retained under
 The source layout's unconditional all-position request and complete field
 acquisition remain unresolved, alongside the measured audio preparation
 outlier. The goal is not complete.
+
+## Remove repeated finite-product identity work
+
+The finite-product selector first coalesces ancestor requests by the complete
+`(root, stage, coordinates)` key and reduces their activation ranks once.
+`_compact_emission_closure_nodes` then repeated a wide uniqueness operation and
+minimum-rank reduction for each emission. At fixed stage, lookup on the source's
+distinct ordered coordinate axes and mixed-radix composition is injective.
+Filtering that already-coalesced relation cannot introduce a duplicate, and
+its root/local-ordinal order is preserved. The second grouping therefore had
+no semantic work to perform. It was introduced by `ce1f38f10` (2026-09-03,
+“Factor repeated coefficient segments across roots”) and extended with the
+inverse/minimum reduction by `3ef8702c1` (“Unify compact coefficient selection
+and edge inference”).
+
+`58d1297f` deletes that regrouping and computes present membership once for the
+three aligned output columns. The essential initial ancestor coalescing remains.
+Runtime `532e9654` preserves all 133 recorded source, field, event and target
+columns across seven sources. Audio's `unique_dim` count falls from 2,080 to 72,
+`nonzero` from 12,652 to 8,636, and stream synchronizations from 30,209 to 14,385.
+Profiler start/stop log timestamps put that audio preparation at approximately
+45 seconds versus 79 seconds in the retained baseline. These are profiled
+preparation intervals, not optimizer-update times.
+
+`55a54bd3` gives the sole finite-product value index source-authored contiguous
+run/generator offsets. Value requests now unique scalar generator storage
+positions and recover the same run/repeat columns, replacing the remaining
+per-request pair-key sort. The allocation measure is updated for the scalar
+keys and their temporary storage. Its duplicated variable-radix composition
+helper is deleted in favor of the shared `mixed_radix_ordinals` implementation.
+`8185a986` omits empty emission relations before axis lookup and row publication;
+mandatory nonempty emissions and coefficient rows are preserved.
+
+Runtime `9d95cab0` again matches all 133 construction-column hashes, with finite
+loss gradients. Audio now has one `unique_dim` call (the shared initial ancestor
+coalescing), 13,990 stream synchronizations, and 8,636 `nonzero` calls. Recorded
+CPU stream-wait duration is 24.7 seconds versus 57.4 seconds in the baseline.
+The total profiled preparation remains roughly 44 seconds, so the scalar-key
+change alone does not solve the remaining work. The live source still issues
+about 488,000 CUDA launches in that preparation. All four Haar cases retain
+their prior operation counts; motion and pulse-echo also remove their redundant
+wide uniqueness calls and preserve their fields and row identities.
+
+Artifacts are retained under `figures/training_evidence/emission_injection_20260915`
+and `figures/training_evidence/generator_storage_20260915`. The latter includes
+`comparison.json` against the preceding `fdae53b2` baseline. The remaining source
+cost needs caller attribution, and no restored-mixture training throughput or
+reconstruction-quality result is claimed by these preparation diagnostics.
