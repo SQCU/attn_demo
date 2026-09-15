@@ -1,0 +1,48 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/eval_sit_task_basis_checkpoint.py", line 71, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/eval_sit_task_basis_checkpoint.py", line 59, in main
+    evaluate_checkpoint(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 1042, in evaluate_checkpoint
+    return evaluate_checkpoint_in_session(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 972, in evaluate_checkpoint_in_session
+    member_reports = tuple(
+                     ^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 975, in <genexpr>
+    _write_member_evaluation(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/sit_task_basis_checkpoint_evaluation.py", line 726, in _write_member_evaluation
+    write_json_atomic(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/artifact_publication.py", line 111, in write_json_atomic
+    json.dumps(value, indent=indent, allow_nan=False) + "\n",
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/__init__.py", line 238, in dumps
+    **kw).encode(obj)
+          ^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/encoder.py", line 202, in encode
+    chunks = list(chunks)
+             ^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/encoder.py", line 432, in _iterencode
+    yield from _iterencode_dict(o, _current_indent_level)
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 326, in _iterencode_list
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 326, in _iterencode_list
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 406, in _iterencode_dict
+    yield from chunks
+  File "/usr/lib/python3.12/json/encoder.py", line 317, in _iterencode_list
+    yield buf + _floatstr(value)
+                ^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/json/encoder.py", line 240, in floatstr
+    raise ValueError(
+ValueError: Out of range float values are not JSON compliant: nan

@@ -885,3 +885,15 @@ placement inside individual metric functions or add a source-specific metric.
 The failed traceback and 16 actual image artifacts have verified local copies;
 the receipt is in
 `figures/training_evidence/pyramid_presentation_evaluation_20260915/`.
+
+The next ordinary evaluation completed source-form publication for all seven
+sources, including finite-product inverse synthesis, but failed while writing
+the member report. Image conditioning is intentionally undefined for a
+singleton population. The shared metric receipt counted it as undefined, while
+the retained-column serializer introduced in `65f97f1cc` passed its NaN directly
+to strict JSON. The shared serializer now emits `null` for undefined retained
+values, preserving every row coordinate and the existing undefined count.
+It does not turn undefined conditioning into zero or change losses. The failed
+report log and completed artifacts are retained under the
+`initial_constructed_identity_20260915` suffix, with a verified receipt in
+`figures/training_evidence/constructed_identity_evaluation_20260915/`.

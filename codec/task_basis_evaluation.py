@@ -591,9 +591,10 @@ def serialize_task_basis_quality_relation(
                             table
                         )
                         columns = {
-                            table.schema.metric_names[position]: (
-                                table.metric_columns[:, position].tolist()
-                            )
+                            table.schema.metric_names[position]: [
+                                value if math.isfinite(value) else None
+                                for value in table.metric_columns[:, position].tolist()
+                            ]
                             for position in positions
                         }
                     case False:
