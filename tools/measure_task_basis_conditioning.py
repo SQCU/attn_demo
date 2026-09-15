@@ -31,6 +31,7 @@ from codec.task_basis_source_operations import (
 from src.artifact_publication import write_json_atomic
 from src.data.header import (
     TaskBasisSource, live_scalar_mask, lower_task_basis_source_rows, select_nodes,
+    basis_coefficient_row_squared_error,
     task_basis_population_normalized_document_error, task_basis_task_coordinate_span_values,
     pack_coefficient_patch_values, unpack_coefficient_patch_values,
     basis_geometry_selected_row_positions, PackedCoefficientPreconditioning,
@@ -532,11 +533,15 @@ def measure(args):
                 'selected_ordinal_distance': int((ordinals-packet.rows.layout.complete_row_positions).abs().sum()),
                 'selected_document_distance': int((documents-packet.rows.layout.document_ids).abs().sum()),
                 'production_autoembedding_normalized_mse': float(
-                    (affine.normalized_output_values.double()-affine.normalized_target_values.double()).square().sum()
-                    / packet.rows.layout.valid_counts.sum(dtype=torch.int64)),
+                    basis_coefficient_row_squared_error(
+                        affine.normalized_target_values, affine.normalized_output_values,
+                        affine.packet.valid_counts).sum()
+                    / affine.packet.valid_counts.sum(dtype=torch.int64)),
                 'sequential_vs_composed_affine_normalized_mse': float(
-                    (sequential.double()-affine.normalized_output_values.double()).square().sum()
-                    / packet.rows.layout.valid_counts.sum(dtype=torch.int64)),
+                    basis_coefficient_row_squared_error(
+                        affine.normalized_output_values, sequential,
+                        affine.packet.valid_counts).sum()
+                    / affine.packet.valid_counts.sum(dtype=torch.int64)),
                 'sequential_vs_composed_affine_maximum_difference': float(
                     (sequential.double()-affine.normalized_output_values.double()).abs().max()),
             }

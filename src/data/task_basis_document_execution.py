@@ -1,9 +1,7 @@
-"""Bounded execution relations for packed literal task-basis documents.
+"""Loss and reporting reductions over the constructed ragged document.
 
-Each document's logical sequence remains ``[header][coefficient body]``.
-Physical spans own disjoint body rows across the ragged pack and recompute only
-same-document present rows that can reach them through the configured
-local-causal transformer stack.
+The normalized execution binds predictions to the same row identities, valid
+value lanes, and population preconditioning used by coefficient construction.
 """
 
 from __future__ import annotations
@@ -81,9 +79,7 @@ def task_basis_support_energy_span_objective(
     packet = execution.packet
     target = execution.normalized_target_values.detach()
     prediction = execution.normalized_output_values[:, :target.shape[1]]
-    valid = torch.arange(target.shape[1], device=target.device)[None, :] < (
-        packet.valid_counts[:, None]
-    )
+    valid = live_scalar_mask(target, packet.valid_counts)
     patch_count = patch_document_ids.shape[0]
     delta = float(configuration["denominator_epsilon"])
     patch_scalar_counts = grouped_sum(packet.valid_counts, patch_owners, patch_count)
@@ -94,14 +90,16 @@ def task_basis_support_energy_span_objective(
     ).sqrt()
     row_rms = patch_rms.index_select(0, patch_owners)[:, None]
     squared_error = (prediction - target).square()
+    target_squared = target.square()
+    target_magnitude = raw_target.abs()
     patch_objective = target.new_zeros(patch_count)
     relative_epsilons = configuration["relative_epsilons"]
     for relative_epsilon in relative_epsilons:
         epsilon = row_rms * float(relative_epsilon) + delta
         temperature = epsilon * float(configuration["gate_temperature"]) + delta
-        live = torch.sigmoid((raw_target.abs() - epsilon) / temperature) * valid
+        live = torch.sigmoid((target_magnitude - epsilon) / temperature) * valid
         target_energy = grouped_sum(
-            (live * target.square()).sum(1), patch_owners, patch_count,
+            (live * target_squared).sum(1), patch_owners, patch_count,
         ).detach() + delta
         error_energy = grouped_sum(
             (live * squared_error).sum(1), patch_owners, patch_count,
