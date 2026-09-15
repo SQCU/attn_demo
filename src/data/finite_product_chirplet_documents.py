@@ -1622,6 +1622,8 @@ def _compact_emission_closure_nodes(
                 ).lt(group.repeat_count)
                 & closure_stages.eq(stage)
             ).flatten()
+    if candidate_positions.numel() == 0:
+        return (candidate_positions,) * 3
     local_coordinate_parts: list[torch.Tensor] = []
     present = torch.ones(
         candidate_positions.shape[0],
@@ -1889,6 +1891,8 @@ def select_compact_finite_product_task_basis_layout(
                     closure_coordinates,
                     closure_activation_ranks,
                 )
+                if local_nodes.numel() == 0:
+                    continue
                 factor = emission.within_node_row_count
                 within = torch.arange(
                     factor, dtype=torch.int64, device=device
