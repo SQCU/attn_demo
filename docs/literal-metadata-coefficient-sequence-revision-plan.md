@@ -1254,3 +1254,10 @@ both backbones; training consumes its retained target values directly. This
 corrects decoder execution, not the still-eager source graph/statistics lowering.
 The latter remains outstanding and must not be represented as solved by this
 change.
+
+The value-loss owner is now
+`src.data.header.task_basis_population_normalized_document_error`: it masks
+nonsemantic value lanes and reduces both error and int64 scalar cardinalities
+from the same execution packet. Both trainers consume its document MSE directly.
+Support-energy loss likewise derives patch counts from the constructed patch
+relation rather than a caller-supplied complete-domain denominator.

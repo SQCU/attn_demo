@@ -17,6 +17,7 @@ from .coefficient_population_preconditioning import (
     coefficient_population_sigmas,
     restore_coefficient_values,
 )
+from .basis_rows import coefficient_row_document_scalar_counts, live_scalar_mask
 from .grouped_reductions import grouped_sum
 from .model_tensor_packets import TaskBasisNormalizedSpanExecution
 from .task_metric_relation import basis_coefficient_row_squared_error
@@ -25,17 +26,18 @@ from .task_metric_relation import basis_coefficient_row_squared_error
 class TaskBasisNormalizedRowError(NamedTuple):
     """The exact normalized-coordinate backward operand."""
 
-    differentiable_normalized_squared_error: torch.Tensor
+    differentiable_normalized_mean_squared_error: torch.Tensor
 
 
-def task_basis_population_normalized_span_error(
+def task_basis_population_normalized_document_error(
     execution: TaskBasisNormalizedSpanExecution,
 ) -> TaskBasisNormalizedRowError:
-    """Measure one aligned bounded span in normalized coordinates.
+    """Measure and normalize the constructed document in its own coordinates.
 
-    Backbone decoding and standalone autoembedding both project their live
-    target span into the same minimal content packet. Per-row scalar validity
-    and document ownership remain explicit in that product.
+    Backbone decoding and standalone autoembedding both project their constructed
+    document into the same minimal content packet. The denominator is reduced
+    from that packet, never from an independently expanded target universe.
+    Per-row scalar validity and document ownership remain explicit in that product.
     Task-coordinate and float64 reporting metrics are deliberately separate:
     constructing them before backward would retain redundant full-row storage
     on the differentiable path.
@@ -49,14 +51,17 @@ def task_basis_population_normalized_span_error(
     squared_error = (
         execution.normalized_target_values[:, :scalar_capacity]
         - normalized_output
-    ).square().sum(1)
+    ).square().masked_fill(~live_scalar_mask(normalized_output, packet.valid_counts), 0).sum(1)
     document_count = packet.document_offsets.shape[0] - 1
+    scalar_counts = coefficient_row_document_scalar_counts(
+        packet.valid_counts, packet.document_ids, document_count,
+    )
     return TaskBasisNormalizedRowError(
-        differentiable_normalized_squared_error=grouped_sum(
+        differentiable_normalized_mean_squared_error=grouped_sum(
             squared_error,
             packet.document_ids,
             document_count,
-        ),
+        ) / scalar_counts.clamp_min(1).to(squared_error.dtype),
     )
 
 
@@ -64,7 +69,6 @@ def task_basis_support_energy_span_objective(
     execution: TaskBasisNormalizedSpanExecution,
     patch_owners: torch.Tensor,
     patch_document_ids: torch.Tensor,
-    document_patch_counts: torch.Tensor,
     configuration: Mapping[str, object],
 ) -> torch.Tensor:
     """Epsilon-relative patch error with the historical prediction-bounded STE.
@@ -111,7 +115,10 @@ def task_basis_support_energy_span_objective(
         )
     document_objective = grouped_sum(
         patch_objective / len(relative_epsilons),
-        patch_document_ids, document_patch_counts.shape[0],
+        patch_document_ids, packet.document_offsets.shape[0] - 1,
+    )
+    document_patch_counts = torch.bincount(
+        patch_document_ids, minlength=packet.document_offsets.shape[0] - 1,
     )
     return document_objective / document_patch_counts.clamp_min(1).to(torch.float32)
 
@@ -158,6 +165,6 @@ __all__ = [
     "TaskBasisNormalizedRowError",
     "task_basis_task_coordinate_span_values",
     "task_basis_task_coordinate_span_squared_error",
-    "task_basis_population_normalized_span_error",
+    "task_basis_population_normalized_document_error",
     "task_basis_support_energy_span_objective",
 ]

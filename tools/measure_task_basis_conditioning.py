@@ -28,7 +28,8 @@ from codec.task_basis_source_operations import (
 )
 from src.artifact_publication import write_json_atomic
 from src.data.header import (
-    TaskBasisSource, live_scalar_mask, coefficient_population_sigmas, restore_coefficient_values,
+    TaskBasisSource, live_scalar_mask,
+    task_basis_population_normalized_document_error, task_basis_task_coordinate_span_values,
     pack_coefficient_patch_values, unpack_coefficient_patch_values,
     basis_geometry_selected_row_positions, PackedCoefficientPreconditioning,
     task_basis_autoembedding_packet,
@@ -37,7 +38,7 @@ from src.data.header import (
 from src.dnn.modules.task_basis_operations import (
     prepare_task_basis_document_encoding, task_basis_document_execution_workspace,
     execute_packed_task_basis_forward, decode_task_basis_geometry, execute_task_basis_autoembedding,
-    embed_task_basis_rows, unembed_task_basis_rows,
+    embed_task_basis_rows, unembed_task_basis_rows, task_basis_decoder_span_execution,
 )
 
 
@@ -331,11 +332,22 @@ def measure(args):
                 family_count = REFINED_BASIS_ROW_PROJECTION_FAMILY_ID + 1
                 sums = torch.zeros((document_count * family_count, 4), dtype=torch.float64, device=session.device)
                 counts = torch.zeros(document_count * family_count, dtype=torch.int64, device=session.device)
+                objective_metrics = []
                 def terminal(output):
                     target = materialize_task_basis_values(prepared, acquisition, output.layout.complete_row_storage_positions)
-                    sigma = coefficient_population_sigmas(output.layout.population_sigma,
-                        output.layout.population_sigma_positions, output.normalized_values)
-                    reconstructed = restore_coefficient_values(output.normalized_values, sigma)
+                    aligned = task_basis_decoder_span_execution(target, output)
+                    reconstructed = task_basis_task_coordinate_span_values(aligned)
+                    with torch.enable_grad():
+                        prediction = aligned.normalized_output_values.detach().requires_grad_()
+                        objective = task_basis_population_normalized_document_error(
+                            aligned._replace(normalized_output_values=prediction)
+                        ).differentiable_normalized_mean_squared_error
+                        (gradient,) = torch.autograd.grad(objective.sum(), prediction)
+                    objective_metrics.append({
+                        'normalized_document_mse': objective.detach().cpu().tolist(),
+                        'normalized_output_gradient_l2': float(torch.linalg.vector_norm(gradient.double())),
+                        'normalized_output_gradient_nonfinite_scalars': int((~torch.isfinite(gradient)).sum()),
+                    })
                     live = live_scalar_mask(reconstructed, output.layout.rows.valid_counts)
                     observation.observe('reconstructed_coefficients', reconstructed[live])
                     observation.observe('target_coefficients', target[live])
@@ -358,6 +370,7 @@ def measure(args):
                 family_sums, family_counts = sums.sum(0).cpu().tolist(), counts.sum(0).cpu().tolist()
                 sums, counts = sums.sum(1), counts.sum(1)
                 arm_metrics.append({'arm': arm, 'backbone_calls': execution.physical_backbone_call_count,
+                    'shared_coefficient_objective': objective_metrics,
                     'per_projection_family': [{'projection_family_id': i, 'valid_scalars': n,
                         'squared_error': s[0], 'target_squared_norm': s[1],
                         'reconstruction_squared_norm': s[2], 'error_against_negated_target': s[3]}

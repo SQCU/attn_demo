@@ -49,8 +49,7 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
-    coefficient_row_document_scalar_counts,
-    task_basis_population_normalized_span_error,
+    task_basis_population_normalized_document_error,
 )
 from src.dnn.modules.task_basis_operations import (
     execute_task_basis_autoembedding,
@@ -81,18 +80,11 @@ def _train_prepared_microbatch(
         model,
         packet,
     )
-    scalar_counts = coefficient_row_document_scalar_counts(
-        packet.valid_counts,
-        packet.document_ids,
-        packet.document_offsets.shape[0] - 1,
-    )
-    coefficient_error = task_basis_population_normalized_span_error(
+    coefficient_error = task_basis_population_normalized_document_error(
         execution,
     )
-    safe_scalar_counts = scalar_counts.to(torch.float32)
     normalized_document_mse = (
-        coefficient_error.differentiable_normalized_squared_error
-        / safe_scalar_counts
+        coefficient_error.differentiable_normalized_mean_squared_error
     )
     objective = normalized_document_mse.sum() / optimizer_batch_size
 

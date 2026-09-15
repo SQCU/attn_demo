@@ -53,7 +53,7 @@ The one concept-per-definition map:
 - Support/value measurement: decoder-owned
   `basis_coefficient_metric_cover` spans feed the one mergeable
   `TaskBasisCoefficientMetricAccumulator`.
-  `task_basis_population_normalized_span_error` is the one loss-bearing span
+  `task_basis_population_normalized_document_error` is the one loss-bearing span
   reduction for both complete-target backbone decoding and selected-target
   standalone autoembedding; its immutable execution product carries the one
   realized normalized target and aligned normalized output.
@@ -367,7 +367,7 @@ from .product_refinement import (
     schedule_morton_ranks,
 )
 from .task_basis_document_execution import (
-    task_basis_population_normalized_span_error,
+    task_basis_population_normalized_document_error,
     task_basis_support_energy_span_objective,
     task_basis_task_coordinate_span_squared_error,
     task_basis_task_coordinate_span_values,
@@ -725,7 +725,7 @@ __all__ = [
     "select_compact_haar_task_basis_layout",
     "support_rms_log2_q16",
     "task_basis_encoder_packet",
-    "task_basis_population_normalized_span_error",
+    "task_basis_population_normalized_document_error",
     "task_basis_support_energy_span_objective",
     "task_basis_task_coordinate_span_squared_error",
     "task_basis_task_coordinate_span_values",

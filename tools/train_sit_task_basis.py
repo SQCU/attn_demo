@@ -40,8 +40,7 @@ from codec.task_basis_source_operations import (
 )
 from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
-    coefficient_row_document_scalar_counts,
-    task_basis_population_normalized_span_error,
+    task_basis_population_normalized_document_error,
     task_basis_support_energy_span_objective,
 )
 from src.dnn.modules.task_basis_operations import (
@@ -246,30 +245,20 @@ def _packed_training_microbatch(
         objective_scale=epsilon_ztc_estimator_weight / objective_denominator,
     )
     objective_parts.append(field.scaled_objective)
-    target_rows = prepared_encoding.layout.rows
-    target_scalar_counts = coefficient_row_document_scalar_counts(
-        target_rows.valid_counts,
-        target_rows.document_ids,
-        target_rows.document_offsets.shape[0] - 1,
-    )
 
     def train_terminal(decoder_output: TaskBasisDecoderSpanOutput) -> None:
         target_values = prepared_encoding.rows.values
         span_execution = task_basis_decoder_span_execution(target_values, decoder_output)
-        coefficient_error = task_basis_population_normalized_span_error(span_execution)
+        coefficient_error = task_basis_population_normalized_document_error(span_execution)
         patches = prepared_encoding.patches
         support_energy_objective = task_basis_support_energy_span_objective(
             span_execution,
             decoder_output.patch_owners,
-            patches.document_ids.index_select(0, decoder_output.patch_positions),
-            patches.document_offsets.diff(),
+            patches.document_ids,
             support_energy_configuration,
         )
         coefficient_objective = (
-            coefficient_error.differentiable_normalized_squared_error
-            / target_scalar_counts.clamp_min(1).to(
-                coefficient_error.differentiable_normalized_squared_error.dtype
-            )
+            coefficient_error.differentiable_normalized_mean_squared_error
         ).sum() + float(support_energy_configuration["weight"]) * support_energy_objective.sum()
         scaled_coefficient_objective = (
             coefficient_value_weight * coefficient_objective
