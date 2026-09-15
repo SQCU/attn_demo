@@ -226,12 +226,36 @@ def summarize(reports, output):
         'stages': stage_summary, 'reconstruction': reconstruction,
         'reconstruction_by_projection_family': reconstruction_by_family,
     }, indent=2)
-    if not stage_summary:
-        return
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     import numpy as np
+    requested = [population for population in reports if 'requested_domain_correspondence' in population]
+    if requested:
+        positions = np.arange(len(requested))
+        domains = [row['requested_domain_correspondence'] for row in requested]
+        fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True, constrained_layout=True)
+        axes[0].barh(positions - .18, [row['complete_row_count'] for row in domains], .36,
+                     label='Complete source domain', color='#8795a3')
+        axes[0].barh(positions + .18, [row['requested_row_count'] for row in domains], .36,
+                     label='Constructed row request', color='#267dad')
+        axes[0].set_xscale('log')
+        axes[0].set_xlabel('Coefficient rows (log scale)')
+        axes[0].set_yticks(positions, [row['source_member'] for row in requested], fontsize=8)
+        axes[0].invert_yaxis()
+        axes[0].legend(fontsize=8)
+        memory = [row['additional_peak_allocated_bytes'] / 2**20 for row in domains]
+        axes[1].barh(positions, memory, color='#267dad')
+        axes[1].set_xlabel('Additional PyTorch allocation during requested lowering (MiB)')
+        axes[1].set_xlim(0, max(memory) * 1.3)
+        for position, value in zip(positions, memory):
+            axes[1].text(value + .03, position, f'{value:.2f}', va='center', fontsize=8)
+        fig.suptitle('Complete source domain versus explicit requested-row lowering\n'
+                     'One complete case per source; not a training-throughput measurement', fontsize=11)
+        fig.savefig(output/'requested-domain-lowering.png', dpi=150)
+        plt.close(fig)
+    if not stage_summary:
+        return
     stages = ['selected_signal_coefficients', 'encoder.refined_embedding.input',
               'encoder.refined_embedding.output']
     stages += sorted({stage for stage, _ in groups if stage.startswith('encoder.layer_') and stage.endswith('.output')},
@@ -483,6 +507,7 @@ def measure(args):
                 'patch_and_metadata_correspondence': correspondence,
                 'requested_domain_correspondence': domain_correspondence,
                 'metadata_token_counts': encoding.document.metadata_tokens.document_token_offsets.diff().cpu().tolist(),
+                'geometry_token_counts': encoding.document.metadata_tokens.geometry_token_counts.cpu().tolist(),
                 'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
                 'decoder_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
                 'complete_row_counts': packet.complete_layout.rows.document_offsets.diff().cpu().tolist(),
