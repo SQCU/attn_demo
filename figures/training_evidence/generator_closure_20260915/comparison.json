@@ -1,0 +1,160 @@
+{
+  "runtime_revision": "ef49d4db",
+  "reference_runtime_revision": "9d95cab0",
+  "sources": [
+    {
+      "source": "haar_dragon",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 20,
+          "after": 20
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 75,
+          "after": 75
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 871,
+          "after": 871
+        }
+      ]
+    },
+    {
+      "source": "haar_tinystories",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 23,
+          "after": 23
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 80,
+          "after": 80
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 1017,
+          "after": 1017
+        }
+      ]
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 89,
+          "after": 89
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 277,
+          "after": 277
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 2762,
+          "after": 2762
+        }
+      ]
+    },
+    {
+      "source": "haar_utena_raster",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 89,
+          "after": 89
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 281,
+          "after": 281
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 2815,
+          "after": 2815
+        }
+      ]
+    },
+    {
+      "source": "audio_chirplet",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 8636,
+          "after": 8817
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 13990,
+          "after": 14171
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 487671,
+          "after": 470125
+        }
+      ]
+    },
+    {
+      "source": "motion_chirplet",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 55,
+          "after": 56
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 183,
+          "after": 184
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 2925,
+          "after": 2848
+        }
+      ]
+    },
+    {
+      "source": "pulse_echo",
+      "matching_columns": 6,
+      "compared_columns": 6,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 60,
+          "after": 62
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 197,
+          "after": 199
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 3582,
+          "after": 3500
+        }
+      ]
+    }
+  ]
+}
