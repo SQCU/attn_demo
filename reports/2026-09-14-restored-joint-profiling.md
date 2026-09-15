@@ -192,3 +192,26 @@ Source review of the new kernel found unnecessary compile-time row-count,
 stage, axis and metadata-stride operands. These are now runtime operands;
 only the fixed launch tile is specialized. The slower first-execution figures
 above remain retained and are not presented as unavoidable compilation cost.
+
+The dynamic-operand run retains exact layout hashes on all seven members.
+Observed lowering changed from 0.257 to 0.221 seconds for TinyStories,
+0.306 to 0.267 for Utena and 0.598 to 0.508 for audio. Other cases remained
+slower, including first-use specializations; the complete table is retained
+in `dynamic-comparison.json`. This is not a full-batch throughput claim.
+
+The full-batch runtime `8ba8730e` passed occupied-prefix grouping but exhausted
+memory inside `_packed_stage_digit` while allocating another 2.25 GiB event
+index vector. Its process held 111.29 GiB, with 98.21 GiB PyTorch allocated.
+No update completed. The subsequent correction writes packed edge digits
+directly with one shared Triton decoder; it removes per-column owner, event,
+axis, divisor and destination vectors and their concatenation/scatter. Row
+operands are loaded once while emitting a packed row. Exact ragged allocation
+needs one final extent read per stage, replacing per-column `nonzero` extent
+reads. The same decoder produces individual sorting columns.
+
+The shared causal and CSR ordering operations now consume their existing
+column tensors instead of materializing four- and two-column key tables.
+Implicit Triton scalar/alignment specialization is also disabled for the
+prefix kernel's runtime operands. The full target and the sampling law remain
+unchanged. Correspondence measurement and full-batch execution are still
+required for these latest changes.

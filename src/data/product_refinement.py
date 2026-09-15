@@ -353,6 +353,47 @@ def _packed_stage_event_relation(
     return event_positions, stage_event_counts
 
 
+_DIGIT_RUNTIME_OPERANDS = ("count", "COLUMN", "CAPACITY", "STAGES", "EVENTS")
+
+
+@triton.jit(
+    do_not_specialize=_DIGIT_RUNTIME_OPERANDS,
+    do_not_specialize_on_alignment=_DIGIT_RUNTIME_OPERANDS,
+)
+def _packed_stage_digit_kernel(
+    coefficients, documents, coordinates, coordinate_offsets, coefficient_stages,
+    axes, radices, divisors, event_ordinals, events, event_counts, output_offsets,
+    output, count, COLUMN, CAPACITY, STAGES, EVENTS,
+    PACKED: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    coefficient = tl.load(coefficients + row, live, other=0)
+    document = tl.load(documents + coefficient, live, other=0)
+    stage = tl.load(coefficient_stages + coefficient, live, other=0)
+    coordinate_offset = tl.load(coordinate_offsets + coefficient, live, other=0)
+    event_count = tl.load(event_counts + document, live, other=0)
+    if PACKED:
+        destination = tl.load(output_offsets + row, live, other=0)
+        begin, end = 0, CAPACITY
+    else:
+        destination = row
+        begin, end = COLUMN, COLUMN + 1
+    for column in range(begin, end):
+        present = live & (column < event_count)
+        event = tl.load(events + document * CAPACITY + column, present, other=0)
+        axis = tl.load(axes + event, present, other=0)
+        radix = tl.load(radices + event, present, other=1)
+        ordinal = tl.load(event_ordinals + event, present, other=0)
+        divisor = tl.load(divisors + (document * STAGES + stage) * EVENTS + ordinal, present, other=1)
+        coordinate = tl.load(coordinates + coordinate_offset + axis, present, other=0)
+        digit = (coordinate // divisor) % radix
+        if PACKED:
+            tl.store(output + destination + column, digit, present)
+        else:
+            tl.store(output + destination, digit, live)
+
+
 def _packed_stage_digit(
     coefficient_positions: torch.Tensor,
     local_stage_event: int,
@@ -368,38 +409,17 @@ def _packed_stage_digit(
 ) -> torch.Tensor:
     """Decode one event column without a coefficient-by-event allocation."""
 
-    documents = coefficient_documents.index_select(
-        0,
-        coefficient_positions,
-    )
-    counts = stage_event_counts.index_select(0, documents)
-    digits = torch.zeros_like(coefficient_positions)
-    owner_rows = torch.nonzero(counts > local_stage_event).flatten()
-    events = event_positions[
-        documents.index_select(0, owner_rows),
-        local_stage_event,
-    ]
-    owners = coefficient_positions.index_select(0, owner_rows)
-    axes = schedules.event_axis_ids.index_select(0, events)
-    divisors = suffix_divisors[
-        documents.index_select(0, owner_rows),
-        coefficient_stages.index_select(0, owners),
-        event_local_positions.index_select(0, events),
-    ]
-    digits.index_copy_(
-        0,
-        owner_rows,
-        torch.remainder(
-            torch.div(
-                coordinate_values[
-                    coordinate_offsets.index_select(0, owners) + axes
-                ],
-                divisors,
-                rounding_mode="floor",
-            ),
-            schedules.event_radices.index_select(0, events),
-        ),
-    )
+    digits = torch.empty_like(coefficient_positions)
+    if digits.numel():
+        _packed_stage_digit_kernel[(triton.cdiv(digits.numel(), 256),)](
+            coefficient_positions, coefficient_documents, coordinate_values,
+            coordinate_offsets, coefficient_stages, schedules.event_axis_ids,
+            schedules.event_radices, suffix_divisors, event_local_positions,
+            event_positions, stage_event_counts, None, digits, digits.numel(),
+            COLUMN=local_stage_event, CAPACITY=event_positions.shape[1],
+            STAGES=suffix_divisors.shape[1], EVENTS=suffix_divisors.shape[2],
+            PACKED=False, BLOCK=256,
+        )
     return digits
 
 
@@ -432,38 +452,23 @@ def _packed_stage_edge_digits(
         coefficient_positions,
     )
     counts = stage_event_counts.index_select(0, documents)
+    del documents
     match event_capacity:
         case 0:
             return coefficient_positions.new_empty(0), counts
         case _:
             pass
     offsets = exclusive_prefix_offsets(counts)
-    value_parts: list[torch.Tensor] = []
-    destination_parts: list[torch.Tensor] = []
-    for local_event in range(event_capacity):
-        present = torch.nonzero(counts > local_event).flatten()
-        digits = _packed_stage_digit(
-            coefficient_positions,
-            local_event,
-            coefficient_documents,
-            coordinate_values,
-            coordinate_offsets,
-            coefficient_stages,
-            schedules,
-            suffix_divisors,
-            event_local_positions,
-            event_positions,
-            stage_event_counts,
+    values = coefficient_positions.new_empty(int(offsets[-1]))
+    if values.numel():
+        _packed_stage_digit_kernel[(triton.cdiv(coefficient_positions.numel(), 256),)](
+            coefficient_positions, coefficient_documents, coordinate_values,
+            coordinate_offsets, coefficient_stages, schedules.event_axis_ids,
+            schedules.event_radices, suffix_divisors, event_local_positions,
+            event_positions, stage_event_counts, offsets, values, coefficient_positions.numel(),
+            COLUMN=0, CAPACITY=event_capacity, STAGES=suffix_divisors.shape[1],
+            EVENTS=suffix_divisors.shape[2], PACKED=True, BLOCK=256,
         )
-        value_parts.append(digits.index_select(0, present))
-        destination_parts.append(offsets.index_select(0, present) + local_event)
-    values_by_column = torch.cat(value_parts)
-    values = torch.empty_like(values_by_column)
-    values.index_copy_(
-        0,
-        torch.cat(destination_parts),
-        values_by_column,
-    )
     return values, counts
 
 
