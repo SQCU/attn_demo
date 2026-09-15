@@ -99,9 +99,14 @@ Haar transforms. `haar.py` owns sampled-field analysis/synthesis;
 text source using shared Haar weights. `haar_coefficient_source.py` owns the
 compact layout, unranking and selection. The unconditional training call to
 `complete_source_layouts` expands that compact authority before selection.
-Commit `3ef8702c` introduced this compact-to-complete bridge on September 3;
-the global address canonicalization it invokes dates to `f6a4d3d8` on
-September 1. Centralized imports did not remove the eager execution strategy.
+Commit `3ef8702c` introduced the current compact-to-complete bridge on
+September 3, but did not originate the eager training behavior. Its predecessor
+already passed `CompleteTaskBasisLayoutPreparation()` unconditionally.
+September 2's `9b45510f` introduced compact pre-value selection while explicitly
+retaining complete preparation for full-backbone training. September 3 removed
+those strategy names but preserved the full-frontier dependency. The global
+address canonicalization dates to `f6a4d3d8` on September 1. Centralized imports
+did not remove the eager execution strategy.
 
 The current correction removes preliminary global address ordering and the
 copies of addresses, refinement coordinates, roots and stages into that
