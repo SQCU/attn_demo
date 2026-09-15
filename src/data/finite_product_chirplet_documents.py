@@ -1854,8 +1854,6 @@ def select_compact_finite_product_task_basis_layout(
         include_self=True,
     )
     closure_roots = closure_keys[:, 0]
-    closure_stages = closure_keys[:, 1]
-    closure_coordinates = closure_keys[:, 2:]
 
     address_parts: list[torch.Tensor] = []
     coordinate_parts: list[torch.Tensor] = []
@@ -1876,6 +1874,9 @@ def select_compact_finite_product_task_basis_layout(
                 ).lt(group.repeat_count)
             ).flatten()
             group_keys = closure_keys.index_select(0, group_positions)
+            group_roots = group_keys[:, 0]
+            group_stages = group_keys[:, 1]
+            group_coordinates = group_keys[:, 2:]
             group_activation_ranks = closure_activation_ranks.index_select(0, group_positions)
             for emission_position in range(
                 group.emission_begin, group.emission_limit
@@ -1888,9 +1889,9 @@ def select_compact_finite_product_task_basis_layout(
                 ) = _compact_emission_closure_nodes(
                     group,
                     emission,
-                    group_keys[:, 0],
-                    group_keys[:, 1],
-                    group_keys[:, 2:],
+                    group_roots,
+                    group_stages,
+                    group_coordinates,
                     group_activation_ranks,
                 )
                 if local_nodes.numel() == 0:
