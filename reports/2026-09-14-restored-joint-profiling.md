@@ -724,3 +724,12 @@ are sampled caller attribution, not independent additive kernel timings or
 optimizer-update measurements. Both selection and complete-value acquisition
 remain material costs. Raw stacks, results and per-frame counts are retained in
 `figures/training_evidence/source_call_attribution_20260915/`.
+
+The follow-up evaluation at runtime `4dba003d` completed all seven original
+source identities. Signal hashes are unchanged; both coefficient and support
+objectives have zero nonfinite output-gradient scalars in every case. Support
+output-gradient L2 norms range from 0.0181 to 0.1180. Packing and decoded row/
+document correspondence errors remain zero. This is an initial-checkpoint,
+source-wise diagnostic, not optimizer training or evidence of reconstruction
+recovery. Results, comparison, figure and verified remote SHA-256 receipt are
+retained in `figures/training_evidence/constructed_loss_authority_20260915/`.
