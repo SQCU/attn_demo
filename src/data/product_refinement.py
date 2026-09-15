@@ -170,7 +170,7 @@ def _refinement_subtree_maximum_kernel(
     PARENT_STRIDE: tl.constexpr, OFFSET_STRIDE: tl.constexpr, VALUE_STRIDE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    node = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    node = tl.program_id(0).to(tl.int64) * BLOCK + tl.arange(0, BLOCK)
     first_child = tl.load(child_offsets + node * OFFSET_STRIDE, node < count, other=0)
     last_child = tl.load(child_offsets + (node + 1) * OFFSET_STRIDE, node < count, other=1)
     active = (node < count) & (first_child == last_child)
