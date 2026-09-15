@@ -67,8 +67,11 @@ An ordering record additionally declares generalized Morton ordering version 1
 and the patch packing version and size. Exact selected complete-ordinal
 interval records recover which source rows occupy the sparse input patches;
 they use integer residual framing, not the lossy graph RVQ. Interval payload
-version 2 packs seven `(start, count)` pairs per 16-column descriptor, with an
-explicit live-pair count. It does not spend one descriptor on each interval. Existing axis and
+version 3 packs seven `(gap from previous end, count minus one)` pairs per
+16-column descriptor, with an explicit live-pair count. Previous end starts
+at zero for each document. A document-local prefix sum recovers exact starts;
+this avoids repeatedly transmitting large absolute ordinals and makes singleton
+counts zero. It does not spend one descriptor on each interval. Existing axis and
 refinement-event records carry the actual mixed-radix digit schedule. These
 records are literal attention context in both full backbones. The epsilon
 estimator receives the ordering declaration without selection intervals.

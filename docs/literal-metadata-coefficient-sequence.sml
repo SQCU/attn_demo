@@ -173,7 +173,18 @@ type coefficientOrderingMetadata =
 
 (** Ordering version 1 names the comparator below and the geometry's exact
  * mixed-radix axis/event schedule. Intervals are (first ordinal, count) in
- * complete Morton order, transported with exact integer residual framing. *)
+ * complete Morton order, transported with exact integer residual framing.
+ * Payload version 3 stores (start - previousEnd, count - 1); previousEnd
+ * starts at zero per document. The parse below recovers the same intervals. *)
+fun decodeSelectedIntervals payload =
+  let
+    fun loop _ [] = []
+      | loop previousEnd ((gap, countMinusOne)::rest) =
+          let val start = previousEnd + gap
+              val count = countMinusOne + 1
+          in (start, count)::loop (start + count) rest end
+  in loop 0 payload end
+
 type decodedMetadataImage =
   { geometry : geometry
   , coefficientOrdering : coefficientOrderingMetadata

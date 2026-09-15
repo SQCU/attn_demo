@@ -234,8 +234,9 @@ def basis_geometry_with_ordering(
     existing axis/event records carry its ordered mixed-radix digit schedule.
     Patch version 1 groups complete ordinal // K, split by source root and refinement stage;
     slot = ordinal % K and scalar lane = slot * document channel count + lane.
-    Selection intervals are (complete ordinal start, count), never lossy RVQ
-    estimates. They use the geometry codec's exact residual framing.
+    Selection intervals encode (gap from previous end, count minus one), with
+    the previous end reset to zero per document. Exact residual framing retains
+    every complete ordinal without repeatedly encoding its absolute magnitude.
     """
 
     selected = selected_complete_row_positions
@@ -265,7 +266,7 @@ def basis_geometry_with_ordering(
     values.index_copy_(0, offsets.index_select(0, owners) + local, geometry.values)
     ordering_positions = offsets[:-1] + old_counts
     values[ordering_positions, :5] = values.new_tensor(
-        (BASIS_GEOMETRY_ORDERING_RECORD, 1, coefficients_per_patch, 1, 2),
+        (BASIS_GEOMETRY_ORDERING_RECORD, 1, coefficients_per_patch, 1, 3),
     )
     block_positions = ordering_positions.index_select(0, block_documents) + 1 + block_local
     values[block_positions, 0] = BASIS_GEOMETRY_SELECTED_INTERVAL_RECORD
@@ -277,8 +278,12 @@ def basis_geometry_with_ordering(
     interval_positions = (ordering_positions.index_select(0, interval_documents)
                           + 1 + interval_local // pairs_per_record)
     columns = 2 + 2 * (interval_local % pairs_per_record)
-    values[interval_positions, columns] = selected.index_select(0, begins)
-    values[interval_positions, columns + 1] = ends - begins
+    starts = selected.index_select(0, begins)
+    counts = ends - begins
+    previous_ends = torch.cat((torch.zeros_like(starts[:1]), (starts + counts)[:-1]))
+    previous_ends = torch.where(interval_local == 0, 0, previous_ends)
+    values[interval_positions, columns] = starts - previous_ends
+    values[interval_positions, columns + 1] = counts - 1
     values[offsets[:-1], SUMMARY_ORDERING_RECORD_COUNT_COLUMN] = 1 + block_counts
     values[offsets[:-1], SUMMARY_COEFFICIENTS_PER_PATCH_COLUMN] = coefficients_per_patch
     return geometry._replace(values=values, document_row_offsets=offsets)
@@ -331,9 +336,14 @@ def basis_geometry_selected_row_positions(
     pair_offsets = exclusive_prefix_offsets(intervals.values[:, 1])
     pair_owners = packed_owner_ids(pair_offsets)
     pair_local = packed_owner_local_positions(pair_offsets, pair_owners)
-    starts = intervals.values[pair_owners, 2 + 2 * pair_local]
-    counts = intervals.values[pair_owners, 3 + 2 * pair_local]
+    gaps = intervals.values[pair_owners, 2 + 2 * pair_local]
+    counts = intervals.values[pair_owners, 3 + 2 * pair_local] + 1
     interval_documents = record_documents.index_select(0, pair_owners)
+    cumulative_ends = exclusive_prefix_offsets(gaps + counts)
+    document_pair_offsets = pair_offsets.index_select(0, intervals.document_row_offsets)
+    document_bases = cumulative_ends.index_select(0, document_pair_offsets[:-1])
+    starts = (cumulative_ends[1:] - counts
+              - document_bases.index_select(0, interval_documents))
     offsets = exclusive_prefix_offsets(counts)
     owners = packed_owner_ids(offsets)
     ordinals = (torch.arange(owners.shape[0], device=owners.device)
