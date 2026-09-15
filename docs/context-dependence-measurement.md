@@ -81,40 +81,25 @@ than the ordinary live-fan-in variance 1/(3D). Under independent unit-variance
 inputs, the output variance is D/(3H), a factor D/H below that initialization
 law. This is a projection scale mismatch; it is not evidence of rank loss.
 
-The corrected production embedding is
+Revision `0ed6f4a7` corrected the input variance but applied the gain only on
+embedding. This note originally described that incomplete construction as
+correct. Revision `2860c909` superseded it with reciprocal unembedding gain;
+the former statement that unembedding needed no gain was wrong for the shared
+variable-width affine pair.
 
-    E_d(x) = W[:, :D_d] (sqrt(H/D_d) x) + b,
-    D_d = K * source_declared_channel_count[d].
+The current forward, composed-affine intercept and backward law are owned by
+the [coefficient-boundary specification](literal-metadata-coefficient-sequence-revision-plan.md).
+Missing patch slots and batch carrier capacity do not redefine the declared
+live width. Population `c_in/c_out` remain separate. The production full and
+standalone paths use the same coefficient modules and gain configuration.
 
-The unembedding consumes H lanes and needs no analogous gain. Missing patch
-slots do not change D_d. Batch carrier capacity does not change D_d. Population
-c_in/c_out and normalized coefficient targets remain unchanged. The same
-`coefficient_projection_input` operation precedes the full embedding, each
-censored patch-column contribution, and the fused standalone affine replay.
-The replay's intercept remains W_out*b_in + b_out; only its input-dependent
-term receives the gain. This changes the function of an existing checkpoint
-and is reported as a controlled model intervention, not as retrained recovery.
+The [OCR recovery and regression record](autoencoding-ocr-regression-recovery-20260914.md)
+distinguishes the proven width inconsistency from measured reconstruction
+recovery. In particular, nonzero gradients or input response are not evidence
+that a model reconstructs text.
 
-For the standalone affine pair, write normalized coefficient column `c`, live
-embedding rectangle `E`, unembedding rectangle `U`, and `g=sqrt(H/D)`. Then
-
-    z = g E c + b_E
-    c_hat = U z + b_U
-    c_hat = g U E c + U b_E + b_U.
-
-There is no claim that `U E = I`; these are independently learned parameters.
-For live-coordinate mean squared error, let `delta = 2(c_hat-c)/D`. The exact
-single-patch derivatives are
-
-    dL/dU = delta z^T
-    dL/dE = g U^T delta c^T
-    dL/dc_input = g E^T U^T delta.
-
-The last expression treats the target as fixed, as the training computation
-does. In the full model, replace `U` in the input-gradient chain by the actual
-Jacobian of the intervening encoder, latent projection and decoder. A nonzero
-input derivative proves neither correspondence nor useful reconstruction.
-Layer normalization can cancel a uniform amplitude change in its normalized
-branch while the unnormalized residual branch still changes; it does not make
-the observed fan-in mismatch irrelevant. Gradient gains also cannot be inferred
-from the input multiplier alone after the network state and residual change.
+Named encoder/decoder output-normalization bypass interventions retain and
+return the actual final residual stream from each production backbone. They
+are diagnostic interventions only. Their presence in the observer is not a
+change to production normalization or evidence that normalization caused the
+OCR failure.

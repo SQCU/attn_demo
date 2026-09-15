@@ -1,0 +1,4 @@
+haar_tinystories reference coefficient MSE 0.03903520307649989
+haar_tinystories identical_repeat coefficient MSE 0.039035203076499894
+haar_tinystories coefficient_zero coefficient MSE 0.74999572741391
+haar_tinystories latent_row_permutation coefficient MSE 0.7528943312914876

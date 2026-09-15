@@ -75,6 +75,11 @@ Read only documents relevant to the change:
   source loader, dataset deployment, or training launcher.
 - `docs/joint-source-acceptance-revision-plan.md` for four-source acceptance.
 
+For changes to embedding, unembedding, losses or training throughput, the
+evidence record `docs/autoencoding-ocr-regression-recovery-20260914.md` traces
+the last OCR recovery and distinguishes proven defects from causal hypotheses.
+It links the existing algebra and evaluations rather than defining another contract.
+
 The executable SML reduction and literal transcript-backed dataflow are
 authoritative. Python container shapes and old module names do not define a
 second contract. Historical names are evidence locations, not restoration
