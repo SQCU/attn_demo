@@ -786,3 +786,13 @@ helper also rebuilt that same vector. The compiled shared row index already
 stores these extents. `d90de71c` passes its exact emission row to both selection
 and node unranking, eliminating both repeated host-to-device constructions.
 There is no new extent table, cache or alternative unranking law.
+
+The present-pair join at runtime `d7a424ee` preserves all 140 columns. Compared
+with `e444ce66`, audio `nonzero` calls fall from 8,817 to 4,776 and stream
+synchronizations from 14,171 to 10,272. Accumulated CPU stream-wait time falls
+from 25.908 to 17.604 seconds; profiled source preparation falls from about
+45 to 35 seconds. CUDA launches fall from 467,431 to 448,007. The image, motion
+and pulse cases retain their operation counts. These are single matched
+source-preparation observations, not completed optimizer-update throughput.
+The local verified evidence is in
+`figures/training_evidence/present_audio_join_20260915/`.
