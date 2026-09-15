@@ -9,7 +9,7 @@ import torch
 from typing import TYPE_CHECKING
 
 from .product_refinement import concatenate_offsets, ProductRefinementIndex
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 match TYPE_CHECKING:
     case True:
@@ -258,31 +258,22 @@ def live_row_energy(
 
 
 class PackedBasisGraphField(NamedTuple):
-    """One ragged field evaluated on source-authored refinement coordinates.
+    """Ordinary causal field rows with source-authored document boundaries.
 
-    ``field_node_positions`` aligns field rows with nodes in ``index``.  For
-    epsilon-ZTC fields these are exactly the child nodes in the present CSR
-    edge relation.  Missing logical children have no row or target.
+    Graph coordinates end at construction, as in the executable sequence
+    contract. Both RVQ and its losses consume this same ragged float relation.
     """
 
     values: torch.Tensor
-    index: ProductRefinementIndex
-    field_node_positions: torch.Tensor
+    document_offsets: torch.Tensor
 
 
 def basis_graph_field_document_relation(
     field: PackedBasisGraphField,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Derive field-row document ownership from the sole root authority."""
+    """Use the field's constructed document boundaries for every reduction."""
 
-    roots = field.index.node_root_span_positions.index_select(
-        0,
-        field.field_node_positions,
-    )
-    documents = field.index.root_spans.document_ids.index_select(0, roots)
-    document_count = field.index.root_spans.document_offsets.shape[0] - 1
-    counts = torch.bincount(documents, minlength=document_count)
-    return documents, exclusive_prefix_offsets(counts)
+    return packed_owner_ids(field.document_offsets, row_count=field.values.shape[0]), field.document_offsets
 
 
 class PackedBasisLayout(NamedTuple):

@@ -1081,7 +1081,7 @@ def _epsilon_ztc_pdfs(
         ))
         edge_counts.append(edge_count)
         document_base += document_count
-    sequence = pack_epsilon_ztc_inference_relations(tuple(relations))
+    sequence = pack_epsilon_ztc_inference_relations(tuple(relations), tuple(edge_counts))
     inference = EpsilonZTCInferencePlan(
         sequence,
         geometry_tokens.token_ids,

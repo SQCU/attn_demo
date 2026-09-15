@@ -557,6 +557,35 @@ def measure(args):
         row_base = limit
         complete_base += packet.complete_row_count
         population_base += layout.population_sigma.statistical_class_ids.numel()
+    epsilon_relations = []
+    coefficient_base = candidate_base = document_base = edge_base = 0
+    for packet in source_packets:
+        source_relation = packet.epsilon_ztc
+        source_sequence = source_relation.sequence
+        source_candidates = source_sequence.candidates
+        n = source_candidates.edge_positions.shape[0]
+        count = source_sequence.sequence_positions.shape[0]
+        for name, offset in (
+            ('edge_positions', edge_base), ('query_sequence_positions', 0),
+            ('parent_key_positions', coefficient_base), ('document_ids', document_base),
+        ):
+            expected = getattr(source_candidates, name) + offset
+            observed = getattr(packed.epsilon_ztc.sequence.candidates, name)[candidate_base:candidate_base+n]
+            epsilon_relations.append({'column': name, 'candidate_begin': candidate_base,
+                'unequal_scalars': int((expected != observed).sum())})
+        for name in ('log_critical_epsilon', 'objective_denominators'):
+            expected = getattr(source_relation.targets, name)
+            observed = getattr(packed.epsilon_ztc.targets, name)[candidate_base:candidate_base+n]
+            epsilon_relations.append({'column': name, 'candidate_begin': candidate_base,
+                'unequal_scalars': int((expected != observed).sum())})
+        expected = source_sequence.sequence_positions
+        observed = packed.epsilon_ztc.sequence.sequence_positions[coefficient_base:coefficient_base+count]
+        epsilon_relations.append({'column': 'coefficient_sequence_positions',
+            'candidate_begin': candidate_base, 'unequal_scalars': int((expected != observed).sum())})
+        coefficient_base += count
+        candidate_base += n
+        document_base += source_sequence.document_offsets.shape[0] - 1
+        edge_base += packet.intrinsic_sparsity.values.shape[0]
     write_json_atomic(args.output/'heterogeneous-packing.json', {
         'source_packet_count': len(source_packets),
         'constructed_row_count': row_base,
@@ -564,6 +593,7 @@ def measure(args):
         'packing_seconds': elapsed,
         'additional_peak_allocated_bytes': peak,
         'relations': relations,
+        'epsilon_relations': epsilon_relations,
     }, indent=2)
 
 

@@ -436,14 +436,19 @@ def intrinsic_refinement_field(
             0,
             child_nodes,
         )[:, None],
-        index=topology.index,
-        field_node_positions=child_nodes,
+        document_offsets=exclusive_prefix_offsets(torch.bincount(
+            topology.index.root_spans.document_ids.index_select(
+                0, topology.index.node_root_span_positions.index_select(0, child_nodes),
+            ),
+            minlength=topology.index.root_spans.document_offsets.shape[0] - 1,
+        )),
     )
 
 
 def realized_refinement_field(
     complete: PackedBasisRefinementTopology,
     realized: PackedBasisRefinementTopology,
+    document_offsets: torch.Tensor,
 ) -> PackedBasisGraphField:
     """Expose one Boolean ancestor-closure target per present CSR edge."""
 
@@ -468,8 +473,7 @@ def realized_refinement_field(
             * 2.0
             - 1.0
         )[:, None],
-        index=complete.index,
-        field_node_positions=child_nodes,
+        document_offsets=document_offsets,
     )
 
 

@@ -35,8 +35,11 @@ from .coefficient_population_preconditioning import (
 from .product_refinement import (
     concatenate_offsets,
     leading_bases,
-    pack_product_refinement_indices,
-    ProductRefinementIndex,
+)
+from .epsilon_ztc_estimator_relation import (
+    PreparedEpsilonZTCRelation,
+    prepare_epsilon_ztc_relation,
+    pack_epsilon_ztc_relations,
 )
 from .source_sampling import packed_owner_ids
 
@@ -149,24 +152,12 @@ def _pack_basis_layouts(
 
 def _pack_graph_field_values(
     fields: tuple[PackedBasisGraphField, ...],
-    packed_index: ProductRefinementIndex,
-    node_bases: tuple[int, ...],
 ) -> PackedBasisGraphField:
-    """Pack one scalar column on an already-packed shared graph index."""
+    """Pack the causal field sequence without copying its source graph."""
 
     return fields[0]._replace(
         values=torch.cat(tuple(field.values for field in fields)),
-        index=packed_index,
-        field_node_positions=torch.cat(
-            tuple(
-                field.field_node_positions + node_base
-                for field, node_base in zip(
-                    fields,
-                    node_bases,
-                    strict=True,
-                )
-            )
-        ),
+        document_offsets=concatenate_offsets(tuple(field.document_offsets for field in fields)),
     )
 
 
@@ -242,6 +233,7 @@ def task_basis_encoder_packet(
     realized = realized_refinement_field(
         complete_topology,
         documents.realized_topology,
+        intrinsic.document_offsets,
     )
     return BasisEncoderTensorPacket(
         rows=rows,
@@ -250,10 +242,14 @@ def task_basis_encoder_packet(
             rows,
         ),
         complete_row_count=coefficient_layout.rows.addresses.shape[0],
+        root_count=complete_topology.index.root_spans.source_root_ordinals.shape[0],
+        node_count=complete_topology.index.node_stages.shape[0],
+        epsilon_ztc=prepare_epsilon_ztc_relation(
+            complete_topology.index, rows, intrinsic, realized, rate_observations,
+        ),
         metadata_img=documents.geometry,
         intrinsic_sparsity=intrinsic,
         realized_sparsity=realized,
-        rate_observations=rate_observations,
     )
 
 
@@ -273,10 +269,12 @@ class BasisEncoderTensorPacket(NamedTuple):
     rows: PackedBasisRows
     content_layout: PackedBasisLayout
     complete_row_count: int
+    root_count: int
+    node_count: int
+    epsilon_ztc: PreparedEpsilonZTCRelation
     metadata_img: PackedIntegerDescriptorRows
     intrinsic_sparsity: PackedBasisGraphField
     realized_sparsity: PackedBasisGraphField
-    rate_observations: PackedBasisRateObservations
 
 
 class BasisAutoembeddingTensorPacket(NamedTuple):
@@ -499,13 +497,8 @@ def pack_basis_encoder_packets(
     content_layouts = tuple(packet.content_layout for packet in packets)
     intrinsic_fields = tuple(packet.intrinsic_sparsity for packet in packets)
     realized_fields = tuple(packet.realized_sparsity for packet in packets)
-    root_sizes = tuple(
-        field.index.root_spans.source_root_ordinals.shape[0]
-        for field in intrinsic_fields
-    )
-    original_node_namespace_sizes = tuple(
-        field.index.node_stages.shape[0] for field in intrinsic_fields
-    )
+    root_sizes = tuple(packet.root_count for packet in packets)
+    original_node_namespace_sizes = tuple(packet.node_count for packet in packets)
     complete_row_sizes = tuple(
         packet.complete_row_count for packet in packets
     )
@@ -529,11 +522,6 @@ def pack_basis_encoder_packets(
         node_bases,
         document_bases,
     )
-    packed_refinement_index = pack_product_refinement_indices(
-        tuple(field.index for field in intrinsic_fields),
-        original_node_namespace_sizes=original_node_namespace_sizes,
-        original_coefficient_namespace_sizes=complete_row_sizes,
-    )
     encoder = packets[0]._replace(
         rows=packed_rows,
         content_layout=_pack_basis_layouts(
@@ -544,6 +532,12 @@ def pack_basis_encoder_packets(
             population_bases,
         ),
         complete_row_count=sum(complete_row_sizes),
+        root_count=sum(root_sizes),
+        node_count=sum(original_node_namespace_sizes),
+        epsilon_ztc=pack_epsilon_ztc_relations(
+            tuple(packet.epsilon_ztc for packet in packets),
+            tuple(field.values.shape[0] for field in intrinsic_fields),
+        ),
         metadata_img=packets[0].metadata_img._replace(
             values=torch.cat(
                 tuple(
@@ -563,28 +557,11 @@ def pack_basis_encoder_packets(
         ),
         intrinsic_sparsity=_pack_graph_field_values(
             intrinsic_fields,
-            packed_refinement_index,
-            node_bases,
         ),
         realized_sparsity=_pack_graph_field_values(
             realized_fields,
-            packed_refinement_index,
-            node_bases,
         ),
-        rate_observations=packets[0].rate_observations._replace(
-            observed=torch.cat(
-                tuple(
-                    packet.rate_observations.observed
-                    for packet in packets
-                )
-            ),
-            sampled_log_epsilon=torch.cat(
-                tuple(
-                    packet.rate_observations.sampled_log_epsilon
-                    for packet in packets
-                )
-            ),
-        ),
+
     )
     return PackedBasisEncoderPackets(
         encoder=encoder,

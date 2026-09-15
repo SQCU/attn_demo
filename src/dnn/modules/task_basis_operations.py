@@ -41,7 +41,7 @@ from src.data.header import (
     live_scalar_mask,
     packed_owner_ids,
     precondition_coefficient_values,
-    prepare_epsilon_ztc_relation,
+    prepend_epsilon_ztc_geometry,
     prepare_packed_literal_prefix_layout,
     task_basis_autoembedding_packet,
 )
@@ -671,11 +671,9 @@ def _prepare_epsilon_ztc_encoding(
 ) -> PreparedEpsilonZTCEncoding:
     """Retain the compact geometry/body relation shared by shallow A and B."""
 
-    rate = packet.rate_observations
     geometry_tokens = encode_epsilon_ztc_geometry(model, packet.metadata_img)
-    relation = prepare_epsilon_ztc_relation(
-        packet, geometry_tokens.document_offsets.diff(),
-        rate.observed, rate.sampled_log_epsilon,
+    relation = prepend_epsilon_ztc_geometry(
+        packet.epsilon_ztc, geometry_tokens.document_offsets.diff(),
     )
     return PreparedEpsilonZTCEncoding(
         relation,

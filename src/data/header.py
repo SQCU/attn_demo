@@ -350,6 +350,8 @@ from .epsilon_ztc_estimator_relation import (
     pack_epsilon_ztc_inference_relations,
     prepare_epsilon_ztc_inference_relation,
     prepare_epsilon_ztc_relation,
+    prepend_epsilon_ztc_geometry,
+    pack_epsilon_ztc_relations,
 )
 from .product_refinement import (
     PackedCausalRootSpans,
@@ -712,6 +714,8 @@ __all__ = [
     "set_reference_",
     "precondition_coefficient_values",
     "prepare_epsilon_ztc_relation",
+    "prepend_epsilon_ztc_geometry",
+    "pack_epsilon_ztc_relations",
     "prepare_epsilon_ztc_inference_relation",
     "prepare_packed_literal_prefix_layout",
     "product_to",

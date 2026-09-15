@@ -145,7 +145,7 @@ class GraphFieldResidualVQ(nn.Module):
             case 0:
                 return GraphFieldRVQEncoding(
                     code=PackedTokenDocuments(
-                        token_ids=field.field_node_positions.new_empty(0),
+                        token_ids=field.document_offsets.new_empty(0),
                         document_offsets=blocks.document_offsets,
                     ),
                     reconstructed_values=source.new_empty(source.shape),

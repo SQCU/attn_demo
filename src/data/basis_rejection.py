@@ -13,7 +13,6 @@ from .basis_refinement_graph import (
     log_epsilon_rate_curve,
 )
 from .basis_rows import (
-    PackedBasisGraphField,
     PackedBasisCriticalEpsilonField,
     PackedBasisRefinementTopology,
     PackedBasisRowLayout,
@@ -1467,26 +1466,25 @@ def _epsilon_ztc_edge_log_priority(
 
 
 def epsilon_row_pdf(
-    domain: PackedBasisRowLayout | PackedEdgeRowSegments,
-    edge_field: PackedBasisGraphField | torch.Tensor,
+    segments: PackedEdgeRowSegments,
+    edge_field: torch.Tensor,
     rate_measure: LogEpsilonMeasure,
 ) -> torch.Tensor:
     """Integrate one epsilon-ZTC edge field into canonical row weights.
 
-    ``edge_field.values`` has columns ``[log_critical_epsilon,
+    ``edge_field`` has columns ``[log_critical_epsilon,
     positive_precision]`` and one row for every child in the complete graph's
     present CSR edge relation.  For edge ``e`` owned by document ``d``, this
     reduction evaluates
 
     ``sum_z mass[d, z] * sigmoid(precision[e] * (critical[e] - z))``.
 
-    The resulting conditional transition priority is scattered to the edge's
-    child node and gathered through each complete coefficient row's explicit
-    refinement-node position.  Every row owned by one node consequently has
-    the same edge priority, while connector-only nodes allocate no row.
+    The conditional transition priority is expanded through source-authored
+    affine row segments. Every row owned by one node has the same edge
+    priority, while connector-only nodes allocate no row.
     Roots have zero weight because the shared selector retains them
     unconditionally.  No path product appears here: the edge field describes
-    child survival conditional on its accepted-parent prefix, while
+    child survival conditional on its accepted-parent prefix.
     The compact layout selector owns the one ancestor closure and exact
     node-cost reduction.
 
@@ -1498,33 +1496,10 @@ def epsilon_row_pdf(
     independent of source kind, support rank, arity, or refinement depth.
     """
 
-    match domain, edge_field:
-        case (
-            PackedBasisRowLayout() as complete,
-            PackedBasisGraphField() as field,
-        ):
-            index = field.index
-            child_nodes = field.field_node_positions
-            field_values = field.values.to(torch.float64)
-            edge_root_spans = index.node_root_span_positions.index_select(
-                0,
-                child_nodes,
-            )
-            edge_documents = index.root_spans.document_ids.index_select(
-                0,
-                edge_root_spans,
-            )
-        case PackedEdgeRowSegments() as segments, torch.Tensor() as values:
-            field_values = values.to(torch.float64)
-            edge_documents = segments.edge_document_ids.to(
-                dtype=torch.int64,
-                device=field_values.device,
-            )
-        case unsupported:
-            raise TypeError(
-                "unsupported epsilon edge field and row domain "
-                f"{unsupported!r}"
-            )
+    field_values = edge_field.to(torch.float64)
+    edge_documents = segments.edge_document_ids.to(
+        dtype=torch.int64, device=field_values.device,
+    )
     edge_log_priority = _epsilon_ztc_edge_log_priority(
         field_values,
         edge_documents,
@@ -1552,71 +1527,46 @@ def epsilon_row_pdf(
         torch.exp(scaled_edge_log_priority),
         torch.zeros_like(edge_log_priority),
     )
-    match domain, edge_field:
-        case (
-            PackedBasisRowLayout() as complete,
-            PackedBasisGraphField() as field,
-        ):
-            index = field.index
-            node_priority = field_values.new_zeros(index.node_stages.shape[0])
-            node_priority.index_copy_(
-                0, field.field_node_positions, edge_priority
-            )
-            node_priority = torch.where(
-                index.parent_positions < 0,
-                torch.zeros_like(node_priority),
-                node_priority,
-            )
-            return node_priority.index_select(
-                0,
-                complete.refinement_node_positions,
-            )
-        case PackedEdgeRowSegments() as segments, torch.Tensor():
-            segment_populations = (
-                segments.row_counts * segments.repeat_counts
-            )
-            segment_offsets = exclusive_prefix_offsets(segment_populations)
-            segment_ids = packed_owner_ids(segment_offsets)
-            positions = torch.arange(
-                segment_ids.shape[0],
-                dtype=torch.int64,
-                device=field_values.device,
-            )
-            segment_local = positions - segment_offsets.index_select(
-                0, segment_ids
-            )
-            widths = segments.row_counts.index_select(0, segment_ids)
-            repeats = torch.div(
-                segment_local,
-                widths,
-                rounding_mode="floor",
-            )
-            local = torch.remainder(segment_local, widths)
-            segment_edges = segments.edge_positions.index_select(
-                0, segment_ids
-            )
-            documents = segments.edge_document_ids.index_select(
-                0, segment_edges
-            )
-            destinations = (
-                segments.document_row_offsets.index_select(0, documents)
-                + segments.row_origins.index_select(0, segment_ids)
-                + repeats
-                * segments.repeat_strides.index_select(0, segment_ids)
-                + local
-            )
-            row_pdf = field_values.new_zeros(segments.row_count)
-            row_pdf.index_copy_(
-                0,
-                destinations,
-                edge_priority.index_select(0, segment_edges),
-            )
-            return row_pdf
-        case unsupported:
-            raise TypeError(
-                "unsupported epsilon edge field and row domain "
-                f"{unsupported!r}"
-            )
+    segment_populations = (
+        segments.row_counts * segments.repeat_counts
+    )
+    segment_offsets = exclusive_prefix_offsets(segment_populations)
+    segment_ids = packed_owner_ids(segment_offsets)
+    positions = torch.arange(
+        segment_ids.shape[0],
+        dtype=torch.int64,
+        device=field_values.device,
+    )
+    segment_local = positions - segment_offsets.index_select(
+        0, segment_ids
+    )
+    widths = segments.row_counts.index_select(0, segment_ids)
+    repeats = torch.div(
+        segment_local,
+        widths,
+        rounding_mode="floor",
+    )
+    local = torch.remainder(segment_local, widths)
+    segment_edges = segments.edge_positions.index_select(
+        0, segment_ids
+    )
+    documents = segments.edge_document_ids.index_select(
+        0, segment_edges
+    )
+    destinations = (
+        segments.document_row_offsets.index_select(0, documents)
+        + segments.row_origins.index_select(0, segment_ids)
+        + repeats
+        * segments.repeat_strides.index_select(0, segment_ids)
+        + local
+    )
+    row_pdf = field_values.new_zeros(segments.row_count)
+    row_pdf.index_copy_(
+        0,
+        destinations,
+        edge_priority.index_select(0, segment_edges),
+    )
+    return row_pdf
 
 
 def select_nodes(
