@@ -764,3 +764,18 @@ reduction in repeated kernels, not a demonstrated elapsed-time improvement;
 the extra synchronization remains work to remove. The corresponding raw
 profile, figure and verified artifacts are in
 `figures/training_evidence/generator_closure_20260915/`.
+
+Omitting empty intersection bodies at runtime `e444ce66` preserves all 140
+columns and removes another 2,694 audio launches (470,125 to 467,431), but leaves
+14,171 stream synchronizations and approximately 45-second profiled preparation.
+The empty-body check comes after the synchronizing Boolean selection, explaining
+why it does not remove discovery cost. Artifacts and the verified receipt are in
+`figures/training_evidence/nonempty_audio_requests_20260915/`.
+
+Revision `dbc9b92b` replaces that Cartesian discovery with a stable grouped join
+of the actually present source-template and pyramid-batch identities. It binds
+one batch identity per active generator, sorts scalar pair keys, and transfers
+compact active spans once per request. Within each span, generators retain their
+original increasing order; source-template and batch traversal retain their
+previous order. These keys enumerate source execution relations, not coefficient
+addresses or Morton ancestry. Only present spans reach leaf/window construction.
