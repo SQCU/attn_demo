@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+from collections.abc import Mapping
 import hashlib
 import math
 from time import perf_counter
@@ -331,6 +332,24 @@ def _requested_domain_correspondence(planned, complete, packet, device):
     }
 
 
+def _tensor_product_storage(product):
+    """Count each physical tensor storage once across immutable products."""
+
+    storage = {}
+    pending = [product]
+    while pending:
+        value = pending.pop()
+        match value:
+            case torch.Tensor():
+                allocation = value.untyped_storage()
+                storage[(str(value.device), allocation.data_ptr())] = allocation.nbytes()
+            case tuple() | list():
+                pending.extend(value)
+            case Mapping():
+                pending.extend(value.values())
+    return storage
+
+
 @torch.no_grad()
 def measure(args):
     configuration = load_configuration(args.configuration).values
@@ -379,6 +398,11 @@ def measure(args):
                         })
                 preparation_aggregation_seconds = perf_counter() - aggregation_started
             del preparation_profile
+            complete_storage = _tensor_product_storage(layout.complete)
+            retained_storage = _tensor_product_storage(prepared)
+            released_layout_bytes = sum(
+                size for key, size in complete_storage.items() if key not in retained_storage
+            )
             domain_correspondence = _requested_domain_correspondence(
                 population.plan, layout.complete, prepared.packed.encoder, session.device,
             )
@@ -578,6 +602,8 @@ def measure(args):
                 'preparation_operations': preparation_operations,
                 'preparation_device_operations': preparation_device_operations,
                 'preparation_aggregation_seconds': preparation_aggregation_seconds,
+                'complete_layout_tensor_storage_bytes': sum(complete_storage.values()),
+                'complete_layout_bytes_absent_from_prepared_product': released_layout_bytes,
                 'document_count': document_count,
                 'natural_inputs': natural_inputs,
                 'source_identities': population.source_identities,
