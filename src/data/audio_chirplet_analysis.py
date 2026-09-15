@@ -1105,6 +1105,8 @@ def compile_audio_pcm_request(
                     0, batch_generators
                 ).eq(source_template_position)
             ]
+            if generators.numel() == 0:
+                continue
             window_count, frequency_count = (
                 axis.shape[0] for axis in batch.pyramid.source_leaf_axes
             )
@@ -1153,6 +1155,8 @@ def compile_audio_pcm_request(
                 .expand(-1, window_count, -1)
                 .reshape(-1)
             )
+        if not leaf_position_parts:
+            continue
         leaf_positions = torch.cat(tuple(leaf_position_parts))
         source_windows = torch.cat(tuple(source_window_parts))
         source_frequencies = torch.cat(tuple(source_frequency_parts))
@@ -1197,7 +1201,10 @@ def compile_audio_pcm_request(
         )
         source_value_cursor = source_value_end
     return AudioPCMRequest(
-        source_sample_positions=torch.cat(source_position_parts),
+        source_sample_positions=(
+            torch.cat(source_position_parts)
+            if source_position_parts else generator_runs.new_empty(0)
+        ),
         windows=tuple(windows),
         coefficient_values=value_plan,
     )
