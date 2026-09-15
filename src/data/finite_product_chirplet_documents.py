@@ -36,6 +36,7 @@ from .coefficient_population_preconditioning import (
 )
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
+    DeclaredCoefficientDomain,
     ExplicitCoefficientDocumentLayout,
     PackedGeometryPayloadRows,
     TaskBasisGeometryLayout,
@@ -1518,16 +1519,12 @@ def _row_columns(
     return unranked, addresses
 
 
-def _explicit_rows(
+def _requested_rows(
     layout: CompactFiniteProductLayout,
+    storage_positions: torch.Tensor,
 ) -> ExplicitCoefficientDocumentLayout:
-    """Expand canonical identities only for the explicit layout consumer."""
+    """Materialize columns only for the explicitly requested source identities."""
 
-    storage_positions = torch.arange(
-        layout.row_index.row_count,
-        dtype=torch.int64,
-        device=layout.document_row_offsets.device,
-    )
     unranked, addresses = _row_columns(layout, storage_positions)
     coordinates = unranked.refinement_coordinates
     rank = coordinates.shape[1]
@@ -1543,7 +1540,9 @@ def _explicit_rows(
         ),
         root_span_positions=unranked.root_span_positions,
         refinement_stages=unranked.refinement_stages,
-        document_offsets=layout.document_row_offsets,
+        document_offsets=exclusive_prefix_offsets(torch.bincount(
+            unranked.document_ids, minlength=layout.runtime_scalar_counts.shape[0],
+        )),
         runtime_scalar_counts=layout.runtime_scalar_counts,
         address_column_counts=torch.full(
             (layout.runtime_scalar_counts.shape[0],),
@@ -1554,16 +1553,16 @@ def _explicit_rows(
     )
 
 
-def explicit_finite_product_layout(
+def _lower_requested_finite_product_rows(
     compact: FiniteProductStructure,
     layout: CompactFiniteProductLayout,
+    source_row_positions: torch.Tensor,
 ) -> CompleteTaskBasisDocumentLayout:
-    """Expand one compact authority for decoder targets and metrics."""
+    """Lower requested rows through the one declared-domain construction."""
 
     prepared = lower_declared_document_layout(
-        _explicit_rows(layout),
-        compact.root_spans,
-        layout.geometry,
+        _requested_rows(layout, source_row_positions),
+        *DeclaredCoefficientDomain(compact.root_spans, layout.geometry),
     )
     return complete_task_basis_document_layout(
         prepared,
@@ -2187,7 +2186,6 @@ __all__ = [
     "finite_product_chirplet_functional_from_mapping",
     "finite_product_chirplet_coefficient_row_boundary",
     "finite_product_rows",
-    "explicit_finite_product_layout",
     "finite_product_acquisition_byte_counts",
     "finite_product_byte_phases",
     "materialize_requested_finite_product_task_basis_values",

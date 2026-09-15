@@ -18,6 +18,7 @@ from .basis_rejection import (
 from .basis_rows import PackedBasisRowLayout, TaskBasisLayoutSelection
 from .document_lowering import (
     CompleteTaskBasisDocumentLayout,
+    DeclaredCoefficientDomain,
     ExplicitCoefficientDocumentLayout,
     PackedGeometryPayloadRows,
     TaskBasisDocumentLayoutTemplateCache,
@@ -1125,44 +1126,15 @@ def select_compact_haar_task_basis_layout(
     )
 
 
-def compile_explicit_haar_task_basis_layout(
+def _haar_coefficient_domain(
     layout: PackedCompactHaarTaskBasisLayout,
     descriptor_width: int,
-) -> CompleteTaskBasisDocumentLayout:
-    """Expand the retained compact Haar authority into the shared topology."""
+) -> DeclaredCoefficientDomain:
+    """Declare roots, axes, refinement and synthesis without coefficient expansion."""
 
     device = layout.source_shapes.device
     document_count = layout.source_shapes.shape[0]
-    document_row_counts = layout.document_row_offsets.diff()
-    documents = torch.repeat_interleave(document_row_counts)
-    complete_row_positions = torch.arange(
-        documents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    ) - (
-        layout.document_row_offsets.index_select(0, documents)
-    )
-    addresses, stages = _unrank_haar_coordinates(
-        layout,
-        documents,
-        complete_row_positions,
-    )
-    root_span_positions = _haar_row_roots(layout, documents, addresses, stages)
     axis_stage_counts = layout.axis_stage_counts
-    occupied_axis_stages = torch.minimum(
-        stages[:, None],
-        axis_stage_counts.index_select(0, documents),
-    )
-    refinement_extents = torch.bitwise_left_shift(
-        torch.ones_like(occupied_axis_stages),
-        occupied_axis_stages,
-    )
-    refinement_coordinates = torch.bitwise_and(
-        addresses[:, 1:3],
-        refinement_extents - 1,
-    )
-    del documents, complete_row_positions, occupied_axis_stages, refinement_extents
-
     declared_refinement_extents = layout.axis_refinement_extents
     stage_counts = layout.blocks.document_maximum_refinement_stages
     axis_ordinals = torch.arange(
@@ -1301,6 +1273,43 @@ def compile_explicit_haar_task_basis_layout(
         document_ids=root_document_ids,
         document_offsets=root_document_offsets,
     )
+    return DeclaredCoefficientDomain(roots, geometry)
+
+
+def _lower_requested_haar_rows(
+    layout: PackedCompactHaarTaskBasisLayout,
+    descriptor_width: int,
+    source_row_positions: torch.Tensor,
+) -> CompleteTaskBasisDocumentLayout:
+    """Lower only the explicitly requested, document-grouped source identities."""
+
+    device = layout.source_shapes.device
+    document_count = layout.source_shapes.shape[0]
+    documents = torch.searchsorted(
+        layout.document_row_offsets[1:], source_row_positions, right=True,
+    )
+    complete_row_positions = source_row_positions - layout.document_row_offsets.index_select(0, documents)
+    addresses, stages = _unrank_haar_coordinates(
+        layout,
+        documents,
+        complete_row_positions,
+    )
+    root_span_positions = _haar_row_roots(layout, documents, addresses, stages)
+    axis_stage_counts = layout.axis_stage_counts
+    occupied_axis_stages = torch.minimum(
+        stages[:, None],
+        axis_stage_counts.index_select(0, documents),
+    )
+    refinement_extents = torch.bitwise_left_shift(
+        torch.ones_like(occupied_axis_stages),
+        occupied_axis_stages,
+    )
+    refinement_coordinates = torch.bitwise_and(
+        addresses[:, 1:3],
+        refinement_extents - 1,
+    )
+    del complete_row_positions, occupied_axis_stages, refinement_extents
+
     explicit = ExplicitCoefficientDocumentLayout(
         addresses=addresses,
         refinement_coordinate_values=refinement_coordinates.reshape(-1),
@@ -1313,7 +1322,9 @@ def compile_explicit_haar_task_basis_layout(
         ),
         root_span_positions=root_span_positions,
         refinement_stages=stages,
-        document_offsets=layout.document_row_offsets,
+        document_offsets=exclusive_prefix_offsets(
+            torch.bincount(documents, minlength=document_count),
+        ),
         runtime_scalar_counts=layout.runtime_scalar_counts,
         address_column_counts=torch.full(
             (document_count,),
@@ -1324,8 +1335,7 @@ def compile_explicit_haar_task_basis_layout(
     )
     prepared = lower_declared_document_layout(
         explicit,
-        roots,
-        geometry,
+        *_haar_coefficient_domain(layout, descriptor_width),
     )
     return complete_task_basis_document_layout(
         prepared,
@@ -1339,6 +1349,5 @@ def compile_explicit_haar_task_basis_layout(
 __all__ = [
     "PackedCompactHaarTaskBasisLayout",
     "compile_compact_haar_task_basis_layout",
-    "compile_explicit_haar_task_basis_layout",
     "select_compact_haar_task_basis_layout",
 ]

@@ -56,6 +56,7 @@ from src.data.audio_chirplet_types import (
 from src.data.dataset_service import DecodedTensorCache
 from src.data.header import (
     BasisAutoembeddingTensorPacket,
+    lower_task_basis_source_rows,
     grouped_sum,
     CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
@@ -80,7 +81,6 @@ from src.data.header import (
     compile_compact_haar_task_basis_layout,
     explicit_edge_domain,
     race_prefix,
-    compile_explicit_haar_task_basis_layout,
     log_linear_row_pdf,
     PackedCompactHaarTaskBasisLayout,
     select_compact_haar_task_basis_layout,
@@ -89,7 +89,6 @@ from src.data.header import (
     PackedBasisEncoderPackets,
     PackedBasisRowLayout,
     PackedBasisRows,
-    explicit_finite_product_layout,
     TaskBasisLayoutSelection,
     PackedBasisLayout,
     PackedCoefficientPreconditioning,
@@ -489,7 +488,15 @@ def complete_source_layouts(
 ) -> tuple[RoutedLayout, ...]:
     """Compile complete layouts and bind their retained physical routes."""
 
-    complete = tuple(complete_task_basis_source_layout(plan) for plan in plans)
+    domains = tuple(_coefficient_layout(plan) for plan in plans)
+    row_counts = torch.stack(tuple(domain.document_row_offsets[-1] for domain in domains)).tolist()
+    complete = tuple(
+        lower_task_basis_source_rows(
+            plan,
+            torch.arange(count, dtype=torch.int64, device=domain.document_row_offsets.device),
+        )
+        for plan, domain, count in zip(plans, domains, row_counts, strict=True)
+    )
     routes = row_routes(
         partitions,
         tuple(layout.prepared.rows.document_offsets for layout in complete),
@@ -878,36 +885,6 @@ def _coefficient_layout(
             return plan.task_basis.coefficient_layout
         case unsupported:
             raise TypeError(f"unsupported planned task-basis source {unsupported!r}")
-
-
-def complete_task_basis_source_layout(
-    planned: object,
-) -> CompleteTaskBasisDocumentLayout:
-    """Expand the compact authority once for decoder targets and metrics."""
-
-    match planned:
-        case HaarTaskBasisSourcePlan(
-            coefficient_layout=PackedCompactHaarTaskBasisLayout() as compact,
-            descriptor_width=descriptor_width,
-        ):
-            return compile_explicit_haar_task_basis_layout(
-                compact,
-                descriptor_width,
-            )
-        case FiniteProductSourcePlan(
-            task_basis=FiniteProductPlan(
-                analysis_plan=FiniteProductStructure() as compact,
-                coefficient_layout=CompactFiniteProductLayout() as layout,
-            )
-        ):
-            return explicit_finite_product_layout(
-                compact,
-                layout,
-            )
-        case unsupported:
-            raise TypeError(
-                f"explicit layout requires one compact source plan, got {unsupported!r}"
-            )
 
 
 def _value_scalar_capacity(
@@ -2937,7 +2914,6 @@ __all__ = [
     "allocate_task_basis_metric_accumulators",
     "acquisition_partitions",
     "complete_source_layouts",
-    "complete_task_basis_source_layout",
     "finalize_task_basis_metric_accumulators",
     "interpret_task_basis_output",
     "open_task_basis_source",

@@ -61,6 +61,8 @@ The one concept-per-definition map:
 
 from __future__ import annotations
 
+from .task_basis_domain import lower_task_basis_source_rows
+
 from .haar import (
     accumulate_packed_haar_coefficients_,
     butterfly_fold,
@@ -300,7 +302,6 @@ from .finite_product_chirplet_documents import (
     compile_compact_finite_product_emission_layout,
     compile_finite_product_task_basis_source_blocks,
     compile_finite_product_task_basis_value_request,
-    explicit_finite_product_layout,
     finite_product_acquisition_byte_counts,
     finite_product_byte_phases,
     finite_product_chirplet_coefficient_row_boundary,
@@ -425,12 +426,12 @@ from .haar_source_form import (
 from .haar_coefficient_source import (
     PackedCompactHaarTaskBasisLayout,
     compile_compact_haar_task_basis_layout,
-    compile_explicit_haar_task_basis_layout,
     select_compact_haar_task_basis_layout,
 )
 
 
 __all__ = [
+    "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",
     "BASIS_GEOMETRY_ORDERING_RECORD",
@@ -614,7 +615,6 @@ __all__ = [
     "invert_pyramids",
     "compile_finite_product_task_basis_source_blocks",
     "compile_finite_product_task_basis_value_request",
-    "explicit_finite_product_layout",
     "compile_compact_finite_product_task_basis_document_plan",
     "compile_compact_finite_product_emission_layout",
     "FiniteProductRowUnrank",
@@ -632,7 +632,6 @@ __all__ = [
     "compile_compact_haar_task_basis_layout",
     "explicit_edge_domain",
     "complete_task_basis_document_layout",
-    "compile_explicit_haar_task_basis_layout",
     "TaskBasisLayoutSelection",
     "PackedCompactHaarTaskBasisLayout",
     "RacePrefix",

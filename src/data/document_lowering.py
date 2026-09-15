@@ -177,6 +177,13 @@ class TaskBasisGeometryLayout(NamedTuple):
     descriptor_width: int
 
 
+class DeclaredCoefficientDomain(NamedTuple):
+    """Source roots and synthesis geometry, without enumerated coefficient rows."""
+
+    root_spans: PackedCausalRootSpans
+    geometry: TaskBasisGeometryLayout
+
+
 class PreparedSourceDocumentLayout(NamedTuple):
     """Serialized value-free rows and both directions of their row swizzle."""
 
@@ -755,6 +762,7 @@ __all__ = [
     "CompleteTaskBasisDocumentLayout",
     "CompleteTaskBasisDocuments",
     "ExplicitCoefficientDocumentLayout",
+    "DeclaredCoefficientDomain",
     "PackedCausalRootSpans",
     "PackedGeometryPayloadRows",
     "PreparedSourceDocumentLayout",
