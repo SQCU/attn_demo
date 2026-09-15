@@ -1,0 +1,20 @@
+Process 851558: .venv/bin/python tools/profile_task_basis_training.py --configuration configs/joint_iteration_no_replay_20260914.json --output figures/training_evidence/joint_iteration_no_replay_20260914
+Python v3.12.3 (/usr/bin/python3.12)
+
+Thread 851558 (active): "MainThread"
+    <genexpr> (src/data/audio_chirplet_analysis.py:170)
+    _pack_audio_run_axes (src/data/audio_chirplet_analysis.py:168)
+    compile_audio_frame (src/data/audio_chirplet_analysis.py:1012)
+    plan_audio_chirplet_source (src/data/audio_chirplet_autoencoding.py:314)
+    plan_task_basis_source (codec/task_basis_source_operations.py:746)
+    _plan_cover (codec/task_basis_source_operations.py:316)
+    <genexpr> (codec/task_basis_source_operations.py:343)
+    plan_covers (codec/task_basis_source_operations.py:342)
+    train (train_sit_task_basis.py:497)
+    main (profile_task_basis_training.py:68)
+    <module> (profile_task_basis_training.py:92)
+Thread 851623 (idle): "ThreadPoolExecutor-1_0"
+    _worker (concurrent/futures/thread.py:89)
+    run (threading.py:1010)
+    _bootstrap_inner (threading.py:1073)
+    _bootstrap (threading.py:1030)
