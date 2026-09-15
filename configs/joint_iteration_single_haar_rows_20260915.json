@@ -1,0 +1,7 @@
+{
+  "imports": [{"merge": "configs/joint_iteration_shared_lowering_20260915.json"}],
+  "name": "joint_iteration_single_haar_rows_20260915",
+  "checkpoint": {"directory": "runs/joint_iteration_single_haar_rows_20260915"},
+  "telemetry": {"path": "runs/joint_iteration_single_haar_rows_20260915/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/joint_iteration_single_haar_rows_20260915"}
+}
