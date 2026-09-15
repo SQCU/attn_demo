@@ -852,3 +852,14 @@ views replace the previous gathers, so aggregate clone counts rise; this is
 not a claim that all copies were removed. Motion synchronizations fall from
 163 to 154 and pulse from 173 to 163. Verified artifacts are retained in
 `figures/training_evidence/stage_spans_20260915/`.
+
+At runtime `857aca69`, the pyramid cleanup preserves all 140 columns and finite
+coefficient/support output gradients in all seven source cases. Audio clone
+calls fall from 53,280 to 19,682, and `cudaMemcpyAsync` calls from 49,861 to
+16,263: 33,598 redundant copies removed. Reused pair indices remove another
+2,540 `index_select` calls and CUDA launches. The rounded profiled preparation
+interval remains approximately 20 seconds, so this is demonstrated removal of
+work without a further elapsed-time speedup claim. Forward-path evidence and
+verified hashes are retained in
+`figures/training_evidence/pyramid_value_reuse_20260915/`; inverse synthesis is
+being exercised separately through the normal checkpoint evaluation path.

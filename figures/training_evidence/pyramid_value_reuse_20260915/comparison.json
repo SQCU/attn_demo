@@ -41,6 +41,20 @@
           "after": 153,
           "before_cpu_microseconds": 6160.646,
           "after_cpu_microseconds": 4288.973
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 100,
+          "after": 100,
+          "before_cpu_microseconds": 27173.49,
+          "after_cpu_microseconds": 28620.895
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 72,
+          "after": 72,
+          "before_cpu_microseconds": 60504.815,
+          "after_cpu_microseconds": 63193.668
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
@@ -85,6 +99,20 @@
           "after": 170,
           "before_cpu_microseconds": 6406.615,
           "after_cpu_microseconds": 6561.873
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 115,
+          "after": 115,
+          "before_cpu_microseconds": 35001.983,
+          "after_cpu_microseconds": 34788.724
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 90,
+          "after": 90,
+          "before_cpu_microseconds": 54407.144,
+          "after_cpu_microseconds": 54072.327
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
@@ -129,6 +157,20 @@
           "after": 499,
           "before_cpu_microseconds": 12130.359,
           "after_cpu_microseconds": 14063.261
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 318,
+          "after": 318,
+          "before_cpu_microseconds": 174808.84,
+          "after_cpu_microseconds": 171504.401
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 298,
+          "after": 298,
+          "before_cpu_microseconds": 217097.022,
+          "after_cpu_microseconds": 214217.834
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
@@ -173,6 +215,20 @@
           "after": 499,
           "before_cpu_microseconds": 12557.677,
           "after_cpu_microseconds": 13430.035
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 353,
+          "after": 353,
+          "before_cpu_microseconds": 179750.307,
+          "after_cpu_microseconds": 180423.562
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 304,
+          "after": 304,
+          "before_cpu_microseconds": 222428.239,
+          "after_cpu_microseconds": 223535.025
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
@@ -217,6 +273,20 @@
           "after": 138838,
           "before_cpu_microseconds": 3457684.329,
           "after_cpu_microseconds": 4182347.748
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 49861,
+          "after": 16263,
+          "before_cpu_microseconds": 1766384.789,
+          "after_cpu_microseconds": 1504888.327
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 60009,
+          "after": 26411,
+          "before_cpu_microseconds": 2124114.438,
+          "after_cpu_microseconds": 1832625.246
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
@@ -261,6 +331,20 @@
           "after": 511,
           "before_cpu_microseconds": 16762.903,
           "after_cpu_microseconds": 10550.769
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 306,
+          "after": 295,
+          "before_cpu_microseconds": 57242.188,
+          "after_cpu_microseconds": 59052.661
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 364,
+          "after": 353,
+          "before_cpu_microseconds": 99949.841,
+          "after_cpu_microseconds": 103142.171
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
@@ -305,6 +389,20 @@
           "after": 638,
           "before_cpu_microseconds": 20007.529,
           "after_cpu_microseconds": 12463.153
+        },
+        {
+          "operation": "cudaMemcpyAsync",
+          "before": 421,
+          "after": 387,
+          "before_cpu_microseconds": 58072.906,
+          "after_cpu_microseconds": 62228.905
+        },
+        {
+          "operation": "aten::copy_",
+          "before": 496,
+          "after": 462,
+          "before_cpu_microseconds": 97747.329,
+          "after_cpu_microseconds": 104805.781
         }
       ],
       "nonfinite_coefficient_gradient_scalars": 0,
