@@ -1,0 +1,14 @@
+Process 848219: .venv/bin/python tools/profile_task_basis_training.py --configuration configs/joint_iteration_device_trace_20260914.json --output figures/training_evidence/joint_iteration_device_trace_20260914/after_replay_deletion --gpu-trace --trace-warmup-updates 0
+Python v3.12.3 (/usr/bin/python3.12)
+
+Thread 848219 (active+gil): "MainThread"
+    export_chrome_trace (torch/autograd/profiler.py:545)
+    export_chrome_trace (torch/profiler/profiler.py:446)
+    retain_device_trace (profile_task_basis_training.py:46)
+    _trace_ready (torch/profiler/profiler.py:1256)
+    _transit_action (torch/profiler/profiler.py:1262)
+    stop (torch/profiler/profiler.py:1139)
+    __exit__ (torch/profiler/profiler.py:1122)
+    __exit__ (contextlib.py:595)
+    main (profile_task_basis_training.py:51)
+    <module> (profile_task_basis_training.py:92)

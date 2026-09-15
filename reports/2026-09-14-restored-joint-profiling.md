@@ -237,3 +237,33 @@ population diagnostics, not steady-state training-update timings.
 Peak allocated memory changed from 753 to 446 MB for Animatrix and 765 to
 454 MB for Utena (decimal MB). The full 320/640-document run remains the
 training-performance criterion.
+
+That full-batch run (`0885156a`, `joint_iteration_fused_ancestry_20260915`)
+still exhausted memory in a complete coefficient-prefix sort: 2.81 GiB
+requested, 111.57 GiB process memory and 98.78 GiB PyTorch allocated. No
+optimizer update completed. Faster explicit lowering does not satisfy the
+remaining requirement to keep the complete domain implicit through selection.
+
+The restored TinyStories source exposes why this is a structural mismatch.
+`compile_tinystories_geometry_schedule` implements
+`open_dyadic_constant_budget_v1`: each additional sampled level doubles both
+image axes. The source configuration sets `depth_step_probability = 0.5`.
+Under the ideal geometric sampling law, complete area has terms proportional
+to `4^k * (1/2)^k`; its expectation does not converge. The intended bounded
+coefficient request remains bounded while the virtual complete domain does
+not. Even a constant-factor improvement in explicit layout memory cannot
+make eager complete-domain construction reliable for this source.
+
+The removed prefix/word overrides also set `depth_step_probability = 0.0`
+and reduced `target_coarsest_dimension` to 8 or 10 (the restored source uses
+16), besides truncating text, narrowing aspect ratios and disabling chromatic
+variation. Earlier word-run throughput therefore hid both a content regression
+and a geometry/configuration regression. The source policy must remain intact;
+bounding or truncating it would reproduce that error.
+
+Outstanding work is the complete-layout ownership/dataflow itself: compact
+source ancestry and complete-row identities must support selection, target
+accounting and requested decoder rows without expanding the virtual domain.
+Complete target metrics must remain complete-domain metrics. The verified
+kernel improvements above are retained, but the larger pathology is not yet
+resolved and full-backbone bandwidth remains unmeasured on the restored mix.

@@ -171,3 +171,25 @@ receive four of seven member probabilities; this is not the former uniform
 four-member experiment. Single-source diagnostic configurations remain
 single-source and must not be reported as joint acceptance. Runtime evidence
 for the restored mixture remains outstanding.
+
+## Geometry suppression also hid the dense-preparation regression
+
+The deleted `haar_tinystories_readable_prefix.json` and
+`haar_tinystories_readable_words.json` did more than truncate records.
+Both set `depth_step_probability` to zero, reduced the coarsest dimension
+from 16 to 8 or 10, narrowed aspect ratios and disabled chromatic variation.
+Their exact executed definitions remain in `864aa341^`.
+
+The restored `open_dyadic_constant_budget_v1` geometry samples additional
+levels with probability 0.5 and doubles both axes at each level. It is an
+implicit-domain, bounded-coefficient-request construction. Eagerly expanding
+all addresses, graph nodes or decoder coordinates defeats it. For the ideal
+geometric law, the expected complete area diverges because area grows as
+`4^k` while tail probability decreases as `2^-k`.
+
+Thus the old short-word timings are not a baseline for the restored source's
+geometry either. The full-batch failures and exact-layout-preserving kernel
+corrections are recorded in
+`reports/2026-09-14-restored-joint-profiling.md`. The remaining repair must keep
+the complete domain implicit; it must not restore the degenerate overrides
+or introduce a replacement cap on source resolution or story content.
