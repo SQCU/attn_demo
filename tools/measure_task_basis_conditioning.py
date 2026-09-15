@@ -376,6 +376,7 @@ def measure(args):
                             'calls': calls, 'device_microseconds': duration_ns / 1000,
                         })
                 preparation_aggregation_seconds = perf_counter() - aggregation_started
+            del preparation_profile
             domain_correspondence = _requested_domain_correspondence(
                 population.plan, layout.complete, prepared.packed.encoder, session.device,
             )
