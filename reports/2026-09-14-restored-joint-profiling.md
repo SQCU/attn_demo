@@ -754,3 +754,13 @@ Source review of the externally sampled callers found two further regressions:
 
 These changes retain the authored sources, requested coefficients, analysis,
 selection PDF and loss operands. They do not resolve complete-source expansion.
+
+The generator-only run at runtime `ef49d4db` preserves all 140 observed source,
+selected-value, event and target columns byte-for-byte against `9d95cab0`.
+Audio launches fall from 487,671 to 470,125, but stream synchronizations rise
+from 13,990 to 14,171 because each generator now performs its own restriction.
+Profiled audio preparation remains approximately 45 seconds. This is a
+reduction in repeated kernels, not a demonstrated elapsed-time improvement;
+the extra synchronization remains work to remove. The corresponding raw
+profile, figure and verified artifacts are in
+`figures/training_evidence/generator_closure_20260915/`.
