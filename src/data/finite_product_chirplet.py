@@ -723,23 +723,22 @@ def _forward_finite_product_pyramid(
                 fold.parent_odd_child_positions,
             )
             pair_parents = fold.pair_parent_positions
+            if pair_parents.shape[0] > 0:
+                even_children = fold.parent_even_child_positions.index_select(0, pair_parents)
+                odd_children = fold.parent_odd_child_positions.index_select(0, pair_parents)
             for orientation, values in branches.items():
-                smooth = values.index_select(axis, parent_children).clone()
+                smooth = values.index_select(axis, parent_children)
                 match pair_parents.shape[0]:
                     case 0:
                         pass
                     case _:
                         even = values.index_select(
                             axis,
-                            fold.parent_even_child_positions.index_select(
-                                0, pair_parents
-                            ),
+                            even_children,
                         )
                         odd = values.index_select(
                             axis,
-                            fold.parent_odd_child_positions.index_select(
-                                0, pair_parents
-                            ),
+                            odd_children,
                         )
                         smooth_pairs, detail = butterfly_fold(even, odd)
                         smooth.index_copy_(axis, pair_parents, smooth_pairs)
@@ -814,11 +813,14 @@ def _invert_finite_product_pyramid(
                 pair = unfolded.setdefault(key, [None, None])
                 pair[digit] = tensor
             merged: dict[tuple[int, ...], torch.Tensor] = {}
+            pair_parents = fold.pair_parent_positions
+            if pair_parents.shape[0] > 0:
+                even_children = fold.parent_even_child_positions.index_select(0, pair_parents)
+                odd_children = fold.parent_odd_child_positions.index_select(0, pair_parents)
             for key, (smooth, detail) in unfolded.items():
                 restored = smooth.index_select(
                     axis, fold.child_parent_positions
-                ).clone()
-                pair_parents = fold.pair_parent_positions
+                )
                 if pair_parents.shape[0] > 0:
                     smooth_pairs = smooth.index_select(axis, pair_parents)
                     if detail is None:
@@ -826,16 +828,12 @@ def _invert_finite_product_pyramid(
                     even, odd = butterfly_unfold(smooth_pairs, detail)
                     restored.index_copy_(
                         axis,
-                        fold.parent_even_child_positions.index_select(
-                            0, pair_parents
-                        ),
+                        even_children,
                         even,
                     )
                     restored.index_copy_(
                         axis,
-                        fold.parent_odd_child_positions.index_select(
-                            0, pair_parents
-                        ),
+                        odd_children,
                         odd,
                     )
                 merged[key] = restored
