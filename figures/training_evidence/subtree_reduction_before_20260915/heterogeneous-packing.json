@@ -1,0 +1,382 @@
+{
+  "source_packet_count": 7,
+  "constructed_row_count": 27086,
+  "complete_row_count": 7831236,
+  "packing_seconds": 0.007812516763806343,
+  "additional_peak_allocated_bytes": 81295360,
+  "relations": [
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 0,
+      "row_count": 4095,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 0,
+      "row_count": 4095,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 0,
+      "row_count": 4095,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 4095,
+      "row_count": 4095,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 4095,
+      "row_count": 4095,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 4095,
+      "row_count": 4095,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 8190,
+      "row_count": 4335,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 8190,
+      "row_count": 4335,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 8190,
+      "row_count": 4335,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 12525,
+      "row_count": 4092,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 12525,
+      "row_count": 4092,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 12525,
+      "row_count": 4092,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 16617,
+      "row_count": 4069,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 16617,
+      "row_count": 4069,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 16617,
+      "row_count": 4069,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 20686,
+      "row_count": 4096,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 20686,
+      "row_count": 4096,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 20686,
+      "row_count": 4096,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "complete_row_storage_positions",
+      "row_begin": 24782,
+      "row_count": 2304,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "projection_family_ids",
+      "row_begin": 24782,
+      "row_count": 2304,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "population_sigma_positions",
+      "row_begin": 24782,
+      "row_count": 2304,
+      "unequal_scalars": 0
+    }
+  ],
+  "epsilon_relations": [
+    {
+      "column": "edge_positions",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 0,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "edge_positions",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 9936,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "edge_positions",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 22420,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "edge_positions",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 27280,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "edge_positions",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 40616,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "edge_positions",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 41789,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "edge_positions",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "query_sequence_positions",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "parent_key_positions",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "document_ids",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "log_critical_epsilon",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "objective_denominators",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    },
+    {
+      "column": "coefficient_sequence_positions",
+      "candidate_begin": 41823,
+      "unequal_scalars": 0
+    }
+  ]
+}

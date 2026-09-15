@@ -563,8 +563,8 @@ The problem was the execution algorithm, not arbitrary support rank.
 `refinement_subtree_maximum`. Every original leaf starts one device lane.
 Its completed maximum is atomically contributed to its parent, then the lane
 decrements the parent's remaining-child count. Only the last child continues
-from that parent. Every edge is visited once; no lane polls or waits for another
-lane, and no host depth read, per-stage `nonzero`, or stage barrier remains.
+from that parent. Every edge is visited once; no lane spins waiting for another block, and no
+host depth read, per-stage `nonzero`, or host stage barrier remains.
 The leaf predicate reads immutable CSR offsets, not the mutable completion
 counter, so a late-starting internal-node lane cannot duplicate a continuation.
 The continuation uses int64 node positions (`4e17f62f`). Boolean closure uses
@@ -585,3 +585,18 @@ allocation aggregates for the actual source preparation, without inserting a
 profiler or instrumentation into ordinary optimizer steps. Its timings include
 observer overhead and possible first-use compilation; they are not training
 bandwidth claims.
+
+
+The opt-in baseline profiler itself exposed an observation cost. At process
+elapsed 8:07, an external `py-spy` sample placed its main thread in
+`FunctionEventAvg.add` recursively computing `device_time_total` and
+`self_device_time_total` during `key_averages`; RSS was 24,485,464 KiB. An earlier
+sample was in `_parse_kineto_results`. This was after audio source preparation
+had completed, not an optimizer update or an idle GPU job. The stack is retained
+with the baseline artifacts. The diagnostic now reduces raw Kineto events once
+by `(device type, operation name)`, retaining call counts and event durations.
+It does not construct the recursive event tree or attribute every memory event
+to all containing scopes. Memory-event capture is also removed from that
+observer; normal packing peak allocation still uses the separate CUDA allocator
+measurement. CPU operation counts remain comparable; raw device-event durations
+are not presented as the former inclusive per-operator device-time statistic.

@@ -1,0 +1,30 @@
+    PID     ELAPSED %CPU   RSS
+ 893247       08:07  121 24485464
+Process 893247: .venv/bin/python tools/measure_task_basis_conditioning.py --configuration configs/evaluation/joint_layout_population_20260915.json --checkpoint runs/joint_iteration_single_haar_rows_20260915/initial.pt --output figures/training_evidence/subtree_reduction_before_20260915 --interventions --profile-preparation
+Python v3.12.3 (/usr/bin/python3.12)
+
+Thread 893247 (active+gil): "MainThread"
+    device_time_total (torch/autograd/profiler_util.py:923)
+    <genexpr> (torch/autograd/profiler_util.py:956)
+    self_device_time_total (torch/autograd/profiler_util.py:955)
+    add (torch/autograd/profiler_util.py:1101)
+    key_averages (torch/autograd/profiler_util.py:428)
+    key_averages (torch/autograd/profiler.py:577)
+    key_averages (torch/profiler/profiler.py:511)
+    measure (measure_task_basis_conditioning.py:364)
+    decorate_context (torch/utils/_contextlib.py:124)
+    main (measure_task_basis_conditioning.py:630)
+    <module> (measure_task_basis_conditioning.py:634)
+Thread 893336 (idle): "InductorSubproc"
+    _recv_msg (torch/_inductor/compile_worker/subproc_pool.py:76)
+    _read_thread (torch/_inductor/compile_worker/subproc_pool.py:271)
+    run (threading.py:1010)
+    _bootstrap_inner (threading.py:1073)
+    _bootstrap (threading.py:1030)
+Thread 893337 (idle): "tqdm_monitor"
+    wait (threading.py:359)
+    wait (threading.py:655)
+    run (tqdm/_monitor.py:69)
+    _bootstrap_inner (threading.py:1073)
+    _bootstrap (threading.py:1030)
+Thread 893486 (idle)
