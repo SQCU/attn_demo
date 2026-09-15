@@ -78,7 +78,9 @@ def _sparse_packed_local_causal_block_tensor_program(
         rounding_mode="floor",
     )
     candidate_counts = query_blocks - first_key_blocks + 1
-    maximum_candidates = -(-(local_window + block_size - 1) // block_size)
+    maximum_candidates = min(
+        block_count, -(-(local_window + block_size - 1) // block_size),
+    )
     candidate_slots = torch.arange(
         maximum_candidates,
         dtype=torch.int64,

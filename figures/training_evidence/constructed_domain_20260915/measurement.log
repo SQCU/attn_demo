@@ -12,3 +12,104 @@ haar_animatrix_raster latent_zero coefficient MSE 1.618174163483675
 haar_utena_raster reference coefficient MSE 8.903942427143383
 haar_utena_raster coefficient_negation coefficient MSE 8.860142454184349
 haar_utena_raster latent_zero coefficient MSE 9.075786039139748
+audio_chirplet reference coefficient MSE 0.0018194593958358034
+audio_chirplet coefficient_negation coefficient MSE 0.0018253932791899492
+audio_chirplet latent_zero coefficient MSE 0.0018317780880793447
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/measure_task_basis_conditioning.py", line 441, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/measure_task_basis_conditioning.py", line 437, in main
+    measure(parser.parse_args())
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 124, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/measure_task_basis_conditioning.py", line 353, in measure
+    execution = execute_packed_task_basis_forward(model, variant, workspace, terminal)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/task_basis_operations.py", line 1186, in execute_packed_task_basis_forward
+    selected_content_latents = encode_task_basis_content_dependencies(
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/task_basis_operations.py", line 895, in encode_task_basis_content_dependencies
+    hidden = execute_packed_causal_transformer(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 482, in execute_packed_causal_transformer
+    states = backbone(
+             ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 358, in forward
+    states = transformer_block(
+             ^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py", line 46, in transformer_block
+    return operation(hidden_states, *operands, **keyword_operands)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1884, in _call_impl
+    return inner()
+           ^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1832, in inner
+    result = forward_call(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 222, in forward
+    states, normalized = self._attention_residual(
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/dnn/modules/packed_causal_transformer.py", line 194, in _attention_residual
+    attended = self.attention(
+               ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1778, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1789, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/projected_attention.py", line 200, in forward
+    attended = flex_attention(
+               ^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/dc_attention/flex.py", line 86, in attend
+    return operation(
+           ^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1166, in compile_wrapper
+    result = fn(*args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/nn/attention/flex_attention.py", line 2236, in flex_attention
+    def flex_attention(
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_dynamo/eval_frame.py", line 1446, in _fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/aot_autograd.py", line 1277, in forward
+    return compiled_fn(full_args)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py", line 1141, in runtime_wrapper
+    result = _codegen_runtime_wrapper(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/subclass_codegen.py:codegen(runtime_wrapper_orchestration)", line 8, in _runtime_wrapper
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_functorch/_aot_autograd/runtime_wrappers.py", line 2548, in __call__
+    return self.compiled_fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/output_code.py", line 763, in __call__
+    return self.current_callable(inputs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/torchinductor_bigboi/vo/cvo56lz6t5qwcupohydwfkxabswsjny7isa4qw2hkucaeu7kue7x.py", line 253, in call
+    cutedsl_fused_flex_attention_3a00cc40.run(arg1_1, arg3_1, arg7_1, buf1, arg15_1, arg11_1, arg23_1, arg25_1, arg16_1, arg18_1, arg20_1, arg21_1, buf2, stream=raw_stream0)
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/torch/_inductor/codegen/cutedsl/cutedsl_kernel.py", line 69, in run
+    return self.kernel_fn(*args, stream=stream, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/torchinductor_bigboi/wh/cwh5qxb4k2vl3g2ppjm365wnos5ygwtnnpkr5srjgxj26dedme6w.py", line 118, in cutedsl_fused_flex_attention_3a00cc40_main
+    _flash_attn_fwd(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/interface.py", line 648, in _flash_attn_fwd
+    ) = normalize_block_sparse_config(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparsity.py", line 559, in normalize_block_sparse_config
+    infer_block_sparse_expected_shapes(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/.venv/lib/python3.12/site-packages/flash_attn/cute/block_sparsity.py", line 375, in infer_block_sparse_expected_shapes
+    raise ValueError(
+ValueError: Block sparse tensorsforward n-block dimension must be <= 10.

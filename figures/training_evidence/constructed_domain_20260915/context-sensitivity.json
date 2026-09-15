@@ -11938,6 +11938,2990 @@
           ]
         }
       ]
+    },
+    {
+      "source_member": "audio_chirplet",
+      "selection": "_SelectionCoordinate(selection=Selection(pdf=UniformPDF(), budget=4096), replay_seed=92756)",
+      "document_count": 1,
+      "natural_inputs": [
+        {
+          "document_ordinal": 0,
+          "signal_scalar_count": 16276,
+          "signal_sha256": "4d20041c4d1e1771058f721641f8f10f599d9a13a935164cc399fef66814dbf8",
+          "signal_squared_norm": 28.47799856411154,
+          "metadata_token_count": 92646,
+          "metadata_sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce"
+        }
+      ],
+      "source_identities": [
+        6000000
+      ],
+      "patch_and_metadata_correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4069,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.48542903853310176,
+        "sequential_vs_composed_affine_normalized_mse": 2.962586013832953e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "metadata_token_counts": [
+        92646
+      ],
+      "selected_patch_counts": [
+        717
+      ],
+      "decoder_patch_counts": [
+        717
+      ],
+      "complete_row_counts": [
+        4608000
+      ],
+      "stages": [
+        {
+          "arm": "reference",
+          "stage": "selected_signal_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "4d20041c4d1e1771058f721641f8f10f599d9a13a935164cc399fef66814dbf8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 28.477998564111612
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.metadata_embedding.input",
+          "invocation": 0,
+          "shape": [
+            92646
+          ],
+          "scalar_count": 92646,
+          "sample_count": 8192,
+          "sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2461879206117.0
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.metadata_embedding.output",
+          "invocation": 0,
+          "shape": [
+            92646,
+            512
+          ],
+          "scalar_count": 47434752,
+          "sample_count": 8192,
+          "sha256": "e80e9c3b6fd19e5596a31eb46064d1d56db219f4a1b719556fde53b06d65c1b9",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47233901.74924198
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.coarsest_embedding.input",
+          "invocation": 0,
+          "shape": [
+            563,
+            32
+          ],
+          "scalar_count": 18016,
+          "sample_count": 8192,
+          "sha256": "2be0a478a9d63807c68cef8fcf6ba9e7205e92358f2de5f7de5700b09e0c09e7",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 107392.34463153713
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.coarsest_embedding.output",
+          "invocation": 0,
+          "shape": [
+            563,
+            512
+          ],
+          "scalar_count": 288256,
+          "sample_count": 8192,
+          "sha256": "d842a4ebae5b2bd570a9ab67fccb3b33866489c345f0f3e9cc3e2bc68fb36fc5",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 35888.30120149262
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.refined_embedding.input",
+          "invocation": 0,
+          "shape": [
+            154,
+            32
+          ],
+          "scalar_count": 4928,
+          "sample_count": 4928,
+          "sha256": "0c892518ab3e84413323094a7e187211145bf37c0a535be64024268e27e50b31",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 18587.49407404579
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.refined_embedding.output",
+          "invocation": 0,
+          "shape": [
+            154,
+            512
+          ],
+          "scalar_count": 78848,
+          "sample_count": 8192,
+          "sha256": "180f40bbb6db243d1fa274e1484495411001cadf763ca7deeabd2b181838008c",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 6199.21712070586
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.backbone.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "097935722244b21ef8173da5379d8aef18762c92a431caf096a55612b658d532",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47275989.26755577
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_0.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "097935722244b21ef8173da5379d8aef18762c92a431caf096a55612b658d532",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47275989.26755577
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_0.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f4609ff3f95f12b7a12c76f34fe315dc1c476c7b76ae9b60339f6ecd336b60c6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47975145.03264378
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_1.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f4609ff3f95f12b7a12c76f34fe315dc1c476c7b76ae9b60339f6ecd336b60c6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47975145.03264378
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_1.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "3e4fa4cb611ed0a311d20c85d7a15d6629edf2c0e0c5bc8d3a32fd7a5f6da672",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48984469.190798536
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_2.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "3e4fa4cb611ed0a311d20c85d7a15d6629edf2c0e0c5bc8d3a32fd7a5f6da672",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48984469.190798536
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_2.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7e78c239931599bc22c2a01d6b97e15e06be8fbae89df8eed37f8c8fff74e6ea",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50002519.3221738
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_3.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7e78c239931599bc22c2a01d6b97e15e06be8fbae89df8eed37f8c8fff74e6ea",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50002519.3221738
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_3.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "e49780b3964171e139dca4da9a14e42eda065893708f6b2d33d59ac1a50f8739",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50965833.244932294
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_4.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "e49780b3964171e139dca4da9a14e42eda065893708f6b2d33d59ac1a50f8739",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50965833.244932294
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_4.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "26b00dd5e8b6c0b906def20d1dba936b07eef72eda708d6668c85cbb7e82e753",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51826991.15209361
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_5.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "26b00dd5e8b6c0b906def20d1dba936b07eef72eda708d6668c85cbb7e82e753",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51826991.15209361
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_5.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4818752d3929ebacc605e0c7fc0b7c2945c17d70b7cd9d533b7aabc2c8353939",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 52657021.35164177
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_6.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4818752d3929ebacc605e0c7fc0b7c2945c17d70b7cd9d533b7aabc2c8353939",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 52657021.35164177
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_6.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f684f2a437d862b830248dbabab49aa0cef19c2d9a779e09d0f1aac8148f539e",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53660373.13019504
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_7.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f684f2a437d862b830248dbabab49aa0cef19c2d9a779e09d0f1aac8148f539e",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53660373.13019504
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.layer_7.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "908b1547240bb1456c3cb3c3535bb0fd33dfb1c5919d2fc0000bd030adcca1f9",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54562356.140496545
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.backbone.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "8aed887bee4e8a5f38bc22e9e4ceb31c97aef83bedec9e363b646708d5314284",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47803643.26603212
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.latent_projection.input",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "a8db2c25d71df279ce4ad9640f3e409374dca62212b51d66d426a8773179009c",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 367100.8736478796
+        },
+        {
+          "arm": "reference",
+          "stage": "encoder.latent_projection.output",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "73409e84a97daf14c6e34de61669ec4745bb7e114bfe8da7f1531c4988f2773f",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 108466.03814498382
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.metadata_embedding.input",
+          "invocation": 0,
+          "shape": [
+            92646
+          ],
+          "scalar_count": 92646,
+          "sample_count": 8192,
+          "sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2461879206117.0
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.metadata_embedding.output",
+          "invocation": 0,
+          "shape": [
+            92646,
+            512
+          ],
+          "scalar_count": 47434752,
+          "sample_count": 8192,
+          "sha256": "bcfec804d4a84d938f7d2aa2457138fd1a89a94e67ac071cd5a4913df779d7e1",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47778042.39428541
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.latent_embedding.input",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "73409e84a97daf14c6e34de61669ec4745bb7e114bfe8da7f1531c4988f2773f",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 108466.03814498382
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.latent_embedding.output",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "549650d0fe7ca90927cf9bfd7b45d7549de87dd700619ddcecf63fc347663f02",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 37886.11900913114
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.backbone.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "1644f41e1bd391ed5395f1bac03ba18b9ac82f8f608839d690056dd17446368b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47815928.51329326
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_0.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "1644f41e1bd391ed5395f1bac03ba18b9ac82f8f608839d690056dd17446368b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47815928.51329326
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_0.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "a38f3c59bb971599b4f6a8ab760b1c89ee52030f23ad4b33c16842cfeef5b326",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48572313.619313054
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_1.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "a38f3c59bb971599b4f6a8ab760b1c89ee52030f23ad4b33c16842cfeef5b326",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48572313.619313054
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_1.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "33a591fe919a134ca24161f4625739b8279e56d759e4c0108929dc1a35dbcae5",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 49469800.493846565
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_2.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "33a591fe919a134ca24161f4625739b8279e56d759e4c0108929dc1a35dbcae5",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 49469800.493846565
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_2.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "180c320abeff28f532f2d36b26477126ce676920fe93cd7a64c7511db46efa08",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50162489.459400155
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_3.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "180c320abeff28f532f2d36b26477126ce676920fe93cd7a64c7511db46efa08",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50162489.459400155
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_3.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "99b8d1571546b1176da67927b6bb7ded5ef671b9ee7ed5d5dfd1de1ea6c11684",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50775076.30274674
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_4.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "99b8d1571546b1176da67927b6bb7ded5ef671b9ee7ed5d5dfd1de1ea6c11684",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50775076.30274674
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_4.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "26777b83caa9debad2115155d12736aff80046652988e53c92876cd6eb9e5c0d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51975781.43759279
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_5.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "26777b83caa9debad2115155d12736aff80046652988e53c92876cd6eb9e5c0d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51975781.43759279
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_5.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4ca2b19350e11669592910559c57ce844ae3883f1e2b7449e74866dede4958e6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53199161.85341703
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_6.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4ca2b19350e11669592910559c57ce844ae3883f1e2b7449e74866dede4958e6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53199161.85341703
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_6.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "d1cb2ab516b1d12d8f11b513705a15dccd16407fef5e8e642d3904179af2077f",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54724960.948322125
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_7.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "d1cb2ab516b1d12d8f11b513705a15dccd16407fef5e8e642d3904179af2077f",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54724960.948322125
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.layer_7.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4146e6066ec1a4098f1bf560340ac701433ccbbb0867f99e23ea8c51273e6460",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 55894476.058265164
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.backbone.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "c47ba2c2136f2b0a73836afec30de26e244430feeae5d7a2abd3b42935b102a8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47802454.069490165
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.coarsest_unembedding.input",
+          "invocation": 0,
+          "shape": [
+            563,
+            512
+          ],
+          "scalar_count": 288256,
+          "sample_count": 8192,
+          "sha256": "59b9a618002bc0d9923fb51238f196a358457500ba97b1b2b9184bf873d49a36",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 288254.34643434506
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.coarsest_unembedding.output",
+          "invocation": 0,
+          "shape": [
+            563,
+            32
+          ],
+          "scalar_count": 18016,
+          "sample_count": 8192,
+          "sha256": "62142f31112de0339f997f43db32709d1bed4831e1af69257671435cfee9b0fd",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 5315.487489211585
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.refined_unembedding.input",
+          "invocation": 0,
+          "shape": [
+            154,
+            512
+          ],
+          "scalar_count": 78848,
+          "sample_count": 8192,
+          "sha256": "73bf03fab97d290035d0143c734e25a2d086e4ed086d37e9c65f7e4a9ba266c2",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 78844.9847364671
+        },
+        {
+          "arm": "reference",
+          "stage": "decoder.refined_unembedding.output",
+          "invocation": 0,
+          "shape": [
+            154,
+            32
+          ],
+          "scalar_count": 4928,
+          "sample_count": 4928,
+          "sha256": "c60b19af9680af04c3a1aa397fb4d0ed2d63dbf928885c67ae6794aac2cce1ce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2029.8486787295767
+        },
+        {
+          "arm": "reference",
+          "stage": "reconstructed_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "12b966cafacf76b61ebf91261c330789bbf9109f3360ad0cd8761888a9b77e6f",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 1.1516413372365975
+        },
+        {
+          "arm": "reference",
+          "stage": "target_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "4d20041c4d1e1771058f721641f8f10f599d9a13a935164cc399fef66814dbf8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 28.477998564111612
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "selected_signal_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "48e0ce50ee3a6199f342da95693965805876b54089c350ccdf184a5991f5228c",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 28.477998564111612,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 57.451499672032924,
+          "sample_pair_energy": 14.362874918008231,
+          "sample_changed_coordinates": 8056
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.metadata_embedding.input",
+          "invocation": 0,
+          "shape": [
+            92646
+          ],
+          "scalar_count": 92646,
+          "sample_count": 8192,
+          "sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2461879206117.0,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 217771937994.0,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.metadata_embedding.output",
+          "invocation": 0,
+          "shape": [
+            92646,
+            512
+          ],
+          "scalar_count": 47434752,
+          "sample_count": 8192,
+          "sha256": "e80e9c3b6fd19e5596a31eb46064d1d56db219f4a1b719556fde53b06d65c1b9",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47233901.74924198,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8199.979267196806,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.coarsest_embedding.input",
+          "invocation": 0,
+          "shape": [
+            563,
+            32
+          ],
+          "scalar_count": 18016,
+          "sample_count": 8192,
+          "sha256": "b1b1ff119f2c76b80e8d2d80be899b72379676273ca1f7a883450ef5cce89d99",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 107392.34463153713,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 205039.8987695109,
+          "sample_pair_energy": 51259.97469237773,
+          "sample_changed_coordinates": 6358
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.coarsest_embedding.output",
+          "invocation": 0,
+          "shape": [
+            563,
+            512
+          ],
+          "scalar_count": 288256,
+          "sample_count": 8192,
+          "sha256": "0ee9f1264c9da0d4524e514f985cbaecfece6e70497e2de51456f39ea9a61456",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 35888.30120149262,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 3968.6554759655646,
+          "sample_pair_energy": 992.1638689913912,
+          "sample_changed_coordinates": 8192
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.refined_embedding.input",
+          "invocation": 0,
+          "shape": [
+            154,
+            32
+          ],
+          "scalar_count": 4928,
+          "sample_count": 4928,
+          "sha256": "f010e1cc52e2d830eacc09b3dcf830c89d0e3b08d301f93776bd5cd22ab133a5",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 18587.49407404579,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 74349.97629618316,
+          "sample_pair_energy": 18587.49407404579,
+          "sample_changed_coordinates": 2007
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.refined_embedding.output",
+          "invocation": 0,
+          "shape": [
+            154,
+            512
+          ],
+          "scalar_count": 78848,
+          "sample_count": 8192,
+          "sha256": "4c9711d3f3877e9b7bcf36f3b8dc358b0d56010c11cc1eb63a96cc9a957a2a21",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 6199.21712070586,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 2706.4141603311764,
+          "sample_pair_energy": 676.6035400827941,
+          "sample_changed_coordinates": 8192
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.backbone.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "1ff8e46f49264bbf78d0c7745f2f4ec229e4942c76bc64938dc1be583b7169e4",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47275989.26755577,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 20.709613310504437,
+          "sample_pair_energy": 8112.155184061771,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_0.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "1ff8e46f49264bbf78d0c7745f2f4ec229e4942c76bc64938dc1be583b7169e4",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47275989.26755577,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 20.709613310504437,
+          "sample_pair_energy": 8112.155184061771,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_0.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "5bd3c5f5073d7919600d9a77e1a7e2887e7f1f9d22066715c144ff15185e3781",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47975272.103289984,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 20.49031584385375,
+          "sample_pair_energy": 8227.857769241373,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_1.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "5bd3c5f5073d7919600d9a77e1a7e2887e7f1f9d22066715c144ff15185e3781",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47975272.103289984,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 20.49031584385375,
+          "sample_pair_energy": 8227.857769241373,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_1.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "fba5666c89e2723d5652700f0a0af6d2415144d8f66822589712f8c69535e4d8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48984552.204743095,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.306631102706888,
+          "sample_pair_energy": 8401.936011991718,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_2.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "fba5666c89e2723d5652700f0a0af6d2415144d8f66822589712f8c69535e4d8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48984552.204743095,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.306631102706888,
+          "sample_pair_energy": 8401.936011991718,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_2.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "fcdb152d6b43be3cef9fcf44dbdc7fc1e81a9d1208a39e9d348540bbc5eba8d8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50002621.949794285,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.75833250582218,
+          "sample_pair_energy": 8585.657970391298,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_3.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "fcdb152d6b43be3cef9fcf44dbdc7fc1e81a9d1208a39e9d348540bbc5eba8d8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50002621.949794285,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.75833250582218,
+          "sample_pair_energy": 8585.657970391298,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_3.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "68705cbd6b87359d6776f2d5ec6aca2e67501fd8c34b9f79d7bf134a2120cd16",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50965748.00281204,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.982374981045723,
+          "sample_pair_energy": 8774.079698089196,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_4.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "68705cbd6b87359d6776f2d5ec6aca2e67501fd8c34b9f79d7bf134a2120cd16",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50965748.00281204,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.982374981045723,
+          "sample_pair_energy": 8774.079698089196,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_4.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "b446d4c2e13001b941d2d6298220e789afb56abbecd1aad4e39da8c6d7796683",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51826689.72278006,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.797791182994843,
+          "sample_pair_energy": 8930.70796564875,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_5.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "b446d4c2e13001b941d2d6298220e789afb56abbecd1aad4e39da8c6d7796683",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51826689.72278006,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.797791182994843,
+          "sample_pair_energy": 8930.70796564875,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_5.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "84e60c067451533e52ccb126a23750fe13e5d5438e09e09a7d0acc01edb8f291",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 52656534.41516033,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.634348158724606,
+          "sample_pair_energy": 9089.558283599588,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_6.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "84e60c067451533e52ccb126a23750fe13e5d5438e09e09a7d0acc01edb8f291",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 52656534.41516033,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.634348158724606,
+          "sample_pair_energy": 9089.558283599588,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_6.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "090511d38679c3a66f4d941f2d47fe81e5ad1830aa7d0fd7019595a3a1257f59",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53659692.805909865,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.030509293079376,
+          "sample_pair_energy": 9270.433911075877,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_7.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "090511d38679c3a66f4d941f2d47fe81e5ad1830aa7d0fd7019595a3a1257f59",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53659692.805909865,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.030509293079376,
+          "sample_pair_energy": 9270.433911075877,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.layer_7.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f61e8fc99ae766fd756ceb4fe501dad2624354135fdf3ceea44f468bdf43b754",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54561622.859819084,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 21.34199006855488,
+          "sample_pair_energy": 9385.810206415626,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.backbone.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7a33fdc2fe3daf12b52a19d4b250312c05e4e78debf18161f398a930fcafe7c0",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47803640.122208185,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 37.984457567334175,
+          "sample_pair_energy": 8228.469741641395,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.latent_projection.input",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "a6783905c72c9f79c113f2fe577125a544fdad54b2886186222793ab6dd2b0d8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 367097.729823958,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5943.046514926305,
+          "sample_pair_energy": 8210.13015472077,
+          "sample_changed_coordinates": 8120
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "encoder.latent_projection.output",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "7ebcf31369cb1096d4f566ab87a2f7279094b49a5486b4d76f3624e41c687f1d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 108774.3250790765,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 2034.012167158588,
+          "sample_pair_energy": 2401.364620022792,
+          "sample_changed_coordinates": 8123
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.metadata_embedding.input",
+          "invocation": 0,
+          "shape": [
+            92646
+          ],
+          "scalar_count": 92646,
+          "sample_count": 8192,
+          "sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2461879206117.0,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 217771937994.0,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.metadata_embedding.output",
+          "invocation": 0,
+          "shape": [
+            92646,
+            512
+          ],
+          "scalar_count": 47434752,
+          "sample_count": 8192,
+          "sha256": "bcfec804d4a84d938f7d2aa2457138fd1a89a94e67ac071cd5a4913df779d7e1",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47778042.39428541,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8271.352116029248,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.latent_embedding.input",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "7ebcf31369cb1096d4f566ab87a2f7279094b49a5486b4d76f3624e41c687f1d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 108774.3250790765,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 2034.012167158588,
+          "sample_pair_energy": 2401.364620022792,
+          "sample_changed_coordinates": 8123
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.latent_embedding.output",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "ceba1b1847ce5e96b33996cc126249886fa8a088af9e433c375a9bb5ea02ffc9",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 38088.82409553513,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 679.5811003225763,
+          "sample_pair_energy": 848.2721197024407,
+          "sample_changed_coordinates": 8121
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.backbone.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4fd8dad53ed22680a06a4a0e7dff6595ec8984c3ebd1d7d792627043f958dda1",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47816131.2183796,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.054380350804422,
+          "sample_pair_energy": 8184.832407007318,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_0.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4fd8dad53ed22680a06a4a0e7dff6595ec8984c3ebd1d7d792627043f958dda1",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47816131.2183796,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.054380350804422,
+          "sample_pair_energy": 8184.832407007318,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_0.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "baecfec772948f01366db7f5f053e87c156b666a9dcd304013cf8a825f4e504d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48572448.91533951,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.4791025668382645,
+          "sample_pair_energy": 8280.226973476329,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_1.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "baecfec772948f01366db7f5f053e87c156b666a9dcd304013cf8a825f4e504d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48572448.91533951,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.4791025668382645,
+          "sample_pair_energy": 8280.226973476329,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_1.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "086decdfaecd3559e6775dca315355660edb866560addf1758409ee3d4b3ef3b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 49469955.13920227,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.3377231657505035,
+          "sample_pair_energy": 8405.252148329313,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_2.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "086decdfaecd3559e6775dca315355660edb866560addf1758409ee3d4b3ef3b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 49469955.13920227,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.3377231657505035,
+          "sample_pair_energy": 8405.252148329313,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_2.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "eed72b0921b402b9b3682220d7a064ccab68de77f66e50a03f6cdddc59789cb6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50162634.683052555,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.809105861932039,
+          "sample_pair_energy": 8548.108897486716,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_3.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "eed72b0921b402b9b3682220d7a064ccab68de77f66e50a03f6cdddc59789cb6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50162634.683052555,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.809105861932039,
+          "sample_pair_energy": 8548.108897486716,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_3.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f752a9f1a188348020b378b4ae5bebfb83fded1cf727ffa22e6ff6ad98102c8b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50775300.48076344,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.059189796447754,
+          "sample_pair_energy": 8638.459948359063,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_4.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f752a9f1a188348020b378b4ae5bebfb83fded1cf727ffa22e6ff6ad98102c8b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50775300.48076344,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.059189796447754,
+          "sample_pair_energy": 8638.459948359063,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_4.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f8930d39f238effd04db9460908551a78130a63a7265ff6df7025e29e400aa46",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51976004.71032366,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.838309541344643,
+          "sample_pair_energy": 8836.678854402187,
+          "sample_changed_coordinates": 64
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_5.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f8930d39f238effd04db9460908551a78130a63a7265ff6df7025e29e400aa46",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51976004.71032366,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.838309541344643,
+          "sample_pair_energy": 8836.678854402187,
+          "sample_changed_coordinates": 64
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_5.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "3e7539bcc5412e1b4f92b9e1cb34bd5ce0d7ec3cd1517bb718c759d8f3348ba2",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53199357.35932199,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.877655163407326,
+          "sample_pair_energy": 9053.194979214119,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_6.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "3e7539bcc5412e1b4f92b9e1cb34bd5ce0d7ec3cd1517bb718c759d8f3348ba2",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53199357.35932199,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.877655163407326,
+          "sample_pair_energy": 9053.194979214119,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_6.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "84f022b8da6ef94da77c5a672d5eeff050dbdcdb571aa0b4a4b6c86d288fb1e6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54725148.02793897,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.008890524506569,
+          "sample_pair_energy": 9340.593848387025,
+          "sample_changed_coordinates": 64
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_7.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "84f022b8da6ef94da77c5a672d5eeff050dbdcdb571aa0b4a4b6c86d288fb1e6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54725148.02793897,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.008890524506569,
+          "sample_pair_energy": 9340.593848387025,
+          "sample_changed_coordinates": 64
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.layer_7.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "87749a4f5b89a579a474d69990175f21b67fd96c5625511e2fa34d8f0d8f57fc",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 55894730.887301624,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.117826476707705,
+          "sample_pair_energy": 9566.71798754237,
+          "sample_changed_coordinates": 64
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.backbone.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "399296d8706b5108fb29602ba96ab173f9e650bc9a8d39bce41965ac20b139d4",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47802445.414455004,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 20.63507267832756,
+          "sample_pair_energy": 8159.472128222505,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.coarsest_unembedding.input",
+          "invocation": 0,
+          "shape": [
+            563,
+            512
+          ],
+          "scalar_count": 288256,
+          "sample_count": 8192,
+          "sha256": "1593404d19dedf51dc2af17b87949bd85e53d8652238e0ed8920145edef43693",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 288243.9167458237,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 2112.0139979843043,
+          "sample_pair_energy": 8256.136372677785,
+          "sample_changed_coordinates": 8132
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.coarsest_unembedding.output",
+          "invocation": 0,
+          "shape": [
+            563,
+            32
+          ],
+          "scalar_count": 18016,
+          "sample_count": 8192,
+          "sha256": "864502c13eb378197a71a437da2ca6e13a540d2d32795e75fb61c47adc0f9eea",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 5333.5346989692025,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 680.621669574531,
+          "sample_pair_energy": 2366.4155255299734,
+          "sample_changed_coordinates": 8127
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.refined_unembedding.input",
+          "invocation": 0,
+          "shape": [
+            154,
+            512
+          ],
+          "scalar_count": 78848,
+          "sample_count": 8192,
+          "sha256": "5e54c50ccc47d333370ea78918622f7dbe58105065def93fac899d7e3c41d2fd",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 78846.75938973286,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 1053.7778837048154,
+          "sample_pair_energy": 8298.162856944518,
+          "sample_changed_coordinates": 7883
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "decoder.refined_unembedding.output",
+          "invocation": 0,
+          "shape": [
+            154,
+            32
+          ],
+          "scalar_count": 4928,
+          "sample_count": 4928,
+          "sha256": "b1763398bb9511b5880b59ae0c3960887c979a12a163c71c1e2ed96028df51e6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2022.9169744945796,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 222.1879095216027,
+          "sample_pair_energy": 2026.3828266120781,
+          "sample_changed_coordinates": 4724
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "reconstructed_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "2b86d58d81cf4a31361402bd2f9e9a8b9f9320016b349df88b9a405c7166b374",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 1.1537880736106616,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 0.16307882233042126,
+          "sample_pair_energy": 0.572340653091402,
+          "sample_changed_coordinates": 8124
+        },
+        {
+          "arm": "coefficient_negation",
+          "stage": "target_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "4d20041c4d1e1771058f721641f8f10f599d9a13a935164cc399fef66814dbf8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 28.477998564111612,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 14.362874918008231,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "selected_signal_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "4d20041c4d1e1771058f721641f8f10f599d9a13a935164cc399fef66814dbf8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 28.477998564111612,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 14.362874918008231,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.metadata_embedding.input",
+          "invocation": 0,
+          "shape": [
+            92646
+          ],
+          "scalar_count": 92646,
+          "sample_count": 8192,
+          "sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2461879206117.0,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 217771937994.0,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.metadata_embedding.output",
+          "invocation": 0,
+          "shape": [
+            92646,
+            512
+          ],
+          "scalar_count": 47434752,
+          "sample_count": 8192,
+          "sha256": "e80e9c3b6fd19e5596a31eb46064d1d56db219f4a1b719556fde53b06d65c1b9",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47233901.74924198,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8199.979267196806,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.coarsest_embedding.input",
+          "invocation": 0,
+          "shape": [
+            563,
+            32
+          ],
+          "scalar_count": 18016,
+          "sample_count": 8192,
+          "sha256": "2be0a478a9d63807c68cef8fcf6ba9e7205e92358f2de5f7de5700b09e0c09e7",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 107392.34463153713,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 51259.97469237773,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.coarsest_embedding.output",
+          "invocation": 0,
+          "shape": [
+            563,
+            512
+          ],
+          "scalar_count": 288256,
+          "sample_count": 8192,
+          "sha256": "d842a4ebae5b2bd570a9ab67fccb3b33866489c345f0f3e9cc3e2bc68fb36fc5",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 35888.30120149262,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 992.1638689913912,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.refined_embedding.input",
+          "invocation": 0,
+          "shape": [
+            154,
+            32
+          ],
+          "scalar_count": 4928,
+          "sample_count": 4928,
+          "sha256": "0c892518ab3e84413323094a7e187211145bf37c0a535be64024268e27e50b31",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 18587.49407404579,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 18587.49407404579,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.refined_embedding.output",
+          "invocation": 0,
+          "shape": [
+            154,
+            512
+          ],
+          "scalar_count": 78848,
+          "sample_count": 8192,
+          "sha256": "180f40bbb6db243d1fa274e1484495411001cadf763ca7deeabd2b181838008c",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 6199.21712070586,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 676.6035400827941,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.backbone.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "097935722244b21ef8173da5379d8aef18762c92a431caf096a55612b658d532",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47275989.26755577,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8112.155184061771,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_0.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "097935722244b21ef8173da5379d8aef18762c92a431caf096a55612b658d532",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47275989.26755577,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8112.155184061771,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_0.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f4609ff3f95f12b7a12c76f34fe315dc1c476c7b76ae9b60339f6ecd336b60c6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47975145.03264378,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8227.345088228174,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_1.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f4609ff3f95f12b7a12c76f34fe315dc1c476c7b76ae9b60339f6ecd336b60c6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47975145.03264378,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8227.345088228174,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_1.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "3e4fa4cb611ed0a311d20c85d7a15d6629edf2c0e0c5bc8d3a32fd7a5f6da672",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48984469.190798536,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8400.381606432173,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_2.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "3e4fa4cb611ed0a311d20c85d7a15d6629edf2c0e0c5bc8d3a32fd7a5f6da672",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48984469.190798536,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8400.381606432173,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_2.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7e78c239931599bc22c2a01d6b97e15e06be8fbae89df8eed37f8c8fff74e6ea",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50002519.3221738,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8585.54486830541,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_3.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7e78c239931599bc22c2a01d6b97e15e06be8fbae89df8eed37f8c8fff74e6ea",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50002519.3221738,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8585.54486830541,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_3.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "e49780b3964171e139dca4da9a14e42eda065893708f6b2d33d59ac1a50f8739",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50965833.244932294,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8774.308679680957,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_4.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "e49780b3964171e139dca4da9a14e42eda065893708f6b2d33d59ac1a50f8739",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50965833.244932294,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8774.308679680957,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_4.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "26b00dd5e8b6c0b906def20d1dba936b07eef72eda708d6668c85cbb7e82e753",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51826991.15209361,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8930.259326106885,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_5.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "26b00dd5e8b6c0b906def20d1dba936b07eef72eda708d6668c85cbb7e82e753",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51826991.15209361,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8930.259326106885,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_5.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4818752d3929ebacc605e0c7fc0b7c2945c17d70b7cd9d533b7aabc2c8353939",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 52657021.35164177,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 9091.14950195051,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_6.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "4818752d3929ebacc605e0c7fc0b7c2945c17d70b7cd9d533b7aabc2c8353939",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 52657021.35164177,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 9091.14950195051,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_6.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f684f2a437d862b830248dbabab49aa0cef19c2d9a779e09d0f1aac8148f539e",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53660373.13019504,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 9272.70224251418,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_7.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "f684f2a437d862b830248dbabab49aa0cef19c2d9a779e09d0f1aac8148f539e",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53660373.13019504,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 9272.70224251418,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.layer_7.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "908b1547240bb1456c3cb3c3535bb0fd33dfb1c5919d2fc0000bd030adcca1f9",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54562356.140496545,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 9389.4184819558,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.backbone.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "8aed887bee4e8a5f38bc22e9e4ceb31c97aef83bedec9e363b646708d5314284",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47803643.26603212,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8234.080165660791,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.latent_projection.input",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "a8db2c25d71df279ce4ad9640f3e409374dca62212b51d66d426a8773179009c",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 367100.8736478796,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8208.868813585803,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "encoder.latent_projection.output",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "73409e84a97daf14c6e34de61669ec4745bb7e114bfe8da7f1531c4988f2773f",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 108466.03814498382,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 2424.4000309657094,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.metadata_embedding.input",
+          "invocation": 0,
+          "shape": [
+            92646
+          ],
+          "scalar_count": 92646,
+          "sample_count": 8192,
+          "sha256": "f5ebcd12f5522a40d2dc7ab83355525112b8a4d25f7ed664d1e7251de9962fce",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2461879206117.0,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 217771937994.0,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.metadata_embedding.output",
+          "invocation": 0,
+          "shape": [
+            92646,
+            512
+          ],
+          "scalar_count": 47434752,
+          "sample_count": 8192,
+          "sha256": "bcfec804d4a84d938f7d2aa2457138fd1a89a94e67ac071cd5a4913df779d7e1",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47778042.39428541,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 8271.352116029248,
+          "sample_changed_coordinates": 0
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.latent_embedding.input",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "b3fe1b429acd2b821412162c3b7c2a5b537150cc31dd29fc6ce11f63c87e6062",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 0.0,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 2424.4000309657094,
+          "sample_pair_energy": 1212.2000154828547,
+          "sample_changed_coordinates": 8192
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.latent_embedding.output",
+          "invocation": 0,
+          "shape": [
+            717,
+            512
+          ],
+          "scalar_count": 367104,
+          "sample_count": 8192,
+          "sha256": "99ef63ab3b6a4cb06fcc36a0a0ca00de9fb9ce5b310d6674fa12f181418cc98a",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 241.9213072539331,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 831.9646629409888,
+          "sample_pair_energy": 421.93342859031407,
+          "sample_changed_coordinates": 8191
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.backbone.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "d9eec9b153acf9ab1531a15721b74ec9f1ce63737671e72f2ead7e4a9a6abaf6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47778284.31558011,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5.620751382200979,
+          "sample_pair_energy": 8181.436475539118,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_0.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "d9eec9b153acf9ab1531a15721b74ec9f1ce63737671e72f2ead7e4a9a6abaf6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47778284.31558011,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5.620751382200979,
+          "sample_pair_energy": 8181.436475539118,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_0.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "b395a3882c747424c2f50063de18dd94ff1e390e8b96d4f96f753edc76d25029",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48533276.88163521,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5.664817605167627,
+          "sample_pair_energy": 8276.823286842995,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_1.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "b395a3882c747424c2f50063de18dd94ff1e390e8b96d4f96f753edc76d25029",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 48533276.88163521,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5.664817605167627,
+          "sample_pair_energy": 8276.823286842995,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_1.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "11dc6f2ca53c78394737e71af1ffd7409d3d96b31408f0a8ba981e16547d2998",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 49431041.84028849,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5.905451789498329,
+          "sample_pair_energy": 8401.971128932233,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_2.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "11dc6f2ca53c78394737e71af1ffd7409d3d96b31408f0a8ba981e16547d2998",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 49431041.84028849,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 5.905451789498329,
+          "sample_pair_energy": 8401.971128932233,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_2.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "b884b37d99d974ed8f2b072af65ff4e409a2a4b9cadabfe0acc9e25e644b2ada",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50128660.594937146,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.428495183587074,
+          "sample_pair_energy": 8545.244584254935,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_3.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "b884b37d99d974ed8f2b072af65ff4e409a2a4b9cadabfe0acc9e25e644b2ada",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50128660.594937146,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.428495183587074,
+          "sample_pair_energy": 8545.244584254935,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_3.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7392b8c2a8c2efe815608b9414f07b44e8ca54c0477e30315b87209ae1271f71",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50740859.50573698,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.553208969547995,
+          "sample_pair_energy": 8635.284308606771,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_4.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "7392b8c2a8c2efe815608b9414f07b44e8ca54c0477e30315b87209ae1271f71",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 50740859.50573698,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.553208969547995,
+          "sample_pair_energy": 8635.284308606771,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_4.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "39f8266827e5f9d62826e96c8cb482710c1a4e8c444fa3684577c30ddc56f4cd",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51942211.37328454,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.7488057017326355,
+          "sample_pair_energy": 8833.851861853185,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_5.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "39f8266827e5f9d62826e96c8cb482710c1a4e8c444fa3684577c30ddc56f4cd",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 51942211.37328454,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.7488057017326355,
+          "sample_pair_energy": 8833.851861853185,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_5.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "981a511dd0dfe575233eddeabe82da32910442d3625bd596fc74d2b3eae89c3d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53168147.82671131,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.869173645973206,
+          "sample_pair_energy": 9050.534153864728,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_6.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "981a511dd0dfe575233eddeabe82da32910442d3625bd596fc74d2b3eae89c3d",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 53168147.82671131,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 6.869173645973206,
+          "sample_pair_energy": 9050.534153864728,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_6.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "025c6957adaa51ceafbcb1867faae7ea969da44f8ddc67c186f52788a963bda8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54691740.567089096,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.231409549713135,
+          "sample_pair_energy": 9337.000686379395,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_7.input",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "025c6957adaa51ceafbcb1867faae7ea969da44f8ddc67c186f52788a963bda8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 54691740.567089096,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.231409549713135,
+          "sample_pair_energy": 9337.000686379395,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.layer_7.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "5577d577ee5120be00e0fcccd7a6609e6fe807658f312f95c702535fb71d265b",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 55864589.763510555,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 7.3458620347082615,
+          "sample_pair_energy": 9561.795445035534,
+          "sample_changed_coordinates": 66
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.backbone.output",
+          "invocation": 0,
+          "shape": [
+            93440,
+            512
+          ],
+          "scalar_count": 47841280,
+          "sample_count": 8192,
+          "sha256": "63d7761b293426d5dc374fda63af24aeaadba287490e59c6d4dabb2976a1cd99",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 47802462.28038755,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 23.493847655365244,
+          "sample_pair_energy": 8153.862959224655,
+          "sample_changed_coordinates": 65
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.coarsest_unembedding.input",
+          "invocation": 0,
+          "shape": [
+            563,
+            512
+          ],
+          "scalar_count": 288256,
+          "sample_count": 8192,
+          "sha256": "8ee7723539778033ab8e5874be57d90cf89e0b8cb59063230f0b51c188799490",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 288250.7113296116,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 2957.255080170908,
+          "sample_pair_energy": 8248.449451333483,
+          "sample_changed_coordinates": 8166
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.coarsest_unembedding.output",
+          "invocation": 0,
+          "shape": [
+            563,
+            32
+          ],
+          "scalar_count": 18016,
+          "sample_count": 8192,
+          "sha256": "1432ddb955cb977175dc6dbaa2b6c91ea4f3e42a155a7b0d1a31c7424ecece61",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 6038.6451569645205,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 932.6185931360108,
+          "sample_pair_energy": 2534.271507915423,
+          "sample_changed_coordinates": 8172
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.refined_unembedding.input",
+          "invocation": 0,
+          "shape": [
+            154,
+            512
+          ],
+          "scalar_count": 78848,
+          "sample_count": 8192,
+          "sha256": "aeecb7f4bd9b928f9f773595ee26a45a79b105782dbeefe8a0cb0a6ec7e872f6",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 78856.83073846193,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 3070.5956321167682,
+          "sample_pair_energy": 8293.146857054202,
+          "sample_changed_coordinates": 8168
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "decoder.refined_unembedding.output",
+          "invocation": 0,
+          "shape": [
+            154,
+            32
+          ],
+          "scalar_count": 4928,
+          "sample_count": 4928,
+          "sha256": "337bebb13124798926a8e4f9effcc3a8b57668fc882c423bb4af591e85fd4e23",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 2263.5145676126704,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 682.5279190447982,
+          "sample_pair_energy": 2146.6816231711236,
+          "sample_changed_coordinates": 4919
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "reconstructed_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "61634087857bfaaaa4c34978cc17396fce3e8aaccb118148ea67d73603522c2c",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 1.2820405170597216,
+          "same_shape": true,
+          "bitwise_identical": false,
+          "sample_difference_squared_norm": 0.21180505643523803,
+          "sample_pair_energy": 0.6038572475239812,
+          "sample_changed_coordinates": 8161
+        },
+        {
+          "arm": "latent_zero",
+          "stage": "target_coefficients",
+          "invocation": 0,
+          "shape": [
+            16276
+          ],
+          "scalar_count": 16276,
+          "sample_count": 8192,
+          "sha256": "4d20041c4d1e1771058f721641f8f10f599d9a13a935164cc399fef66814dbf8",
+          "nonfinite_scalars": 0,
+          "full_squared_norm": 28.477998564111612,
+          "same_shape": true,
+          "bitwise_identical": true,
+          "sample_difference_squared_norm": 0.0,
+          "sample_pair_energy": 14.362874918008231,
+          "sample_changed_coordinates": 0
+        }
+      ],
+      "reconstruction": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 14268,
+              "squared_error": 25.208834355119038,
+              "target_squared_norm": 24.27711211926229,
+              "reconstruction_squared_norm": 0.9585152336536703,
+              "error_against_negated_target": 25.26242035071292
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 2008,
+              "squared_error": 4.404686771504497,
+              "target_squared_norm": 4.200886444849254,
+              "reconstruction_squared_norm": 0.19312610358292065,
+              "error_against_negated_target": 4.383338325359855
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 16276,
+              "squared_error": 29.613521126623535,
+              "target_squared_norm": 28.477998564111545,
+              "reconstruction_squared_norm": 1.151641337236591,
+              "error_against_negated_target": 29.645758676072774
+            }
+          ]
+        },
+        {
+          "arm": "coefficient_negation",
+          "backbone_calls": 2,
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 14268,
+              "squared_error": 25.32753002843543,
+              "target_squared_norm": 24.277112119262327,
+              "reconstruction_squared_norm": 0.9621299379807904,
+              "error_against_negated_target": 25.150954086050668
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 2008,
+              "squared_error": 4.382570983660186,
+              "target_squared_norm": 4.2008864448492576,
+              "reconstruction_squared_norm": 0.19165813562986705,
+              "error_against_negated_target": 4.402518177298064
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 16276,
+              "squared_error": 29.710101012095613,
+              "target_squared_norm": 28.477998564111584,
+              "reconstruction_squared_norm": 1.1537880736106574,
+              "error_against_negated_target": 29.55347226334873
+            }
+          ]
+        },
+        {
+          "arm": "latent_zero",
+          "backbone_calls": 2,
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 14268,
+              "squared_error": 25.368834034667742,
+              "target_squared_norm": 24.277112119262295,
+              "reconstruction_squared_norm": 1.0630854022915255,
+              "error_against_negated_target": 25.31156100843989
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 2008,
+              "squared_error": 4.445186126911674,
+              "target_squared_norm": 4.200886444849257,
+              "reconstruction_squared_norm": 0.2189551147681944,
+              "error_against_negated_target": 4.394496992323222
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 16276,
+              "squared_error": 29.814020161579414,
+              "target_squared_norm": 28.47799856411155,
+              "reconstruction_squared_norm": 1.2820405170597198,
+              "error_against_negated_target": 29.706058000763115
+            }
+          ]
+        }
+      ]
     }
   ]
 }
