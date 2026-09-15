@@ -310,9 +310,10 @@ def finite_product_byte_phases(
         + unrank_remaining_ordinals
     )
 
-    generator_key_rows = coefficient_row_counts * 2 * int_bytes
-    generator_unique_sort_keys = coefficient_row_counts * 2 * int_bytes
+    generator_key_rows = coefficient_row_counts * int_bytes
+    generator_unique_sort_keys = coefficient_row_counts * int_bytes
     generator_unique_sort_positions = coefficient_row_counts * int_bytes
+    unique_generator_storage_positions = document_generator_counts * int_bytes
     unique_generator_keys = document_generator_counts * 2 * int_bytes
     request_generator_positions = coefficient_row_counts * int_bytes
     generator_unique_peak = (
@@ -320,6 +321,7 @@ def finite_product_byte_phases(
         + generator_key_rows
         + generator_unique_sort_keys
         + generator_unique_sort_positions
+        + unique_generator_storage_positions
         + unique_generator_keys
         + request_generator_positions
     )
@@ -844,6 +846,9 @@ def _value_index(
     }
     integers = dict(dtype=torch.int64, device=device)
     return FiniteProductValueIndex(
+        run_generator_offsets=exclusive_prefix_offsets(torch.tensor(
+            tuple(group.repeat_count for group in groups), **integers,
+        )),
         run_document_ids=torch.tensor(
             tuple(group.document_position for group in groups), **integers
         ),

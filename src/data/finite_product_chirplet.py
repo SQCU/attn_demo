@@ -376,6 +376,7 @@ class FiniteProductValueIndex(NamedTuple):
     """Immutable run placement and distinct sparse-pyramid templates."""
 
     run_document_ids: torch.Tensor
+    run_generator_offsets: torch.Tensor
     run_root_span_origins: torch.Tensor
     run_root_span_strides: torch.Tensor
     run_leaf_shapes: torch.Tensor
@@ -1010,7 +1011,7 @@ def compile_finite_product_source_blocks(
         requested_block_ordinals.index_copy_(
             0,
             template_leaf_positions,
-            _variable_mixed_radix_ordinals(
+            mixed_radix_ordinals(
                 template_coordinates,
                 template_block_grid_extents,
             ),
@@ -1380,18 +1381,6 @@ def compile_compact_finite_product_chirplet_structure(
     )
 
 
-def _variable_mixed_radix_ordinals(
-    coordinates: torch.Tensor,
-    extents: torch.Tensor,
-) -> torch.Tensor:
-    """Rank aligned coordinates whose mixed-radix extents vary by row."""
-
-    ordinals = coordinates.new_zeros(coordinates.shape[0])
-    for axis in range(extents.shape[1]):
-        ordinals = ordinals * extents[:, axis] + coordinates[:, axis]
-    return ordinals
-
-
 def compile_finite_product_value_plan(
     index: FiniteProductValueIndex,
     run_positions: torch.Tensor,
@@ -1401,14 +1390,18 @@ def compile_finite_product_value_plan(
 ) -> FiniteProductValuePlan:
     """Compile active generators and one request projection per pyramid."""
 
-    generator_keys, request_generators = torch.unique(
-        torch.stack((run_positions, repeat_positions), dim=1),
-        dim=0,
+    # Source-authored contiguous run offsets enumerate generator identity in
+    # the same run/repeat order without constructing or sorting pair rows.
+    generator_positions, request_generators = torch.unique(
+        index.run_generator_offsets.index_select(0, run_positions) + repeat_positions,
         sorted=True,
         return_inverse=True,
     )
-    generator_runs = generator_keys[:, 0]
-    generator_repeats = generator_keys[:, 1]
+    generator_runs = torch.searchsorted(
+        index.run_generator_offsets[1:], generator_positions, right=True,
+    )
+    generator_repeats = generator_positions - index.run_generator_offsets.index_select(0, generator_runs)
+    del generator_positions
     generator_documents = index.run_document_ids.index_select(
         0, generator_runs
     )
