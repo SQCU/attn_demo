@@ -29,9 +29,17 @@ The correction copies that artifact without changing its identity and adds
 its H200 service endpoint at port 49861. No corpus is removed to bypass the
 initialization failure.
 
-Backbone replay remains unresolved. The decoder-span loop in
-`execute_packed_task_basis_forward` rebuilds encoder dependencies and reruns
-them for each decoder span. Removing that duplication requires shared encoder
-results and correctly accumulated decoder-consumer cotangents. Neither the
-dataset correction nor the profiling-window correction demonstrates that
-this execution refactor is complete or that full training meets one second.
+Commit `cc1e56d6` deletes the encoder/decoder replay loop and its dependency
+scheduler. Each ragged microbatch executes one encoder and one decoder under
+one connected graph. Complete decoder patch positions directly receive the
+selected encoder latents; the loss consumer backpropagates once through that
+graph. The two independent workspaces now follow the actual sequence extents
+and remain owned through backward, removing the old per-span duplicate
+workspace allocation. This is not activation checkpointing.
+
+The separate censored-estimator replay remains to be removed. No successful
+training update or subsecond performance is established by source inspection.
+Runtime revision `e6da4a5e` executes the deletion on the restored seven-member
+workload, with the exact `47f059ae…` donor now served on H200 port 49861. Its
+outputs are retained separately under `after_replay_deletion/` so they do not
+overwrite the failed initialization trace.
