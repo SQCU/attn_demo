@@ -1024,3 +1024,54 @@ width]`, then squares and reduces it. The production geometry configuration is
 2,048 codewords and 16 lanes per stage. This is an allocation to remove in the
 dependency owner, not by introducing a local competing codec. Its contribution
 to update latency has not yet been isolated or corrected.
+
+### Remove the RVQ broadcast-distance allocation in its dependency owner
+
+`de-fault-transformer` revision
+`2545405ee7e01c982a2d49413806833579a5c071` replaces the broadcast difference in
+`IntegerMetadataRVQ._learned_stages` with native direct `torch.cdist` followed
+by the same hard argmin. Descriptor lanes are reduced inside the distance
+kernel rather than retained in a `[rows, codewords, lanes]` tensor. The direct
+mode avoids cancellation from the squared-norm/matrix-product identity. The
+distance operand is detached: the selected-atom fit remains differentiable,
+while discrete argmin never provided a gradient. There is no attn_demo-local
+codec copy, new backend selector, or altered model configuration.
+
+Attn_demo commit `5b89d496` pins that dependency in both project and lockfile.
+The existing conditioning diagnostic now measures synchronized wall time and
+additional peak allocation around production metadata encoding. Those calls
+exist only in the diagnostic, not either trainer. The before/after runtime
+revisions are `d3037a62` and `55946f6c`; both use the same seven-source config,
+initial checkpoint, and exact interval-gap encoding.
+
+| Source | Peak bytes before | Peak bytes after | Seconds before | Seconds after |
+|---|---:|---:|---:|---:|
+| Dragon | 83,799,040 | 8,715,264 | 0.1309 | 0.1220 |
+| TinyStories | 118,378,496 | 12,224,512 | 0.0615 | 0.0633 |
+| Animatrix | 5,135,872 | 965,120 | 0.0835 | 0.0859 |
+| Utena | 84,904,448 | 8,879,104 | 0.0614 | 0.0626 |
+| Audio | 21,562,368 | 2,222,080 | 0.0610 | 0.0613 |
+| Motion | 4,940,800 | 770,048 | 0.0702 | 0.0701 |
+| Pulse echo | 4,909,568 | 738,816 | 0.0606 | 0.0605 |
+
+The large cases remove about 90% of this stage's peak allocation. These single
+timing observations establish no material latency gain. They isolate an
+allocation defect rather than explain the full slow update.
+
+All seven selected-signal hashes, source fields, and epsilon/rate target hashes
+remain unchanged. All decoded selected-ordinal/document distances are zero;
+coefficient and support output gradients are finite. Literal token hashes match
+for Dragon and TinyStories but differ for the other five cases: direct
+Euclidean reduction is not bitwise identical to the former float32 squared-mean
+reduction. Exact residual framing still recovers the row identities. Some
+geometry token counts change, so seven sequence-position columns rebase in four
+cases; these are not changed source identities or target labels. Initial model
+outputs consequently are not bitwise identical. The evidence does not isolate
+which differences are reduction rounding versus resulting argmin ties.
+
+Both runs completed. Their ten remote artifacts/logs were SHA-256 verified and
+retained under `figures/training_evidence/metadata_distance_before_20260915/`
+and `metadata_distance_after_20260915/`; the latter includes installed Git
+dependency provenance and the comparison. Complete-domain support/metric
+preparation still blocks full training, and no OCR recovery or optimizer
+throughput claim follows from this diagnostic.
