@@ -480,7 +480,19 @@ Artifacts are retained in `figures/training_evidence/source_side_target_20260915
 
 Prefix accounting now separates geometry from fields: audio has 4,610 geometry
 tokens out of 92,642 metadata tokens; TinyStories has 26,636 out of 28,172.
-Consequently complete intrinsic fields explain most of this audio prefix, while
+Consequently graph fields explain most of this audio prefix, while
 geometry dominates this text case. Removing only one of those mechanisms cannot
 resolve both costs. The selected identity intervals required by the executable
 sequence contract must remain recoverable through any representation change.
+
+
+Runtime `0795eba9` also completed the actual heterogeneous packet packing path:
+seven source packets, 27,086 constructed rows, 7,831,236 complete-domain rows.
+All 21 comparisons of rebased complete-row storage keys, projection IDs and
+population-sigma foreign keys report zero unequal scalars. Packing took
+0.008008 seconds, with 1,220,876,288 additional PyTorch allocated bytes. The
+remaining complete graph packing still consumes substantial memory; the small
+selected row relation does not make the whole packet sparse. This single
+packing observation is neither an optimizer-update timing nor a before/after
+speedup measurement. The JSON, figures and log are retained under
+`figures/training_evidence/constructed_packet_packing_20260915`.
