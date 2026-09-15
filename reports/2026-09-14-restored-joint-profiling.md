@@ -600,3 +600,51 @@ to all containing scopes. Memory-event capture is also removed from that
 observer; normal packing peak allocation still uses the separate CUDA allocator
 measurement. CPU operation counts remain comparable; raw device-event durations
 are not presented as the former inclusive per-operator device-time statistic.
+
+`06028ec6` additionally retains the already computed mandatory-row floor in
+`LogEpsilonRateCurve` and deletes its second graph closure/count reduction.
+Rate-coordinate row ownership uses the known level extent instead of a device
+counting read. Estimator layout preparation initializes a document column from
+an expanded device scalar and allocates from its existing row shape, removing
+scalar extraction from `torch.full` and `new_empty`. No support normalization or
+rate-target definition changes.
+
+The first revised run (`8c6a81aa`) and final run (`fdae53b2`) completed all seven
+sources. Against `9fd5f100`, all 133 recorded source, field, estimator-event and
+rate-target columns have identical hashes; output-loss gradients remain finite.
+The final diagnostic observes 300 fewer `cudaStreamSynchronize` calls and 142
+fewer `aten::nonzero` calls across the seven preparations. For example, TinyStories
+changes from 110 to 80 stream synchronizations and 37 to 23 `nonzero` calls;
+Animatrix changes from 312 to 277 and 106 to 89. These totals include all source
+preparation operations and are not counts per optimizer update.
+
+Final raw device-event duration for the new subtree kernels is 12–318
+microseconds per source case, including that source's float and Boolean
+reductions. No isolated old-kernel timing was collected, so these durations do
+not establish a numerical kernel speedup ratio. Ordinary backbone training is
+still unverified on the restored full mixture.
+
+The large audio outlier remains: final preparation records 30,209 stream
+synchronizations, 12,652 `nonzero` calls and 2,080 `unique_dim` calls. In the first
+revised run, CPU stream-wait durations summed to 58.8 seconds. This preparation
+launches over 500,000 CUDA kernels; it is dominated by work outside the now-small
+subtree reduction. Source review also finds that the complete-value cover loop
+calls audio request compilation and source-position acquisition again for each
+cover when terminal source-form retention is false; its true branch reuses
+retained PCM. That couples presentation retention to acquisition reuse. The
+relative contributions of request compilation, source I/O and repeated pyramid
+execution still need direct source-stack attribution; the operator counts alone
+do not distinguish those callers.
+
+Raw profiler aggregation takes roughly 0.02–0.13 seconds for the six other
+sources and 22.6 seconds for audio's large event stream. A retained 10-second
+external sample in the final run captured profiler completion/aggregation,
+not the acquisition loop; it is named `profiler-completion-stacks.json` for that
+reason. It is not evidence assigning the source bottleneck to a particular
+caller. The final observer releases raw profiler storage before model execution.
+
+All three runs, logs, comparisons and figures are retained under
+`figures/training_evidence/subtree_reduction_{before,after,final}_20260915`.
+The source layout's unconditional all-position request and complete field
+acquisition remain unresolved, alongside the measured audio preparation
+outlier. The goal is not complete.

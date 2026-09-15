@@ -1,0 +1,224 @@
+{
+  "before_revision": "9fd5f100",
+  "after_revision": "fdae53b2",
+  "comparisons": [
+    {
+      "source_member": "haar_dragon",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 28,
+          "after": 20
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 95,
+          "after": 75
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 38,
+          "after": 29
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 0,
+          "after": 0
+        }
+      ],
+      "aggregation_seconds": 0.01855375152081251,
+      "subtree_kernel_calls": 2,
+      "subtree_kernel_microseconds": 14.242,
+      "loss_gradient_nonfinite_scalars": 0
+    },
+    {
+      "source_member": "haar_tinystories",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 37,
+          "after": 23
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 110,
+          "after": 80
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 52,
+          "after": 43
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 0,
+          "after": 0
+        }
+      ],
+      "aggregation_seconds": 0.02216957602649927,
+      "subtree_kernel_calls": 2,
+      "subtree_kernel_microseconds": 20.192,
+      "loss_gradient_nonfinite_scalars": 0
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 106,
+          "after": 89
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 312,
+          "after": 277
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 113,
+          "after": 104
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 0,
+          "after": 0
+        }
+      ],
+      "aggregation_seconds": 0.09771464671939611,
+      "subtree_kernel_calls": 2,
+      "subtree_kernel_microseconds": 98.88,
+      "loss_gradient_nonfinite_scalars": 0
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 106,
+          "after": 89
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 316,
+          "after": 281
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 115,
+          "after": 106
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 0,
+          "after": 0
+        }
+      ],
+      "aggregation_seconds": 0.05863699968904257,
+      "subtree_kernel_calls": 2,
+      "subtree_kernel_microseconds": 90.048,
+      "loss_gradient_nonfinite_scalars": 0
+    },
+    {
+      "source_member": "audio_chirplet",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 12714,
+          "after": 12652
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 30329,
+          "after": 30209
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 1021,
+          "after": 1010
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 2080,
+          "after": 2080
+        }
+      ],
+      "aggregation_seconds": 22.611591460183263,
+      "subtree_kernel_calls": 3,
+      "subtree_kernel_microseconds": 317.6,
+      "loss_gradient_nonfinite_scalars": 0
+    },
+    {
+      "source_member": "motion_chirplet",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 87,
+          "after": 75
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 298,
+          "after": 268
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 71,
+          "after": 60
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 12,
+          "after": 12
+        }
+      ],
+      "aggregation_seconds": 0.11539334245026112,
+      "subtree_kernel_calls": 3,
+      "subtree_kernel_microseconds": 12.672,
+      "loss_gradient_nonfinite_scalars": 0
+    },
+    {
+      "source_member": "pulse_echo",
+      "compared_columns": 19,
+      "changed_columns": [],
+      "operator_counts": [
+        {
+          "operation": "aten::nonzero",
+          "before": 96,
+          "after": 84
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 328,
+          "after": 298
+        },
+        {
+          "operation": "aten::_local_scalar_dense",
+          "before": 75,
+          "after": 64
+        },
+        {
+          "operation": "aten::unique_dim",
+          "before": 14,
+          "after": 14
+        }
+      ],
+      "aggregation_seconds": 0.13153849262744188,
+      "subtree_kernel_calls": 3,
+      "subtree_kernel_microseconds": 12.256,
+      "loss_gradient_nonfinite_scalars": 0
+    }
+  ],
+  "scope": "Same seven source cases. Counts cover complete source preparation. Raw device durations describe the new kernels only; these are not optimizer-update timings."
+}

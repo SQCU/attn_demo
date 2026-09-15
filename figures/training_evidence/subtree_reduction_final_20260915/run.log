@@ -1,0 +1,23 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+USDT:2026-09-15 04:48:38 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:48:39 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_dragon reference coefficient MSE 1.5101160269099672
+USDT:2026-09-15 04:49:04 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:49:05 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_tinystories reference coefficient MSE 21.766871872649673
+USDT:2026-09-15 04:49:15 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:49:16 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_animatrix_raster reference coefficient MSE 1.5315094491453394
+USDT:2026-09-15 04:49:29 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:49:29 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+haar_utena_raster reference coefficient MSE 8.90382013071592
+USDT:2026-09-15 04:49:44 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:51:03 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+audio_chirplet reference coefficient MSE 0.0018193307313828016
+USDT:2026-09-15 04:52:00 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:52:00 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+motion_chirplet reference coefficient MSE 0.023782572094364265
+USDT:2026-09-15 04:52:06 896949:896949 SyncActivityProfilerHandler.cpp:52] profiler_start
+USDT:2026-09-15 04:52:06 896949:896949 SyncActivityProfilerHandler.cpp:59] profiler_stop
+pulse_echo reference coefficient MSE 0.00014677192679737552
