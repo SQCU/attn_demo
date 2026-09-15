@@ -25,7 +25,6 @@ import triton.language as tl
 from .source_sampling import (
     exclusive_prefix_offsets,
     packed_owner_ids,
-    packed_owner_local_positions,
 )
 
 
@@ -660,22 +659,22 @@ def _ordinals_within_span(root_span_positions: torch.Tensor) -> torch.Tensor:
     return positions - torch.cummax(starts, dim=0).values
 
 
-def _ragged_row_positions(
-    offsets: torch.Tensor,
-    rows: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Resolve selected ragged rows to packed value positions and offsets."""
-
-    lengths = offsets.diff().index_select(0, rows)
-    output_offsets = exclusive_prefix_offsets(lengths)
-    output_rows = packed_owner_ids(output_offsets)
-    source_rows = rows.index_select(0, output_rows)
-    local_positions = packed_owner_local_positions(
-        output_offsets,
-        output_rows,
-    )
-    source_positions = offsets.index_select(0, source_rows) + local_positions
-    return source_positions, output_offsets
+@triton.jit(do_not_specialize=["row_count"], do_not_specialize_on_alignment=["row_count"])
+def _select_ragged_rows_kernel(
+    values, offsets, rows, output_offsets, output, row_count,
+    STRIDES: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < row_count
+    begin = tl.load(output_offsets + row, live, other=0)
+    end = tl.load(output_offsets + row + 1, live, other=0)
+    source = tl.load(rows + row * STRIDES[2], live, other=0)
+    source_begin = tl.load(offsets + source * STRIDES[1], live, other=0)
+    counts = end - begin
+    for column in range(tl.max(counts, axis=0)):
+        present = live & (column < counts)
+        value = tl.load(values + (source_begin + column) * STRIDES[0], present, other=0)
+        tl.store(output + begin + column, value, present)
 
 
 def select_ragged_rows(
@@ -683,8 +682,16 @@ def select_ragged_rows(
     offsets: torch.Tensor,
     rows: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    source_positions, output_offsets = _ragged_row_positions(offsets, rows)
-    return values.index_select(0, source_positions), output_offsets
+    """Gather packed integer edge rows without one index per edge digit."""
+
+    output_offsets = exclusive_prefix_offsets(offsets.diff().index_select(0, rows))
+    output = values.new_empty(int(output_offsets[-1]))
+    if output.numel():
+        _select_ragged_rows_kernel[(triton.cdiv(rows.numel(), 256),)](
+            values, offsets, rows, output_offsets, output, rows.numel(),
+            STRIDES=(values.stride(0), offsets.stride(0), rows.stride(0)), BLOCK=256,
+        )
+    return output, output_offsets
 
 
 def _present_child_relation(
