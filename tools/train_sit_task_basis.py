@@ -35,11 +35,8 @@ from codec.task_basis_formats import (
 )
 from codec.task_basis_presentation import task_basis_selection_for_step
 from codec.task_basis_source_operations import (
-    materialize_task_basis_values,
     plan_covers,
     prepare_task_basis_autoencoding_microbatch,
-    release_task_basis_acquisition_workspace_,
-    task_basis_acquisition_workspace,
 )
 from src.data.header import (
     TaskBasisDocumentLayoutTemplateCache,
@@ -249,30 +246,23 @@ def _packed_training_microbatch(
         objective_scale=epsilon_ztc_estimator_weight / objective_denominator,
     )
     objective_parts.append(field.scaled_objective)
-    complete_rows = prepared_encoding.complete_layout.rows
+    target_rows = prepared_encoding.layout.rows
     target_scalar_counts = coefficient_row_document_scalar_counts(
-        complete_rows.valid_counts,
-        complete_rows.document_ids,
-        complete_rows.document_offsets.shape[0] - 1,
-    )
-    acquisition_workspace = task_basis_acquisition_workspace(
-        prepared_microbatch,
+        target_rows.valid_counts,
+        target_rows.document_ids,
+        target_rows.document_offsets.shape[0] - 1,
     )
 
     def train_terminal(decoder_output: TaskBasisDecoderSpanOutput) -> None:
-        target_values = materialize_task_basis_values(
-            prepared_microbatch,
-            acquisition_workspace,
-            decoder_output.layout.complete_row_storage_positions,
-        )
+        target_values = prepared_encoding.rows.values
         span_execution = task_basis_decoder_span_execution(target_values, decoder_output)
         coefficient_error = task_basis_population_normalized_span_error(span_execution)
-        complete_patches = prepared_encoding.complete_patches
+        patches = prepared_encoding.patches
         support_energy_objective = task_basis_support_energy_span_objective(
             span_execution,
             decoder_output.patch_owners,
-            complete_patches.document_ids.index_select(0, decoder_output.patch_positions),
-            complete_patches.document_offsets.diff(),
+            patches.document_ids.index_select(0, decoder_output.patch_positions),
+            patches.document_offsets.diff(),
             support_energy_configuration,
         )
         coefficient_objective = (
@@ -297,7 +287,6 @@ def _packed_training_microbatch(
         optimizer_router_load_counts,
         execution.workspace,
     )
-    release_task_basis_acquisition_workspace_(acquisition_workspace)
     return (
         torch.stack(tuple(objective_parts)).sum(),
         field.backbone_call_count + execution.physical_backbone_call_count,

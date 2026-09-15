@@ -64,12 +64,12 @@ def task_basis_support_energy_span_objective(
     execution: TaskBasisNormalizedSpanExecution,
     patch_owners: torch.Tensor,
     patch_document_ids: torch.Tensor,
-    complete_patch_counts: torch.Tensor,
+    document_patch_counts: torch.Tensor,
     configuration: Mapping[str, object],
 ) -> torch.Tensor:
     """Epsilon-relative patch error with the historical prediction-bounded STE.
 
-    Complete neural patches are indivisible decoder outputs. Only their compact
+    Constructed neural patches are indivisible decoder outputs. Only their compact
     target/error energy reductions survive each epsilon, never a dense epsilon
     by coefficient carrier. Population conditioning remains unchanged.
     """
@@ -111,9 +111,9 @@ def task_basis_support_energy_span_objective(
         )
     document_objective = grouped_sum(
         patch_objective / len(relative_epsilons),
-        patch_document_ids, complete_patch_counts.shape[0],
+        patch_document_ids, document_patch_counts.shape[0],
     )
-    return document_objective / complete_patch_counts.clamp_min(1).to(torch.float32)
+    return document_objective / document_patch_counts.clamp_min(1).to(torch.float32)
 
 
 def task_basis_task_coordinate_span_values(

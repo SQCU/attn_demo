@@ -10,26 +10,11 @@ from de_fault_transformer.factorized_projection import (
 from torch import nn
 from src.data.header import (
     PackedBasisLayout,
-    PackedCoefficientPatches,
-    PackedBasisCompleteRowRoute,
-    PackedLiteralPrefixLayout,
 )
 
 from .coefficient_projection import CoefficientPatchProjection, initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .task_basis_tokenizer_config import TaskBasisSITConfig
-from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
-
-
-class TaskBasisDocumentDecoding(NamedTuple):
-    """One encoded header and the complete row relation of its decoder stream."""
-
-    complete_layout: PackedBasisLayout
-    patches: PackedCoefficientPatches
-    metadata_tokens: PackedTaskBasisMetadataTokens
-    sequence_layout: PackedLiteralPrefixLayout
-    complete_row_route: PackedBasisCompleteRowRoute
-    value_scalar_capacity: int
 
 
 class TaskBasisDecoderSpanOutput(NamedTuple):
@@ -42,7 +27,7 @@ class TaskBasisDecoderSpanOutput(NamedTuple):
 
 
 class TaskBasisDecoder(nn.Module):
-    """Recover every source-declared row from selected H-rank conditioning."""
+    """Recover the constructed coefficient rows from their H-rank latents."""
 
     def __init__(
         self,

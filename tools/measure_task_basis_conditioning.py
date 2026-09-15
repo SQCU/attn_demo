@@ -412,7 +412,8 @@ def measure(args):
                 'patch_and_metadata_correspondence': correspondence,
                 'metadata_token_counts': encoding.document.metadata_tokens.document_token_offsets.diff().cpu().tolist(),
                 'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
-                'complete_patch_counts': encoding.document.complete_patches.document_offsets.diff().cpu().tolist(),
+                'decoder_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
+                'complete_row_counts': packet.complete_layout.rows.document_offsets.diff().cpu().tolist(),
                 'stages': observation.records, 'reconstruction': arm_metrics})
             write_json_atomic(args.output/'context-sensitivity.json', {
                 'checkpoint': str(args.checkpoint), 'configuration': str(args.configuration),

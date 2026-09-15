@@ -43,7 +43,6 @@ from src.data.header import (
     precondition_coefficient_values,
     prepare_epsilon_ztc_relation,
     prepare_packed_literal_prefix_layout,
-    select_basis_layout_positions,
     task_basis_autoembedding_packet,
 )
 from .coefficient_projection import autoembed_coefficient_row_live_prefixes, scale_coefficient_projection
@@ -69,7 +68,6 @@ from .epsilon_ztc_estimator import (
 )
 from .task_basis_decoder import (
     TaskBasisDecoderSpanOutput,
-    TaskBasisDocumentDecoding,
 )
 from .task_basis_encoder import (
     PreparedEpsilonZTCEncoding,
@@ -700,18 +698,6 @@ def prepare_task_basis_document_encoding(
         packet.content_layout.rows.root_span_positions, packet.content_layout.rows.refinement_stages,
         model.config.coefficients_per_patch,
     )
-    complete_patches = prepare_coefficient_patches(
-        packet.complete_layout.rows.document_ids, packet.complete_layout.rows.document_offsets,
-        packet.complete_layout.rows.complete_row_positions,
-        packet.complete_layout.projection_family_ids,
-        packet.complete_layout.rows.root_span_positions, packet.complete_layout.rows.refinement_stages,
-        model.config.coefficients_per_patch,
-    )
-    selected_complete_patch_positions = complete_patches.row_patch_positions.index_select(
-        0, packet.content_layout.complete_row_storage_positions.index_select(
-            0, patches.row_offsets[:-1],
-        ),
-    )
     literal_layout = prepare_packed_literal_prefix_layout(
         metadata.document_token_offsets,
         patches.document_offsets,
@@ -721,12 +707,8 @@ def prepare_task_basis_document_encoding(
     document = PreparedTaskBasisEncoding(
         metadata_tokens=metadata,
         layout=packet.content_layout,
-        complete_layout=packet.complete_layout,
         rows=packet.rows,
         patches=patches,
-        complete_patches=complete_patches,
-        selected_complete_patch_positions=selected_complete_patch_positions,
-        complete_row_route=packed.complete_row_route,
         value_scalar_capacity=packet.rows.values.shape[1],
         sequence_layout=literal_layout,
     )
@@ -737,9 +719,6 @@ def prepare_task_basis_document_encoding(
     return TaskBasisEncoding(
         document,
         epsilon_ztc,
-        _prepare_task_basis_document_decoding(
-            document,
-        ),
     )
 
 
@@ -1027,35 +1006,12 @@ def execute_epsilon_ztc_field(
     )
 
 
-def _prepare_task_basis_document_decoding(
-    prepared: PreparedTaskBasisEncoding,
-) -> TaskBasisDocumentDecoding:
-    """Retain the decoder execution relation."""
-
-    metadata = prepared.metadata_tokens
-    sequence_layout = prepare_packed_literal_prefix_layout(
-        metadata.document_token_offsets,
-        prepared.complete_patches.document_offsets,
-        metadata.token_ids.shape[0],
-        prepared.complete_patches.document_ids.shape[0],
-    )
-    return TaskBasisDocumentDecoding(
-        complete_layout=prepared.complete_layout,
-        patches=prepared.complete_patches,
-        metadata_tokens=metadata,
-        sequence_layout=sequence_layout,
-        complete_row_route=prepared.complete_row_route,
-        value_scalar_capacity=prepared.value_scalar_capacity,
-    )
-
-
 def materialize_task_basis_decoder_span(
     model: "TaskBasisSpectralTokenizer",
-    prepared: TaskBasisDocumentDecoding,
+    prepared: PreparedTaskBasisEncoding,
     span: PackedCausalSpan,
     positions: PackedLiteralPrefixSpanPositions,
     selected_content_latents: torch.Tensor,
-    selected_decoder_body_positions: torch.Tensor,
 ) -> torch.Tensor:
     """Materialize bounded raw H rows in one absolute decoder position space."""
 
@@ -1066,16 +1022,7 @@ def materialize_task_basis_decoder_span(
             positions.literal_row_positions,
         )
     )
-    body_latents = selected_content_latents.new_zeros(
-        positions.continuous_row_positions.shape[0],
-        model.config.latent_dim,
-    )
-    body_latents.index_copy_(
-        0,
-        selected_decoder_body_positions,
-        selected_content_latents,
-    )
-    body_rows = decoder.latent_embedding(body_latents)
+    body_rows = decoder.latent_embedding(selected_content_latents)
     raw_rows = decoder.metadata_embedding.weight.new_empty(
         span.input_physical_positions.shape[0],
         decoder.backbone.config.hidden_dim,
@@ -1093,25 +1040,23 @@ def materialize_task_basis_decoder_span(
     return raw_rows
 
 
-def decode_task_basis_document_span(
+def decode_task_basis_document(
     model: "TaskBasisSpectralTokenizer",
-    prepared: TaskBasisDocumentDecoding,
+    prepared: PreparedTaskBasisEncoding,
     span: PackedCausalSpan,
     input_positions: PackedLiteralPrefixSpanPositions,
     workspace: PackedCausalTransformerWorkspace,
     selected_content_latents: torch.Tensor,
-    selected_decoder_body_positions: torch.Tensor,
 ) -> TaskBasisDecoderSpanOutput:
-    """Continue one decoder stream and emit newly owned normalized rows."""
+    """Decode the constructed document using its unchanged patch membership."""
 
-    complete_layout = prepared.complete_layout
+    layout = prepared.layout
     raw_rows = materialize_task_basis_decoder_span(
         model,
         prepared,
         span,
         input_positions,
         selected_content_latents,
-        selected_decoder_body_positions,
     )
     owned_hidden = execute_packed_causal_transformer(
         model.decoder.backbone,
@@ -1120,34 +1065,28 @@ def decode_task_basis_document_span(
         workspace,
         record_router_loads=True,
     )
-    # Decoder requests are constructed from continuous_positions only.
-    # The schedule's owned outputs therefore already are the body rows.
-    patch_positions = torch.searchsorted(
-        prepared.sequence_layout.continuous_positions,
-        span.output_physical_positions,
+    patch_positions = torch.arange(
+        prepared.patches.document_ids.shape[0],
+        device=owned_hidden.device,
     )
-    coefficient_positions, patch_owners = coefficient_patch_members(
-        prepared.patches, patch_positions,
-    )
-    owned_layout = select_basis_layout_positions(complete_layout, coefficient_positions)
     normalized = unembed_task_basis_rows(
         model,
         owned_hidden.to(model.decoder.coarsest_basis_row_unembedding.weight.dtype),
-        prepared.patches.projection_family_ids.index_select(0, patch_positions),
-        complete_layout.rows.valid_counts.index_select(
-            0, prepared.patches.row_offsets.index_select(0, patch_positions),
+        prepared.patches.projection_family_ids,
+        layout.rows.valid_counts.index_select(
+            0, prepared.patches.row_offsets[:-1],
         ) * model.config.coefficients_per_patch,
         prepared.value_scalar_capacity * model.config.coefficients_per_patch,
     )
     normalized_values = unpack_coefficient_patch_values(
-        normalized, owned_layout.rows.valid_counts, patch_owners,
-        prepared.patches.row_slots.index_select(0, coefficient_positions),
+        normalized, layout.rows.valid_counts, prepared.patches.row_patch_positions,
+        prepared.patches.row_slots,
         model.config.coefficients_per_patch,
     ).to(torch.float32)
     return TaskBasisDecoderSpanOutput(
-        layout=owned_layout,
+        layout=layout,
         normalized_values=normalized_values,
-        patch_owners=patch_owners,
+        patch_owners=prepared.patches.row_patch_positions,
         patch_positions=patch_positions,
     )
 
@@ -1215,8 +1154,7 @@ def task_basis_document_execution_workspace(
             model._decoder_workspace_by_device,
             model.decoder.backbone,
             device,
-            prepared.metadata_tokens.token_ids.shape[0]
-            + prepared.complete_patches.document_ids.shape[0],
+            prepared.sequence_layout.document_ids.shape[0],
         ),
     )
 
@@ -1244,22 +1182,19 @@ def execute_packed_task_basis_forward(
     """Encode and decode the ragged microbatch once under one connected graph."""
 
     prepared = encoding.document
-    decoding = encoding.decoding
     encoder_span = packed_causal_document_span(prepared.sequence_layout)
-    decoder_span = packed_causal_document_span(decoding.sequence_layout)
     selected_content_latents = encode_task_basis_content_dependencies(
         model, prepared, encoder_span, workspace.encoder, record_router_loads=True,
     )
-    output = decode_task_basis_document_span(
+    output = decode_task_basis_document(
         model,
-        decoding,
-        decoder_span,
+        prepared,
+        encoder_span,
         packed_literal_prefix_span_positions(
-            decoding.sequence_layout, decoder_span.input_physical_positions,
+            prepared.sequence_layout, encoder_span.input_physical_positions,
         ),
         workspace.decoder,
         selected_content_latents,
-        prepared.selected_complete_patch_positions,
     )
     terminal_consumer(output)
     return TaskBasisPackedForwardExecution(
@@ -1343,7 +1278,7 @@ __all__ = [
     "accumulate_task_basis_optimizer_router_load_counts_",
     "allocate_task_basis_optimizer_router_load_counts",
     "execute_task_basis_autoembedding",
-    "decode_task_basis_document_span",
+    "decode_task_basis_document",
     "decode_task_basis_geometry",
     "embed_task_basis_rows",
     "unembed_task_basis_rows",

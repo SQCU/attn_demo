@@ -1229,3 +1229,28 @@ Execution evidence belongs under the configuration's normal
 the representative sample and checkpoint schedule. No coefficient-atlas,
 rate-quality, policy-response, covariance, model-free, complete-metric, or
 matched-wallclock artifact family is emitted.
+
+
+## Constructed-domain execution correction (2026-09-15)
+
+> “loss etc obvious has to work the same way the data has been constructed,
+> trivially by using the same singular header instead of bespoke bs...”
+>
+> — User, 2026-09-15
+
+The decoder and differentiable value loss use the same constructed coefficient
+row relation and immutable patch membership as the encoder. The complete layout
+remains the coordinate universe for support and full-document reporting; it does
+not imply a decoder latent, attention slot, or value-loss target for every
+untransmitted row. Earlier prose above describing complete-layout decoder
+execution is superseded by this correction. Complete-domain metric baselines
+continue counting omitted coefficients as zero reconstruction, separately from
+value error on emitted support. The normalization denominator of the value
+objective counts the constructed rows, using the shared header reduction.
+
+Implementation deletes the second decoder layout/patch construction and its
+zero-latent expansion. The same prepared immutable document is passed through
+both backbones; training consumes its retained target values directly. This
+corrects decoder execution, not the still-eager source graph/statistics lowering.
+The latter remains outstanding and must not be represented as solved by this
+change.

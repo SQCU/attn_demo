@@ -9,7 +9,6 @@ from torch import nn
 
 from src.data.header import (
     PackedBasisLayout,
-    PackedBasisCompleteRowRoute,
     PackedBasisRows,
     PackedCoefficientPatches,
     PackedLiteralPrefixLayout,
@@ -19,7 +18,6 @@ from src.data.header import (
 from .coefficient_projection import CoefficientPatchProjection, initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
 from .epsilon_ztc_estimator import EpsilonZTCEstimator
-from .task_basis_decoder import TaskBasisDocumentDecoding
 from .task_basis_graph_field_rvq import GraphFieldResidualVQ
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import (
@@ -32,12 +30,8 @@ class PreparedTaskBasisEncoding(NamedTuple):
 
     metadata_tokens: PackedTaskBasisMetadataTokens
     layout: PackedBasisLayout
-    complete_layout: PackedBasisLayout
     rows: PackedBasisRows
     patches: PackedCoefficientPatches
-    complete_patches: PackedCoefficientPatches
-    selected_complete_patch_positions: torch.Tensor
-    complete_row_route: PackedBasisCompleteRowRoute
     value_scalar_capacity: int
     sequence_layout: PackedLiteralPrefixLayout
 
@@ -54,7 +48,6 @@ class TaskBasisEncoding(NamedTuple):
 
     document: PreparedTaskBasisEncoding
     epsilon_ztc: PreparedEpsilonZTCEncoding
-    decoding: TaskBasisDocumentDecoding
 
 
 class TaskBasisEncoder(nn.Module):
