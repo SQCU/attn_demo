@@ -215,3 +215,12 @@ Implicit Triton scalar/alignment specialization is also disabled for the
 prefix kernel's runtime operands. The full target and the sampling law remain
 unchanged. Correspondence measurement and full-batch execution are still
 required for these latest changes.
+
+The first fused-digit population run (`75c72ec5`, `fused.json`) failed exact
+layout correspondence on all seven members. Source review found a kernel
+addressing error: schedule axes and radices are columns of the shared event
+relation and have non-unit strides. Treating them as contiguous changed event
+digits. The correction carries those physical strides, as well as source
+coordinate, offset and stage strides, into both fused kernels. The failed
+run's timings are not valid performance gains. No full training run used
+that erroneous fused revision.

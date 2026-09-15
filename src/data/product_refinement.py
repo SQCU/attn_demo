@@ -364,14 +364,14 @@ def _packed_stage_digit_kernel(
     coefficients, documents, coordinates, coordinate_offsets, coefficient_stages,
     axes, radices, divisors, event_ordinals, events, event_counts, output_offsets,
     output, count, COLUMN, CAPACITY, STAGES, EVENTS,
-    PACKED: tl.constexpr, BLOCK: tl.constexpr,
+    STRIDES: tl.constexpr, PACKED: tl.constexpr, BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = row < count
     coefficient = tl.load(coefficients + row, live, other=0)
     document = tl.load(documents + coefficient, live, other=0)
-    stage = tl.load(coefficient_stages + coefficient, live, other=0)
-    coordinate_offset = tl.load(coordinate_offsets + coefficient, live, other=0)
+    stage = tl.load(coefficient_stages + coefficient * STRIDES[2], live, other=0)
+    coordinate_offset = tl.load(coordinate_offsets + coefficient * STRIDES[1], live, other=0)
     event_count = tl.load(event_counts + document, live, other=0)
     if PACKED:
         destination = tl.load(output_offsets + row, live, other=0)
@@ -382,11 +382,11 @@ def _packed_stage_digit_kernel(
     for column in range(begin, end):
         present = live & (column < event_count)
         event = tl.load(events + document * CAPACITY + column, present, other=0)
-        axis = tl.load(axes + event, present, other=0)
-        radix = tl.load(radices + event, present, other=1)
+        axis = tl.load(axes + event * STRIDES[3], present, other=0)
+        radix = tl.load(radices + event * STRIDES[4], present, other=1)
         ordinal = tl.load(event_ordinals + event, present, other=0)
         divisor = tl.load(divisors + (document * STAGES + stage) * EVENTS + ordinal, present, other=1)
-        coordinate = tl.load(coordinates + coordinate_offset + axis, present, other=0)
+        coordinate = tl.load(coordinates + (coordinate_offset + axis) * STRIDES[0], present, other=0)
         digit = (coordinate // divisor) % radix
         if PACKED:
             tl.store(output + destination + column, digit, present)
@@ -418,6 +418,8 @@ def _packed_stage_digit(
             event_positions, stage_event_counts, None, digits, digits.numel(),
             COLUMN=local_stage_event, CAPACITY=event_positions.shape[1],
             STAGES=suffix_divisors.shape[1], EVENTS=suffix_divisors.shape[2],
+            STRIDES=(coordinate_values.stride(0), coordinate_offsets.stride(0), coefficient_stages.stride(0),
+                     schedules.event_axis_ids.stride(0), schedules.event_radices.stride(0)),
             PACKED=False, BLOCK=256,
         )
     return digits
@@ -468,6 +470,8 @@ def _packed_stage_edge_digits(
             event_positions, stage_event_counts, offsets, values, coefficient_positions.numel(),
             COLUMN=0, CAPACITY=event_capacity, STAGES=suffix_divisors.shape[1],
             EVENTS=suffix_divisors.shape[2], PACKED=True, BLOCK=256,
+            STRIDES=(coordinate_values.stride(0), coordinate_offsets.stride(0), coefficient_stages.stride(0),
+                     schedules.event_axis_ids.stride(0), schedules.event_radices.stride(0)),
         )
     return values, counts
 
@@ -481,14 +485,14 @@ _PREFIX_RUNTIME_OPERANDS = ("count", "AXES", "STAGES", "AXIS", "STAGE")
 )
 def _coordinate_prefix_column_kernel(
     candidates, documents, coordinates, offsets, stages, axis_counts, extents,
-    output, count, AXES, STAGES, AXIS, STAGE, BLOCK: tl.constexpr,
+    output, count, AXES, STAGES, AXIS, STAGE, STRIDES: tl.constexpr, BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = row < count
     coefficient = tl.load(candidates + row, live, other=0)
     document = tl.load(documents + coefficient, live, other=0)
     present = live & (AXIS < tl.load(axis_counts + document, live, other=0))
-    source_stage = tl.load(stages + coefficient, present, other=0)
+    source_stage = tl.load(stages + coefficient * STRIDES[2], present, other=0)
     source_extent = tl.load(
         extents + (document * STAGES + source_stage) * AXES + AXIS,
         present, other=1,
@@ -497,8 +501,8 @@ def _coordinate_prefix_column_kernel(
         extents + (document * STAGES + STAGE) * AXES + AXIS,
         present, other=1,
     )
-    offset = tl.load(offsets + coefficient, present, other=0)
-    coordinate = tl.load(coordinates + offset + AXIS, present, other=0)
+    offset = tl.load(offsets + coefficient * STRIDES[1], present, other=0)
+    coordinate = tl.load(coordinates + (offset + AXIS) * STRIDES[0], present, other=0)
     tl.store(output + row, (coordinate // (source_extent // prefix_extent)) % prefix_extent, live)
 
 
@@ -522,6 +526,7 @@ def _coordinate_prefix_column(
             coordinate_offsets, coefficient_stages, axis_counts, prefix_extents,
             result, result.numel(), AXES=prefix_extents.shape[2],
             STAGES=prefix_extents.shape[1], AXIS=axis, STAGE=graph_stage, BLOCK=256,
+            STRIDES=(coordinate_values.stride(0), coordinate_offsets.stride(0), coefficient_stages.stride(0)),
         )
     return result
 

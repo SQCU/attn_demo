@@ -1,0 +1,563 @@
+{
+  "format": "attn_demo_complete_coefficient_population_rms_v3_nested_identity_prefixes",
+  "configuration": "configs/evaluation/joint_layout_population_20260915.json",
+  "repository_revision": "75c72ec555c3710ee4c60e7e47d436dcda47be4b",
+  "device": "cuda:0",
+  "input_relation": "complete_raw_coefficient_rows",
+  "scale_covariant_relation": "raw_coefficient_divided_by_source_declared_scale_factor",
+  "scalar_relation": "source_declared_live_value_prefix",
+  "identity_prefix_law": "ordered_power_of_two_counts_plus_final_v1",
+  "members": [
+    {
+      "source_member": "haar_dragon",
+      "source_identities": [
+        5000000
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            5000000
+          ],
+          "lowering_seconds": 1.2129592979326844,
+          "peak_allocated_bytes": 13974528,
+          "layout_sha256": "b0d7d57565584c034a39750091601b762873695cc2909cc69b7d79af13176060"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 3.9714456832134246,
+              "scale_covariant_population_root_mean_square": 0.02533337360690578,
+              "complete_row_count": 384,
+              "scalar_count": 1152,
+              "sum_squares": 18169.782698551156,
+              "scale_covariant_sum_squares": 0.739330350689745
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.23492250589936825,
+              "scale_covariant_population_root_mean_square": 0.0014985423660141238,
+              "complete_row_count": 1152,
+              "scalar_count": 3456,
+              "sum_squares": 190.73174553690177,
+              "scale_covariant_sum_squares": 0.007760894593786704
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.0855283463098625,
+              "scale_covariant_population_root_mean_square": 0.0010911500364750827,
+              "complete_row_count": 4608,
+              "scalar_count": 13824,
+              "sum_squares": 101.12391506303682,
+              "scale_covariant_sum_squares": 0.01645897055062451
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.028435452393175346,
+              "scale_covariant_population_root_mean_square": 0.0007255453017550273,
+              "complete_row_count": 18432,
+              "scalar_count": 55296,
+              "sum_squares": 44.710960590279925,
+              "scale_covariant_sum_squares": 0.029108698300963687
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_member": "haar_tinystories",
+      "source_identities": [
+        859
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            859
+          ],
+          "lowering_seconds": 0.17149758152663708,
+          "peak_allocated_bytes": 106744320,
+          "layout_sha256": "6fdbfd49a435c0f96a6b1a72f715f633cffd17b12612be265df92df953187cf6"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 30.141151029325464,
+              "scale_covariant_population_root_mean_square": 0.09613338578386904,
+              "complete_row_count": 96,
+              "scalar_count": 288,
+              "sum_squares": 261644.82778731096,
+              "scale_covariant_sum_squares": 2.661588824333816
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.8486908295238439,
+              "scale_covariant_population_root_mean_square": 0.0027068482834802115,
+              "complete_row_count": 96,
+              "scalar_count": 288,
+              "sum_squares": 207.43952374594664,
+              "scale_covariant_sum_squares": 0.0021101839573765733
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.20146745167892227,
+              "scale_covariant_population_root_mean_square": 0.0012851366051879836,
+              "complete_row_count": 384,
+              "scalar_count": 1152,
+              "sum_squares": 46.75868246707071,
+              "scale_covariant_sum_squares": 0.0019026156602811976
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.15657532443615915,
+              "scale_covariant_population_root_mean_square": 0.0019975502665589596,
+              "complete_row_count": 1536,
+              "scalar_count": 4608,
+              "sum_squares": 112.96895488030542,
+              "scale_covariant_sum_squares": 0.018386874166716385
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 4,
+              "population_root_mean_square": 0.14466459109598095,
+              "scale_covariant_population_root_mean_square": 0.0036911920003492534,
+              "complete_row_count": 6144,
+              "scalar_count": 18432,
+              "sum_squares": 385.7420190775426,
+              "scale_covariant_sum_squares": 0.2511341270036089
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 5,
+              "population_root_mean_square": 0.14774875407724825,
+              "scale_covariant_population_root_mean_square": 0.007539772033775331,
+              "complete_row_count": 24576,
+              "scalar_count": 73728,
+              "sum_squares": 1609.459703663924,
+              "scale_covariant_sum_squares": 4.19130131162485
+            },
+            {
+              "statistical_class_id": 2,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.4509512748888536,
+              "scale_covariant_population_root_mean_square": 0.0014382819301240162,
+              "complete_row_count": 96,
+              "scalar_count": 288,
+              "sum_squares": 58.56683106927814,
+              "scale_covariant_sum_squares": 0.0005957726142301245
+            },
+            {
+              "statistical_class_id": 2,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.2144832543193638,
+              "scale_covariant_population_root_mean_square": 0.0013681628423282224,
+              "complete_row_count": 384,
+              "scalar_count": 1152,
+              "sum_squares": 52.99553247370547,
+              "scale_covariant_sum_squares": 0.0021563937367230415
+            },
+            {
+              "statistical_class_id": 2,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.301202284237331,
+              "scale_covariant_population_root_mean_square": 0.0038426661757406566,
+              "complete_row_count": 1536,
+              "scalar_count": 4608,
+              "sum_squares": 418.0507362652535,
+              "scale_covariant_sum_squares": 0.06804211202233953
+            },
+            {
+              "statistical_class_id": 2,
+              "resolution_band_id": 4,
+              "population_root_mean_square": 0.1952204453129412,
+              "scale_covariant_population_root_mean_square": 0.004981150816412644,
+              "complete_row_count": 6144,
+              "scalar_count": 18432,
+              "sum_squares": 702.4623624471502,
+              "scale_covariant_sum_squares": 0.45733226721819675
+            },
+            {
+              "statistical_class_id": 2,
+              "resolution_band_id": 5,
+              "population_root_mean_square": 0.12052147255331815,
+              "scale_covariant_population_root_mean_square": 0.006150335641759941,
+              "complete_row_count": 24576,
+              "scalar_count": 73728,
+              "sum_squares": 1070.93055994087,
+              "scale_covariant_sum_squares": 2.788881666512683
+            },
+            {
+              "statistical_class_id": 3,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.2230132851295018,
+              "scale_covariant_population_root_mean_square": 0.0007112874406628842,
+              "complete_row_count": 96,
+              "scalar_count": 288,
+              "sum_squares": 14.323658499144713,
+              "scale_covariant_sum_squares": 0.00014570778909448975
+            },
+            {
+              "statistical_class_id": 3,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.1343017116174364,
+              "scale_covariant_population_root_mean_square": 0.0008566944402217054,
+              "complete_row_count": 384,
+              "scalar_count": 1152,
+              "sum_squares": 20.77856610436576,
+              "scale_covariant_sum_squares": 0.0008454820192206119
+            },
+            {
+              "statistical_class_id": 3,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.1248364197909516,
+              "scale_covariant_population_root_mean_square": 0.0015926329677276609,
+              "complete_row_count": 1536,
+              "scalar_count": 4608,
+              "sum_squares": 71.81167890227417,
+              "scale_covariant_sum_squares": 0.01168809877966702
+            },
+            {
+              "statistical_class_id": 3,
+              "resolution_band_id": 4,
+              "population_root_mean_square": 0.11330351662090136,
+              "scale_covariant_population_root_mean_square": 0.002890997935251688,
+              "complete_row_count": 6144,
+              "scalar_count": 18432,
+              "sum_squares": 236.62424454751405,
+              "scale_covariant_sum_squares": 0.15405224254395536
+            },
+            {
+              "statistical_class_id": 3,
+              "resolution_band_id": 5,
+              "population_root_mean_square": 0.10153258640800639,
+              "scale_covariant_population_root_mean_square": 0.005181313103430334,
+              "complete_row_count": 24576,
+              "scalar_count": 73728,
+              "sum_squares": 760.0520800198127,
+              "scale_covariant_sum_squares": 1.979302291718225
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "source_identities": [
+        0
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            0
+          ],
+          "lowering_seconds": 0.2062735315412283,
+          "peak_allocated_bytes": 609025536,
+          "layout_sha256": "6c45e98f25f8ffd945a6f031bf7c864fcc07ae9776d81493b20432e44e7c0940"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 1.676654867382922,
+              "scale_covariant_population_root_mean_square": 0.0013552453534653557,
+              "complete_row_count": 390,
+              "scalar_count": 1170,
+              "sum_squares": 3289.070706853047,
+              "scale_covariant_sum_squares": 0.002148927262664641
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 1.029510275365655,
+              "scale_covariant_population_root_mean_square": 0.0008321563633498176,
+              "complete_row_count": 1110,
+              "scalar_count": 3330,
+              "sum_squares": 3529.4383855879446,
+              "scale_covariant_sum_squares": 0.002305972429501767
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.49145802206052497,
+              "scale_covariant_population_root_mean_square": 0.0007944941010554271,
+              "complete_row_count": 4500,
+              "scalar_count": 13500,
+              "sum_squares": 3260.6683305431866,
+              "scale_covariant_sum_squares": 0.008521481834260262
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.2719810322827733,
+              "scale_covariant_population_root_mean_square": 0.0008793724633556474,
+              "complete_row_count": 18000,
+              "scalar_count": 54000,
+              "sum_squares": 3994.5788237665606,
+              "scale_covariant_sum_squares": 0.04175798018264169
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 4,
+              "population_root_mean_square": 0.09756863930034433,
+              "scale_covariant_population_root_mean_square": 0.0006309202812246028,
+              "complete_row_count": 72000,
+              "scalar_count": 216000,
+              "sum_squares": 2056.2421049828704,
+              "scale_covariant_sum_squares": 0.08598104667227491
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 5,
+              "population_root_mean_square": 0.03207337071924959,
+              "scale_covariant_population_root_mean_square": 0.00041480008779703,
+              "complete_row_count": 286641,
+              "scalar_count": 859923,
+              "sum_squares": 884.6037440077829,
+              "scale_covariant_sum_squares": 0.14795758848763604
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 6,
+              "population_root_mean_square": 0.00899065261311946,
+              "scale_covariant_population_root_mean_square": 0.0002325495206549208,
+              "complete_row_count": 1147923,
+              "scalar_count": 3443769,
+              "sum_squares": 278.3661655535742,
+              "scale_covariant_sum_squares": 0.1862365464801567
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "source_identities": [
+        0
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            0
+          ],
+          "lowering_seconds": 0.20387007668614388,
+          "peak_allocated_bytes": 619175424,
+          "layout_sha256": "920e74b61153ae3b256fec62eabc84369261770176876e459aa24cb1d5281748"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 8.287876937363439,
+              "scale_covariant_population_root_mean_square": 0.006645844417773985,
+              "complete_row_count": 391,
+              "scalar_count": 1173,
+              "sum_squares": 80572.08454317713,
+              "scale_covariant_sum_squares": 0.05180818193362721
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 1.5519275480342833,
+              "scale_covariant_population_root_mean_square": 0.0012444524828060975,
+              "complete_row_count": 1139,
+              "scalar_count": 3417,
+              "sum_squares": 8229.773133726101,
+              "scale_covariant_sum_squares": 0.005291777992365044
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.6883913662282749,
+              "scale_covariant_population_root_mean_square": 0.0011040081683325253,
+              "complete_row_count": 4590,
+              "scalar_count": 13770,
+              "sum_squares": 6525.364408554378,
+              "scale_covariant_sum_squares": 0.016783344672207788
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 3,
+              "population_root_mean_square": 0.25669351891733766,
+              "scale_covariant_population_root_mean_square": 0.0008233448458119847,
+              "complete_row_count": 18180,
+              "scalar_count": 54540,
+              "sum_squares": 3593.725827158192,
+              "scale_covariant_sum_squares": 0.03697248793372628
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 4,
+              "population_root_mean_square": 0.08660104981948734,
+              "scale_covariant_population_root_mean_square": 0.0005555459936153858,
+              "complete_row_count": 72900,
+              "scalar_count": 218700,
+              "sum_squares": 1640.193538185424,
+              "scale_covariant_sum_squares": 0.06749767646853463
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 5,
+              "population_root_mean_square": 0.026275271604486422,
+              "scale_covariant_population_root_mean_square": 0.00033711189186401164,
+              "complete_row_count": 291600,
+              "scalar_count": 874800,
+              "sum_squares": 603.9530826737613,
+              "scale_covariant_sum_squares": 0.09941614529608922
+            },
+            {
+              "statistical_class_id": 1,
+              "resolution_band_id": 6,
+              "population_root_mean_square": 0.006862681533931347,
+              "scale_covariant_population_root_mean_square": 0.00017609649026567822,
+              "complete_row_count": 1166400,
+              "scalar_count": 3499200,
+              "sum_squares": 164.79971530829914,
+              "scale_covariant_sum_squares": 0.10851010061450828
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_member": "audio_chirplet",
+      "source_identities": [
+        6000000
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            6000000
+          ],
+          "lowering_seconds": 0.43478251714259386,
+          "peak_allocated_bytes": 1870007296,
+          "layout_sha256": "3037885634b7c6383e5b6525619a3af9975ca45976a635e8dd54303feb1585db"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 0.04139703256959582,
+              "scale_covariant_population_root_mean_square": 0.041397032569595836,
+              "complete_row_count": 1536000,
+              "scalar_count": 6144000,
+              "sum_squares": 10529.06069341088,
+              "scale_covariant_sum_squares": 10529.06069341089
+            },
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 1,
+              "population_root_mean_square": 0.04138394838795645,
+              "scale_covariant_population_root_mean_square": 0.041383948387956476,
+              "complete_row_count": 1536000,
+              "scalar_count": 6144000,
+              "sum_squares": 10522.405995583753,
+              "scale_covariant_sum_squares": 10522.405995583766
+            },
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 2,
+              "population_root_mean_square": 0.041343705215262545,
+              "scale_covariant_population_root_mean_square": 0.041343705215262545,
+              "complete_row_count": 1536000,
+              "scalar_count": 6144000,
+              "sum_squares": 10501.951247932584,
+              "scale_covariant_sum_squares": 10501.951247932584
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_member": "motion_chirplet",
+      "source_identities": [
+        10000000
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            10000000
+          ],
+          "lowering_seconds": 0.09215173590928316,
+          "peak_allocated_bytes": 59641856,
+          "layout_sha256": "3c3e54e3299014b5a38e1bee6eef661e07f430fb4f23afb1720a39e8b914f591"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 0.11337500778330739,
+              "scale_covariant_population_root_mean_square": 0.11337500778330746,
+              "complete_row_count": 12288,
+              "scalar_count": 73728,
+              "sum_squares": 947.6917781199676,
+              "scale_covariant_sum_squares": 947.6917781199686
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source_member": "pulse_echo",
+      "source_identities": [
+        8000000
+      ],
+      "layout_measurements": [
+        {
+          "source_identities": [
+            8000000
+          ],
+          "lowering_seconds": 0.09408478997647762,
+          "peak_allocated_bytes": 53964800,
+          "layout_sha256": "d87f1dc8bef990a5c054adac146a9431681d918cc3f72c0e8bb00e9c05dbeb0d"
+        }
+      ],
+      "identity_prefixes": [
+        {
+          "source_identity_count": 1,
+          "entries": [
+            {
+              "statistical_class_id": 0,
+              "resolution_band_id": 0,
+              "population_root_mean_square": 0.012085336763889364,
+              "scale_covariant_population_root_mean_square": 0.012085336763889358,
+              "complete_row_count": 2304,
+              "scalar_count": 4608,
+              "sum_squares": 0.6730231205220057,
+              "scale_covariant_sum_squares": 0.6730231205220052
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
