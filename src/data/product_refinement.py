@@ -135,15 +135,15 @@ def leading_bases(sizes: tuple[int, ...]) -> tuple[int, ...]:
 
 
 def _stable_lexicographic_order(
-    values: torch.Tensor,
+    columns: tuple[torch.Tensor, ...],
     order: torch.Tensor,
 ) -> torch.Tensor:
     refined = order
-    for column in reversed(range(values.shape[1])):
+    for column in reversed(columns):
         refined = refined.index_select(
             0,
             torch.argsort(
-                values[:, column].index_select(0, refined),
+                column.index_select(0, refined),
                 stable=True,
             ),
         )
@@ -226,7 +226,7 @@ def lexicographic_relation_order(values: torch.Tensor) -> torch.Tensor:
     """Return stable lexicographic row order for a dense finite relation."""
 
     return _stable_lexicographic_order(
-        values,
+        values.unbind(1),
         torch.arange(
             values.shape[0],
             dtype=torch.int64,
@@ -467,7 +467,13 @@ def _packed_stage_edge_digits(
     return values, counts
 
 
-@triton.jit
+_PREFIX_RUNTIME_OPERANDS = ("count", "AXES", "STAGES", "AXIS", "STAGE")
+
+
+@triton.jit(
+    do_not_specialize=_PREFIX_RUNTIME_OPERANDS,
+    do_not_specialize_on_alignment=_PREFIX_RUNTIME_OPERANDS,
+)
 def _coordinate_prefix_column_kernel(
     candidates, documents, coordinates, offsets, stages, axis_counts, extents,
     output, count, AXES, STAGES, AXIS, STAGE, BLOCK: tl.constexpr,
@@ -676,16 +682,10 @@ def _present_child_relation(
     node_morton_ordinals: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     child_positions = torch.nonzero(parent_positions >= 0).flatten()
-    child_order = lexicographic_relation_order(
-        torch.stack(
-            (
-                parent_positions.index_select(0, child_positions),
-                node_morton_ordinals.index_select(0, child_positions),
-            ),
-            dim=1,
-        )
+    child_positions = _stable_lexicographic_order(
+        (parent_positions, node_morton_ordinals),
+        child_positions,
     )
-    child_positions = child_positions.index_select(0, child_order)
     child_offsets = exclusive_prefix_offsets(
         torch.bincount(
             parent_positions.index_select(0, child_positions),
@@ -729,16 +729,9 @@ def _causal_product_order(
     node_morton_ordinals: torch.Tensor,
     leading_coordinates: torch.Tensor,
 ) -> torch.Tensor:
-    order = lexicographic_relation_order(
-        torch.stack(
-            (
-                node_stages,
-                node_source_root_ordinals,
-                node_morton_ordinals,
-                node_root_span_positions,
-            ),
-            dim=1,
-        )
+    order = _stable_lexicographic_order(
+        (node_stages, node_source_root_ordinals, node_morton_ordinals, node_root_span_positions),
+        torch.arange(node_stages.shape[0], dtype=torch.int64, device=node_stages.device),
     )
     order = _stable_ragged_lexicographic_order(
         root_spans.temporal_precedence_key_values,
@@ -746,7 +739,7 @@ def _causal_product_order(
         node_root_span_positions,
         order,
     )
-    return _stable_lexicographic_order(leading_coordinates, order)
+    return _stable_lexicographic_order(leading_coordinates.unbind(1), order)
 
 
 def reindex_product_refinement(
