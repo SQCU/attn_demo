@@ -527,3 +527,24 @@ prefix now supplies both local row ordinals and parent visibility limits instead
 of three equivalent prefix reductions. Neither change removes field values,
 negative support outcomes, rate observations, or estimator losses. Complete-source
 layout preparation and complete field acquisition are still upstream work.
+
+The before (`92a1c2c8`) and after (`709559c7`) production evaluations completed
+all seven sources. All 19 recorded source/estimator-event/target columns per
+source have identical SHA-256 hashes: 133 byte-identical column comparisons.
+This includes induced query coordinates, parent K/V boundaries, field values,
+critical-epsilon targets and rate targets. Heterogeneous packing also has zero
+unequal scalars across all 21 coefficient foreign-key and 49 estimator relation
+comparisons. The existing row-identity/patch measurements remain zero and shared
+coefficient-loss output gradients remain finite.
+
+The same seven-packet observation reduced additional PyTorch peak allocation
+from 1,220,876,288 to 81,431,552 bytes (about 15 times lower), and packing time
+from 0.007700 to 0.005280 seconds. These are single synchronized packing
+observations, not a repeated throughput benchmark or optimizer-update timing.
+The remaining allocation still includes complete field values. The full-source
+preparation caller continues to enumerate the domain before selection and
+remains the main obstacle to the restored 320/640-document workload. There is
+still no successful restored-mixture optimizer update establishing the requested
+training bandwidth. Evidence, comparison JSON and figures are retained under
+`figures/training_evidence/graph_boundary_before_20260915` and
+`figures/training_evidence/graph_boundary_after_20260915`.

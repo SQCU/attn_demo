@@ -1,0 +1,47 @@
+{
+  "before_revision": "92a1c2c8",
+  "after_revision": "709559c7",
+  "source_correspondence": [
+    {
+      "source_member": "haar_dragon",
+      "compared_columns": 19,
+      "changed_columns": []
+    },
+    {
+      "source_member": "haar_tinystories",
+      "compared_columns": 19,
+      "changed_columns": []
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "compared_columns": 19,
+      "changed_columns": []
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "compared_columns": 19,
+      "changed_columns": []
+    },
+    {
+      "source_member": "audio_chirplet",
+      "compared_columns": 19,
+      "changed_columns": []
+    },
+    {
+      "source_member": "motion_chirplet",
+      "compared_columns": 19,
+      "changed_columns": []
+    },
+    {
+      "source_member": "pulse_echo",
+      "compared_columns": 19,
+      "changed_columns": []
+    }
+  ],
+  "before_packing_seconds": 0.007700000889599323,
+  "after_packing_seconds": 0.0052797626703977585,
+  "before_peak_allocated_bytes": 1220876288,
+  "after_peak_allocated_bytes": 81431552,
+  "packing_foreign_key_unequal_scalars": 0,
+  "packing_epsilon_unequal_scalars": 0
+}
