@@ -1,7 +1,9 @@
 """Observe input dependence through the production coefficient autoencoder.
 
-Interventions preserve metadata, support, ordering, preconditioning and weights.
-No substitute embedding, attention, decoder or synthesis implementation is used.
+Value interventions preserve metadata, support, ordering, preconditioning and weights.
+Named normalization interventions omit only the final backbone normalization,
+returning its actual final residual stream. No substitute embedding, attention,
+decoder or synthesis implementation is used.
 """
 from __future__ import annotations
 
@@ -139,6 +141,28 @@ def permute_latent_rows(module, operands):
     generator = torch.Generator(device=operands[0].device).manual_seed(37531)
     order = torch.randperm(operands[0].shape[0], device=operands[0].device, generator=generator)
     return (operands[0].index_select(0, order), *operands[1:])
+
+
+class OutputNormalizationIntervention:
+    """Retain one actual final residual until its backbone call returns."""
+
+    def __init__(self, backbone):
+        self.residual = None
+        self.handles = (
+            backbone.layers[-1].register_forward_hook(self.retain),
+            backbone.register_forward_hook(self.return_residual, prepend=True),
+        )
+
+    def retain(self, module, operands, output):
+        self.residual = output
+
+    def return_residual(self, module, operands, output):
+        residual, self.residual = self.residual, None
+        return residual
+
+    def remove(self):
+        for handle in self.handles:
+            handle.remove()
 
 
 def summarize(reports, output):
@@ -294,6 +318,16 @@ def measure(args):
                 if arm == 'latent_row_permutation':
                     interventions.append(model.decoder.latent_embedding.register_forward_pre_hook(
                         permute_latent_rows, prepend=True))
+                match arm:
+                    case 'encoder_output_norm_bypass':
+                        backbones = (model.encoder.backbone,)
+                    case 'decoder_output_norm_bypass':
+                        backbones = (model.decoder.backbone,)
+                    case 'both_output_norm_bypass':
+                        backbones = (model.encoder.backbone, model.decoder.backbone)
+                    case _:
+                        backbones = ()
+                interventions.extend(OutputNormalizationIntervention(backbone) for backbone in backbones)
                 family_count = REFINED_BASIS_ROW_PROJECTION_FAMILY_ID + 1
                 sums = torch.zeros((document_count * family_count, 4), dtype=torch.float64, device=session.device)
                 counts = torch.zeros(document_count * family_count, dtype=torch.int64, device=session.device)
@@ -395,7 +429,9 @@ def main():
     parser.add_argument('--sample-count', type=int, default=8192)
     interventions = ['identical_repeat', 'coefficient_negation', 'coefficient_double',
                      'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero',
-                     'latent_row_permutation', 'metadata_zero']
+                     'latent_row_permutation', 'metadata_zero',
+                     'encoder_output_norm_bypass', 'decoder_output_norm_bypass',
+                     'both_output_norm_bypass']
     parser.add_argument('--interventions', nargs='*', choices=interventions, default=interventions,
                         help='Named counterfactuals after the reference; empty selects reference and correspondence only')
     measure(parser.parse_args())
