@@ -191,6 +191,7 @@ def compile_audio_window_plan(
     declared_frequency_width = max(root_epoch_samples - 1, 0).bit_length()
     blocks: list[AudioWindowBlock] = []
     block_counts: list[int] = []
+    pyramids: dict[tuple[int, ...], FiniteProductPyramidStructure] = {}
     document_count = support.window_offsets.shape[0] - 1
     for document in range(document_count):
         in_document = torch.nonzero(
@@ -237,26 +238,28 @@ def compile_audio_window_plan(
                     epoch_start : epoch_start + epoch_count
                 ]
                 epoch_start += epoch_count
+                time_coordinates = support.time_coordinates.index_select(0, positions)
+                key = tuple(time_coordinates.tolist())
+                match pyramids.get(key):
+                    case None:
+                        pyramid = compile_sparse_pyramid(
+                            torch.tensor(
+                                (epoch_count, support.length), dtype=torch.int64,
+                                device=support.window_documents.device,
+                            ),
+                            [declared_time_width, declared_frequency_width],
+                            (time_coordinates, frequency_coordinates),
+                        )
+                        pyramids[key] = pyramid
+                    case pyramid:
+                        pass
                 blocks.append(
                     AudioWindowBlock(
                         root_epoch=epoch_value,
                         rate_ordinal=rate_ordinal,
                         coefficient_positions=positions,
                         frequency_positions=frequency_positions,
-                        pyramid=compile_sparse_pyramid(
-                            torch.tensor(
-                                (epoch_count, support.length),
-                                dtype=torch.int64,
-                                device=support.window_documents.device,
-                            ),
-                            [declared_time_width, declared_frequency_width],
-                            (
-                                support.time_coordinates.index_select(
-                                    0, positions
-                                ),
-                                frequency_coordinates,
-                            ),
-                        ),
+                        pyramid=pyramid,
                     )
                 )
                 document_block_count += 1

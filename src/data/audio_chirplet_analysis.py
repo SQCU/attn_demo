@@ -386,6 +386,20 @@ def _affine_runs(
     return tuple(positions)
 
 
+def _audio_block_order(plan, pyramid_keys, phase, rate_count) -> tuple[int, ...]:
+    """Place equal affine templates together before run compression.
+
+    This orders source storage, not the neural sequence. Root epochs and
+    coefficient coordinates still feed the shared causal ordering reduction.
+    """
+
+    return tuple(sorted(range(len(plan.blocks)), key=lambda position: (
+        (plan.blocks[position].rate_ordinal + phase) % rate_count,
+        pyramid_keys[position],
+        plan.blocks[position].root_epoch,
+    )))
+
+
 def _compile_audio_window_template(
     sample_count: int,
     config: AudioChirpletConfig,
@@ -443,6 +457,18 @@ def _compile_audio_window_template(
     pyramid_keys = tuple(
         audio_window_pyramid_keys(plan, axis_widths, root_epoch_samples)
         for plan in plans
+    )
+    orders = tuple(
+        _audio_block_order(plan, keys, 0, len(config.chirp_rates_hz_per_second))
+        for plan, keys in zip(plans, pyramid_keys, strict=True)
+    )
+    plans = tuple(
+        plan._replace(blocks=tuple(plan.blocks[position] for position in order))
+        for plan, order in zip(plans, orders, strict=True)
+    )
+    pyramid_keys = tuple(
+        tuple(keys[position] for position in order)
+        for keys, order in zip(pyramid_keys, orders, strict=True)
     )
     return _AudioWindowTemplate(
         plans=plans,
@@ -541,12 +567,8 @@ def _pack_audio_window_plans(
             selections,
             strict=True,
         ):
-            source_block_positions = sorted(
-                range(len(plan.blocks)),
-                key=lambda position: (
-                    (plan.blocks[position].rate_ordinal + phase) % rate_count,
-                    plan.blocks[position].root_epoch,
-                ),
+            source_block_positions = _audio_block_order(
+                plan, template.pyramid_keys[family_position], phase, rate_count,
             )
             local_run_positions: dict[int, int] = {}
             block_counts.append(len(source_block_positions))
