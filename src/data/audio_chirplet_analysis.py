@@ -1091,6 +1091,26 @@ def compile_audio_pcm_request(
         source_runs.source_template_positions.index_select(0, generator_runs)
     )
 
+    # Compile the present template/batch join once. Scanning their Cartesian
+    # product with Boolean indexing synchronizes even for empty intersections.
+    batch_count = len(value_plan.pyramid_batches)
+    generator_batches = torch.empty_like(generator_runs)
+    for batch_position, batch in enumerate(value_plan.pyramid_batches):
+        generator_batches.index_fill_(0, batch.generator_positions, batch_position)
+    pair_keys = generator_source_templates * batch_count + generator_batches
+    pair_order = torch.argsort(pair_keys, stable=True)
+    active_pairs, pair_counts = torch.unique_consecutive(
+        pair_keys.index_select(0, pair_order), return_counts=True,
+    )
+    pair_offsets = exclusive_prefix_offsets(pair_counts)
+    pair_spans = torch.stack(
+        (active_pairs, pair_offsets[:-1], pair_offsets[1:]), dim=1,
+    ).to(device="cpu").tolist()
+    template_batches = [[] for _ in plan.window_supports]
+    for pair, begin, end in pair_spans:
+        source_template_position, batch_position = divmod(pair, batch_count)
+        template_batches[source_template_position].append((batch_position, begin, end))
+
     windows: list[_PCMWindows] = []
     source_position_parts: list[torch.Tensor] = []
     source_value_cursor = 0
@@ -1098,15 +1118,9 @@ def compile_audio_pcm_request(
         leaf_position_parts = []
         source_window_parts = []
         source_frequency_parts = []
-        for batch in value_plan.pyramid_batches:
-            batch_generators = batch.generator_positions
-            generators = batch_generators[
-                generator_source_templates.index_select(
-                    0, batch_generators
-                ).eq(source_template_position)
-            ]
-            if generators.numel() == 0:
-                continue
+        for batch_position, begin, end in template_batches[source_template_position]:
+            batch = value_plan.pyramid_batches[batch_position]
+            generators = pair_order[begin:end]
             window_count, frequency_count = (
                 axis.shape[0] for axis in batch.pyramid.source_leaf_axes
             )
