@@ -1261,3 +1261,21 @@ nonsemantic value lanes and reduces both error and int64 scalar cardinalities
 from the same execution packet. Both trainers consume its document MSE directly.
 Support-energy loss likewise derives patch counts from the constructed patch
 relation rather than a caller-supplied complete-domain denominator.
+
+
+### Constructed-frontier graph-field presentation correction
+
+The rejection rule above applies to graph-field RVQ as well as coefficient
+body rows: rejected descendant intervals do not enter neural embedding or
+attention. `task_basis_encoder_packet` projects intrinsic and realized fields
+onto the same accepted-parent candidate-edge relation used by the estimator.
+This retains the negative immediate frontier, not only accepted edges. The
+intrinsic targets remain exact complete-source descendant maxima; selection
+does not redefine RMS or population preconditioning. Source-side reporting
+continues to retain its complete target authority.
+
+`edge_count` retains the original source edge namespace cardinality for ragged
+packing. Frontier field length must never be used to rebase original edge IDs.
+The old full-source RVQ stream violated the rejection-before-embedding rule;
+its reconstruction loss also included edges outside the constructed frontier.
+Both RVQ inputs and their losses now consume the same projected header product.

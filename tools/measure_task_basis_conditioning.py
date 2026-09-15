@@ -537,7 +537,16 @@ def measure(args):
                 packet.rows.values.shape[1] * patches.coefficients_per_patch)
             sequential = unpack_coefficient_patch_values(sequential, packet.rows.layout.valid_counts,
                 patches.row_patch_positions, patches.row_slots, patches.coefficients_per_patch)
+            field_targets = packet.epsilon_ztc.targets
             correspondence = {
+                'source_edge_count': packet.edge_count,
+                'frontier_edge_count': packet.intrinsic_sparsity.values.shape[0],
+                'intrinsic_frontier_target_squared_error': float((
+                    packet.intrinsic_sparsity.values[:, 0].double()
+                    - field_targets.log_critical_epsilon.double()).square().sum()),
+                'realized_frontier_target_unequal_scalars': int((
+                    (packet.realized_sparsity.values[:, 0] > 0)
+                    != field_targets.rate.realized_present).sum()),
                 'packing_squared_error': float((recovered.double()-packet.rows.values.double()).square().sum()),
                 'transmitted_selected_row_count': ordinals.numel(),
                 'selected_ordinal_distance': int((ordinals-packet.rows.layout.complete_row_positions).abs().sum()),
@@ -632,7 +641,7 @@ def measure(args):
         coefficient_base += count
         candidate_base += n
         document_base += source_sequence.document_offsets.shape[0] - 1
-        edge_base += packet.intrinsic_sparsity.values.shape[0]
+        edge_base += packet.edge_count
     write_json_atomic(args.output/'heterogeneous-packing.json', {
         'source_packet_count': len(source_packets),
         'constructed_row_count': row_base,

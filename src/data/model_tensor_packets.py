@@ -235,6 +235,17 @@ def task_basis_encoder_packet(
         documents.realized_topology,
         intrinsic.document_offsets,
     )
+    epsilon_ztc = prepare_epsilon_ztc_relation(
+        complete_topology.index, rows, intrinsic, realized, rate_observations,
+    )
+    candidates = epsilon_ztc.sequence.candidates
+    intrinsic, realized = (
+        field._replace(
+            values=field.values.index_select(0, candidates.edge_positions),
+            document_offsets=candidates.document_offsets,
+        )
+        for field in (intrinsic, realized)
+    )
     return BasisEncoderTensorPacket(
         rows=rows,
         content_layout=select_basis_layout_rows(
@@ -244,9 +255,8 @@ def task_basis_encoder_packet(
         complete_row_count=coefficient_layout.rows.addresses.shape[0],
         root_count=complete_topology.index.root_spans.source_root_ordinals.shape[0],
         node_count=complete_topology.index.node_stages.shape[0],
-        epsilon_ztc=prepare_epsilon_ztc_relation(
-            complete_topology.index, rows, intrinsic, realized, rate_observations,
-        ),
+        edge_count=complete_topology.index.child_positions.shape[0],
+        epsilon_ztc=epsilon_ztc,
         metadata_img=documents.geometry,
         intrinsic_sparsity=intrinsic,
         realized_sparsity=realized,
@@ -271,6 +281,7 @@ class BasisEncoderTensorPacket(NamedTuple):
     complete_row_count: int
     root_count: int
     node_count: int
+    edge_count: int
     epsilon_ztc: PreparedEpsilonZTCRelation
     metadata_img: PackedIntegerDescriptorRows
     intrinsic_sparsity: PackedBasisGraphField
@@ -534,9 +545,10 @@ def pack_basis_encoder_packets(
         complete_row_count=sum(complete_row_sizes),
         root_count=sum(root_sizes),
         node_count=sum(original_node_namespace_sizes),
+        edge_count=sum(packet.edge_count for packet in packets),
         epsilon_ztc=pack_epsilon_ztc_relations(
             tuple(packet.epsilon_ztc for packet in packets),
-            tuple(field.values.shape[0] for field in intrinsic_fields),
+            tuple(packet.edge_count for packet in packets),
         ),
         metadata_img=packets[0].metadata_img._replace(
             values=torch.cat(

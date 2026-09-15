@@ -856,7 +856,10 @@ fun realizeCoefficientSelectionFromProposalOrder
   end
 
 (** Intrinsic and realized graph fields are already in the temporal-key,
- * stage-major, root, generalized-Morton order established above.  Their RVQ
+ * stage-major, root, generalized-Morton order established above. Their rows
+ * are restricted to edges whose parents are accepted, including negative
+ * immediate-frontier labels; rejected descendant intervals are omitted before
+ * RVQ. Complete-source critical targets remain source-side authority. Their RVQ
  * consumes that ordinary float row sequence.  Paths, root ordinals, stages,
  * schedule records, and CSR positions never become neural byte features or a
  * separately materialized Morton object. *)
