@@ -2446,20 +2446,18 @@ def _allocate_task_basis_metric_accumulator(
     complete_layout = documents.target.coefficient_layout
     source_case = documents.source.member.source_case
     source_plan = documents.source.plan
+    source_identities = source_plan.source_identities
     match source_case, source_plan:
         case (
             AudioChirpletConfig(),
-            FiniteProductSourcePlan(
-                source_authority=AudioRateSelection() as selection,
-            ),
+            FiniteProductSourcePlan(),
         ):
-            source_identities = selection.donor_source.schedule.sample_ids
             source_evaluation = allocate_audio_chirplet_synthesis_accumulator(
                 decoded_geometry,
             )
         case (
             HaarTaskBasisConfig(),
-            HaarTaskBasisSourcePlan(source_identities=source_identities),
+            HaarTaskBasisSourcePlan(),
         ):
             source_evaluation = (
                 allocate_haar_task_basis_reconstruction_accumulator(
@@ -2469,9 +2467,8 @@ def _allocate_task_basis_metric_accumulator(
             )
         case (
             MotionChirpletConfig() | PulseEchoConfig(),
-            FiniteProductSourcePlan() as fields,
+            FiniteProductSourcePlan(),
         ):
-            source_identities = fields.source_identities
             source_evaluation = (
                 allocate_finite_product_chirplet_synthesis_accumulator(
                     decoded_geometry,

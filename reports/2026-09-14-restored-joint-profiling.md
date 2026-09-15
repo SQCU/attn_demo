@@ -874,3 +874,14 @@ verified SHA-256 receipt. The diagnostic now imports a separately authored
 presentation fragment naming exactly its seven existing evaluation identities.
 It retains the selection, source records, source distributions and model defaults;
 it does not change the training corpus or establish joint-training acceptance.
+
+The corrected presentation run reached and retained all four image sources,
+then failed in the shared coefficient histogram relation because audio source
+identities were on CPU. `6d7b0a764` routed the audio accumulator directly to the
+donor schedule, bypassing the device-aligned `FiniteProductSourcePlan` identity
+field retained by the consolidation. The accumulator now reads
+`source_plan.source_identities` once for every source. It does not repair device
+placement inside individual metric functions or add a source-specific metric.
+The failed traceback and 16 actual image artifacts have verified local copies;
+the receipt is in
+`figures/training_evidence/pyramid_presentation_evaluation_20260915/`.
