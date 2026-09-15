@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import math
+from time import perf_counter
 from pathlib import Path
 import sys
 
@@ -28,7 +29,7 @@ from codec.task_basis_source_operations import (
 )
 from src.artifact_publication import write_json_atomic
 from src.data.header import (
-    TaskBasisSource, live_scalar_mask,
+    TaskBasisSource, live_scalar_mask, lower_task_basis_source_rows, select_nodes,
     task_basis_population_normalized_document_error, task_basis_task_coordinate_span_values,
     pack_coefficient_patch_values, unpack_coefficient_patch_values,
     basis_geometry_selected_row_positions, PackedCoefficientPreconditioning,
@@ -257,6 +258,52 @@ def summarize(reports, output):
     plt.close(fig)
 
 
+def _requested_domain_correspondence(planned, complete, packet, device):
+    """Observe explicit-request lowering against the existing selected relation."""
+
+    source_positions = complete.prepared.serialized_input_row_positions.index_select(
+        0, packet.content_layout.complete_row_storage_positions,
+    )
+    reference = select_nodes(
+        complete, torch.unique(packet.rows.layout.refinement_node_positions, sorted=True),
+    )
+    torch.cuda.synchronize(device)
+    baseline_bytes = torch.cuda.memory_allocated(device)
+    torch.cuda.reset_peak_memory_stats(device)
+    started = perf_counter()
+    requested = lower_task_basis_source_rows(planned, source_positions)
+    torch.cuda.synchronize(device)
+    elapsed = perf_counter() - started
+    extra_bytes = torch.cuda.max_memory_allocated(device) - baseline_bytes
+    pairs = [
+        ('source_row_identity', source_positions, source_positions.index_select(
+            0, requested.prepared.serialized_input_row_positions,
+        )),
+    ]
+    for name in (
+        'addresses', 'root_span_positions', 'refinement_stages', 'valid_counts',
+        'document_ids', 'document_offsets', 'document_maximum_refinement_stages',
+    ):
+        pairs.append((name, getattr(packet.rows.layout, name), getattr(requested.prepared.rows, name)))
+    for name in (
+        'node_root_span_positions', 'node_stages', 'parent_positions',
+        'child_offsets', 'child_positions', 'edge_digit_values', 'edge_digit_offsets',
+        'coefficient_node_positions', 'node_coefficient_offsets',
+    ):
+        pairs.append((name, getattr(reference.realized_topology.index, name), getattr(requested.topology.index, name)))
+    return {
+        'complete_row_count': complete.prepared.rows.addresses.shape[0],
+        'requested_row_count': source_positions.shape[0],
+        'realized_node_count': requested.topology.index.node_stages.shape[0],
+        'lowering_seconds': elapsed,
+        'additional_peak_allocated_bytes': extra_bytes,
+        'relations': [{
+            'name': name, 'reference_shape': list(left.shape), 'requested_shape': list(right.shape),
+            'unequal_scalars': int((left != right).sum()) if left.shape == right.shape else None,
+        } for name, left, right in pairs],
+    }
+
+
 @torch.no_grad()
 def measure(args):
     configuration = load_configuration(args.configuration).values
@@ -276,6 +323,9 @@ def measure(args):
                 value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
                 retain_terminal_source_form=False,
             ))
+            domain_correspondence = _requested_domain_correspondence(
+                population.plan, layout.complete, prepared.packed.encoder, session.device,
+            )
             encoding = prepare_task_basis_document_encoding(
                 model, prepared.packed)
             workspace = task_basis_document_execution_workspace(
@@ -431,6 +481,7 @@ def measure(args):
                 'natural_inputs': natural_inputs,
                 'source_identities': population.source_identities,
                 'patch_and_metadata_correspondence': correspondence,
+                'requested_domain_correspondence': domain_correspondence,
                 'metadata_token_counts': encoding.document.metadata_tokens.document_token_offsets.diff().cpu().tolist(),
                 'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
                 'decoder_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
