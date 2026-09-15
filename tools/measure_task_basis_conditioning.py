@@ -343,7 +343,6 @@ def measure(args):
         for coordinate in population.selection_coordinates:
             preparation_profile = torch.profiler.profile(
                 activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
-                profile_memory=True,
             ) if args.profile_preparation else nullcontext()
             with preparation_profile:
                 prepared = pack_task_basis_sources(prepare_task_basis_sources(
@@ -355,13 +354,28 @@ def measure(args):
                     retain_terminal_source_form=False,
                 ))
             preparation_operations = []
+            preparation_device_operations = []
+            preparation_aggregation_seconds = 0.0
             if args.profile_preparation:
-                preparation_operations = [{
-                    'operation': event.key, 'calls': event.count,
-                    'cpu_microseconds': event.cpu_time_total,
-                    'device_microseconds': event.device_time_total,
-                    'self_device_memory_bytes': event.self_device_memory_usage,
-                } for event in preparation_profile.key_averages()]
+                aggregation_started = perf_counter()
+                totals = {}
+                for event in preparation_profile.profiler.kineto_results.events():
+                    key = (str(event.device_type()), event.name())
+                    total = totals.setdefault(key, [0, 0])
+                    total[0] += 1
+                    total[1] += event.end_ns() - event.start_ns()
+                for (device_type, name), (calls, duration_ns) in totals.items():
+                    if device_type == 'DeviceType.CPU':
+                        preparation_operations.append({
+                            'operation': name, 'calls': calls,
+                            'cpu_microseconds': duration_ns / 1000,
+                        })
+                    else:
+                        preparation_device_operations.append({
+                            'device_type': device_type, 'operation': name,
+                            'calls': calls, 'device_microseconds': duration_ns / 1000,
+                        })
+                preparation_aggregation_seconds = perf_counter() - aggregation_started
             domain_correspondence = _requested_domain_correspondence(
                 population.plan, layout.complete, prepared.packed.encoder, session.device,
             )
@@ -528,6 +542,8 @@ def measure(args):
             reports.append({'source_member': population.member.name,
                 'selection': str(coordinate),
                 'preparation_operations': preparation_operations,
+                'preparation_device_operations': preparation_device_operations,
+                'preparation_aggregation_seconds': preparation_aggregation_seconds,
                 'document_count': document_count,
                 'natural_inputs': natural_inputs,
                 'source_identities': population.source_identities,

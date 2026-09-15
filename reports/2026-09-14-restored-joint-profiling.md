@@ -548,3 +548,40 @@ still no successful restored-mixture optimizer update establishing the requested
 training bandwidth. Evidence, comparison JSON and figures are retained under
 `figures/training_evidence/graph_boundary_before_20260915` and
 `figures/training_evidence/graph_boundary_after_20260915`.
+
+## Remove depth scans and host waits from support propagation
+
+`critical_refinement_field` scanned the whole node-stage column at every depth,
+materialized a `nonzero` child list, gathered values and parents, and scattered
+maxima. Boolean ancestor closure repeated the same depth loop; combining
+mandatory and requested closure also ran two closures in succession. The stage
+scan entered this file in `fad2e4c42` (2026-08-26, generalized causal refinement),
+and `c002324c8` subsequently centralized the empty-safe maximum-depth host read.
+The problem was the execution algorithm, not arbitrary support rank.
+
+`53ceeb1c` replaces both reductions with the shared header's
+`refinement_subtree_maximum`. Every original leaf starts one device lane.
+Its completed maximum is atomically contributed to its parent, then the lane
+decrements the parent's remaining-child count. Only the last child continues
+from that parent. Every edge is visited once; no lane polls or waits for another
+lane, and no host depth read, per-stage `nonzero`, or stage barrier remains.
+The leaf predicate reads immutable CSR offsets, not the mutable completion
+counter, so a late-starting internal-node lane cannot duplicate a continuation.
+The continuation uses int64 node positions (`4e17f62f`). Boolean closure uses
+integer atomics and restores Boolean storage at the boundary.
+
+The completion counter uses GPU-scope acquire/release atomics after publishing
+the parent maximum; the continuing lane bypasses L1 for that completed value.
+These memory-order and scope operands are explicit in the kernel. Their API
+semantics are documented by Triton's
+[atomic_add](https://triton-lang.org/main/python-api/generated/triton.language.atomic_add.html)
+and [atomic_max](https://triton-lang.org/main/python-api/generated/triton.language.atomic_max.html).
+This is a work-completion reduction over the existing forest, not an activation
+checkpoint, chunk scheduler, or change in field targets.
+
+Preparation profiling is opt-in only in `measure_task_basis_conditioning.py`
+(`--profile-preparation`). It retains operator counts, CPU/device time and
+allocation aggregates for the actual source preparation, without inserting a
+profiler or instrumentation into ordinary optimizer steps. Its timings include
+observer overhead and possible first-use compilation; they are not training
+bandwidth claims.
