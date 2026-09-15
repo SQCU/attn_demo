@@ -510,7 +510,7 @@ def measure(args):
                 'geometry_token_counts': encoding.document.metadata_tokens.geometry_token_counts.cpu().tolist(),
                 'selected_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
                 'decoder_patch_counts': encoding.document.patches.document_offsets.diff().cpu().tolist(),
-                'complete_row_counts': packet.complete_layout.rows.document_offsets.diff().cpu().tolist(),
+                'complete_row_counts': layout.complete.prepared.rows.document_offsets.diff().cpu().tolist(),
                 'stages': observation.records, 'reconstruction': arm_metrics})
             write_json_atomic(args.output/'context-sensitivity.json', {
                 'checkpoint': str(args.checkpoint), 'configuration': str(args.configuration),

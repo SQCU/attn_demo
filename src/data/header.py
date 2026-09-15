@@ -322,6 +322,7 @@ from .model_tensor_packets import (
     allocate_basis_autoembedding_packet,
     pack_basis_encoder_packets,
     task_basis_autoembedding_packet,
+    task_basis_coefficient_layout,
     task_basis_encoder_packet,
 )
 from .task_basis_types import (
@@ -723,6 +724,7 @@ __all__ = [
     "select_nodes",
     "select_compact_haar_task_basis_layout",
     "support_rms_log2_q16",
+    "task_basis_coefficient_layout",
     "task_basis_encoder_packet",
     "task_basis_population_normalized_document_error",
     "task_basis_support_energy_span_objective",

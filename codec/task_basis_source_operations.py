@@ -157,6 +157,7 @@ from src.data.header import (
     select_basis_layout_positions,
     select_basis_row_layout_positions,
     select_nodes,
+    task_basis_coefficient_layout,
     task_basis_encoder_packet,
     task_basis_autoembedding_packet,
     task_basis_coordinate_metric_relation,
@@ -2117,11 +2118,14 @@ def prepare_task_basis_sources(
             selected_values,
             selection.budget,
         )
+        coefficient_layout = task_basis_coefficient_layout(
+            complete_layout.prepared.rows, preconditioning,
+        )
         encoder = task_basis_encoder_packet(
             target,
             complete,
             rate_observations,
-            preconditioning,
+            coefficient_layout,
         )
         prepared_sources.append(_PreparedSource(
             TaskBasisSourceDocuments(
@@ -2129,6 +2133,7 @@ def prepare_task_basis_sources(
                 complete,
                 encoder,
                 TaskBasisTarget(
+                    coefficient_layout,
                     target.geometry,
                     target.rows.values.shape[1],
                     metric_baseline,
@@ -2438,7 +2443,7 @@ def _allocate_task_basis_metric_accumulator(
 
     documents = source_span.source
     target = documents.target
-    complete_layout = documents.encoder.complete_layout
+    complete_layout = documents.target.coefficient_layout
     source_case = documents.source.member.source_case
     source_plan = documents.source.plan
     match source_case, source_plan:
@@ -2681,7 +2686,7 @@ def accumulate_task_basis_metric_span_(
                     - route.source_complete_row_offsets[source_position]
                 )
                 local_layout = select_basis_layout_positions(
-                    source_span.source.encoder.complete_layout,
+                    source_span.source.target.coefficient_layout,
                     local_complete_positions,
                 )
                 _accumulate_task_basis_metric_span_(

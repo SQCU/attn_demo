@@ -11,6 +11,7 @@ if TYPE_CHECKING:
         PackedIntegerDescriptorRows,
     )
 
+    from .basis_rows import PackedBasisLayout
     from .dataset_service import DatasetDiscoveryConfig
     from .document_lowering import CompleteTaskBasisDocuments
     from .frozen_epsilon_ztc_model_artifact import (
@@ -149,7 +150,9 @@ class TaskBasisSource(NamedTuple):
 
 
 class TaskBasisTarget(NamedTuple):
-    """Compact complete-target facts retained for terminal evaluation."""
+    """Source-side coefficient domain and facts for terminal evaluation."""
+
+    coefficient_layout: PackedBasisLayout
 
     geometry: PackedIntegerDescriptorRows
     scalar_capacity: int

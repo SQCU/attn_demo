@@ -170,7 +170,7 @@ def _pack_graph_field_values(
     )
 
 
-def _complete_basis_layout(
+def task_basis_coefficient_layout(
     rows: PackedBasisRowLayout,
     coefficient_preconditioning: PackedCoefficientPreconditioning,
 ) -> PackedBasisLayout:
@@ -220,7 +220,7 @@ def task_basis_encoder_packet(
     documents: SelectedTaskBasisDocuments,
     complete: CompleteTaskBasisDocuments,
     rate_observations: PackedBasisRateObservations,
-    coefficient_preconditioning: PackedCoefficientPreconditioning,
+    coefficient_layout: PackedBasisLayout,
 ) -> "BasisEncoderTensorPacket":
     """Apply graph-stage projection scatter in the one packet construction."""
 
@@ -243,17 +243,13 @@ def task_basis_encoder_packet(
         complete_topology,
         documents.realized_topology,
     )
-    complete_layout = _complete_basis_layout(
-        complete.layout.prepared.rows,
-        coefficient_preconditioning,
-    )
     return BasisEncoderTensorPacket(
         rows=rows,
         content_layout=select_basis_layout_rows(
-            complete_layout,
+            coefficient_layout,
             rows,
         ),
-        complete_layout=complete_layout,
+        complete_row_count=coefficient_layout.rows.addresses.shape[0],
         metadata_img=documents.geometry,
         intrinsic_sparsity=intrinsic,
         realized_sparsity=realized,
@@ -268,16 +264,15 @@ class BasisEncoderTensorPacket(NamedTuple):
     ``values`` only at its ordinary H-rank coefficient projection boundary.
     Standalone autoembedding composes the live rectangle of the configured
     Torch-BF16 production affine parameters, so neither packet makes source
-    storage scale with model hidden rank. ``content_layout`` and
-    ``complete_layout`` are selections of one source-owned complete relation:
-    the former aligns both encoder and decoder rows; the latter retains the
-    complete reporting domain.  Both reuse one compact population-sigma relation.  They
-    are never tokenized and are not another header span.
+    storage scale with model hidden rank. ``content_layout`` aligns encoder,
+    decoder, and loss rows with the source-owned coefficient relation.
+    ``complete_row_count`` sizes the source graph coefficient namespace;
+    the complete reporting layout remains in the source-side target.
     """
 
     rows: PackedBasisRows
     content_layout: PackedBasisLayout
-    complete_layout: PackedBasisLayout
+    complete_row_count: int
     metadata_img: PackedIntegerDescriptorRows
     intrinsic_sparsity: PackedBasisGraphField
     realized_sparsity: PackedBasisGraphField
@@ -484,14 +479,14 @@ def pack_basis_encoder_packets(
 
     match packets:
         case (packet,):
-            complete_row_count = packet.complete_layout.rows.addresses.shape[0]
+            complete_row_count = packet.complete_row_count
             return PackedBasisEncoderPackets(
                 encoder=packet,
                 complete_row_route=PackedBasisCompleteRowRoute(
                     source_complete_row_offsets=torch.as_tensor(
                         (0, complete_row_count),
                         dtype=torch.int64,
-                        device=packet.complete_layout.rows.addresses.device,
+                        device=packet.rows.values.device,
                     ),
                     selected_membership=index_basis_complete_row_members(
                         packet.content_layout.complete_row_storage_positions
@@ -501,7 +496,7 @@ def pack_basis_encoder_packets(
         case _:
             pass
 
-    complete_layouts = tuple(packet.complete_layout for packet in packets)
+    content_layouts = tuple(packet.content_layout for packet in packets)
     intrinsic_fields = tuple(packet.intrinsic_sparsity for packet in packets)
     realized_fields = tuple(packet.realized_sparsity for packet in packets)
     root_sizes = tuple(
@@ -512,18 +507,18 @@ def pack_basis_encoder_packets(
         field.index.node_stages.shape[0] for field in intrinsic_fields
     )
     complete_row_sizes = tuple(
-        layout.rows.addresses.shape[0] for layout in complete_layouts
+        packet.complete_row_count for packet in packets
     )
     document_sizes = tuple(
         layout.rows.document_offsets.shape[0] - 1
-        for layout in complete_layouts
+        for layout in content_layouts
     )
     root_bases = leading_bases(root_sizes)
     node_bases = leading_bases(original_node_namespace_sizes)
     complete_row_bases = leading_bases(complete_row_sizes)
     document_bases = leading_bases(document_sizes)
     population, population_bases = _pack_population_sigma(tuple(
-        layout.population_sigma for layout in complete_layouts
+        layout.population_sigma for layout in content_layouts
     ))
     metadata_width = max(
         packet.metadata_img.values.shape[1] for packet in packets
@@ -534,19 +529,6 @@ def pack_basis_encoder_packets(
         node_bases,
         document_bases,
     )
-    packed_complete_rows = pack_basis_row_layouts(
-        tuple(layout.rows for layout in complete_layouts),
-        root_bases,
-        node_bases,
-        document_bases,
-    )
-    packed_complete_layout = _pack_basis_layouts(
-        complete_layouts,
-        packed_complete_rows,
-        complete_row_bases,
-        population,
-        population_bases,
-    )
     packed_refinement_index = pack_product_refinement_indices(
         tuple(field.index for field in intrinsic_fields),
         original_node_namespace_sizes=original_node_namespace_sizes,
@@ -554,11 +536,14 @@ def pack_basis_encoder_packets(
     )
     encoder = packets[0]._replace(
         rows=packed_rows,
-        content_layout=select_basis_layout_rows(
-            packed_complete_layout,
-            packed_rows,
+        content_layout=_pack_basis_layouts(
+            content_layouts,
+            packed_rows.layout,
+            complete_row_bases,
+            population,
+            population_bases,
         ),
-        complete_layout=packed_complete_layout,
+        complete_row_count=sum(complete_row_sizes),
         metadata_img=packets[0].metadata_img._replace(
             values=torch.cat(
                 tuple(
@@ -607,7 +592,7 @@ def pack_basis_encoder_packets(
             source_complete_row_offsets=torch.as_tensor(
                 (*complete_row_bases, sum(complete_row_sizes)),
                 dtype=torch.int64,
-                device=encoder.complete_layout.rows.addresses.device,
+                device=encoder.rows.values.device,
             ),
             selected_membership=index_basis_complete_row_members(
                 encoder.content_layout.complete_row_storage_positions
@@ -627,5 +612,6 @@ __all__ = [
     "allocate_basis_autoembedding_packet",
     "pack_basis_encoder_packets",
     "task_basis_autoembedding_packet",
+    "task_basis_coefficient_layout",
     "task_basis_encoder_packet",
 ]
