@@ -902,42 +902,6 @@ def _unrank_haar_coordinates(
         )
     return result
 
-def unrank_haar_rows(
-    layout: PackedCompactHaarTaskBasisLayout,
-    documents: torch.Tensor,
-    complete_row_positions: torch.Tensor,
-) -> TaskBasisLayoutSelection:
-    """Publish a complete row product only for a complete-row consumer."""
-
-    addresses, stages = _unrank_haar_coordinates(layout, documents, complete_row_positions)
-    root_span_positions = _haar_row_roots(
-        layout, documents, addresses, stages
-    )
-    storage_positions = (
-        layout.document_row_offsets.index_select(0, documents)
-        + complete_row_positions
-    )
-    return TaskBasisLayoutSelection(
-        rows=PackedBasisRowLayout(
-            addresses=addresses,
-            root_span_positions=root_span_positions,
-            refinement_stages=stages,
-            refinement_node_positions=storage_positions,
-            complete_row_positions=complete_row_positions,
-            valid_counts=layout.runtime_scalar_counts.index_select(0, documents),
-            document_ids=documents,
-            document_offsets=exclusive_prefix_offsets(torch.bincount(
-                documents,
-                minlength=layout.runtime_scalar_counts.shape[0],
-            )),
-            document_maximum_refinement_stages=(
-                layout.blocks.document_maximum_refinement_stages
-            ),
-        ),
-        complete_row_storage_positions=storage_positions,
-    )
-
-
 class _HaarPath(NamedTuple):
     """Canonical rows and the race rank that first activates each path."""
 
@@ -1171,22 +1135,19 @@ def compile_explicit_haar_task_basis_layout(
     document_count = layout.source_shapes.shape[0]
     document_row_counts = layout.document_row_offsets.diff()
     documents = torch.repeat_interleave(document_row_counts)
-    global_complete_positions = torch.arange(
+    complete_row_positions = torch.arange(
         documents.shape[0],
         dtype=torch.int64,
         device=device,
-    )
-    complete_row_positions = global_complete_positions - (
+    ) - (
         layout.document_row_offsets.index_select(0, documents)
     )
-    unranked = unrank_haar_rows(
+    addresses, stages = _unrank_haar_coordinates(
         layout,
         documents,
         complete_row_positions,
     )
-    rows = unranked.rows
-    addresses = rows.addresses
-    stages = rows.refinement_stages
+    root_span_positions = _haar_row_roots(layout, documents, addresses, stages)
     axis_stage_counts = layout.axis_stage_counts
     occupied_axis_stages = torch.minimum(
         stages[:, None],
@@ -1200,6 +1161,7 @@ def compile_explicit_haar_task_basis_layout(
         addresses[:, 1:3],
         refinement_extents - 1,
     )
+    del documents, complete_row_positions, occupied_axis_stages, refinement_extents
 
     declared_refinement_extents = layout.axis_refinement_extents
     stage_counts = layout.blocks.document_maximum_refinement_stages
@@ -1349,7 +1311,7 @@ def compile_explicit_haar_task_basis_layout(
             dtype=torch.int64,
             device=device,
         ),
-        root_span_positions=rows.root_span_positions,
+        root_span_positions=root_span_positions,
         refinement_stages=stages,
         document_offsets=layout.document_row_offsets,
         runtime_scalar_counts=layout.runtime_scalar_counts,
@@ -1379,5 +1341,4 @@ __all__ = [
     "compile_compact_haar_task_basis_layout",
     "compile_explicit_haar_task_basis_layout",
     "select_compact_haar_task_basis_layout",
-    "unrank_haar_rows",
 ]

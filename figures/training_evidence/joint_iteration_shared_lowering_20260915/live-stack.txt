@@ -1,0 +1,20 @@
+Process 859127: .venv/bin/python tools/run_sit_task_basis_training.py configs/joint_iteration_shared_lowering_20260915.json
+Python v3.12.3 (/usr/bin/python3.12)
+
+Thread 859127 (active): "MainThread"
+    product_to (src/data/tensor_product.py:52)
+    compile_audio_frame (src/data/audio_chirplet_analysis.py:1042)
+    plan_audio_chirplet_source (src/data/audio_chirplet_autoencoding.py:314)
+    plan_task_basis_source (codec/task_basis_source_operations.py:746)
+    _plan_cover (codec/task_basis_source_operations.py:316)
+    <genexpr> (codec/task_basis_source_operations.py:343)
+    plan_covers (codec/task_basis_source_operations.py:342)
+    train (train_sit_task_basis.py:497)
+    run_task_basis_training (run_sit_task_basis_training.py:30)
+    main (run_sit_task_basis_training.py:44)
+    <module> (run_sit_task_basis_training.py:49)
+Thread 859271 (idle): "ThreadPoolExecutor-1_0"
+    _worker (concurrent/futures/thread.py:89)
+    run (threading.py:1010)
+    _bootstrap_inner (threading.py:1073)
+    _bootstrap (threading.py:1030)

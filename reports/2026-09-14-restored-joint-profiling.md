@@ -126,3 +126,19 @@ row expansion, complete graph and complete decoder patch relation still
 exist. Eliminating those dependencies is outstanding; moving an expansion
 into a shared module does not satisfy that requirement, and removing full
 target rows or reducing TinyStories content would change the task.
+
+Runtime `38257807` exercised `75313474` on the unchanged joint workload.
+It passed the former address-sort allocation and failed allocating
+`previous_node_positions_by_coefficient` in the shared graph constructor:
+3.37 GiB requested, 109.78 GiB process memory, 101.55 GiB PyTorch allocated.
+This is evidence that the former failure site was removed, not a completed
+training update or a throughput improvement.
+
+The next deletion removes `unrank_haar_rows`, its only caller, and its header
+export. Complete preparation had built a full `TaskBasisLayoutSelection`
+solely to extract addresses, stages and roots, retaining unused full-population
+validity, identity and storage-position columns while the shared lowerer built
+the actual row relation again. It now uses `_unrank_haar_coordinates` and
+`_haar_row_roots`, the same owners used by compact selection, and releases
+ordinal and refinement scratch before graph lowering. There is no replacement
+row-packet wrapper or alternate unranking algorithm.

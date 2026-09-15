@@ -427,7 +427,6 @@ from .haar_coefficient_source import (
     compile_compact_haar_task_basis_layout,
     compile_explicit_haar_task_basis_layout,
     select_compact_haar_task_basis_layout,
-    unrank_haar_rows,
 )
 
 
@@ -724,7 +723,6 @@ __all__ = [
     "select_activation_rank_node_budget",
     "select_nodes",
     "select_compact_haar_task_basis_layout",
-    "unrank_haar_rows",
     "support_rms_log2_q16",
     "task_basis_encoder_packet",
     "task_basis_population_normalized_span_error",
