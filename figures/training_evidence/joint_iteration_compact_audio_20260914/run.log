@@ -1,0 +1,64 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+Traceback (most recent call last):
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/run_sit_task_basis_training.py", line 49, in <module>
+    main()
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/run_sit_task_basis_training.py", line 44, in main
+    print(run_task_basis_training(load_configuration(arguments.configuration)))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/run_sit_task_basis_training.py", line 30, in run_task_basis_training
+    train_autoencoder(loaded_configuration)
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/tools/train_sit_task_basis.py", line 497, in train
+    cover_plans = plan_covers(
+                  ^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 342, in plan_covers
+    planned_covers = tuple(
+                     ^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 343, in <genexpr>
+    _plan_cover(
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 316, in _plan_cover
+    planned = plan_task_basis_source(
+              ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/codec/task_basis_source_operations.py", line 746, in plan_task_basis_source
+    return plan_audio_chirplet_source(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_autoencoding.py", line 314, in plan_audio_chirplet_source
+    compilation = compile_audio_frame(
+                  ^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_chirplet_analysis.py", line 1020, in compile_audio_frame
+    return product_to(compilation, target_device)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 69, in product_to
+    return cast(_TensorProduct, transfer(product))
+                                ^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 61, in transfer
+    result = type(named)(*(transfer(item) for item in named))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 61, in <genexpr>
+    result = type(named)(*(transfer(item) for item in named))
+                           ^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 61, in transfer
+    result = type(named)(*(transfer(item) for item in named))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 61, in <genexpr>
+    result = type(named)(*(transfer(item) for item in named))
+                           ^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 63, in transfer
+    result = tuple(transfer(item) for item in values)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 63, in <genexpr>
+    result = tuple(transfer(item) for item in values)
+                   ^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 61, in transfer
+    result = type(named)(*(transfer(item) for item in named))
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 61, in <genexpr>
+    result = type(named)(*(transfer(item) for item in named))
+                           ^^^^^^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/tensor_product.py", line 56, in transfer
+    identity = id(value)
+               ^^^^^^^^^
+  File "/home/bigboi/attn_demo-runtime-490eb640-B5tjsH/.venv/lib/python3.12/site-packages/filelock/_api.py", line 1782, in _audit_fork_safety
+    def _audit_fork_safety(  # pragma: no cover - CPython disables tracing while Python audit hooks run
+    
+KeyboardInterrupt
