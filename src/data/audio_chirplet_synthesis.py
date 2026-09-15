@@ -11,6 +11,7 @@ from . import basis_geometry as geometry_schema
 from .audio_chirplet_frame import (
     audio_chirplet_root_time_extent,
     audio_window_pyramid_keys,
+    audio_window_sample_positions,
     compile_audio_chirplet_window_support,
     compile_audio_window_plan,
 )
@@ -274,6 +275,11 @@ def allocate_audio_chirplet_synthesis_accumulator(
             )
             pyramid = product_to(cpu_pyramid, denominator.device)
             support = pyramid.support
+            samples = audio_window_sample_positions(
+                support,
+                torch.arange(support.window_ordinals.shape[0], device=denominator.device),
+                functional.sample_counts[document:document + 1],
+            )
             window = audio_chirplet_window_values(
                 length,
                 support.window_law_identifier,
@@ -281,15 +287,15 @@ def allocate_audio_chirplet_synthesis_accumulator(
             )
             output_positions = (
                 output_offsets[document]
-                + support.local_samples.clamp_min(0).minimum(
+                + samples.local_samples.clamp_min(0).minimum(
                     functional.sample_counts[document] - 1
                 )
             )
             denominator.index_add_(
                 0,
-                output_positions[support.source_live],
-                window.square()[None, :].expand_as(support.source_live)[
-                    support.source_live
+                output_positions[samples.source_live],
+                window.square()[None, :].expand_as(samples.source_live)[
+                    samples.source_live
                 ],
             )
             for generator, pyramid_key in zip(
@@ -327,7 +333,7 @@ def allocate_audio_chirplet_synthesis_accumulator(
                     leaf_end=leaf_count + group_leaf_count,
                     length=length,
                     window_count=window_count,
-                    source_live=support.source_live,
+                    source_live=samples.source_live,
                     output_positions=output_positions,
                     dual_values=(
                         audio_chirplet_demodulations(

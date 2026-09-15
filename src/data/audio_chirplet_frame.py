@@ -26,8 +26,6 @@ class AudioWindowSupport(NamedTuple):
     window_offsets: torch.Tensor
     window_documents: torch.Tensor
     window_ordinals: torch.Tensor
-    local_samples: torch.Tensor
-    source_live: torch.Tensor
     root_epochs: torch.Tensor
     time_coordinates: torch.Tensor
     assigned_rate_indices: torch.Tensor
@@ -41,6 +39,31 @@ class AudioWindowBlock(NamedTuple):
     coefficient_positions: torch.Tensor
     frequency_positions: torch.Tensor
     pyramid: FiniteProductPyramidStructure
+
+
+class WindowSamplePositions(NamedTuple):
+    local_samples: torch.Tensor
+    source_live: torch.Tensor
+
+
+def audio_window_sample_positions(
+    support: AudioWindowSupport,
+    window_positions: torch.Tensor,
+    sample_counts: torch.Tensor,
+) -> WindowSamplePositions:
+    """Lower requested window ordinals to samples at acquisition/synthesis."""
+
+    ordinals = support.window_ordinals.index_select(0, window_positions)
+    documents = support.window_documents.index_select(0, window_positions)
+    local_samples = (
+        support.first_window_start
+        + ordinals[:, None] * support.hop
+        + torch.arange(support.length, device=ordinals.device)[None, :]
+    )
+    return WindowSamplePositions(
+        local_samples,
+        (local_samples >= 0) & (local_samples < sample_counts.index_select(0, documents)[:, None]),
+    )
 
 
 class AudioWindowPlan(NamedTuple):
@@ -116,15 +139,6 @@ def compile_audio_chirplet_window_support(
         )
         - window_offsets.index_select(0, window_documents)
     )
-    local_samples = (
-        first_window_start
-        + window_ordinals[:, None] * hop
-        + torch.arange(length, device=geometry.domain_extents.device)[None, :]
-    )
-    source_live = (local_samples >= 0) & (
-        local_samples
-        < sample_counts.index_select(0, window_documents)[:, None]
-    )
     availability_samples = first_window_start + window_ordinals * hop + length
     root_epochs = torch.div(
         availability_samples - 1,
@@ -145,8 +159,6 @@ def compile_audio_chirplet_window_support(
         window_offsets,
         window_documents,
         window_ordinals,
-        local_samples,
-        source_live,
         root_epochs,
         time_coordinates,
         audio_chirplet_assigned_rate_indices(
@@ -265,6 +277,7 @@ def compile_audio_window_plan(
 __all__ = [
     "audio_chirplet_root_time_extent",
     "audio_window_pyramid_keys",
+    "audio_window_sample_positions",
     "compile_audio_window_plan",
     "compile_audio_chirplet_window_support",
 ]

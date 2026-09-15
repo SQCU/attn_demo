@@ -27,6 +27,7 @@ from .audio_chirplet_frame import (
     AudioWindowSupport,
     audio_chirplet_root_time_extent,
     audio_window_pyramid_keys,
+    audio_window_sample_positions,
     compile_audio_chirplet_window_support,
     compile_audio_window_plan,
 )
@@ -509,12 +510,6 @@ def _pack_audio_window_plans(
             ),
             window_ordinals=torch.cat(
                 tuple(item.window_ordinals for item in supports)
-            ),
-            local_samples=torch.cat(
-                tuple(item.local_samples for item in supports)
-            ),
-            source_live=torch.cat(
-                tuple(item.source_live for item in supports)
             ),
             root_epochs=torch.cat(
                 tuple(item.root_epochs for item in supports)
@@ -1144,15 +1139,13 @@ def compile_audio_pcm_request(
             sorted=True,
             return_inverse=True,
         )
-        window_live = support.source_live.index_select(
-            0,
+        samples = audio_window_sample_positions(
+            support,
             window_positions,
-        ).reshape(-1)
-        window_live_positions = torch.nonzero(window_live).flatten()
-        local_samples = support.local_samples.index_select(
-            0,
-            window_positions,
-        ).reshape(-1)
+            plan.structure.geometry.domain_extents[:, 0],
+        )
+        window_live_positions = torch.nonzero(samples.source_live.reshape(-1)).flatten()
+        local_samples = samples.local_samples.reshape(-1)
         window_documents = support.window_documents.index_select(
             0, window_positions
         )
