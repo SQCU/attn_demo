@@ -87,13 +87,6 @@ class PreparedEpsilonZTCRelation(NamedTuple):
     targets: PackedEpsilonZTCTargets
 
 
-def _node_document_ids(index: ProductRefinementIndex) -> torch.Tensor:
-    return index.root_spans.document_ids.index_select(
-        0,
-        index.node_root_span_positions,
-    )
-
-
 def _present_node_mask(
     index: ProductRefinementIndex,
     realized: PackedBasisGraphField,
@@ -238,7 +231,6 @@ def prepare_epsilon_ztc_inference_relation(
     """
 
     document_count = coefficient_document_offsets.shape[0] - 1
-    node_documents = _node_document_ids(index)
     child_nodes = index.child_positions.index_select(
         0,
         candidate_edge_positions,
@@ -248,7 +240,15 @@ def prepare_epsilon_ztc_inference_relation(
         candidate_edge_positions
         - index.child_offsets.index_select(0, selected_parents)
     )
-    node_count = index.node_stages.shape[0]
+    # Zero-event nodes cannot change the induced event prefix. Retain only
+    # coefficient owners and candidate parents, in their existing causal order.
+    event_nodes = torch.unique(torch.cat((coefficient_node_positions, selected_parents)), sorted=True)
+    node_documents = index.root_spans.document_ids.index_select(
+        0, index.node_root_span_positions.index_select(0, event_nodes),
+    )
+    coefficient_node_positions = torch.searchsorted(event_nodes, coefficient_node_positions)
+    selected_parents = torch.searchsorted(event_nodes, selected_parents)
+    node_count = event_nodes.shape[0]
     coefficient_counts_by_node = torch.bincount(
         coefficient_node_positions,
         minlength=node_count,
@@ -301,17 +301,9 @@ def prepare_epsilon_ztc_inference_relation(
         coefficient_sequence_positions,
     )
 
-    coefficient_prefix_limits = coefficient_counts_by_node.cumsum(0)
-    coefficient_prefix_offsets = exclusive_prefix_offsets(
-        coefficient_counts_by_node
-    )[:-1]
+    coefficient_prefix_limits = physical_coefficient_offsets[1:]
     document_coefficient_bases = _first_offsets_by_document(
-        torch.cat(
-            (
-                coefficient_prefix_offsets,
-                coefficient_prefix_limits[-1:],
-            )
-        ),
+        physical_coefficient_offsets,
         node_documents,
         document_count,
     )
