@@ -224,3 +224,16 @@ digits. The correction carries those physical strides, as well as source
 coordinate, offset and stage strides, into both fused kernels. The failed
 run's timings are not valid performance gains. No full training run used
 that erroneous fused revision.
+
+Runtime `0885156a` corrects the stride handling, composes the edge permutation
+once and gathers packed digits without per-digit owner/index tables. Its
+`corrected.json` reproduces all seven baseline layout hashes exactly.
+`corrected-comparison.json` retains the measurements. Lowering seconds changed
+from 0.257 to 0.164 (TinyStories), 0.315 to 0.198 (Animatrix), 0.306 to 0.196
+(Utena), 0.598 to 0.424 (audio), 0.144 to 0.085 (motion), and 0.140 to 0.087
+(pulse echo). First-use Dragon lowering increased from 0.866 to 1.304 seconds;
+this call includes compilation of the new kernels. These are complete-case
+population diagnostics, not steady-state training-update timings.
+Peak allocated memory changed from 753 to 446 MB for Animatrix and 765 to
+454 MB for Utena (decimal MB). The full 320/640-document run remains the
+training-performance criterion.
