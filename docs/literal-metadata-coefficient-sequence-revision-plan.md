@@ -799,7 +799,7 @@ The coefficient boundary is
 
 ```text
 x = S(z)                                      (* D live parameter lanes *)
-g = sqrt(H / D)                               (* declared affine fan-in gain *)
+g = (H / D) ** gain_exponent                   (* base exponent is 0.5 *)
 h = W_embed[p(s)][:, :D] (g*x) + b_embed[p(s)]
 ```
 
@@ -807,7 +807,7 @@ The decoder emits one normalized patch and gathers precisely those same
 source rows before applying each row's matching population `c_out`:
 
 ```text
-x_hat = W_unembed[p(s)][:D, :] h_decoder + b_unembed[p(s)][:D]
+x_hat = (W_unembed[p(s)][:D, :] h_decoder + b_unembed[p(s)][:D]) / g
 z_hat_j = x_hat[slot_j*C : (slot_j+1)*C]
 c_hat_j = sigma_j * z_hat_j
 ```
@@ -817,8 +817,17 @@ rectangles rather than an H-wide zero extension. `g` belongs to the
 learned affine's fan-in realization, not population `c_in` or `c_out`. The
 embedding and unembedding weights are independently learned; matching slot
 and population foreign keys does not assert that their matrix product is the
-identity. For backbone-free autoembedding the actual linear part is
-`g * W_unembed[:D, :] @ W_embed[:, :D]`, with both affine biases retained.
+identity. For backbone-free autoembedding the reciprocal gains cancel: the
+linear part is `W_unembed[:D, :] @ W_embed[:, :D]` and the intercept is
+`(W_unembed[:D, :] @ b_embed + b_unembed[:D]) / g`. Execute the composed map
+without streaming values through two cancelling scale operations. Its
+parameter gradient scales the intercept contribution by `1/g` as well.
+
+A one-sided width-dependent gain is not this law. For D=8 and D=24 at H=512,
+an unembedding with no reciprocal gain would require the same overlapping
+matrix-product block to equal both `I/8` and `I/sqrt(512/24)` to reproduce
+inputs. No fixed pair of affine matrices can meet both requirements. The
+paired law leaves the same identity target at every declared codomain width.
 
 Finite sources may configure the realized sigma by an exact sparse class/band
 table. An open-resolution source supplies a scale-covariant factor and a

@@ -7,7 +7,7 @@ import triton.language as tl
 
 @triton.jit(do_not_specialize=["row_count"])
 def _row_affine_kernel(
-    values, families, affines, output, row_count,
+    values, families, affines, intercept_gains, output, row_count,
     LANES: tl.constexpr, TRANSPOSE: tl.constexpr,
     ROWS: tl.constexpr, COLUMNS: tl.constexpr,
 ):
@@ -26,16 +26,17 @@ def _row_affine_kernel(
         weight = tl.load(affines + address, live, other=0).to(tl.float32)
         accumulator += value[:, None].to(tl.float32) * weight
     if not TRANSPOSE:
-        accumulator += tl.load(
+        intercept = tl.load(
             affines + base + columns[None, :] * (LANES + 1) + LANES,
             live, other=0,
         ).to(tl.float32)
+        accumulator += intercept * tl.load(intercept_gains + rows, rows < row_count, other=0)[:, None]
     tl.store(output + rows[:, None] * LANES + columns[None, :], accumulator, live)
 
 
 @triton.jit(do_not_specialize=["row_count"])
 def _row_affine_parameter_gradient_kernel(
-    values, families, output_gradient, affine_gradient, row_count,
+    values, families, intercept_gains, output_gradient, affine_gradient, row_count,
     LANES: tl.constexpr, ROWS: tl.constexpr, PARAMETERS: tl.constexpr,
 ):
     """Reduce disjoint packed row tiles into the small FP32 affine gradient."""
@@ -52,7 +53,8 @@ def _row_affine_parameter_gradient_kernel(
         values + rows[:, None] * LANES + input_lane[None, :],
         live & (input_lane[None, :] < LANES), other=0,
     ).to(tl.float32)
-    value = tl.where(input_lane[None, :] == LANES, 1.0, value)
+    gain = tl.load(intercept_gains + rows, live_rows, other=0)
+    value = tl.where(input_lane[None, :] == LANES, gain[:, None], value)
     gradient = tl.load(
         output_gradient + rows[:, None] * LANES + output_lane[None, :],
         live, other=0,
@@ -66,20 +68,20 @@ def _row_affine_parameter_gradient_kernel(
 
 class _RowAffines(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, values, families, affines):
+    def forward(ctx, values, families, affines, intercept_gains):
         rows, lanes = values.shape
         output = torch.empty_like(values)
         if rows:
             _row_affine_kernel[(triton.cdiv(rows, 128), triton.cdiv(lanes, 16))](
-                values, families, affines, output, rows,
+                values, families, affines, intercept_gains, output, rows,
                 LANES=lanes, TRANSPOSE=False, ROWS=128, COLUMNS=16,
             )
-        ctx.save_for_backward(values, families, affines)
+        ctx.save_for_backward(values, families, affines, intercept_gains)
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
-        values, families, affines = ctx.saved_tensors
+        values, families, affines, intercept_gains = ctx.saved_tensors
         rows, lanes = values.shape
         output_gradient = output_gradient.contiguous()
         values_gradient = None
@@ -88,7 +90,7 @@ class _RowAffines(torch.autograd.Function):
             values_gradient = torch.empty_like(values)
             if rows:
                 _row_affine_kernel[(triton.cdiv(rows, 128), triton.cdiv(lanes, 16))](
-                    output_gradient, families, affines, values_gradient, rows,
+                    output_gradient, families, affines, intercept_gains, values_gradient, rows,
                     LANES=lanes, TRANSPOSE=True, ROWS=128, COLUMNS=16,
                 )
         if ctx.needs_input_grad[2]:
@@ -98,17 +100,18 @@ class _RowAffines(torch.autograd.Function):
                     triton.cdiv(rows, 256), triton.cdiv(lanes * (lanes + 1), 16),
                     affines.shape[0],
                 )](
-                    values, families, output_gradient, affine_gradient, rows,
+                    values, families, intercept_gains, output_gradient, affine_gradient, rows,
                     LANES=lanes, ROWS=256, PARAMETERS=16,
                 )
             affine_gradient = affine_gradient.to(affines.dtype)
-        return values_gradient, None, affine_gradient
+        return values_gradient, None, affine_gradient, None
 
 
 def apply_coefficient_row_affines(
     values: torch.Tensor,
     projection_family_ids: torch.Tensor,
     affines: torch.Tensor,
+    intercept_gains: torch.Tensor,
 ) -> torch.Tensor:
     """Apply the realized per-family C-by-(C+1) product to each packed row.
 
@@ -119,5 +122,5 @@ def apply_coefficient_row_affines(
     """
 
     return _RowAffines.apply(
-        values.contiguous(), projection_family_ids.contiguous(), affines.contiguous(),
+        values.contiguous(), projection_family_ids.contiguous(), affines.contiguous(), intercept_gains.contiguous(),
     )

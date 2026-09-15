@@ -50,7 +50,7 @@ from src.data.header import (
     select_basis_layout_positions,
     task_basis_autoembedding_packet,
 )
-from .coefficient_projection import autoembed_coefficient_row_live_prefixes, coefficient_projection_input
+from .coefficient_projection import autoembed_coefficient_row_live_prefixes, scale_coefficient_projection
 from .packed_causal_transformer import (
     PackedCausalSpan,
     PackedCausalTransformerWorkspace,
@@ -220,8 +220,9 @@ def embed_task_basis_rows(
         0, patches.row_offsets.index_select(0, patch_positions),
     ) * patches.coefficients_per_patch
     return _project_basis_rows(
-        coefficient_projection_input(packed, input_lane_counts,
-                                     model.encoder.coarsest_basis_row_embedding.weight.shape[1]),
+        scale_coefficient_projection(packed, input_lane_counts,
+                                     model.encoder.coarsest_basis_row_embedding.weight.shape[1],
+                                     model.config.coefficient_projection_gain_exponent),
         patches.projection_family_ids.index_select(0, patch_positions),
         model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
@@ -254,8 +255,9 @@ def _embed_task_basis_row_values(
         values.shape[0], model.config.coefficients_per_patch,
     )
     return _project_basis_rows(
-        coefficient_projection_input(packed, valid_counts * model.config.coefficients_per_patch,
-                                     model.encoder.coarsest_basis_row_embedding.weight.shape[1]),
+        scale_coefficient_projection(packed, valid_counts * model.config.coefficients_per_patch,
+                                     model.encoder.coarsest_basis_row_embedding.weight.shape[1],
+                                     model.config.coefficient_projection_gain_exponent),
         projection_family_ids, model.encoder.coarsest_basis_row_embedding,
         model.encoder.refined_basis_row_embedding, model.config.hidden_dim,
     )
@@ -318,6 +320,7 @@ def execute_task_basis_autoembedding(
         model.encoder.refined_basis_row_embedding,
         model.decoder.coarsest_basis_row_unembedding,
         model.decoder.refined_basis_row_unembedding,
+        model.config.coefficient_projection_gain_exponent,
     )
     return TaskBasisNormalizedSpanExecution(
         packet=packet,
@@ -326,6 +329,28 @@ def execute_task_basis_autoembedding(
             normalized, packet.valid_counts, patches.row_patch_positions,
             patches.row_slots, patches.coefficients_per_patch,
         ).to(torch.float32),
+    )
+
+
+def unembed_task_basis_rows(
+    model: "TaskBasisSpectralTokenizer",
+    states: torch.Tensor,
+    projection_family_ids: torch.Tensor,
+    input_lane_counts: torch.Tensor,
+    output_lane_count: int,
+) -> torch.Tensor:
+    """Apply the shared production unembedding and reciprocal lane gain."""
+
+    projected = _project_basis_rows(
+        states, projection_family_ids,
+        model.decoder.coarsest_basis_row_unembedding,
+        model.decoder.refined_basis_row_unembedding,
+        output_lane_count,
+    )
+    return scale_coefficient_projection(
+        projected, input_lane_counts,
+        model.encoder.coarsest_basis_row_embedding.weight.shape[1],
+        -model.config.coefficient_projection_gain_exponent,
     )
 
 
@@ -1352,11 +1377,13 @@ def decode_task_basis_document_span(
         prepared.patches, patch_positions,
     )
     owned_layout = select_basis_layout_positions(complete_layout, coefficient_positions)
-    normalized = _project_basis_rows(
+    normalized = unembed_task_basis_rows(
+        model,
         owned_hidden.to(model.decoder.coarsest_basis_row_unembedding.weight.dtype),
         prepared.patches.projection_family_ids.index_select(0, patch_positions),
-        model.decoder.coarsest_basis_row_unembedding,
-        model.decoder.refined_basis_row_unembedding,
+        complete_layout.rows.valid_counts.index_select(
+            0, prepared.patches.row_offsets.index_select(0, patch_positions),
+        ) * model.config.coefficients_per_patch,
         prepared.value_scalar_capacity * model.config.coefficients_per_patch,
     )
     normalized_values = unpack_coefficient_patch_values(
@@ -1614,6 +1641,7 @@ __all__ = [
     "decode_task_basis_document_span",
     "decode_task_basis_geometry",
     "embed_task_basis_rows",
+    "unembed_task_basis_rows",
     "encode_epsilon_ztc_geometry",
     "encode_epsilon_ztc_span",
     "encode_task_basis_content_dependencies",

@@ -15,6 +15,7 @@
     "hidden_dim": 512,
     "latent_dim": 512,
     "coefficients_per_patch": 8,
+    "coefficient_projection_gain_exponent": 0.5,
     "coefficient_support_energy": {
       "weight": 1.0,
       "relative_epsilons": [

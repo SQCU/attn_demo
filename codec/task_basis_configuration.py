@@ -183,6 +183,7 @@ def task_basis_sit_config_from_mapping(
         "task-basis model",
         strings=("dtype",),
         integers=("initialization_seed", "hidden_dim", "latent_dim", "coefficients_per_patch"),
+        reals=("coefficient_projection_gain_exponent",),
         mappings=(
             "task_basis_loss",
             "coefficient_support_energy",

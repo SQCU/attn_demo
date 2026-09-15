@@ -29,6 +29,7 @@ class TaskBasisSITConfig(NamedTuple):
     hidden_dim: int
     latent_dim: int
     coefficients_per_patch: int
+    coefficient_projection_gain_exponent: float
     basis_row_embedding: IndependentProjectionConfig
     basis_row_unembedding: IndependentProjectionConfig
     metadata_rvq: IntegerMetadataRVQConfig

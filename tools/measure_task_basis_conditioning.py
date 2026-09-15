@@ -35,7 +35,7 @@ from src.data.header import (
 from src.dnn.modules.task_basis_operations import (
     prepare_task_basis_document_encoding, task_basis_document_execution_workspace,
     execute_packed_task_basis_forward, decode_task_basis_geometry, execute_task_basis_autoembedding,
-    embed_task_basis_rows, _project_basis_rows,
+    embed_task_basis_rows, unembed_task_basis_rows,
 )
 
 
@@ -352,8 +352,8 @@ def measure(args):
                     packet.content_layout.population_sigma, packet.content_layout.population_sigma_positions)))
             embedded = embed_task_basis_rows(model, packet.rows.values, packet.content_layout,
                 patches, torch.arange(patches.document_ids.numel(), device=session.device))
-            sequential = _project_basis_rows(embedded, patches.projection_family_ids,
-                model.decoder.coarsest_basis_row_unembedding, model.decoder.refined_basis_row_unembedding,
+            sequential = unembed_task_basis_rows(model, embedded, patches.projection_family_ids,
+                packet.rows.layout.valid_counts.index_select(0, patches.row_offsets[:-1]) * patches.coefficients_per_patch,
                 packet.rows.values.shape[1] * patches.coefficients_per_patch)
             sequential = unpack_coefficient_patch_values(sequential, packet.rows.layout.valid_counts,
                 patches.row_patch_positions, patches.row_slots, patches.coefficients_per_patch)
