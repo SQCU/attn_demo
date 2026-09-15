@@ -7,6 +7,7 @@ import math
 from typing import NamedTuple
 
 import torch
+from torch.nn.utils.rnn import pad_sequence
 
 from .audio_chirplet_types import (
     AudioChirpletConfig,
@@ -163,15 +164,7 @@ class AudioPCMRequest(NamedTuple):
 def _pack_audio_run_axes(axes: tuple[torch.Tensor, ...]) -> torch.Tensor:
     """Pack one ragged affine axis once at source-plan construction."""
 
-    maximum_count = max(axis.shape[0] for axis in axes)
-    return torch.stack(
-        tuple(
-            torch.cat(
-                (axis, axis.new_zeros(maximum_count - axis.shape[0]))
-            )
-            for axis in axes
-        )
-    )
+    return pad_sequence(axes, batch_first=True, padding_value=0)
 
 
 def _window_law_identifier(law: str) -> int:
