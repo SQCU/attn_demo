@@ -360,3 +360,56 @@ for that follow-up. Artifacts for all four evaluations were copied locally,
 SHA256-verified and committed before cleaning their owned remote output folders.
 No new full optimizer run was attempted while the known source complete-domain
 allocation remains in the training path.
+
+
+## Explicit domain requests and lost connector ancestry (2026-09-15)
+
+Commit `23bd97c7` replaces the public eager Haar/finite-product compiler entry
+points with `src.data.header.lower_task_basis_source_rows(planned, positions)`.
+The caller supplies document-grouped source identities explicitly. Haar root,
+axis, refinement and synthesis declarations are constructed independently of
+coefficient row enumeration, in the immutable `DeclaredCoefficientDomain`;
+finite-product lowering uses the same declared-document reduction. The deleted
+`compile_explicit_haar_task_basis_layout`, `explicit_finite_product_layout`, and
+codec `complete_task_basis_source_layout` have no aliases or fallback paths.
+The remaining `complete_source_layouts` caller still requests every position
+explicitly; that caller remains a training-path defect, not a sparse result.
+
+Runtime `2a6d1dce` requested the seven complete diagnostic cases through this new
+boundary. All seven complete-layout hashes match runtime `0885156a` exactly,
+covering source rows, geometry, permutations and CSR. Those timings do not show
+a general speedup for asking to enumerate every row: two cases are slower and
+Haar retains the explicit request during lowering. The sparse request is the
+intended use, and its separate correspondence evaluation is retained.
+
+The first sparse comparison (`5d6adcd1`) exposed two structural differences:
+
+- The generic lowerer inferred maximum refinement depth from the rows it was
+  given. An Animatrix selection containing only coarse rows consequently lost
+  its declared depth. `681f3742` binds the source-declared stage count directly
+  and deletes the row-wide scatter reduction. This defect was exposed by the
+  sparse migration; it is not evidence that this field was wrong in every
+  former complete-domain execution.
+- Source preparation lost coefficient-free connector ancestors: audio retained
+  298 nodes where direct requested-row lowering constructed 346, motion had
+  16 versus 18, and pulse-echo had 18 versus 20. Pulse-echo retained all 2,304
+  coefficient rows and still lost connectors, demonstrating that coefficient
+  completeness is not graph completeness.
+
+The connector regression has an exact consolidation provenance. Before commit
+`50199501` (2026-09-03, “Collapse coefficient runtime to shared algebra”),
+`src/data/basis_rejection.py:select_rows` passed
+`close_refinement_node_mask(complete.topology, retained_nodes)` to `select_nodes`.
+That consolidation inlined the coefficient-row-to-node projection into the
+codec and called `select_nodes` directly, omitting closure. The later sparse
+mask deletion preserved that omission until this correspondence measurement
+exposed it. This is a concrete example of consolidation retaining a smaller
+function body while deleting an essential semantic operation.
+
+Commit `a3ea1074` makes the shared `select_nodes` own ancestor closure before
+reindexing. The generic device walk follows actual parent links and preserves
+connector nodes; its temporary storage follows the requested paths, not the
+complete-node namespace. It uses one ragged allocation extent read and causal
+coalescing rather than a complete-domain Boolean mask or inverse table. Source
+callers no longer need to remember a separate closure call. The selected
+coefficient cost remains distinct from the count of structural nodes.
