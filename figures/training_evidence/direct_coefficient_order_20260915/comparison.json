@@ -1,0 +1,231 @@
+{
+  "reference_values": "55946f6c",
+  "reference_preparation_profile": "ca8066ed",
+  "runtime": "9c23192b",
+  "sources": [
+    {
+      "source": "haar_dragon",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          5,
+          4
+        ],
+        "aten::index_select": [
+          155,
+          154
+        ],
+        "aten::empty_like": [
+          28,
+          27
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 23040,
+        "frontier_edge_count": 9936,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.6271197898451163,
+        "sequential_vs_composed_affine_normalized_mse": 1.0692198948392547e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      }
+    },
+    {
+      "source": "haar_tinystories",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          6,
+          5
+        ],
+        "aten::index_select": [
+          172,
+          171
+        ],
+        "aten::empty_like": [
+          49,
+          48
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 97920,
+        "frontier_edge_count": 12484,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.17717215995059837,
+        "sequential_vs_composed_affine_normalized_mse": 2.339709470725617e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      }
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          28,
+          27
+        ],
+        "aten::index_select": [
+          501,
+          500
+        ],
+        "aten::empty_like": [
+          51,
+          50
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 1526229,
+        "frontier_edge_count": 4860,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4335,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.06454486871921226,
+        "sequential_vs_composed_affine_normalized_mse": 7.531982743421887e-10,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      }
+    },
+    {
+      "source": "haar_utena_raster",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          28,
+          27
+        ],
+        "aten::index_select": [
+          501,
+          500
+        ],
+        "aten::empty_like": [
+          51,
+          50
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 1553242,
+        "frontier_edge_count": 13336,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4092,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.27053898883465477,
+        "sequential_vs_composed_affine_normalized_mse": 3.932603829883987e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      }
+    },
+    {
+      "source": "audio_chirplet",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          16904,
+          16902
+        ],
+        "aten::index_select": [
+          138840,
+          138838
+        ],
+        "aten::empty_like": [
+          20345,
+          20343
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 5633680,
+        "frontier_edge_count": 1173,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4069,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.4854290385331018,
+        "sequential_vs_composed_affine_normalized_mse": 2.962586013832953e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      }
+    },
+    {
+      "source": "motion_chirplet",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          30,
+          28
+        ],
+        "aten::index_select": [
+          513,
+          511
+        ],
+        "aten::empty_like": [
+          169,
+          167
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 48,
+        "frontier_edge_count": 34,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4096,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.8046666883532414,
+        "sequential_vs_composed_affine_normalized_mse": 3.517670052601692e-07,
+        "sequential_vs_composed_affine_maximum_difference": 0.03125
+      }
+    },
+    {
+      "source": "pulse_echo",
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "operation_counts": {
+        "aten::index_copy_": [
+          36,
+          34
+        ],
+        "aten::index_select": [
+          640,
+          638
+        ],
+        "aten::empty_like": [
+          199,
+          197
+        ]
+      },
+      "correspondence": {
+        "source_edge_count": 18,
+        "frontier_edge_count": 18,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 2304,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.784621728375611,
+        "sequential_vs_composed_affine_normalized_mse": 9.912108320859265e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      }
+    }
+  ]
+}
