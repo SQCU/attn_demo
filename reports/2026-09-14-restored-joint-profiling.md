@@ -825,3 +825,21 @@ update under one second, a successful restored-mixture training update, or image
 reconstruction recovery. Complete-domain preparation remains unresolved; the
 remaining 4,776 audio `nonzero` calls and repeated complete-value analysis are
 further source-side work to remove.
+
+## Stage spans and repeated pyramid copies
+
+The remaining emission helper still selected its stage with a separate
+`nonzero` for every emission. `09f7d244` and `6f814cde` stably order the selected
+ancestor relation by stage once, retaining the original root/coordinate order
+within each stage. Each generator obtains stage boundaries with `searchsorted`
+against the declared stage domain, then emissions consume ordinary slices.
+Stage-zero mandatory construction is unchanged. This removes repeated dynamic
+stage filtering; coordinate-axis membership still uses exact present selection.
+
+The shared forward pyramid introduced by `0c75b0979` cloned each result of
+`index_select` before modifying it. `index_select` already owns a new value
+buffer. Its inverse repeated the same copy. `069e701a` removes both redundant
+clones and computes each axis's paired child indices once outside the branch
+loop. The same shared butterflies, orientations, source positions and synthesis
+order remain in use. No alternative transform or source-specific family is
+introduced.
