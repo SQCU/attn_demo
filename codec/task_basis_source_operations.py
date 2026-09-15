@@ -56,6 +56,7 @@ from src.data.audio_chirplet_types import (
 from src.data.dataset_service import DecodedTensorCache
 from src.data.header import (
     BasisAutoembeddingTensorPacket,
+    grouped_sum,
     CompleteTaskBasisDocuments,
     CompleteTaskBasisDocumentLayout,
     CoefficientPopulationPreconditioning,
@@ -956,7 +957,10 @@ def _edge_input_geometry(
             prepared.domain.geometry,
             prepared.domain.runtime_scalar_counts,
             prepared.domain.address_column_counts,
-            prepared.row_energy,
+            grouped_sum(
+                prepared.row_energy, prepared.layout.rows.document_ids,
+                prepared.layout.rows.document_offsets.shape[0] - 1,
+            ),
         )
         for prepared in inputs
     ))
@@ -1951,6 +1955,7 @@ def _fold_complete_values(
         complete_task_basis_documents_from_row_energy(
             complete_layout,
             row_energy,
+            metric_baseline.total_squared_error,
         ),
         metric_baseline,
     )

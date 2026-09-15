@@ -270,8 +270,8 @@ class BasisEncoderTensorPacket(NamedTuple):
     Torch-BF16 production affine parameters, so neither packet makes source
     storage scale with model hidden rank. ``content_layout`` and
     ``complete_layout`` are selections of one source-owned complete relation:
-    the former aligns encoder rows and the latter aligns decoder-output and
-    synthesis rows.  Both reuse one compact population-sigma relation.  They
+    the former aligns both encoder and decoder rows; the latter retains the
+    complete reporting domain.  Both reuse one compact population-sigma relation.  They
     are never tokenized and are not another header span.
     """
 

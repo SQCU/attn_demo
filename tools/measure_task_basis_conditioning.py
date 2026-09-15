@@ -282,6 +282,14 @@ def measure(args):
                 model, encoding)
             acquisition = task_basis_acquisition_workspace(prepared)
             observation = ContextSensitivityObservation(args.sample_count)
+            source_packet = prepared.packed.encoder
+            for name, values in (
+                ('source_metadata_img', source_packet.metadata_img.values),
+                ('source_intrinsic_field', source_packet.intrinsic_sparsity.values),
+                ('source_realized_field', source_packet.realized_sparsity.values),
+                ('source_parent_relation', source_packet.realized_sparsity.index.parent_positions),
+            ):
+                observation.observe(name, values)
             handles = _install_observers(model, observation)
             arm_metrics = []
             document_count = encoding.document.rows.layout.document_offsets.numel() - 1

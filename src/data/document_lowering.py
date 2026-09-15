@@ -472,18 +472,16 @@ def coefficient_support(
     geometry: TaskBasisGeometryLayout,
     runtime_scalar_counts: torch.Tensor,
     address_column_counts: torch.Tensor,
-    row_energy: torch.Tensor,
+    document_energy: torch.Tensor,
 ) -> CoefficientSupport:
     """Reduce row energy and bind its one source-neutral geometry image."""
 
     coefficient_counts = rows.document_offsets.diff()
-    document_energy = row_energy.new_zeros(
-        rows.document_offsets.shape[0] - 1
-    ).index_add(0, rows.document_ids, row_energy)
+    document_energy = document_energy.to(torch.float64)
     support_rms = (
         document_energy
-        / coefficient_counts.to(row_energy.dtype).clamp_min(1.0)
-    ).sqrt().clamp_min(torch.finfo(row_energy.dtype).tiny)
+        / coefficient_counts.to(torch.float64).clamp_min(1.0)
+    ).sqrt().clamp_min(torch.finfo(torch.float32).tiny)
     root_counts = topology.index.root_spans.document_offsets.diff()
     summary = torch.stack(
         (
@@ -540,6 +538,7 @@ def pack_support_geometry(
 def complete_task_basis_documents_from_row_energy(
     layout: CompleteTaskBasisDocumentLayout,
     row_energy: torch.Tensor,
+    document_energy: torch.Tensor,
 ) -> CompleteTaskBasisDocuments:
     """Consume complete row energy into intrinsic and document reductions.
 
@@ -557,9 +556,9 @@ def complete_task_basis_documents_from_row_energy(
         prepared_layout.geometry,
         prepared_layout.runtime_scalar_counts,
         prepared_layout.address_column_counts,
-        row_energy,
+        document_energy,
     )
-    support_rms = support.statistics.support_rms
+    support_rms = support.statistics.support_rms.to(row_energy.dtype)
     serialized_log_epsilon = torch.log(
         (
             row_energy.sqrt()
