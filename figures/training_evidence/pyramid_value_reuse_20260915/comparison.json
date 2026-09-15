@@ -1,0 +1,314 @@
+{
+  "runtime_revision": "857aca69",
+  "reference_runtime_revision": "80f93e4b",
+  "sources": [
+    {
+      "source": "haar_dragon",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 20,
+          "after": 20,
+          "before_cpu_microseconds": 41708.077,
+          "after_cpu_microseconds": 43065.57
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 75,
+          "after": 75,
+          "before_cpu_microseconds": 99370.08,
+          "after_cpu_microseconds": 105695.117
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 871,
+          "after": 871,
+          "before_cpu_microseconds": 14178.133,
+          "after_cpu_microseconds": 10893.87
+        },
+        {
+          "operation": "aten::clone",
+          "before": 5,
+          "after": 5,
+          "before_cpu_microseconds": 167.161,
+          "after_cpu_microseconds": 133.391
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 153,
+          "after": 153,
+          "before_cpu_microseconds": 6160.646,
+          "after_cpu_microseconds": 4288.973
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    },
+    {
+      "source": "haar_tinystories",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 23,
+          "after": 23,
+          "before_cpu_microseconds": 44338.482,
+          "after_cpu_microseconds": 44190.822
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 80,
+          "after": 80,
+          "before_cpu_microseconds": 89408.347,
+          "after_cpu_microseconds": 87957.239
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 1017,
+          "after": 1017,
+          "before_cpu_microseconds": 7491.993,
+          "after_cpu_microseconds": 7510.515
+        },
+        {
+          "operation": "aten::clone",
+          "before": 6,
+          "after": 6,
+          "before_cpu_microseconds": 168.718,
+          "after_cpu_microseconds": 176.208
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 170,
+          "after": 170,
+          "before_cpu_microseconds": 6406.615,
+          "after_cpu_microseconds": 6561.873
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 89,
+          "after": 89,
+          "before_cpu_microseconds": 190923.595,
+          "after_cpu_microseconds": 189612.21
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 277,
+          "after": 277,
+          "before_cpu_microseconds": 246201.385,
+          "after_cpu_microseconds": 242534.19
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 2762,
+          "after": 2762,
+          "before_cpu_microseconds": 14707.289,
+          "after_cpu_microseconds": 16388.65
+        },
+        {
+          "operation": "aten::clone",
+          "before": 5,
+          "after": 5,
+          "before_cpu_microseconds": 143.345,
+          "after_cpu_microseconds": 154.426
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 499,
+          "after": 499,
+          "before_cpu_microseconds": 12130.359,
+          "after_cpu_microseconds": 14063.261
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    },
+    {
+      "source": "haar_utena_raster",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 89,
+          "after": 89,
+          "before_cpu_microseconds": 188901.712,
+          "after_cpu_microseconds": 190651.752
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 281,
+          "after": 281,
+          "before_cpu_microseconds": 243833.321,
+          "after_cpu_microseconds": 244430.639
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 2815,
+          "after": 2815,
+          "before_cpu_microseconds": 15149.303,
+          "after_cpu_microseconds": 15696.687
+        },
+        {
+          "operation": "aten::clone",
+          "before": 5,
+          "after": 5,
+          "before_cpu_microseconds": 139.883,
+          "after_cpu_microseconds": 138.565
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 499,
+          "after": 499,
+          "before_cpu_microseconds": 12557.677,
+          "after_cpu_microseconds": 13430.035
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    },
+    {
+      "source": "audio_chirplet",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 2768,
+          "after": 2768,
+          "before_cpu_microseconds": 3887087.973,
+          "after_cpu_microseconds": 2695652.306
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 4288,
+          "after": 4288,
+          "before_cpu_microseconds": 4556297.6,
+          "after_cpu_microseconds": 3223072.955
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 438384,
+          "after": 435844,
+          "before_cpu_microseconds": 2326207.325,
+          "after_cpu_microseconds": 2737603.866
+        },
+        {
+          "operation": "aten::clone",
+          "before": 53280,
+          "after": 19682,
+          "before_cpu_microseconds": 964008.996,
+          "after_cpu_microseconds": 454153.11
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 141378,
+          "after": 138838,
+          "before_cpu_microseconds": 3457684.329,
+          "after_cpu_microseconds": 4182347.748
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    },
+    {
+      "source": "motion_chirplet",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 46,
+          "after": 46,
+          "before_cpu_microseconds": 71770.683,
+          "after_cpu_microseconds": 83525.874
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 154,
+          "after": 154,
+          "before_cpu_microseconds": 180154.721,
+          "after_cpu_microseconds": 198069.675
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 2806,
+          "after": 2796,
+          "before_cpu_microseconds": 19160.361,
+          "after_cpu_microseconds": 14282.777
+        },
+        {
+          "operation": "aten::clone",
+          "before": 117,
+          "after": 106,
+          "before_cpu_microseconds": 2762.133,
+          "after_cpu_microseconds": 1660.474
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 521,
+          "after": 511,
+          "before_cpu_microseconds": 16762.903,
+          "after_cpu_microseconds": 10550.769
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    },
+    {
+      "source": "pulse_echo",
+      "matching_columns": 20,
+      "compared_columns": 20,
+      "operations": [
+        {
+          "operation": "aten::nonzero",
+          "before": 50,
+          "after": 50,
+          "before_cpu_microseconds": 94120.253,
+          "after_cpu_microseconds": 84957.285
+        },
+        {
+          "operation": "cudaStreamSynchronize",
+          "before": 163,
+          "after": 163,
+          "before_cpu_microseconds": 199808.595,
+          "after_cpu_microseconds": 201605.036
+        },
+        {
+          "operation": "cudaLaunchKernel",
+          "before": 3450,
+          "after": 3440,
+          "before_cpu_microseconds": 23384.722,
+          "after_cpu_microseconds": 16931.345
+        },
+        {
+          "operation": "aten::clone",
+          "before": 176,
+          "after": 142,
+          "before_cpu_microseconds": 4130.597,
+          "after_cpu_microseconds": 2171.712
+        },
+        {
+          "operation": "aten::index_select",
+          "before": 648,
+          "after": 638,
+          "before_cpu_microseconds": 20007.529,
+          "after_cpu_microseconds": 12463.153
+        }
+      ],
+      "nonfinite_coefficient_gradient_scalars": 0,
+      "nonfinite_support_gradient_scalars": 0
+    }
+  ]
+}
