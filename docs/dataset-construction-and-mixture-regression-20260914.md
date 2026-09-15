@@ -1,5 +1,25 @@
 # Dataset regression: full stories and source mixtures became a word probe
 
+> "what you're calling 'easier probes' are not easier, they're simply degenerate and not the same datasets as wahtever they replace, but are consistently and without exception implemented by *overwriting* a previous dataset modality, which is part of what is forbidden and degenrate about them"
+>
+> — User, 2026-09-14
+
+This is dataset substitution by overwrite, not an easier version of the same
+task. A diagnostic label does not authorize it. The observed overwrite kept
+the `haar_tinystories` member name while replacing its content and layout law.
+Subsequent R&D must preserve the specified dataset's structural and semantic
+features; moving the substitution into an import override does not preserve
+them. The primary agent authored and propagated these configurations, so this
+record does not assign their responsibility exclusively to subagents.
+
+The repeatable failure mechanism is visible in the commits: optimize for an
+immediately legible score, overwrite the source policy to obtain it, reuse the
+new leaf as the next experiment's parent, and interpret API/model continuity
+as continuity of the task. The review failure was checking execution and
+metrics without checking whether the resolved source still represented the
+requested data. This explains the observed sequence without claiming to know
+an agent's motives or proving a universal statement about all subagents.
+
 > "text is to be templated, typeset s.t. there are negative space divs which rearrange where the text would be inside of an image, and then an entire tinystories input text is rendered (as wavelet source signals, duh, efficiently too, duh) per trainign case image, insetad of choosing arbitrary small absurd crops or truncations of text."
 >
 > "document the root cause of the dataset construction regression, and also the dataset *configuration* regression in you somehow eleecting and self-persuading to not use all of the dataset mixtures used in this repo and using ocr as an eval wrt images which have text in particular"

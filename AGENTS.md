@@ -82,6 +82,8 @@ It links the existing algebra and evaluations rather than defining another contr
 `docs/dataset-construction-and-mixture-regression-20260914.md` records the
 user's full-story/template and dataset-mixture correction, the import chain
 that violated it, and why clipped-word OCR is not evidence for that task.
+It also records the user's prohibition on overwriting a dataset modality with
+a degenerate substitute during implementation, profiling or evaluation work.
 
 The executable SML reduction and literal transcript-backed dataflow are
 authoritative. Python container shapes and old module names do not define a
