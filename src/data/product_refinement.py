@@ -108,8 +108,8 @@ class ProductRefinementIndex(NamedTuple):
 
 class _OccupiedStageRuns(NamedTuple):
     representative_coefficient_positions: torch.Tensor
-    ordered_coefficient_positions: torch.Tensor
-    node_positions_by_ordered_coefficient: torch.Tensor
+    candidate_order: torch.Tensor
+    node_positions_by_ordered_candidate: torch.Tensor
 
 
 
@@ -268,7 +268,7 @@ def _packed_schedule_suffix_divisors(
     maximum_stage: int,
     event_capacity: int,
     digit_ordinal_count: int,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Factor every document's event digits in one compact packed program."""
 
     device = schedules.event_stages.device
@@ -312,7 +312,7 @@ def _packed_schedule_suffix_divisors(
             * schedules.event_radices.index_select(0, events)[:, None],
             suffix,
         )
-    return divisors, event_documents, event_local_positions
+    return divisors, event_documents, event_local_positions, running
 
 
 def _packed_stage_event_relation(
@@ -467,61 +467,85 @@ def _packed_stage_edge_digits(
     return values, counts
 
 
-def _occupied_packed_stage_runs(
-    group_positions: torch.Tensor,
+@triton.jit
+def _coordinate_prefix_column_kernel(
+    candidates, documents, coordinates, offsets, stages, axis_counts, extents,
+    output, count: tl.constexpr, AXES: tl.constexpr, STAGES: tl.constexpr,
+    AXIS: tl.constexpr, STAGE: tl.constexpr, BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < count
+    coefficient = tl.load(candidates + row, live, other=0)
+    document = tl.load(documents + coefficient, live, other=0)
+    present = live & (AXIS < tl.load(axis_counts + document, live, other=0))
+    source_stage = tl.load(stages + coefficient, present, other=0)
+    source_extent = tl.load(
+        extents + (document * STAGES + source_stage) * AXES + AXIS,
+        present, other=1,
+    )
+    prefix_extent = tl.load(
+        extents + (document * STAGES + STAGE) * AXES + AXIS,
+        present, other=1,
+    )
+    offset = tl.load(offsets + coefficient, present, other=0)
+    coordinate = tl.load(coordinates + offset + AXIS, present, other=0)
+    tl.store(output + row, (coordinate // (source_extent // prefix_extent)) % prefix_extent, live)
+
+
+def _coordinate_prefix_column(
     coefficient_positions: torch.Tensor,
     graph_stage: int,
     coefficient_documents: torch.Tensor,
     coordinate_values: torch.Tensor,
     coordinate_offsets: torch.Tensor,
     coefficient_stages: torch.Tensor,
-    schedules: PackedProductRefinementSchedules,
-    suffix_divisors: torch.Tensor,
-    event_documents: torch.Tensor,
-    event_local_positions: torch.Tensor,
-    *,
-    document_count: int,
-    event_capacity: int,
-) -> _OccupiedStageRuns:
-    """Group one frontier without a coefficient-by-event digit tensor."""
+    axis_counts: torch.Tensor,
+    prefix_extents: torch.Tensor,
+    axis: int,
+) -> torch.Tensor:
+    """Decode one declared ancestor coordinate without a wide scratch table."""
 
-    match graph_stage:
-        case 0:
-            event_positions = coefficient_positions.new_empty((0, 0))
-            stage_event_counts = coefficient_positions.new_zeros(
-                document_count
-            )
-            active_event_capacity = 0
-        case _:
-            event_positions, stage_event_counts = (
-                _packed_stage_event_relation(
-                    graph_stage,
-                    schedules,
-                    event_documents,
-                    document_count=document_count,
-                    event_capacity=event_capacity,
-                )
-            )
-            active_event_capacity = event_capacity
+    result = torch.empty_like(coefficient_positions)
+    if result.numel():
+        _coordinate_prefix_column_kernel[(triton.cdiv(result.numel(), 256),)](
+            coefficient_positions, coefficient_documents, coordinate_values,
+            coordinate_offsets, coefficient_stages, axis_counts, prefix_extents,
+            result, result.numel(), AXES=prefix_extents.shape[2],
+            STAGES=prefix_extents.shape[1], AXIS=axis, STAGE=graph_stage, BLOCK=256,
+        )
+    return result
+
+
+def _occupied_coordinate_prefix_runs(
+    coefficient_positions: torch.Tensor,
+    graph_stage: int,
+    root_positions: torch.Tensor,
+    coefficient_documents: torch.Tensor,
+    coordinate_values: torch.Tensor,
+    coordinate_offsets: torch.Tensor,
+    coefficient_stages: torch.Tensor,
+    axis_counts: torch.Tensor,
+    prefix_extents: torch.Tensor,
+) -> _OccupiedStageRuns:
+    """Coalesce own rows and distinct child requests by declared prefix.
+
+    Numeric per-axis prefixes establish equality here. The separate shared
+    causal order uses actual incoming event digits, never this grouping order.
+    """
+
+    operands = (
+        coefficient_positions, graph_stage, coefficient_documents,
+        coordinate_values, coordinate_offsets, coefficient_stages,
+        axis_counts, prefix_extents,
+    )
+    active_axes = 0 if graph_stage == 0 else prefix_extents.shape[2]
     order = torch.arange(
         coefficient_positions.shape[0],
         dtype=torch.int64,
         device=coefficient_positions.device,
     )
-    for column in reversed(range(active_event_capacity)):
-        digits = _packed_stage_digit(
-            coefficient_positions,
-            column,
-            coefficient_documents,
-            coordinate_values,
-            coordinate_offsets,
-            coefficient_stages,
-            schedules,
-            suffix_divisors,
-            event_local_positions,
-            event_positions,
-            stage_event_counts,
-        )
+    for column in reversed(range(active_axes)):
+        digits = _coordinate_prefix_column(*operands, column)
         order = order.index_select(
             0,
             torch.argsort(
@@ -529,6 +553,7 @@ def _occupied_packed_stage_runs(
                 stable=True,
             ),
         )
+    group_positions = root_positions.index_select(0, coefficient_positions)
     order = order.index_select(
         0,
         torch.argsort(
@@ -544,20 +569,8 @@ def _occupied_packed_stage_runs(
     changed[:1] = True
     ordered_groups = group_positions.index_select(0, order)
     changed[1:].logical_or_(ordered_groups[1:].ne(ordered_groups[:-1]))
-    for column in range(active_event_capacity):
-        ordered_digits = _packed_stage_digit(
-            coefficient_positions,
-            column,
-            coefficient_documents,
-            coordinate_values,
-            coordinate_offsets,
-            coefficient_stages,
-            schedules,
-            suffix_divisors,
-            event_local_positions,
-            event_positions,
-            stage_event_counts,
-        ).index_select(0, order)
+    for column in range(active_axes):
+        ordered_digits = _coordinate_prefix_column(*operands, column).index_select(0, order)
         changed[1:].logical_or_(
             ordered_digits[1:].ne(ordered_digits[:-1])
         )
@@ -569,11 +582,8 @@ def _occupied_packed_stage_runs(
                 order.index_select(0, starts),
             )
         ),
-        ordered_coefficient_positions=coefficient_positions.index_select(
-            0,
-            order,
-        ),
-        node_positions_by_ordered_coefficient=(
+        candidate_order=order,
+        node_positions_by_ordered_candidate=(
             changed.to(torch.int64).cumsum(0) - 1
         ),
     )
@@ -1460,6 +1470,7 @@ def construct_product_refinement_index(
         suffix_divisors,
         event_documents,
         event_local_positions,
+        prefix_extents,
     ) = _packed_schedule_suffix_divisors(
         packed_schedules,
         document_count=document_count,
@@ -1475,45 +1486,40 @@ def construct_product_refinement_index(
 
     node_root_position_parts: list[torch.Tensor] = []
     node_stage_parts: list[torch.Tensor] = []
-    node_ordinal_parts: list[torch.Tensor] = []
+    node_representative_parts: list[torch.Tensor] = []
     node_edge_value_parts: list[torch.Tensor] = []
     node_edge_count_parts: list[torch.Tensor] = []
     parent_parts: list[torch.Tensor] = []
     coefficient_nodes_old = torch.full_like(root_positions, -1)
-    previous_node_positions_by_coefficient = torch.full_like(
-        root_positions,
-        -1,
-    )
     node_count = 0
+    child_representatives = root_positions.new_empty(0)
+    stage_bases = []
 
-    for stage in range(maximum_stage + 1):
-        owners = torch.nonzero(stages >= stage).flatten()
-        match stage:
-            case 0:
-                group_positions = root_positions.index_select(0, owners)
-            case _:
-                group_positions = (
-                    previous_node_positions_by_coefficient.index_select(
-                        0,
-                        owners,
-                    )
-                )
-        occupied = _occupied_packed_stage_runs(
-            group_positions,
-            owners,
+    for stage in reversed(range(maximum_stage + 1)):
+        coefficient_positions = torch.nonzero(stages.eq(stage)).flatten()
+        candidates = torch.cat((coefficient_positions, child_representatives))
+        occupied = _occupied_coordinate_prefix_runs(
+            candidates,
             stage,
+            root_positions,
             coefficient_documents,
             coordinate_values,
             coordinate_offsets,
             stages,
-            packed_schedules,
-            suffix_divisors,
-            event_documents,
-            event_local_positions,
-            document_count=document_count,
-            event_capacity=0 if stage == 0 else stage_event_capacities[stage - 1],
+            packed_axis_counts,
+            prefix_extents,
         )
         representatives = occupied.representative_coefficient_positions
+        candidate_nodes = torch.empty_like(candidates)
+        candidate_nodes.scatter_(
+            0, occupied.candidate_order,
+            occupied.node_positions_by_ordered_candidate + node_count,
+        )
+        own_count = coefficient_positions.shape[0]
+        coefficient_nodes_old.index_copy_(0, coefficient_positions, candidate_nodes[:own_count])
+        if parent_parts:
+            parent_parts[-1].copy_(candidate_nodes[own_count:])
+        del candidates, candidate_nodes, occupied, coefficient_positions
         count = representatives.shape[0]
         local_root_positions = root_positions.index_select(
             0,
@@ -1521,21 +1527,14 @@ def construct_product_refinement_index(
         )
         node_root_position_parts.append(local_root_positions)
         node_stage_parts.append(torch.full_like(local_root_positions, stage))
-        node_ordinal_parts.append(_ordinals_within_span(local_root_positions))
+        node_representative_parts.append(representatives)
         match stage:
             case 0:
-                parents = torch.full_like(local_root_positions, -1)
                 node_edge_value_parts.append(representatives.new_empty(0))
                 node_edge_count_parts.append(
                     torch.zeros_like(representatives)
                 )
             case _:
-                parents = (
-                    previous_node_positions_by_coefficient.index_select(
-                        0,
-                        representatives,
-                    )
-                )
                 representative_edge_values, representative_digit_counts = (
                     _packed_stage_edge_digits(
                         representatives,
@@ -1558,22 +1557,42 @@ def construct_product_refinement_index(
                 node_edge_count_parts.append(
                     representative_digit_counts
                 )
-        parent_parts.append(parents)
-        previous_node_positions_by_coefficient.index_copy_(
-            0,
-            occupied.ordered_coefficient_positions,
-            occupied.node_positions_by_ordered_coefficient + node_count,
-        )
-        coefficient_positions = torch.nonzero(stages.eq(stage)).flatten()
-        coefficient_nodes_old.index_copy_(
-            0,
-            coefficient_positions,
-            previous_node_positions_by_coefficient.index_select(
-                0,
-                coefficient_positions,
-            ),
-        )
+        parent_parts.append(torch.full_like(local_root_positions, -1))
+        stage_bases.append(node_count)
+        child_representatives = representatives
         node_count += count
+
+    # Order each occupied frontier once by its parent path and incoming digits.
+    # Global ranks retain root grouping; local ordinals are the shared Morton
+    # order beneath each root. No fine coefficient is replayed through ancestors.
+    path_ranks = torch.empty(node_count, dtype=torch.int64, device=root_positions.device)
+    node_ordinal_parts = [None] * len(node_representative_parts)
+    for part in reversed(range(len(node_representative_parts))):
+        stage = maximum_stage - part
+        representatives = node_representative_parts[part]
+        order = torch.arange(representatives.shape[0], device=representatives.device)
+        if stage:
+            event_positions, event_counts = _packed_stage_event_relation(
+                stage, packed_schedules, event_documents,
+                document_count=document_count, event_capacity=stage_event_capacities[stage - 1],
+            )
+            for column in reversed(range(stage_event_capacities[stage - 1])):
+                digits = _packed_stage_digit(
+                    representatives, column, coefficient_documents, coordinate_values,
+                    coordinate_offsets, stages, packed_schedules, suffix_divisors,
+                    event_local_positions, event_positions, event_counts,
+                )
+                order = order.index_select(0, torch.argsort(digits.index_select(0, order), stable=True))
+                del digits
+            parents = path_ranks.index_select(0, parent_parts[part])
+        else:
+            parents = node_root_position_parts[part]
+        order = order.index_select(0, torch.argsort(parents.index_select(0, order), stable=True))
+        path_ranks.index_copy_(0, order + stage_bases[part], torch.arange(order.shape[0], device=order.device))
+        ordinals = torch.empty_like(order)
+        ordinals.index_copy_(0, order, _ordinals_within_span(node_root_position_parts[part].index_select(0, order)))
+        node_ordinal_parts[part] = ordinals
+    del path_ranks, node_representative_parts, child_representatives, representatives, parents, order
 
     node_root_positions_old = torch.cat(node_root_position_parts)
     node_stages_old = torch.cat(node_stage_parts)
@@ -1582,6 +1601,8 @@ def construct_product_refinement_index(
     node_edge_offsets_old = exclusive_prefix_offsets(
         torch.cat(node_edge_count_parts)
     )
+    del node_root_position_parts, node_stage_parts, node_ordinal_parts
+    del node_edge_value_parts, node_edge_count_parts
     node_source_root_ordinals_old = (
         packed_root_spans.source_root_ordinals.index_select(
             0,
@@ -1589,6 +1610,7 @@ def construct_product_refinement_index(
         )
     )
     parent_positions_old = torch.cat(parent_parts)
+    del parent_parts
     node_order = _causal_product_order(
         packed_root_spans,
         node_root_positions_old,
