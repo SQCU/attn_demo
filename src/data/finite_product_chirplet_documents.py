@@ -1871,9 +1871,10 @@ def select_compact_finite_product_task_basis_layout(
             ).flatten()
             group_keys = closure_keys.index_select(0, group_positions)
             group_roots = group_keys[:, 0]
-            stage_offsets = exclusive_prefix_offsets(torch.bincount(
-                group_keys[:, 1], minlength=maximum_stage + 1,
-            )).to(device="cpu").tolist()
+            stage_offsets = torch.searchsorted(
+                group_keys[:, 1].contiguous(), stage_domain,
+            ).to(device="cpu").tolist()
+            stage_offsets.append(group_keys.shape[0])
             group_coordinates = group_keys[:, 2:]
             group_activation_ranks = closure_activation_ranks.index_select(0, group_positions)
             for emission_position in range(
