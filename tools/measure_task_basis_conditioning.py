@@ -8,6 +8,7 @@ decoder or synthesis implementation is used.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import math
 from time import perf_counter
@@ -340,14 +341,27 @@ def measure(args):
     source_packets = []
     for population, layout in zip(session.populations, session.layouts, strict=True):
         for coordinate in population.selection_coordinates:
-            prepared = pack_task_basis_sources(prepare_task_basis_sources(
-                (TaskBasisSource(population.member, population.source, population.plan),),
-                (layout,), *coordinate,
-                resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf), session.device,
-                maximum_rows_per_cover=session.physical_row_capacity,
-                value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
-                retain_terminal_source_form=False,
-            ))
+            preparation_profile = torch.profiler.profile(
+                activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
+                profile_memory=True,
+            ) if args.profile_preparation else nullcontext()
+            with preparation_profile:
+                prepared = pack_task_basis_sources(prepare_task_basis_sources(
+                    (TaskBasisSource(population.member, population.source, population.plan),),
+                    (layout,), *coordinate,
+                    resolve_pdf_runtime(session.pdf_runtimes, coordinate.selection.pdf), session.device,
+                    maximum_rows_per_cover=session.physical_row_capacity,
+                    value_acquisition_byte_capacity=session.value_acquisition_byte_capacity,
+                    retain_terminal_source_form=False,
+                ))
+            preparation_operations = []
+            if args.profile_preparation:
+                preparation_operations = [{
+                    'operation': event.key, 'calls': event.count,
+                    'cpu_microseconds': event.cpu_time_total,
+                    'device_microseconds': event.device_time_total,
+                    'self_device_memory_bytes': event.self_device_memory_usage,
+                } for event in preparation_profile.key_averages()]
             domain_correspondence = _requested_domain_correspondence(
                 population.plan, layout.complete, prepared.packed.encoder, session.device,
             )
@@ -513,6 +527,7 @@ def measure(args):
             }
             reports.append({'source_member': population.member.name,
                 'selection': str(coordinate),
+                'preparation_operations': preparation_operations,
                 'document_count': document_count,
                 'natural_inputs': natural_inputs,
                 'source_identities': population.source_identities,
@@ -602,6 +617,8 @@ def main():
     parser.add_argument('--configuration', required=True, type=Path)
     parser.add_argument('--checkpoint', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--profile-preparation', action='store_true',
+                        help='Observe source preparation operations in this diagnostic only.')
     parser.add_argument('--sample-count', type=int, default=8192)
     interventions = ['identical_repeat', 'coefficient_negation', 'coefficient_double',
                      'coefficient_sign_scramble', 'coefficient_zero', 'latent_zero',
