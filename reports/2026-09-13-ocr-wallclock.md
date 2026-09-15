@@ -1,5 +1,10 @@
 # OCR structure through full-backbone autoencoding
 
+Retrospective correction (2026-09-14): the readable-prefix/word setup below
+regressed the intended complete-story templating and source mixture. Its use
+of "corrected" refers to the small probe's glyph setup, not correctness of the
+requested data task. See [the dataset regression record](../docs/dataset-construction-and-mixture-regression-20260914.md).
+
 Requested measurement (user, 2026-09-13):
 
 > “10 minute wallclock normalized run measuring something tangible like a measure of image structure (e.g. ocr through autoencoding; images where there is text in the selected basis which is ocr-parsable, and how much string rewriting distance the output ocr results are compared to the input)”

@@ -1,5 +1,10 @@
 # OCR autoencoding recovery: regressions, interventions and evidence
 
+**Dataset scope correction:** the scores below use clipped single-word/prefix
+images, not the required complete-story, negative-space templates or full
+dataset mixture. This was a source-configuration regression, not completion
+of the intended task. See [the construction and mixture root-cause record](dataset-construction-and-mixture-regression-20260914.md).
+
 > "lets identify the last few interventions we needed and what the regression source were as project documentation"
 >
 > — User, 2026-09-14

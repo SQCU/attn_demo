@@ -79,6 +79,9 @@ For changes to embedding, unembedding, losses or training throughput, the
 evidence record `docs/autoencoding-ocr-regression-recovery-20260914.md` traces
 the last OCR recovery and distinguishes proven defects from causal hypotheses.
 It links the existing algebra and evaluations rather than defining another contract.
+`docs/dataset-construction-and-mixture-regression-20260914.md` records the
+user's full-story/template and dataset-mixture correction, the import chain
+that violated it, and why clipped-word OCR is not evidence for that task.
 
 The executable SML reduction and literal transcript-backed dataflow are
 authoritative. Python container shapes and old module names do not define a
