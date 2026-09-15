@@ -868,6 +868,16 @@ type packedGraphField =
   , documentOffsets : int vector
   }
 
+(** The candidate relation is constructed once from accepted parents. Both
+ * metadata fields use these same edge positions and document offsets. *)
+fun graphFieldOnFrontier
+      ({values, ...} : packedGraphField)
+      (edgePositions : int vector)
+      (documentOffsets : int vector) : packedGraphField =
+  { values = Vector.map (fn edge => Vector.sub (values, edge)) edgePositions
+  , documentOffsets = documentOffsets
+  }
+
 type graphFieldRVQConfig =
   { fieldWidth : int
   , blockWidth : int
