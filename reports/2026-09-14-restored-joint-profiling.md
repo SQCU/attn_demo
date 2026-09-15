@@ -796,3 +796,32 @@ and pulse cases retain their operation counts. These are single matched
 source-preparation observations, not completed optimizer-update throughput.
 The local verified evidence is in
 `figures/training_evidence/present_audio_join_20260915/`.
+
+The final shared-extent run at runtime `90719500` preserves all 140 observed
+construction, selected-value, event and target columns byte-for-byte against
+`9d95cab0`. Both coefficient and support output gradients remain finite in all
+seven source cases. Relative to that starting revision:
+
+| Audio preparation measure | Before | After |
+| --- | ---: | ---: |
+| Profiled preparation interval, approximately | 44 s | 25 s |
+| Stream synchronizations | 13,990 | 6,115 |
+| Accumulated CPU stream-wait time | 24.704 s | 8.098 s |
+| `aten::_to_copy` calls | 5,304 | 1,218 |
+| CPU time within `aten::_to_copy` | 8.907 s | 1.119 s |
+| `aten::nonzero` calls | 8,636 | 4,776 |
+| CUDA kernel launches | 487,671 | 448,007 |
+
+The extent change alone removes 4,157 stream synchronizations from the
+present-pair revision (10,272 to 6,115), without changing its launch count.
+Motion synchronizations fall from 183 to 163 and pulse from 197 to 173;
+Haar operation counts are unchanged. Times are single profiled observations;
+inclusive CPU operator times must not be added to stream-wait time.
+
+Results, comparison, figure and verified remote SHA-256 receipt are retained
+in `figures/training_evidence/shared_emission_extents_20260915/`. This establishes
+less preparation work on the original cases. It does not establish an optimizer
+update under one second, a successful restored-mixture training update, or image
+reconstruction recovery. Complete-domain preparation remains unresolved; the
+remaining 4,776 audio `nonzero` calls and repeated complete-value analysis are
+further source-side work to remove.
