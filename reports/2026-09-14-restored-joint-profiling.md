@@ -348,3 +348,15 @@ metadata tokens for 2,874 patches. Those counts demonstrate that eliminating
 the complete decoder body alone does not eliminate complete-domain work. The
 source intrinsic/realized field construction and its literal encoding remain
 part of the larger unresolved path, alongside eager source layout ownership.
+
+
+Runtime `e1c1290e` completed the final folded-energy evaluation on all seven
+source cases. Selected-value hashes remained identical to `c863bc41`; all seven
+packing and transmitted identity distances were zero and all seven shared-loss
+output gradients were finite. Actual geometry/field/parent fingerprints are in
+its context-sensitivity artifact. This single preparation does not establish
+repeatability of encoded metadata; it supplies the missing intermediate evidence
+for that follow-up. Artifacts for all four evaluations were copied locally,
+SHA256-verified and committed before cleaning their owned remote output folders.
+No new full optimizer run was attempted while the known source complete-domain
+allocation remains in the training path.

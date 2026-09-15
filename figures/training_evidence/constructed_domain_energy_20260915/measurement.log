@@ -1,0 +1,9 @@
+/home/bigboi/attn_demo-runtime-iteration-20260914/src/data/audio_opus_donor.py:765: UserWarning: dataset=ghost_in_the_shell_audio_opus_donor_v1 digest=47f059ae555e45467a7805bf1d0a0419244bb272b7e94b6189cf3f43e51d9a48 reachable_replicas=1 desired_replicas=2 training will stream from the available replica set
+  dataset = open_dataset_client(
+haar_dragon reference coefficient MSE 1.5101160269099672
+haar_tinystories reference coefficient MSE 21.766871872649656
+haar_animatrix_raster reference coefficient MSE 1.5315094491453365
+haar_utena_raster reference coefficient MSE 8.903820130715934
+audio_chirplet reference coefficient MSE 0.0018195031360174014
+motion_chirplet reference coefficient MSE 0.02378255709221493
+pulse_echo reference coefficient MSE 0.00014676880681240836
