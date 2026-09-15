@@ -54,7 +54,7 @@ The one concept-per-definition map:
   `basis_coefficient_metric_cover` spans feed the one mergeable
   `TaskBasisCoefficientMetricAccumulator`.
   `task_basis_population_normalized_document_error` is the one loss-bearing span
-  reduction for both complete-target backbone decoding and selected-target
+  reduction for the constructed documents in both backbone decoding and
   standalone autoembedding; its immutable execution product carries the one
   realized normalized target and aligned normalized output.
 """

@@ -267,3 +267,51 @@ accounting and requested decoder rows without expanding the virtual domain.
 Complete target metrics must remain complete-domain metrics. The verified
 kernel improvements above are retained, but the larger pathology is not yet
 resolved and full-backbone bandwidth remains unmeasured on the restored mix.
+
+
+## Constructed-domain decoder, loss, and sparse restriction (2026-09-15)
+
+The larger investigation found a second construction in the model: preparation
+built one patch relation from transmitted rows and another from every complete
+row, mapped selected latents into the latter, and filled other latent slots
+with zeros. Commit `8f9bdc82` deletes that second relation, its mapping, and the
+separate decoder product. Both backbones receive the same immutable document
+relation. Decoding uses its existing patch slots and emits its existing row
+identities; it does not gather those rows into another all-row copy. Training
+uses the retained target tensor directly instead of reopening source acquisition.
+
+Following the user's explicit instruction that losses use the construction's
+singular header, `2769304d` makes
+`task_basis_population_normalized_document_error` the normalization owner for
+both backbone and standalone-autoembedding training. For document d, its value
+objective is the sum of valid-lane squared errors before c_out divided by the
+int64 valid-scalar count of the same constructed packet. It is no longer diluted
+by the size of an independently expanded coordinate universe. Patch support
+energy likewise counts the same constructed patches. The separate full-domain
+metric accumulator already starts from zero reconstruction and replaces emitted
+rows, so omitted support still contributes its target energy to reporting.
+
+Commit `9e62d453` removes two full-node inverse tables and the full-coefficient
+scan/sort from shared graph restriction. Parent lookup searches selected causal
+node positions; edge lookup searches the actual parent's ordered CSR segment;
+coefficient gathering uses selected node CSR offsets. Commit `6aa9c161` passes
+selected node positions through `src.data.header.select_nodes`, deleting the
+full-domain Boolean mask reconstruction, its full coefficient scan, and the
+obsolete intermediate selection product/functions. This is a sparse restriction
+algorithm, not another domain-sized table hidden behind the header.
+
+The first constructed-domain evaluation reached five source members and then
+exposed an attention geometry bug: neighbor-list width was derived only from
+the configured context window, even when there were fewer total sequence
+blocks. FlashAttention rejected the oversized metadata with
+`Block sparse tensorsforward n-block dimension must be <= 10`. Commit
+`8d426b56` bounds that width by the actual sequence block count. The original
+failed evaluation and correspondence figures are retained under
+`figures/training_evidence/constructed_domain_20260915`; its runtime revision
+was `0fb112ca`. This diagnostic used unchanged full source cases and initial
+weights; it is not evidence of trained reconstruction or training bandwidth.
+
+The source complete-layout and intrinsic-field lowering still precede these
+operations and still expand the virtual domain. These commits remove concrete
+downstream expansions; they do not establish that the entire source-to-loss
+path is implicit. Full-mixture optimizer throughput remains unmeasured.
