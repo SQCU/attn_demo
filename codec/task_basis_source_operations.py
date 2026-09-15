@@ -2130,7 +2130,7 @@ def prepare_task_basis_sources(
         prepared_sources.append(_PreparedSource(
             TaskBasisSourceDocuments(
                 group,
-                complete,
+                _edge_input_layout(complete_layout),
                 encoder,
                 TaskBasisTarget(
                     coefficient_layout,
@@ -2197,13 +2197,13 @@ def _materialize_haar_values(
     source_position: int,
     source: object,
     plan: HaarTaskBasisSourcePlan,
-    source_layout: CompleteTaskBasisDocumentLayout,
+    source_layout: TaskBasisLayoutSelection,
     complete_positions: torch.Tensor,
     device: torch.device,
 ) -> torch.Tensor:
     """Project ordered sparse rows through bounded monotone transform lifetimes."""
 
-    rows = source_layout.prepared.rows
+    rows = source_layout.rows
     values = rows.addresses.new_zeros(
         (complete_positions.shape[0], plan.value_scalar_capacity),
         dtype=torch.float32,
@@ -2237,14 +2237,14 @@ def _materialize_haar_values(
 def _source_interval_requests(
     workspace: _AcquisitionWorkspace,
     source_position: int,
-    source_layout: CompleteTaskBasisDocumentLayout,
+    source_layout: TaskBasisLayoutSelection,
     complete_positions: torch.Tensor,
 ) -> Iterator[
     tuple[tuple[int, int], int, int, TaskBasisLayoutSelection]
 ]:
     """Yield each nonempty request projection under one shared interval law."""
 
-    rows = source_layout.prepared.rows
+    rows = source_layout.rows
     route = workspace.source_routes[source_position]
     intervals = route.partition.document_intervals
     request_bounds = torch.searchsorted(
@@ -2274,7 +2274,7 @@ def _source_interval_requests(
                             interval_positions,
                         ),
                         complete_row_storage_positions=(
-                            source_layout.prepared.serialized_input_row_positions
+                            source_layout.complete_row_storage_positions
                             .index_select(0, interval_positions)
                         ),
                     ),
@@ -2287,14 +2287,14 @@ def _materialize_finite_values(
     source_case: TaskBasisSourceCase,
     source: object,
     plan: FiniteProductSourcePlan,
-    source_layout: CompleteTaskBasisDocumentLayout,
+    source_layout: TaskBasisLayoutSelection,
     complete_positions: torch.Tensor,
     device: torch.device,
 ) -> torch.Tensor:
     """Acquire finite-product requests through the shared byte partition."""
 
     release_task_basis_acquisition_workspace_(workspace)
-    rows = source_layout.prepared.rows
+    rows = source_layout.rows
     values = rows.addresses.new_zeros(
         (complete_positions.shape[0], plan.value_scalar_capacity),
         dtype=torch.float32,
@@ -2366,7 +2366,7 @@ def materialize_task_basis_values(
                             source,
                             source_plan,
                         ),
-                        CompleteTaskBasisDocuments(layout=source_layout),
+                        source_layout,
                         _,
                         _,
                     ):

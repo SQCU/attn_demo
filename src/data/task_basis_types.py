@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
     from .basis_rows import PackedBasisLayout
     from .dataset_service import DatasetDiscoveryConfig
-    from .document_lowering import CompleteTaskBasisDocuments
+    from .document_lowering import TaskBasisLayoutSelection
     from .frozen_epsilon_ztc_model_artifact import (
         FrozenEpsilonZTCModelArtifactReference,
     )
@@ -161,10 +161,10 @@ class TaskBasisTarget(NamedTuple):
 
 
 class TaskBasisSourceDocuments(NamedTuple):
-    """One source's complete documents, selected encoder rows, and target."""
+    """Source acquisition rows, selected encoder packet, and metric target."""
 
     source: TaskBasisSource
-    complete: CompleteTaskBasisDocuments
+    acquisition_rows: TaskBasisLayoutSelection
     encoder: BasisEncoderTensorPacket
     target: TaskBasisTarget
 
