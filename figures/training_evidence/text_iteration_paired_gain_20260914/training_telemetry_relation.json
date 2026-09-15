@@ -1,0 +1,82 @@
+{
+  "format": "task_basis_training_telemetry_relation_v5_documents_loss_derivative",
+  "status": "complete",
+  "received_at": "2026-09-15T00:16:22.380267+00:00",
+  "invocation_sha256": null,
+  "telemetry_prefix_sha256": "00ac4e8e259b8e3e3eed0e860be0f0def7b4db18b9d01fc01a5200ef61eb011e",
+  "telemetry": "runs/text_iteration_paired_gain_20260914/training.jsonl",
+  "series": [
+    {
+      "name": "documents_per_second",
+      "training_seconds": [
+        38.128369614481926,
+        51.87677115295082,
+        66.20102528296411,
+        79.89648484252393,
+        93.51097397133708,
+        107.1730500953272,
+        125.52838051784784
+      ],
+      "mean": [
+        16.785401696193038,
+        46.550866165003946,
+        44.67946422836931,
+        46.730815947922075,
+        47.00874149185152,
+        46.84500321852129,
+        34.867255738135185
+      ],
+      "variance": null
+    },
+    {
+      "name": "loss",
+      "training_seconds": [
+        38.128369614481926,
+        51.87677115295082,
+        66.20102528296411,
+        79.89648484252393,
+        93.51097397133708,
+        107.1730500953272,
+        125.52838051784784
+      ],
+      "mean": [
+        326922.15625,
+        2858469.0,
+        1364254.25,
+        549972.125,
+        208587.234375,
+        117953.6875,
+        88556.546875
+      ],
+      "variance": null
+    },
+    {
+      "name": "d_loss_d_second",
+      "training_seconds": [
+        38.128369614481926,
+        51.87677115295082,
+        66.20102528296411,
+        79.89648484252393,
+        93.51097397133708,
+        107.1730500953272,
+        125.52838051784784
+      ],
+      "mean": [
+        0.0,
+        184133.9036153819,
+        -104313.61636269811,
+        -59456.356426652936,
+        -25075.115738460358,
+        -6633.951242289649,
+        -1601.5587814715595
+      ],
+      "variance": null
+    }
+  ],
+  "figures": [
+    "figures/training_evidence/text_iteration_paired_gain_20260914/training_overview.png"
+  ],
+  "overview_figure": "figures/training_evidence/text_iteration_paired_gain_20260914/training_overview.png",
+  "latest_training_step": 7,
+  "latest_training_seconds": 125.52838051784784
+}

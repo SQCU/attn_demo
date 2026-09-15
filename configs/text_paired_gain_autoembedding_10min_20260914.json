@@ -1,0 +1,8 @@
+{
+  "imports": [{"merge": "configs/text_paired_gain_autoembedding_20260914.json"}],
+  "name": "text_paired_gain_autoembedding_10min_20260914",
+  "training": {"maximum_training_seconds": 600.0},
+  "checkpoint": {"directory": "runs/text_paired_gain_autoembedding_10min_20260914"},
+  "telemetry": {"path": "runs/text_paired_gain_autoembedding_10min_20260914/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/text_paired_gain_autoembedding_10min_20260914"}
+}

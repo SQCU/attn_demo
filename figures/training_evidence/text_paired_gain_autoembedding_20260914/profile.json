@@ -1,0 +1,7 @@
+{
+  "configuration": "configs/text_paired_gain_autoembedding_20260914.json",
+  "final_checkpoint": "/home/bigboi/attn_demo-runtime-iteration-20260914/runs/text_paired_gain_autoembedding_20260914/final.pt",
+  "elapsed_seconds_including_initialization_and_publication": 63.8804397219792,
+  "telemetry": "runs/text_paired_gain_autoembedding_20260914/training.jsonl",
+  "scope": "normal trainer; actual FP32 accumulation and optimizer updates; CPU call profiling"
+}
