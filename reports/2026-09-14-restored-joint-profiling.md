@@ -496,3 +496,34 @@ selected row relation does not make the whole packet sparse. This single
 packing observation is neither an optimizer-update timing nor a before/after
 speedup measurement. The JSON, figures and log are retained under
 `figures/training_evidence/constructed_packet_packing_20260915`.
+
+
+## Stop carrying the source graph through neural packet packing
+
+The 1.22 GB packing allocation came from `pack_product_refinement_indices`
+inside `pack_basis_encoder_packets`. `PackedBasisGraphField` carried an entire
+`ProductRefinementIndex`, so concatenating two float fields also concatenated
+parents, CSR child relations, mixed-radix edge digits, and complete coefficient
+ownership. The executable SML instead declares a graph field as ordinary float
+rows and document offsets. RVQ and its losses need those boundaries, not the
+source graph. The estimator needs induced causal events and separately held
+targets, not a second complete graph in the model packet.
+
+Commit `7a68504c` changes the shared field product to those literal operands.
+Packet construction derives the estimator relation while it has the source
+index. Neural preparation prefixes its actual encoded geometry onto these
+already constructed events. Packing concatenates field sequences, estimator
+events and target columns; source graph coordinates remain source-side. Complete
+row, root and node namespace sizes remain scalar packing operands for selected
+row foreign keys. The unused complete-layout branch of `epsilon_row_pdf`, which
+allocated a full node-priority table, is deleted; its live source caller already
+uses the shared affine row-segment reduction.
+
+Commit `2bfa9811` further removes complete-node event scans from the sole estimator
+inference reduction. Only coefficient owners and candidate parents can contribute
+an event. Their ordered union preserves the cumulative event counts and parent
+boundaries exactly; zero-event nodes contribute nothing. The existing coefficient
+prefix now supplies both local row ordinals and parent visibility limits instead
+of three equivalent prefix reductions. Neither change removes field values,
+negative support outcomes, rate observations, or estimator losses. Complete-source
+layout preparation and complete field acquisition are still upstream work.
