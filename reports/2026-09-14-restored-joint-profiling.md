@@ -843,3 +843,12 @@ clones and computes each axis's paired child indices once outside the branch
 loop. The same shared butterflies, orientations, source positions and synthesis
 order remain in use. No alternative transform or source-specific family is
 introduced.
+
+At runtime `80f93e4b`, stable stage spans preserve all 140 observed columns.
+Audio `nonzero` calls fall from 4,776 to 2,768 and stream synchronizations from
+6,115 to 4,288; profiled preparation falls from about 25 to 20 seconds. CUDA
+launches fall from 448,007 to 438,384. Explicit contiguous coordinate-column
+views replace the previous gathers, so aggregate clone counts rise; this is
+not a claim that all copies were removed. Motion synchronizations fall from
+163 to 154 and pulse from 173 to 163. Verified artifacts are retained in
+`figures/training_evidence/stage_spans_20260915/`.
