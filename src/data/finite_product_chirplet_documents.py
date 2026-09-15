@@ -1641,32 +1641,16 @@ def _compact_emission_closure_nodes(
             tuple(axis.shape[0] for axis in emission.coordinate_axes)
         ),
     )
-    root_local_nodes, inverse = torch.unique(
-        torch.stack(
-            (
-                closure_roots.index_select(0, candidate_positions)[present],
-                local_ordinals[present],
-            ),
-            dim=1,
-        ),
-        dim=0,
-        sorted=True,
-        return_inverse=True,
+    # The closure is already unique and ordered by root, stage, coordinates.
+    # This fixed-stage Cartesian coordinate lookup is injective and preserves
+    # that order, so its activation ranks need no second grouping reduction.
+    present_positions = torch.nonzero(present).flatten()
+    closure_positions = candidate_positions.index_select(0, present_positions)
+    return (
+        closure_roots.index_select(0, closure_positions),
+        local_ordinals.index_select(0, present_positions),
+        closure_activation_ranks.index_select(0, closure_positions),
     )
-    activation_ranks = torch.full(
-        (root_local_nodes.shape[0],),
-        torch.iinfo(torch.int64).max,
-        dtype=torch.int64,
-        device=closure_coordinates.device,
-    )
-    activation_ranks.scatter_reduce_(
-        0,
-        inverse,
-        closure_activation_ranks.index_select(0, candidate_positions)[present],
-        reduce="amin",
-        include_self=True,
-    )
-    return root_local_nodes[:, 0], root_local_nodes[:, 1], activation_ranks
 
 
 def unrank_finite_product_rows(
