@@ -1,0 +1,258 @@
+{
+  "runtime": "ea17b226",
+  "reference": "9c23192b",
+  "sources": [
+    {
+      "source": "haar_dragon",
+      "complete_layout_storage_bytes": 4731344,
+      "layout_bytes_absent_from_prepared": 2568624,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 23040,
+        "frontier_edge_count": 9936,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.6271197898451163,
+        "sequential_vs_composed_affine_normalized_mse": 1.0692198948392547e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            0.638373613357544
+          ],
+          "support_energy_document_objective": [
+            76373.1640625
+          ],
+          "support_energy_output_gradient_l2": 0.03874064505464519,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.014417168429527666,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    },
+    {
+      "source": "haar_tinystories",
+      "complete_layout_storage_bytes": 18970224,
+      "layout_bytes_absent_from_prepared": 10319440,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 97920,
+        "frontier_edge_count": 12484,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.17717215995059837,
+        "sequential_vs_composed_affine_normalized_mse": 2.339709470725617e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            0.18763001263141632
+          ],
+          "support_energy_document_objective": [
+            96781.2421875
+          ],
+          "support_energy_output_gradient_l2": 0.018154465976831975,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.007816159937450894,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "complete_layout_storage_bytes": 295364876,
+      "layout_bytes_absent_from_prepared": 160675212,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 1526229,
+        "frontier_edge_count": 4860,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4335,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.06454486871921226,
+        "sequential_vs_composed_affine_normalized_mse": 7.531982743421887e-10,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            0.08621130138635635
+          ],
+          "support_energy_document_objective": [
+            134692.59375
+          ],
+          "support_energy_output_gradient_l2": 0.019499865157253517,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.005149402616670393,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    },
+    {
+      "source": "haar_utena_raster",
+      "complete_layout_storage_bytes": 300138640,
+      "layout_bytes_absent_from_prepared": 163281008,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 1553242,
+        "frontier_edge_count": 13336,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4092,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.27053898883465477,
+        "sequential_vs_composed_affine_normalized_mse": 3.932603829883987e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            0.28542739152908325
+          ],
+          "support_energy_document_objective": [
+            55007.62109375
+          ],
+          "support_energy_output_gradient_l2": 0.032151844595827414,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.009643826689743831,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    },
+    {
+      "source": "audio_chirplet",
+      "complete_layout_storage_bytes": 964232876,
+      "layout_bytes_absent_from_prepared": 540321556,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 5633680,
+        "frontier_edge_count": 1173,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4069,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.4854290385331018,
+        "sequential_vs_composed_affine_normalized_mse": 2.962586013832953e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            0.505394458770752
+          ],
+          "support_energy_document_objective": [
+            31624.7734375
+          ],
+          "support_energy_output_gradient_l2": 0.08595090235883815,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.011144781011259389,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    },
+    {
+      "source": "motion_chirplet",
+      "complete_layout_storage_bytes": 1480226,
+      "layout_bytes_absent_from_prepared": 103450,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 48,
+        "frontier_edge_count": 34,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4096,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.8046666883532414,
+        "sequential_vs_composed_affine_normalized_mse": 3.517670052601692e-07,
+        "sequential_vs_composed_affine_maximum_difference": 0.03125
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            1.8310497999191284
+          ],
+          "support_energy_document_objective": [
+            1.1880284547805786
+          ],
+          "support_energy_output_gradient_l2": 0.0915192640220515,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.017263318630173222,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    },
+    {
+      "source": "pulse_echo",
+      "complete_layout_storage_bytes": 316100,
+      "layout_bytes_absent_from_prepared": 20548,
+      "unchanged_columns": 19,
+      "compared_columns": 19,
+      "signal_hash_equal": true,
+      "metadata_hash_equal": true,
+      "correspondence": {
+        "source_edge_count": 18,
+        "frontier_edge_count": 18,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 2304,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.784621728375611,
+        "sequential_vs_composed_affine_normalized_mse": 9.912108320859265e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "objectives": [
+        {
+          "normalized_document_mse": [
+            1.794873595237732
+          ],
+          "support_energy_document_objective": [
+            1.004979133605957
+          ],
+          "support_energy_output_gradient_l2": 0.11797177214624846,
+          "support_energy_output_gradient_nonfinite_scalars": 0,
+          "normalized_output_gradient_l2": 0.03947213545220162,
+          "normalized_output_gradient_nonfinite_scalars": 0
+        }
+      ]
+    }
+  ]
+}

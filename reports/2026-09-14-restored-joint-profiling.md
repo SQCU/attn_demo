@@ -1075,3 +1075,60 @@ and `metadata_distance_after_20260915/`; the latter includes installed Git
 dependency provenance and the comparison. Complete-domain support/metric
 preparation still blocks full training, and no OCR recovery or optimizer
 throughput claim follows from this diagnostic.
+
+### Consume constructed order directly and end completed graph ownership
+
+Commit `1d21053e` (runtime `9c23192b`) removes two cancelling order changes.
+Both mandatory masks and coefficient log-support values were already in the
+serialized coefficient-node incidence order. Their callers scattered them to
+source order with `source_order_values`; the immediate consumers gathered them
+back with the same permutation. The shared consumers now accept their original
+serialized operands. The unused conversion helper and header exports are
+deleted. Neither source identities nor graph ordering changes.
+
+The seven-source conditioning run retains all 133 observed source/estimator
+columns exactly. Its preparation profile removes the corresponding
+`index_copy_`, `index_select`, and `empty_like` calls: one of each per Haar case
+inside the profiled window and two per finite-product case. Haar's initial
+mandatory-layout construction happens before that window. This verifies removed
+work, not a material latency improvement. Evidence is in
+`figures/training_evidence/direct_coefficient_order_20260915/`.
+
+Commits `614ff6e3` and `9e5a54c7` then replace
+`TaskBasisSourceDocuments.complete` with the existing `TaskBasisLayoutSelection`
+product, named `acquisition_rows`. The only post-preparation consumer of the
+complete object needed its row relation and serialized-to-source positions for
+later value acquisition. `_source_acquisition_rows` now owns that projection
+for both estimator preparation and retained acquisition. The complete topology,
+critical field, and support statistics are no longer retained through that
+training product. Target rows and their preconditioning remain unchanged.
+
+At runtime `ea17b226`, the existing diagnostic counts unique physical tensor
+storages across its immutable products. The following bytes belonging to the
+complete layout are absent from the prepared product:
+
+| Source | Complete-layout bytes no longer retained |
+|---|---:|
+| Dragon | 2,568,624 |
+| TinyStories | 10,319,440 |
+| Animatrix | 160,675,212 |
+| Utena | 163,281,008 |
+| Audio | 540,321,556 |
+| Motion | 103,450 |
+| Pulse echo | 20,548 |
+| Total | 877,289,838 |
+
+All 133 observed source/estimator columns, seven selected-signal hashes, and
+seven metadata-token hashes match `9c23192b`. Selected ordinal/document
+correspondence is exact and coefficient/support output gradients are finite.
+Both runs completed; their ten remote artifacts/logs were copied and SHA-256
+verified. The retention evidence is in
+`figures/training_evidence/source_graph_release_20260915/`.
+
+The storage number measures ownership removed from the prepared immutable
+product, not a measured process-memory drop: this diagnostic's evaluation
+session separately retains complete layouts for its reference comparisons.
+It also excludes additional critical-field storage from the old complete
+document object. Full training still creates complete layouts eagerly before
+preparation, so neither this ownership correction nor the eliminated swizzles
+establishes a successful optimizer update or resolves its peak allocation.
