@@ -4,8 +4,8 @@
   "sources": [
     {
       "source": "haar_dragon",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
@@ -26,8 +26,8 @@
     },
     {
       "source": "haar_tinystories",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
@@ -48,8 +48,8 @@
     },
     {
       "source": "haar_animatrix_raster",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
@@ -70,8 +70,8 @@
     },
     {
       "source": "haar_utena_raster",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
@@ -92,8 +92,8 @@
     },
     {
       "source": "audio_chirplet",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
@@ -114,8 +114,8 @@
     },
     {
       "source": "motion_chirplet",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
@@ -136,8 +136,8 @@
     },
     {
       "source": "pulse_echo",
-      "matching_columns": 6,
-      "compared_columns": 6,
+      "matching_columns": 20,
+      "compared_columns": 20,
       "operations": [
         {
           "operation": "aten::nonzero",
