@@ -779,3 +779,10 @@ compact active spans once per request. Within each span, generators retain their
 original increasing order; source-template and batch traversal retain their
 previous order. These keys enumerate source execution relations, not coefficient
 addresses or Morton ancestry. Only present spans reach leaf/window construction.
+
+The next independent duplication is in emission extents. `6eb9103a7` constructed
+an extent tensor from host axis shapes inside coordinate lookup; the selection
+helper also rebuilt that same vector. The compiled shared row index already
+stores these extents. `d90de71c` passes its exact emission row to both selection
+and node unranking, eliminating both repeated host-to-device constructions.
+There is no new extent table, cache or alternative unranking law.
