@@ -33,6 +33,7 @@ from src.data.header import (
     TaskBasisSource, live_scalar_mask, lower_task_basis_source_rows, select_nodes,
     basis_coefficient_row_squared_error,
     task_basis_population_normalized_document_error, task_basis_task_coordinate_span_values,
+    task_basis_support_energy_span_objective,
     pack_coefficient_patch_values, unpack_coefficient_patch_values,
     basis_geometry_selected_row_positions, PackedCoefficientPreconditioning,
     task_basis_autoembedding_packet, pack_basis_encoder_packets,
@@ -466,8 +467,17 @@ def measure(args):
                             aligned._replace(normalized_output_values=prediction)
                         ).differentiable_normalized_mean_squared_error
                         (gradient,) = torch.autograd.grad(objective.sum(), prediction)
+                        support_objective = task_basis_support_energy_span_objective(
+                            aligned._replace(normalized_output_values=prediction),
+                            output.patch_owners, variant.document.patches.document_ids,
+                            configuration['model']['coefficient_support_energy'],
+                        )
+                        (support_gradient,) = torch.autograd.grad(support_objective.sum(), prediction)
                     objective_metrics.append({
                         'normalized_document_mse': objective.detach().cpu().tolist(),
+                        'support_energy_document_objective': support_objective.detach().cpu().tolist(),
+                        'support_energy_output_gradient_l2': float(torch.linalg.vector_norm(support_gradient.double())),
+                        'support_energy_output_gradient_nonfinite_scalars': int((~torch.isfinite(support_gradient)).sum()),
                         'normalized_output_gradient_l2': float(torch.linalg.vector_norm(gradient.double())),
                         'normalized_output_gradient_nonfinite_scalars': int((~torch.isfinite(gradient)).sum()),
                     })
