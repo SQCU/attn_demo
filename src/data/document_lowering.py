@@ -474,7 +474,7 @@ def coefficient_support(
     address_column_counts: torch.Tensor,
     document_energy: torch.Tensor,
 ) -> CoefficientSupport:
-    """Reduce row energy and bind its one source-neutral geometry image."""
+    """Bind compact document energy to its source-neutral support geometry."""
 
     coefficient_counts = rows.document_offsets.diff()
     document_energy = document_energy.to(torch.float64)
@@ -540,7 +540,7 @@ def complete_task_basis_documents_from_row_energy(
     row_energy: torch.Tensor,
     document_energy: torch.Tensor,
 ) -> CompleteTaskBasisDocuments:
-    """Consume complete row energy into intrinsic and document reductions.
+    """Bind folded document energy and consume row energy into the intrinsic field.
 
     The row-aligned O(N) operand is deliberately absent from the returned
     product. Callers create it only while folding bounded complete-value
