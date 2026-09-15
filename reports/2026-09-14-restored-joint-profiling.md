@@ -974,3 +974,53 @@ not successful full-mixture training. Complete-domain expansion remains in
 upstream source preparation; moving or duplicating it inside loss construction
 would repeat the defect rather than remove it. No runtime was executed for this
 documentation-only review.
+
+### Exact interval gaps remove repeated absolute-address context
+
+Revision `244b783f` (runtime `ca8066ed`) changes the shared ordering payload
+from absolute `(start, count)` pairs to `(gap from previous end, count minus
+one)` pairs. The previous end resets per document. The same geometry owner
+decodes a document-local prefix sum; payload version 3 is explicit in the
+ordering record and executable SML parse. No source rows, patch slots, Morton
+schedules or datasets were removed. The existing integer RVQ codec remains the
+single exact transport implementation.
+
+The absolute-pair construction dates to `a5c7b506`; `f4a5e321` packed seven
+pairs per descriptor but retained repeated large absolute starts. The pinned
+codec transmits nonzero residual values as signed variable-length digits, so
+those magnitudes consumed literal attention context.
+
+The existing seven-source conditioning diagnostic completed at `ca8066ed`,
+against the same initial checkpoint and evaluation configuration as
+`5bf7a544`. Geometry token counts were:
+
+| Source | Absolute pairs | Gap pairs |
+|---|---:|---:|
+| Dragon | 18,544 | 10,877 |
+| TinyStories | 26,634 | 16,571 |
+| Animatrix | 570 | 570 |
+| Utena | 20,182 | 14,428 |
+| Audio | 4,606 | 3,952 |
+| Motion | 660 | 657 |
+| Pulse echo | 654 | 654 |
+
+All seven decoded selected-ordinal and document distances were zero. All 133
+source/estimator column hashes compared unchanged, as did the seven complete
+selected-signal hashes. Coefficient and support output gradients remained
+finite. Heterogeneous packing correspondence remained exact. Five remote
+artifacts/logs were copied locally and SHA-256 verified; evidence is retained
+under `figures/training_evidence/interval_gaps_20260915/`.
+
+This establishes reduced neural context and preserved correspondence, not a
+measured optimizer throughput gain or trained reconstruction recovery. The
+initial model's predictions change with the revised exact metadata encoding.
+Complete-domain preparation remains unresolved.
+
+A separate source finding in pinned `de_fault_transformer` revision
+`401707ffd9043257d8af50fc27628d7dcee1c948` is
+`IntegerMetadataRVQ._learned_stages`: nearest-codeword selection materializes
+the broadcast difference of shape `[descriptor rows, codebook size, descriptor
+width]`, then squares and reduces it. The production geometry configuration is
+2,048 codewords and 16 lanes per stage. This is an allocation to remove in the
+dependency owner, not by introducing a local competing codec. Its contribution
+to update latency has not yet been isolated or corrected.

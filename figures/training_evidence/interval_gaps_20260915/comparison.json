@@ -1,0 +1,559 @@
+{
+  "runtime_revision": "ca8066ed",
+  "reference_runtime_revision": "5bf7a544",
+  "verified_remote_files": [
+    "figures/training_evidence/interval_gaps_20260915/context-sensitivity.json",
+    "figures/training_evidence/interval_gaps_20260915/requested-domain-lowering.png",
+    "figures/training_evidence/interval_gaps_20260915/heterogeneous-packing.json",
+    "figures/training_evidence/interval_gaps_20260915/summary.json",
+    "figures/training_evidence/interval_gaps_20260915/run.log"
+  ],
+  "sources": [
+    {
+      "source": "haar_dragon",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        18544
+      ],
+      "geometry_tokens_after": [
+        10877
+      ],
+      "metadata_tokens_before": [
+        18704
+      ],
+      "metadata_tokens_after": [
+        11037
+      ],
+      "correspondence": {
+        "source_edge_count": 23040,
+        "frontier_edge_count": 9936,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.6271197898451163,
+        "sequential_vs_composed_affine_normalized_mse": 1.0692198948392547e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                0.6383737921714783
+              ],
+              "support_energy_document_objective": [
+                76373.2578125
+              ],
+              "support_energy_output_gradient_l2": 0.03874064505464519,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.014417168429527666,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 4608,
+              "squared_error": 17919.037925372144,
+              "target_squared_norm": 18360.514444088036,
+              "reconstruction_squared_norm": 281.5817979971193,
+              "error_against_negated_target": 19365.154558798185
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 7677,
+              "squared_error": 35.313550496940294,
+              "target_squared_norm": 34.45312723602893,
+              "reconstruction_squared_norm": 0.5344330900981321,
+              "error_against_negated_target": 34.6615701553141
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 12285,
+              "squared_error": 17954.351475869084,
+              "target_squared_norm": 18394.967571324065,
+              "reconstruction_squared_norm": 282.1162310872174,
+              "error_against_negated_target": 19399.8161289535
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "haar_tinystories",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        26634
+      ],
+      "geometry_tokens_after": [
+        16571
+      ],
+      "metadata_tokens_before": [
+        26834
+      ],
+      "metadata_tokens_after": [
+        16771
+      ],
+      "correspondence": {
+        "source_edge_count": 97920,
+        "frontier_edge_count": 12484,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.17717215995059837,
+        "sequential_vs_composed_affine_normalized_mse": 2.339709470725617e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                0.18762992322444916
+              ],
+              "support_energy_document_objective": [
+                96781.3359375
+              ],
+              "support_energy_output_gradient_l2": 0.01815446597664645,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.007816159937450894,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 1152,
+              "squared_error": 258591.78917661705,
+              "target_squared_norm": 261925.1578006254,
+              "reconstruction_squared_norm": 1979.957844240872,
+              "error_against_negated_target": 269218.442113116
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 11133,
+              "squared_error": 352.2838049742831,
+              "target_squared_norm": 296.17184091637205,
+              "reconstruction_squared_norm": 47.59264102449716,
+              "error_against_negated_target": 335.2451589074558
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 12285,
+              "squared_error": 258944.07298159134,
+              "target_squared_norm": 262221.32964154176,
+              "reconstruction_squared_norm": 2027.5504852653692,
+              "error_against_negated_target": 269553.6872720234
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "haar_animatrix_raster",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        570
+      ],
+      "geometry_tokens_after": [
+        570
+      ],
+      "metadata_tokens_before": [
+        650
+      ],
+      "metadata_tokens_after": [
+        650
+      ],
+      "correspondence": {
+        "source_edge_count": 1526229,
+        "frontier_edge_count": 4860,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4335,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.06454486871921226,
+        "sequential_vs_composed_affine_normalized_mse": 7.531982743421887e-10,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                0.08597500622272491
+              ],
+              "support_energy_document_objective": [
+                133440.03125
+              ],
+              "support_energy_output_gradient_l2": 0.01949325280985775,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.005142337207159008,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 13005,
+              "squared_error": 15352.059295598794,
+              "target_squared_norm": 6821.08208944284,
+              "reconstruction_squared_norm": 8405.342087697742,
+              "error_against_negated_target": 15100.789058682396
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 0,
+              "squared_error": 0.0,
+              "target_squared_norm": 0.0,
+              "reconstruction_squared_norm": 0.0,
+              "error_against_negated_target": 0.0
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 13005,
+              "squared_error": 15352.059295598794,
+              "target_squared_norm": 6821.08208944284,
+              "reconstruction_squared_norm": 8405.342087697742,
+              "error_against_negated_target": 15100.789058682396
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "haar_utena_raster",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        20182
+      ],
+      "geometry_tokens_after": [
+        14428
+      ],
+      "metadata_tokens_before": [
+        20398
+      ],
+      "metadata_tokens_after": [
+        14644
+      ],
+      "correspondence": {
+        "source_edge_count": 1553242,
+        "frontier_edge_count": 13336,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4092,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.27053898883465477,
+        "sequential_vs_composed_affine_normalized_mse": 3.932603829883987e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                0.28543880581855774
+              ],
+              "support_energy_document_objective": [
+                55005.94140625
+              ],
+              "support_energy_output_gradient_l2": 0.03215160121840175,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.009644020340991426,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 5874,
+              "squared_error": 102862.9446282591,
+              "target_squared_norm": 88801.87976342293,
+              "reconstruction_squared_norm": 14760.698657703177,
+              "error_against_negated_target": 104262.21221399316
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 6402,
+              "squared_error": 629.5572419282643,
+              "target_squared_norm": 600.5758790996006,
+              "reconstruction_squared_norm": 20.36695840183177,
+              "error_against_negated_target": 612.3284330746011
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 12276,
+              "squared_error": 103492.50187018736,
+              "target_squared_norm": 89402.45564252253,
+              "reconstruction_squared_norm": 14781.065616105008,
+              "error_against_negated_target": 104874.54064706776
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "audio_chirplet",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        4606
+      ],
+      "geometry_tokens_after": [
+        3952
+      ],
+      "metadata_tokens_before": [
+        4630
+      ],
+      "metadata_tokens_after": [
+        3976
+      ],
+      "correspondence": {
+        "source_edge_count": 5633680,
+        "frontier_edge_count": 1173,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4069,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.4854290385331018,
+        "sequential_vs_composed_affine_normalized_mse": 2.962586013832953e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                0.5056304931640625
+              ],
+              "support_energy_document_objective": [
+                32023.927734375
+              ],
+              "support_energy_output_gradient_l2": 0.08595632530876134,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.011147377820537097,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 14268,
+              "squared_error": 25.41596856354591,
+              "target_squared_norm": 24.277112119262327,
+              "reconstruction_squared_norm": 1.1429183569192778,
+              "error_against_negated_target": 25.424092388817247
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 2008,
+              "squared_error": 4.350845096121469,
+              "target_squared_norm": 4.200886444849254,
+              "reconstruction_squared_norm": 0.11919754970465565,
+              "error_against_negated_target": 4.2893228929863545
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 16276,
+              "squared_error": 29.766813659667378,
+              "target_squared_norm": 28.47799856411158,
+              "reconstruction_squared_norm": 1.2621159066239334,
+              "error_against_negated_target": 29.713415281803602
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "motion_chirplet",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        660
+      ],
+      "geometry_tokens_after": [
+        657
+      ],
+      "metadata_tokens_before": [
+        668
+      ],
+      "metadata_tokens_after": [
+        665
+      ],
+      "correspondence": {
+        "source_edge_count": 48,
+        "frontier_edge_count": 34,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4096,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.8046666883532414,
+        "sequential_vs_composed_affine_normalized_mse": 3.517670052601692e-07,
+        "sequential_vs_composed_affine_maximum_difference": 0.03125
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                1.8312745094299316
+              ],
+              "support_energy_document_objective": [
+                1.1899702548980713
+              ],
+              "support_energy_output_gradient_l2": 0.09154731260602321,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.017264382034703568,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 3072,
+              "squared_error": 271.8811263665826,
+              "target_squared_norm": 270.92007158815085,
+              "reconstruction_squared_norm": 1.343221135174411,
+              "error_against_negated_target": 272.6454590800686
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 21504,
+              "squared_error": 312.5547816191033,
+              "target_squared_norm": 305.5234255468579,
+              "reconstruction_squared_norm": 6.330838662736688,
+              "error_against_negated_target": 311.1537468000836
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 24576,
+              "squared_error": 584.4359079856858,
+              "target_squared_norm": 576.4434971350088,
+              "reconstruction_squared_norm": 7.674059797911099,
+              "error_against_negated_target": 583.7992058801522
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "source": "pulse_echo",
+      "unchanged_source_and_estimator_columns": 19,
+      "compared_columns": 19,
+      "geometry_tokens_before": [
+        654
+      ],
+      "geometry_tokens_after": [
+        654
+      ],
+      "metadata_tokens_before": [
+        662
+      ],
+      "metadata_tokens_after": [
+        662
+      ],
+      "correspondence": {
+        "source_edge_count": 18,
+        "frontier_edge_count": 18,
+        "intrinsic_frontier_target_squared_error": 0.0,
+        "realized_frontier_target_unequal_scalars": 0,
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 2304,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.784621728375611,
+        "sequential_vs_composed_affine_normalized_mse": 9.912108320859265e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "objectives": [
+        {
+          "arm": "reference",
+          "backbone_calls": 2,
+          "shared_coefficient_objective": [
+            {
+              "normalized_document_mse": [
+                1.794909954071045
+              ],
+              "support_energy_document_objective": [
+                1.0050339698791504
+              ],
+              "support_energy_output_gradient_l2": 0.11797336350827314,
+              "support_energy_output_gradient_nonfinite_scalars": 0,
+              "normalized_output_gradient_l2": 0.039472544804497,
+              "normalized_output_gradient_nonfinite_scalars": 0
+            }
+          ],
+          "per_projection_family": [
+            {
+              "projection_family_id": 0,
+              "valid_scalars": 512,
+              "squared_error": 0.07327021551993325,
+              "target_squared_norm": 0.07326789457473845,
+              "reconstruction_squared_norm": 0.00032733852838318637,
+              "error_against_negated_target": 0.07392025068630999
+            },
+            {
+              "projection_family_id": 1,
+              "valid_scalars": 4096,
+              "squared_error": 0.603032088822566,
+              "target_squared_norm": 0.5997552259472674,
+              "reconstruction_squared_norm": 0.002718288923408097,
+              "error_against_negated_target": 0.6019149409187825
+            }
+          ],
+          "per_document": [
+            {
+              "document_ordinal": 0,
+              "valid_scalars": 4608,
+              "squared_error": 0.6763023043424993,
+              "target_squared_norm": 0.6730231205220059,
+              "reconstruction_squared_norm": 0.0030456274517912836,
+              "error_against_negated_target": 0.6758351916050925
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
