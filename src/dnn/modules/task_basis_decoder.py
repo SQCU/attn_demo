@@ -9,8 +9,6 @@ from de_fault_transformer.factorized_projection import (
 )
 from torch import nn
 from src.data.header import (
-    CausalLayout,
-    CausalSchedule,
     PackedBasisLayout,
     PackedCoefficientPatches,
     PackedBasisCompleteRowRoute,
@@ -19,35 +17,19 @@ from src.data.header import (
 
 from .coefficient_projection import CoefficientPatchProjection, initialize_coefficient_projection_biases_
 from .packed_causal_transformer import PackedCausalTransformer
-from .packed_literal_prefix import PackedLiteralPrefixSpanPositions
 from .task_basis_tokenizer_config import TaskBasisSITConfig
 from .task_basis_metadata_types import PackedTaskBasisMetadataTokens
 
 
 class TaskBasisDocumentDecoding(NamedTuple):
-    """One encoded header and the complete row relation of its decoder stream.
-
-    Complete coefficient rows acquire decoder inputs only when a bounded
-    logical span requests the corresponding selected encoder dependencies.
-    This product owns neither a selected nor a complete ``N x H`` carrier.
-    """
+    """One encoded header and the complete row relation of its decoder stream."""
 
     complete_layout: PackedBasisLayout
     patches: PackedCoefficientPatches
     metadata_tokens: PackedTaskBasisMetadataTokens
     sequence_layout: PackedLiteralPrefixLayout
-    causal_layout: CausalLayout
-    causal_schedule: CausalSchedule
     complete_row_route: PackedBasisCompleteRowRoute
     value_scalar_capacity: int
-
-
-class TaskBasisEncoderDependency(NamedTuple):
-    """The active encoder schedule and its decoder-body destinations."""
-
-    causal_schedule: CausalSchedule
-    decoder_body_positions: torch.Tensor
-    decoder_input_positions: PackedLiteralPrefixSpanPositions
 
 
 class TaskBasisDecoderSpanOutput(NamedTuple):

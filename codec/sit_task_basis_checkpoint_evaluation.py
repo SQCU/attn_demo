@@ -166,7 +166,6 @@ def _evaluate_task_basis_microbatch(
                 encoding,
                 workspace,
                 accumulate_metrics,
-                physical_row_capacity=physical_row_capacity,
             )
         case "production_autoembedding":
             metric_accumulators = (

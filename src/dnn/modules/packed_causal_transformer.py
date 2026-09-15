@@ -21,7 +21,7 @@ from de_fault_transformer.counted_terminal import (
     counted_layer_norm,
 )
 
-from src.data.header import CausalSchedule
+from src.data.header import CausalSchedule, PackedLiteralPrefixLayout
 
 from .capacity_execution import padded_row_capacity
 from .projected_attention_config import configured_projected_attention
@@ -59,6 +59,21 @@ class PackedCausalSpan(NamedTuple):
     document_count: int
     request_start: int
     request_stop: int
+
+
+def packed_causal_document_span(layout: PackedLiteralPrefixLayout) -> PackedCausalSpan:
+    """Present the complete ragged pack once, retaining independent causal domains."""
+
+    return PackedCausalSpan(
+        torch.arange(layout.document_ids.shape[0], device=layout.document_ids.device),
+        layout.continuous_positions,
+        layout.document_ids,
+        layout.local_ordinals,
+        layout.continuous_positions,
+        layout.document_offsets.shape[0] - 1,
+        0,
+        layout.continuous_positions.shape[0],
+    )
 
 
 def packed_causal_spans(
@@ -496,14 +511,9 @@ def continue_packed_causal_transformer(
                 f"rows={row_count}, capacity={workspace.row_capacity}"
             )
     carrier_capacity = padded_row_capacity(row_count)
-    if torch.is_grad_enabled():
-        # Backward owns this continuation's carrier and routing operands.
-        # Later dependency spans must not overwrite saved tensors. Router
-        # counts still belong to the single enclosing document execution.
-        workspace = backbone.allocate_execution_workspace(
-            row_capacity=row_count, device=raw_states.device,
-            expert_load_counts=workspace.expert_load_counts,
-        )
+    # Encoder and decoder each run once before their joint backward. Their
+    # independent owned carriers therefore remain live through backward and
+    # can be reused by the next microbatch without allocating duplicate routes.
     carrier_positions = workspace.logical_positions[:carrier_capacity]
     carrier_documents = workspace.document_ids[:carrier_capacity]
     workspace.states.detach_()

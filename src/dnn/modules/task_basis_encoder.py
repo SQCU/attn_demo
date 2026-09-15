@@ -42,7 +42,6 @@ class PreparedTaskBasisEncoding(NamedTuple):
     complete_row_route: PackedBasisCompleteRowRoute
     value_scalar_capacity: int
     sequence_layout: PackedLiteralPrefixLayout
-    causal_layout: CausalLayout
 
 
 class PreparedEpsilonZTCEncoding(NamedTuple):

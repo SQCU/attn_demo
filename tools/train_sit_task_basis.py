@@ -317,7 +317,6 @@ def _packed_training_cover_round(
         encoding,
         workspace,
         train_terminal,
-        physical_row_capacity=physical_row_capacity,
     )
     accumulate_task_basis_optimizer_router_load_counts_(
         optimizer_router_load_counts,

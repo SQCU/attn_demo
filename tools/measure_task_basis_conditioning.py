@@ -350,8 +350,7 @@ def measure(args):
                     groups = output.layout.rows.document_ids * family_count + output.layout.projection_family_ids
                     sums.index_add_(0, groups, columns)
                     counts.index_add_(0, groups, output.layout.rows.valid_counts.to(torch.int64))
-                execution = execute_packed_task_basis_forward(model, variant, workspace, terminal,
-                    physical_row_capacity=session.physical_row_capacity)
+                execution = execute_packed_task_basis_forward(model, variant, workspace, terminal)
                 for intervention in interventions:
                     intervention.remove()
                 sums = sums.view(document_count, family_count, 4)

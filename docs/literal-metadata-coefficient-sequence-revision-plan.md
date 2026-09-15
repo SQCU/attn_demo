@@ -383,12 +383,18 @@ physical schedule for another stream. A continuation span is only a bounded
 input carrier plus disjoint output ownership inside one logical stream. It is
 never a document, a new header, or a source/rate policy.
 
-This is the current Python execution contract. Metadata and graph RVQ are
-prepared once, the decoded metadata product is reused by the decoder, and
-training and checkpoint evaluation execute the encoder, epsilon-ZTC encoder,
-and decoder through the shared exact-continuation reduction. The former cover
-execution modules that rebuilt header-bearing fragments are deleted and are
-not compatibility APIs.
+The September 14 user correction rejects the encoder/decoder chunk replay:
+
+> “there is no relationship betwee nyour chunking bullshit and activatino
+> checkpointing or gradient checkpointing or any other related practices.”
+
+The encoder and decoder now each consume their whole ragged microbatch once.
+Metadata and graph RVQ are prepared once; the decoded metadata product is
+reused by the decoder. One selected-row identity relation scatters the one
+encoder result into the complete decoder layout. One connected graph receives
+the complete microbatch coefficient loss before the next microbatch. Document
+IDs and absolute local positions retain independent causal domains. The
+outer dependency replay schedule is deleted, not treated as checkpointing.
 
 The same capacity bounds source acquisition and materialization, not merely
 transformer invocation. The source first constructs the value-free complete
@@ -396,21 +402,17 @@ row layout and refinement topology, then realizes the complete row PDF and one
 scalar budget per document. The one selection reduction resolves stable
 complete-row positions and rejected descendant intervals without reading a
 coefficient payload. Only the accepted positions may request conditioning
-coefficient values from the source. For an active dependency cone, those
-requested `C`-lane rows are normalized/projected to `H` only after their exact
-physical positions have been selected. No preparation step may first construct
-a whole coefficient-value body or a whole body `N x H` tensor, no continuation
-reducer may concatenate all owned hidden spans back into one `N x H` tensor,
-and no estimator may project a complete censored stream to `N x 3H` before
-selecting its candidate/K/V span. The
+coefficient values from the source. Those requested `C`-lane rows are
+normalized/projected to `H` after selection. Encoder and decoder activation
+storage follows their actual packed extents; the former physical capacity
+does not partition their model calls. The remaining
 epsilon-ZTC execution unit owns a bounded set of candidate edges plus the union
 of their parent-bounded K/V positions; parent positions are remapped only
-inside that physical carrier. A decoder span requests only the selected
-encoder latents present in its exact dependency cone and requests its target
-coefficient values later by the stable complete-row positions owned by that
-span. Conditioning rejection never removes those positions from the complete
-decoder layout. Training immediately folds each span's loss and cotangent
-before releasing that span's H-rank graph.
+inside that physical carrier. This estimator replay remains an unresolved
+implementation cost, not a training semantic or a justification for restoring
+the deleted encoder/decoder loop. Decoder target values retain their stable
+complete-row positions. Conditioning rejection never removes those positions
+from the complete decoder layout.
 The separate trunk-free autoembedding policy uses the same bounded
 `C -> H -> C` materialization over the production coefficient embedding and
 unembedding, but it has its own optimizer step and never adds an objective or

@@ -56,6 +56,7 @@ from .packed_causal_transformer import (
     PackedCausalTransformerWorkspace,
     accumulate_packed_causal_transformer_expert_load_counts_,
     continue_packed_causal_transformer,
+    packed_causal_document_span,
     packed_causal_spans,
     reset_packed_causal_transformer_expert_load_counts_,
     install_packed_causal_transformer_optimizer_loads_,
@@ -74,7 +75,6 @@ from .epsilon_ztc_estimator import (
 from .task_basis_decoder import (
     TaskBasisDecoderSpanOutput,
     TaskBasisDocumentDecoding,
-    TaskBasisEncoderDependency,
 )
 from .task_basis_encoder import (
     PreparedEpsilonZTCEncoding,
@@ -752,13 +752,6 @@ def prepare_task_basis_document_encoding(
         complete_row_route=packed.complete_row_route,
         value_scalar_capacity=packet.rows.values.shape[1],
         sequence_layout=literal_layout,
-        causal_layout=prepare_causal_layout(
-            literal_layout.document_ids,
-            literal_layout.document_offsets,
-            literal_layout.local_ordinals,
-            layer_count=model.encoder.backbone.config.num_layers,
-            local_window=model.encoder.backbone.config.attention.context_length,
-        ),
     )
     epsilon_ztc = _prepare_epsilon_ztc_encoding(
         model,
@@ -769,9 +762,7 @@ def prepare_task_basis_document_encoding(
         document,
         epsilon_ztc,
         _prepare_task_basis_document_decoding(
-            model,
             document,
-            physical_row_capacity=physical_row_capacity,
         ),
     )
 
@@ -814,13 +805,6 @@ class EpsilonZTCSpanEncoding(NamedTuple):
     deep_rows: torch.Tensor
     sequence: EpsilonZTCAttentionContext
     block_mask: BlockMask
-
-
-class TaskBasisDecoderEncoderDependencySpan(NamedTuple):
-    """Bounded encoder outputs and their decoder-body scatter positions."""
-
-    encoder_span: PackedCausalSpan
-    decoder_body_positions: torch.Tensor
 
 
 def materialize_task_basis_encoder_span(
@@ -952,7 +936,7 @@ def encode_task_basis_content_dependencies(
     *,
     record_router_loads: bool,
 ) -> torch.Tensor:
-    """Recompute only selected encoder outputs needed by one decoder span."""
+    """Encode the selected coefficient sequence and emit its content latents."""
 
     backbone = model.encoder.backbone
     hidden = continue_packed_causal_transformer(
@@ -1204,10 +1188,7 @@ def execute_epsilon_ztc_field(
 
 
 def _prepare_task_basis_document_decoding(
-    model: "TaskBasisSpectralTokenizer",
     prepared: PreparedTaskBasisEncoding,
-    *,
-    physical_row_capacity: int,
 ) -> TaskBasisDocumentDecoding:
     """Retain the decoder execution relation."""
 
@@ -1218,81 +1199,13 @@ def _prepare_task_basis_document_decoding(
         metadata.token_ids.shape[0],
         prepared.complete_patches.document_ids.shape[0],
     )
-    causal_layout = prepare_causal_layout(
-        sequence_layout.document_ids,
-        sequence_layout.document_offsets,
-        sequence_layout.local_ordinals,
-        layer_count=model.decoder.backbone.config.num_layers,
-        local_window=model.decoder.backbone.config.attention.context_length,
-    )
-    decoder_owned = sequence_layout.continuous_positions
-    decoder_owned_count = decoder_owned.shape[0]
-    causal_schedule = prepare_causal_schedule(
-        causal_layout,
-        decoder_owned,
-        causal_layout.cone_starts.index_select(0, decoder_owned),
-        decoder_owned,
-        decoder_owned.new_tensor((0, decoder_owned_count)),
-        decoder_owned.new_zeros(decoder_owned_count + 1),
-        physical_row_capacity=physical_row_capacity,
-        maximum_requests_per_span=max(decoder_owned_count, 1),
-    )
     return TaskBasisDocumentDecoding(
         complete_layout=prepared.complete_layout,
         patches=prepared.complete_patches,
         metadata_tokens=metadata,
         sequence_layout=sequence_layout,
-        causal_layout=causal_layout,
-        causal_schedule=causal_schedule,
         complete_row_route=prepared.complete_row_route,
         value_scalar_capacity=prepared.value_scalar_capacity,
-    )
-
-
-def _prepare_task_basis_encoder_dependency(
-    prepared_encoding: PreparedTaskBasisEncoding,
-    prepared_decoding: TaskBasisDocumentDecoding,
-    decoder_span: PackedCausalSpan,
-    *,
-    physical_row_capacity: int,
-) -> TaskBasisEncoderDependency:
-    """Retain selected encoder covers for one decoder cover."""
-
-    decoder_positions = packed_literal_prefix_span_positions(
-        prepared_decoding.sequence_layout,
-        decoder_span.input_physical_positions,
-    )
-    body_ordinals = decoder_positions.continuous_row_positions
-    membership = packed_sorted_relation_intersection(
-        prepared_encoding.selected_complete_patch_positions, body_ordinals,
-    )
-    decoder_body_positions = membership.query_positions
-    encoder_body_positions = membership.source_positions
-    # Both sides of the shared sorted-unique intersection are in ascending
-    # order already; sorting them again is an identity permutation.
-    encoder_layout = prepared_encoding.sequence_layout
-    owned_physical = encoder_layout.continuous_positions.index_select(
-        0,
-        encoder_body_positions,
-    )
-    owned_count = owned_physical.shape[0]
-    schedule = prepare_causal_schedule(
-        prepared_encoding.causal_layout,
-        owned_physical,
-        prepared_encoding.causal_layout.cone_starts.index_select(
-            0,
-            owned_physical,
-        ),
-        owned_physical,
-        owned_physical.new_tensor((0, owned_count)),
-        owned_physical.new_zeros(owned_count + 1),
-        physical_row_capacity=physical_row_capacity,
-        maximum_requests_per_span=max(owned_count, 1),
-    )
-    return TaskBasisEncoderDependency(
-        causal_schedule=schedule,
-        decoder_body_positions=decoder_body_positions,
-        decoder_input_positions=decoder_positions,
     )
 
 
@@ -1451,7 +1364,7 @@ def task_basis_document_execution_workspace(
             model._encoder_workspace_by_device,
             model.encoder.backbone,
             device,
-            physical_row_capacity,
+            prepared.sequence_layout.document_ids.shape[0],
         ),
         epsilon_ztc_encoder=_capacity_owned_transformer_workspace(
             model._epsilon_ztc_encoder_workspace_by_device,
@@ -1463,7 +1376,8 @@ def task_basis_document_execution_workspace(
             model._decoder_workspace_by_device,
             model.decoder.backbone,
             device,
-            physical_row_capacity,
+            prepared.metadata_tokens.token_ids.shape[0]
+            + prepared.complete_patches.document_ids.shape[0],
         ),
     )
 
@@ -1489,78 +1403,31 @@ def execute_packed_task_basis_forward(
     encoding: TaskBasisEncoding,
     workspace: TaskBasisExecutionWorkspace,
     terminal_consumer: Callable[[TaskBasisDecoderSpanOutput], None],
-    *,
-    physical_row_capacity: int,
 ) -> TaskBasisPackedForwardExecution:
-    """Execute the one packed encoder/estimator/decoder forward relation.
-
-    The caller consumes the edge field before this bounded encoder/decoder
-    continuation. The terminal consumer owns task loss, metric reduction, and
-    backward through the connected encoder/decoder graph.
-    """
+    """Encode and decode the ragged microbatch once under one connected graph."""
 
     prepared = encoding.document
     decoding = encoding.decoding
-    physical_backbone_call_count = 0
-    for decoder_span in packed_causal_spans(decoding.causal_schedule):
-        dependency = _prepare_task_basis_encoder_dependency(
-            prepared,
-            decoding,
-            decoder_span,
-            physical_row_capacity=physical_row_capacity,
-        )
-        dependency_spans = tuple(
-            TaskBasisDecoderEncoderDependencySpan(
-                encoder_span,
-                dependency.decoder_body_positions[
-                    encoder_span.request_start:encoder_span.request_stop
-                ],
-            )
-            for encoder_span in packed_causal_spans(
-                dependency.causal_schedule
-            )
-        )
-        dependency_latent_parts = []
-        dependency_body_position_parts = []
-        for dependency_span in dependency_spans:
-            dependency_latent_parts.append(encode_task_basis_content_dependencies(
-                model, prepared, dependency_span.encoder_span,
-                workspace.encoder, record_router_loads=True,
-            ))
-            dependency_body_position_parts.append(dependency_span.decoder_body_positions)
-        match tuple(dependency_latent_parts):
-            case ():
-                selected_content_latents = (
-                    model.decoder.metadata_embedding.weight.new_empty(
-                        (0, model.config.latent_dim)
-                    )
-                )
-                selected_decoder_body_positions = (
-                    decoder_span.input_logical_positions.new_empty(0)
-                )
-            case latent_parts:
-                selected_content_latents = torch.cat(latent_parts)
-                selected_decoder_body_positions = torch.cat(
-                    tuple(dependency_body_position_parts)
-                )
-        output = decode_task_basis_document_span(
-            model,
-            decoding,
-            decoder_span,
-            dependency.decoder_input_positions,
-            workspace.decoder,
-            selected_content_latents,
-            selected_decoder_body_positions,
-        )
-        physical_backbone_call_count += len(dependency_spans) + 1
-        terminal_consumer(output)
-        del dependency_latent_parts, dependency_body_position_parts
-        del selected_content_latents, selected_decoder_body_positions
-        del output, decoder_span
-        del dependency, dependency_spans
+    encoder_span = packed_causal_document_span(prepared.sequence_layout)
+    decoder_span = packed_causal_document_span(decoding.sequence_layout)
+    selected_content_latents = encode_task_basis_content_dependencies(
+        model, prepared, encoder_span, workspace.encoder, record_router_loads=True,
+    )
+    output = decode_task_basis_document_span(
+        model,
+        decoding,
+        decoder_span,
+        packed_literal_prefix_span_positions(
+            decoding.sequence_layout, decoder_span.input_physical_positions,
+        ),
+        workspace.decoder,
+        selected_content_latents,
+        prepared.selected_complete_patch_positions,
+    )
+    terminal_consumer(output)
     return TaskBasisPackedForwardExecution(
         workspace,
-        physical_backbone_call_count,
+        2,
     )
 
 
