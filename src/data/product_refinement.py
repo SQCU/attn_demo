@@ -470,8 +470,7 @@ def _packed_stage_edge_digits(
 @triton.jit
 def _coordinate_prefix_column_kernel(
     candidates, documents, coordinates, offsets, stages, axis_counts, extents,
-    output, count: tl.constexpr, AXES: tl.constexpr, STAGES: tl.constexpr,
-    AXIS: tl.constexpr, STAGE: tl.constexpr, BLOCK: tl.constexpr,
+    output, count, AXES, STAGES, AXIS, STAGE, BLOCK: tl.constexpr,
 ):
     row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     live = row < count

@@ -187,3 +187,8 @@ Peak allocated memory fell for every measured source. First-execution lowering
 times increased; the new Triton specializations were compiled in those calls,
 so these are not evidence of improved warm throughput. Warm measurement and
 the unchanged full joint training workload follow separately.
+
+Source review of the new kernel found unnecessary compile-time row-count,
+stage, axis and metadata-stride operands. These are now runtime operands;
+only the fixed launch tile is specialized. The slower first-execution figures
+above remain retained and are not presented as unavoidable compilation cost.
