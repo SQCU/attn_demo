@@ -315,3 +315,36 @@ The source complete-layout and intrinsic-field lowering still precede these
 operations and still expand the virtual domain. These commits remove concrete
 downstream expansions; they do not establish that the entire source-to-loss
 path is implicit. Full-mixture optimizer throughput remains unmeasured.
+
+
+The `ec451ae2` evaluation completed all seven source cases, including the motion
+case that previously failed FlashAttention. Its shared value-loss output
+gradients were finite on all cases. Runtime `c863bc41` then completed all seven
+with direct selected-node callers: selected-value SHA256 hashes were unchanged
+on all seven, and packing error plus transmitted row/document-identity distances
+were zero on all seven. The measured output-gradient L2 norms agree with
+`2 * sqrt(document_MSE / valid_scalar_count)` within 5e-7 relative error for
+these one-document cases. These measure actual production outputs and shared
+losses; they are not optimizer-update or trained-quality measurements.
+
+Encoded metadata was not bitwise identical across those preparations: TinyStories
+and Utena changed, with TinyStories also changing by two tokens. Therefore the
+comparison receipt explicitly does not claim exact metadata correspondence.
+A further source review found a duplicate complete-row FP32 document-energy
+reduction in support preparation even though the metric baseline already owned
+the complete FP64 target energy. Commit `863345c7` passes that existing compact
+energy into the shared support constructor and removes the second full-row
+reduction. Document statistics/quotients stay compact FP64; the per-row intrinsic
+field explicitly uses its existing FP32 dtype so this change does not double
+its storage. Censored field inputs without an existing metric fold supply their
+energy through the shared grouped reduction. The measurement now also retains
+fingerprints of source geometry, intrinsic field, realized field and parent
+relation to distinguish preparation variation from metadata encoding. The
+metadata variation's cause is not yet experimentally isolated.
+
+The surviving prefix is itself substantial: the audio case has 92,646 metadata
+tokens for 717 constructed coefficient patches; TinyStories has roughly 28,172
+metadata tokens for 2,874 patches. Those counts demonstrate that eliminating
+the complete decoder body alone does not eliminate complete-domain work. The
+source intrinsic/realized field construction and its literal encoding remain
+part of the larger unresolved path, alongside eager source layout ownership.

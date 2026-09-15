@@ -1,0 +1,238 @@
+{
+  "before_runtime_revision": "ec451ae2",
+  "after_runtime_revision": "c863bc41",
+  "note": "All seven full source cases; initial checkpoint. Coefficient identities/values correspondence and output-gradient measurements, not training bandwidth. Encoded metadata is not bitwise stable across preparations.",
+  "populations": [
+    {
+      "source_member": "haar_dragon",
+      "complete_row_counts": [
+        24576
+      ],
+      "decoder_patch_counts": [
+        3376
+      ],
+      "metadata_token_counts": [
+        18906
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        true
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.6271197898451163,
+        "sequential_vs_composed_affine_normalized_mse": 1.0692198948392542e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "normalized_document_mse": [
+        0.6435173153877258
+      ],
+      "gradient_l2": 0.014475128908097734,
+      "gradient_l2_relative_distance_from_document_mse_identity": 2.1599268061088776e-07,
+      "nonfinite_gradient_scalars": 0
+    },
+    {
+      "source_member": "haar_tinystories",
+      "complete_row_counts": [
+        98304
+      ],
+      "decoder_patch_counts": [
+        2874
+      ],
+      "metadata_token_counts": [
+        28174
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        false
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4095,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.17717215995059832,
+        "sequential_vs_composed_affine_normalized_mse": 2.339709470725617e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "normalized_document_mse": [
+        0.18971657752990723
+      ],
+      "gradient_l2": 0.007859502716774536,
+      "gradient_l2_relative_distance_from_document_mse_identity": 2.8649563709182595e-08,
+      "nonfinite_gradient_scalars": 0
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "complete_row_counts": [
+        1530564
+      ],
+      "decoder_patch_counts": [
+        4335
+      ],
+      "metadata_token_counts": [
+        24423
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        true
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4335,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.06454486871921226,
+        "sequential_vs_composed_affine_normalized_mse": 7.531982743421887e-10,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "normalized_document_mse": [
+        0.08875761181116104
+      ],
+      "gradient_l2": 0.005224899431397239,
+      "gradient_l2_relative_distance_from_document_mse_identity": 7.231947466006052e-07,
+      "nonfinite_gradient_scalars": 0
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "complete_row_counts": [
+        1555200
+      ],
+      "decoder_patch_counts": [
+        3998
+      ],
+      "metadata_token_counts": [
+        44457
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        false
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4092,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.2705389888346547,
+        "sequential_vs_composed_affine_normalized_mse": 3.932603829883987e-09,
+        "sequential_vs_composed_affine_maximum_difference": 0.0009765625
+      },
+      "normalized_document_mse": [
+        0.2901000678539276
+      ],
+      "gradient_l2": 0.00972243941875571,
+      "gradient_l2_relative_distance_from_document_mse_identity": 5.187012508691929e-07,
+      "nonfinite_gradient_scalars": 0
+    },
+    {
+      "source_member": "audio_chirplet",
+      "complete_row_counts": [
+        4608000
+      ],
+      "decoder_patch_counts": [
+        717
+      ],
+      "metadata_token_counts": [
+        92646
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        true
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4069,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 0.48542903853310176,
+        "sequential_vs_composed_affine_normalized_mse": 2.962586013832953e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "normalized_document_mse": [
+        0.503030002117157
+      ],
+      "gradient_l2": 0.011118679664699893,
+      "gradient_l2_relative_distance_from_document_mse_identity": 2.737552396207587e-07,
+      "nonfinite_gradient_scalars": 0
+    },
+    {
+      "source_member": "motion_chirplet",
+      "complete_row_counts": [
+        12288
+      ],
+      "decoder_patch_counts": [
+        512
+      ],
+      "metadata_token_counts": [
+        668
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        true
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 4096,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.8046666883532418,
+        "sequential_vs_composed_affine_normalized_mse": 3.517670052601692e-07,
+        "sequential_vs_composed_affine_maximum_difference": 0.03125
+      },
+      "normalized_document_mse": [
+        1.8314138650894165
+      ],
+      "gradient_l2": 0.017265035159867527,
+      "gradient_l2_relative_distance_from_document_mse_identity": 4.104573771686379e-07,
+      "nonfinite_gradient_scalars": 0
+    },
+    {
+      "source_member": "pulse_echo",
+      "complete_row_counts": [
+        2304
+      ],
+      "decoder_patch_counts": [
+        288
+      ],
+      "metadata_token_counts": [
+        662
+      ],
+      "selected_values_sha256_equal": [
+        true
+      ],
+      "metadata_sha256_equal": [
+        true
+      ],
+      "correspondence": {
+        "packing_squared_error": 0.0,
+        "transmitted_selected_row_count": 2304,
+        "selected_ordinal_distance": 0,
+        "selected_document_distance": 0,
+        "production_autoembedding_normalized_mse": 1.7846217283756114,
+        "sequential_vs_composed_affine_normalized_mse": 9.912108320859265e-08,
+        "sequential_vs_composed_affine_maximum_difference": 0.001953125
+      },
+      "normalized_document_mse": [
+        1.7949339151382446
+      ],
+      "gradient_l2": 0.039472788693916815,
+      "gradient_l2_relative_distance_from_document_mse_identity": 4.2026010019568237e-07,
+      "nonfinite_gradient_scalars": 0
+    }
+  ]
+}
