@@ -1611,17 +1611,7 @@ def _compact_emission_closure_nodes(
                 ),
             )
         case stage:
-            root_deltas = closure_roots - group.root_span_origin
-            candidate_positions = torch.nonzero(
-                root_deltas.ge(0)
-                & torch.remainder(root_deltas, group.root_span_stride).eq(0)
-                & torch.div(
-                    root_deltas,
-                    group.root_span_stride,
-                    rounding_mode="floor",
-                ).lt(group.repeat_count)
-                & closure_stages.eq(stage)
-            ).flatten()
+            candidate_positions = torch.nonzero(closure_stages.eq(stage)).flatten()
     if candidate_positions.numel() == 0:
         return (candidate_positions,) * 3
     local_coordinate_parts: list[torch.Tensor] = []
@@ -1875,6 +1865,18 @@ def select_compact_finite_product_task_basis_layout(
     activation_rank_parts: list[torch.Tensor] = []
     for document_groups in compact.document_groups:
         for group in document_groups:
+            # An affine generator owns the same root relation for every emission.
+            # Restrict the selected ancestor closure once, before stage/axis lookup.
+            root_deltas = closure_roots - group.root_span_origin
+            group_positions = torch.nonzero(
+                root_deltas.ge(0)
+                & torch.remainder(root_deltas, group.root_span_stride).eq(0)
+                & torch.div(
+                    root_deltas, group.root_span_stride, rounding_mode="floor",
+                ).lt(group.repeat_count)
+            ).flatten()
+            group_keys = closure_keys.index_select(0, group_positions)
+            group_activation_ranks = closure_activation_ranks.index_select(0, group_positions)
             for emission_position in range(
                 group.emission_begin, group.emission_limit
             ):
@@ -1886,10 +1888,10 @@ def select_compact_finite_product_task_basis_layout(
                 ) = _compact_emission_closure_nodes(
                     group,
                     emission,
-                    closure_roots,
-                    closure_stages,
-                    closure_coordinates,
-                    closure_activation_ranks,
+                    group_keys[:, 0],
+                    group_keys[:, 1],
+                    group_keys[:, 2:],
+                    group_activation_ranks,
                 )
                 if local_nodes.numel() == 0:
                     continue
