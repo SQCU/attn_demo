@@ -1,0 +1,133 @@
+{
+  "stages": [],
+  "reconstruction": [
+    {
+      "source_member": "haar_dragon",
+      "arm": "reference",
+      "coefficient_mse": 1.5101160269099685,
+      "zero_predictor_mse": 1.497351857657636,
+      "fraction_of_zero_predictor_error": 1.008524495553303,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 1.5353746040696465,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "coefficient_mse": 21.76687187264967,
+      "zero_predictor_mse": 21.34483757765907,
+      "fraction_of_zero_predictor_error": 1.019772195194979,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 21.374721463310348,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "arm": "reference",
+      "coefficient_mse": 1.5315094491453363,
+      "zero_predictor_mse": 0.5244968926907222,
+      "fraction_of_zero_predictor_error": 2.91995905121294,
+      "reference_gain_over_this_arm": 0.0,
+      "negated_target_mse": 1.4551339296255836,
+      "documents_where_reference_is_no_better": 1,
+      "document_count": 1,
+      "per_document_reference_gain": [
+        0.0
+      ]
+    }
+  ],
+  "reconstruction_by_projection_family": [
+    {
+      "source_member": "haar_dragon",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 4608,
+      "squared_error": 18516.23937804793,
+      "target_squared_norm": 18360.51444408803,
+      "reconstruction_squared_norm": 311.23690657513697,
+      "error_against_negated_target": 18827.263323278486,
+      "coefficient_mse": 4.018281115027762,
+      "zero_predictor_mse": 3.984486641512159,
+      "fraction_of_zero_predictor_error": 1.0084815125651363,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_dragon",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 7677,
+      "squared_error": 35.536012541034154,
+      "target_squared_norm": 34.453127236028855,
+      "reconstruction_squared_norm": 0.7217228930487694,
+      "error_against_negated_target": 34.813687717121496,
+      "coefficient_mse": 0.00462889312765848,
+      "zero_predictor_mse": 0.00448783733698435,
+      "fraction_of_zero_predictor_error": 1.0314306825498525,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 1152,
+      "squared_error": 267052.22937543865,
+      "target_squared_norm": 261925.15780062534,
+      "reconstruction_squared_norm": 2729.030336525944,
+      "error_against_negated_target": 262256.14689886465,
+      "coefficient_mse": 231.81617133284604,
+      "zero_predictor_mse": 227.3655883685984,
+      "fraction_of_zero_predictor_error": 1.0195745670933831,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_tinystories",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 11133,
+      "squared_error": 353.79158006252453,
+      "target_squared_norm": 296.1718409163719,
+      "reconstruction_squared_norm": 46.8770880663858,
+      "error_against_negated_target": 332.3062779029897,
+      "coefficient_mse": 0.031778638288199455,
+      "zero_predictor_mse": 0.026603057658885463,
+      "fraction_of_zero_predictor_error": 1.1945483371000905,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "arm": "reference",
+      "projection_family_id": 0,
+      "valid_scalars": 13005,
+      "squared_error": 19917.2803861351,
+      "target_squared_norm": 6821.082089442842,
+      "reconstruction_squared_norm": 12599.56648101509,
+      "error_against_negated_target": 18924.016754780714,
+      "coefficient_mse": 1.5315094491453363,
+      "zero_predictor_mse": 0.5244968926907222,
+      "fraction_of_zero_predictor_error": 2.91995905121294,
+      "reference_gain_over_this_arm": 0.0
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "arm": "reference",
+      "projection_family_id": 1,
+      "valid_scalars": 0,
+      "squared_error": 0.0,
+      "target_squared_norm": 0.0,
+      "reconstruction_squared_norm": 0.0,
+      "error_against_negated_target": 0.0,
+      "coefficient_mse": null,
+      "zero_predictor_mse": null,
+      "fraction_of_zero_predictor_error": null,
+      "reference_gain_over_this_arm": null
+    }
+  ]
+}

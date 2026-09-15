@@ -689,17 +689,6 @@ def lower_declared_document_layout(
         0,
         serialized_nodes,
     )
-    document_maximum_refinement_stages = torch.zeros(
-        document_count,
-        dtype=torch.int64,
-        device=serialized_stages.device,
-    ).scatter_reduce(
-        0,
-        serialized_documents,
-        serialized_stages,
-        reduce="amax",
-        include_self=True,
-    )
     rows = PackedBasisRowLayout(
         addresses=coefficients.addresses.index_select(0, serialized_positions),
         root_span_positions=serialized_roots,
@@ -719,9 +708,7 @@ def lower_declared_document_layout(
         ),
         document_ids=serialized_documents,
         document_offsets=document_offsets,
-        document_maximum_refinement_stages=(
-            document_maximum_refinement_stages
-        ),
+        document_maximum_refinement_stages=declared_stage_counts,
     )
     serialized_input_row_positions = serialized_positions
     input_serialized_row_positions = torch.empty_like(

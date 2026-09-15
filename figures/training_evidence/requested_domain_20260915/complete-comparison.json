@@ -1,0 +1,62 @@
+{
+  "before_revision": "0885156a793559f5be8b7ed06997ab756ebafbc4",
+  "after_revision": "2a6d1dce",
+  "members": [
+    {
+      "source_member": "haar_dragon",
+      "layout_sha256_equal": true,
+      "before_seconds": 1.3037977693602443,
+      "after_seconds": 1.0307541210204363,
+      "before_peak_bytes": 11378176,
+      "after_peak_bytes": 11752448
+    },
+    {
+      "source_member": "haar_tinystories",
+      "layout_sha256_equal": true,
+      "before_seconds": 0.16414266638457775,
+      "after_seconds": 0.3827139437198639,
+      "before_peak_bytes": 96231424,
+      "after_peak_bytes": 97794560
+    },
+    {
+      "source_member": "haar_animatrix_raster",
+      "layout_sha256_equal": true,
+      "before_seconds": 0.19837122224271297,
+      "after_seconds": 0.4129533702507615,
+      "before_peak_bytes": 445831168,
+      "after_peak_bytes": 471102464
+    },
+    {
+      "source_member": "haar_utena_raster",
+      "layout_sha256_equal": true,
+      "before_seconds": 0.19607843272387981,
+      "after_seconds": 0.19633624237030745,
+      "before_peak_bytes": 453942784,
+      "after_peak_bytes": 478287872
+    },
+    {
+      "source_member": "audio_chirplet",
+      "layout_sha256_equal": true,
+      "before_seconds": 0.4240339947864413,
+      "after_seconds": 0.42922111600637436,
+      "before_peak_bytes": 1764936704,
+      "after_peak_bytes": 1764936704
+    },
+    {
+      "source_member": "motion_chirplet",
+      "layout_sha256_equal": true,
+      "before_seconds": 0.08487824723124504,
+      "after_seconds": 0.08971930481493473,
+      "before_peak_bytes": 59641856,
+      "after_peak_bytes": 59641856
+    },
+    {
+      "source_member": "pulse_echo",
+      "layout_sha256_equal": true,
+      "before_seconds": 0.08679792564362288,
+      "after_seconds": 0.09164817444980145,
+      "before_peak_bytes": 53964800,
+      "after_peak_bytes": 53964800
+    }
+  ]
+}
