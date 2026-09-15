@@ -1,0 +1,18 @@
+{
+  "imports": [
+    {"merge": "configs/sit_joint_task_basis_h200.json"},
+    {"merge": "configs/training/sit_task_basis_10min.json"},
+    {"merge": "configs/deployment/nkcut2_tinystories_dataset_loopback_seed.json"},
+    {"apply_execution_recipe": "configs/execution/sit_bf16_portable.json"}
+  ],
+  "name": "joint_iteration_device_trace_20260914",
+  "model": {
+    "encoder_backbone": {"flex_kernel_backend": "FLASH"},
+    "decoder_backbone": {"flex_kernel_backend": "FLASH"},
+    "epsilon_ztc_estimator": {"flex_kernel_backend": "FLASH"}
+  },
+  "training": {"maximum_training_seconds": 120.0, "telemetry_every_steps": 1},
+  "checkpoint": {"directory": "runs/joint_iteration_device_trace_20260914"},
+  "telemetry": {"path": "runs/joint_iteration_device_trace_20260914/training.jsonl"},
+  "presentation": {"output_directory": "figures/training_evidence/joint_iteration_device_trace_20260914"}
+}
