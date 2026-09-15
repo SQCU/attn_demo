@@ -32,7 +32,11 @@ def main() -> None:
     parser.add_argument('--configuration', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--gpu-trace', action='store_true',
-                        help='Observe one warm optimizer interval: wait two, warm up one, record one.')
+                        help='Observe actual optimizer intervals without adding training updates.')
+    parser.add_argument('--trace-warmup-updates', type=int, default=1,
+                        help='Warm up the observer for this many actual updates before recording.')
+    parser.add_argument('--trace-active-updates', type=int, default=1,
+                        help='Record this many actual updates after observer warmup.')
     args = parser.parse_args()
     loaded = load_configuration(args.configuration)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -49,7 +53,10 @@ def main() -> None:
         if args.gpu_trace:
             device_profile = observers.enter_context(torch.profiler.profile(
                 activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
-                schedule=torch.profiler.schedule(wait=2, warmup=1, active=1, repeat=1),
+                schedule=torch.profiler.schedule(
+                    wait=0, warmup=args.trace_warmup_updates,
+                    active=args.trace_active_updates, repeat=1,
+                ),
                 on_trace_ready=retain_device_trace,
             ))
             handle = register_optimizer_step_post_hook(
@@ -75,6 +82,9 @@ def main() -> None:
         'telemetry': loaded.values['telemetry']['path'],
         'scope': 'normal trainer; actual FP32 accumulation and optimizer updates; CPU call profiling',
         'gpu_trace': args.gpu_trace,
+        'trace_warmup_updates': args.trace_warmup_updates,
+        'trace_active_updates': args.trace_active_updates,
+        'device_trace_retained': (args.output / 'device_trace.json').is_file(),
     }, indent=2)
 
 

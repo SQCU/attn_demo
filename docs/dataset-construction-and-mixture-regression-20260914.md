@@ -157,6 +157,17 @@ must be read with this scope correction.
   Algebra/gradient probes and kernel timings are diagnostics, not substitutes
   for end-to-end evidence on the intended mixture.
 
-This document diagnoses the regression. The current clipped-word experiment
-files remain historical executed configurations; this documentation change
-does not claim that a restored full-mixture run has been implemented or run.
+The subsequent source correction deletes both clipped-word/prefix override
+fragments and removes their three imports. Their executed definitions remain
+in the historical commits identified above. Current descendants inherit the
+complete-story source's three templates, continuous fitting, negative-space
+divs and sampling law again; old rendered results still describe the old code.
+
+The shared joint configuration now imports all seven existing corpus/source
+members, including TinyStories, Animatrix and Utena, with their separately
+authored population, evaluation and presentation fragments. The existing
+uniform member-sampling law remains in force, so Haar corpora collectively
+receive four of seven member probabilities; this is not the former uniform
+four-member experiment. Single-source diagnostic configurations remain
+single-source and must not be reported as joint acceptance. Runtime evidence
+for the restored mixture remains outstanding.

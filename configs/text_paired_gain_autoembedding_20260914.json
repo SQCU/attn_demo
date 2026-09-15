@@ -1,7 +1,6 @@
 {
   "imports": [
-    {"merge": "configs/sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902.json"},
-    {"merge": "configs/data/sources/haar_tinystories_readable_words.json"}
+    {"merge": "configs/sit_haar_tinystories_production_autoembedding_10min_h200_nkcut2_20260902.json"}
   ],
   "name": "text_paired_gain_autoembedding_20260914",
   "training": {"maximum_training_seconds": 60.0, "telemetry_every_steps": 1},

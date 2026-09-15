@@ -2,9 +2,6 @@
   "imports": [
     {
       "merge": "configs/text_full_backbone_20260913.json"
-    },
-    {
-      "merge": "configs/data/sources/haar_tinystories_readable_words.json"
     }
   ],
   "name": "text_ocr_backbone_10min_r2_20260913",
