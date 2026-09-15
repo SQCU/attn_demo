@@ -12,6 +12,10 @@ from pathlib import Path
 import pstats
 import sys
 import time
+from contextlib import ExitStack
+
+import torch
+from torch.optim.optimizer import register_optimizer_step_post_hook
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -27,12 +31,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--configuration', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--gpu-trace', action='store_true',
+                        help='Observe one warm optimizer interval: wait two, warm up one, record one.')
     args = parser.parse_args()
     loaded = load_configuration(args.configuration)
     args.output.mkdir(parents=True, exist_ok=True)
     profile = cProfile.Profile()
     started = time.perf_counter()
-    with profile:
+    def retain_device_trace(device_profile):
+        device_profile.export_chrome_trace(str(args.output / 'device_trace.json'))
+        (args.output / 'device_summary.txt').write_text(
+            device_profile.key_averages().table(sort_by='self_device_time_total', row_limit=100)
+        )
+
+    with ExitStack() as observers:
+        observers.enter_context(profile)
+        if args.gpu_trace:
+            device_profile = observers.enter_context(torch.profiler.profile(
+                activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.CUDA],
+                schedule=torch.profiler.schedule(wait=2, warmup=1, active=1, repeat=1),
+                on_trace_ready=retain_device_trace,
+            ))
+            handle = register_optimizer_step_post_hook(
+                lambda *_: device_profile.step()
+            )
+            observers.callback(handle.remove)
         match task_basis_checkpoint_policy(loaded.values):
             case 'complete_autoencoder':
                 checkpoint = train_autoencoder(loaded)
@@ -51,6 +74,7 @@ def main() -> None:
         'elapsed_seconds_including_initialization_and_publication': elapsed,
         'telemetry': loaded.values['telemetry']['path'],
         'scope': 'normal trainer; actual FP32 accumulation and optimizer updates; CPU call profiling',
+        'gpu_trace': args.gpu_trace,
     }, indent=2)
 
 
