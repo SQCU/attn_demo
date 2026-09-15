@@ -61,3 +61,28 @@ identity sharing is retained. The following run uses the separate
 `joint_iteration_no_replay_20260914` output mapping and CPU call profiling;
 it does not record every initialization CUDA event. Runtime improvement and
 complete-mixture reconstruction remain to be demonstrated.
+
+The subsequent CPU-observed run still spent minutes constructing audio plans.
+Its retained sample has 948/999 main-thread samples in reconstruction of views
+from packed buffers. Coalescing transfers alone therefore does not establish
+a fast source pipeline. The unprofiled `joint_iteration_compact_audio_20260914`
+run also remained before its first update after four minutes.
+
+Further source corrections remove work before transfer:
+
+- `0c338799` replaces per-axis padding/concatenation with native ragged padding.
+- `b68de07e` removes dense window-by-sample index and validity grids from the
+  value-free audio plan. One source operation now constructs those operands
+  only for requested acquisition windows or explicit synthesis.
+- `ae0b2e2b` compiles each distinct window-coordinate pyramid once per support
+  construction. Equal rate/pyramid patterns are made consecutive before
+  affine-run compression, rather than constructing repeated per-epoch
+  emissions whose intervening patterns prevent compression.
+
+The last change reorders source storage while retaining every source window,
+root epoch and coefficient coordinate. Shared causal ordering still determines
+the neural sequence. A fixed random ordinal selection can consequently select
+different coordinates; its uniform sampling law and full target are retained.
+This is not an exact selected-input pairing with the former storage order.
+The subsequent unprofiled run uses `joint_iteration_affine_audio_20260914`.
+Runtime validation of the source compression and training remains outstanding.
