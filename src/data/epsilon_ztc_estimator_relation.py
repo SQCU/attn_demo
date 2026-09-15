@@ -110,12 +110,7 @@ def _first_offsets_by_document(
     document_count: int,
 ) -> torch.Tensor:
     upper = values[-1]
-    return torch.full(
-        (document_count,),
-        upper,
-        dtype=values.dtype,
-        device=values.device,
-    ).scatter_reduce(
+    return upper.expand(document_count).clone().scatter_reduce(
         0,
         document_ids,
         values[:-1],
@@ -131,7 +126,7 @@ def _censored_sequence_positions(
     """Scatter epsilon's causal event ordinals over a shared interleave."""
 
     sequence_positions = layout.local_ordinals.new_empty(
-        layout.document_offsets[-1]
+        layout.document_ids.shape[0]
     )
     sequence_positions.index_copy_(
         0,

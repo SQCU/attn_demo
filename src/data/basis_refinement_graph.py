@@ -26,7 +26,7 @@ from .product_refinement import (
     refinement_subtree_maximum,
     ProductRefinementIndex,
 )
-from .source_sampling import exclusive_prefix_offsets
+from .source_sampling import exclusive_prefix_offsets, packed_owner_ids
 
 
 class PackedRefinementLogEpsilonRateCoordinates(NamedTuple):
@@ -62,6 +62,7 @@ class LogEpsilonRateCurve(NamedTuple):
     achieved_coefficient_rows: torch.Tensor
     upper_log_epsilon: torch.Tensor
     observed: torch.Tensor
+    minimum_coefficient_rows: torch.Tensor
 
 
 def refinement_topology(
@@ -132,27 +133,6 @@ def close_refinement_node_mask(
     raw_retained = topology.node_mandatory | retained_nodes
     raw_retained[index.parent_positions < 0] = True
     return refinement_subtree_maximum(raw_retained, index)
-
-
-def minimum_refinement_coefficient_row_floor(
-    topology: PackedBasisRefinementTopology,
-) -> torch.Tensor:
-    """Count unavoidable root/mandatory coefficient rows per document."""
-
-    index = topology.index
-    retained = close_refinement_node_mask(topology, topology.node_mandatory)
-    node_documents = index.root_spans.document_ids.index_select(
-        0,
-        index.node_root_span_positions,
-    )
-    document_count = index.root_spans.document_offsets.shape[0] - 1
-    floor = index.node_coefficient_offsets.new_zeros(document_count)
-    floor.index_add_(
-        0,
-        node_documents[retained],
-        index.node_coefficient_offsets.diff()[retained],
-    )
-    return floor
 
 
 def log_epsilon_rate_curve(
@@ -297,6 +277,7 @@ def log_epsilon_rate_curve(
             torch.zeros_like(upper_extremes),
         ),
         observed=observed,
+        minimum_coefficient_rows=floor,
     )
 
 
@@ -314,13 +295,8 @@ def refinement_log_epsilon_rate_coordinates(
     """
 
     curve = log_epsilon_rate_curve(topology, critical_epsilon)
-    level_documents = torch.repeat_interleave(
-        torch.arange(
-            row_budgets.shape[0],
-            dtype=torch.int64,
-            device=row_budgets.device,
-        ),
-        curve.document_offsets.diff(),
+    level_documents = packed_owner_ids(
+        curve.document_offsets, row_count=curve.log_epsilon.shape[0],
     )
     feasible_levels = curve.achieved_coefficient_rows <= (
         row_budgets.index_select(0, level_documents)
@@ -350,7 +326,7 @@ def refinement_log_epsilon_rate_coordinates(
         safe_log_epsilon.index_select(0, selected_level_positions),
         curve.upper_log_epsilon,
     )
-    floor = minimum_refinement_coefficient_row_floor(topology)
+    floor = curve.minimum_coefficient_rows
     achieved = torch.where(
         has_feasible_level,
         safe_achieved.index_select(0, selected_level_positions),
@@ -430,7 +406,6 @@ __all__ = [
     "close_refinement_node_mask",
     "intrinsic_refinement_field",
     "log_epsilon_rate_curve",
-    "minimum_refinement_coefficient_row_floor",
     "refinement_log_epsilon_rate_coordinates",
     "realized_refinement_field",
     "critical_epsilon_field",
