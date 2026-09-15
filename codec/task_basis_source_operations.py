@@ -910,7 +910,7 @@ def _value_scalar_capacity(
             )
 
 
-def _edge_input_layout(
+def _source_acquisition_rows(
     layout: CompleteTaskBasisDocumentLayout,
 ) -> TaskBasisLayoutSelection:
     """Retain the complete causal rows and their original source identity."""
@@ -1004,7 +1004,7 @@ def _prepare_edge_inputs(
 
     prepared = []
     for group, configured, layout in zip(groups, preconditionings, layouts, strict=True):
-        rows = _edge_input_layout(layout.complete)
+        rows = _source_acquisition_rows(layout.complete)
         conditioning = bind_configured_coefficient_preconditioning(
             configured,
             task_basis_source_coefficient_row_boundary(group.member.source_case, group.plan, rows.rows),
@@ -2130,7 +2130,7 @@ def prepare_task_basis_sources(
         prepared_sources.append(_PreparedSource(
             TaskBasisSourceDocuments(
                 group,
-                _edge_input_layout(complete_layout),
+                _source_acquisition_rows(complete_layout),
                 encoder,
                 TaskBasisTarget(
                     coefficient_layout,

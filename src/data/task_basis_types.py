@@ -11,9 +11,8 @@ if TYPE_CHECKING:
         PackedIntegerDescriptorRows,
     )
 
-    from .basis_rows import PackedBasisLayout
+    from .basis_rows import PackedBasisLayout, TaskBasisLayoutSelection
     from .dataset_service import DatasetDiscoveryConfig
-    from .document_lowering import TaskBasisLayoutSelection
     from .frozen_epsilon_ztc_model_artifact import (
         FrozenEpsilonZTCModelArtifactReference,
     )
