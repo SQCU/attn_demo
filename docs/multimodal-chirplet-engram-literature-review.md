@@ -434,3 +434,6 @@ The ledger's **E1–E16** identifiers are stable citation keys for this review;
 **C01–C15** identify corresponding claims. Later evidence can extend the
 ledger without turning the derived or proposed composition into a reported
 result.
+
+The proposed code samples and corresponding figures are specified in the
+[chirplet–Engram demonstration plan](chirplet-engram-demonstration-plan.md).
