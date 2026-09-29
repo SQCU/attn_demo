@@ -46,6 +46,12 @@ before adding a corpus or deployment path. A trainer discovers any reachable
 verified replica and reports only a replica-count warning when redundancy is
 below the configured target.
 
+The prospective discrete chirplet vocabulary and canonical DeepSeek Engram
+literature is collected in
+[`docs/multimodal-chirplet-engram-literature-review.md`](docs/multimodal-chirplet-engram-literature-review.md).
+The review maps citations to claims and distinguishes published results,
+derived gradient paths, and proposed serialization/coarsening strategies.
+
 ## Current model boundary
 
 There is one executable SiT autoencoder path.  A source-authored task basis
