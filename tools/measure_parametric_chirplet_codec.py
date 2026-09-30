@@ -1,0 +1,231 @@
+"""Measure natural-image parametric analysis, FSQ, and integrated synthesis.
+
+No sequence model participates. This measures iterative per-document analysis,
+not amortized encoder generalization or production SiT autoencoding.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from codec.sit_configuration_io import load_configuration
+from src.artifact_publication import atomic_path_publication, file_sha256, write_bytes_atomic, write_json_atomic
+from src.data.header import (
+    chirplet_parameter_chart, normalized_chirplet_coordinates,
+    fit_parametric_chirplets, evaluate_parametric_chirplets,
+    encode_chirplet_description, decode_chirplet_description,
+    pack_chirplet_unsigned_codes, unpack_chirplet_unsigned_codes,
+)
+from src.data.dataset_service import (
+    dataset_descriptor_from_mapping, dataset_discovery_config_from_mapping,
+    DecodedTensorCache,
+)
+from src.data.raster_catalog_source import (
+    RasterCatalogSourceConfiguration, RasterCatalogQueryDepth,
+    open_raster_catalog_source, compile_raster_catalog_schedule,
+    materialize_raster_catalog_sampled_fields,
+)
+
+
+def publish_figure(fig, path):
+    with atomic_path_publication(path) as temporary:
+        fig.savefig(temporary, format=path.suffix.lstrip("."), dpi=140, bbox_inches="tight")
+    plt.close(fig)
+
+
+def synthesis_metrics(target, reconstructed):
+    mse = float((target - reconstructed).double().square().mean())
+    return {"mse_after_declared_synthesis": mse, "psnr_after_declared_synthesis_db": -10 * math.log10(max(mse, 1e-30))}
+
+
+def patch_description_and_reconstruction(native, side):
+    """Explicit coarse mean-patch comparator, stored and decoded as uint8."""
+    h, w, c = native.shape
+    means = F.avg_pool2d(native.permute(2, 0, 1)[None], side, side,
+                        ceil_mode=True, count_include_pad=False)[0].permute(1, 2, 0)
+    codes = (means * 255).round().clamp(0, 255).to(torch.uint8).cpu().numpy()
+    header = struct.pack("<4sIIHH", b"PCH1", h, w, c, side)
+    payload = header + pack_chirplet_unsigned_codes(codes, 8)
+    decoded = torch.tensor(unpack_chirplet_unsigned_codes(payload[len(header):], codes.size, 8),
+                           device=native.device, dtype=torch.float32).reshape(codes.shape) / 255
+    reconstructed = decoded.repeat_interleave(side, 0).repeat_interleave(side, 1)[:h, :w]
+    return payload, reconstructed, means.shape[0] * means.shape[1]
+
+
+def make_figures(records, views, fits, first_decoded, first_view, directory):
+    fig, axes = plt.subplots(len(views), 4, figsize=(12, 2 * len(views)), squeeze=False)
+    for row, item in enumerate(views):
+        for ax, key in zip(axes[row], ["source", "chirplet_128", "chirplet_256", "patch_32"]):
+            ax.imshow(item[key].clip(0, 1))
+            ax.set_title(f'frame {row:02d}: {key.replace("_", " ")}', fontsize=8)
+            ax.axis("off")
+    publish_figure(fig, directory / "natural_image_reconstructions.png")
+    grouped = defaultdict(list)
+    for record in records:
+        grouped[(record["codec"], record["budget"])].append(record)
+    curves = defaultdict(list)
+    for (codec, budget), rows in grouped.items():
+        curves[codec].append((np.mean([x["description_bytes"] for x in rows]),
+                              np.mean([x["scalar_symbols"] for x in rows]),
+                              np.mean([x["mse_after_declared_synthesis"] for x in rows]), budget))
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    for codec, points in curves.items():
+        points.sort()
+        for ax, index, label in [(axes[0], 0, "Complete serialized bytes"), (axes[1], 1, "Scalar code symbols")]:
+            ax.plot([p[index] for p in points], [p[2] for p in points], "o-", label=codec)
+            ax.set(xscale="log", yscale="log", xlabel=label,
+                   ylabel="Mean native RGB amplitude MSE after declared synthesis")
+            ax.grid(alpha=0.25)
+    axes[1].legend(fontsize=7)
+    publish_figure(fig, directory / "rate_fidelity.png")
+    fig, ax = plt.subplots(figsize=(7, 4))
+    for atoms, fit in fits.items():
+        ax.plot([p["elapsed_seconds"] for p in fit.history], [p["sampled_loss"] for p in fit.history], label=f"{atoms} atoms")
+    ax.set(xlabel="Analysis optimizer wall time (seconds)", ylabel="Sampled acquisition loss", yscale="log")
+    ax.legend()
+    publish_figure(fig, directory / "analysis_learning.png")
+    fig, axes = plt.subplots(1, 4, figsize=(13, 3))
+    u = np.linspace(-2, 2, 8193)
+    integrals = []
+    for ax, sigma in zip(axes[1:], [0.25, 0.125, 0.0625]):
+        rho = np.exp(-0.5 * (u / sigma) ** 2) / (math.sqrt(2 * math.pi) * sigma)
+        integral = float(np.trapezoid(rho, u))
+        integrals.append({"sigma": sigma, "integral": integral,
+                          "maximum_image_change": float(np.abs(first_view * (integral - 1)).max())})
+        axes[0].plot(u, rho, label=f"sigma={sigma:g}")
+        ax.imshow((first_view * integral).clip(0, 1))
+        ax.set_title(f"single displayed time; sigma={sigma:g}", fontsize=8)
+        ax.axis("off")
+    axes[0].set(xlabel="Auxiliary integration time", ylabel="Normalized temporal envelope")
+    axes[0].legend(fontsize=7)
+    publish_figure(fig, directory / "still_image_time_limit.png")
+    write_json_atomic(directory / "still_image_time_limit.json", {"displayed_time": first_decoded.displayed_time, "integrals": integrals})
+    centers = first_decoded.parameters[:, :first_decoded.chart.rank].cpu().numpy()
+    fig, ax = plt.subplots(figsize=(6, 4))
+    ax.plot(centers[:, 1], centers[:, 0], color="grey", alpha=0.15, linewidth=0.5)
+    scatter = ax.scatter(centers[:, 1], centers[:, 0], c=np.arange(len(centers)), s=8, cmap="viridis")
+    fig.colorbar(scatter, ax=ax, label="Stored atom ordinal")
+    ax.set(xlabel="Spatial coordinate 1", ylabel="Spatial coordinate 0", title="Learned atom locations in stored order")
+    publish_figure(fig, directory / "nonmonotone_atom_order.png")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("configuration", type=Path)
+    parser.add_argument("--dataset-descriptor", type=Path, required=True)
+    parser.add_argument("--device", default="cuda:0")
+    args = parser.parse_args()
+    configuration = load_configuration(args.configuration).values
+    analysis = dict(configuration["analysis"])
+    runs, figures = ROOT / configuration["run"]["directory"], ROOT / configuration["presentation"]["output_directory"]
+    runs.mkdir(parents=True, exist_ok=True)
+    figures.mkdir(parents=True, exist_ok=True)
+    descriptor = dataset_descriptor_from_mapping(json.loads(args.dataset_descriptor.read_text()))
+    source = open_raster_catalog_source(RasterCatalogSourceConfiguration(
+        descriptor, dataset_discovery_config_from_mapping(configuration["discovery"]),
+        "raster_catalog.json", RasterCatalogQueryDepth(128, 1)), DecodedTensorCache(64 * 1024 * 1024))
+    device = torch.device(args.device)
+    torch.cuda.set_device(device)
+    records, views, first_fits = [], [], {}
+    first_decoded = first_view = None
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    write_json_atomic(runs / "effective_configuration.json", dict(configuration, dataset_descriptor=json.loads(args.dataset_descriptor.read_text())))
+    started = time.monotonic()
+    for frame in range(configuration["evaluation"]["member_count"]):
+        schedule = compile_raster_catalog_schedule(source, torch.tensor([frame], dtype=torch.int64), device)
+        field = materialize_raster_catalog_sampled_fields(source, schedule)
+        height, width = schedule.native_shapes[0].tolist()
+        channels = int(schedule.runtime_scalar_counts[0])
+        native = field.values.reshape(height, width, channels)
+        low = F.interpolate(native.permute(2, 0, 1)[None], size=(analysis["height"], analysis["width"]), mode="area")[0].permute(1, 2, 0)
+        coords = normalized_chirplet_coordinates(low.shape[:2], device=device)
+        native_coords = normalized_chirplet_coordinates((height, width), device=device)
+        lanes = schedule.rgb_presentation.scalar_lane_positions[0].tolist()
+        view = {"source": low[..., lanes].cpu().numpy()}
+        for side in configuration["evaluation"]["patch_sides"]:
+            payload, reconstructed, count = patch_description_and_reconstruction(native, side)
+            path = runs / f"frame_{frame:03d}_patch_{side}.pch"
+            write_bytes_atomic(path, payload)
+            records.append(dict(frame=frame, codec="mean_patch_uint8", budget=side, description_bytes=len(payload),
+                scalar_symbols=count * channels, records=count, parameter_fields=channels,
+                source_width=width, source_height=height, **synthesis_metrics(native, reconstructed)))
+            if side == 32:
+                view["patch_32"] = F.interpolate(reconstructed.permute(2, 0, 1)[None], size=low.shape[:2], mode="area")[0].permute(1, 2, 0)[..., lanes].cpu().numpy()
+        chart_options = {name: analysis[name] for name in ["minimum_scale", "maximum_scale", "frequency_bound", "chirp_bound", "amplitude_bound"]}
+        chart = chirplet_parameter_chart(2, channels, device=device, **chart_options)
+        fit_options = {name: analysis[name] for name in ["steps", "quantized_steps", "quantized_bits", "sample_count", "learning_rate", "amplitude_penalty"]}
+        for atoms in analysis["atom_counts"]:
+            fit = fit_parametric_chirplets(coords, low.reshape(-1, channels), chart, atoms,
+                seed=analysis["seed"] + frame * 1000 + atoms, **fit_options)
+            checkpoint_path = runs / f"frame_{frame:03d}_atoms_{atoms}_analysis.pt"
+            with atomic_path_publication(checkpoint_path) as temporary:
+                torch.save({"checkpoints": fit.checkpoints, "chart": chart._replace(lower=chart.lower.cpu(), upper=chart.upper.cpu()),
+                            "history": fit.history, "wall_seconds": fit.wall_seconds}, temporary)
+            if frame == 0:
+                first_fits[atoms] = fit
+            for bits, residual_bits in configuration["quantization"]["variants"]:
+                codec = f"fsq_{bits}" + (f"_residual_fsq_{residual_bits}" if residual_bits else "")
+                payload = encode_chirplet_description(fit.normalized_parameters, chart, (height, width), bits=bits, residual_bits=residual_bits)
+                path = runs / f"frame_{frame:03d}_atoms_{atoms}_{codec}.chp"
+                write_bytes_atomic(path, payload)
+                decoded = decode_chirplet_description(path.read_bytes(), device=device)
+                with torch.no_grad():
+                    before_synthesis = time.monotonic()
+                    reconstructed = evaluate_parametric_chirplets(native_coords, decoded.parameters, decoded.chart).reshape(height, width, channels)
+                    metrics = synthesis_metrics(native, reconstructed)
+                    synthesis_seconds = time.monotonic() - before_synthesis
+                    physical = chart.lower + fit.normalized_parameters * (chart.upper - chart.lower)
+                    normalized_error = ((decoded.parameters - physical) / (chart.upper - chart.lower)).double().square().mean()
+                    fields = chart.lower.numel()
+                    records.append(dict(frame=frame, codec=codec, budget=atoms, description_bytes=len(payload),
+                        scalar_symbols=atoms * fields * (1 + bool(residual_bits)), records=atoms, parameter_fields=fields,
+                        scalar_levels=1 << bits, residual_scalar_levels=(1 << residual_bits) if residual_bits else 0,
+                        normalized_parameter_quantization_mse=float(normalized_error), analysis_seconds=fit.wall_seconds,
+                        native_synthesis_seconds=synthesis_seconds, source_width=width, source_height=height,
+                        description_path=str(path.relative_to(ROOT)), description_sha256=file_sha256(path), **metrics))
+                    if bits == 8 and not residual_bits:
+                        small = evaluate_parametric_chirplets(coords, decoded.parameters, decoded.chart).reshape(*low.shape)
+                        view[f"chirplet_{atoms}"] = small[..., lanes].cpu().numpy()
+                        if frame == 0 and atoms == max(analysis["atom_counts"]):
+                            first_decoded, first_view = decoded, view[f"chirplet_{atoms}"]
+            write_json_atomic(figures / "codec_measurements.json", {"status": "running", "revision": revision, "measurements": records})
+            print(json.dumps({"frame": frame, "atoms": atoms, "analysis_seconds": fit.wall_seconds,
+                              "last_measurement": records[-1]}), flush=True)
+        views.append(view)
+    make_figures(records, views, first_fits, first_decoded, first_view, figures)
+    report = {
+        "status": "complete", "revision": revision, "study": "iterative_parametric_chirplet_analysis_codec",
+        "dataset_identity": descriptor.identity, "dataset_digest": descriptor.digest,
+        "analysis_acquisition": f"whole_native_frame_area_average_{analysis['height']}x{analysis['width']}",
+        "synthesis_measurement": "native_unclipped_RGB_amplitude_error_after_normalized_auxiliary_time_integrated_chirplets",
+        "code_order": "learned_atom_slots_without_spatial_or_temporal_sort",
+        "sequence_accounting": "scalar_symbols_are_codec_digits_not_measured_neural_attention_tokens",
+        "no_sequence_model": True, "wall_seconds": time.monotonic() - started,
+        "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(device), "measurements": records,
+    }
+    write_json_atomic(figures / "codec_measurements.json", report)
+    manifest = [{"path": str(path.relative_to(ROOT)), "sha256": file_sha256(path), "byte_length": path.stat().st_size}
+                for directory in [runs, figures] for path in sorted(directory.rglob("*")) if path.is_file()]
+    write_json_atomic(runs / "artifact_manifest.json", {"revision": revision, "artifacts": manifest})
+    print(json.dumps({"status": "complete", "wall_seconds": report["wall_seconds"], "measurements": len(records)}), flush=True)
+
+
+if __name__ == "__main__":
+    main()

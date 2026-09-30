@@ -1,0 +1,19 @@
+{
+  "analysis": {
+    "height": 108, "width": 192,
+    "atom_counts": [64, 128, 256],
+    "steps": 500, "quantized_steps": 150, "quantized_bits": 8,
+    "sample_count": 2048, "learning_rate": 0.03,
+    "amplitude_penalty": 0.00001, "seed": 20260929,
+    "minimum_scale": 0.004, "maximum_scale": 4.0,
+    "frequency_bound": 8.0, "chirp_bound": 8.0, "amplitude_bound": 2.0
+  },
+  "quantization": {"variants": [[8, 0], [12, 0], [8, 4]]},
+  "evaluation": {"member_count": 16, "patch_sides": [16, 32, 64, 128]},
+  "discovery": {
+    "multicast_group": "239.77.12.1", "multicast_port": 49872,
+    "discovery_timeout_seconds": 0.2, "range_timeout_seconds": 30.0,
+    "range_retry_count": 2, "desired_replica_count": 1,
+    "range_worker_count": 2, "seed_endpoints": ["127.0.0.1:49871"]
+  }
+}

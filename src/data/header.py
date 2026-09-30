@@ -61,6 +61,22 @@ The one concept-per-definition map:
 
 from __future__ import annotations
 
+from .parametric_chirplet_codec import (
+    ChirpletParameterChart,
+    ChirpletParameterFit,
+    DecodedChirpletDescription,
+    chirplet_parameter_chart,
+    chirplet_parameter_fields,
+    normalized_chirplet_coordinates,
+    evaluate_parametric_chirplets,
+    fit_parametric_chirplets,
+    quantize_chirplet_coordinates,
+    encode_chirplet_description,
+    decode_chirplet_description,
+    pack_chirplet_unsigned_codes,
+    unpack_chirplet_unsigned_codes,
+)
+
 from .task_basis_domain import lower_task_basis_source_rows
 
 from .haar import (
@@ -746,4 +762,17 @@ __all__ = [
     "task_metric_coordinate_column",
     "load_verified_frozen_epsilon_ztc_checkpoint_envelope",
     "unsigned_remainder",
+    "ChirpletParameterChart",
+    "ChirpletParameterFit",
+    "DecodedChirpletDescription",
+    "chirplet_parameter_chart",
+    "chirplet_parameter_fields",
+    "normalized_chirplet_coordinates",
+    "evaluate_parametric_chirplets",
+    "fit_parametric_chirplets",
+    "quantize_chirplet_coordinates",
+    "encode_chirplet_description",
+    "decode_chirplet_description",
+    "pack_chirplet_unsigned_codes",
+    "unpack_chirplet_unsigned_codes",
 ]
