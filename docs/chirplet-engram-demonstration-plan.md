@@ -3,8 +3,11 @@
 Research demonstration plan, 2026-09-29. Companion to the
 [literature and claims review](multimodal-chirplet-engram-literature-review.md).
 The deliverable is six connected code examples with corresponding measured
-figures and playable artifacts. This document proposes examples; it does not
-claim that they have been implemented or evaluated.
+figures and playable artifacts. The full connected demonstration remains
+proposed. The first [natural-image codec study](../reports/2026-09-29-natural-image-chirplet-codec.md)
+now measures rank-two spatial chirplets, auxiliary-time integration, iterative
+gradient analysis, hard FSQ descriptions, and native-image reconstruction.
+It supplies parts of samples 1–4 before amortized analysis or sequence modeling.
 
 The representation question is whether a learned, compact chirplet description
 preserves a declared signal at useful rate. The Engram interface question is
@@ -150,9 +153,12 @@ quantization, lookup, backward/optimizer work, and required synthesis.
 The current [finite-product transform](../src/data/finite_product_chirplet.py)
 declares chirp-modulated Fourier transforms on temporal axes and Haar on
 spatial axes. Thus its current motion renders do not establish the requested
-chirplet-only spatial representation. Samples 1–3 need actual spatial
-chirplets as well as temporal chirplets. This is an extension to study;
-existing production evidence must retain its original basis declaration.
+chirplet-only spatial representation. The new
+[parametric codec](../src/data/parametric_chirplet_codec.py) uses chirplets on
+every support axis; its first measured case is spatial image reconstruction.
+Shared motion/audio learning and the remaining presentation atlas are still
+to be measured. Existing production evidence retains its original basis
+declaration.
 
 The useful existing foundations are the shared coefficient boundary in
 [header.py](../src/data/header.py), declared geometry and ragged sampled

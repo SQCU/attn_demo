@@ -1,0 +1,20 @@
+{
+ "displayed_time": 0.0,
+ "integrals": [
+  {
+   "sigma": 0.25,
+   "integral": 0.9999999999999988,
+   "maximum_image_change": 1.2024688301085309e-15
+  },
+  {
+   "sigma": 0.125,
+   "integral": 1.0000000000000002,
+   "maximum_image_change": 2.1863070480557185e-16
+  },
+  {
+   "sigma": 0.0625,
+   "integral": 1.0,
+   "maximum_image_change": 0.0
+  }
+ ]
+}

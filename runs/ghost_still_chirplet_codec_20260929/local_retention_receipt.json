@@ -1,0 +1,42 @@
+{
+  "experiment_source_revision": "f22652f359040cb3094ce6d9a1aa2d569cae7795",
+  "original_runtime_artifact_manifest_sha256": "370b0a6532c3e0e0a394124d0405d1f83368ec3274de8122f5968ba4fd1a176a",
+  "runtime_artifact_count": 264,
+  "runtime_artifact_bytes": 6219921,
+  "local_missing_paths": [],
+  "local_mismatched_paths": [],
+  "verified_local_root": "/Users/mdot/attn_demo",
+  "local_source_frames_root": "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929",
+  "local_immutable_replica_root": "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929_replica",
+  "runtime_checkout": "/home/user/attn_demo-chirplet-codec-20260929",
+  "runtime_hostname": "ws-2",
+  "owned_workload_status_after_collection": "completed; process absent",
+  "owned_dataset_server_status_after_collection": "stopped",
+  "supplemental_artifacts": [
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260929/chirplet_codec_20260929_invocation.json",
+      "sha256": "b478d3cbd8c8a27ef7e55fb589584845e8017819585524f9122ea939686d7088",
+      "byte_length": 418
+    },
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260929/chirplet_codec_20260929.log",
+      "sha256": "0933c090d07c3e55d9d2c3bc585cc8db51b7b98ff981777ad2165b74b843dcb6",
+      "byte_length": 38400
+    },
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260929/source_manifest.json",
+      "sha256": "a8b6b29e92fc49003e3293d63fbe17b0761ec2beee5a2fa0e1f1ff9a087093c7",
+      "byte_length": 24216
+    },
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260929/dataset_descriptor.json",
+      "sha256": "a26c456f3abe01fc6164c0843922f1be65e49de2eb53bd217bb4f84eca21f711",
+      "byte_length": 522
+    },
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260929/population_summary.json",
+      "sha256": "38a16d9e1b4c7415613f4913ceb26961022677d7938c44d1594909144cde34f8",
+      "byte_length": 12089
+    }
+  ]
+}

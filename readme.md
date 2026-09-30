@@ -51,6 +51,10 @@ literature is collected in
 [`docs/multimodal-chirplet-engram-literature-review.md`](docs/multimodal-chirplet-engram-literature-review.md).
 The review maps citations to claims and distinguishes published results,
 derived gradient paths, and proposed serialization/coarsening strategies.
+The first [natural-image chirplet codec measurement](reports/2026-09-29-natural-image-chirplet-codec.md)
+retains uniform native media samples, finite FSQ descriptions, reconstructions,
+and comparisons of byte cost, scalar-symbol count, and synthesis error before
+sequence modeling.
 
 ## Current model boundary
 

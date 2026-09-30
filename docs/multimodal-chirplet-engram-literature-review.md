@@ -437,3 +437,7 @@ result.
 
 The proposed code samples and corresponding figures are specified in the
 [chirplet–Engram demonstration plan](chirplet-engram-demonstration-plan.md).
+The first local [natural-image codec measurement](../reports/2026-09-29-natural-image-chirplet-codec.md)
+now supplies empirical evidence for learned spatial chirplet descriptions and
+finite scalar-code rate/fidelity on uniformly sampled media frames. It measures
+the codec prerequisite before Engram or autoregressive sequence learning.

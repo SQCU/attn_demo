@@ -1,0 +1,17 @@
+{
+  "format": "attn_demo_dataset_v1",
+  "identity": "ghost_in_the_shell_native_stills_20260929_v1",
+  "digest": "37177136704b9592d8739b20a52220da4d7577a74a9500c9ee680c31bc502ae2",
+  "blobs": [
+    {
+      "name": "raster_catalog.json",
+      "sha256": "89b404749a297f80a1891c9a50bb95aa1902d827dce5672e0103bb3b4a51af51",
+      "byte_length": 22805
+    },
+    {
+      "name": "raster_payload.bin",
+      "sha256": "9af0b245fb539ecdc5f2d86109024395f847c570d1f18169e5b7237868acabab",
+      "byte_length": 24157595
+    }
+  ]
+}

@@ -1,0 +1,750 @@
+{
+ "format": "attn_demo_immutable_raster_source_manifest_v1",
+ "title": "Ghost in the Shell uniformly sampled non-monochrome native stills",
+ "provenance": {
+  "seed": 20260929,
+  "candidate_law": "uniform_without_replacement_over_CFR_video_packet_frame_ordinals",
+  "eligibility": {
+   "probe_size": [
+    256,
+    144
+   ],
+   "minimum_spatial_std": 0.025,
+   "minimum_mean_chroma": 0.02
+  },
+  "acquisition": "ffmpeg_native_frame_rgb24_png_no_crop_no_resize",
+  "media": [
+   {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "24000/1001",
+    "start_time": "0.000000",
+    "nb_read_packets": "35268",
+    "name": "THE.GHOST.IN.THE.SHELL.S01E01.EPISODE.01.PROLOGUE.SUPER.SPARTAN.i.1080p.AMZN.WEB-DL.DUAL.DDP2.0.H.264-VARYG.mkv",
+    "sha256": "1294d3ce3e89358afd7a156f86ef63f186419b5d249feb8f6e8cf80d9e75727a"
+   },
+   {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "24000/1001",
+    "start_time": "0.000000",
+    "nb_read_packets": "35219",
+    "name": "The.Ghost.in.The.Shell.S01E02.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "sha256": "d1963dcf8e77c5c7cd861ecddd43e3fee414e88aa289c7c9a0124035a863f27c"
+   },
+   {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "24000/1001",
+    "start_time": "0.000000",
+    "nb_read_packets": "35267",
+    "name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5"
+   },
+   {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "24000/1001",
+    "start_time": "0.000000",
+    "nb_read_packets": "35243",
+    "name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3"
+   },
+   {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "24000/1001",
+    "start_time": "0.000000",
+    "nb_read_packets": "35246",
+    "name": "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "sha256": "cfe40fd8933e42ab0e657e870177ad303f238e17d439741d1a06e99ddf4cae2a"
+   },
+   {
+    "width": 1920,
+    "height": 1080,
+    "avg_frame_rate": "24000/1001",
+    "start_time": "0.000000",
+    "nb_read_packets": "35244",
+    "name": "The.Ghost.in.The.Shell.S01E06.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "sha256": "e16c0342aa5de4b0cd97fcd4638ad375f9ab9482b81548bfacb57cb4071e49fa"
+   }
+  ],
+  "attempts": [
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 29824,
+    "requested_seek_seconds": 1243.89890625,
+    "decoded_pts_seconds": 1243.909,
+    "spatial_std": 0.20108534395694733,
+    "mean_chroma": 0.1863650530576706,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 29978,
+    "requested_seek_seconds": 1250.3219895833333,
+    "decoded_pts_seconds": 1250.332,
+    "spatial_std": 0.1476140320301056,
+    "mean_chroma": 0.1421492099761963,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E06.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "e16c0342aa5de4b0cd97fcd4638ad375f9ab9482b81548bfacb57cb4071e49fa",
+    "requested_frame_ordinal": 16623,
+    "requested_seek_seconds": 693.3071979166666,
+    "decoded_pts_seconds": 693.318,
+    "spatial_std": 0.17837238311767578,
+    "mean_chroma": 0.15720774233341217,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 5697,
+    "requested_seek_seconds": 237.60194791666666,
+    "decoded_pts_seconds": 237.612,
+    "spatial_std": 0.1803741306066513,
+    "mean_chroma": 0.08962514996528625,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "cfe40fd8933e42ab0e657e870177ad303f238e17d439741d1a06e99ddf4cae2a",
+    "requested_frame_ordinal": 33490,
+    "requested_seek_seconds": 1396.80165625,
+    "decoded_pts_seconds": 1396.812,
+    "spatial_std": 0.2173887938261032,
+    "mean_chroma": 0.24728679656982422,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 15626,
+    "requested_seek_seconds": 651.7239895833333,
+    "decoded_pts_seconds": 651.734,
+    "spatial_std": 0.1396705061197281,
+    "mean_chroma": 0.05547630786895752,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E02.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "d1963dcf8e77c5c7cd861ecddd43e3fee414e88aa289c7c9a0124035a863f27c",
+    "requested_frame_ordinal": 3272,
+    "requested_seek_seconds": 136.45923958333333,
+    "decoded_pts_seconds": 136.47,
+    "spatial_std": 0.09702926129102707,
+    "mean_chroma": 0.195112407207489,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 8569,
+    "requested_seek_seconds": 357.38828125,
+    "decoded_pts_seconds": 357.399,
+    "spatial_std": 0.0985160544514656,
+    "mean_chroma": 0.22655092179775238,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E02.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "d1963dcf8e77c5c7cd861ecddd43e3fee414e88aa289c7c9a0124035a863f27c",
+    "requested_frame_ordinal": 26684,
+    "requested_seek_seconds": 1112.9347395833333,
+    "decoded_pts_seconds": 1112.945,
+    "spatial_std": 0.16925369203090668,
+    "mean_chroma": 0.05456643924117088,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "cfe40fd8933e42ab0e657e870177ad303f238e17d439741d1a06e99ddf4cae2a",
+    "requested_frame_ordinal": 16211,
+    "requested_seek_seconds": 676.1233645833333,
+    "decoded_pts_seconds": 676.134,
+    "spatial_std": 0.17800141870975494,
+    "mean_chroma": 0.13627897202968597,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 25454,
+    "requested_seek_seconds": 1061.6334895833334,
+    "decoded_pts_seconds": 1061.644,
+    "spatial_std": 0.24152052402496338,
+    "mean_chroma": 0.08361321687698364,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 20687,
+    "requested_seek_seconds": 862.8098645833333,
+    "decoded_pts_seconds": 862.82,
+    "spatial_std": 0.06919055432081223,
+    "mean_chroma": 0.11546745896339417,
+    "eligible": true
+   },
+   {
+    "media_name": "THE.GHOST.IN.THE.SHELL.S01E01.EPISODE.01.PROLOGUE.SUPER.SPARTAN.i.1080p.AMZN.WEB-DL.DUAL.DDP2.0.H.264-VARYG.mkv",
+    "media_sha256": "1294d3ce3e89358afd7a156f86ef63f186419b5d249feb8f6e8cf80d9e75727a",
+    "requested_frame_ordinal": 17881,
+    "requested_seek_seconds": 745.7762812499999,
+    "decoded_pts_seconds": 745.787,
+    "spatial_std": 0.22748391330242157,
+    "mean_chroma": 0.07804223895072937,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 27320,
+    "requested_seek_seconds": 1139.4612395833333,
+    "decoded_pts_seconds": 1139.472,
+    "spatial_std": 0.21068210899829865,
+    "mean_chroma": 0.34640949964523315,
+    "eligible": true
+   },
+   {
+    "media_name": "THE.GHOST.IN.THE.SHELL.S01E01.EPISODE.01.PROLOGUE.SUPER.SPARTAN.i.1080p.AMZN.WEB-DL.DUAL.DDP2.0.H.264-VARYG.mkv",
+    "media_sha256": "1294d3ce3e89358afd7a156f86ef63f186419b5d249feb8f6e8cf80d9e75727a",
+    "requested_frame_ordinal": 2399,
+    "requested_seek_seconds": 100.04786458333332,
+    "decoded_pts_seconds": 100.058,
+    "spatial_std": 0.18132849037647247,
+    "mean_chroma": 0.08483339101076126,
+    "eligible": true
+   },
+   {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 11127,
+    "requested_seek_seconds": 464.0781979166666,
+    "decoded_pts_seconds": 464.089,
+    "spatial_std": 0.23167409002780914,
+    "mean_chroma": 0.14126689732074738,
+    "eligible": true
+   }
+  ]
+ },
+ "member_count": 16,
+ "members": [
+  {
+   "ordinal": 0,
+   "path": "frames/frame_000.png",
+   "sha256": "79c4b0923c2b6d3527c401644fb8d0f4a3328f845ba96b0917a3180f6cb12c9a",
+   "byte_length": 1407454,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 29824,
+    "requested_seek_seconds": 1243.89890625,
+    "decoded_pts_seconds": 1243.909,
+    "spatial_std": 0.20108534395694733,
+    "mean_chroma": 0.1863650530576706
+   }
+  },
+  {
+   "ordinal": 1,
+   "path": "frames/frame_001.png",
+   "sha256": "d80bba2942fd364998d416b2fd54e77b1aa54eb9caf802d47d7cf179d4ec562b",
+   "byte_length": 721514,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 29978,
+    "requested_seek_seconds": 1250.3219895833333,
+    "decoded_pts_seconds": 1250.332,
+    "spatial_std": 0.1476140320301056,
+    "mean_chroma": 0.1421492099761963
+   }
+  },
+  {
+   "ordinal": 2,
+   "path": "frames/frame_002.png",
+   "sha256": "db1c960baacf5549f6d31d1bc11278b2375db32b8c6cc9be02d399cc3cd7a6e5",
+   "byte_length": 2186798,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E06.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "e16c0342aa5de4b0cd97fcd4638ad375f9ab9482b81548bfacb57cb4071e49fa",
+    "requested_frame_ordinal": 16623,
+    "requested_seek_seconds": 693.3071979166666,
+    "decoded_pts_seconds": 693.318,
+    "spatial_std": 0.17837238311767578,
+    "mean_chroma": 0.15720774233341217
+   }
+  },
+  {
+   "ordinal": 3,
+   "path": "frames/frame_003.png",
+   "sha256": "ef25c3c482d77b84e69382bccf1af81b26ffb9f2400b4b6d6adef9ac71b36984",
+   "byte_length": 1603701,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 5697,
+    "requested_seek_seconds": 237.60194791666666,
+    "decoded_pts_seconds": 237.612,
+    "spatial_std": 0.1803741306066513,
+    "mean_chroma": 0.08962514996528625
+   }
+  },
+  {
+   "ordinal": 4,
+   "path": "frames/frame_004.png",
+   "sha256": "ecf529e946ea5a41b9d6d460f38b5753850c7f551788d58de4026d19e26acffd",
+   "byte_length": 2694648,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "cfe40fd8933e42ab0e657e870177ad303f238e17d439741d1a06e99ddf4cae2a",
+    "requested_frame_ordinal": 33490,
+    "requested_seek_seconds": 1396.80165625,
+    "decoded_pts_seconds": 1396.812,
+    "spatial_std": 0.2173887938261032,
+    "mean_chroma": 0.24728679656982422
+   }
+  },
+  {
+   "ordinal": 5,
+   "path": "frames/frame_005.png",
+   "sha256": "025be64c7d706a9878591ed29e58319412fbe7c7542d6c42316c9091d7a58b2b",
+   "byte_length": 955380,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 15626,
+    "requested_seek_seconds": 651.7239895833333,
+    "decoded_pts_seconds": 651.734,
+    "spatial_std": 0.1396705061197281,
+    "mean_chroma": 0.05547630786895752
+   }
+  },
+  {
+   "ordinal": 6,
+   "path": "frames/frame_006.png",
+   "sha256": "def0011dc4c7702be58520336d2fda3589094bc3e28e4125a077c2fc002be52f",
+   "byte_length": 988437,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E02.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "d1963dcf8e77c5c7cd861ecddd43e3fee414e88aa289c7c9a0124035a863f27c",
+    "requested_frame_ordinal": 3272,
+    "requested_seek_seconds": 136.45923958333333,
+    "decoded_pts_seconds": 136.47,
+    "spatial_std": 0.09702926129102707,
+    "mean_chroma": 0.195112407207489
+   }
+  },
+  {
+   "ordinal": 7,
+   "path": "frames/frame_007.png",
+   "sha256": "f8120e9478afa61ba34adb62d662088ba771524457061371c02a4300c7ad03a6",
+   "byte_length": 1446292,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 8569,
+    "requested_seek_seconds": 357.38828125,
+    "decoded_pts_seconds": 357.399,
+    "spatial_std": 0.0985160544514656,
+    "mean_chroma": 0.22655092179775238
+   }
+  },
+  {
+   "ordinal": 8,
+   "path": "frames/frame_008.png",
+   "sha256": "64df09ea95627fd3d0ff2c2ac09374459dd9271322bd3ee32c4aac590c782d43",
+   "byte_length": 1181379,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E02.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "d1963dcf8e77c5c7cd861ecddd43e3fee414e88aa289c7c9a0124035a863f27c",
+    "requested_frame_ordinal": 26684,
+    "requested_seek_seconds": 1112.9347395833333,
+    "decoded_pts_seconds": 1112.945,
+    "spatial_std": 0.16925369203090668,
+    "mean_chroma": 0.05456643924117088
+   }
+  },
+  {
+   "ordinal": 9,
+   "path": "frames/frame_009.png",
+   "sha256": "cdfb8ca31a4dbbb943376cd6872bb06a8ae754fe672e848c18e38dddc23e38e0",
+   "byte_length": 1342551,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "cfe40fd8933e42ab0e657e870177ad303f238e17d439741d1a06e99ddf4cae2a",
+    "requested_frame_ordinal": 16211,
+    "requested_seek_seconds": 676.1233645833333,
+    "decoded_pts_seconds": 676.134,
+    "spatial_std": 0.17800141870975494,
+    "mean_chroma": 0.13627897202968597
+   }
+  },
+  {
+   "ordinal": 10,
+   "path": "frames/frame_010.png",
+   "sha256": "1d25dd3ba117a5a6631ccb67a3959821d2d2bb4df8fbcedffc92b17f58257f2c",
+   "byte_length": 1044044,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 25454,
+    "requested_seek_seconds": 1061.6334895833334,
+    "decoded_pts_seconds": 1061.644,
+    "spatial_std": 0.24152052402496338,
+    "mean_chroma": 0.08361321687698364
+   }
+  },
+  {
+   "ordinal": 11,
+   "path": "frames/frame_011.png",
+   "sha256": "39f0697600e6aec4cfce3955448f680e9c1c60b3a814c86a97efa468b8ab8ca2",
+   "byte_length": 1094010,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 20687,
+    "requested_seek_seconds": 862.8098645833333,
+    "decoded_pts_seconds": 862.82,
+    "spatial_std": 0.06919055432081223,
+    "mean_chroma": 0.11546745896339417
+   }
+  },
+  {
+   "ordinal": 12,
+   "path": "frames/frame_012.png",
+   "sha256": "531d5b65cb71768d8f4b8a0dfcb447c074ff8aa25837e8200122f4ed70a76ae0",
+   "byte_length": 2709041,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "THE.GHOST.IN.THE.SHELL.S01E01.EPISODE.01.PROLOGUE.SUPER.SPARTAN.i.1080p.AMZN.WEB-DL.DUAL.DDP2.0.H.264-VARYG.mkv",
+    "media_sha256": "1294d3ce3e89358afd7a156f86ef63f186419b5d249feb8f6e8cf80d9e75727a",
+    "requested_frame_ordinal": 17881,
+    "requested_seek_seconds": 745.7762812499999,
+    "decoded_pts_seconds": 745.787,
+    "spatial_std": 0.22748391330242157,
+    "mean_chroma": 0.07804223895072937
+   }
+  },
+  {
+   "ordinal": 13,
+   "path": "frames/frame_013.png",
+   "sha256": "bf08a518dc17656237ec6d22077e50785a25fb42a42cb55f3c0605ffbce17e7e",
+   "byte_length": 1794196,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "1fba79524ac2662d7e2f704466e7dfb2c0c52905e5a0443c33bd7e054e18aec3",
+    "requested_frame_ordinal": 27320,
+    "requested_seek_seconds": 1139.4612395833333,
+    "decoded_pts_seconds": 1139.472,
+    "spatial_std": 0.21068210899829865,
+    "mean_chroma": 0.34640949964523315
+   }
+  },
+  {
+   "ordinal": 14,
+   "path": "frames/frame_014.png",
+   "sha256": "c1abbcb80ad72a6863f8cf5447a5da1636709411032a3887cb8174462a8054d3",
+   "byte_length": 2092207,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "THE.GHOST.IN.THE.SHELL.S01E01.EPISODE.01.PROLOGUE.SUPER.SPARTAN.i.1080p.AMZN.WEB-DL.DUAL.DDP2.0.H.264-VARYG.mkv",
+    "media_sha256": "1294d3ce3e89358afd7a156f86ef63f186419b5d249feb8f6e8cf80d9e75727a",
+    "requested_frame_ordinal": 2399,
+    "requested_seek_seconds": 100.04786458333332,
+    "decoded_pts_seconds": 100.058,
+    "spatial_std": 0.18132849037647247,
+    "mean_chroma": 0.08483339101076126
+   }
+  },
+  {
+   "ordinal": 15,
+   "path": "frames/frame_015.png",
+   "sha256": "916bcf305e9fa33db0d5883b754072e418a24472f987a6cb33fd6bc3279f4525",
+   "byte_length": 895943,
+   "height": 1080,
+   "width": 1920,
+   "encoding": {
+    "case": "pillow_interleaved_uint8_v1",
+    "image_format": "PNG",
+    "image_mode": "RGB",
+    "runtime_scalar_count": 3,
+    "amplitude_law": "interleaved_uint8_divide_255_v1"
+   },
+   "rgb_presentation": {
+    "case": "scalar_lane_positions_to_rgb_v1",
+    "scalar_lane_positions": [
+     0,
+     1,
+     2
+    ]
+   },
+   "provenance": {
+    "media_name": "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "media_sha256": "da93925def06ecd678b982284dce6ee87cfc186c9e74496b7141261b24aff7b5",
+    "requested_frame_ordinal": 11127,
+    "requested_seek_seconds": 464.0781979166666,
+    "decoded_pts_seconds": 464.089,
+    "spatial_std": 0.23167409002780914,
+    "mean_chroma": 0.14126689732074738
+   }
+  }
+ ]
+}
