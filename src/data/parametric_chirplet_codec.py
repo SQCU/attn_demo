@@ -125,6 +125,8 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
                             learning_rate, amplitude_penalty, seed):
     """Per-document gradient analysis; its returned parameters are the code."""
     device = values.device
+    torch.cuda.synchronize(device)
+    started = time.monotonic()
     generator = torch.Generator(device=device).manual_seed(seed)
     r, c = chart.rank, chart.channels
     center = torch.rand((atom_count, r), device=device, generator=generator) * 2 - 1
@@ -150,7 +152,6 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
     history, checkpoints = [], [(0, normalized.detach().cpu())]
     total_steps = steps + quantized_steps
     torch.cuda.synchronize(device)
-    started = time.monotonic()
     for step in range(total_steps):
         selected = torch.randint(len(values), (sample_count,), device=device, generator=generator)
         normalized = raw.sigmoid()

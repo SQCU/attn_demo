@@ -218,6 +218,7 @@ def main():
         "code_order": "learned_atom_slots_without_spatial_or_temporal_sort",
         "sequence_accounting": "scalar_symbols_are_codec_digits_not_measured_neural_attention_tokens",
         "no_sequence_model": True, "wall_seconds": time.monotonic() - started,
+        "torch_version": torch.__version__, "gpu": torch.cuda.get_device_name(device),
         "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(device), "measurements": records,
     }
     write_json_atomic(figures / "codec_measurements.json", report)
