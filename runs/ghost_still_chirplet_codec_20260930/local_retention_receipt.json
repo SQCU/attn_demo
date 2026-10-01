@@ -1,0 +1,19 @@
+{
+  "source_revision": "d5bb2eff112a6c8b3f404c949a4ea5de6530a669",
+  "original_manifest_sha256": "c97e57ea37761c08dc92b802e656bef02710c13e1f64c8cb7aae4bae765a65c8",
+  "verified_artifact_count": 264,
+  "local_differences": [],
+  "owned_dataset_server_status_after_collection": "stopped",
+  "supplemental_artifacts": [
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260930/chirplet_quality_20260930.log",
+      "sha256": "3accbe6eaa405503409bd4a9dc0956a1a8beaa57db1b4425b838daf07721d134",
+      "byte_length": 38374
+    },
+    {
+      "path": "runs/ghost_still_chirplet_codec_20260930/chirplet_quality_20260930_invocation.json",
+      "sha256": "cdbb4a6a5e3016d5d2c98c330787e3b02e4a7996961c476edff86b9358e449bd",
+      "byte_length": 418
+    }
+  ]
+}

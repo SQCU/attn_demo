@@ -1,5 +1,10 @@
 # Natural-image chirplet descriptions: first measured codec result
 
+Subsequent [implementation audit and measured repairs](2026-09-30-chirplet-implementation-audit.md)
+remove the dense initializer solve and bit-plane packing, and repeat the
+natural-frame quality measurement. The original results below retain their
+executed source revision and evidence.
+
 On 16 uniformly sampled, non-monochrome 1080p frames from the six local
 Ghost in the Shell episode files, **128 learned chirplets with 8-bit finite
 scalar quantization approximately match 32-pixel mean-patch reconstruction

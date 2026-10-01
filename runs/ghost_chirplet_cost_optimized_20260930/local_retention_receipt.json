@@ -1,0 +1,33 @@
+{
+  "source_revision": "c32ba36a746eb14ec8bf8103fb83b47a15da6316",
+  "artifact_count": 3,
+  "original_manifest_sha256": "6e5eb04fcbcddf88740006991d5033bd119979d76667e6a129eb8f8f98f9abad",
+  "local_differences": [],
+  "artifacts": [
+    {
+      "path": "runs/ghost_chirplet_cost_optimized_20260930/effective_configuration.json",
+      "sha256": "33b1bf5b775eacf3563336d57e035de7e69c9184f614f47b91fc2388432281b7",
+      "byte_length": 2157
+    },
+    {
+      "path": "figures/training_evidence/ghost_chirplet_cost_optimized_20260930/codec_cost_measurements.json",
+      "sha256": "feb25e8b30100190599e3e7c04471cd24f70155d246290ea3987c1c9c3f1c742",
+      "byte_length": 19541
+    },
+    {
+      "path": "figures/training_evidence/ghost_chirplet_cost_optimized_20260930/codec_cost_scaling.png",
+      "sha256": "3abc7f79c5fdb59d62e76c0ef6309ffd637346f562ba8e50fb76198ec7c4b1be",
+      "byte_length": 117682
+    },
+    {
+      "path": "runs/ghost_chirplet_cost_optimized_20260930/chirplet_cost_optimized_20260930_invocation.json",
+      "sha256": "2e6b703374b4e3f2e4a449d5e98a967db5b7f28fe65cdd40b92338e02c286cf2",
+      "byte_length": 437
+    },
+    {
+      "path": "runs/ghost_chirplet_cost_optimized_20260930/chirplet_cost_optimized_20260930.log",
+      "sha256": "e7100de9b731eaa9f047a360b25199700bf0839f05406be1a7fa39322fb40a3c",
+      "byte_length": 1467
+    }
+  ]
+}

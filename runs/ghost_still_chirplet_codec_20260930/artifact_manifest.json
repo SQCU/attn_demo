@@ -1,0 +1,1325 @@
+{
+ "revision": "d5bb2eff112a6c8b3f404c949a4ea5de6530a669",
+ "artifacts": [
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/effective_configuration.json",
+   "sha256": "d8b725a16b369f1fb029ede648a7be3c4f60ec1b54ab93c70970d9038f0153f3",
+   "byte_length": 1708
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_128_analysis.pt",
+   "sha256": "1777fe5b73720c96eafe4dbd851088955f47af85fe8838128fef639f9f7b0101",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_128_fsq_12.chp",
+   "sha256": "24a427708c2236696250eafeffab3e2781ac3b1b1f5c849f40e9695af8927224",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_128_fsq_8.chp",
+   "sha256": "8a8884fdfb38331c27ff68234bd4a8c90e1d13205410c7278573ac3f161c9658",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "83546324d334f84eacd5d6efbe870a4d224f912d20ea2ab0a9f030b4ff9c69f8",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_256_analysis.pt",
+   "sha256": "c939a337dde7643b00b6f672b2bc8ccc443240af7fd850c59c3104d26cf50cd5",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_256_fsq_12.chp",
+   "sha256": "fcce9d1554d208f2a747ead57543d34995e7a6f0221f9f8769f431b563184ecf",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_256_fsq_8.chp",
+   "sha256": "ca3d22f31446cb93ec742293c272417760b0e260500af99f15ba7c6d3c6856a4",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "1c4b5a87cb79cc5f1a0fd2b545f28fed9bbc2dc9435aee126cce7e9dfc9acf30",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_64_analysis.pt",
+   "sha256": "1ad6a06f3940dc1929303a2ef505418564555c061ad641bfb5ad64bf0dfba422",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_64_fsq_12.chp",
+   "sha256": "f56d3f62e37b0166b7c87d45625a9fb76eb0b3bec78c096394db01a24fbf3900",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_64_fsq_8.chp",
+   "sha256": "250e86bccb28fc12e227d87a60ac183402e6c7d49bf134d0ac62f74d08420f3d",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "89cb1a6cc4521ee3f1493cfb653ac9ccb2a91bd4d97226db701eae1b36e1a777",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_patch_128.pch",
+   "sha256": "e1b97cfc7c0d3d91504684bf9ec64d75e06e8a35f365ded2156a9565f8c358d5",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_patch_16.pch",
+   "sha256": "7ba07c098db4edcc99a7a30bc4134fac03be0e49d5f27df2d629ccb167f02739",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_patch_32.pch",
+   "sha256": "b49b79d58fd14d8d3d8afc15c7e2cc41e41e77de9047585eb941fd0125710385",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_000_patch_64.pch",
+   "sha256": "8487d94bdad74614e08382cf857df31dd0b7bbe6207861ab27ad27b7b29bc119",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_128_analysis.pt",
+   "sha256": "f5088dc9be456e9daf819876143ee8a9cf6fac41b779442f027aed90db7a2e6b",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_128_fsq_12.chp",
+   "sha256": "1a3f0a16a18eaf3217b60702ac4c1ffb0c37e8a26879fd5b404751140d66294d",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_128_fsq_8.chp",
+   "sha256": "205bb27776fbd55caba7a36d7ef3f64c015c6b825f2c6cf2c67ab2ec1885245b",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "c8da80ae6f02598f99627318f0f4ca08dea6bea05b23d77f100be69d09509f65",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_256_analysis.pt",
+   "sha256": "196e090c297c8fbd53a62a7e2178ccf8c6c873099c1d7e25569718b5ff7a34bb",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_256_fsq_12.chp",
+   "sha256": "f0950cb5f8a1d75e7bd37871f0f6d0493d01876355c09d24fe3c9f217aaa8843",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_256_fsq_8.chp",
+   "sha256": "f9c43cd1bfa738c2a194810b966caff13acfb54a78831739f257251588125a8f",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "4264acf41c11ff4c86bc32cfce280d9f1e2e16f6f6db37bb0dc0f07864c6f381",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_64_analysis.pt",
+   "sha256": "7830e0485ecf31e51dc731985ac789b97a448ab106a5dfab4b55e823a5c953e0",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_64_fsq_12.chp",
+   "sha256": "2008c545bc8902e64425620c26a2761ce419cda20c97626ae0841653dc27ba24",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_64_fsq_8.chp",
+   "sha256": "5eed22bbb31201c5b839797ebc4fa19168dd5542bc646abd54d06446670b4c55",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "f2ab4a461770f50dcab35e9d7c1e31b1774271702c863d7de6ccc5f8bf29bdb5",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_patch_128.pch",
+   "sha256": "2625cbc3f9c06f4daf2c0ab323a1fd0445b649fc88832d502647021f9a9c9304",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_patch_16.pch",
+   "sha256": "9c1de12c94bfac545149ac71d839cc764c759e119d6ad9184dfdc33f8acfd455",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_patch_32.pch",
+   "sha256": "244e84f4c6c5d178a5e30ae6ffd108906022ee4bfec629ee942a8f8f3084e793",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_001_patch_64.pch",
+   "sha256": "706778ff06f088595085c3af201f08fb7c9aa85cdbd48cf65e705dc5974871ab",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_128_analysis.pt",
+   "sha256": "1342001cba8137ae62f1edbbebadf6662265b257610232989f659c92abe61707",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_128_fsq_12.chp",
+   "sha256": "8f52de6a0feb672af34e2bcdc67b2af7d0b0d37e81815c3dde77fb6871e261e2",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_128_fsq_8.chp",
+   "sha256": "7366d1e66b5f97fc004559394d647e343f6bb596543eb9a6907bd9f0be7dc3eb",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "0453fc314f38ff6c465ef5143b8c42e412ebe531fcbc4d026483fb95023d8e82",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_256_analysis.pt",
+   "sha256": "865a4948b18984268c755f5481728e62ec1cb5a5ae2809542e877a96c57c7e79",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_256_fsq_12.chp",
+   "sha256": "42fd5350f84f54a948a9f68ee2fcc598dae562672841470b795fc5128eed3f4c",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_256_fsq_8.chp",
+   "sha256": "7f778cd0b8c1f94bd434bfc80ba70e961f165653fefb94a21cabca8bd06f3584",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "1e624125888d86ba1770ba92dda4950254aa81ead88674e3369156dd6d85da1b",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_64_analysis.pt",
+   "sha256": "7649a339a4a9c2146b9104a9e48552b1c2d943d371bba2e8b51788b3de469ff9",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_64_fsq_12.chp",
+   "sha256": "b73203205ab32333b955e9ad732ce1e862e8f34a6b9921d5402bfbff4004feae",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_64_fsq_8.chp",
+   "sha256": "4db683ecce4309f748b073d1087d55d0c76669daffb98507583b8e148ac7f644",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "e75a1fd6b39878532c1b94d988e43c6244f472d07b03e492c2dfb6872574ab72",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_patch_128.pch",
+   "sha256": "e0c75426df6516cfdb8079e9b77b02c1a5e854abb8ca0f4fd096c95c8efc9cd5",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_patch_16.pch",
+   "sha256": "6ae4559d491196f69dcadd133072989e3425933623d64a0367296c25e38ec306",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_patch_32.pch",
+   "sha256": "7e26d108fd22f465fffe4253f4cccfdc79116fad908069890b3be6939c762cfc",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_002_patch_64.pch",
+   "sha256": "0549dccd1f2595e4785f2a06522271acee630439db88b090edd4604d47f90eec",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_128_analysis.pt",
+   "sha256": "60439b8046df8c3361a4ee7b983fd953f6baee63872492aa18c2ee47e140862d",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_128_fsq_12.chp",
+   "sha256": "0e1a57be7463d9b21f842c17b8f4ba4ba3927a45f5663db1a1af6311ca1ac6b2",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_128_fsq_8.chp",
+   "sha256": "5cfe84127acd968f98161cea400c2a269a74b9b3651e56cabd50603f3f61964c",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "98230429480b2de8e2160b216eb75635670ea810e21012c69ad8e49095aab375",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_256_analysis.pt",
+   "sha256": "86605e6cfe3f8feaef552f4222dfb35880a28d2b0b47aca218add0d012c32ba3",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_256_fsq_12.chp",
+   "sha256": "f9f4ec505ed468f5183e2d3f2bfdfa8bd8a909f6556b948203db84e60ac9cab1",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_256_fsq_8.chp",
+   "sha256": "efb6c3690a794207e8d4b6dc64bb1213a9652688262f4c3a24019f26849dd4ce",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "045fbb1f3d605f5ceaa2868e9109b97a3fedda52965138d46c3c626b606f1b1f",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_64_analysis.pt",
+   "sha256": "770e91f06f9fc23dc28fa5a47b74f7c3780058e7888ae5ead71c9eb0032cdc87",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_64_fsq_12.chp",
+   "sha256": "43de4caf4ae740f667e4a5ace805095240b69e77285e9c5815622d641db211ed",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_64_fsq_8.chp",
+   "sha256": "b10086f04370a790baf7892f68ad394001e18f258652d4736481b53786738100",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "3c1673a5c584fbe398d730e13ad92db27b5132fc080909591bfc1a2566697704",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_patch_128.pch",
+   "sha256": "1eb302d938fd52cdfa44411d2e5571997b2f4d442877ce04f194e998dcc129d3",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_patch_16.pch",
+   "sha256": "f93c62f63e2fb4c8541f96007e08ffd32283e972f3f85a613e534b7dc8d28c8d",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_patch_32.pch",
+   "sha256": "8058e4e90a7af3b47a3c68e6f342bc37c6392143e51595682e5516186f735306",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_003_patch_64.pch",
+   "sha256": "08026f17432a7f92bb0ee841791964af7f902689eb8fb5420ed6eed0d2c20c88",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_128_analysis.pt",
+   "sha256": "126a6ab5a56c3cc59eb6ff4f7c678ddec700c38c2f36dd1c07bf30e40ffdb161",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_128_fsq_12.chp",
+   "sha256": "6f3f05c9b2ae87cf5e3a3d3770c299a05b7ea0f3dd244a90e26c446da91adcd4",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_128_fsq_8.chp",
+   "sha256": "299b5250105dfd0b6ead4b592678b6c193c7114eaa1f0511c09adae47e47cb24",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "067c35375e5e8fbcec9b3591f4d90b737c6c4be8b70e3c5cc88586cd30808cef",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_256_analysis.pt",
+   "sha256": "feb7dc1dc8802f14bd8a50da0dba73c2cc6b3659e3bb2b8b7ae865dfde33c23b",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_256_fsq_12.chp",
+   "sha256": "7e5c08697b069bcc3b36c2fb52dbe99b4732fec3e014d0324559b7dbebaa1e28",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_256_fsq_8.chp",
+   "sha256": "e3e89df63a6078d7ac1d12815a0571f3344221ec486358beba2da22c8c6f3876",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "59719e58d92b607c225d9d0cf970de8ebb3bdac6a7192cc8b48da94f415ec9b8",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_64_analysis.pt",
+   "sha256": "459f23fec1e9daf86b3226f4a5ce445918fec1a0a4032cf7457741ef102d4369",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_64_fsq_12.chp",
+   "sha256": "324f549148470a0c2cedd811a43766fbcff7b79012fc50d3428b6058e0e3dbc4",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_64_fsq_8.chp",
+   "sha256": "f29318265e509d920d05afa1d6324a8a034b08b7db55b0ba7cc87dd399d679ad",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "9dcfa699d14dff239df0381405a7764515424adbeb73ca5caa221bdc2bce6f0d",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_patch_128.pch",
+   "sha256": "211eceacb7dc862ad15705209be88caef2c8dbb419883c4f69bfa16c82640b5d",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_patch_16.pch",
+   "sha256": "1deef9d53cd8efb4b7903763f36f67b25adf4cb421a47380ff49d997bf0a2224",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_patch_32.pch",
+   "sha256": "fddd7376e30c20542ab2cc0e0a91c15593f39650ee5c34847a60958a364c093f",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_004_patch_64.pch",
+   "sha256": "16359e099bcdeecb2cdb715ac0084e7faaf9ba21cd8a43322987b06ca4e8469e",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_128_analysis.pt",
+   "sha256": "11d6e70f969015937f364bd74a8726035e63ac5ea00a0a63a637ed128b59a52c",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_128_fsq_12.chp",
+   "sha256": "1b113c6c3ff7760cf2330e98fc16bc1ed59170cbc3ea6905d66e2231b59292ab",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_128_fsq_8.chp",
+   "sha256": "99070c233e27d6dd5032256e650945cf2d3d314109712f5e472a5e6fd099d009",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "d4f8b9f6b109e37300971fd981c0e2c1fb71265d3f320fee9dc69451523eb487",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_256_analysis.pt",
+   "sha256": "50012823b5589fc0d06048005b5bc517f1856abc04aafb70304f8aedaa0201c6",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_256_fsq_12.chp",
+   "sha256": "2b3e34badcdcbc5531fe7ef2c30c36ba663374c6f03486509e048eafefbd91b8",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_256_fsq_8.chp",
+   "sha256": "dcb0ac4a062da5605f879e1ea791770d2cc09f159654a2eda434e29f6c62cae5",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "0ef9c3d2917b26e2a1ed9f6e72eef6c9c02bcaf4c09efa25198584a0c37bb8f7",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_64_analysis.pt",
+   "sha256": "493556d133f5b8c155f464260fd4a139dd6fec1647dd330a9811c15ad90f087f",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_64_fsq_12.chp",
+   "sha256": "362a410967ae0b329faf110e1c9e8b723bc74d1d8d509dfe9c09780098514729",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_64_fsq_8.chp",
+   "sha256": "b8b37f74c6347c8bfa09d9dd5db91f66964421696fcc83c2c55cef7a3c13e1e4",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "e04b2924f977f86e9837279c9a5bc2d8155ef33dd5717884ef47c4fd32047bda",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_patch_128.pch",
+   "sha256": "14136f9d66b8a733803287df378fef72c094b26b0d1e6d548cb754920457ff82",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_patch_16.pch",
+   "sha256": "18044bf5d075076d217001c6080fa6ab6345db4166b5fbf29ef702281ae37698",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_patch_32.pch",
+   "sha256": "d6316499a73312e4c9debc1b5c16f8fe6d0e304b032ab2cb6e3d944acc1bab72",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_005_patch_64.pch",
+   "sha256": "987986ac5b6c7e1ce6340f800c0ffddbfa019ded6cfa28f98065efdaf92ac9a5",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_128_analysis.pt",
+   "sha256": "dc2c5bc0b180065400602945717b93e2423b91b1263a15786a95b42ff9382f32",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_128_fsq_12.chp",
+   "sha256": "ef04813ce03e6fd7ca1456e5eefb24da36b7c8cff793a3e98cc0772b30128934",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_128_fsq_8.chp",
+   "sha256": "8eb25c582157ae204ab2f4534a89f37431a0d09649c4cad0f6200aa7587a54c7",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "8eae3913a84b248ed09b5b73bcbd7103c7440d067326d9ff6ffa91dfc5b28081",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_256_analysis.pt",
+   "sha256": "90b82234ad04732a42c2464033d6f2b651ef227c32cfed15ec4328efd4916de0",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_256_fsq_12.chp",
+   "sha256": "48edef18983196e5e2d7d7ca370da6812466061dc0ef1961da3b28f1d4ddc1d9",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_256_fsq_8.chp",
+   "sha256": "e46c7cbf4cc0e4c6f73028ce82275a2c935fdac04057adf5eebc735d2876209d",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "e63085584fa86178a0fb781d5032a9a4a84e4219dfbd70ba19899acfbef68d26",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_64_analysis.pt",
+   "sha256": "f3a2162fb54ee23ad2dfdce52729e9280902af1097f8eca04ae20fb62ecbd9ce",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_64_fsq_12.chp",
+   "sha256": "de079d41c25009776d1d73c9cb3ec6d8e1dbb7673a5dbbe38f0a9778aa20a58a",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_64_fsq_8.chp",
+   "sha256": "cc955aba33cacb52c1e9a4bbc937f415492a458d0ee60b4c50b879bb5a0d7a2f",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "1fd6c0681494d62b34f0c14a29cc4092bf7203422aab7078b9f8ce11b495bd33",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_patch_128.pch",
+   "sha256": "4d8b5b65da8c38ea6655e273d31f03e8f2c4af37fc0721cf15ba0b3c23a3804c",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_patch_16.pch",
+   "sha256": "d8ec106a1c3321552846e67c752588a808cad041df98dc2dd9a31af476855dfa",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_patch_32.pch",
+   "sha256": "b6b2b537812125a5a980fe8e368f461576ca9f77d3cd3405db1661a546d62a9a",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_006_patch_64.pch",
+   "sha256": "32676db0a2aef9acaadfb498bd685d682217fc3255b0523e1ec1319b8c637878",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_128_analysis.pt",
+   "sha256": "89d3ac2c3239990510e06397a37be15adffdbc3463b0e7f20414b30918142b1b",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_128_fsq_12.chp",
+   "sha256": "e4e8a8a9824c8380cefece7c85cde172978fecc53a493a3b5929a775146d8067",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_128_fsq_8.chp",
+   "sha256": "e3ebc25af05bde9c141dd54dcd450c3d7ac24bf5409a8e88b925adadc77ca0b9",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "9dffa9e837ff935c7f829212becd87e71200e3d03fa98a815a938a646fcdc777",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_256_analysis.pt",
+   "sha256": "1c9617b2056421b6c0d3ca21b935f421cd08830a7488cbbbaa819428d763b5ce",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_256_fsq_12.chp",
+   "sha256": "8ed12f1511e22dc69d08822b7c4b32af2bc3ef5e6da07a3900d8f0a10699fd20",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_256_fsq_8.chp",
+   "sha256": "da8a7ed1c8e628e2a22f3b325e253275ebe2cb23167a02f4bc1adffee6aa1b6c",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "2981d65a452bef4e0b9063dbe9602757a5172d963a80503ca56e1f8d1a7ee19d",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_64_analysis.pt",
+   "sha256": "d66daff54a2e3c85ea935737743425245422a1fe5a80cbf6a97dfd36237338bd",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_64_fsq_12.chp",
+   "sha256": "a9ac4104ab64231fbf59169de0fbdf4373c297d43d17e701b3de9fc58c3c2e43",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_64_fsq_8.chp",
+   "sha256": "d737005cf390039a7319e344cd4bef221b4f9cb12b254a3fb1cc3eb93d7b987a",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "5f5fabe93ce571015934ff9f97a4cad5d298aae2a13285005b4df2cd52e6b9f6",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_patch_128.pch",
+   "sha256": "77d85976cc4e49ba0ac728880e5ed446bb255e56705893622093e66b30338165",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_patch_16.pch",
+   "sha256": "a19d0101749936c95827ff7f33b1052bc9e42dbf9ca32b31056c8ffab0f72ae5",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_patch_32.pch",
+   "sha256": "2d341ca8ffe5b1e200eb01e1042342a8f01dac5ad736d6da698438af01376e54",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_007_patch_64.pch",
+   "sha256": "81388db845f45e9979ac7e2db68aaa14b0d2515f8b983be093d4b999390b9bb0",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_128_analysis.pt",
+   "sha256": "9ba9976637ff8c90f1024656b247527dd7a76a86b388e406fb6cfe42683a3e64",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_128_fsq_12.chp",
+   "sha256": "36e3d19050488076982cee7d954046a6741946f2e0075de83e46b46bbffa53dc",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_128_fsq_8.chp",
+   "sha256": "c0ee0009f8b175693558a7688529e7ce45d5b5965bd2d52cd3cbea795689a7c6",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "1e9b9b58e0167224f30043ad0982d8edc7fbaffa405ae148401b60e4a3cd87bc",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_256_analysis.pt",
+   "sha256": "56b0be0839ee7db766c1af925f15167ccb78b304d2c81d045f3cc208bc9aaae1",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_256_fsq_12.chp",
+   "sha256": "053ffc68d481680783a9d5fc234718fa4082183a75f22be24d4eba876b4cc9c2",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_256_fsq_8.chp",
+   "sha256": "e0ecad79ea47898e73b16b81792942fa8bd690775c18a8cf25533cf8e85d4195",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "5d4f58a9a17af1f70accbd8ada453705fd99dfe869bdfc58d6e0630ed4a6db1e",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_64_analysis.pt",
+   "sha256": "75eefe530d095171426401dbd4e49921068461a206db646db140c8c7c417620e",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_64_fsq_12.chp",
+   "sha256": "56b3612634195bf553a1a1ea8e8c170a64611997b95f676d12eaa10f0603d298",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_64_fsq_8.chp",
+   "sha256": "79119526af489dff585570cbb45b485a268db50e5491f6af89cf95636d8af054",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "9badf6930dafb6b210f43a4673bf0afdf846420d9251c82091fad14e3d25f620",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_patch_128.pch",
+   "sha256": "4eb40fd99592ac5d7068bd8347457357979ce00f44a9f4606560e6a058e2244f",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_patch_16.pch",
+   "sha256": "73bd4b0c2408494f0a662bafa05048fdfd584f651a57e1cbc70ba66ad860eb25",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_patch_32.pch",
+   "sha256": "76fe56b7041337185e3de1945c1fcac92a5f3f15ff4ce621e8a2762b55f8841f",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_008_patch_64.pch",
+   "sha256": "694ace951f0495e55c28bde18da12be931fc39fe22afdfa5dfa817e321d34a68",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_128_analysis.pt",
+   "sha256": "2eeeccfe53789c60bc6d1aa1a7b646ebd5fb72aeeff13ea8450c599df0360463",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_128_fsq_12.chp",
+   "sha256": "eb2e9b6d553b388c2d9b3c92c29c1b4393d179020b805ad8bb4c4263bbfe5856",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_128_fsq_8.chp",
+   "sha256": "723f8801ce0801c6c9c419d4f6fe7ea4549545531460060b60c56dd7a64175e5",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "d9aa223da2cb7f65272429d74b8b0cc5f37e7d3c769677f0acef1f309b1062b6",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_256_analysis.pt",
+   "sha256": "80c31b4ae35fb346615193081419157660486175761f2179b4fec5fc5e1e0340",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_256_fsq_12.chp",
+   "sha256": "64ef91e0c6e612bc0bd0beed77e162fa946914521cd382299e2b45715955aa2d",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_256_fsq_8.chp",
+   "sha256": "5e6a6783d64efc272a714db9c1988cbf38c8d2da12d2866909b2977e4a51fce8",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "1fc6d7b59565a2cb0757c43292763e3d902cf9353f495e021d7c9d4c59c1c0b9",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_64_analysis.pt",
+   "sha256": "4fad4ebb89be0ca619e4499739b5c123ed89127faa039fea26b6bb8acdb13eb7",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_64_fsq_12.chp",
+   "sha256": "a814a3d030162856c15e6318ab28cbffe6bc8488c709bd1982ea5b71f6f675ae",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_64_fsq_8.chp",
+   "sha256": "4219f92a16a36afd315c7845c1b83c495d4d0ddbc0ee138a2b7c06f40610ea69",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "0f2ef8396e3e348a519fc9f24478cf99fb8171951e07d7aa177cdec31f928074",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_patch_128.pch",
+   "sha256": "3fe03ede8ba87400ee2f1960c6ae11ff409079582fa7e33856c4b1fc0d71fea7",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_patch_16.pch",
+   "sha256": "b129d32ca788dd6a78bb92ae5a5c7c64eae9a82d38d6e068f0c0ba88106c3ef4",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_patch_32.pch",
+   "sha256": "7720ea50f65a892d4d58106e702b06018828b048e9ace25ec6545ed0ad87feaa",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_009_patch_64.pch",
+   "sha256": "5e569f3853a0f65236eaa449fd926b449b2912e50c2be57032b872c80d7ebf04",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_128_analysis.pt",
+   "sha256": "49c507a863d114246b7d2d3fa785a2adaa00d3341e3303916e6270ed08cefdda",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_128_fsq_12.chp",
+   "sha256": "9172ba40b775f649f699ecad05f986e99333201cad70ea40da1b7e644e01356d",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_128_fsq_8.chp",
+   "sha256": "54fad1d7a8ddd866e18414cef1906f124118b2ff6983e1c3615aa296a1de3476",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "c6169a4ce781fce9fdb5578b8658a9a4a09cf969bc68d05fa3a9aa71dfdcf7e5",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_256_analysis.pt",
+   "sha256": "41e01a14b7a5e0b648832c6459659f3850cff6096f106df8f03ab17b0d6cb16d",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_256_fsq_12.chp",
+   "sha256": "8af9e122ec6d6f1905e8b388534feda8a8a3150f7aa399fe4c323b447ea8ddc8",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_256_fsq_8.chp",
+   "sha256": "b0b0c968039b97bb7e4b5ee7802ebd70f0c7e94655564d8c869c8ff832ebe44a",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "d676849fcbc506b3885bdec86be167cf832a2bf211e054856974bad1eb6d2365",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_64_analysis.pt",
+   "sha256": "357a1071d2e55b144a1ce91ffecb7a4cd4b405c87b268b49e6fae35dd2f67308",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_64_fsq_12.chp",
+   "sha256": "dcf88224b7e814589645350fc516d384e41af5252cfc3eddf0422514b2ab9a7e",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_64_fsq_8.chp",
+   "sha256": "a2bb020e06fc820018ebe0c99268dc95e010f1631cafbf6adf848d6ed09121cd",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "8eaf994979fa2eabb9bdc62aabc038b689ecb698bf0bfce31272146a33ba06d3",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_patch_128.pch",
+   "sha256": "1be05be0cca1498dd0fb4c7f7e63e37a695416e81608c8718ce20fdfd35e042d",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_patch_16.pch",
+   "sha256": "3a07017bf2d15375f77e70a68e67d42828d4d6b21bcc21632d904047777d3a03",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_patch_32.pch",
+   "sha256": "604f7287c6129c70279c65a05ab129b924fb56ef33e751a7a988a994e7ce4989",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_010_patch_64.pch",
+   "sha256": "9b2de5ead4852771b1586e8ea49ae094bcd5391f0cb01bca53af5096788a5db8",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_128_analysis.pt",
+   "sha256": "0c719e5d8c859622c16bf2477fe8ed3500058251f88b6c687678a6eb5fd6895e",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_128_fsq_12.chp",
+   "sha256": "455a22a5e569a3c7fce8ad5571d1e185dc7427870672599b4d5f816c4494a224",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_128_fsq_8.chp",
+   "sha256": "9cf2c50796f430c2db6abb4376a20383573ee285e8ab610ca2e68b42b6d8231e",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "f7d22fc1f57a5747d2583755fcbc07aa505c933c51f66653c7a31b7d41d08b10",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_256_analysis.pt",
+   "sha256": "c3bc792e0b35e952f7ee65f5b8fe10e45b3ca493832d9b4e506d07a87b9e2035",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_256_fsq_12.chp",
+   "sha256": "484bbded4eeba43d7b15bc97db5d250c2d04ddb02c1f74a83c8a6de0793f1900",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_256_fsq_8.chp",
+   "sha256": "7015fa38c93a38482df139e371835aadbedcdfada792a0c936733a77c405c383",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "f542783112141bb30e75aa6673dc492249cfc9a41e639bf9672545f666d6a7a3",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_64_analysis.pt",
+   "sha256": "8af95a3cd202c26f06fe423d71159fb0ea2c3181be7d24dc59da9824176e01b4",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_64_fsq_12.chp",
+   "sha256": "c7242ddc790837764298f75653cb9d2636e59de229cee96a03a8e07ec7681e16",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_64_fsq_8.chp",
+   "sha256": "5c09d2c03b3de3fd0b2eca11a6e4f04052e67ae2ef4260fd35ba03b0fa764019",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "95f4965c78650d11131a2c8dc64886ca13566368c01f7bcc375e0894184b321d",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_patch_128.pch",
+   "sha256": "33a73e778867db7ecbae4727581fe29a0798ec27a8e005b37246f291d56f8b5e",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_patch_16.pch",
+   "sha256": "b7479244620ce9644efff17b6c01c02a55ab55608194d3db173067fe7c8ad958",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_patch_32.pch",
+   "sha256": "705021d9412357a25cc835d66a15df185326652eea512adb2b07af9255383aeb",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_011_patch_64.pch",
+   "sha256": "6d5f1a2bb03b2c9cc5f08dd9599c1b9851ca53a20b799dcd2457c8f0d49ca522",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_128_analysis.pt",
+   "sha256": "93102d6c3d462ce386bb2983c70e1639c829f9a27b0df2c5c2270082db72e374",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_128_fsq_12.chp",
+   "sha256": "2bccf4024b4b2263bfd1365f8b68f109021845e8284871c4a6da33f92fae56a6",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_128_fsq_8.chp",
+   "sha256": "b31ba315cdd00e31b7642c8cde8ef5530828f2e1e7a93b28a106854984c70d57",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "801613291e7258809ce85c2c88f377315d6c9fc1c274d07cff126e3fd6b44401",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_256_analysis.pt",
+   "sha256": "c4970a5e3348f3b655510cf6cd5919ef78a37630dc2b7f63e6fe16347820c070",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_256_fsq_12.chp",
+   "sha256": "4d1b53ec441cfa9f6c8e9b8be3ba784ab4d6bbb1994648901673a9a6462ade90",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_256_fsq_8.chp",
+   "sha256": "9d9777b3fc2dc0b80f835c014f921bd87b48ccd4e2ea60d739497e68dff8b868",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "602f97b213355adac5f6035cba58cf9abc67976df8aabdd78ec2c14ee543674c",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_64_analysis.pt",
+   "sha256": "efef19a1412668efc38bbceba11a99d87566e06bdaba9d891de48f0b8e0f7402",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_64_fsq_12.chp",
+   "sha256": "7dafa3dbb3e3af579a3aafbae85541f2ca7fbe5a3ae2339809524c5a68f9468f",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_64_fsq_8.chp",
+   "sha256": "ac2e04c1d33b86d281ec7d335cfbc4fd47bb64826f6f1b1e281e067eed5c73a2",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "0ad55019c975896c491635b715669622a91b67e3dcea0fdb15cbecbebca0346b",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_patch_128.pch",
+   "sha256": "b69320b8ac268f9aa8ff8ef0e73aa29f04da6189d8ed6f9b1f0632dcf6023306",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_patch_16.pch",
+   "sha256": "17f747ac2b39aacaf6b144efb20248365370e419b94d929ce4ccb7c5b95f4ffd",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_patch_32.pch",
+   "sha256": "3f715b9b6a6fc76f73ac06ef854d82a10e8532dac136324fda5745a85f863cbb",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_012_patch_64.pch",
+   "sha256": "bfb44e055d9a3471ddacec6104c10a910341b844f72bfa01cfa0a4cabc3e748e",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_128_analysis.pt",
+   "sha256": "27437068e6a49b9502fcff30d36ad02056bc50a25f55b29bd0e65432c3b24c78",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_128_fsq_12.chp",
+   "sha256": "b6112cc27704020c4db5a5ce5638cbf12f1119b8e787c97c7eb480c0b4099634",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_128_fsq_8.chp",
+   "sha256": "3dc608d166640f9420fe3f0c2cdde13b9f412212d3baf0bb10016d263dc371bc",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "0d25387ecdbcd1d160ebe532cd09fa28113053f19271bdaf56e3447b670fd6fa",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_256_analysis.pt",
+   "sha256": "a217ad4aaa70992ca97f24521cbc224615aca0aa1109339ff428cc05b6006aec",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_256_fsq_12.chp",
+   "sha256": "ea45f02be02ec4b8448b079c8f38c9d8244766c90e4df57b3d3786feeab183bf",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_256_fsq_8.chp",
+   "sha256": "a3f0ca32415f0ebc4ad8701fa53a4bb820349c77bf8f5c680f2b872ef089d78f",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "f13f7bd0eaade0a97be4857b923cc1835469f9a4415468208d168681ef1578e3",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_64_analysis.pt",
+   "sha256": "417afe8ebeca0764a4a3b32172c9c46a0d7d607711fd81f067f6f25a4f942385",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_64_fsq_12.chp",
+   "sha256": "58cd89e72159a28c07939fa3227aa44e2a3f9ff93af641c2448b2fc8c2cb1e0d",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_64_fsq_8.chp",
+   "sha256": "9eee9bbd7e9abaf4708ad00d33cec7f414f4def9e94c2c2f147c2b43aa3fec1d",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "0cbae7de913676c0780d60680a52d490539e0f9e72d56b0ba3c6d7aa219ae263",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_patch_128.pch",
+   "sha256": "e0980b8842b737e89933d6fbe22e3f1f94d30b8e62f8ee3cd45580f808da72f8",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_patch_16.pch",
+   "sha256": "f244324769c5edccc67a6f06b50a2f91dae86d1668630908007bae1501af6af5",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_patch_32.pch",
+   "sha256": "0947d77a829ea43ec581364a80f246d6b02c93d9919560852af982e8ee6594c4",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_013_patch_64.pch",
+   "sha256": "0da84a3004c988f54b88e5ab669b81e21664aaaa89aeb34540c268c34f8f0c92",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_128_analysis.pt",
+   "sha256": "6ba8538ee0ac4521da0187d64dce705ebd6b335f2ab34c53666352e33669ba89",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_128_fsq_12.chp",
+   "sha256": "f0b8fe95544e00bfa492ff09da46583a31122a96c2ed23c1672df49444f503f8",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_128_fsq_8.chp",
+   "sha256": "d631a9c9ef51d3715be635cc89c0948cba68d9da5a32dca9d6ea47d2529c5419",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "a04ab6359b7719363f99d8895dbfad7f466d4bc2b254577fc59d3ba6c3efdde2",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_256_analysis.pt",
+   "sha256": "95bd963d677354908fdacf1cab6fdccd42beab2e188e2e725020e582043d02ea",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_256_fsq_12.chp",
+   "sha256": "f3a909eed41f20c6bfb0d992423a527dd8c0ec979c688623153c8df4f59c4a69",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_256_fsq_8.chp",
+   "sha256": "f901c0861bd76f9669f0d72b204899b0573c409c1b98a640a0d959f3787a5be5",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "21467c60e84245ec79aa7f9cf1626f613684ead730341c038d023a50b4e243d3",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_64_analysis.pt",
+   "sha256": "62c2e609a5e493885835a1981e3859c2f318fb5670104533b0b676104e742399",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_64_fsq_12.chp",
+   "sha256": "5aba0e2d802c1442470a20e8a8e6b5c41039a4b08322d266aeb2bf6d42f24dc5",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_64_fsq_8.chp",
+   "sha256": "753cb28b5cee55c2a6ccd888e3c425654c9c06330aa1eeef6522562ba7932185",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "c4db26370ada627d8ee09e9df21a903da025c440f9253d5f267fff7ad946ef9a",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_patch_128.pch",
+   "sha256": "52fcdba412d70e2c18307e7d2c6df3d20fba4b607d08be6a68494c39c5a817cf",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_patch_16.pch",
+   "sha256": "0032f32eb783fb8badfe84c16b99efcf868779069b4e9789019389aee7ab63f0",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_patch_32.pch",
+   "sha256": "c140e761b70441cd3105f085910d9a6deeff729f8cf3f0c62cc519a00c5259f5",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_014_patch_64.pch",
+   "sha256": "7e059fb16b770830ad06741864aae306282cf9dedd8e9c5b8c342decf40a9b8e",
+   "byte_length": 1546
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_128_analysis.pt",
+   "sha256": "c5b6f7ca987498ef5c5735a1de82b93afd29096d5812b168ecaa02efe847949c",
+   "byte_length": 28294
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_128_fsq_12.chp",
+   "sha256": "a18a6e0bd14273079d69ed239e440064ad08d7b53174d28a74d64eef6adb9c6b",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_128_fsq_8.chp",
+   "sha256": "2d5f82ac0dff329575d5f6c85e4f8a3177d1bd9026c4f460aa67e54e301508a6",
+   "byte_length": 2204
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_128_fsq_8_residual_fsq_4.chp",
+   "sha256": "0f41073b9ad6cf50fffd0f2e2a58119518f3321d6c4dba06cd67517af075a9e0",
+   "byte_length": 3228
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_256_analysis.pt",
+   "sha256": "584bf77f697ae368e559ea67d5ef877c82f52579b4c9d74b6a5a5d200c0a9fa3",
+   "byte_length": 52870
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_256_fsq_12.chp",
+   "sha256": "628bcfad9e5881e412e2b1055cdaf8204e8dd9fcd1f21489a7d56afa1347965d",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_256_fsq_8.chp",
+   "sha256": "5667df7cd889007bc893252791ef9d6532e22f09dd8c78738b0b0230cf282df1",
+   "byte_length": 4252
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_256_fsq_8_residual_fsq_4.chp",
+   "sha256": "09efe3c7ab5aade25ef6bb8eba91fcdf7f4b641c0298e82d70d0a76748478410",
+   "byte_length": 6300
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_64_analysis.pt",
+   "sha256": "a71029997e1c5a389abc4907484fc60b547785bfeccb9e8cef038d9160eeced1",
+   "byte_length": 15995
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_64_fsq_12.chp",
+   "sha256": "b858f1768f51787757447ac18e72631c6ad3a47e8852d3a368a055a05b2f5c2d",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_64_fsq_8.chp",
+   "sha256": "b6dcd22822548fd90626d4fe511b8246ad861e6eab54e39189954c50d87385da",
+   "byte_length": 1180
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_atoms_64_fsq_8_residual_fsq_4.chp",
+   "sha256": "83db8731510268b7fbbb395129871621bec633e9a9e7a26c6c3229ffb0e055a4",
+   "byte_length": 1692
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_patch_128.pch",
+   "sha256": "e7bdb76abc862b256c913c5676473cd6b0410d0c5b8829cb5938a67161d107b3",
+   "byte_length": 421
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_patch_16.pch",
+   "sha256": "0c56091c0cce6f717d8975fb9e4144e873914b0897f8001c8ec088e5a1404920",
+   "byte_length": 24496
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_patch_32.pch",
+   "sha256": "e0df1394a8c7746fe6f10886168d30788ae17f7878b6bc4e96d8071d7682b54a",
+   "byte_length": 6136
+  },
+  {
+   "path": "runs/ghost_still_chirplet_codec_20260930/frame_015_patch_64.pch",
+   "sha256": "ece65d9120fa1829a80966275be3cbd3686b3e18bfb330959dc28d668b7f5a95",
+   "byte_length": 1546
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/analysis_learning.png",
+   "sha256": "92865e289810bb258eb83f43a5fbb9090c6512c1554c233f25678a372687d633",
+   "byte_length": 56005
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/codec_measurements.json",
+   "sha256": "1486ff61dfdc3eafd5598c473d820afa69589cc1f41bd62bad084d0c6edb07ba",
+   "byte_length": 130912
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/natural_image_reconstructions.png",
+   "sha256": "15ee429740ee2dc1659421fca891656ec6886831c15861bbdd3c25c4ca6242a6",
+   "byte_length": 2969003
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/nonmonotone_atom_order.png",
+   "sha256": "b05109388ea34d0136b33d5afa6b5e62a59b5e5f4bc5e565d93f936e5fb9d595",
+   "byte_length": 199592
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/rate_fidelity.png",
+   "sha256": "028d4e636671a31b193d9bca03ed2b90420d21f2b6fc7bc00f3852c491bd7d53",
+   "byte_length": 103378
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/still_image_time_limit.json",
+   "sha256": "d141114e6ae05764d714f4314ec519be048bef4861606c4c8f85e99d961239b6",
+   "byte_length": 351
+  },
+  {
+   "path": "figures/training_evidence/ghost_still_chirplet_codec_20260930/still_image_time_limit.png",
+   "sha256": "548194a29d29097bafeef167d914d7ef3fbc857e78f9f96ed687d647af0ad18a",
+   "byte_length": 206528
+  }
+ ]
+}

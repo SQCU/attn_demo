@@ -1,0 +1,86 @@
+{
+ "analysis": {
+  "height": 108,
+  "width": 192,
+  "atom_counts": [
+   64,
+   128,
+   256
+  ],
+  "steps": 500,
+  "quantized_steps": 150,
+  "quantized_bits": 8,
+  "sample_count": 2048,
+  "learning_rate": 0.03,
+  "amplitude_penalty": 1e-05,
+  "seed": 20260929,
+  "initialization_iterations": 32,
+  "initialization_ridge": 0.0001,
+  "minimum_scale": 0.004,
+  "maximum_scale": 4.0,
+  "frequency_bound": 8.0,
+  "chirp_bound": 8.0,
+  "amplitude_bound": 2.0
+ },
+ "quantization": {
+  "variants": [
+   [
+    8,
+    0
+   ],
+   [
+    12,
+    0
+   ],
+   [
+    8,
+    4
+   ]
+  ]
+ },
+ "evaluation": {
+  "member_count": 16,
+  "patch_sides": [
+   16,
+   32,
+   64,
+   128
+  ]
+ },
+ "discovery": {
+  "multicast_group": "239.77.12.1",
+  "multicast_port": 49872,
+  "discovery_timeout_seconds": 0.2,
+  "range_timeout_seconds": 30.0,
+  "range_retry_count": 2,
+  "desired_replica_count": 1,
+  "range_worker_count": 2,
+  "seed_endpoints": [
+   "127.0.0.1:49871"
+  ]
+ },
+ "name": "ghost_still_chirplet_codec_20260930",
+ "run": {
+  "directory": "runs/ghost_still_chirplet_codec_20260930"
+ },
+ "presentation": {
+  "output_directory": "figures/training_evidence/ghost_still_chirplet_codec_20260930"
+ },
+ "dataset_descriptor": {
+  "format": "attn_demo_dataset_v1",
+  "identity": "ghost_in_the_shell_native_stills_20260929_v1",
+  "digest": "37177136704b9592d8739b20a52220da4d7577a74a9500c9ee680c31bc502ae2",
+  "blobs": [
+   {
+    "name": "raster_catalog.json",
+    "sha256": "89b404749a297f80a1891c9a50bb95aa1902d827dce5672e0103bb3b4a51af51",
+    "byte_length": 22805
+   },
+   {
+    "name": "raster_payload.bin",
+    "sha256": "9af0b245fb539ecdc5f2d86109024395f847c570d1f18169e5b7237868acabab",
+    "byte_length": 24157595
+   }
+  ]
+ }
+}

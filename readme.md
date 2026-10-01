@@ -55,6 +55,9 @@ The first [natural-image chirplet codec measurement](reports/2026-09-29-natural-
 retains uniform native media samples, finite FSQ descriptions, reconstructions,
 and comparisons of byte cost, scalar-symbol count, and synthesis error before
 sequence modeling.
+The [implementation audit](reports/2026-09-30-chirplet-implementation-audit.md)
+records cost scaling, byte-compatible packing, the replacement of dense
+amplitude initialization, and the repeated natural-frame quality measurements.
 
 ## Current model boundary
 
