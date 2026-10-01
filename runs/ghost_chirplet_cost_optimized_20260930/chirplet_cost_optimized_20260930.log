@@ -1,0 +1,7 @@
+{"phase": "initialization", "atoms": 64, "sample_count": 2048, "median_seconds": 0.002390870824456215, "peak_cuda_allocated_bytes": 64947200, "repetitions_seconds": [0.002743036951869726, 0.002390870824456215, 0.002338679973036051]}
+{"phase": "initialization", "atoms": 128, "sample_count": 2048, "median_seconds": 0.0023073600605130196, "peak_cuda_allocated_bytes": 70722048, "repetitions_seconds": [0.0023206891492009163, 0.002299318090081215, 0.0023073600605130196]}
+{"phase": "initialization", "atoms": 256, "sample_count": 2048, "median_seconds": 0.0022934589069336653, "peak_cuda_allocated_bytes": 82271744, "repetitions_seconds": [0.0022934589069336653, 0.002299688057973981, 0.0022877578157931566]}
+{"phase": "initialization", "atoms": 512, "sample_count": 2048, "median_seconds": 0.002330448944121599, "peak_cuda_allocated_bytes": 105371136, "repetitions_seconds": [0.0023256600834429264, 0.002330448944121599, 0.00251269293949008]}
+{"phase": "initialization", "atoms": 1024, "sample_count": 2048, "median_seconds": 0.0030606219079345465, "peak_cuda_allocated_bytes": 151569920, "repetitions_seconds": [0.0030608621891587973, 0.003058861941099167, 0.0030606219079345465]}
+{"phase": "initialization", "atoms": 2048, "sample_count": 2048, "median_seconds": 0.0049456029664725065, "peak_cuda_allocated_bytes": 243967488, "repetitions_seconds": [0.0049456029664725065, 0.004946352913975716, 0.004942384082823992]}
+{"status": "complete", "cost_measurements": 50}
