@@ -157,7 +157,8 @@ def _initialize_chirplet_amplitudes(design, values, *, iterations, ridge):
 def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
                             quantized_steps, quantized_bits, sample_count,
                             learning_rate, amplitude_penalty, seed,
-                            initialization_iterations, initialization_ridge):
+                            initialization_iterations, initialization_ridge,
+                            initial_frequency_std=0.03):
     """Per-document gradient analysis; its returned parameters are the code."""
     device = values.device
     torch.cuda.synchronize(device)
@@ -170,7 +171,7 @@ def fit_parametric_chirplets(coordinates, values, chart, atom_count, *, steps,
     scale[0] = math.log(3)
     initial = torch.cat((center, scale,
         values.new_zeros((atom_count, r * (r - 1) // 2)),
-        torch.randn((atom_count, r), device=device, generator=generator) * 0.03,
+        torch.randn((atom_count, r), device=device, generator=generator) * initial_frequency_std,
         torch.randn((atom_count, r * (r + 1) // 2), device=device, generator=generator) * 0.01,
         values.new_zeros((atom_count, 2 * c))), dim=-1)
     sample = torch.randint(len(values), (min(sample_count, len(values)),), device=device, generator=generator)

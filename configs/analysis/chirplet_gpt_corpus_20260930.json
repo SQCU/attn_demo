@@ -1,0 +1,19 @@
+{
+  "format": "chirplet_typed_fsq8_v1",
+  "analysis": {
+    "steps": 300, "quantized_steps": 100, "quantized_bits": 8,
+    "sample_count": 1024, "learning_rate": 0.03,
+    "amplitude_penalty": 0.00001, "initialization_iterations": 32,
+    "initialization_ridge": 0.0001, "seed": 20260930,
+    "minimum_scale": 0.004, "maximum_scale": 4.0,
+    "frequency_bound": 32.0, "chirp_bound": 8.0, "amplitude_bound": 2.0,
+    "initial_frequency_std": 2.0
+  },
+  "audio": {"extents": [4096], "temporal_rank": 1, "channels": 2, "atom_count": 128},
+  "motion": {"extents": [8, 54, 96], "temporal_rank": 1, "channels": 3, "atom_count": 64},
+  "ordering": "amplitude_volume_descending",
+  "heldout_media": [
+    "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+    "The.Ghost.in.The.Shell.S01E06.MULTi.1080p.WEBRiP.x265-KAF.mkv"
+  ]
+}

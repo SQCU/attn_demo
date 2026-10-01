@@ -61,6 +61,11 @@ The one concept-per-definition map:
 
 from __future__ import annotations
 
+from .chirplet_token_grammar import (
+    CHIRPLET_TOKEN_VOCABULARY_SIZE, CHIRPLET_TOKEN_BOS, CHIRPLET_TOKEN_EOS,
+    chirplet_scalar_kinds, chirplet_description_tokens, chirplet_tokens_description,
+    chirplet_address_projection,
+)
 from .parametric_chirplet_codec import (
     ChirpletParameterChart,
     ChirpletParameterFit,
