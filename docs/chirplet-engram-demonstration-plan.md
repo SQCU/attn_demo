@@ -170,3 +170,15 @@ digits or rows. The
 [sequence specification](literal-metadata-coefficient-sequence-revision-plan.md)
 and [metric authority](representation-ontology-and-metric-authority.md)
 remain the production contracts.
+# Measured GPT continuation of this plan
+
+The typed FSQ8 grammar and encoder-free real-media corpus publisher now live in
+`src/data/chirplet_token_grammar.py` (exported by `src/data/header.py`) and
+`tools/publish_chirplet_gpt_corpus.py`. Chirplet analysis remains here; the GPT,
+canonical DeepSeek Engram, sparse FFN, likelihood and gradient experiment is
+documented in
+[`dff_sparsify/docs/chirplet_engram_gpt_20260930.md`](/Users/mdot/dff_sparsify/docs/chirplet_engram_gpt_20260930.md).
+The pilot finds a useful address-coarsening effect with unchanged fine labels,
+but no additional fine-MoE benefit at its small data/compute scope. It includes
+actual autoregressive code continuations and analytic renders. It does not yet
+establish high-quality signal generation or a pretraining scaling law.
