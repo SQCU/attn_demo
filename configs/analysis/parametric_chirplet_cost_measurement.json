@@ -1,0 +1,12 @@
+{
+  "imports": [{"merge": "configs/analysis/parametric_chirplet_codec.json"}],
+  "cost_measurement": {
+    "fixture_directory": "runs/ghost_still_chirplet_codec_20260929",
+    "repeats": 3,
+    "scalar_bits": [4, 8, 12, 24, 32],
+    "scalar_counts": [1023, 16381, 262141, 1048573],
+    "initialization_atom_counts": [64, 128, 256, 512, 1024, 2048],
+    "synthesis_atom_counts": [64, 128, 256],
+    "coordinate_counts": [256, 1024, 4096, 16384]
+  }
+}

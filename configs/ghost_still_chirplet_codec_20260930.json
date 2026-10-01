@@ -1,0 +1,6 @@
+{
+  "imports": [{"merge": "configs/analysis/parametric_chirplet_codec.json"}],
+  "name": "ghost_still_chirplet_codec_20260930",
+  "run": {"directory": "runs/ghost_still_chirplet_codec_20260930"},
+  "presentation": {"output_directory": "figures/training_evidence/ghost_still_chirplet_codec_20260930"}
+}

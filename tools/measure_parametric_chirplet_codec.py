@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -15,6 +16,7 @@ import struct
 import subprocess
 import sys
 import time
+import tracemalloc
 
 import matplotlib
 matplotlib.use("Agg")
@@ -67,6 +69,119 @@ def patch_description_and_reconstruction(native, side):
                            device=native.device, dtype=torch.float32).reshape(codes.shape) / 255
     reconstructed = decoded.repeat_interleave(side, 0).repeat_interleave(side, 1)[:h, :w]
     return payload, reconstructed, means.shape[0] * means.shape[1]
+
+
+def fit_configuration_options(analysis):
+    return {name: analysis[name] for name in ["steps", "quantized_steps", "quantized_bits",
+        "sample_count", "learning_rate", "amplitude_penalty"]}
+
+
+def measure_codec_costs(configuration, native, low, coordinates, chart, device, revision, runs, figures):
+    """Measure serialization and CUDA scaling using one acquired natural frame."""
+    costs = configuration["cost_measurement"]
+    records = []
+    source_codes = np.rint(native.flatten().cpu().numpy() * 255).astype(np.uint32)
+    source_codes *= np.uint32(0x01010101)
+    for bits in costs["scalar_bits"]:
+        for count in costs["scalar_counts"]:
+            codes = source_codes[:count] & np.uint32((1 << bits) - 1)
+            packed = pack_chirplet_unsigned_codes(codes, bits)
+            unpacked = unpack_chirplet_unsigned_codes(packed, len(codes), bits)
+            times = {"pack": [], "unpack": []}
+            for _ in range(costs["repeats"]):
+                started = time.perf_counter()
+                packed = pack_chirplet_unsigned_codes(codes, bits)
+                times["pack"].append(time.perf_counter() - started)
+                started = time.perf_counter()
+                unpacked = unpack_chirplet_unsigned_codes(packed, len(codes), bits)
+                times["unpack"].append(time.perf_counter() - started)
+            peaks = {}
+            for operation in ["pack", "unpack"]:
+                tracemalloc.start()
+                match operation:
+                    case "pack":
+                        measured = pack_chirplet_unsigned_codes(codes, bits)
+                    case "unpack":
+                        measured = unpack_chirplet_unsigned_codes(packed, len(codes), bits)
+                peaks[operation] = tracemalloc.get_traced_memory()[1]
+                tracemalloc.stop()
+                del measured
+            records.append({"phase": "bit_packing", "bits": bits, "scalar_count": len(codes),
+                "payload_bytes": len(packed), "payload_sha256": hashlib.sha256(packed).hexdigest(),
+                "roundtrip_integer_difference_count": int(np.count_nonzero(codes != unpacked)),
+                "pack_median_seconds": float(np.median(times["pack"])),
+                "unpack_median_seconds": float(np.median(times["unpack"])),
+                "pack_peak_traced_bytes": peaks["pack"], "unpack_peak_traced_bytes": peaks["unpack"]})
+    options = fit_configuration_options(configuration["analysis"])
+    options.update(steps=0, quantized_steps=0)
+    for atoms in costs["initialization_atom_counts"]:
+        times, peaks = [], []
+        for repetition in range(costs["repeats"] + 1):
+            torch.cuda.reset_peak_memory_stats(device)
+            fit = fit_parametric_chirplets(coordinates, low.reshape(-1, chart.channels), chart,
+                atoms, seed=configuration["analysis"]["seed"] + atoms, **options)
+            if repetition:
+                times.append(fit.wall_seconds)
+                peaks.append(torch.cuda.max_memory_allocated(device))
+            del fit
+        records.append({"phase": "initialization", "atoms": atoms,
+            "sample_count": options["sample_count"], "median_seconds": float(np.median(times)),
+            "peak_cuda_allocated_bytes": max(peaks), "repetitions_seconds": times})
+        print(json.dumps(records[-1]), flush=True)
+    values = low.reshape(-1, chart.channels)
+    for atoms in costs["synthesis_atom_counts"]:
+        fixture = ROOT / costs["fixture_directory"] / f"frame_000_atoms_{atoms}_fsq_8.chp"
+        decoded = decode_chirplet_description(fixture.read_bytes(), device=device)
+        for count in costs["coordinate_counts"]:
+            points, target = coordinates[:count], values[:count]
+            for backward in [False, True]:
+                times, peaks = [], []
+                for repetition in range(costs["repeats"] + 1):
+                    parameters = decoded.parameters.detach().requires_grad_(backward)
+                    torch.cuda.synchronize(device)
+                    torch.cuda.reset_peak_memory_stats(device)
+                    started = time.perf_counter()
+                    predicted = evaluate_parametric_chirplets(points, parameters, decoded.chart)
+                    loss = (predicted - target).square().mean()
+                    if backward:
+                        loss.backward()
+                    torch.cuda.synchronize(device)
+                    elapsed = time.perf_counter() - started
+                    if repetition:
+                        times.append(elapsed)
+                        peaks.append(torch.cuda.max_memory_allocated(device))
+                    if repetition == costs["repeats"]:
+                        natural_frame_mse = float(loss.detach())
+                        gradient_l2 = float(parameters.grad.norm()) if backward else None
+                    del predicted, loss, parameters
+                records.append({"phase": "synthesis_backward" if backward else "synthesis_forward",
+                    "atoms": atoms, "coordinate_count": len(points), "median_seconds": float(np.median(times)),
+                    "peak_cuda_allocated_bytes": max(peaks), "repetitions_seconds": times,
+                    "natural_frame_mse": natural_frame_mse, "parameter_gradient_l2": gradient_l2})
+    report = {"status": "complete", "revision": revision, "study": "parametric_chirplet_implementation_costs",
+        "gpu": torch.cuda.get_device_name(device), "torch_version": torch.__version__,
+        "repeats": costs["repeats"], "warmup_repeats": 1,
+        "packing_peak_measurement": "tracemalloc_numpy_allocations; input and retained prior result excluded",
+        "initialization_measurement": "zero-optimizer-step fit including initialization and checkpoint copies",
+        "synthesis_measurement": "analytic synthesis plus loss reduction and optional backward; synchronized wall time",
+        "measurements": records}
+    write_json_atomic(figures / "codec_cost_measurements.json", report)
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4), layout="constrained")
+    for bits in costs["scalar_bits"]:
+        rows = [r for r in records if r["phase"] == "bit_packing" and r["bits"] == bits]
+        for ax, key in zip(axes[:2], ["pack_median_seconds", "unpack_median_seconds"]):
+            ax.plot([r["scalar_count"] for r in rows], [r[key] for r in rows], "o-", label=f"{bits} bits")
+    rows = [r for r in records if r["phase"] == "initialization"]
+    axes[2].plot([r["atoms"] for r in rows], [r["median_seconds"] for r in rows], "o-")
+    for ax, label in zip(axes, ["Pack scalar count", "Unpack scalar count", "Initialize atom count"]):
+        ax.set(xscale="log", yscale="log", xlabel=label, ylabel="Seconds")
+        ax.grid(alpha=0.25)
+    axes[0].legend(fontsize=7)
+    publish_figure(fig, figures / "codec_cost_scaling.png")
+    manifest = [{"path": str(path.relative_to(ROOT)), "sha256": file_sha256(path), "byte_length": path.stat().st_size}
+                for directory in [runs, figures] for path in sorted(directory.rglob("*")) if path.is_file()]
+    write_json_atomic(runs / "artifact_manifest.json", {"revision": revision, "artifacts": manifest})
+    print(json.dumps({"status": "complete", "cost_measurements": len(records)}), flush=True)
 
 
 def make_figures(records, views, fits, first_decoded, first_view, directory):
@@ -131,6 +246,7 @@ def main():
     parser.add_argument("configuration", type=Path)
     parser.add_argument("--dataset-descriptor", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--costs-only", action="store_true")
     args = parser.parse_args()
     configuration = load_configuration(args.configuration).values
     analysis = dict(configuration["analysis"])
@@ -156,6 +272,11 @@ def main():
         native = field.values.reshape(height, width, channels)
         low = F.interpolate(native.permute(2, 0, 1)[None], size=(analysis["height"], analysis["width"]), mode="area")[0].permute(1, 2, 0)
         coords = normalized_chirplet_coordinates(low.shape[:2], device=device)
+        chart_options = {name: analysis[name] for name in ["minimum_scale", "maximum_scale", "frequency_bound", "chirp_bound", "amplitude_bound"]}
+        chart = chirplet_parameter_chart(2, channels, device=device, **chart_options)
+        if args.costs_only:
+            measure_codec_costs(configuration, native, low, coords, chart, device, revision, runs, figures)
+            return
         native_coords = normalized_chirplet_coordinates((height, width), device=device)
         lanes = schedule.rgb_presentation.scalar_lane_positions[0].tolist()
         view = {"source": low[..., lanes].cpu().numpy()}
@@ -168,9 +289,7 @@ def main():
                 source_width=width, source_height=height, **synthesis_metrics(native, reconstructed)))
             if side == 32:
                 view["patch_32"] = F.interpolate(reconstructed.permute(2, 0, 1)[None], size=low.shape[:2], mode="area")[0].permute(1, 2, 0)[..., lanes].cpu().numpy()
-        chart_options = {name: analysis[name] for name in ["minimum_scale", "maximum_scale", "frequency_bound", "chirp_bound", "amplitude_bound"]}
-        chart = chirplet_parameter_chart(2, channels, device=device, **chart_options)
-        fit_options = {name: analysis[name] for name in ["steps", "quantized_steps", "quantized_bits", "sample_count", "learning_rate", "amplitude_penalty"]}
+        fit_options = fit_configuration_options(analysis)
         for atoms in analysis["atom_counts"]:
             fit = fit_parametric_chirplets(coords, low.reshape(-1, channels), chart, atoms,
                 seed=analysis["seed"] + frame * 1000 + atoms, **fit_options)

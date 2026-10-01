@@ -1,0 +1,6 @@
+{
+  "imports": [{"merge": "configs/analysis/parametric_chirplet_cost_measurement.json"}],
+  "name": "ghost_chirplet_cost_baseline_20260930",
+  "run": {"directory": "runs/ghost_chirplet_cost_baseline_20260930"},
+  "presentation": {"output_directory": "figures/training_evidence/ghost_chirplet_cost_baseline_20260930"}
+}
