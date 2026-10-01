@@ -73,7 +73,7 @@ def patch_description_and_reconstruction(native, side):
 
 def fit_configuration_options(analysis):
     return {name: analysis[name] for name in ["steps", "quantized_steps", "quantized_bits",
-        "sample_count", "learning_rate", "amplitude_penalty"]}
+        "sample_count", "learning_rate", "amplitude_penalty", "initialization_iterations", "initialization_ridge"]}
 
 
 def measure_codec_costs(configuration, native, low, coordinates, chart, device, revision, runs, figures):
@@ -324,7 +324,10 @@ def main():
                         view[f"chirplet_{atoms}"] = small[..., lanes].cpu().numpy()
                         if frame == 0 and atoms == max(analysis["atom_counts"]):
                             first_decoded, first_view = decoded, view[f"chirplet_{atoms}"]
-            write_json_atomic(figures / "codec_measurements.json", {"status": "running", "revision": revision, "measurements": records})
+            write_json_atomic(figures / "codec_measurements.json", {
+                "status": "running", "revision": revision, "measurement_count": len(records),
+                "measurements": records[-len(configuration["quantization"]["variants"]):],
+            })
             print(json.dumps({"frame": frame, "atoms": atoms, "analysis_seconds": fit.wall_seconds,
                               "last_measurement": records[-1]}), flush=True)
         views.append(view)

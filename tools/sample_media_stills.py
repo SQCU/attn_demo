@@ -103,7 +103,10 @@ def main() -> None:
             "provenance": provenance,
         })
         print(json.dumps({"accepted": len(members), "attempts": len(attempts), **provenance}), flush=True)
-        write_json_atomic(destination / "sampling_progress.json", {"media": media, "attempts": attempts})
+        write_json_atomic(destination / "sampling_progress.json", {
+            "media": media, "accepted_count": len(members), "attempt_count": len(attempts),
+            "latest_attempt": attempts[-1],
+        })
     write_json_atomic(destination / "source_manifest.json", {
         "format": "attn_demo_immutable_raster_source_manifest_v1",
         "title": "Ghost in the Shell uniformly sampled non-monochrome native stills",

@@ -5,6 +5,7 @@
     "steps": 500, "quantized_steps": 150, "quantized_bits": 8,
     "sample_count": 2048, "learning_rate": 0.03,
     "amplitude_penalty": 0.00001, "seed": 20260929,
+    "initialization_iterations": 32, "initialization_ridge": 0.0001,
     "minimum_scale": 0.004, "maximum_scale": 4.0,
     "frequency_bound": 8.0, "chirp_bound": 8.0, "amplitude_bound": 2.0
   },

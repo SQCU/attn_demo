@@ -1,0 +1,20 @@
+{
+ "revision": "3ac6c5c0825c07d6ef71503fe6ba66757ea79c6b",
+ "artifacts": [
+  {
+   "path": "runs/ghost_chirplet_cost_baseline_20260930/effective_configuration.json",
+   "sha256": "f7abf871a29fddf48a41105052c326062ac6d4bcceb31be2eb71b6153265e5ca",
+   "byte_length": 2085
+  },
+  {
+   "path": "figures/training_evidence/ghost_chirplet_cost_baseline_20260930/codec_cost_measurements.json",
+   "sha256": "a0929712789d6e379c413a8ec878f83788e46b02f826e1f39e396c422f29bb9e",
+   "byte_length": 19589
+  },
+  {
+   "path": "figures/training_evidence/ghost_chirplet_cost_baseline_20260930/codec_cost_scaling.png",
+   "sha256": "3562e5c0d02331aa84ee5a236cb2fe981a2df3c4375d50ac41bf53fdc76ca2c8",
+   "byte_length": 147509
+  }
+ ]
+}
