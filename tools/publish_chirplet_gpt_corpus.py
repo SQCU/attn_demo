@@ -30,7 +30,7 @@ def main():
     parser.add_argument("--still-descriptions", type=Path, required=True)
     parser.add_argument("--destination", type=Path, required=True)
     args = parser.parse_args()
-    config = load_configuration(args.config)
+    config, _ = load_configuration(args.config)
     manifest = json.loads((args.windows / "still_source_manifest.json").read_text())
     out = args.destination
     out.mkdir(parents=True, exist_ok=True)
