@@ -151,11 +151,11 @@ def product_work(cfg, arm, spans, partitions):
     return partitions*(2*tokens*weights+4*d*cfg["layers"]*pairs)
 
 
-def profile(runtime, out):
+def profile(runtime, out, checkpoint=None):
     """Trace the first FFN on its own real post-attention residual stream."""
     from src.artifact_publication import write_json_atomic
     model,grid = runtime.model,runtime.grid
-    initial = weight_geometry(runtime).initialize(grid)
+    initial = weight_geometry(runtime).initialize(grid) if checkpoint is None else runtime.restore(checkpoint)
     cfg,ev = runtime.config["model"],runtime.config["evaluation"]
     block = model.blocks[0]
     ff = block.ff
@@ -216,5 +216,6 @@ def profile(runtime, out):
         del logits,loss,gates
     result = runtime.receipt()
     if grid.rank==0:
-        result.update(timings=measured,config=runtime.config,sphere=initial)
+        result.update(timings=measured,config=runtime.config,sphere=initial,
+                      checkpoint=checkpoint.name if checkpoint else None)
     write_json_atomic(Path(out)/f"profile-{grid.rank}.json",result)

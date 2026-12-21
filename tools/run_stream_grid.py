@@ -26,7 +26,7 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     match args.mode:
         case "profile":
-            profile(runtime,args.output)
+            profile(runtime,args.output,args.checkpoint)
         case "train":
             train(runtime,args.output)
         case "prefix":
