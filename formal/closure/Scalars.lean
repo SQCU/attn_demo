@@ -30,7 +30,8 @@ theorem scalar_iff {s : Scalar} {w t : Tape} {x : Coeff} :
       split <;> simp [emit,raw,allowed,legal] <;> omega
     · rintro ⟨ok,rfl⟩
       refine ⟨raw x,?_,?_,rfl,?_⟩ <;>
-        cases x <;> simp [raw,allowed,legal] at ok ⊢ <;> (repeat' split) <;> simp_all <;> omega
+        cases x <;> simp [raw,allowed,legal] at ok ⊢ <;>
+        (repeat' split) <;> first | omega | congr 1 <;> omega
 
 /-- Bind the continuation of each successful read to the next address. -/
 inductive Scan {A X : Type} (step : A → Tape → X → Tape → Prop) :
@@ -50,7 +51,7 @@ theorem scan_iff {A X : Type} {step : A → Tape → X → Tape → Prop}
     | done => simp
     | next one _ ih =>
       obtain ⟨g,rfl,rfl⟩ := law.mp one
-      simp [g,ih.1,ih.2.1,ih.2.2]
+      simpa [g,ih.2.1,ih.2.2] using ih.1
   · rintro ⟨ok,rfl,rfl⟩
     induction xs with
     | nil => exact .done
