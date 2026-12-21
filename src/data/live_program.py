@@ -19,7 +19,9 @@ COARSE = ((0, 1, 1), (1, 1, 2), (2, -1, 4), (2, 1, 4))
 DETAIL = ((3, -1, 2), (3, 1, 2), (4, -1, 4), (4, 1, 4))
 GEOMETRY = (COARSE, DETAIL)
 TAG = ("patch", "presentation", "write", "audio", "video")
-LIVE_FIELDS = ("framing", "setup", "escape", "close", *TAG)
+LIVE_FIELDS = ("framing", "setup", "escape", "close", *TAG, "site",
+               "chord", "bass", "lead", "drum", "orbit", "tint", "lens",
+               "modulation", "answer", "spark", "torsion", "chirp", "band")
 
 
 class Need(NamedTuple):
@@ -28,6 +30,9 @@ class Need(NamedTuple):
     parent: int
     role: int
     gap: bool = False
+    limit: int = 256
+    shift: int = 0
+    label: str = ""
 
 
 class Cut(NamedTuple):
@@ -41,10 +46,11 @@ class Release(NamedTuple):
     length: int
     coarse: tuple
     detail: tuple | None  # None is an unpublished pass, () is a sealed empty pass
+    channels: int = 5
 
     def render(self):
         """Allocate tick inputs only when replay was actually requested."""
-        values = np.zeros((self.length, 5), np.int8)
+        values = np.zeros((self.length, self.channels), np.int8)
         for group in (self.coarse, self.detail or ()):
             for t, field, value in group:
                 values[t, field] = value
@@ -148,6 +154,24 @@ def _sparse_sites(changes, fine):
 
 
 def _pass_ranks(changes, fine, profile):
+    if profile == "prism":
+        from prism import LEVELS, SPLIT, CHANNELS
+        first, last = (SPLIT, CHANNELS) if fine else (0, SPLIT)
+        section = changes[:, first:last]
+        t, j = np.nonzero(section)
+        cursor = 0
+        for i, slot, v in zip(t.tolist(), j.tolist(), section[t, j].tolist()):
+            pos = i*(last-first)+slot
+            yield pos+1-cursor
+            f = first+slot
+            if LEVELS[f] > 1:
+                yield (-1, 1).index(v) if f == 2 else v-1
+            elif v != 1:
+                raise ValueError("invalid toggle")
+            cursor = pos+1
+        if cursor < len(changes)*(last-first):
+            yield 0
+        return
     if profile == "sparse":
         yield from _offer(_sparse_sites(changes, fine), 4*len(changes))
         return
@@ -222,6 +246,56 @@ def _sparse_pass(n, fine, g, coarse):
     return tuple(events)
 
 
+def _prism_pass(n, fine, g, coarse):
+    """Send the site or seal, then only a selected site's nondefault value.
+
+    A closure key has access to previously installed coarse instructions.
+    The pending support never uses the identity of the next selected site.
+    """
+    from prism import LEVELS, FIELDS, SPLIT, CHANNELS
+    first, stride = (SPLIT, CHANNELS-SPLIT) if fine else (0, SPLIT)
+    # A sparse relation indexed by local tick and actual field.
+    facts = {(i, f): v for i, f, v in coarse}
+    anchors = [(i, f) for i, f, v in coarse if f >= 2]
+    toggles = [i for i, f, v in coarse if f == 1]
+    result = []
+    cursor = 0
+    while cursor < stride*n:
+        i, col = divmod(cursor, stride)
+        role = 320 + (first+col)*17 + min(16, n-i)
+        parent = g
+        if fine:
+            j = bisect_left(anchors, (i,))
+            if j < len(anchors):
+                t, f = anchors[j]
+                parent = 512+f*16+min(15, t-i)
+        r = yield Need(2+fine, stride*n-cursor+1, parent, role, True, 224, 0, "site")
+        if not r:
+            break
+        cursor += r
+        t, col = divmod(cursor-1, stride)
+        f = first+col
+        if LEVELS[f] == 1:
+            v = 1
+        else:
+            # The support digit has already named this operand. Its binding
+            # can now narrow to the actual coarse trigger at this tick.
+            presentation = g ^ (bisect_right(toggles, t) & 1)
+            if fine:
+                cause = (5, 5, 6, 2, 2, 14)[col]
+                inherited = facts.get((t, cause), 0)
+            else:
+                inherited = facts.get((t, 3), 0)
+            parent = 768+(inherited+1)*2+presentation
+            rank = yield Need(2+fine, LEVELS[f], parent, 640+f, False, 256, 224, FIELDS[f])
+            v = (-1, 1)[rank] if f == 2 else 1+rank
+        result.append((t, f, v))
+        facts[t, f] = v
+        if f == 1:
+            g ^= 1
+    return tuple(result)
+
+
 class LiveReader:
     """Resumable program and publication frontier. Start is input-only.
 
@@ -229,7 +303,7 @@ class LiveReader:
     alternatives are retrospective analysis products indexed by target.
     """
     def __init__(self, profile="sparse"):
-        if profile not in ("sparse", "tuples", "block", "recipe"):
+        if profile not in ("sparse", "tuples", "block", "recipe", "prism"):
             raise ValueError("unknown profile")
         self.profile = profile
         self.guest = self.recipe = None
@@ -271,15 +345,21 @@ class LiveReader:
             for fine in (0, 1):
                 if self.profile == "sparse":
                     group = yield from _sparse_pass(n, fine, g, coarse)
+                elif self.profile == "prism":
+                    group = yield from _prism_pass(n, fine, g, coarse)
                 else:
                     group = yield from _dense_pass(n, fine, self.profile)
                 if fine:
-                    self.releases[-1] = Release(n, coarse, group)
+                    self.releases[-1] = self.releases[-1]._replace(detail=group)
                     g ^= sum(f == 1 for t, f, v in coarse) & 1
                     yield "detail"
                 else:
                     coarse = group
-                    self.releases.append(Release(n, coarse, None))
+                    if self.profile == "prism":
+                        from prism import CHANNELS
+                        self.releases.append(Release(n, coarse, None, CHANNELS))
+                    else:
+                        self.releases.append(Release(n, coarse, None))
                     yield "coarse"
 
     def _resume(self, rank):
@@ -304,9 +384,9 @@ class LiveReader:
 
     def _request(self):
         q = self.pending
-        self.choices = min(256, self.size)
+        self.choices = min(q.limit, self.size)
         self.width = (self.choices-1).bit_length()
-        self.offset = q.bank*256
+        self.offset = q.bank*256+q.shift
         self.features.append((q.parent, q.role, self.offset, self.choices))
 
     def legal(self):
@@ -343,7 +423,7 @@ class LiveReader:
         self.tokens.append(int(token))
         self._write(j)
         if q.gap:
-            left, right = j, self.size if j == 255 else j+1
+            left, right = j, self.size if j == q.limit-1 else j+1
         else:
             left, right = (j*self.size)//self.choices, ((j+1)*self.size)//self.choices
         self.base += left
@@ -354,6 +434,10 @@ class LiveReader:
             self._request()
         else:
             label = ("framing", "setup", "coarse", "detail")[q.bank]
+            if q.label:
+                label = "close" if q.gap and not self.base else q.label
+                if q.shift:
+                    peer = -4  # a separate, wholly value-bearing token
             if q.gap and self.profile == "sparse":
                 label = "close"
                 if self.base:
@@ -377,7 +461,7 @@ class LiveReader:
         q = self.pending
         while self.pending is q:
             r = rank-self.base
-            digit = min(r, 255) if q.gap else ((r+1)*self.choices-1)//self.size
+            digit = min(r, q.limit-1) if q.gap else ((r+1)*self.choices-1)//self.size
             self.push(self.offset+digit)
         return self
 

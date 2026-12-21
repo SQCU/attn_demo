@@ -36,6 +36,7 @@ class Source(NamedTuple):
     recipe: av.Recipe
     words: bytes | None
     schedules: dict
+    profile: str
 
 
 def partitions(config, rng):
@@ -79,10 +80,10 @@ def population(config):
                     split = "seen"
                 recipe = av.Recipe(rules, rng.randbytes(w*lag))
                 lengths = partitions(config, rng)
-                sources.append(Source(family, h, split, recipe, None, lengths))
+                sources.append(Source(family, h, split, recipe, None, lengths, config["profile"]))
                 if split == config["null_on"]:
                     words = rng.randbytes(4*lengths["aot"][0])
-                    sources.append(Source(family, h, "iid", recipe, words, lengths))
+                    sources.append(Source(family, h, "iid", recipe, words, lengths, config["profile"]))
     return sources, duplicates
 
 
@@ -114,39 +115,53 @@ def replay(reader):
 
 
 def publish_episode(source):
-    family, history, split, recipe, words, schedules = source
+    family, history, split, recipe, words, schedules, profile = source
+    rich = profile == "prism"
     guest = recipe.rules.guest
     n = schedules["aot"][0]
     lib = host()
     err, timings = Counter(), Counter()
     episode = dict(family=family, history=history, split=split, shape=recipe.rules.shape, ticks=n)
-    if words is None:
+    if words is None or rich:
         recipe_writer = LiveReader("recipe").start(guest, recipe).release(n).finish()
         program = LiveReader("recipe").read(recipe_writer.wire)
         err["recipe_mismatch"] += program.recipe != recipe
-        reference = av.Controller(lib, program.recipe).advance(n)[0]
         episode.update(recipe=recipe_writer.wire.hex(), recipe_ids=len(recipe_writer.tokens)-1)
+    if rich:
+        import prism
+        orchestra = prism.Conductor(lib, program.recipe, words)
+        reference = prism.Recorder(guest).capture(orchestra.advance(n))
+    elif words is None:
+        reference = av.Controller(lib, program.recipe).advance(n)[0]
     else:
         reference = av.independent(lib, np.frombuffer(words, "<u4"))
+    if words is not None:
         episode.update(words=words.hex(), guest=guest)
-    episode["q0"] = independent_bits(reference)
+    episode["q0"] = None if rich else independent_bits(reference)
     episode["capture"] = hashlib.sha256(guest.load()+reference.tobytes()).hexdigest()
     episode["events"] = np.count_nonzero(reference, axis=0).tolist()
     products = []
     for schedule, lengths in schedules.items():
-        writer = LiveReader().start(guest)
+        writer = LiveReader(profile).start(guest)
         source_stage, receiver_stage = av.Stage(lib, guest), av.Stage(lib, guest)
-        simulator = av.Controller(lib, recipe) if words is None else None
-        recorder = av.Recorder(lib, guest)
-        byte_reader = LiveReader()
+        if rich:
+            simulator = prism.Conductor(lib, recipe, words)
+            recorder = prism.Recorder(guest)
+        else:
+            simulator = av.Controller(lib, recipe) if words is None else None
+            recorder = av.Recorder(lib, guest)
+        byte_reader = LiveReader(profile)
         pos, offset = 0, 0
         for m in lengths:
             # Capture and observe just this release. The next one does not
             # exist yet on the live path. The reference is a scoring operand.
-            actual = simulator.advance(m)[0] if simulator else reference[pos:pos+m]
-            capture = source_stage.play(actual)
+            if rich:
+                capture = simulator.advance(m)
+            else:
+                actual = simulator.advance(m)[0] if simulator else reference[pos:pos+m]
+                capture = source_stage.play(actual)
             t0 = time.perf_counter()
-            observed = recorder.observe(capture)
+            observed = recorder.capture(capture) if rich else recorder.observe(capture)
             writer.release(observed)
             t1 = time.perf_counter()
             for j in range(offset, len(writer.wire)):
@@ -154,32 +169,42 @@ def publish_episode(source):
                 err["partial_bytes"] += bool(byte_reader.available)
             offset = len(writer.wire)
             recovered = byte_reader.releases[-1].render()
-            restored = receiver_stage.play(recovered)
+            restored = prism.perform_on(receiver_stage, recovered) if rich else receiver_stage.play(recovered)
             t2 = time.perf_counter()
             timings[schedule+"_encode"] += t1-t0
             timings[schedule+"_decode_and_play"] += t2-t1
             err["event_discrepancies"] += int(np.count_nonzero(recovered != reference[pos:pos+m]))
-            for name, x, y in zip(av.Capture._fields, capture, restored):
-                err[name+"_discrepancies"] += int(np.count_nonzero(x != y))
+            for name, x, y in zip(capture._fields, capture, restored):
+                if isinstance(x, tuple):
+                    err[name+"_discrepancies"] += sorted(x) != sorted(y)
+                else:
+                    err[name+"_discrepancies"] += int(np.count_nonzero(x != y))
             pos += m
         writer.finish()
         byte_reader.read(writer.wire[offset:])
-        reader = LiveReader().consume(writer.tokens[1:])
+        reader = LiveReader(profile).consume(writer.tokens[1:])
         for rec in (byte_reader, reader):
             err["wire_mismatch"] += rec.wire != writer.wire
             err["id_mismatch"] += rec.tokens != writer.tokens
             err["frontier_mismatch"] += rec.cuts != writer.cuts
             err["binding_mismatch"] += rec.features != writer.features
             err["unfinished"] += rec.pending is not None
-        canon = spelling("sparse", reader.guest, replay(reader), lengths)
+        canon = spelling(profile, reader.guest, replay(reader), lengths)
         err["retokenized_mismatch"] += canon.tokens != writer.tokens
         err["digits"] += len(reader.labels)
         err["bytes"] += len(reader.wire)
         err["escapes"] += reader.labels.count("escape")
-        err["sibling_paths"] += sum(i <= -2 for i in reader.peers)
+        err["sibling_paths"] += sum(i in (-2, -3) for i in reader.peers)
+        err["distinct_value_digits"] += reader.peers.count(-4)
         err["releases"] += len(lengths)
         costs = {}
-        for name in ("tuples", "block"):
+        if rich:
+            framing = 5+len(lengths)+sum(x>=255 for x in lengths)
+            raw_bits = [sum(v.bit_length() for v in fields) for fields in
+                        (prism.LEVELS[:prism.SPLIT], prism.LEVELS[prism.SPLIT:])]
+            costs["dense_fields"] = (framing-3+sum((m*b+7)//8 for m in lengths for b in raw_bits),
+                                     framing+n*prism.CHANNELS)
+        for name in (() if rich else ("tuples", "block")):
             dense = spelling(name, guest, reference, lengths)
             costs[name] = (len(dense.wire), len(dense.tokens)-1)
             # Dense controls are replayed on the first history of each rule.
@@ -242,7 +267,9 @@ def main():
                     acc = by_group[k+"_"+doc["schedule"]]
                     acc.update(dict(n=1, ticks=run["ticks"], ids=doc["ids"]-1, octets=doc["octets"],
                                     framing=6+doc["releases"]-1+int(doc["schedule"]=="aot" and run["ticks"]>=255),
-                                    q0=run["q0"], first=doc["first"], releases=doc["releases"]))
+                                    first=doc["first"], releases=doc["releases"]))
+                    if run["q0"] is not None:
+                        acc.update(q0=run["q0"])
                     for kind, (size, count) in doc["costs"].items():
                         acc.update({kind+"_octets": size, kind+"_ids": count})
             if (i+1) % 512 == 0:
