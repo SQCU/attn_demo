@@ -50,6 +50,8 @@ def lower(config, rank, source, out):
                             role = "value" if reader.peers[t] == -4 else "support"
                             sums[f"{name}_{role}_bits"] += bits
                             sums[f"{name}_{role}_ids"] += 1
+                del reader
+            del original
             if i%128 == 0:
                 print(i,record.ids,round(time.perf_counter()-start,2),flush=True)
     source_receipt = literal_json_loads((source/f"part-{rank}.json").read_text())

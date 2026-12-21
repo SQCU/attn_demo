@@ -6,7 +6,6 @@ from itertools import accumulate
 from pathlib import Path
 from struct import Struct
 from typing import NamedTuple
-import zlib
 
 import torch
 
@@ -42,8 +41,17 @@ class Document(NamedTuple):
     end_m: int
     wire: int
 
+    def request(self, start, count):
+        return DatasetByteRange(f"events-{self.rank}.bin",self.start+start,count)
+
+
+class Span(NamedTuple):
+    document: Document
+    start: int
+    length: int
+
     def request(self):
-        return DatasetByteRange(f"events-{self.rank}.bin",self.start,self.packed)
+        return self.document.request(self.start*ROW.size,self.length*ROW.size)
 
 
 INDEX = Struct("<16I")
@@ -63,14 +71,17 @@ def segment_membership(reader):
 
 
 def publish_document(stream, rank, source, variant, reader):
-    # Compress only this derived training cache. The original wire is attached
-    # for replay. Neither the extent of the record nor its future enters a key.
+    # The cache is directly byte-range addressable at every ID. Keep the
+    # original wire behind it, outside every numerical training read.
+    position = stream.tell()
     rows = array("H")
     for start,stop,region in segment_membership(reader):
         for i in range(start,stop):
             rows.extend((reader.tokens[i],reader.tokens[i+1],*reader.features[i],region,reader.peers[i]==-4))
-    position = stream.tell()
-    stream.write(zlib.compress(rows,1))
+            if len(rows) == 8192*8:
+                stream.write(rows)
+                del rows[:]
+    stream.write(rows)
     stream.write(reader.wire)
     size = stream.tell()-position
     depth = str(reader.shape.depth)
@@ -102,23 +113,19 @@ class Corpus:
         ids = {SPLITS.index(s) for s in splits}
         return [r for r in self.records if r.variant == variant and r.split in ids]
 
-    def read(self, docs):
-        spans = tuple(d.request() for d in docs)
-        buffers = [torch.empty(r.byte_length,dtype=torch.uint8) for r in spans]
-        read_dataset_ranges(self.client,spans,buffers)
-        return [cpu_tensor_byte_view(t) for t in buffers]
-
     def replay(self, doc):
-        block, = self.read((doc,))
-        return VolumeReader().read(block.view[-doc.wire:])
+        data = torch.empty(doc.wire,dtype=torch.uint8)
+        read_dataset_ranges(self.client,[doc.request(doc.ids*ROW.size,doc.wire)],[data])
+        return VolumeReader().read(cpu_tensor_byte_view(data).view)
 
-    def pack(self, docs):
-        ends = list(accumulate((d.ids for d in docs), initial=0))
+    def pack(self, spans):
+        ends = list(accumulate((s.length for s in spans), initial=0))
         data = torch.empty((ends[-1],8),dtype=torch.uint16)
         position = torch.empty(ends[-1],dtype=torch.int32)
-        for d,start,block in zip(docs,ends,self.read(docs)):
-            rows = data.narrow(0,start,d.ids)
-            cpu_tensor_byte_view(rows).view[:] = zlib.decompress(block.view[:-d.wire])
-            torch.arange(d.ids,out=position.narrow(0,start,d.ids))
+        destinations = []
+        for span,start in zip(spans,ends):
+            destinations.append(data.narrow(0,start,span.length))
+            torch.arange(span.length,out=position.narrow(0,start,span.length))
+        read_dataset_ranges(self.client,[s.request() for s in spans],destinations)
         carrier = PackedTokenDocuments(data[:,0],torch.tensor(ends,dtype=torch.int64))
         return Pack(carrier,data,position)

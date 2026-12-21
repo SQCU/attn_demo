@@ -1,4 +1,5 @@
 CC = clang
+.PHONY: all production web pal
 CXX = clang++
 CFLAGS = -std=c11 -O3 -Wall -Wextra
 CXXFLAGS = -std=c++17 -O3 -Wall -Wextra -ffp-contract=off
