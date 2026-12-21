@@ -126,7 +126,11 @@ def train(runtime, output: Path):
     curve = []
     def report(step):
         metrics = _evaluate(runtime,validation)
-        curve.append(dict(step=step,held=metrics))
+        point = dict(step=step,held=metrics)
+        if step in (0,cfg["updates"]):
+            long_form = [runtime.read(runtime.observations(ns)) for ns in config["evaluation"]["spans"]]
+            point["context"] = _evaluate(runtime,long_form)
+        curve.append(point)
         if grid.rank==0:
             print(f"held {step} bits {metrics['bits']:.5f} legal {metrics['legal']['bits']:.5f}",
                   memory(),flush=True)

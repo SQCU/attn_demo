@@ -92,7 +92,8 @@ class ShardAdam:
         b1,b2 = cfg["betas"]
         c1,c2 = 1/(1-b1**step),1/(1-b2**step)
         warm = math.ceil(cfg["updates"]*cfg["warm_fraction"])
-        factor = min(1.,step/max(1,warm))
+        fraction = max(0.,step-warm)/max(1,cfg["updates"]-warm)
+        factor = min(1.,step/max(1,warm))*(1-(1-cfg["tail_factor"])*0.5*(1-math.cos(math.pi*fraction)))
         deltas,weights = {},{}
         size = 0
         for k,w in tree_flatten(self.model.trainable_parameters()):
