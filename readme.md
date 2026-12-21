@@ -3,6 +3,12 @@
 Research modules for spectral embeddings, coefficient-native autoencoders, and
 the data-preparation pipelines that feed them.
 
+For **canonical byte serialization**, start with the [CL2 grammar](docs/metadata-file-tokenizer.md),
+[physical byte examples](cmux-assets/main/closure-atlas/bytes/index.html)
+and [measurements](reports/2026-12-21-closure-bytes.md). This is the
+current ordering for sparse header and body representations. The older
+Morton work concerns the continuous model and historical archives.
+
 The repository boundary is spectral embeddings, coefficient-native
 autoencoders, and their data preparation and evaluation pipelines.  Sparse H3
 models, Gemma/vLLM serving, speculative decoding, online draft training,
@@ -35,8 +41,8 @@ autoembedding, and retained source-form evidence is
 [`docs/chirplet-rate-autoembedding-authority-history.md`](docs/chirplet-rate-autoembedding-authority-history.md).
 The shared SiT autoencoder and invariant task-relation evaluator are the only
 admitted path; source-local substitute models and evaluators are rejected.
-Those specifications also define the one dimension-generic generalized-Morton
-lowering used by Haar, audio chirplets, and motion chirplets. A source may
+Those specifications also define the continuous model's generalized-Morton
+lowering for Haar, audio chirplets and motion chirplets. A source may
 declare any number of refinable axes; it may not introduce a basis-local graph,
 ordering, embedding, or epsilon-ZTC head.
 
@@ -51,12 +57,6 @@ traces two requests through sparse placement, typed values and Engram
 addresses for images, audio, motion and bytecode.
 The [OCaml pseudocode](docs/metadata-bidirectional-ocaml.md)
 expresses reading and writing with one typed program.
-The [canonical byte reader and writer](docs/metadata-file-tokenizer.md) accept
-a sequence of explicitly declared closures. Each record gives metadata
-support, metadata edits, body support and then values. [Inspect a real
-wire](cmux-assets/main/closure-atlas/bytes/index.html) or [reproduce
-the M6 results](reports/2026-12-21-closure-bytes.md) on JPEG, sound,
-video, text, LLVM IR and runtime histories.
 The earlier [closure atlas](cmux-assets/main/closure-atlas/index.html) shows ten
 JPEGs and ten films with stereo audio alongside two selections per scene.
 The [28.8-second reel](cmux-assets/main/closure-atlas/closures.mp4) and

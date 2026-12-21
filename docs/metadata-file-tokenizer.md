@@ -192,6 +192,12 @@ through byte offset 101 exclusive. Reversing the input pairs changes no byte.
 Removing a site changes the support. Silence before its list has finished
 makes no assertion about the missing data.
 
+The [physical source frames](../cmux-assets/main/closure-atlas/bytes/publication/replay.txt)
+reverse the indexed header pairs as well as body pairs. Another pair uses an
+identical 97-byte `observed` header. An empty body support costs `00`.
+Recording zero at site 5 costs `01 01 05 00`. Three of those bytes
+establish placement. The last one chooses the value.
+
 ### Declaration encoding
 
 The chart starts with `U(root count)` followed by one change mask byte per
@@ -249,8 +255,34 @@ supply a new version or a canonical ownership decision.
 
 ## Live lookup without the tape
 
+The first lookup can happen **before** a byte arrives. `reader.serial`
+is the actual preceding suffix, up to three octets without padding.
+`reader.question` reports the suspended instruction in the same native
+cursor that consumes the next byte. Accessing it on a fresh reader starts
+the read. It returns `None` at the end of the current record. On a live
+stream inspect `stream.current.question` for the next record while open.
+
+| Scope | Operation | Owner and anchor available so far |
+|---|---|---|
+| `stream` | `signature` or `publication` | Magic byte offset or the choice of record versus close |
+| `header` | `count` or `xor` | Number of fields pending, or a known changed field and byte position |
+| `fields` | `count`, `gap` or `length` | Support of changed field ordinals |
+| `edits` | `extent`, `count`, `gap` or `length` | Changed field ordinal, then the support within that field |
+| `sections` | `count`, `gap` or `length` | Support of occupied section ordinals |
+| `sites` | `count`, `gap` or `length` | Known section and support within it |
+| `value` | `rank` or `octet` | Known section and occupied site |
+
+The anchor on a gap is the first candidate. On a length it is the known
+run start. `digit` counts bytes already taken within this integer. Missing
+ordinals are `None`. For a value, `reader.header.sections[q.owner]`
+resolves a record-local ordinal through the declared interval to its
+original product. Its `context(q.anchor)` is available before reading
+the rank. The [two prefix traces](../cmux-assets/main/closure-atlas/bytes/steps.tsv)
+give every question before and after the first differing byte. These
+diagnostic names are derived from the prefix and never enter the wire.
+
 At each committed value the [observer](../src/data/enclosure_neighborhoods.py)
-can report the preceding three actual bytes through the completion byte,
+can report the three actual bytes ending at the completion byte,
 the structural parent and role with the last byte, their mixed key, or
 the exact typed value at that role. Ordered support already fixes the
 site. A forced value has no fresh byte event. To score the current value,
@@ -272,6 +304,7 @@ root=cmux-assets/main/closure-atlas/bytes/records
 cmp "$root/mixed.cl" "$work/again.cl"
 "$PY" -S -m tools.enclosure inspect "$root/meter.cl" --keys
 head -c 101 "$root/meter.cl" | "$PY" -S -m tools.enclosure prefix -
+head -c 103 "$root/changed.cl" | "$PY" -S -m tools.enclosure prefix -
 ```
 
 The core build needs a C++20 compiler, Python headers and pybind11 headers.
@@ -291,6 +324,8 @@ record = doc.encode()
 wire = record.wire
 support = file_reader().read(wire[:record.support_end])
 occupied = support.runs(0)
+pending = support.question
+counts = support.support_counts(0)
 original = detokenize(wire)
 
 ir = parse_spans(assembly_dump, "llvm-ir", declared_spans)

@@ -37,7 +37,7 @@
     </div>
   </div>
   <div class="links">
-    <a href="records/meter.txt">Reader trace ↗</a><a href="records/reordered.cl" download>Reversed input ↓</a>
+    <a href="records/meter.txt">Reader trace ↗</a><a href="publication/reversed.frames" download>Reversed input ↓</a>
     <a href="records/records.tsv">Byte offsets ↗</a>
     <a href="../../../../docs/metadata-file-tokenizer.md">Grammar ↗</a>
   </div>
@@ -47,7 +47,7 @@
     <p>The two source frames below differ in the order of both their metadata and their readings. Their canonical streams are identical down to the close byte. Unpacking either stream yields the ordered frame.</p>
     <div class="links"><a href="publication/sorted.frames" download>Ordered frame ↓</a><a href="publication/reversed.frames" download>Reversed frame ↓</a><a href="publication/sorted.cl" download>Ordered wire ↓</a><a href="publication/reversed.cl" download>Reversed wire ↓</a></div>
     <p>A separate pair uses the same 97-byte header and admits measured zero. With no reading, the body is <code>00</code> for zero occupied sections. With a reading of zero at site 5 the body is <code>01 01 05 00</code>. The last byte gives the value after the first three locate it.</p>
-    <div class="links"><a href="publication/absent.cl" download>No reading ↓</a><a href="records/measured.cl" download>Measured zero ↓</a><a href="publication/replay.txt">Paired hashes ↗</a><a href="replay/12.txt">Incremental reader ↗</a></div>
+    <div class="links"><a href="publication/absent.cl" download>No reading ↓</a><a href="records/measured.cl" download>Measured zero ↓</a><a href="publication/replay.txt">Paired hashes ↗</a><a href="replay/receiver-12.txt">Incremental reader ↗</a></div>
   </details>
 </section>
 <section id="cuts">
