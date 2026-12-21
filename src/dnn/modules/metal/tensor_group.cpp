@@ -105,6 +105,11 @@ class TensorGroup final : public ds::detail::GroupImpl {
     std::vector<Stage> stages;
     std::vector<pollfd> polls;
     std::vector<float> scratch;
+    // An interval is owned locally (positive, one based) or merely passes
+    // through this vertex on the way to a member of another feature column.
+    std::vector<int> slots, routed;
+    std::vector<std::vector<float>> relay;
+    int stripes=0;
     uint64_t calls=0, reduced=0, nanos=0;
     void exchange() {
         for(;;) {
@@ -132,8 +137,11 @@ class TensorGroup final : public ds::detail::GroupImpl {
     }
     void reduce(float *data, size_t length) {
         const auto start=Clock::now();
-        auto begin = [&](int i){return length*i/count_;};
-        auto span = [&](int i){return begin(i+1)-begin(i);};
+        auto begin = [&](int i){return length*i/stripes;};
+        auto part = [&](int k){return std::abs(slots[k])-1;};
+        auto span = [&](int k){int i=part(k);return begin(i+1)-begin(i);};
+        auto buffer = [&](int k){return slots[k]>0 ? data+begin(part(k)) : relay[k].data();};
+        for(int k:routed) relay[k].assign(span(k),0.f);
         // Stage lists are in destination order on both ends of every cable.
         for(bool outward : {false,true}) {
             for(size_t d=0;d<stages.size();++d) {
@@ -148,9 +156,9 @@ class TensorGroup final : public ds::detail::GroupImpl {
                     auto& t=links[i];
                     t.up.reset(); t.down.reset();
                     for(int k:(outward?s.incoming:s.outgoing)[i])
-                        t.up.add(data+begin(k),span(k));
+                        if(span(k)) t.up.add(buffer(k),span(k));
                     for(int k:(outward?s.outgoing:s.incoming)[i]) {
-                        if(span(k)) t.down.add(outward?data+begin(k):scratch.data()+cursor,span(k));
+                        if(span(k)) t.down.add(outward?buffer(k):scratch.data()+cursor,span(k));
                         cursor+=span(k);
                     }
                 }
@@ -158,8 +166,7 @@ class TensorGroup final : public ds::detail::GroupImpl {
                 if(!outward) {
                     cursor=0;
                     for(auto& row:s.incoming) for(int k:row) {
-                        float *p=data+begin(k);
-                        if(span(k)) vDSP_vadd(p,1,scratch.data()+cursor,1,p,1,span(k));
+                        if(span(k)) vDSP_vadd(buffer(k),1,scratch.data()+cursor,1,buffer(k),1,span(k));
                         cursor+=span(k);
                     }
                 }
@@ -171,14 +178,19 @@ class TensorGroup final : public ds::detail::GroupImpl {
 public:
     TensorGroup(int rank, int count, int port, const std::vector<int>& peers,
                 const std::vector<std::string>& local, const std::vector<std::string>& remote,
-                const Rows& plan)
-       : rank_(rank), count_(count), links(peers.size()), polls(peers.size()) {
+                const Rows& plan, const std::vector<int>& slices)
+       : rank_(rank), count_(count), links(peers.size()), polls(peers.size()),
+         slots(slices),relay(slices.size()) {
+        std::vector<bool> used(slots.size(),false);
+        for(int i:slots) stripes=std::max(stripes,std::abs(i));
         for(auto& r:plan) {
             while(stages.size()<size_t(r.at(0))) stages.emplace_back(links.size());
             if(r.at(1)<0) continue;
+            used.at(r[3])=true;
             auto& s=stages[r[0]-1];
             (r.at(2)?s.outgoing:s.incoming).at(r[1]).push_back(r.at(3));
         }
+        for(int k=0;k<count;++k) if(used[k] && slots[k]<0) routed.push_back(k);
         for(size_t i=0;i<peers.size();++i) if(peers[i]<rank) {
             auto& s=links[i].listener;
             s.create();
@@ -248,7 +260,9 @@ public:
         });
     }
     std::vector<uint64_t> metrics() const {
-        std::vector<uint64_t> result={calls,reduced,nanos,scratch.capacity()*sizeof(float)};
+        size_t words=scratch.capacity();
+        for(const auto& v:relay)words+=v.capacity();
+        std::vector<uint64_t> result={calls,reduced,nanos,words*sizeof(float)};
         for(auto& link:links) result.insert(result.end(),{link.sent,link.received});
         return result;
     }
@@ -265,8 +279,8 @@ public:
 NB_MODULE(_tensor_group, m) {
     m.def("open", [](int rank,int count,int port,const std::vector<int>& peers,
                     const std::vector<std::string>& local,const std::vector<std::string>& remote,
-                    const Rows& plan) {
-        return ds::Group(std::make_shared<TensorGroup>(rank,count,port,peers,local,remote,plan));
+                    const Rows& plan, const std::vector<int>& slots) {
+        return ds::Group(std::make_shared<TensorGroup>(rank,count,port,peers,local,remote,plan,slots));
     },nb::call_guard<nb::gil_scoped_release>());
     m.def("counters", [](const ds::Group& group) {
         return static_cast<TensorGroup*>(group.raw_group().get())->metrics();

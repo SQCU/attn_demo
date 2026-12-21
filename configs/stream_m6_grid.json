@@ -1,0 +1,13 @@
+{
+  "imports": [{"merge":"configs/tensor_fabric.json"}],
+  "fabric": {
+    "rows": [[0,9,10,4],[5,11,1,7],[2,8,6,3]],
+    "size": 12, "port": 49641, "memory_mib": 2560, "cache_mib": 128
+  },
+  "discovery": {
+    "multicast_group": "239.77.12.1", "multicast_port": 49894,
+    "discovery_timeout_seconds": 0.15, "range_timeout_seconds": 45.0,
+    "range_retry_count": 2, "desired_replica_count": 1, "range_worker_count": 2,
+    "seed_endpoints": ["127.0.0.1:49893"]
+  }
+}

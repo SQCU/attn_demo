@@ -1,0 +1,19 @@
+{
+  "imports": [{"merge":"configs/live_engram_default.json"},{"merge":"configs/stream_m6_grid.json"}],
+  "model": {
+    "hidden_dim":4096, "layers":4, "heads":32, "head_dim":128,
+    "window":4096, "shared_width":16384,
+    "ffn_forward":"nvfp4", "ffn_backward":"mxfp8",
+    "attention_precision":"bfloat16",
+    "engram_layers":[0,1], "memory_head_dim":64, "memory_slots":4096,
+    "allocation":"additive", "expert_width":4096, "top_k":0, "inactive_experts":0
+  },
+  "training": {
+    "seeds":[1709], "target_ids":12288, "rows_per_partition":4096,
+    "optimizer":"adamw", "lr":0.00012, "memory_lr":0.00036, "betas":[0.9,0.95],
+    "weight_decay":0.01, "warm_fraction":0.05, "clip_norm":1.0,
+    "epochs":1, "report_updates":1
+  },
+  "evaluation":{"target_ids":12288, "repetitions":5, "warmups":2},
+  "grid":{"reference":["dense_active"],"neighborhoods":["additive","serial","closure","mixed"],"percent":[]}
+}

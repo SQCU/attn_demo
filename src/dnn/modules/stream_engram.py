@@ -36,6 +36,17 @@ def distribute(total, layers):
     return tuple((i+1)*total//layers - i*total//layers for i in range(layers))
 
 
+def configured_allocation(cfg):
+    """The shared-width model can carry lookup memory without retired experts."""
+    kind = cfg["allocation"]
+    if cfg["top_k"] or kind == "dense_active":
+        return allocate(cfg,kind,0 if kind == "dense_active" else cfg["memory_percent"])
+    slots = cfg["memory_slots"]
+    reads = cfg["memory_head_dim"]*len(HEADS[kind])*len(cfg["engram_layers"])
+    n = cfg["layers"]
+    return Allocation(kind,0,(cfg["shared_width"],)*n,(0,)*n,slots,0,(slots-1)*reads,reads)
+
+
 def allocate(cfg, kind, percent):
     """Count per-token reads, router, projection, RMS and convolution costs.
 
@@ -98,7 +109,7 @@ def addresses(ids, position, binding, vocab, arm, layers, fabric, history=None):
 
 def matrix(fan_in, shape):
     z = fan_in**-0.5
-    return mx.random.uniform(-z,z,shape)
+    return mx.random.uniform(-z,z,shape,dtype=mx.bfloat16)
 
 
 def project(x, w):

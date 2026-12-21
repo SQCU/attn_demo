@@ -6,10 +6,11 @@ import mlx.nn as nn
 from mlx.utils import tree_flatten
 
 from .stream_engram import ConditionalMemory, addresses, distribute, exact, matrix, project
+from .microscaled_linear import MicroscaledLinear
 
 
 def partitioned(path):
-    return any(s in path for s in (".attn.",".ff.up",".ff.down",".ff.first",".ff.second",
+    return any(s in path for s in (".attn.",".ff.gate",".ff.up",".ff.down",".ff.first",".ff.second",
                                    ".memory.rows",".memory.projection"))
 
 
@@ -23,8 +24,9 @@ class FeedForward(nn.Module):
         self.k,self.e = cfg["top_k"],e
         shard = distribute(s,fabric.size)[fabric.rank]
         mx.random.seed(seed+65537*fabric.rank)
-        self.up = matrix(h,(2*shard,h))
-        self.down = matrix(s,(h,shard))
+        self.gate = MicroscaledLinear(h,h,shard)
+        self.up = MicroscaledLinear(h,h,shard)
+        self.down = MicroscaledLinear(s,shard,h)
         if e:
             local = exact(w,fabric.size)
             self.first = matrix(h,(e,2*local,h))
@@ -44,8 +46,7 @@ class FeedForward(nn.Module):
             x,weight = mx.split(inputs,[x.shape[-1]],axis=-1)
         else:
             x = self.fabric.fan_out(x)
-        a,b = mx.split(project(x,self.up),2,-1)
-        shared = project(nn.silu(a)*b,self.down)
+        shared = self.local(x)
         if not self.e:
             return self.fabric.combine(shared),None
         flat = indices.flatten()
@@ -61,6 +62,10 @@ class FeedForward(nn.Module):
         routed = y[undo].reshape(x.shape[0],self.k,-1)
         load = mx.zeros((self.e,)).at[flat].add(mx.ones((flat.size,)))
         return self.fabric.combine(shared+(routed*weight[...,None]).sum(axis=1)),load
+
+    def local(self, x):
+        x = x.astype(mx.bfloat16)
+        return self.down(nn.silu(self.gate(x))*self.up(x))
 
 
 class Attention(nn.Module):
@@ -122,11 +127,15 @@ class Block(nn.Module):
         else:
             self.bank = -1
 
-    def __call__(self, x, stops, position, rows, bias, cache):
+    def attend(self, x, stops, position, rows, cache=None):
         gate = None
         if self.bank >= 0:
             x,gate = self.memory(x,rows[self.bank],position,cache)
         x = x+self.attn(self.norm(x),stops,cache)
+        return x,gate
+
+    def __call__(self, x, stops, position, rows, bias, cache):
+        x,gate = self.attend(x,stops,position,rows,cache)
         update,count = self.ff(self.mlp_norm(x),bias)
         return x+update,count,gate
 
@@ -147,12 +156,15 @@ class StreamGPT(nn.Module):
         self.final_norm = nn.RMSNorm(h)
         self.blocks = [Block(cfg,arm,i,fabric,seed+32*(i+1)) for i in range(cfg["layers"])]
 
-    def __call__(self, ids, stops, position, binding, biases, cache=None, last=False):
+    def embed(self, ids, position, binding, cache=None):
         previous = None if cache is None else cache.get("history")
         rows = addresses(ids,position,binding,self.vocab,self.arm,self.layers,self.fabric,previous)
         if cache is not None:
             cache["history"] = (ids if previous is None else mx.concatenate([previous,ids]))[-2:]
-        x = self.token(ids)
+        return self.token(ids),rows
+
+    def __call__(self, ids, stops, position, binding, biases, cache=None, last=False):
+        x,rows = self.embed(ids,position,binding,cache)
         loads,gates = [],[]
         for i,(block,bias) in enumerate(zip(self.blocks,biases,strict=True)):
             state = None if cache is None else cache.setdefault(str(i),{})
@@ -170,8 +182,9 @@ class StreamGPT(nn.Module):
         vocab = sum(n for k,n in sizes.items() if k in ("token.weight","head"))
         tables = sum(n for k,n in sizes.items() if k.endswith(".rows"))
         experts = sum(n for k,n in sizes.items() if k.endswith((".first",".second")))
-        local = mx.array([sum(sizes.values())-vocab,vocab,tables,experts],dtype=mx.float32)
-        total,vocab,tables,experts = map(int,self.fabric.combine(local).tolist())
+        counts = (sum(sizes.values())-vocab,vocab,tables,experts)
+        local = mx.array([divmod(n,65536) for n in counts],dtype=mx.float32)
+        total,vocab,tables,experts = (int(a)*65536+int(b) for a,b in self.fabric.combine(local).tolist())
         return dict(total=total,vocabulary=vocab,tables=tables,experts=experts,
                     active=total-self.arm.inactive_experts-tables+self.arm.active_rows,
                     measured_inactive_rows=tables-self.arm.active_rows)

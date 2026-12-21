@@ -1,0 +1,72 @@
+{
+  "format": "attn_demo_dataset_v1",
+  "identity": "afterimage-pal-all-levels-ranges-v3",
+  "digest": "00ad3518459a80343902ee1075802bdd4c71d8de070f0a629b1587e491c2a3c3",
+  "blobs": [
+    {
+      "name": "index.bin",
+      "sha256": "69189588c89abc0bc5c37548ae65c7a8a77b2316382c9ee7482738b218a0a4bc",
+      "byte_length": 6144
+    },
+    {
+      "name": "events-0.bin",
+      "sha256": "c8d601a826798243fe7d0a631bfc7bbb5e435b0916448c9ab4b986facfd8d993",
+      "byte_length": 91649267
+    },
+    {
+      "name": "events-1.bin",
+      "sha256": "9bf6c655b0616beafabdc4b8ce559d19914d171c84951e74feb3a8ffb8129d7a",
+      "byte_length": 125570471
+    },
+    {
+      "name": "events-2.bin",
+      "sha256": "91bcc59cdca9037b805e47664a128d42759cbc238a078b021d0d0086421e6a02",
+      "byte_length": 107147957
+    },
+    {
+      "name": "events-3.bin",
+      "sha256": "890002a7ebe788f748473383adfa4415d6610c390f47b5d481d1de35e5fa8eac",
+      "byte_length": 120965546
+    },
+    {
+      "name": "events-4.bin",
+      "sha256": "c1b56c8b3aeb5a6755ca4ac356933e2b5bd7b06bda931fbe09a886a0e7ae38ef",
+      "byte_length": 113948841
+    },
+    {
+      "name": "events-5.bin",
+      "sha256": "b9504b2eef2a76b960f01de13105ec3d85899a9dbb8d0814e286f45a161a7dd1",
+      "byte_length": 122292350
+    },
+    {
+      "name": "events-6.bin",
+      "sha256": "3c9dea24819ff8b6707db4f137987c6127175b47d260ed15c6ef21bdbcfdeaea",
+      "byte_length": 102380719
+    },
+    {
+      "name": "events-7.bin",
+      "sha256": "923a60ee540c39bb719e2704a11b928b7c386097e9f78d90ae5f3f3164a5293c",
+      "byte_length": 139161108
+    },
+    {
+      "name": "events-8.bin",
+      "sha256": "357871367270560bac35c4a4e6196dba1e8ddd6aeb01d3bc4c486605d8454e90",
+      "byte_length": 130559549
+    },
+    {
+      "name": "events-9.bin",
+      "sha256": "77db201e7d0e1ee22358d34809ffef28587cde7bd5d469752aefbdda270ba89c",
+      "byte_length": 114322998
+    },
+    {
+      "name": "events-10.bin",
+      "sha256": "cd5db789afea9b6fed63ae24a06798e41f4709660c96a75e3b17b8e578a1e143",
+      "byte_length": 101855232
+    },
+    {
+      "name": "events-11.bin",
+      "sha256": "6121c8fd811da7c837d2c5a91af372d5b9b8eedad3da5127c1543dc29b16586d",
+      "byte_length": 104044057
+    }
+  ]
+}
