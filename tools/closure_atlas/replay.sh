@@ -35,6 +35,7 @@ for key in full a b; do
     "$PY" -m tools.closure_atlas.decode "$out/pub/$key.u16.gz" "$d/$key" > "$d/$key.log"
     tail -1 "$d/$key.log"
 done
+"$PY" -m tools.closure_atlas.first "$out"
 sh tools/closure_atlas/players.sh "$d" > "$out/players.log"
 if [ "$#" -gt 0 ]; then
     set -- --from-container

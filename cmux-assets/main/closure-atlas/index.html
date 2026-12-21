@@ -100,6 +100,15 @@
         </div>
       </section>
       <details open>
+        <summary>What survives playback?</summary>
+        <p class="hint">Hold the rectangle fixed. Compare the same pixels with the full file when this rectangle keeps its detail and when the other one does. Lower RGB error is closer.</p>
+        <table id="playback">
+          <thead><tr><th>Region</th><th>Kept</th><th>Other</th><th>Closer</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="hint">Mean absolute error per channel, from 0 to 255. The last column counts frames where keeping this region helped.</p>
+      </details>
+      <details open>
         <summary>Files for this view</summary>
         <div id="links"></div>
       </details>
@@ -116,7 +125,7 @@
         <p>Each retained value names a position and an alternative. Omitted refinements consume no filler IDs. Some supports cross the outline, so a change can affect detail beyond the box.</p></div>
       <div><h3>Where the numbers come from</h3>
         <p>Counts include header decisions and the final seal, excluding the one input-only start. Packed bytes refer to the grammar’s wire spelling. A shorter selection can still be larger than a conventional compressed file.</p>
-        <p>Pixel and sample comparisons precede display encoding. The H.264/AAC and MPEG-2/MP2 players introduce additional loss. The lossless input, WAV files and complete ID tapes are linked above. The reel uses full audio for all three panels.</p></div>
+        <p>The changed pixel and sample counts precede display encoding. The playback table measures extra loss after decoding H.264 and MPEG-2. The reel plays the full soundtrack. Each scene also includes a separately decodable first release. The full movie IDs live in this workspace and can be rebuilt from the lossless input.</p></div>
       <div><h3>Inspection</h3>
         <p>Use 1, 2 or 3 for full, A or B. Space plays or pauses. Arrow keys step through frames. M changes sound. The trace presents the first and last occupied coefficients of each section in the current release, with zero-based tape positions and half-open bounds.</p>
         <p><a href="between.tsv">All 45 scene comparisons</a> · <a href="../../../reports/2026-12-21-closure-atlas.md">Methods and reproduction</a></p></div>

@@ -277,6 +277,17 @@ function summary(){
   if(key==="full")info=film?"All original RGB and PCM bytes recovered. ":"All original JPEG bytes recovered. ";
   info+=film?"Counts precede H.264 and AAC playback encoding.":"Counts use the full JPEG as the reference.";
   el("comparison").textContent=info;
+  const body=el("playback").tBodies[0];
+  body.replaceChildren();
+  for(const p of table("playback")){
+    if((p.format==="jpg")===film)continue;
+    const row=body.insertRow(), codec={jpg:"JPEG",mp4:"H.264",mpg:"MPEG-2"}[p.format];
+    row.className=p.region;
+    for(const value of [p.region.toUpperCase()+" · "+codec,(+p.keptMAE).toFixed(2),
+                        (+p.otherMAE).toFixed(2),p.closer+" / "+p.frames]){
+      row.insertCell().textContent=value;
+    }
+  }
 }
 function links(){
   const list=el("links");
@@ -288,7 +299,9 @@ function links(){
   }
   if(isFilm()){
     add("Play MP4",key+".mp4");add("MPEG-2",key+".mpg",true);
-    add("PCM · WAV",key+".wav");add("Local IDs · gzip",key+".u16.gz",true);
+    add("PCM · WAV",key+".wav");add("First release IDs","first/"+key+".u16.gz",true);
+    add("First release digests","first/prefix.tsv",true);
+    add("All IDs · local only",key+".u16.gz",true);
     add("Releases",key+".tsv",true);add("Coefficient trace",key+".events.tsv",true);
     add("Original RGB movie","input.mp4",true);add("MPEG-2 inverse","mpeg.tsv",true);
     add("Frame errors","frames.tsv",true);add("Replay log",key+".log");
@@ -299,7 +312,8 @@ function links(){
     add("DCT trace",tape+".dct.tsv",true);add("Cuts",tape+".jpeg.tsv",true);
     add("Replay log",tape+".jpeg.log");
   }
-  add("Coefficient sets","occupancy.tsv",true);add("Field comparison","fields.tsv",true);add("Source digests","sources.tsv",true);
+  add("Coefficient sets","occupancy.tsv",true);add("Field comparison","fields.tsv",true);
+  add("Playback errors","playback.tsv",true);add("Source digests","sources.tsv",true);
 }
 function redraw(){
   releaseIndex=-1;

@@ -104,6 +104,10 @@ label{display:inline-flex;align-items:center;cursor:pointer}
 #members div{display:flex;align-items:center;color:var(--dim);font-size:13px;gap:6px}
 #members i{display:inline-block;width:8px;height:8px;border-radius:2px}
 #members code{margin-left:auto;color:var(--ink);font:12px var(--mono)}
+#playback{width:100%;border-collapse:collapse;margin-top:8px;font:12px/1.5 var(--mono)}
+#playback th,#playback td{border-bottom:1px solid var(--line);padding:6px 0;text-align:right}
+#playback th{font-weight:500;color:var(--dim)}
+#playback :is(th,td):first-child{text-align:left;color:var(--tint,var(--dim))}
 #links{display:flex;gap:7px;flex-wrap:wrap;padding-top:12px}
 #links a{border:1px solid #35444f;border-radius:5px;padding:6px 9px;color:#dce5eb;font-size:13px;text-decoration:none}
 .notes{margin-top:28px;padding-bottom:40px}
