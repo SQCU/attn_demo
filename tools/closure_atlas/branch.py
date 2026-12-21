@@ -10,6 +10,8 @@ from .subjects import FRAMES
 def branches(root,scene):
     starts = [int(row["start"]) for row in rows(root/"full.tsv")]
     locations = {0:"first",next((t for t in starts if t>=FRAMES//2),starts[-1]):"second half",starts[-1]:"last"}
+    if len(starts)==1:
+        locations = {0:"whole"}
     end = int(rows(root/"full.tsv")[-1]["endID"])+1
     stream = ReleaseWriter()
     with ExitStack() as stack:
@@ -25,10 +27,12 @@ def branches(root,scene):
             if start not in locations:
                 continue
             schedule = doc.plan.sections
-            # The other subject's sound half excludes this interval.
+            # Retain the other subject and its sound half.
             key = "b" if start==0 else "a"
             beam = records[key].reader.complete()
-            for selected in ("I","M","A","M9"):
+            last_motion = max((s.depth for s in schedule if s.family=="M"),default=None)
+            choices = ("I","A") if last_motion is None else ("I","M","A",f"M{last_motion}")
+            for selected in choices:
                 pieces = tuple(b if selected in (s.family,s.family+str(s.depth)) else a
                                for s,a,b in zip(schedule,doc.payload,beam.payload,strict=True))
                 version = doc._replace(payload=pieces)

@@ -16,8 +16,8 @@ from src.data.header import (
 from .subjects import FPS, HEIGHT, HZ, PCM, RGB, SCENES, SELECTIONS, WIDTH
 
 
-def tape(path):
-    rx = ReleaseReader()
+def tape(path,reader=None):
+    rx = reader if reader is not None else ReleaseReader()
     with unzip(path,"rb") as f:
         while block := f.read(1<<20):
             yield from rx.consume(memoryview(block).cast("H"))

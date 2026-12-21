@@ -6,6 +6,7 @@ from the capture enter only the error measurements.
 """
 from argparse import ArgumentParser
 from contextlib import ExitStack
+from gzip import GzipFile
 from hashlib import sha256
 from os import environ
 from pathlib import Path
@@ -57,7 +58,9 @@ def chart(ledger,scene,doc,reader,ids):
 def measure(root,scene):
     d = root/"frontiers"
     d.mkdir(exist_ok=True)
-    full, = tape(root/"pub/full.u16.gz")
+    tagged = ReleaseReader()
+    complete = tagged.current
+    full, = tape(root/"pub/full.u16.gz",tagged)
     published = ReleaseWriter().publish(full)
     raw = memoryview(published.wire)
     ids = memoryview(published.tokens)
@@ -67,12 +70,9 @@ def measure(root,scene):
     plan = full.plan
     # Only the original tape provides the cut offsets. The receiver sees
     # successive contiguous byte intervals, including the original header.
-    tagged = ReleaseReader()
-    complete = tagged.current
-    decoded, = tagged.consume(ids)
     edges = tuple(plan.cuts(full.payload,complete.cuts))
-    print("first release",sha256(ids.cast("B")).hexdigest(),"canonical",decoded==full,flush=True)
-    del complete,tagged,decoded
+    print("first release",sha256(ids.cast("B")).hexdigest(),"digits",len(ids)-1,flush=True)
+    del complete,tagged
     with ExitStack() as stack:
         stages = table(stack,d/"stages.tsv",
             "scene depth bytes ids sites windowCells binCount yCount xCount image motion audio "
@@ -102,10 +102,12 @@ def measure(root,scene):
                              *counts.values(),int(prefix==full.select(through=depth)),
                              int(cursor.position[0]==end.ids),int(changes.sum()),int(samples.sum()),
                              transitions+1))
-            if depth in (0,2,3,5,7):
+            if depth!=edges[-1][0]:
                 playable(d,"cut"+str(depth),image,sound)
-            if depth in (0,2,5):
+            if end.octets<=2<<20:
                 (d/f"cut{depth}.wire").write_bytes(raw[:end.octets])
+            if end.ids<=100_000:
+                (d/f"cut{depth}.u16").write_bytes(ids[:end.ids].cast("B"))
             print(depth,end.ids,end.octets,counts,transitions,flush=True)
             del prefix,image,sound,pix
         list(view.read(raw[start:]))
@@ -118,8 +120,14 @@ def measure(root,scene):
         lo,hi = 53,91
         beam = Beam(motion=((lo,hi),),sound=((0,FRAMES*STEP),))
         reduced = restrict_file(full,beam,base=0)
-        other = ReleaseWriter().publish(reduced).tokens
+        tx = ReleaseWriter()
+        other = tx.publish(reduced).tokens
         del reduced,full
+        seal = tx.finish().tokens
+        with (d/"time.u16.gz").open("wb") as f,GzipFile(filename="",mode="wb",fileobj=f,
+                                                        compresslevel=1,mtime=0) as out:
+            out.write(memoryview(other).cast("B"))
+            out.write(memoryview(seal).cast("B"))
         rx = ReleaseReader()
         partial = rx.current
         recovered, = rx.consume(other)
@@ -127,13 +135,17 @@ def measure(root,scene):
         joined = table(stack,d/"common.tsv","scene family stage "+" ".join(COUNTS))
         for s,row in zip(plan.sections,counts,strict=True):
             joined.writerow((scene,s.family,s.depth,*row))
-        del cursor,partial,rx,ids
+        list(rx.consume(seal))
+        print("edit closed",rx.closed,"end",len(seal),"ID",sha256(memoryview(other).cast("B")).hexdigest())
+        total = len(other)+len(seal)
+        del cursor,partial,rx,ids,other
         image,sound = video_fields(recovered)
         delta = errors(rgb,image,3)
         playable(d,"time",image,sound)
-        timeline = table(stack,d/"time.tsv","scene lo hi ids prefix before inside after audio")
-        timeline.writerow((scene,lo,hi,len(other)-1,agreement,int(delta[:lo].sum()),
-                           int(delta[lo:hi].sum()),int(delta[hi:].sum()),int(errors(pcm,sound,4).sum())))
+        timeline = table(stack,d/"time.tsv","scene lo hi ids prefix before inside after audio block16")
+        timeline.writerow((scene,lo,hi,total,agreement,int(delta[:lo].sum()),
+                           int(delta[lo:hi].sum()),int(delta[hi:].sum()),int(errors(pcm,sound,4).sum()),
+                           agreement//16*16))
         print("time",lo,hi,agreement,int(delta[lo:hi].sum()),int(delta.sum()),flush=True)
 
 
