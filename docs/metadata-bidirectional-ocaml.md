@@ -557,6 +557,13 @@ projected ID 346 has no unique inverse. It belongs only to the memory
 address computation. Alignment bits produce no occurrences. No learned
 predictor participates in the inverse.
 
+An ordinary Engram can read the suffix of these projected IDs. An
+[additional observer](metadata-engram-neighborhoods.md#the-change-to-the-ocaml-description)
+can also read a binding captured when the grammar posed the question.
+For example a forced override can affect the memory key even though
+it produced no `Choice`. The annotation leaves the bits, fine tokens
+and inverse below unchanged.
+
 ## Why one program is enough
 
 Fix the public context, source projection and finite domains. Assume

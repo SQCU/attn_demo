@@ -98,3 +98,33 @@ Follow-up on the shared representation.
 ## Q15 · A bidirectional reader and writer
 
 > "The central missing artifact is a single bidirectional reader and writer" okay try writing this up as pseudocode for AML or ocaml before thinking about it in terms so crass as the pythonic
+
+## Q16 · Serialization and enclosure neighborhoods
+
+Excerpts from the proposal supplied in the conversation. The proposed
+head allocations and comparisons are hypotheses.
+
+> The entire point of the serialization strategy is that **it introduces meaningful sequential locality into objects whose conventional representations have extremely poor sequential locality.**
+
+> ```text
+> V(+3) V(-1) Skip(3) Change(j,δ) V(-2) V(+1) Seal
+> ```
+
+> These neighborhoods describe different properties of the *same observation*.
+
+> **A trigram can consequently describe three successive informative events separated by arbitrarily large distances in the original data.**
+
+> A previously encountered serialization pattern can be interpreted inside a previously encountered enclosure type **even when their conjunction has never appeared in training**.
+
+> This is also an argument for preserving multiple meaningful serializations of the same underlying object, where appropriate.
+
+> The enclosure-local memory can remain stable across different traversals. The serialization-local memory can specialize in the statistical properties of each traversal.
+
+> For predicting the next event of a particular serialization, the preceding sibling may be perfectly legitimate, highly informative evidence. For independently replaying a particular closure using only its prerequisites, that same sibling may be inadmissible.
+
+> The particularly interesting measurement would be whether the marginal utility of serialization-local Engrams **increases** when the underlying tokenizer adopts your enclosure-based causal serialization, even before introducing any enclosure-specific Engram machinery.
+
+> **A substantial amount of apparently nonlocal structure in arbitrary data is an artifact of having chosen a serialization that fails to place related distinctions near one another.**
+
+> And neither requires sacrificing the other neighborhood.
+> new representational machinery just dropped

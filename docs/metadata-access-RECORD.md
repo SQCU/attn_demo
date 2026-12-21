@@ -359,3 +359,22 @@ order. It gives no estimate for a changed sequence, text transfer, or
 the storage cost of a beam. The proposed paths, two-byte refinements
 and extended ID tables are deductions on a stipulated small domain.
 No model or codec was run for Q14.
+
+## Serialization and enclosure neighborhoods
+
+[Q16](metadata-access-SPEC.md#q16--serialization-and-enclosure-neighborhoods)
+proposes retaining the actual suffix alongside addresses computed from
+the binding of an occurrence. The [analysis](metadata-engram-neighborhoods.md)
+uses the following distinctions.
+
+| Evidence | Scope |
+|---|---|
+| [Engram, sections 2.2–2.4](https://arxiv.org/html/2601.07372v2#S2.SS2) | Equations 1 through 5 specify suffix retrieval, concatenation, the key and value projections, contextual gating and the short causal convolution. |
+| [DeepSeek-V4.1-Flash, section 2.4.2](https://arxiv.org/html/2609.19969v1#S2.SS4.SSS2) | Each of two modules has eight heads and 2,048 retrieved dimensions per order for orders 2 to 4. The convolution is omitted. The report describes prefetch using deterministic addresses. |
+| [September pilot](#selective-detail-and-engram) | The two address projections used a fixed atom order. Both used serial suffixes. |
+| [Proposed extension](metadata-engram-neighborhoods.md#where-the-published-architecture-fits) | Assigning 12, 8 and 4 heads to serial, enclosure and mixed inputs is the supplied example. The two published architectures do not report this allocation. |
+
+The source spans, conditional entropies, alternating sums and sparse
+lookup identities are calculations on stated assumptions. The
+[comparison of orders](metadata-engram-neighborhoods.md#isolating-the-tokenizer-contribution)
+is a design for distinguishing effects. There are no new measurements.

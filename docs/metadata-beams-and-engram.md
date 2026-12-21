@@ -532,6 +532,12 @@ causally typed label and account for that decision. An invisible parser
 stack is unavailable to a plain LM. Reading the parent's memory address
 in place of the preceding token's would change the lookup rule.
 
+The [two neighborhoods](metadata-engram-neighborhoods.md) can coexist.
+Keep ordinary heads on the actual suffix. Its sensitivity to order can
+make a distant correlation locally accessible. Other heads can read
+selected bindings from the decoder. The [comparison below](#two-overlapping-requests-through-the-same-vocabulary)
+supplies the two different suffixes for [one common enclosure key](metadata-engram-neighborhoods.md#three-ways-to-read-one-committed-event).
+
 ### Two overlapping requests through the same vocabulary
 
 Here is one complete paper example of the extension for this **fixed

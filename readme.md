@@ -51,6 +51,9 @@ traces two requests through sparse placement, typed values and Engram
 addresses for images, audio, motion and bytecode.
 The [OCaml pseudocode](docs/metadata-bidirectional-ocaml.md)
 expresses reading and writing with one typed program.
+The [analysis of Engram neighborhoods](docs/metadata-engram-neighborhoods.md)
+derives when a short suffix can recover a distant dependency
+and when separate parent and suffix lookups determine an unseen pair.
 The [reading map](docs/metadata-access-AGENDA.md)
 connects the user questions, historical methods, closed-form costs and
 separate vocabulary analysis. These are research notes alongside the

@@ -10,6 +10,16 @@ or schedule implementation work.
 
 ## Where to resume
 
+For [Q16](metadata-access-SPEC.md#q16--serialization-and-enclosure-neighborhoods),
+follow [one occurrence into three addresses](metadata-engram-neighborhoods.md#three-ways-to-read-one-committed-event).
+The [ragged calculation](metadata-engram-neighborhoods.md#an-exact-ragged-example)
+isolates what changing the order can buy a short suffix, including
+[a sharp bound at a required coarse cut](metadata-engram-neighborhoods.md#what-if-the-coarse-cut-is-mandatory).
+The [additive calculation](metadata-engram-neighborhoods.md#which-unseen-pairs-are-determined)
+asks which missing combinations can be reconstructed from other sums
+and [what survives hashing](metadata-engram-neighborhoods.md#what-survives-hashing).
+Apply the original omission rule to [the memory read itself](metadata-engram-neighborhoods.md#when-could-the-lookup-itself-disappear).
+
 For [Q15](metadata-access-SPEC.md#q15--a-bidirectional-reader-and-writer),
 read the [OCaml description](metadata-bidirectional-ocaml.md).
 The [beam](metadata-bidirectional-ocaml.md#the-two-byte-beam), [sparse fields](metadata-bidirectional-ocaml.md#sparse-metadata-and-sparse-values-use-the-same-loop)
@@ -57,6 +67,7 @@ may still be needed to reach descendants of a connector with no amplitude.
 | [Q13](metadata-access-SPEC.md#q13--ragged-arrivals) | [Ragged arrival sizes](metadata-streaming-and-bytecode.md#how-often-can-a-whole-span-be-seen-at-once) change the opportunity to commit a whole observation. [Joining summaries](metadata-streaming-and-bytecode.md#what-can-be-joined-after-a-release) requires enough retained information. | Which support, scale and header facts are decidable by each actual release deadline? |
 | [Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram) | [Output dependencies and address closure](metadata-beams-and-engram.md#two-closures-precede-emission) separate what influences an answer from how to reach it. [Engram suffixes](metadata-beams-and-engram.md#conditional-memory) can change under omission at fixed logical addresses. | Which baseline and precision rules are recoverable at each cut? Which request facts also need to appear in model context? |
 | [Q15](metadata-access-SPEC.md#q15--a-bidirectional-reader-and-writer) | [One interpreter](metadata-bidirectional-ocaml.md#one-interpreter) takes the same continuation in both directions. [The inverse law](metadata-bidirectional-ocaml.md#why-one-program-is-enough) applies to the selected observations. | Which contextual domains can be ranked cheaply? Which publication cuts preserve every fact needed when the current arrival expires? |
+| [Q16](metadata-access-SPEC.md#q16--serialization-and-enclosure-neighborhoods) | [Serial and enclosure keys](metadata-engram-neighborhoods.md#causality-and-replay) can use the same prefix with different replay guarantees. [Four conditions](metadata-engram-neighborhoods.md#isolating-the-tokenizer-contribution) isolate the change in usefulness of conventional memory. | Which legal traversal makes a short suffix useful? Which inherited facts still add information? Which mixed interactions survive collisions? |
 
 ## Three distinctions to retain across revisions
 
