@@ -1,15 +1,14 @@
-// Adapter for the JPEG reader and writer in Google Brunsli. No Brunsli
-// bitstream is created. jpeg_markers.patch exposes header ranges at parse
-// time and parses those headers without entropy on the inverse path.
+// Only the JPEG reader and writer in Google Brunsli are used. The patch
+// exposes marker payload ranges and accepts headers without entropy.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <brunsli/jpeg_data_reader.h>
 #include <brunsli/jpeg_data_writer.h>
-#include <string>
-#include <vector>
+#include "enclosure_fields.h"
 
 namespace py = pybind11;
-using Ranges = std::vector<std::pair<size_t, size_t>>;
+using namespace enclosure;
+using Ranges = std::vector<std::pair<size_t,size_t>>;
 
 namespace brunsli {
 bool ReadFields(const uint8_t*, size_t, JpegReadMode, JPEGData*, Ranges*);
@@ -17,113 +16,153 @@ bool ReadFields(const uint8_t*, size_t, JpegReadMode, JPEGData*, Ranges*);
 
 namespace {
 using namespace brunsli;
-using ByteVector = std::vector<uint8_t>;
+using Geometry = std::vector<std::pair<U,U>>;
 
-JPEGData parse(const std::string& bytes, JpegReadMode mode, Ranges* ranges) {
+JPEGData parse(const Bytes& bytes, JpegReadMode mode, Ranges* ranges) {
   JPEGData jpg;
   if (!ReadFields(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(),
                   mode, &jpg, ranges)) {
-    throw py::value_error("Brunsli JPEG read error " +
-                          std::to_string(static_cast<int>(jpg.error)));
+    throw invalid_argument("Brunsli JPEG read error " +
+                           std::to_string(static_cast<int>(jpg.error)));
   }
   return jpg;
 }
 
-py::tuple geometry(const JPEGData& jpg) {
-  py::list blocks;
-  for (const auto& c : jpg.components) {
-    blocks.append(py::make_tuple(c.height_in_blocks, c.width_in_blocks));
-  }
-  return py::make_tuple(jpg.height, jpg.width, py::tuple(blocks));
+Geometry geometry(const JPEGData& jpg) {
+  Geometry blocks;
+  for (const auto& c : jpg.components)
+    blocks.emplace_back(c.height_in_blocks,c.width_in_blocks);
+  return blocks;
 }
 
-py::bytes bytes(const ByteVector& data) {
-  return py::bytes(reinterpret_cast<const char*>(data.data()), data.size());
+Bytes octets(const std::vector<uint8_t>& v) { return {v.begin(),v.end()}; }
+
+void put(Bytes& field, unsigned n) {
+  for (int i = 0; i < 4; ++i) field.push_back(char(n>>(8*i)));
 }
 
-py::tuple unpack(const std::string& data) {
+unsigned get(const Bytes& field, size_t pos) {
+  unsigned n = 0;
+  for (int i = 0; i < 4; ++i) n |= unsigned(uint8_t(field.at(pos+i)))<<(8*i);
+  return n;
+}
+
+struct Image {
+  Bytes order;
+  Headers fields;
+  Sections rows;
+};
+
+Image unpack(const Bytes& data) {
   Ranges markers;
-  const JPEGData jpg = parse(data, JPEG_READ_ALL, &markers);
-  py::list bodies, coefficients;
+  const JPEGData jpg = parse(data,JPEG_READ_ALL,&markers);
+  Image img{octets(jpg.marker_order),{},{}};
   size_t m = 0, extra = 0;
-  for (const uint8_t marker : jpg.marker_order) {
-    if (marker == 0xff) {
-      bodies.append(bytes(jpg.inter_marker_data.at(extra++)));
+  for (const uint8_t tag : jpg.marker_order) {
+    if (tag == 0xff) {
+      img.fields.push_back(octets(jpg.inter_marker_data.at(extra++)));
     } else {
-      const auto [start, end] = markers.at(m++);
-      if (marker == 0xd9) {
-        bodies.append(bytes(jpg.tail_data));
+      const auto [start,end] = markers.at(m++);
+      if (tag == 0xd9) {
+        img.fields.push_back(octets(jpg.tail_data));
       } else {
-        // No marker tag or redundant length in these fields.
         const size_t skip = start == end ? 0 : 2;
-        bodies.append(py::bytes(data.substr(start + skip, end - start - skip)));
+        img.fields.push_back(data.substr(start+skip,end-start-skip));
       }
     }
   }
-  py::dict exceptions;
-  for (size_t i = 0; i < jpg.scan_info.size(); ++i) {
-    const auto& scan = jpg.scan_info[i];
-    if (scan.reset_points.empty() && scan.extra_zero_runs.empty()) continue;
-    py::list runs;
+  Bytes padding;
+  if (jpg.has_zero_padding_bit) {
+    for (int bit : jpg.padding_bits) padding.push_back(char(1-bit));
+  }
+  img.fields.push_back(std::move(padding));
+  for (const auto& scan : jpg.scan_info) {
+    Bytes reset, runs;
+    for (int i : scan.reset_points) put(reset,i);
     for (const auto& run : scan.extra_zero_runs) {
-      runs.append(py::make_tuple(run.block_idx, run.num_extra_zero_runs));
+      put(runs,run.block_idx);
+      put(runs,run.num_extra_zero_runs);
     }
-    exceptions[py::int_(i)] = py::make_tuple(scan.reset_points, runs);
+    img.fields.push_back(std::move(reset));
+    img.fields.push_back(std::move(runs));
   }
   for (const auto& c : jpg.components) {
-    py::dict entries;
+    auto plane = std::make_shared<Relation>();
     for (size_t i = 0; i < c.coeffs.size(); ++i) {
-      if (c.coeffs[i]) entries[py::int_(i)] = py::int_(c.coeffs[i]);
+      if (c.coeffs[i]) plane->entries.push_back({i,c.coeffs[i]});
     }
-    coefficients.append(entries);
+    img.rows.push_back(std::move(plane));
   }
-  auto padding = jpg.has_zero_padding_bit ? jpg.padding_bits : std::vector<int>();
-  return py::make_tuple(bytes(jpg.marker_order), bodies, padding, exceptions,
-                        geometry(jpg), coefficients);
+  return img;
+}
+
+Bytes markers(const Bytes& order, const Headers& fields) {
+  Bytes result("\xff\xd8");
+  for (size_t i = 0; i < order.size(); ++i) {
+    const uint8_t tag = order[i];
+    const auto& body = fields.at(i);
+    if (tag != 0xff) {
+      result.push_back(char(0xff));
+      result.push_back(char(tag));
+      if (tag < 0xd0 || tag > 0xd9) {
+        const size_t len = body.size()+2;
+        if (len > 65535) throw invalid_argument("JPEG segment length");
+        result.push_back(char(len >> 8));
+        result.push_back(char(len));
+      }
+    }
+    result += body;
+  }
+  return result;
 }
 
 size_t collect(void* ptr, const uint8_t* data, size_t size) {
-  static_cast<std::string*>(ptr)->append(reinterpret_cast<const char*>(data), size);
+  static_cast<Bytes*>(ptr)->append(reinterpret_cast<const char*>(data),size);
   return size;
 }
 
-py::bytes pack(const std::string& headers, const std::vector<int>& padding,
-               const py::dict& exceptions, const py::list& coefficients) {
-  // This starts with a fresh JPEGData, zero coefficient arrays, and no
-  // original_jpg. Only the marker headers are present in the input.
-  JPEGData jpg = parse(headers, JPEG_READ_ALL, nullptr);
+Bytes pack(const Bytes& order, const Headers& fields, const Sections& coefficients) {
+  // Fresh JPEGData with zero coefficient arrays and no original_jpg.
+  JPEGData jpg = parse(markers(order,fields),JPEG_READ_ALL,nullptr);
+  size_t k = order.size();
+  const auto& padding = fields.at(k++);
   jpg.has_zero_padding_bit = !padding.empty();
-  jpg.padding_bits = padding;
-  for (const auto& [key, value] : exceptions) {
-    auto& scan = jpg.scan_info.at(py::cast<size_t>(key));
-    const py::tuple facts = py::cast<py::tuple>(value);
-    scan.reset_points = py::cast<std::vector<int>>(facts[0]);
-    for (const auto& pair : facts[1]) {
-      const auto [where, count] = py::cast<std::pair<int,int>>(pair);
-      scan.extra_zero_runs.push_back({where, count});
-    }
+  for (char d : padding) jpg.padding_bits.push_back(1-d);
+  for (auto& scan : jpg.scan_info) {
+    const auto& reset = fields.at(k++);
+    const auto& runs = fields.at(k++);
+    for (size_t i = 0; i < reset.size(); i += 4) scan.reset_points.push_back(get(reset,i));
+    for (size_t i = 0; i < runs.size(); i += 8)
+      scan.extra_zero_runs.push_back({int(get(runs,i)),int(get(runs,i+4))});
   }
-  if (coefficients.size() != jpg.components.size()) {
-    throw py::value_error("JPEG component count differs from frame header");
+  if (coefficients.size() != jpg.components.size() || k != fields.size())
+    throw invalid_argument("JPEG fields contradict the frame header");
+  for (size_t c = 0; c < coefficients.size(); ++c) {
+    auto& lane = jpg.components[c].coeffs;
+    for (auto [j,v] : coefficients[c]->entries) lane.at(j) = coeff_t(v);
   }
-  for (size_t k = 0; k < jpg.components.size(); ++k) {
-    auto& lane = jpg.components[k].coeffs;
-    for (const auto& [key, value] : py::cast<py::dict>(coefficients[k])) {
-      lane.at(py::cast<size_t>(key)) = py::cast<coeff_t>(value);
-    }
-  }
-  std::string out;
-  if (!WriteJpeg(jpg, JPEGOutput(collect, &out))) {
-    throw py::value_error("Brunsli cannot represent this JPEG description");
-  }
-  return py::bytes(out);
+  Bytes out;
+  if (!WriteJpeg(jpg,JPEGOutput(collect,&out)))
+    throw invalid_argument("unrepresentable JPEG description");
+  return out;
 }
 }  // namespace
 
-PYBIND11_MODULE(_enclosure_jpeg, m) {
-  m.def("unpack", &unpack);
-  m.def("geometry", [](const std::string& headers) {
-    return geometry(parse(headers, brunsli::JPEG_READ_HEADER, nullptr));
+void bind_jpeg(py::module_& m) {
+  m.def("jpeg_fields",[](const Bytes& data){
+    Image img;
+    { py::gil_scoped_release unlock; img = unpack(data); }
+    py::list fields;
+    for (const auto& body : img.fields) fields.append(py::bytes(body));
+    return py::make_tuple(py::bytes(img.order),fields,img.rows);
   });
-  m.def("pack", &pack);
+  m.def("jpeg_geometry",[](const Bytes& order, const Headers& fields){
+    const auto jpg = parse(markers(order,fields),JPEG_READ_HEADER,nullptr);
+    return std::make_tuple(jpg.height,jpg.width,geometry(jpg));
+  },py::call_guard<py::gil_scoped_release>());
+  m.def("jpeg_pack",[](const Bytes& order, const Headers& fields, const Sections& rows){
+    Bytes data;
+    { py::gil_scoped_release unlock; data = pack(order,fields,rows); }
+    return py::bytes(data);
+  });
 }

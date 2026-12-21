@@ -6,14 +6,14 @@ valid input has to bind them. No input image or stored example is used.
 from io import BytesIO
 
 from PIL import Image
-from _enclosure_jpeg import unpack
+from _enclosure import jpeg_fields
 
 
 def main():
     file = BytesIO()
     Image.new("RGB",(8,8)).save(file,"JPEG",quality=75,subsampling=2,progressive=False,
                                 optimize=False)
-    order, bodies, *_ = unpack(file.getvalue())
+    order, bodies, _ = jpeg_fields(file.getvalue())
     print('"""Fixed JPEG header defaults from tools/jpeg_defaults.py."""')
     print(f'ORDER = bytes.fromhex("{order.hex()}")')
     print("BODIES = (")

@@ -34,10 +34,11 @@ suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"
 link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
 ${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c
-${CXX:-c++} -std=c++17 -O3 -fPIC -fvisibility=hidden $link \
+${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" -I"$br/include" -I"$bt/include" \
-    "$root/src/data/jpeg_fields.cc" \
+    "$root/src/data/jpeg_fields.cc" "$root/src/data/enclosure_module.cc" \
     "$br"/enc/jpeg_data_reader.cc "$br"/enc/jpeg_huffman_decode.cc \
     "$br"/dec/jpeg_data_writer.cc "$br"/dec/state.cc \
     "$br"/common/constants.cc "$br"/common/platform.cc \
-    ./*.o -o "$out/_enclosure_jpeg$suffix"
+    ./*.o -o "$build/_enclosure$suffix"
+mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
