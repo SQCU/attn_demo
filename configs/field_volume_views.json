@@ -1,0 +1,11 @@
+{
+  "imports": [{"merge":"configs/field_volume_source.json"}],
+  "dataset_identity": "native-prism-sparse-queries-v2",
+  "views": {
+    "joint": ["PSTAIM","IMA",false],
+    "patches": ["PSTAIM","IMA",true],
+    "video": ["IM","IM",false],
+    "image": ["I","I",false],
+    "sound_video": ["AIM","IMA",false]
+  }
+}

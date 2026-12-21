@@ -1,0 +1,114 @@
+{
+ "data": "9669f47f3cf18a07626c3323c23317130c5d679e",
+ "rank": 6,
+ "ranks": 12,
+ "resampled": 4,
+ "source": "pc01-space-time-appearance-change-v1",
+ "config": {
+  "seed": 20261220,
+  "profile": "prism",
+  "rules": {
+   "train": 12,
+   "dev": 2,
+   "unseen": 2
+  },
+  "histories": 4,
+  "hold_lag_depth": [
+   16,
+   4
+  ],
+  "ticks": [
+   175,
+   235
+  ],
+  "low": [
+   63,
+   128
+  ],
+  "high": [
+   3,
+   7
+  ],
+  "null_on": "unseen",
+  "identity": "pc01-space-time-appearance-change-v1",
+  "workers": 8,
+  "aperture": {
+   "seed": 11407,
+   "samples": [
+    3,
+    7
+   ],
+   "stride": 3,
+   "depth": 4,
+   "precision": 0
+  },
+  "capture": {
+   "width": 1920,
+   "height": 1080,
+   "square": 1024,
+   "workers": 12
+  },
+  "context": "PSAIM",
+  "target": "IMA"
+ },
+ "renderer": "Apple M6",
+ "sha256": "a7059ff799f933a379bc0d3ab732dac33ad9dbbf6e5b21cac60fd5d3a8102629",
+ "totals": {
+  "programs": 642,
+  "ticks": 129629,
+  "rgb_frames": 3155,
+  "pixels": 807680,
+  "pairs": 7572000,
+  "bytes": 3281509,
+  "ids": 4114334,
+  "prefix": 1065762,
+  "command_errors": 0,
+  "trace_errors": 0,
+  "register_errors": 0,
+  "code_errors": 0,
+  "id_errors": 0,
+  "binding_errors": 0,
+  "wire_errors": 0,
+  "retokenization_errors": 0,
+  "unfinished": 0,
+  "integer_errors": 0,
+  "rgb_sse": 102004631.65797159,
+  "pcm_sse": 20103.466220640883,
+  "pcm_energy": 986706.3459460542,
+  "ids_layout": 4494,
+  "ids_guest": 2568,
+  "ids_coarse": 125372,
+  "ids_detail": 148197,
+  "ids_S": 24515,
+  "ids_A0": 381779,
+  "ids_I0": 3778,
+  "ids_M0": 11699,
+  "ids_I1": 7882,
+  "ids_M1": 7900,
+  "ids_I2": 36745,
+  "ids_M2": 49762,
+  "ids_I3": 135903,
+  "ids_M3": 125168,
+  "ids_query": 0,
+  "ids_I4": 387292,
+  "ids_M4": 341249,
+  "ids_A1": 2320031,
+  "ids_end": 0,
+  "present_S": 10364,
+  "present_A0": 190837,
+  "present_I0": 1877,
+  "present_M0": 5604,
+  "present_I1": 3684,
+  "present_M1": 3454,
+  "present_I2": 18253,
+  "present_M2": 23515,
+  "present_I3": 67768,
+  "present_M3": 57857,
+  "present_I4": 193185,
+  "present_M4": 157253,
+  "present_A1": 1120608
+ },
+ "psnr": 31.888210525428452,
+ "snr": 16.909169768310313,
+ "seconds": 49.5648217080161
+}
