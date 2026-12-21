@@ -6,13 +6,14 @@ from typing import NamedTuple
 
 from .enclosure import LIVE_BOS, Ask, Metadata, Sections, Literal, EnclosureReader, Commit, native
 from .enclosure_order import Axis, Product, Transfer, order
-from .enclosure_media import DCT, ORDER, jpeg_defaults, display_scan
+from .enclosure_media import AtomTable, DCT, ORDER, jpeg_defaults, display_scan
+from .parametric_chirplet_codec import CHIRPLET_HEADER
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .enclosure_video import Video, video_parts
 from .live_guest.wire import MAX_DEPTH, Program, Step, Op, parse, explicit_layout
 
 
-FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients","pc01","image")
+FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients","pc01","image","chp")
 VARIABLE = (1<<32)-1
 
 
@@ -97,6 +98,8 @@ def defaults(kind):
     match kind:
         case "coefficients":
             return bytes(8),number(127,8),number(128,8)
+        case "chp":
+            return AtomTable.defaults()
         case "jpeg":
             return (ORDER,)
         case "pcm" | "wav":
@@ -169,6 +172,8 @@ def instructions(depth_limit, *, arithmetic=False, path=()):
 def document_order(kind,layout,fields):
     """Resolve one public declaration, identically at writer and reader."""
     match kind:
+        case "chp":
+            roots = tuple(AtomTable.read(layout).products())
         case "jpeg":
             roots = tuple(DCT.layout(*layout,fields).products())
         case "pcm" | "wav":
@@ -233,6 +238,11 @@ def file_grammar(prior=None):
                 prior = array("Q",rows.keys()).tobytes()
                 fields = yield Metadata((2,),(prior,))
             return Description(kind,layout,fields,rows)
+        case "chp":
+            sizes = AtomTable.read(layout).sizes
+            inherited = (previous.fields if tuple(map(len,previous.fields))==sizes
+                         else tuple(map(bytes,sizes)))
+            fields = yield Metadata((2,),inherited)
         case "jpeg":
             order, = layout
             inherited = previous.fields if layout == previous.layout else jpeg_defaults(order)
@@ -266,7 +276,7 @@ def file_reader(prior=None,*,trace=0,retain=True,trace_last=False):
 
 
 def next_prior(doc):
-    return Prior(doc.kind,doc.layout,doc.fields if doc.kind in ("jpeg","wav","video") else ())
+    return Prior(doc.kind,doc.layout,doc.fields if doc.kind in ("jpeg","wav","video","chp") else ())
 
 
 class Publication(NamedTuple):
@@ -332,8 +342,20 @@ class ReleaseReader:
 
 def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
                  height=0,width=0,lanes=3,frames=0,fps=50,
-                 sites=0,positive=127,negative=128):
+                 sites=0,positive=127,negative=128,temporal_rank=0,presentation_law=0):
     match kind:
+        case "chp":
+            offset = CHIRPLET_HEADER.size
+            layout = bytes((temporal_rank,presentation_law)),bytes(data[:offset])
+            source = AtomTable.read(layout)
+            fields = []
+            for length in source.sizes:
+                fields.append(bytes(data[offset:offset+length]))
+                offset += length
+            header = kind,layout,tuple(fields)
+            transfer = Transfer(document_order(*header))
+            source.transfer(transfer,memoryview(data)[offset:])
+            return Description(*header,transfer.finish())
         case "pc01":
             from .live_guest.score import Score, CHANNELS
             score = Score.parse(data)
@@ -401,6 +423,9 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
 
 def synthesize_file(doc):
     match doc.kind:
+        case "chp":
+            body = AtomTable.read(doc.layout).transfer(Transfer(doc.plan,doc.payload))
+            return b"".join((doc.layout[1],*doc.fields,body))
         case "pc01":
             from .live_guest.score import Score, CHANNELS, av
             source, = Transfer(doc.plan,doc.payload).to_sparse()

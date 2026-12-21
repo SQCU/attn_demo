@@ -18,7 +18,7 @@ from src.artifact_publication import file_sha256, write_json_atomic
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates, fit_parametric_chirplets,
     evaluate_parametric_chirplets, encode_chirplet_description, decode_chirplet_description,
-    chirplet_description_tokens, chirplet_tokens_description,
+    tokenize, decode_tokens,
 )
 from src.data.dataset_service import DatasetBlobDescriptor, make_dataset_descriptor, publish_dataset_descriptor
 
@@ -75,30 +75,28 @@ def main():
                     descriptions.append((source, payload, geometry["temporal_rank"], 0, metrics))
             for source, payload, temporal_rank, law, metrics in descriptions:
                 decoded = decode_chirplet_description(payload, device="cuda")
-                p, c, r = decoded.parameters, decoded.chart.channels, decoded.chart.rank
-                order = (p[:, -2 * c:].square().sum(-1) * (2 * p[:, r:2 * r].sum(-1)).exp()).argsort(descending=True, stable=True)
-                normalized = (p - decoded.chart.lower) / (decoded.chart.upper - decoded.chart.lower)
-                ordered = encode_chirplet_description(normalized[order], decoded.chart, decoded.extents,
-                    bits=8, auxiliary_time_sigma=decoded.auxiliary_time_sigma, displayed_time=decoded.displayed_time)
-                tokens = chirplet_description_tokens(ordered, temporal_rank=temporal_rank, presentation_law=law)
-                recovered = chirplet_tokens_description(tokens)
+                # Preserve the input slots. Low bits must not affect the order
+                # in which the reader sees the coarse parameters.
+                r = decoded.chart.rank
+                tokens = tokenize(payload,"chp",temporal_rank=temporal_rank,presentation_law=law)
+                recovered = decode_tokens(tokens)
                 member = {"ordinal": len(members), "source": source, "anchor_ordinal": ordinal,
-                    "temporal_rank": temporal_rank, "support_rank": r, "extents": list(decoded.extents),
+                    "temporal_rank": temporal_rank, "presentation_law": law, "support_rank": r, "extents": list(decoded.extents),
                     "split": "validation" if anchor["provenance"]["media_name"] in config["heldout_media"] else "train",
                     "provenance": anchor["provenance"], "token_offset": tokens_file.tell(),
-                    "token_count": len(tokens), "description_offset": descriptions_file.tell(), "description_bytes": len(ordered),
-                    "description_sha256": hashlib.sha256(ordered).hexdigest(),
-                    "grammar_roundtrip_byte_equal": recovered.payload == ordered,
+                    "token_count": len(tokens), "description_offset": descriptions_file.tell(), "description_bytes": len(payload),
+                    "description_sha256": hashlib.sha256(payload).hexdigest(),
+                    "grammar_roundtrip_byte_equal": recovered.render() == payload,
                     "ordering": config["ordering"], **metrics}
-                tokens_file.write(tokens.astype("<u2").tobytes())
-                descriptions_file.write(ordered)
+                tokens_file.write(memoryview(tokens).cast("B"))
+                descriptions_file.write(payload)
                 members.append(member)
                 print(json.dumps(member), flush=True)
     write_json_atomic(out / "catalog.json", {"grammar": config["format"], "members": members,
         "analysis_config": config, "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()})
     blobs = tuple(DatasetBlobDescriptor(name, file_sha256(out / name), (out / name).stat().st_size)
                   for name in ("catalog.json", "tokens.bin", "descriptions.bin"))
-    publish_dataset_descriptor(out, make_dataset_descriptor("ghost_chirplet_gpt_20260930_v1", blobs))
+    publish_dataset_descriptor(out, make_dataset_descriptor("ghost_chirplet_enclosure_20261221_v1", blobs))
 
 
 if __name__ == "__main__":

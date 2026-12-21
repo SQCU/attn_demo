@@ -33,6 +33,8 @@ def summary(doc, encoded):
 
 
 def source_options(p):
+    p.add_argument("--temporal-rank",type=int,default=0)
+    p.add_argument("--presentation-law",type=int,default=0)
     p.add_argument("--sites",type=int,default=0)
     p.add_argument("--positive",type=int,default=127)
     p.add_argument("--negative",type=int,default=128)
@@ -50,7 +52,7 @@ def source_options(p):
 def parameters(args):
     return {k:getattr(args,k) for k in (
         "stride","channels","bits","rate","height","width","lanes","frames","fps",
-        "sites","positive","negative")}
+        "sites","positive","negative","temporal_rank","presentation_law")}
 
 
 def main():

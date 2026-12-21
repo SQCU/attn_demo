@@ -71,10 +71,13 @@ def chirplet_parameter_chart(rank, channels, *, minimum_scale, maximum_scale,
         torch.tensor([hi for count, _, hi in groups for _ in range(count)], device=device))
 
 
+def chirplet_field_widths(r, c):
+    return r, r, r * (r - 1) // 2, r, r * (r + 1) // 2, c, c
+
+
 def chirplet_parameter_fields(parameters, chart) -> ChirpletParameterFields:
-    r, c = chart.rank, chart.channels
     return ChirpletParameterFields(*parameters.split(
-        [r, r, r * (r - 1) // 2, r, r * (r + 1) // 2, c, c], dim=-1))
+        chirplet_field_widths(chart.rank, chart.channels), dim=-1))
 
 
 def normalized_chirplet_coordinates(extents, *, device) -> torch.Tensor:
@@ -252,14 +255,14 @@ def unpack_chirplet_unsigned_codes(payload, count, bits):
     return values.reshape(-1)[:count]
 
 
-_CHIRPLET_HEADER = struct.Struct("<4sBBBBIff")
+CHIRPLET_HEADER = struct.Struct("<4sBBBBIff")
 
 
 def encode_chirplet_description(normalized, chart, extents, *, bits,
                                residual_bits=0, auxiliary_time_sigma=0.125,
                                displayed_time=0.0):
     _, codes = quantize_chirplet_coordinates(normalized, bits, residual_bits)
-    header = _CHIRPLET_HEADER.pack(b"CHP1", chart.rank, chart.channels, bits,
+    header = CHIRPLET_HEADER.pack(b"CHP1", chart.rank, chart.channels, bits,
                                  residual_bits, len(normalized), auxiliary_time_sigma, displayed_time)
     header += np.asarray(extents, dtype="<u4").tobytes()
     header += torch.stack((chart.lower, chart.upper)).cpu().numpy().astype("<f4").tobytes()
@@ -270,9 +273,9 @@ def encode_chirplet_description(normalized, chart, extents, *, bits,
 
 
 def decode_chirplet_description(payload, *, device) -> DecodedChirpletDescription:
-    _, rank, channels, bits, residual_bits, count, sigma, tau = _CHIRPLET_HEADER.unpack_from(payload)
-    field_count = 3 * rank + rank * rank + 2 * channels
-    offset = _CHIRPLET_HEADER.size
+    _, rank, channels, bits, residual_bits, count, sigma, tau = CHIRPLET_HEADER.unpack_from(payload)
+    field_count = sum(chirplet_field_widths(rank, channels))
+    offset = CHIRPLET_HEADER.size
     extents = tuple(np.frombuffer(payload, dtype="<u4", count=rank, offset=offset).tolist())
     offset += 4 * rank
     bounds = np.frombuffer(payload, dtype="<f4", count=2 * field_count, offset=offset).copy().reshape(2, field_count)

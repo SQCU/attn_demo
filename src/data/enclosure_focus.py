@@ -19,6 +19,7 @@ class Beam(NamedTuple):
     bands: tuple = ()
     text: tuple = ()
     snapshots: tuple = ()
+    slots: tuple = ()
 
 
 def _region(p,**limits):
@@ -77,6 +78,8 @@ def _requests(p,info,beam):
             for frame,byte in beam.snapshots:
                 if 0<=byte<info and frame>=0:
                     yield _region(p,snapshot=((0,frame+1),),byte=((byte,byte+1),))
+        case "CHP":
+            yield _region(p,slot=beam.slots)
         case "bytes":
             yield _region(p,site=beam.text)
 
@@ -96,7 +99,7 @@ def restrict_file(doc,beam,*,base=0,drop=None):
             sound = info.audio(doc.fields)
         case "stack":
             info = integer(doc.layout[1])
-        case "bytes":
+        case "bytes" | "chp":
             pass
         case _:
             raise ValueError("a field or byte history is required")

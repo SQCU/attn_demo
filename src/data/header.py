@@ -63,10 +63,11 @@ from __future__ import annotations
 
 from .chirplet_token_grammar import (
     CHIRPLET_TOKEN_VOCABULARY_SIZE, CHIRPLET_TOKEN_BOS, CHIRPLET_TOKEN_EOS,
-    chirplet_scalar_kinds, chirplet_description_tokens, chirplet_tokens_description,
+    chirplet_scalar_kinds, chirplet_tokens_description,
     chirplet_address_projection,
 )
 from .parametric_chirplet_codec import (
+    CHIRPLET_HEADER, chirplet_field_widths,
     ChirpletParameterChart,
     ChirpletParameterFit,
     DecodedChirpletDescription,
@@ -798,6 +799,7 @@ __all__ = [
     "task_metric_coordinate_column",
     "load_verified_frozen_epsilon_ztc_checkpoint_envelope",
     "unsigned_remainder",
+    "CHIRPLET_HEADER", "chirplet_field_widths",
     "ChirpletParameterChart",
     "ChirpletParameterFit",
     "DecodedChirpletDescription",
@@ -805,7 +807,6 @@ __all__ = [
     "CHIRPLET_TOKEN_BOS",
     "CHIRPLET_TOKEN_EOS",
     "chirplet_scalar_kinds",
-    "chirplet_description_tokens",
     "chirplet_tokens_description",
     "chirplet_address_projection",
     "chirplet_parameter_chart",
