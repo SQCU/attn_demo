@@ -1,0 +1,5 @@
+section	start	stop	site	value	IDs	address
+0	253	257	0	-284	782 777 789 768	JPEG component 0 block(y,x)=(0, 0) DCT(v,u)=(0, 0)
+1	22019	22024	44	28	1007 772 782 773 777	JPEG component 0 block(y,x)=(6, 2) DCT(v,u)=(0, 1)
+2	43918	43923	44	-48	1007 772 782 774 786	JPEG component 0 block(y,x)=(6, 2) DCT(v,u)=(0, 2)
+3	93934	93937	45	-7	1006 772 783	JPEG component 0 block(y,x)=(6, 3) DCT(v,u)=(0, 4)
