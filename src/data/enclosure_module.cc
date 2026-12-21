@@ -3,7 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <cstring>
-#include "enclosure_fields.h"
+#include "enclosure_order.h"
 #include "enclosure_neighborhoods.h"
 
 namespace py = pybind11;
@@ -13,8 +13,6 @@ using Unlock = py::gil_scoped_release;
 void bind_jpeg(py::module_&);
 
 namespace {
-struct Collector { List entries; };
-
 // Compare occupied sites in one public section. Never visit the complement
 // or allocate a join. Equality of ordinals and of their values are separate.
 std::pair<U,U> overlap(const Relation& a, const Relation& b) {
@@ -110,42 +108,47 @@ PYBIND11_MODULE(_enclosure, m) {
     })
     .def("__eq__",[](const Relation& a, const Relation& b){
       return a.entries == b.entries;
-    },py::call_guard<Unlock>())
-    .def("window",[](const Relation& r, U start, U count){
-      const auto end = r.entries.end();
-      auto p = std::lower_bound(r.entries.begin(),end,start,
-                                [](Entry e,U a){return e.site<a;});
-      if (p == end || p->site-start >= count) return py::bytearray("",0);
-      py::bytearray out(static_cast<const char*>(nullptr),count*sizeof(I));
-      char* raw = PyByteArray_AsString(out.ptr());
-      {
-        Unlock unlock;
-        std::memset(raw,0,count*sizeof(I));
-        for (;p != end && p->site-start < count; ++p)
-          std::memcpy(raw+(p->site-start)*sizeof(I),&p->value,sizeof(I));
-      }
-      return out;
-    });
+    },py::call_guard<Unlock>());
 
   py::class_<Collector>(m,"Collector")
     .def(py::init<>())
-    .def("append",[](Collector& r, U start, py::buffer integers){
-      auto b = integers.request();
-      auto p = view<uint8_t>(b);
+    .def("finish",&Collector::finish,py::call_guard<Unlock>());
+
+  py::class_<Frontier>(m,"Frontier")
+    .def(py::init<Index,Index,Index,std::vector<Frontier::Event>,U>())
+    .def_readonly("size",&Frontier::size)
+    .def("rank",&Frontier::rank)
+    .def("address",&Frontier::address)
+    .def("project",&Frontier::project,py::call_guard<Unlock>())
+    .def("import_rows",[](const Frontier& f,const Relation& r,const Index& shape) {
+      if (shape.size()!=f.end.size() || std::ranges::find(shape,0)!=shape.end())
+        throw invalid_argument("invalid source extent");
+      return f.import_rows(r,shape);
+    },py::call_guard<Unlock>())
+    .def("export_rows",[](const Frontier& f,const Relation& r,const Index& shape,Collector& c) {
+      if (shape.size()!=f.end.size()) throw invalid_argument("source rank");
+      Frontier::Export visitor{{r.entries},shape,c.entries};
+      f.run(visitor);
+    },py::call_guard<Unlock>())
+    .def("transfer",[](const Frontier& f,const Index& offset,const Index& shape,
+                       py::buffer buffer,Collector* to,const Relation* from) {
+      if (offset.size()!=f.end.size() || bool(to)==bool(from))
+        throw invalid_argument("strip rank or direction");
+      auto b=buffer.request(from!=nullptr);
+      auto bytes=view<uint8_t>(b);
+      if (bytes.size()%sizeof(I) || reinterpret_cast<uintptr_t>(b.ptr)%alignof(I))
+        throw invalid_argument("expected aligned int64 strip");
       Unlock unlock;
-      if (p.size()%sizeof(I) || (!r.entries.empty() && start <= r.entries.back().site))
-        throw invalid_argument("coefficient cover is incomplete or out of order");
-      for (size_t j = 0; j < p.size()/sizeof(I); ++j) {
-        I v;
-        std::memcpy(&v,p.data()+j*sizeof(I),sizeof(I));
-        if (v) r.entries.push_back({start+j,v});
+      std::span<I> data{static_cast<I*>(b.ptr),bytes.size()/sizeof(I)};
+      Frontier::Strip strip(offset,shape,f.lanes,data.size());
+      if (to) {
+        Frontier::Gather visitor{strip,data,to->entries};
+        f.run(visitor);
+      } else {
+        Frontier::Scatter visitor{{from->entries},strip,data};
+        f.run(visitor);
       }
-    })
-    .def("finish",[](Collector& r){
-      auto result = std::make_shared<Relation>();
-      result->entries.swap(r.entries);
-      return result;
-    },py::call_guard<Unlock>());
+    });
 
   py::class_<Session>(m,"Session")
     .def(py::init<bool,bool>())

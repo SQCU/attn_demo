@@ -8,7 +8,7 @@ from struct import pack
 import torch
 
 from src.data.header import (Description, Video, analyze_file, decode_tokens, file_reader,
-                             motion_spectrum, moving_rows, split_motion, video_fields)
+                             Point, coefficient_events, video_fields)
 from .neighborhoods import rows, table
 from .subjects import FPS, FRAMES, HEIGHT, HZ, PCM, RGB, WIDTH
 
@@ -21,7 +21,7 @@ def cost(doc):
     # Count actual digits without retaining a tape or an event per coefficient.
     io = file_reader(retain=False,trace=1,trace_last=True).write(doc)
     info = Video.read(doc.layout)
-    schedule = tuple(info.schedule(info.audio(doc.fields)))
+    schedule = tuple((s.family,s.depth,s.shape) for s in doc.plan.sections)
     c = Counter()
     previous = io.cuts[0].ids
     cuts = iter(io.cuts[1:])
@@ -103,12 +103,13 @@ def poll(root,scene):
 def one_atom(root,n):
     # An admissible coefficient description, constructed before any RGB rounding.
     info = Video(n,HEIGHT,WIDTH)
-    parts = tuple(info.schedule(info.audio(())))
+    description = Description("video",info.layout(),(),())
+    plan = description.plan
     empty, = analyze_file(b"","coefficients",sites=1).payload
-    relations = [empty]*len(parts)
-    section = next(i for i,p in enumerate(parts) if p[:2]==("M",0))
-    size,pos,neg = parts[section][2]
-    site = next(j for j in range(size) if info.address("M",0,j).endswith("channel 0 bin 2 real"))
+    relations = [empty]*len(plan.sections)
+    point = Point("M",0,(("time",0),("bin",4),("y",0),("x",0)),"real",0)
+    section,site = plan.locate(point)
+    size,pos,neg = plan.sections[section].shape
     value = round(16*info.scale*sqrt(n*WIDTH*HEIGHT))
     relations[section], = analyze_file(pack("<Qq",site,value),"coefficients",
                                       sites=size,positive=pos,negative=neg).payload
@@ -119,19 +120,10 @@ def one_atom(root,n):
     rgb,_ = video_fields(received)
     high,_ = video_fields(received,torch.arange(2*n,dtype=torch.float64)/2)
     regular,oversampled = frames(rgb),frames(high)
-    print("address",info.address("M",0,site),"value",value,"scale",info.scale)
+    print("address",next(coefficient_events(doc,io))[1],"value",value,"scale",info.scale)
     print("IDs",*io.tokens,"span",io.events[0].start,io.events[0].stop)
     print("same description",doc==received,"total",io.position[0]-1,"body",cost(received)["body"])
     print("grid",n,2*n,"coincident",torch.equal(regular,oversampled[::2]))
-    # Isolate the temporal real projection, before inverse Haar or pixel rounding.
-    base = torch.zeros(1,1,info.lanes,dtype=torch.float64)
-    delta = torch.zeros(1,1,size,dtype=torch.float64)
-    delta[0,0,site] = value/info.scale
-    signal = moving_rows(base,motion_spectrum(base,delta,n))
-    anchor,residual = split_motion(signal)
-    restored = moving_rows(anchor,motion_spectrum(anchor,residual,n))
-    print("real trajectory only",int((residual*info.scale).round().count_nonzero()),
-          "motion components after requantization","unrounded error",float((signal-restored).abs().max()))
     # Rendering is a separate map with a real projection and integer rounding.
     fitted = video(rgb,n)
     repro = fitted.encode()

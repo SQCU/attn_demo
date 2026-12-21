@@ -7,10 +7,21 @@ from resource import RUSAGE_SELF, getrusage
 from src.data.header import analyze_file, ReleaseReader, ReleaseWriter, video_fields
 
 
-def groups(n,seed):
+def groups(n,seed,availability="high"):
+    """Only the acquisition driver can introduce a new availability key."""
+    match availability:
+        case "aot":
+            yield n
+            return
+        case "low":
+            lo,hi = 63,128
+        case "high":
+            lo,hi = 3,7
+        case _:
+            raise ValueError("unknown release schedule")
     rng = Random(seed)
-    while n > 7:
-        k = rng.randint(3,min(7,n-3))
+    while n > hi:
+        k = rng.randint(lo,min(hi,n-lo))
         yield k
         n -= k
     yield n
@@ -87,8 +98,8 @@ def main():
     args.samples,rem = divmod(args.rate,args.fps)
     if rem:
         raise ValueError("use explicit per-release PCM lengths for fractional boundaries")
-    present(list(groups(args.frames,args.seed)),args)
-    present([args.frames],args)
+    for availability in ("aot","low","high"):
+        present(list(groups(args.frames,args.seed,availability)),args)
     print("maximum RSS (platform units)",getrusage(RUSAGE_SELF).ru_maxrss)
 
 

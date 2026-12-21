@@ -8,7 +8,7 @@ import numpy as np
 from src.data.live_guest import llvmwrap
 from src.data.live_guest.score import Score
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
-from src.data.header import LiveReader, VolumeReader, analyze_program
+from src.data.header import LiveReader, analyze_file, file_reader
 from tools.live_source import replay, revision, ROOT
 
 
@@ -16,10 +16,11 @@ def render_module(wire, destination, profile):
     if profile == "prism":
         reader = LiveReader(profile).read(wire)
         guest, journal = reader.guest, replay(reader)
+        score = Score.from_commands(guest,journal)
     else:
-        reader = VolumeReader().read(wire)
-        guest, journal = reader.program_inputs()
-    score = Score.from_commands(guest, journal)
+        reader = file_reader().read(wire)
+        score = Score.parse(reader.complete().render())
+        _,journal = score.execute()
     raw = score.code()
     bc = llvmwrap.build_score(raw, destination)
     recovered, message = llvmwrap.recover(bc)
@@ -37,9 +38,8 @@ def render_module(wire, destination, profile):
             i += r.length
         sender.finish()
     else:
-        fields = dict(reader.fields)
-        analyze_program(Score.from_commands(parsed.guest, output),fields)
-        sender = VolumeReader().write(reader.shape, reader.view, fields)
+        data = Score.from_commands(parsed.guest,output).code()
+        sender = analyze_file(data,"pc01").encode()
     write_bytes_atomic(destination/"canonical.wire", sender.wire)
     report = dict(llvm=llvmwrap.version(), data=revision(ROOT), guest_revision=revision(llvmwrap.ROOT),
                   module=file_sha256(bc), binary=hashlib.sha256(raw).hexdigest(), carrier_bytes=bc.stat().st_size,
@@ -59,6 +59,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--profile", choices=["prism","volume"], default="prism")
+    parser.add_argument("--profile", choices=["prism","enclosure"], default="prism")
     args = parser.parse_args()
     print(render_module(args.source.read_bytes(), args.output, args.profile))

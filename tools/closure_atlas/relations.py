@@ -41,7 +41,7 @@ def inspect(out,totals,original,full,a,b,scene,start=0,union=None):
         expected = tuple(restrict_file(original,Beam(rectangles=(s.rect,))) for s in (scene.a,scene.b))
     else:
         info = Video.read(full.layout)
-        names = tuple(k for k,_,_ in info.schedule(info.audio(full.fields)))
+        names = tuple(s.family for s in full.plan.sections)
         expected = tuple(restrict_file(original,scene.beam(key,start,info.frames),base=5)
                          for key in ("a","b"))
     views = full,a,b

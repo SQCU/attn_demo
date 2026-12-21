@@ -4,15 +4,17 @@ from __future__ import annotations
 from array import array
 from typing import NamedTuple
 
-from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, instructions, native
+from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, Commit, native
+from .enclosure_order import Axis, Product, Transfer, order
+from .enclosure_temporal import signed_bin
 from .enclosure_media import DCT, ORDER, jpeg_defaults
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .enclosure_video import Video, video_parts
 from .live_program import LIVE_BOS
-from .live_guest.wire import MAX_DEPTH, Program, parse, explicit_layout
+from .live_guest.wire import MAX_DEPTH, Program, Step, Op, parse, explicit_layout
 
 
-FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients")
+FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients","pc01")
 VARIABLE = (1<<32)-1
 
 
@@ -21,6 +23,19 @@ class Description(NamedTuple):
     layout: tuple[bytes,...]
     fields: tuple[bytes,...]
     payload: tuple | bytes | dict
+
+    @property
+    def plan(self):
+        return document_order(*self[:3])
+
+    def select(self,*,through=None,families=None):
+        """A projection of a declared field. Surviving addresses do not change."""
+        if not isinstance(self.payload,tuple):
+            raise ValueError("selection requires a finite coefficient field")
+        empty = native().Relation()
+        return self._replace(payload=tuple(
+            r if (through is None or s.depth<=through) and (families is None or s.family in families)
+            else empty for s,r in zip(self.plan.sections,self.payload,strict=True)))
 
     def encode(self,*,trace=0,trace_last=False):
         return file_reader(trace=trace,trace_last=trace_last).write(self)
@@ -80,6 +95,8 @@ def defaults(kind):
             return bytes(8),number(1)
         case "in01" | "ex01":
             return bytes(4),number(1,2)
+        case "pc01":
+            return number(1,2),bytes(4)
         case _:
             raise ValueError(f"unsupported format {kind}")
 
@@ -94,22 +111,86 @@ class Close(NamedTuple):
     kind: None = None
 
 
+def program_order(depth):
+    path = Axis.paths(depth)
+    return order((Product("P",(path,),1,("instruction",),(1,0)),))
+
+
+def instructions(depth_limit, *, arithmetic=False, path=()):
+    """The public port frontier licenses only reachable addresses.
+
+    The same plan determines depth, rank and parent as for fixed products.
+    The typed terminal is the OCaml instruction grammar. A fork opens its
+    successors only after its opcode, ports and immediate are committed.
+    """
+    leaves = (Op.ADD,Op.MUL,Op.CONST)
+    ops = (Op.SUM,Op.DIFF)+leaves
+    if not arithmetic:
+        ops += (Op.HAAR,)
+    rows,opened = {},[(0,)]
+    for i,section in enumerate(program_order(depth_limit).sections):
+        following = []
+        final = section.depth==depth_limit
+        for site,(j,) in section.licensed(opened):
+            p = j+1
+            op = yield Ask(path+(p,0),leaves if arithmetic and final else ops,"program")
+            mask = arg = 0
+            if op.fork:
+                masks = (3,) if arithmetic else ((0,) if final else range(4))
+                mask = yield Ask(path+(p,2),masks,"route")
+            if op.immediate:
+                arg = yield Ask(path+(p,1),range(-32768,32768),"program")
+            rows[p] = Step(op,arg,mask)
+            yield Commit(i,site,rows[p])
+            following.extend((c-1,) for c in rows[p].children(p))
+        if not following:
+            break
+        yield f"depth {section.depth}"
+        opened = following
+    return rows
+
+
+def document_order(kind,layout,fields):
+    """Resolve one public declaration, identically at writer and reader."""
+    match kind:
+        case "jpeg":
+            roots = tuple(DCT.layout(*layout,fields).products())
+        case "pcm" | "wav":
+            roots = PCM.read(layout).products()
+        case "video":
+            info = Video.read(layout)
+            roots = (*info.products(),*info.audio(fields).products())
+        case "in01" | "ex01":
+            return program_order(MAX_DEPTH)
+        case "pc01":
+            from .live_guest.prism import CHANNELS
+            ticks = Axis.fixed("tick",integer(layout[0]))
+            field = Axis.fixed("operand",CHANNELS)
+            roots = (Product("P",(ticks,field),1,("command",),(127,128),1),)
+        case "coefficients" | "bytes" | "stack":
+            n = integer(layout[0])
+            bounds = tuple(map(integer,layout[1:])) if kind=="coefficients" else (127,128)
+            if bounds[0]>=1<<63 or bounds[1]>1<<63:
+                raise ValueError("coefficient alphabet exceeds signed 64-bit values")
+            if kind=="stack" and not integer(layout[1]):
+                raise ValueError("a stack history needs a positive byte stride")
+            roots = (Product(kind,(Axis.fixed("site",n),),1,("value",),bounds),) if n and sum(bounds) else ()
+        case _:
+            raise ValueError("literal data has no coefficient address")
+    return order(roots)
+
+
 def file_grammar(prior=None):
     """A shared prior makes a stream. It contains only the last published header."""
-    kind = yield Ask((0,),FORMATS if prior is None else (None,)+FORMATS,"layout")
+    kind = yield (Ask((0,),FORMATS,"file") if prior is None
+                  else Ask((0,),(None,)+FORMATS,"release"))
     if kind is None:
         return Close()
     previous = prior if prior is not None and prior.kind == kind else Prior()
     base = previous.layout or defaults(kind)
     layout = yield Metadata((1,),base,(VARIABLE,) if kind == "jpeg" else ())
     fields = ()
-    labels = (kind,)
     match kind:
-        case "coefficients":
-            extent,positive,negative = map(integer,layout)
-            if positive >= 1<<63 or negative > 1<<63:
-                raise ValueError("coefficient alphabet exceeds signed 64-bit values")
-            shape = ((extent,positive,negative),) if extent and positive+negative else ()
         case "in01" | "ex01":
             yield "header"
             rows = yield from instructions(MAX_DEPTH,path=(3,))
@@ -125,35 +206,24 @@ def file_grammar(prior=None):
             bounds = tuple(VARIABLE if tag in (0xff,0xd9) else 65533 for tag in order)
             bounds += (VARIABLE,)*(len(inherited)-len(order))
             fields = yield Metadata((2,),inherited,bounds)
-            shape = DCT.layout(*layout,fields).shape
-            labels = tuple(f"DCT through {k}×{k}" for k in (1,2,4,8))
         case "pcm" | "wav":
             info = PCM.read(layout)
             if kind == "wav":
                 inherited = previous.fields if layout == previous.layout else info.defaults()
                 fields = yield Metadata((2,),inherited,
                                         (0,VARIABLE,VARIABLE,VARIABLE,0,VARIABLE))
-            shape = info.shape
-            labels = tuple(f"audio {d}" for d in range(len(shape)))
         case "video":
             info = Video.read(layout)
             if info.audio_frames:
                 fields = yield Metadata((2,),previous.fields or PCM(0).layout()[1:])
-            parts = tuple(info.schedule(info.audio(fields)))
-            shape = tuple(dims for _,_,dims in parts)
-            names = {"I":"image","M":"motion","A":"audio"}
-            labels = tuple(f"{names[k]} {d}" for k,d,_ in parts)
         case "text":
             yield "header"
             text = yield Literal((3,),integer(layout[0]))
             return Description(kind,layout,fields,text)
-        case "bytes" | "stack":
-            if kind == "stack" and not integer(layout[1]):
-                raise ValueError("a stack history needs a positive byte stride")
-            n = integer(layout[0])
-            shape = ((n,127,128),) if n else ()
+    plan = document_order(kind,layout,fields)
     yield "header"
-    payload = yield Sections((3,),shape,labels)
+    payload = yield Sections((3,),tuple(s.shape for s in plan.sections),
+                             tuple(s.label for s in plan.sections))
     return Description(kind,layout,fields,payload)
 
 
@@ -231,6 +301,13 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
                  height=0,width=0,lanes=3,frames=0,fps=50,
                  sites=0,positive=127,negative=128):
     match kind:
+        case "pc01":
+            from .live_guest.score import Score, CHANNELS
+            score = Score.parse(data)
+            header = kind,(number(score.duration,2),bytes(score.guest)),()
+            pairs = array("q",(x for t,f,v in score.instructions for x in (t*CHANNELS+f,v)))
+            source = native().Relation(memoryview(pairs).cast("B"))
+            return Description(*header,Transfer(document_order(*header)).from_sparse((source,)))
         case "coefficients":
             layout = tuple(number(n,8) for n in (sites,positive,negative))
             records = native().Relation(data)
@@ -248,17 +325,24 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             return Description(kind,layout,fields,program.rows)
         case "jpeg":
             order,fields,coefficients = native().jpeg_fields(data)
-            dct = DCT.layout(order,fields)
-            return Description(kind,(order,),tuple(fields),dct.analyze(coefficients))
+            header = kind,(order,),tuple(fields)
+            return Description(*header,Transfer(document_order(*header)).from_sparse(coefficients))
         case "pcm" | "wav":
             if kind == "wav":
                 info,fields,samples = wave_parts(data)
             else:
                 info,fields,samples = raw_pcm(data,channels,bits,rate),(),data
-            return Description(kind,info.layout(),fields,info.analyze(samples))
+            header = kind,info.layout(),fields
+            transfer = Transfer(document_order(*header))
+            info.analyze(samples,transfer)
+            return Description(*header,transfer.finish())
         case "video":
-            info,fields,payload = video_parts(data,height,width,lanes,frames,fps,channels,bits,rate)
-            return Description(kind,info.layout(),fields,payload)
+            info,fields,sound = video_parts(data,height,width,lanes,frames,fps,channels,bits,rate)
+            header = kind,info.layout(),fields
+            transfer = Transfer(document_order(*header))
+            info.analyze(data[:info.pixels],transfer)
+            sound.analyze(data[info.pixels:],transfer)
+            return Description(*header,transfer.finish())
         case "text":
             if isinstance(data,str):
                 data = data.encode("utf-8")
@@ -279,6 +363,12 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
 
 def synthesize_file(doc):
     match doc.kind:
+        case "pc01":
+            from .live_guest.score import Score, CHANNELS, av
+            source, = Transfer(doc.plan,doc.payload).to_sparse()
+            pairs = iter(memoryview(source.packed()).cast("q"))
+            commands = tuple((*divmod(i,CHANNELS),v) for i,v in zip(pairs,pairs))
+            return Score(av.Guest(*doc.layout[1]),integer(doc.layout[0]),commands).code()
         case "coefficients":
             return bytes(doc.payload[0].packed()) if doc.payload else b""
         case "in01" | "ex01":
@@ -288,10 +378,10 @@ def synthesize_file(doc):
                 return program.implicit()
             return program.table(array("Q",doc.fields[0]))
         case "jpeg":
-            dct = DCT.layout(*doc.layout,doc.fields)
-            return native().jpeg_pack(*doc.layout,doc.fields,dct.synthesize(doc.payload))
+            rows = Transfer(doc.plan,doc.payload).to_sparse()
+            return native().jpeg_pack(*doc.layout,doc.fields,list(rows))
         case "pcm" | "wav":
-            samples = PCM.read(doc.layout).synthesize(doc.payload)
+            samples = PCM.read(doc.layout).synthesize(Transfer(doc.plan,doc.payload))
             return samples if doc.kind == "pcm" else wave_bytes(doc.fields,samples)
         case "video":
             return b"".join(video_fields(doc))
@@ -308,37 +398,64 @@ def synthesize_file(doc):
 def video_fields(doc,positions=None):
     """Return full-frame bytes and PCM separately, with optional real image times."""
     info = Video.read(doc.layout)
-    return info.synthesize(doc.payload,info.audio(doc.fields),positions)
+    data = Transfer(doc.plan,doc.payload)
+    return info.synthesize(data,positions),info.audio(doc.fields).synthesize(data)
+
+
+class Neighborhood(NamedTuple):
+    point: object
+    serial: tuple
+    enclosure: tuple
+    mixed: tuple
+    semantic: tuple
+
+
+def engram_keys(doc,encoded,ids=None,*,history=()):
+    """Prehash keys after each traced commitment, usable for the next digit.
+
+    For subsequent releases pass the actual publication (no virtual BOS)
+    and the last two public IDs of the preceding release as history.
+    """
+    if ids is None:
+        ids = encoded.tokens
+    virtual = encoded.position[0]-len(ids)
+    plan = doc.plan
+    for event in encoded.events:
+        if event.start==event.stop:
+            continue
+        section = plan.sections[event.section]
+        point = section.point(event.site)
+        parent,role = section.context(event.site)
+        if point.component=="instruction":
+            p = point.coordinates[0][1]+1
+            if p>1:
+                parent += (doc.payload[p//2],)
+        stop = event.stop-virtual
+        suffix = tuple(ids[max(0,stop-3):stop])
+        if len(suffix)<3:
+            suffix = (tuple(history[-2:])+suffix)[-3:]
+        digit = suffix[-1]
+        yield event,Neighborhood(point,suffix,(parent,role,digit),
+                                 (parent,*suffix[::2]),(parent,role,event.value))
 
 
 def coefficient_events(doc,encoded):
-    """Resolve a bounded native trace using exactly the decoded layout."""
+    """Display the same addresses that the canonical traversal inverted."""
     if not encoded.events:
         return
-    if doc.kind == "jpeg":
-        dct = DCT.layout(*doc.layout,doc.fields)
-    if doc.kind == "video":
-        info = Video.read(doc.layout)
-        pcm = info.audio(doc.fields)
-        schedule = tuple(info.schedule(pcm))
-    if doc.kind in ("pcm","wav"):
-        pcm = PCM.read(doc.layout)
-    for e in encoded.events:
-        d,j = e.section,e.site
-        match doc.kind:
-            case "jpeg":
-                label = dct.address(d,j)
-            case "pcm" | "wav":
-                label = pcm.label(d,j)
-            case "video":
-                k,level,_ = schedule[d]
-                label = pcm.label(level,j) if k == "A" else info.address(k,level,j)
-            case "stack":
-                t,b = divmod(j,integer(doc.layout[1]))
-                label = f"snapshot {t} byte {b} XOR"
-            case _:
-                label = f"{doc.kind} site {j}"
-        yield e,label
+    plan = doc.plan
+    for event in encoded.events:
+        p = plan.sections[event.section].point(event.site)
+        coords = dict(p.coordinates)
+        if "bin" in coords:
+            coords["bin"] = signed_bin(coords["bin"])
+        if "port" in coords:
+            coords["port"] = bin(coords["port"]+1)[3:] or "root"
+        if doc.kind=="stack":
+            t,b = divmod(coords["site"],integer(doc.layout[1]))
+            coords = dict(snapshot=t,byte=b)
+        label = " ".join(f"{k} {v}" for k,v in coords.items())
+        yield event,f"{p.family} {p.instance} {label} channel {p.channel} {p.component}"
 
 
 def coefficient_matches(left,right,a,b,*,shared_history):

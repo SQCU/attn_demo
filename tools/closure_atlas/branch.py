@@ -2,14 +2,14 @@
 from argparse import ArgumentParser
 from contextlib import ExitStack
 from pathlib import Path
-from src.data.header import ReleaseWriter, Video, coefficient_matches, file_reader
+from src.data.header import ReleaseWriter, coefficient_matches, file_reader
 from .neighborhoods import performances, rows, table
 from .subjects import FRAMES
 
 
 def branches(root,scene):
     starts = [int(row["start"]) for row in rows(root/"full.tsv")]
-    locations = {0:"first",next(t for t in starts if t>=FRAMES//2):"second half",starts[-1]:"last"}
+    locations = {0:"first",next((t for t in starts if t>=FRAMES//2),starts[-1]):"second half",starts[-1]:"last"}
     end = int(rows(root/"full.tsv")[-1]["endID"])+1
     stream = ReleaseWriter()
     with ExitStack() as stack:
@@ -24,14 +24,13 @@ def branches(root,scene):
             stream.publish(doc)
             if start not in locations:
                 continue
-            info = Video.read(doc.layout)
-            schedule = list(info.schedule(info.audio(doc.fields)))
+            schedule = doc.plan.sections
             # The other subject's sound half excludes this interval.
             key = "b" if start==0 else "a"
             beam = records[key].reader.complete()
             for selected in ("I","M","A","M9"):
-                pieces = tuple(b if selected in (family,family+str(level)) else a
-                               for (family,level,_),a,b in zip(schedule,doc.payload,beam.payload,strict=True))
+                pieces = tuple(b if selected in (s.family,s.family+str(s.depth)) else a
+                               for s,a,b in zip(schedule,doc.payload,beam.payload,strict=True))
                 version = doc._replace(payload=pieces)
                 branch = ReleaseWriter()
                 branch.prior = prior

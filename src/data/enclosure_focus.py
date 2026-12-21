@@ -1,30 +1,26 @@
-"""Projection of a finite description onto a Bricken beam.
-
-Only occupied ordinals are visited. The ordinary inverse needs no mask
-or reference image. A requested sample interval keeps its whole support.
-"""
+"""Pull an observation back to products of intervals in the public plan."""
+from typing import NamedTuple
 import torch
 
 from .enclosure_files import integer
-from .enclosure_media import DCT, morton_blocks, pairs, relation
-from .enclosure_pcm import BLOCK, PCM
-from .enclosure_video import Video, expand_layer, layers
+from .enclosure_media import DCT
+from .enclosure_pcm import PCM
+from .enclosure_temporal import signed_bin
+from .enclosure_video import Video
 
 
-def _retain(rows, protected, drop):
-    if drop is None:
-        return relation(rows[protected])
-    value = rows[:,1]
-    reduced = value.sign()*((value.abs() >> drop) << drop)
-    value.copy_(torch.where(protected,value,reduced))
-    return relation(rows[value != 0])
+class Beam(NamedTuple):
+    """Half-open regions in the observation, local to its release.
 
-
-def _rectangles(y0,x0,y1,x1,beam):
-    mask = torch.zeros_like(y0,dtype=torch.bool)
-    for a,b,c,d in beam.rectangles:
-        mask |= (y0 < c) & (x0 < d) & (y1 > a) & (x1 > b)
-    return mask
+    A motion request accepts (first,stop) or (first,stop,y0,x0,y1,x1).
+    Frequency requests use (window,signed start,signed stop).
+    """
+    rectangles: tuple = ()
+    motion: tuple = ()
+    sound: tuple = ()
+    bands: tuple = ()
+    text: tuple = ()
+    snapshots: tuple = ()
 
 
 def haar_support(coordinates,n):
@@ -44,89 +40,88 @@ def haar_support(coordinates,n):
     return lower,upper
 
 
-def _visual(rows,info,depth,lanes,beam,drop):
-    masks = []
-    for y,x,_,_ in expand_layer(rows,layers(info.height,info.width)[depth],lanes):
-        y0,y1 = haar_support(y,info.height)
-        x0,x1 = haar_support(x,info.width)
-        masks.append(_rectangles(y0,x0,y1,x1,beam))
-    return _retain(pairs(rows),torch.cat(masks),drop)
+def _region(p,**limits):
+    return tuple(limits.get(a.name,((a.first,a.last),)) for a in p.axes)
 
 
-def _jpeg(rows,info,depth,beam,drop):
-    table = pairs(rows)
-    roots = info.roots
-    block = (table[:,0]+info.edges[depth])%roots[-1]
-    height = max(h for h,_ in info.planes)
-    width = max(w for _,w in info.planes)
-    keep = torch.zeros_like(block,dtype=torch.bool)
-    for start,end,plane in zip(roots,roots[1:],info.planes):
-        h,w = plane
-        selected = (block>=start) & (block<end)
-        b = morton_blocks(block[selected]-start,plane,True)
-        sy,sx = height//h,width//w
-        top,left = (b//w)*8*sy,(b%w)*8*sx
-        # Include the adjacent sample used by interpolating chroma upsampling.
-        dy,dx = sy if sy > 1 else 0,sx if sx > 1 else 0
-        keep[selected] = _rectangles(top-dy,left-dx,top+8*sy+dy,left+8*sx+dx,beam)
-    return _retain(table,keep,drop)
+def _space(p,rect):
+    y,x = p.axes[-2:]
+    a,b,c,d = rect
+    return dict(y=y.intersecting(a,c),x=x.intersecting(b,d))
 
 
-def _sound(rows,sound,depth,beam,drop):
-    table = pairs(rows)
-    t,f,_ = sound.address(table[:,0]+sound.edges[depth])
-    keep = torch.zeros_like(t,dtype=torch.bool)
-    for start,end in beam.sound:
-        keep |= (t*BLOCK < end) & ((t+1)*BLOCK > start)
-    for block,lo,hi in beam.bands:
-        keep |= (t == block) & ((f == 0) | ((f >= lo) & (f < hi)))
-    return _retain(table,keep,drop)
+def _time(p,clock,start,stop):
+    t = p.axes[0]
+    return t.intersecting(start//clock.span,(stop+clock.span-1)//clock.span)
+
+
+def _requests(p,info,beam):
+    """Source semantics stop here. Only interval products reach the walk."""
+    match p.family:
+        case "I" | "M":
+            for rect in beam.rectangles:
+                yield _region(p,**_space(p,rect))
+            for lo,hi,*rect in beam.motion:
+                if hi<=max(0,lo) or lo>=info.frames:
+                    continue
+                limits = _space(p,rect) if rect else {}
+                if p.family=="M":
+                    limits["time"] = _time(p,info.time,lo,hi)
+                yield _region(p,**limits)
+        case "DCT":
+            # Chroma reconstruction can also use the adjacent sample.
+            h,w = info.planes[p.instance]
+            sy = max(a for a,_ in info.planes)//h
+            sx = max(b for _,b in info.planes)//w
+            dy,dx = sy if sy>1 else 0,sx if sx>1 else 0
+            for a,b,c,d in beam.rectangles:
+                yield _region(p,block_y=(((a-dy)//(8*sy) if a>=dy else 0,
+                                          (c+dy+8*sy-1)//(8*sy)),),
+                                block_x=(((b-dx)//(8*sx) if b>=dx else 0,
+                                          (d+dx+8*sx-1)//(8*sx)),))
+        case "A":
+            for lo,hi in beam.sound:
+                if hi>max(0,lo) and lo<info.frames:
+                    yield _region(p,time=_time(p,info.time,lo,hi))
+            for window,lo,hi in beam.bands:
+                t,f = p.axes
+                ranks = {i for i in range(f.ends[-1]) if lo<=signed_bin(i)<hi}
+                ranks.update(i>>d for i in tuple(ranks) for d in range(1,i.bit_length()+1))
+                yield _region(p,time=t.intersecting(window,window+1),
+                              bin=tuple((i,i+1) for i in sorted(ranks)))
+        case "stack":
+            for frame,byte in beam.snapshots:
+                if 0<=byte<info:
+                    yield _region(p,site=tuple((j,j+1) for j in
+                        range(byte,min((frame+1)*info,p.axes[0].last),info)))
+        case "bytes":
+            yield _region(p,site=beam.text)
 
 
 def restrict_file(doc,beam,*,base=0,drop=None):
-    """Keep through 'base' globally and full selected supports at every depth.
-
-    By default omit all other detail. With 'drop', clear that many low
-    magnitude bits outside the closure and omit any resulting zero.
-    """
-    if drop is not None and drop < 0:
+    """Take the union with the shared coarse cut. Only occupied sites are visited."""
+    if drop is not None and drop<0:
         raise ValueError("negative precision reduction")
-    if beam.coefficients or beam.through >= 0:
-        raise ValueError("named live-capture addresses require restrict_volume")
-    rows = []
+    sound = info = None
     match doc.kind:
         case "jpeg":
             info = DCT.layout(*doc.layout,doc.fields)
-            for d,r in enumerate(doc.payload):
-                rows.append(r if d<=base else _jpeg(r,info,d,beam,drop))
-        case "wav" | "pcm":
-            info = PCM.read(doc.layout)
-            for d,r in enumerate(doc.payload):
-                rows.append(r if d<=base else _sound(r,info,d,beam,drop))
+        case "pcm" | "wav":
+            sound = PCM.read(doc.layout)
         case "video":
             info = Video.read(doc.layout)
             sound = info.audio(doc.fields)
-            for r,(name,d,_) in zip(doc.payload,info.schedule(sound)):
-                if d<=base:
-                    rows.append(r)
-                elif name == "A":
-                    rows.append(_sound(r,sound,d,beam,drop))
-                else:
-                    width = info.lanes*(1 if name == "I" else 2*info.frames-1)
-                    rows.append(_visual(r,info,d,width,beam,drop))
-        case "stack" | "bytes":
-            for r in doc.payload:
-                table = pairs(r)
-                pos = table[:,0]
-                keep = torch.zeros_like(pos,dtype=torch.bool)
-                if doc.kind == "stack":
-                    stride = integer(doc.layout[1])
-                    for frame,byte in beam.snapshots:
-                        keep |= (pos//stride<=frame) & (pos%stride==byte)
-                else:
-                    for start,end in beam.text:
-                        keep |= (pos>=start) & (pos<end)
-                rows.append(_retain(table,keep,drop))
+        case "stack":
+            info = integer(doc.layout[1])
+        case "bytes":
+            pass
         case _:
-            raise ValueError("a coefficient or change relation is required")
+            raise ValueError("a field or byte history is required")
+    rows = []
+    for s,r in zip(doc.plan.sections,doc.payload,strict=True):
+        if not r or (s.depth<=base and s.family not in ("stack","bytes")):
+            rows.append(r)
+        else:
+            requests = tuple(_requests(s.product,sound if s.family=="A" else info,beam))
+            rows.append(s.frontier.project(r,requests,64 if drop is None else min(64,drop)))
     return doc._replace(payload=tuple(rows))

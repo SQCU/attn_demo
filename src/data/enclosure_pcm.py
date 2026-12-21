@@ -7,12 +7,8 @@ from typing import NamedTuple
 import torch
 
 from .dataset_service import cpu_tensor_byte_view
-from .enclosure_media import pairs, partition
-from .field_volume import AUDIO_RATE
-from .finite_axes import analyze_blocks, synthesize_blocks
+from .enclosure_temporal import AUDIO_RATE, Lattice
 
-BLOCK = 256
-SCALE = 32
 FMT = Struct("<HHIIHH")
 LE32 = Struct("<I")
 PCM_GUID = bytes.fromhex("0100000000001000800000aa00389b71")
@@ -40,27 +36,15 @@ class PCM(NamedTuple):
     def samples(self):
         return self.frames*self.channels
 
-    def groups(self):
-        # Each input is independent. The last block keeps its actual extent.
-        full,tail = divmod(self.frames,BLOCK)
-        if full:
-            yield 0,full,BLOCK
-        if tail:
-            yield full,1,tail
-
     @property
-    def edges(self):
-        full,tail = divmod(self.frames,BLOCK)
-        n = min(self.frames,BLOCK)
-        bounds = [0]+[1<<i for i in range((n-1).bit_length())] if n else []
-        return tuple(2*self.channels*(k*full+min(k,tail)) for k in bounds+[n])
+    def time(self):
+        return Lattice(self.frames,AUDIO_RATE)
 
-    @property
-    def shape(self):
-        # Cauchy-Schwarz bound per real/imaginary lane before rounding.
-        radius = (1 << (self.bits-1))*16*SCALE
-        edges = self.edges
-        return tuple((b-a,radius,radius) for a,b in zip(edges,edges[1:]))
+    def products(self):
+        if not self.frames:
+            return ()
+        radius = (1 << (self.bits-1))*self.time.scale**2
+        return tuple(self.time.products("A",(),self.channels,radius))
 
     def defaults(self):
         size = self.frames*self.stride
@@ -89,64 +73,15 @@ class PCM(NamedTuple):
         raw = raw.contiguous()
         return bytes(cpu_tensor_byte_view(raw).view)
 
-    def analyze(self,data):
-        if not self.frames:
-            return ()
-        samples = self.samples_from(data)
-        full,tail = divmod(self.frames,BLOCK)
-        rows = []
-        for first,count,n in self.groups():
-            blocks = samples.narrow(0,first*BLOCK,count*n).view(count,n,self.channels)
-            coefficients = analyze_blocks(blocks,torch.tensor([n]),rates(count),1)
-            q = (torch.view_as_real(coefficients)*SCALE).round().to(torch.int64)
-            t,k,c,z = q.nonzero(as_tuple=True)
-            d = k-n//2
-            rank = 2*d.abs()-(d<0).long()
-            index = full*rank+rank.clamp_max(tail)+first+t
-            pos = 2*(self.channels*index+c)+z
-            rows.append(torch.stack((pos,q[t,k,c,z]),dim=1))
-        return partition(torch.cat(rows),self.edges)
+    def analyze(self,data,transfer):
+        if self.frames:
+            self.time.write(transfer,self.products(),(),self.samples_from(data),self.time.scale)
 
-    def address(self,ordinal):
-        """Recover block, signed frequency and real/imaginary channel lane."""
-        full,tail = divmod(self.frames,BLOCK)
-        index,lane = ordinal//(2*self.channels),ordinal%(2*self.channels)
-        last = (full+1)*tail
-        after = index >= last
-        width = full+1-after.long()
-        local = index-after.long()*last
-        t = local % width
-        rank = local//width + after.long()*tail
-        frequency = torch.where(rank%2 == 1,-((rank+1)//2),rank//2)
-        return t,frequency,lane
-
-    def label(self,depth,site):
-        t,f,lane = self.address(torch.tensor([self.edges[depth]+site]))
-        channel,z = divmod(int(lane.item()),2)
-        part = ("real","imag")[z]
-        return f"audio block {t.item()} channel {channel} bin {f.item()} {part}"
-
-    def synthesize(self,sections):
+    def synthesize(self,transfer):
         if not self.frames:
             return b""
-        # Dense samples are requested only at the inverse boundary.
-        spectrum = torch.zeros((self.frames,self.channels,2),dtype=torch.float64)
-        full,tail = divmod(self.frames,BLOCK)
-        for start,section in zip(self.edges,sections):
-            pos,value = pairs(section).unbind(1)
-            t,frequency,lane = self.address(pos+start)
-            mid = torch.where(t == full,tail//2,BLOCK//2)
-            spectrum[t*BLOCK+mid+frequency,lane//2,lane%2] = value.double()/SCALE
-        frames = []
-        for first,count,n in self.groups():
-            block = spectrum.narrow(0,first*BLOCK,count*n).view(count,n,self.channels,2)
-            x = synthesize_blocks(torch.view_as_complex(block),torch.tensor([n]),rates(count),1)
-            frames.append(x.reshape(-1,self.channels))
-        return self.sample_bytes(torch.cat(frames))
-
-
-def rates(count):
-    return torch.full((count,1),AUDIO_RATE,dtype=torch.int64)
+        values = self.time.read(transfer,self.products(),(),(self.channels,),self.time.scale)
+        return self.sample_bytes(values)
 
 
 def integer_pcm(frames,channels,bits,rate):

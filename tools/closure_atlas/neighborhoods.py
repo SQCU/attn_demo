@@ -12,7 +12,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import NamedTuple
 
-from src.data.header import ReleaseReader, Video, coefficient_matches, file_reader
+from src.data.header import ReleaseReader, coefficient_matches, file_reader
 from .subjects import SELECTIONS
 
 COUNTS = "leftSites rightSites common prefixSites value spelling last serial2 serial3 serial4 mixed3 before3".split()
@@ -83,11 +83,7 @@ def observe(root,scene):
         costs = table(stack,root/"section-costs.tsv","scene kind view frame part level possible occupied ids")
         for kind,start,records in performances(root,stack):
             doc = records["full"].reader.complete()
-            if kind=="movie":
-                info = Video.read(doc.layout)
-                parts = list(info.schedule(info.audio(doc.fields)))
-            else:
-                parts = [("DCT",n,None) for n in (1,2,4,8)]
+            parts = [(s.family,s.depth,s.shape) for s in doc.plan.sections]
             for view,rec in records.items():
                 last = rec.reader.cuts[0].ids
                 cuts = iter(rec.reader.cuts[1:])

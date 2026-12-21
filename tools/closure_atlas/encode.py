@@ -72,6 +72,8 @@ def main():
     cli.add_argument("pcm",type=Path)
     cli.add_argument("dest",type=Path)
     cli.add_argument("--still",type=Path,help="independently exported JPEG at the chosen moment")
+    cli.add_argument("--availability",choices=("aot","low","high"),default="aot",
+                     help="one complete buffer or simulated 63–128 / 3–7 frame releases")
     args = cli.parse_args()
     now = perf_counter()
     scene = SCENES[args.number-1]
@@ -88,7 +90,8 @@ def main():
             video.seek(0)
         (args.dest/"input.jpg").write_bytes(original)
         jpeg(original,scene,args.dest)
-        counts = movie(video,audio,scene,groups(FRAMES,300+args.number),args.dest)
+        lengths = groups(FRAMES,300+args.number,args.availability)
+        counts = movie(video,audio,scene,lengths,args.dest)
     print("digits including horizon",counts,"elapsed",round(perf_counter()-now,3))
 
 

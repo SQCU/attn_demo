@@ -43,13 +43,15 @@ def still(src,dest):
         out = table(f)
         out.writerow(("kind","endID","wireBytes","sites","digits"))
         previous = 1
-        for cut in written.cuts:
+        occupied = [(s,r) for s,r in zip(doc.plan.sections,doc.payload,strict=True) if r]
+        parts = iter(occupied)
+        for i,cut in enumerate(written.cuts):
             group = cut.kind
             n = 0
             if group.startswith("DCT"):
-                k = int(group.split("×")[-1]).bit_length()-1
-                n = len(doc.payload[k])
-                if k<3 and dest.name=="full":
+                section,rows = next(parts)
+                n,k = len(rows),section.depth
+                if k<3 and dest.name=="full" and (i==len(occupied) or occupied[i][0].depth!=k):
                     r = file_reader(retain=False).consume(memoryview(ids)[1:cut.ids])
                     coarse = file_prefix(r).baseline()
                     (dest.parent/(levels[k]+".jpg")).write_bytes(coarse.render())
@@ -94,8 +96,8 @@ def movie(src,dest):
                 p = tx.publish(doc)
                 again.update(memoryview(p.tokens).cast("B"))
                 sites = dict(I=0,M=0,A=0)
-                for r,(kind,depth,_) in zip(doc.payload,info.schedule(audio)):
-                    sites[kind] += len(r)
+                for r,section in zip(doc.payload,doc.plan.sections,strict=True):
+                    sites[section.family] += len(r)
                 h = cursor.header_counts
                 end = ids+len(p.tokens)
                 stats.writerow((instants,info.frames,info.audio_frames,ids+int(count==0),end,

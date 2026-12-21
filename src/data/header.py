@@ -84,14 +84,15 @@ from .parametric_chirplet_codec import (
 
 from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
 from .enclosure import (
-    Ask, Next, EnclosureReader, changes, sibling_facts, siblings, records, instructions,
+    Ask, Next, EnclosureReader, changes, sibling_facts, siblings, records,
 )
 from .enclosure_files import (
     Description, FilePrefix, file_reader, file_prefix, analyze_file, synthesize_file,
     tokenize, decode_tokens, detokenize, video_fields, ReleaseReader, ReleaseWriter,
-    coefficient_events, coefficient_matches,
+    coefficient_events, coefficient_matches, instructions, engram_keys, Neighborhood,
 )
-from .enclosure_focus import haar_support, restrict_file
+from .enclosure_focus import Beam, haar_support, restrict_file
+from .enclosure_order import Axis, Point, Product, order
 from .enclosure_pcm import PCM, wave_parts
 from .enclosure_video import Video
 from .finite_axes import (
@@ -99,14 +100,6 @@ from .finite_axes import (
     analyze_spatial_axes, synthesize_spatial_axes,
 )
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
-from .field_volume import (
-    Aperture, View, VolumeReader, Beam, restrict_volume,
-    analyze_bytes, synthesize_bytes, analyze_memory, synthesize_memory,
-    analyze_program, analyze_text, synthesize_text, visual_leaves,
-    analyze_visual, analyze_sound, analyze_registers,
-    synthesize_visual, synthesize_sound, synthesize_registers, motion_at,
-    split_motion, motion_spectrum, moving_rows,
-)
 
 # Keep the finite-description grammars importable on a CPU or Metal host.
 # The fused basis pipeline imports Triton even for its type declarations.
@@ -488,16 +481,11 @@ __all__ = [
     "instructions", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
     "restrict_file", "haar_support", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
-    "coefficient_events", "coefficient_matches",
+    "coefficient_events", "coefficient_matches", "engram_keys", "Neighborhood",
+    "Beam", "Axis", "Point", "Product", "order",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "analyze_blocks", "synthesize_blocks", "analyze_spatial_axes", "synthesize_spatial_axes",
     "ScheduleCursor",
-    "Aperture", "View", "VolumeReader", "Beam", "restrict_volume",
-    "analyze_bytes", "synthesize_bytes", "analyze_memory", "synthesize_memory",
-    "analyze_program", "analyze_text", "synthesize_text", "visual_leaves",
-    "analyze_visual", "analyze_sound", "analyze_registers",
-    "synthesize_visual", "synthesize_sound", "synthesize_registers", "motion_at",
-    "split_motion", "motion_spectrum", "moving_rows",
     "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",

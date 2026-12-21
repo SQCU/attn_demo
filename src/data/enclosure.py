@@ -10,7 +10,7 @@ from itertools import combinations
 from typing import NamedTuple
 
 from .live_program import Cut
-from .live_guest.wire import Op, Step
+
 
 
 class Next(NamedTuple):
@@ -95,7 +95,13 @@ class Event(NamedTuple):
     start: int
     stop: int
     site: int
-    value: int
+    value: object
+
+
+class Commit(NamedTuple):
+    section: int
+    site: int
+    value: object
 
 
 class Literal(NamedTuple):
@@ -119,6 +125,10 @@ class EnclosureReader:
         self.cuts = []
         self._lookup = None
         self.published = {}
+        self._commits = []
+        self._last = None
+        self._start_id = 1
+        self._seen = 0
 
     def _start(self, source=None):
         if self._io is None:
@@ -132,6 +142,11 @@ class EnclosureReader:
 
     def _cut(self, name):
         self._io.cut()
+        self._start_id = self._io.position[0]
+        if self._last is not None:
+            self._commits.append(self._last)
+            self._last = None
+        self._seen = 0
         self.cuts.append(Cut(name,0,*self._io.position))
 
     def _resume(self):
@@ -152,8 +167,19 @@ class EnclosureReader:
                 self.published[q.path] = answer
             try:
                 q = self.grammar.send(answer)
-                while isinstance(q,str):
-                    self._cut(q)
+                while isinstance(q,(str,Commit)):
+                    if isinstance(q,str):
+                        self._cut(q)
+                    else:
+                        stop = io.position[0]
+                        if self._seen<self._trace or self._trace_last:
+                            e = Event(q.section,self._start_id,stop,q.site,q.value)
+                            if self._seen<self._trace:
+                                self._commits.append(e)
+                            else:
+                                self._last = e
+                        self._seen += 1
+                        self._start_id = stop
                     q = self.grammar.send(None)
             except StopIteration as done:
                 self._cut("end")
@@ -167,6 +193,8 @@ class EnclosureReader:
                     rank = q.domain.index(self._lookup(q)) if write and n > 1 else 0
                     match q.label:
                         case "text": role = 0
+                        case "file": role = 480
+                        case "release": role = 496
                         case "layout": role = 256
                         case "support" | "route": role = 512
                         case _: role = 768
@@ -265,7 +293,7 @@ class EnclosureReader:
 
     @property
     def events(self):
-        return tuple(Event(*e) for e in self._start().trace)
+        return tuple(self._commits)+tuple(Event(*e) for e in self._start().trace)
 
     def complete(self):
         if self.pending is not None:
@@ -308,30 +336,3 @@ def records(count):
         return dict(fields=fields,value=value)
 
     return (yield from changes((),count,enter=record))
-
-
-def instructions(depth_limit, *, arithmetic=False, path=()):
-    """Each opcode opens its own operands. The frontier supplies every address."""
-    leaves = (Op.ADD,Op.MUL,Op.CONST)
-    ops = (Op.SUM,Op.DIFF)+leaves
-    if not arithmetic:
-        ops += (Op.HAAR,)
-    rows, level = {}, [1]
-    for depth in range(depth_limit+1):
-        children = []
-        for p in level:
-            allowed = leaves if arithmetic and depth == depth_limit else ops
-            op = yield Ask(path+(p,0),allowed,"program")
-            mask = arg = 0
-            if op.fork:
-                masks = (3,) if arithmetic else ((0,) if depth == depth_limit else range(4))
-                mask = yield Ask(path+(p,2),masks,"route")
-            if op.immediate:
-                arg = yield Ask(path+(p,1),range(-32768,32768),"program")
-            rows[p] = Step(op,arg,mask)
-            children.extend(rows[p].children(p))
-        if not children:
-            break
-        yield f"depth {depth}"
-        level = children
-    return rows

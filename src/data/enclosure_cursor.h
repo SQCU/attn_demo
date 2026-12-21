@@ -21,7 +21,10 @@ using I = int64_t;
 using Bytes = std::string;
 using Headers = std::vector<Bytes>;
 using std::invalid_argument;
-enum Role : uint16_t { Text = 0, Layout = 256, Route = 512, Value = 768 };
+// The first layout digit carries its dialect in the high nibble of the
+// ordinary layout byte. Old (four-bit kind) files never start with E or F.
+enum Role : uint16_t { Text = 0, Layout = 256, File = 480, Release = 496,
+                       Route = 512, Value = 768 };
 constexpr uint16_t start_token = 1024;
 
 struct Flow {
@@ -89,8 +92,9 @@ struct Cursor {
   }
   void level() {
     choices = unsigned(std::min<U>(256,size));
-    width = std::bit_width(choices-1);
+    width = tagged() ? 8 : std::bit_width(choices-1);
   }
+  bool tagged() const { return offset==File || offset==Release; }
   std::pair<unsigned,unsigned> legal() const {
     if (ready()) return {0,0};
     unsigned w = width-available;
@@ -105,7 +109,7 @@ struct Cursor {
     ++id_count;
     if (retain) ids.push_back(uint16_t(offset+j));
     bits += width;
-    partial = (partial << width) | j;
+    partial = (partial << width) | (tagged() ? offset-Layout+j : j);
     fill += width;
     if (fill >= 8) {
       fill -= 8;
@@ -179,6 +183,7 @@ struct Cursor {
       available -= width;
       unsigned j = incoming>>available;
       incoming &= (1u<<available)-1;
+      if (tagged()) j-=offset-Layout;
       advance(j);
     }
     return count;

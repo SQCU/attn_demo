@@ -51,9 +51,9 @@ def observe(scene,root):
                     rgb,pcm = image.read(n*RGB),sound.read(n*PCM)
                     doc = video(rgb,n,pcm=pcm)
                     info = Video.read(doc.layout)
-                    parts = tuple(info.schedule(info.audio(doc.fields)))
+                    parts = tuple((s.family,s.depth,s.shape) for s in doc.plan.sections)
                     io = file_reader(retain=False,trace=1).write(doc)
-                    first = next(label for e,label in coefficient_events(doc,io) if parts[e.section][:2]==("M",0))
+                    first = next((label for e,label in coefficient_events(doc,io) if parts[e.section][0]=="M"),"empty")
                     previous = io.cuts[0].ids
                     digits = Counter()
                     cuts = iter(io.cuts[1:])
@@ -66,8 +66,8 @@ def observe(scene,root):
                             digits["sites"] += len(relation)
                             digits["domain"] += shape[0]
                             if d==0:
-                                digits["root"] = len(relation)
-                                digits["rootDomain"] = shape[0]
+                                digits["root"] += len(relation)
+                                digits["rootDomain"] += shape[0]
                         previous = end
                     exact = video_fields(doc)==(rgb,pcm)
                     total = io.position[0]-io.cuts[0].ids

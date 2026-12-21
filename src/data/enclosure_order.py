@@ -1,0 +1,283 @@
+"""One coefficient order for an availability class.
+
+Sources declare products, never serialized offsets.  At depth d a product
+contributes its d box minus its (d-1) box.  The same compact schedule ranks
+and unranks occupied rows, visits acquisition strips, and projects requests.
+Only the two innermost dimensions (orientation and channel) are value lanes.
+"""
+from __future__ import annotations
+
+from bisect import bisect_right
+from functools import lru_cache
+from typing import NamedTuple
+
+import torch
+
+from .dataset_service import cpu_tensor_byte_view
+from .enclosure import native
+from .finite_schedule import ScheduleCursor, dyadic_product_schedule
+
+
+class Axis(NamedTuple):
+    name: str
+    ends: tuple[int,...]
+    law: str
+    first: int = 0
+    stop: int = 0
+
+    @classmethod
+    def folded(cls,name,length):
+        """Mallat packing, including unpaired tails, with no padded leaves."""
+        widths = [length]
+        while widths[-1] > 1:
+            widths.append((widths[-1]+1)//2)
+        return cls(name,tuple(reversed(widths)),"fold")
+
+    @classmethod
+    def spectral(cls,name,length):
+        return cls(name,tuple(1<<d for d in range((length-1).bit_length()))+(length,),"band")
+
+    @classmethod
+    def fixed(cls,name,length):
+        return cls(name,(length,),"fixed")
+
+    @classmethod
+    def paths(cls,depth):
+        return cls("port",tuple((2<<d)-1 for d in range(depth+1)),"tree")
+
+    @property
+    def last(self):
+        return self.stop or self.ends[-1]
+
+    def end(self,d):
+        return max(self.first,min(self.last,self.ends[min(d,len(self.ends)-1)]))
+
+    def depth(self,x):
+        return bisect_right(self.ends,x)
+
+    def parent(self,x):
+        d = self.depth(x)
+        if not d:
+            return x
+        match self.law:
+            case "tree":
+                return (x-1)//2
+            case "band":
+                return x//2
+            case "fold":
+                # A carried unpaired tail has no contrast until it meets
+                # another child. Follow its actual enclosing support.
+                j = x-self.ends[d-1]
+                for a in range(d-1,0,-1):
+                    j //= 2
+                    k = self.ends[a-1]+j
+                    if k < self.ends[a]:
+                        return k
+                return 0
+            case _:
+                raise ValueError("undeclared parent law")
+
+    def intersecting(self,start,stop):
+        """Folded coordinate intervals influencing a half-open leaf interval."""
+        lo,hi = max(0,start),min(self.last,stop)
+        if lo>=hi:
+            return ()
+        if self.law!="fold":
+            return ((lo,hi),)
+        intervals = [(0,1)]
+        for d,(first,end) in enumerate(zip(self.ends,self.ends[1:])):
+            span = 1 << (len(self.ends)-1-d)
+            a,b = first+lo//span,min(end,first+(hi+span-1)//span)
+            if a<b:
+                intervals.append((a,b))
+        return tuple(intervals)
+
+
+class Product(NamedTuple):
+    family: str
+    axes: tuple[Axis,...]
+    channels: int
+    components: tuple[str,...]
+    bounds: tuple[int,int]
+    temporal: int = 0
+    instance: int = 0
+
+    @property
+    def storage(self):
+        return tuple(a.last-a.first for a in self.axes)+(len(self.components),self.channels)
+
+    @property
+    def levels(self):
+        return max(len(a.ends) for a in self.axes)
+
+    def point(self,xyz,component,channel):
+        return Point(self.family,self.instance,tuple(zip((a.name for a in self.axes),xyz,strict=True)),
+                     component,channel)
+
+
+class Point(NamedTuple):
+    """A semantic address, independent of offsets, gaps and acquisition strips."""
+    family: str
+    instance: int
+    coordinates: tuple[tuple[str,int],...]
+    component: str
+    channel: int
+
+
+@lru_cache(maxsize=1024)
+def _frontier(first,end,previous,temporal,width):
+    extents = torch.tensor([b-a for a,b in zip(first,end)],dtype=torch.int64)
+    schedule = dyadic_product_schedule(extents,temporal)
+    return native().Frontier(first,end,previous,ScheduleCursor(schedule).events,width)
+
+
+class Section(NamedTuple):
+    depth: int
+    ordinal: int
+    product: Product
+    first: tuple
+    end: tuple
+    previous: tuple
+
+    @property
+    def family(self):
+        return self.product.family
+
+    @property
+    def frontier(self):
+        p = self.product
+        return _frontier(self.first,self.end,self.previous,p.temporal,
+                         p.channels*len(p.components))
+
+    @property
+    def shape(self):
+        return self.frontier.size,*self.product.bounds
+
+    @property
+    def label(self):
+        return f"{self.family} {self.ordinal} {self.depth}"
+
+    def point(self,site):
+        xyz,lane = self.frontier.address(site)
+        p = self.product
+        i,c = divmod(lane,p.channels)
+        return p.point(xyz,p.components[i],c)
+
+    def context(self,site):
+        """Structural parent and local role at a committed site.
+
+        Do not key on its ordinal among retained siblings. A branch is
+        identified by the actual digit within its enclosing cell.
+        """
+        point = self.point(site)
+        enclosing,branch = [],[]
+        for axis,(_,x) in zip(self.product.axes,point.coordinates,strict=True):
+            d = axis.depth(x)
+            parent = axis.parent(x) if d==self.depth else x
+            enclosing.append((axis.name,axis.ends[-1],parent))
+            if not d or d!=self.depth:
+                digit = None
+            elif axis.law=="tree":
+                digit = (x+1)&1
+            elif axis.law=="fold":
+                digit = (x-axis.ends[d-1])&1
+            else:
+                digit = x&1
+            branch.append((axis.name,d,digit))
+        parent = (point.family,point.instance,tuple(enclosing))
+        role = (tuple(branch),point.component,point.channel)
+        return parent,role
+
+    def licensed(self,coordinates):
+        """Sparse obligations on a dynamically opened frontier."""
+        component, = self.product.components
+        return sorted((self.site(x,component,0),x) for x in coordinates)
+
+    def site(self,coordinates,component,channel):
+        p = self.product
+        if not 0<=channel<p.channels:
+            raise ValueError("channel outside product")
+        return self.frontier.rank(coordinates,p.components.index(component)*p.channels+channel)
+
+
+class Order(NamedTuple):
+    """Exactly one release. The caller, never a transform strip, advances it."""
+    roots: tuple[Product,...]
+    sections: tuple[Section,...]
+
+    def locate(self,point):
+        for i,section in enumerate(self.sections):
+            p = section.product
+            if ((point.family,point.instance)!=(p.family,p.instance) or
+                point.component not in p.components or len(point.coordinates)!=len(p.axes)):
+                continue
+            xyz = tuple(x for _,x in point.coordinates)
+            if all(a.name==name and l<=x<r for a,(name,x),l,r in
+                   zip(p.axes,point.coordinates,section.first,section.end,strict=True)) and any(
+                       x>=b for x,b in zip(xyz,section.previous)):
+                return i,section.site(xyz,point.component,point.channel)
+        raise ValueError("no such coefficient in the declared product")
+
+
+@lru_cache(maxsize=128)
+def order(roots):
+    """Stable root order is the order of the source declaration."""
+    sections = []
+    for p in roots:
+        if not 0<=p.temporal<=len(p.axes) or len(p.axes)==0:
+            raise ValueError("invalid temporal or total support rank")
+        if p.channels<=0 or not p.components or any(a.first>=a.last for a in p.axes):
+            raise ValueError("empty coefficient product")
+    for d in range(max((p.levels for p in roots),default=0)):
+        for ordinal,p in enumerate(roots):
+            first = tuple(a.first for a in p.axes)
+            end = tuple(a.end(d) for a in p.axes)
+            previous = tuple(a.end(d-1) for a in p.axes) if d else first
+            if end!=previous and all(a<b for a,b in zip(first,end)):
+                sections.append(Section(d,ordinal,p,first,end,previous))
+    return Order(roots,tuple(sections))
+
+
+class Transfer:
+    """Bind acquisition or synthesis once. Iterate strips in any physical order."""
+    def __init__(self,plan,rows=None):
+        self.plan = plan
+        self.reading = rows is not None
+        self.rows = rows if self.reading else tuple(native().Collector() for _ in plan.sections)
+        self.parts = {p:[] for p in plan.roots}
+        for section,r in zip(plan.sections,self.rows,strict=True):
+            self.parts[section.product].append((section,r))
+
+    def finish(self):
+        return tuple(r.finish() for r in self.rows)
+
+    def occupied(self,product):
+        return any(len(r) for _,r in self.parts[product])
+
+    def strip(self,product,origin,values):
+        """The last dimensions must be exactly (orientation, channel)."""
+        shape = tuple(values.shape)
+        if (values.dtype!=torch.int64 or len(shape)!=len(product.axes)+2 or
+            shape[-2:]!=product.storage[-2:] or any(
+                x<a.first or x+n>a.last for x,n,a in zip(origin,shape[:-2],product.axes,strict=True))):
+            raise ValueError("coefficient strip does not have its declared support and lanes")
+        view = cpu_tensor_byte_view(values).view
+        for section,r in self.parts[product]:
+            if self.reading and not r:
+                continue
+            if any(lo>=x+n or hi<=x for lo,hi,x,n in zip(section.first,section.end,origin,shape)):
+                continue
+            section.frontier.transfer(origin,shape[:-2],view,None if self.reading else r,
+                                      r if self.reading else None)
+
+    def from_sparse(self,planes):
+        return tuple(s.frontier.import_rows(planes[s.ordinal],s.product.storage[:-2])
+                     for s in self.plan.sections)
+
+    def to_sparse(self):
+        for p in self.plan.roots:
+            c = native().Collector()
+            for s,r in self.parts[p]:
+                if r:
+                    s.frontier.export_rows(r,p.storage[:-2],c)
+            yield c.finish()
