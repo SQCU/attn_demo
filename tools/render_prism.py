@@ -39,13 +39,13 @@ def performance(seed):
         wire,ids,cuts = publish(guest,(recorder.capture(conductor.advance(n)) for n in lengths))
         decoded,spans = replay(wire=wire)
         generated,boundaries = replay(ids=ids)
-        _,received = generated.execute()
+        trace,received = generated.execute()
         rebuilt,tokens,_ = publish(generated.guest,split_at(received,boundaries))
-        readings[name] = dict(wire=wire.hex(),tokens=ids.tolist(),spans=spans,cuts=cuts,
+        readings[name] = dict(wire=wire,tokens=ids,spans=spans,cuts=cuts,
                              byte_exact=rebuilt==wire and decoded==generated,
                              id_exact=tokens==ids and spans==boundaries==lengths,
-                             different_commands=int(np.count_nonzero(reference!=received)))
-    trace = prism.dispatch(lib, guest, received)
+                             different_commands=int(np.count_nonzero(reference!=received)),
+                             different_states=int(np.count_nonzero(source.guest!=trace)))
     return readings, guest, source, reference, trace, received
 
 
@@ -68,12 +68,24 @@ def main():
     p.add_argument("folder", type=Path)
     p.add_argument("--seed", type=int, default=816)
     p.add_argument("--stills", action="store_true")
+    p.add_argument("--score-only", action="store_true",help="stop after replaying every command and state")
     args = p.parse_args()
     folder = args.folder
     folder.mkdir(parents=True, exist_ok=False)
     readings, guest, original, reference, trace, received = performance(args.seed)
-    write_json_atomic(folder/"streams.json", readings)
-    write_bytes_atomic(folder/"score.bin", bytes.fromhex(readings["high"]["wire"]))
+    print("seed",args.seed,"guest",guest,"ticks",len(trace),"revision",revision(ROOT))
+    with (folder/"score.tsv").open("w") as log:
+        print("mode","ticks","endID","endByte",sep="\t",file=log)
+        for mode,r in readings.items():
+            write_bytes_atomic(folder/(mode+".wire"),r["wire"])
+            write_bytes_atomic(folder/(mode+".u16"),r["tokens"].tobytes())
+            for cut in r["cuts"]:
+                print(mode,*cut,sep="\t",file=log)
+            print(mode,"releases",len(r["spans"]),"digits",len(r["tokens"])-1,
+                  "bytes",len(r["wire"]),"IDs",r["id_exact"],"wire",r["byte_exact"],
+                  "command differences",r["different_commands"],"state differences",r["different_states"])
+    if args.score_only:
+        return
     with prism.Player(guest) as player, prism.Player(guest) as ref:
         show = player.play(received, trace)
         source = ref.play(reference, original.guest)
@@ -88,7 +100,7 @@ def main():
                  stereo_correlation=float(np.corrcoef(pcm.T)[0,1]), guest=guest,
                  differences={k:int(np.count_nonzero(x != y)) for k,x,y in
                               zip(prism.Performance._fields, source, show)},
-                 releases={k:dict(octets=len(v["wire"])//2, ids=len(v["tokens"])-1,
+                 releases={k:dict(octets=len(v["wire"]), ids=len(v["tokens"])-1,
                                   count=len(v["spans"]), exact_ids=v["id_exact"], exact_bytes=v["byte_exact"],
                                   errors=v["different_commands"]) for k,v in readings.items()})
     selected = [i*480+j for i in range(3) for j in (26, 133, 277, 409)]
