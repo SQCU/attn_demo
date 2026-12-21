@@ -4,7 +4,8 @@ from functools import partial
 from src.data.header import (
     Alphabet, EnclosureReader, changes, instructions, records, sibling_facts, siblings,
 )
-from src.data.live_guest.wire import Op, Step
+from src.data.live_guest.wire import Op, Step, Program
+from tools.enclosure_observe import observe
 
 
 def walk(title, grammar, facts):
@@ -30,9 +31,12 @@ def main():
     walk("shared route", partial(siblings,10,route), facts)
     walk("metadata binds value range", partial(records,6),
          {1:dict(fields={},value=0),4:dict(fields={0:1},value=6)})
-    walk("ordered arithmetic program", partial(instructions,2,arithmetic=True),
-         {1:Step(Op.DIFF,0,3), 2:Step(Op.SUM,0,3), 3:Step(Op.ADD,1),
-          4:Step(Op.ADD,3), 5:Step(Op.MUL,2)})
+    tree = {1:Step(Op.DIFF,0,3), 2:Step(Op.SUM,0,3), 3:Step(Op.ADD,1),
+            4:Step(Op.ADD,3), 5:Step(Op.MUL,2)}
+    walk("ordered arithmetic program", partial(instructions,2,arithmetic=True),tree)
+    guest = Program(-7,9,tree)
+    observe(guest.implicit(),"in01")
+    observe(guest.explicit(),"ex01")
     walk("joint next site and value", partial(changes,(),10**9,Alphabet(127,128),label="value"),
          {0:3,1:-1,5:-2,6:1})
 

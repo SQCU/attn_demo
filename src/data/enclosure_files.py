@@ -8,6 +8,8 @@ from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, native
 from .enclosure_media import DCT, ORDER, jpeg_defaults, signed_bytes, restore_bytes
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .live_program import LIVE_BOS
+from .enclosure import instructions
+from .live_guest.wire import MAX_DEPTH, Program, parse, explicit_layout
 
 
 FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video")
@@ -18,7 +20,7 @@ class Description(NamedTuple):
     kind: str
     layout: tuple[bytes,...]
     fields: tuple[bytes,...]
-    payload: tuple | bytes
+    payload: tuple | bytes | dict
 
     def encode(self):
         return file_reader().write(self)
@@ -70,6 +72,8 @@ def defaults(kind):
             return (bytes(8),)
         case "stack":
             return bytes(8),number(1)
+        case "in01" | "ex01":
+            return bytes(4),number(1,2)
         case _:
             raise ValueError(f"unsupported format {kind}")
 
@@ -79,6 +83,15 @@ def file_grammar():
     layout = yield Metadata((1,),defaults(kind),(VARIABLE,) if kind == "jpeg" else ())
     fields = ()
     match kind:
+        case "in01" | "ex01":
+            yield "header"
+            rows = yield from instructions(MAX_DEPTH,path=(3,))
+            if kind == "ex01":
+                # A program fixes its reachable paths. Only differences of
+                # the physical table from that order remain to be supplied.
+                prior = array("Q",rows.keys()).tobytes()
+                fields = yield Metadata((2,),(prior,))
+            return Description(kind,layout,fields,rows)
         case "jpeg":
             order, = layout
             prior = jpeg_defaults(order)
@@ -110,6 +123,16 @@ def file_reader():
 
 def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100):
     match kind:
+        case "in01" | "ex01":
+            if data[:4] != kind.upper().encode():
+                raise ValueError("guest bytecode magic")
+            if kind == "in01":
+                program,fields = parse(data),()
+            else:
+                program,physical = explicit_layout(data)
+                fields = (array("Q",physical).tobytes(),)
+            layout = program.seed.to_bytes(4,"little",signed=True),number(program.ticks,2)
+            return Description(kind,layout,fields,program.rows)
         case "jpeg":
             order,fields,coefficients = native().jpeg_fields(data)
             dct = DCT.layout(order,fields)
@@ -137,6 +160,12 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100):
 
 def synthesize_file(doc):
     match doc.kind:
+        case "in01" | "ex01":
+            seed,ticks = doc.layout
+            program = Program(int.from_bytes(seed,"little",signed=True),integer(ticks),doc.payload)
+            if doc.kind == "in01":
+                return program.implicit()
+            return program.table(array("Q",doc.fields[0]))
         case "jpeg":
             dct = DCT.layout(*doc.layout,doc.fields)
             return native().jpeg_pack(*doc.layout,doc.fields,dct.synthesize(doc.payload))

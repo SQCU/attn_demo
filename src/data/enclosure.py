@@ -312,7 +312,7 @@ def records(count):
     return (yield from changes((),count,enter=record))
 
 
-def instructions(depth_limit, *, arithmetic=False):
+def instructions(depth_limit, *, arithmetic=False, path=()):
     """Each opcode opens its own operands. The frontier supplies every address."""
     leaves = (Op.ADD,Op.MUL,Op.CONST)
     ops = (Op.SUM,Op.DIFF)+leaves
@@ -323,17 +323,18 @@ def instructions(depth_limit, *, arithmetic=False):
         children = []
         for p in level:
             parent = int(rows[p//2].op) if depth else 0
-            allowed = ops if depth < depth_limit else leaves
-            op = yield Ask((p,0),allowed,"program",parent,p&1)
+            allowed = leaves if arithmetic and depth == depth_limit else ops
+            op = yield Ask(path+(p,0),allowed,"program",parent,p&1)
             mask = arg = 0
             if op.fork:
-                mask = yield Ask((p,2),(3,) if arithmetic else range(4),"route",int(op))
+                masks = (3,) if arithmetic else ((0,) if depth == depth_limit else range(4))
+                mask = yield Ask(path+(p,2),masks,"route",int(op))
             if op.immediate:
-                arg = yield Ask((p,1),range(-32768,32768),"program",int(op),2)
+                arg = yield Ask(path+(p,1),range(-32768,32768),"program",int(op),2)
             rows[p] = Step(op,arg,mask)
             children.extend(rows[p].children(p))
         if not children:
             break
-        yield "depth"
+        yield f"depth {depth}"
         level = children
     return rows
