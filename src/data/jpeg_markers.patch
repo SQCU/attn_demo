@@ -1,18 +1,22 @@
 --- a/jpeg_data_reader.cc
 +++ b/jpeg_data_reader.cc
-@@ -1019,2 +1019,3 @@
+@@ -1019,4 +1019,5 @@
 -bool ReadJpeg(const uint8_t* data, const size_t len, JpegReadMode mode,
 -              JPEGData* jpg) {
 +bool ReadFields(const uint8_t* data, const size_t len, JpegReadMode mode,
 +                JPEGData* jpg,
 +                std::vector<std::pair<size_t, size_t>>* metadata) {
+   size_t pos = 0;
+   // Check SOI marker.
 @@ -1052,4 +1053,5 @@
      marker = data[pos + 1];
      pos += 2;
 +    const size_t begin = pos;
      bool ok = true;
      switch (marker) {
-@@ -1081,2 +1083,6 @@
+@@ -1079,6 +1081,10 @@
+       case 0xda:
+         if (mode == JPEG_READ_ALL) {
 -          ok = ProcessScan(data, len, dc_huff_lut, ac_huff_lut,
 -                           scan_progression, is_progressive, &pos, jpg);
 +          if (metadata) {
@@ -21,6 +25,8 @@
 +          } else {
 +            ok = ProcessSOS(data, len, &pos, jpg);
 +          }
+         }
+         break;
 @@ -1123,5 +1129,13 @@
      if (!ok) {
        return false;
