@@ -8,5 +8,5 @@ all: $(BUILD)/_tensor_group.so
 $(BUILD)/nanobind.o: $(NB)/src/nb_combined.cpp
 	clang++ $(FLAGS) -c $< -o $@
 $(BUILD)/_tensor_group.so: tensor_group.cpp $(BUILD)/nanobind.o
-	clang++ $(FLAGS) $^ -bundle -undefined dynamic_lookup -L$(MLX)/lib -lmlx -Wl,-rpath,$(MLX)/lib -framework Accelerate -o $@.tmp
+	clang++ $(FLAGS) -DNB_DOMAIN=mlx $^ -bundle -undefined dynamic_lookup -L$(MLX)/lib -lmlx -Wl,-rpath,$(MLX)/lib -framework Accelerate -o $@.tmp
 	mv $@.tmp $@
