@@ -191,8 +191,9 @@ class ReleaseWriter:
 
 class ReleaseReader:
     """Consume any transport fragments. Yield only complete releases."""
-    def __init__(self):
-        self.current = file_reader(Prior(),retain=False)
+    def __init__(self,*,trace=0):
+        self.trace = trace
+        self.current = file_reader(Prior(),retain=False,trace=trace)
         self.started = False
 
     def _feed(self,data,wire):
@@ -212,7 +213,7 @@ class ReleaseReader:
                 if isinstance(doc,Close):
                     self.current = None
                 else:
-                    self.current = file_reader(next_prior(doc),retain=False)
+                    self.current = file_reader(next_prior(doc),retain=False,trace=self.trace)
                     yield doc
 
     def consume(self,ids):

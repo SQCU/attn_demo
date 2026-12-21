@@ -86,6 +86,13 @@ uv.lock
 
 # macos finder droppings
 .DS_Store
+# Complete replay tapes and full-size media stay on the local artifact volume.
+# Small decoded stills, the viewer, release measurements and the reel are tracked.
+cmux-assets/main/closure-atlas/*/*.u16.gz
+cmux-assets/main/closure-atlas/*/*.mpg
+cmux-assets/main/closure-atlas/*/*.mp4
+cmux-assets/main/closure-atlas/*/*.wav
+cmux-assets/main/closure-atlas/*/*.png
 .claude/worktrees/
 
 # Browser automation diagnostics are per-workstation runtime output.
