@@ -14,6 +14,24 @@ void bind_jpeg(py::module_&);
 namespace {
 struct Collector { List entries; };
 
+// Compare occupied sites in one public section. Never visit the complement
+// or allocate a join. Equality of ordinals and of their values are separate.
+std::pair<U,U> overlap(const Relation& a, const Relation& b) {
+  auto i = a.entries.begin(), j = b.entries.begin();
+  U shared = 0, changed = 0;
+  while (i != a.entries.end() && j != b.entries.end()) {
+    if (i->site < j->site) ++i;
+    else if (j->site < i->site) ++j;
+    else {
+      ++shared;
+      changed += i->value != j->value;
+      ++i;
+      ++j;
+    }
+  }
+  return {shared,changed};
+}
+
 template<class T>
 std::span<const T> view(const py::buffer_info& b) {
   if (b.ndim != 1 || b.itemsize != sizeof(T) ||
@@ -84,6 +102,7 @@ PYBIND11_MODULE(_enclosure, m) {
     .def(py::init<>())
     .def(py::init(&relation))
     .def("__len__",[](const Relation& r){ return r.entries.size(); })
+    .def("overlap",&overlap,py::call_guard<Unlock>())
     .def("packed",[](const Relation& r){
       return py::bytearray(reinterpret_cast<const char*>(r.entries.data()),
                            r.entries.size()*sizeof(Entry));

@@ -42,8 +42,8 @@ def separation(root):
 
 
 def browser_tables(root):
-    # Embed bounded receiver excerpts for file:// viewing. A camera pixel,
-    # an audio sample or a coefficient never passes through this operation.
+    # Embed receiver excerpts for file:// viewing. The only values
+    # included are the bounded traces, not full fields or tapes.
     axes = (set(),set())
     with (root/"evidence.js").open("w") as out:
         out.write("/* Receiver tables for local viewing, in scene order. */\n")
@@ -54,7 +54,7 @@ def browser_tables(root):
             for key,subject in zip(("a","b"),(scene.a,scene.b)):
                 out.write(f"{key}:{{name:{subject.name!r},rect:{list(subject.rect)}}},")
             out.write("tables:{\n")
-            files = ["fields","mpeg","frames"]
+            files = ["fields","mpeg","frames","occupancy"]
             files += [k+ext for k in (*SELECTIONS,"both") for ext in (".dct",".jpeg")]
             files += [k+ext for k in SELECTIONS for ext in ("",".events")]
             for tag in files:
