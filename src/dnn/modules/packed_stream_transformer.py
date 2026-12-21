@@ -8,6 +8,7 @@ from mlx.utils import tree_flatten
 from .stream_engram import ConditionalMemory, addresses, distribute, exact, matrix, project
 from .microscaled_linear import MicroscaledLinear, swiglu_epilogue
 from .packed_attention import attend
+from .ordered_lookup import TokenTable
 
 
 def partitioned(path):
@@ -68,7 +69,8 @@ class FeedForward(nn.Module):
 
     def local(self, x):
         x = x.astype(mx.bfloat16)
-        return self.down(swiglu_epilogue(self.gate.product(x),self.up.product(x),self.up.scale))
+        return self.down(swiglu_epilogue(self.gate.product(x),self.up.product(x),
+                                         self.gate.gain,self.up.gain))
 
     def covers(self, batches, bias):
         """Queue the first host reduction while Metal starts the next batch."""
@@ -157,7 +159,7 @@ class StreamGPT(nn.Module):
         self.layers = tuple(cfg["engram_layers"])
         h = cfg["hidden_dim"]
         mx.random.seed(seed)
-        self.token = nn.Embedding(vocab,h)
+        self.token = TokenTable(vocab,h)
         self.token.weight = mx.random.normal((vocab,h))*0.02
         self.head = matrix(h,(vocab,h))
         self.final_norm = nn.RMSNorm(h)

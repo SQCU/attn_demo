@@ -113,6 +113,7 @@ class Execution:
             mx.eval(value)
             updated.append((key,value))
         self.model.update(tree_unflatten(updated))
+        return weight_geometry(self).refresh(grid)
 
     def observations(self, lengths):
         group = self.grid.sequence

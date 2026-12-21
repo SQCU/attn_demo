@@ -6,6 +6,8 @@ from typing import NamedTuple
 import mlx.core as mx
 import mlx.nn as nn
 
+from .ordered_lookup import lookup
+
 HEADS = {
     "serial": ("S2","S3")*6,
     "closure": ("E2","E3")*6,
@@ -135,7 +137,7 @@ class ConditionalMemory(nn.Module):
 
     def __call__(self, x, indices, position, cache=None):
         # Enforce the same collective order even for different local hashes.
-        e = self.rows[indices].reshape(x.shape[0],-1)
+        e = lookup(self.rows,indices).reshape(x.shape[0],-1)
         part = project(e*self.row_gain,self.projection)
         part, = mx.depends([part],[x])
         k,value = mx.split(self.fabric.combine(part),2,-1)

@@ -16,7 +16,6 @@ from src.artifact_publication import write_json_atomic
 from src.data.enclosure_documents import Span, WindowSampler
 from src.data.header import VolumeReader
 from src.dnn.modules.stream_adam import _bucket
-from src.dnn.modules.stream_sphere import weight_geometry
 from src.dnn.stream_training import _backward, _evaluate, windows
 
 
@@ -104,7 +103,7 @@ class Sensitivity:
 
 def prefix(runtime, output, checkpoint):
     grid,model = runtime.grid,runtime.model
-    runtime.restore(checkpoint)
+    sphere = runtime.restore(checkpoint)
     mix = runtime.config["corpus"]["window_anchors"]
     held = WindowSampler(runtime.corpus,runtime.held,mix)
     packs = windows(runtime,held,0)
@@ -112,11 +111,10 @@ def prefix(runtime, output, checkpoint):
     baseline,changed,cuts = _intervention(runtime,packs)
     pairs = list(zip(baseline,changed))
     counts = [int(mx.sum(a.inputs.ids!=b.inputs.ids)) for a,b in pairs]
-    receipt = dict(cuts=cuts,changed_inputs=counts,restored=restored,
-                   nvfp4_error=weight_geometry(runtime).forward_error(grid),
+    receipt = dict(cuts=cuts,changed_inputs=counts,restored=restored,sphere=sphere,
                    checkpoint=checkpoint.name)
     if not grid.rank:
-        print("restored bits",restored["bits"],"NVFP4 norm drift",receipt["nvfp4_error"],flush=True)
+        print("restored bits",restored["bits"],"NVFP4 row lengths",sphere,flush=True)
     with TemporaryDirectory(dir=output) as temp:
         for phase,batches in (("original",baseline),("repeat",baseline),("other_suffix",changed)):
             meter = Sensitivity(Path(temp),cuts,phase=="original")

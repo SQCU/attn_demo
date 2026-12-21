@@ -61,16 +61,26 @@ class MicroscaledLinear(nn.Module):
     def product(self, x):
         return nv_product(x.astype(mx.bfloat16),self.weight)
 
-    def lengths(self, split=None):
+    def refresh(self, split=None):
+        """Once per weight version. No input activation enters the gain."""
         w = nv_operand(self.weight).astype(mx.float32)*self.scale
         n = mx.sum(mx.square(w),axis=-1)
-        return mx.sqrt(n if split is None else split.combine(n))
+        length = mx.sqrt(n if split is None else split.combine(n))
+        self._gain = mx.stop_gradient(self.scale/length)
+        errors = mx.stack([mx.max(mx.abs(length-1)),
+                           mx.max(mx.abs((length/self.scale)*self._gain-1))])
+        mx.eval(self._gain,errors)
+        return errors
+
+    @property
+    def gain(self):
+        return self._gain
 
     def __call__(self, x):
-        return self.product(x)*self.scale
+        return self.product(x)*self.gain
 
 
 @mx.compile
-def swiglu_epilogue(gate, up, scale):
+def swiglu_epilogue(gate, up, gate_gain, up_gain):
     """Share the pointwise pass over both unit-scale accumulator tiles."""
-    return nn.silu(gate*scale)*(up*scale)
+    return nn.silu(gate*gate_gain)*(up*up_gain)

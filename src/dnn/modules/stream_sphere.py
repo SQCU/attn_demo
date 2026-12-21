@@ -50,15 +50,16 @@ class WeightSphere:
         peak = mx.max(mx.stack(self.errors),axis=0)
         fp32,storage = map(max,zip(*grid.ranks(peak.tolist())))
         self.errors.clear()
-        return dict(max_master_norm_error=fp32,max_storage_norm_error=storage)
+        return dict(max_master_norm_error=fp32,max_storage_norm_error=storage,**self.refresh(grid))
 
-    def forward_error(self, grid):
+    def refresh(self, grid):
         maxima = []
         for block in self.model.blocks:
             for name in ("gate","up","down"):
-                norms = block.ff[name].lengths(self.features if name=="down" else None)
-                maxima.append(float(mx.max(mx.abs(norms-1))))
-        return max(map(max,grid.ranks(maxima)))
+                maxima.append(block.ff[name].refresh(self.features if name=="down" else None))
+        peak = mx.max(mx.stack(maxima),axis=0)
+        raw,corrected = map(max,zip(*grid.ranks(peak.tolist())))
+        return dict(max_raw_nvfp4_norm_error=raw,max_corrected_nvfp4_norm_error=corrected)
 
     def initialize(self, grid, remember=None):
         params = []
