@@ -10,6 +10,12 @@ or schedule implementation work.
 
 ## Where to resume
 
+The [twelve-node PAL implementation and measurements](stream-m6-grid.md)
+cover the shared sparse grammar, additive Engrams, unit weight vectors,
+feature-local quantization and frozen-prefix adjoints. The
+[offline inspector](../figures/training_evidence/enclosures_20261221/inspect.html)
+connects generated IDs to wire cuts and decoded coordinates.
+
 For [Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration)
 and [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs),
 start with the [implementation order](metadata-live-demonstration.md#implementation-order).

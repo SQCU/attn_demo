@@ -91,3 +91,125 @@ or score matrix is allocated. Repeated input IDs and hash collisions have
 one [ordered table reduction](../src/dnn/modules/ordered_lookup.py) in
 original occurrence order. Changing a later document cannot reorder the
 earlier additions.
+
+## What was actually measured
+
+[Open the offline token inspector](../figures/training_evidence/enclosures_20261221/inspect.html)
+or [view its WebKit rendering](../figures/training_evidence/enclosures_20261221/inspector.png).
+The inspector uses the [saved sampler traces](../figures/training_evidence/enclosures_20261221/trace24).
+It needs no server. The six starts are immediately before program bytes,
+runtime bytes, text, audio, image and motion. Select a column to see a
+decoded integer, a coordinate or a support digit. The slider is an actual
+byte cut. The gray part of the graph is an offline reference. At a partial
+cut the reader exposes only arrived bits and the remaining legal IDs.
+
+![Training, speed, weight norms and prefix behavior](../figures/training_evidence/enclosures_20261221/grid.png)
+
+### Inputs and loss
+
+The [source receipt](../figures/training_evidence/enclosures_20261221/pal/presentation.json)
+records 48 original PAL programs and 235 full 320 × 200 display fields.
+The 6510, VIC-II and SID cycle engines are pinned in the
+[build recipe](../src/data/live_guest/Makefile) to a specific revision of
+[chips](https://github.com/floooh/chips/tree/7ef8776f637a6424ac615da64de6b968b06de791).
+The clock is 985,248 Hz, with 19,656 cycles per captured display interval
+and 819 mono samples at 41,052 Hz. The sampled intervals have 3–7 display
+updates. Program, snapshot, text, audio chirplet, image wavelet and motion
+chirplet entries share the same sparse rank grammar. The joint view has
+41,522,228 next-ID targets in 35,089,169 wire bytes. Its appearance and
+motion coefficients can use a complete released interval. This defines
+causality with respect to the coded sequence. It does not imply that the
+original signal was processed one frame at a time.
+
+The split reserves episodes 7, 15, 23, 31, 39 and 47. Training draws among
+the other 42 with replacement. Each cover has 320 independent source draws
+with random lengths summing to 12,288. Each sequence partition draws local
+cut points without replacement in its 4,096 slots. That gives a mean of
+38.4 targets per window. The configurable anchor mixture deliberately gives
+short sections exposure. These are sampled windows, not a uniform per-byte
+estimate over whole performances. Every window resets its serial history.
+The decoder inherits the source-authored parent and role at the start of
+each window. No target, value flag, region or legal interval enters the
+neural input. Acquisition uses bounded binary range reads.
+
+The [training receipt](../figures/training_evidence/enclosures_20261221/unit24/train-0.json)
+covers 24 optimizer updates. Two covers give 640 sampled windows and 24,576
+targets per update. The full 1,025-way softmax on a fixed held-out mix went
+from 10.743 to 4.044 bits/ID, or 16.50 final perplexity. The same final
+logits renormalized over the legal interval cost 3.264 bits/ID. The
+training objective uses the full vocabulary. Metadata, including layout
+and support, cost 2.988 bits/ID over 12,710 observations. Value IDs cost
+5.175 bits/ID over 11,866 observations. These are predictive costs. They
+are distinct from the physical length of the serialized message.
+
+The longer-context sample went from 10.358 to 3.487 bits/ID. It has
+a different mix of regions, so the difference between the two sets
+does not isolate the benefit of context. These six programs were used for
+calibration as well as reporting. The short run shows learning. It cannot
+establish generalization to other renderers or the optimal division
+between experts and lookup memory.
+
+### What changes when a suffix changes?
+
+[Reload the four feature shards](../src/dnn/stream_execution.py) and run
+[the prefix measurement](../src/dnn/stream_prefix.py). The first cover
+keeps 2,051 targets of one long stream, varies later legal P2 values
+and recomputes the inherited bindings. The cut crosses a prospective
+32-token quantization group. The second cover keeps a prefix of complete
+windows, replacing later windows with other episodes of the same extent.
+Hold the loss coefficient, weights, topology and rounding keys fixed.
+Set the loss cotangent to zero outside the selected prefix.
+
+Across all twelve ranks, 7,812 changed input IDs produced a maximum suffix
+logit change of 9.5625. The maximum differences in 12,616,725 distinct
+prefix logits, residual streams, residual adjoints and all five parameter
+gradient groups were zero. The parameter comparison is made before the
+cross-sequence sum. The suffix adjoints were zero. An identical-input
+repeat also appears in the [rank receipts](../figures/training_evidence/enclosures_20261221/replay24).
+This is empirical evidence for the chosen cuts. Changing the set of scored
+targets normally changes the optimizer update.
+
+The [conditional sampler](../src/dnn/stream_generation.py) drew 48 IDs
+from each of six prefixes. It uses at most the latest 4,096 neural inputs
+for prefill and preserves the reader's inherited state. It sampled within
+the legal interval, reporting raw and conditional surprise separately.
+All 288 IDs replayed with identical bindings and wire data. There were
+198 cuts inside digits with zero disagreements. None of the sampled
+program bytes were executed. The display fields and PCM above came from
+the original programs.
+
+### Timing boundaries
+
+The [calibration](../figures/training_evidence/enclosures_20261221/matrix/roof-0.json)
+measured 102.51 aggregate TFLOP/s for 4,096³ NVFP4 and 1.27 for
+16,384 × 96 × 32. The [deployed run](../figures/training_evidence/enclosures_20261221/deployment24/profile-0.json)
+uses the trained weights and includes the per-output gain. It uses two
+warmups and the median of five synchronized repetitions, taking the
+slowest participant each time. Product counts use two FLOPs per FMA.
+The three local projections and SwiGLU use 82.68 aggregate TFLOP/s at
+4,096 rows per rank. The isolated FFN with its feature sum uses 44.05.
+Two serialized covers took 212.39 ms. Queueing the second during the
+first reduction took 188.55 ms, or 52.48 useful TFLOP/s. This is about
+51% of the calibration product rate. That ratio is specific to the paired
+FFN workload.
+
+The entire model used 23.07 TFLOP/s for one long span per partition and
+24.47 for four unequal spans per partition. The training estimate counts
+three times the useful forward products over the wall time of the actual
+updates. It excludes recompute from the numerator and includes its latency,
+the input reads, communication, weight projection and optimizer I/O. It
+excludes the separate held-out passes and final publication. The 589,824
+targets took 311.74 seconds of updates, or 1,892 IDs/s and 12.39 useful
+TFLOP/s. The complete run took 348 seconds. Peak MLX allocation across
+ranks was 2,920,018,922 bytes, separate from CPU network scratch and
+process overhead. The configured MLX memory limit is advisory.
+[Summary and exact norms](../figures/training_evidence/enclosures_20261221/summary.json)
+include the effect of quantization before and after gain correction.
+
+The [early learning-rate calibration](../figures/training_evidence/enclosures_20261221/learn2/train-0.json)
+was unstable. The final model uses 1.2e-5 for backbone parameters and
+3.6e-5 for lookup rows, three warmup updates and a cosine tail ending at
+30% of the peak. Earlier directories preserve the intermediate timing,
+rounding and attention measurements. In particular, `prefix2` contains
+nonfinite long-span adjoints, `prefix3` uses the bounded kernel and
+`replay24` contains the final trained checkpoint with ordered table sums.
