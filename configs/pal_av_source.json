@@ -1,0 +1,8 @@
+{
+  "identity":"afterimage-pal-native-v3",
+  "dataset_identity":"afterimage-pal-all-levels-v3",
+  "seed": 18361, "warmup":[12,113],
+  "capture":{"workers":12,"programs":48},
+  "aperture":{"samples":[3,7],"precision":0},
+  "views": {"joint":["PSTAIM","IMA",false],"sound_video":["AIM","IMA",false]}
+}

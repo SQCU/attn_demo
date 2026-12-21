@@ -87,9 +87,10 @@ from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .field_volume import (
     Aperture, View, VolumeReader, Beam, restrict_volume,
+    analyze_bytes, synthesize_bytes, analyze_memory, synthesize_memory,
     analyze_program, analyze_text, synthesize_text, visual_leaves,
-    analyze_visual, analyze_stereo, analyze_registers,
-    synthesize_visual, synthesize_stereo, synthesize_registers,
+    analyze_visual, analyze_sound, analyze_registers,
+    synthesize_visual, synthesize_sound, synthesize_registers,
 )
 
 # Keep the finite-description grammars importable on a CPU or Metal host.
@@ -472,9 +473,10 @@ __all__ = [
     "analyze_blocks", "synthesize_blocks",
     "ScheduleCursor",
     "Aperture", "View", "VolumeReader", "Beam", "restrict_volume",
+    "analyze_bytes", "synthesize_bytes", "analyze_memory", "synthesize_memory",
     "analyze_program", "analyze_text", "synthesize_text", "visual_leaves",
-    "analyze_visual", "analyze_stereo", "analyze_registers",
-    "synthesize_visual", "synthesize_stereo", "synthesize_registers",
+    "analyze_visual", "analyze_sound", "analyze_registers",
+    "synthesize_visual", "synthesize_sound", "synthesize_registers",
     "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",

@@ -97,7 +97,8 @@ class Cover:
             h,w,channels = rgba.shape
             if (h,w,channels) != (self.shape.height, self.shape.width, 4):
                 raise ValueError("unexpected framebuffer extent")
-            _kernel()(rgba.ctypes.data, w,h, self.y.edges.data_ptr(),out.shape[0],
+            address = rgba.data_ptr() if isinstance(rgba,torch.Tensor) else rgba.ctypes.data
+            _kernel()(address, w,h, self.y.edges.data_ptr(),out.shape[0],
                       self.x.edges.data_ptr(),out.shape[1],out.data_ptr())
         self.moments = raw
         rgb = (raw[..., :3]-128*self.counts)/self.scale

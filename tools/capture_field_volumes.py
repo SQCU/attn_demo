@@ -1,6 +1,7 @@
 """Partition source acquisition, keeping the episode order independent of its size."""
 import argparse
 from collections import Counter
+from contextlib import nullcontext
 import math
 from pathlib import Path
 import resource
@@ -12,6 +13,7 @@ from codec.sit_configuration_io import load_configuration
 from src.artifact_publication import atomic_binary_publication, file_sha256, write_json_atomic
 from src.data.live_guest import prism
 from src.data.volume_capture import capture
+from src.data.pal_capture import capture_pal
 from publish_live_programs import ROOT, host, population, revision
 
 
@@ -24,20 +26,26 @@ def main():
     conf = load_configuration(args.config).values
     torch.set_num_threads(1)
     start = time.perf_counter()
-    sources, duplicates = population(conf)
     totals = Counter()
     c = conf["capture"]
+    match conf["identity"]:
+        case "afterimage-pal-native-v3":
+            sources,duplicates = range(c["programs"]),0
+            renderer = nullcontext()
+        case "pc01-native-enclosures-v3":
+            sources,duplicates = population(conf)
+            renderer = prism.Artist(c["width"],c["height"])
     ranks = c["workers"]
     receipts = dict(data=revision(ROOT), rank=args.rank, ranks=ranks, resampled=duplicates,
                     source=conf["identity"], config=conf)
-    with prism.Artist(c["width"], c["height"]) as artist, atomic_binary_publication(args.output) as out:
-        receipts["renderer"] = artist.device
+    with renderer as artist, atomic_binary_publication(args.output) as out:
+        receipts["renderer"] = artist.device if artist else "6510 / 6569 / 6581 PAL"
         for i in range(args.rank,len(sources),ranks):
-            item, metrics = capture(i, sources[i], conf, host(), artist)
+            item, metrics = (capture(i,sources[i],conf,host(),artist) if artist else capture_pal(conf,i))
             item.emit(out)
             totals.update(metrics)
             n = totals["programs"]
-            if n in (1,8) or n%64 == 0:
+            if n in (1,8) or n%64 == 0 or artist is None:
                 print(n, round(time.perf_counter()-start,2), "seconds",
                       round(totals["prefix"]/n,1), "prefix", round(totals["ids"]/n,1), "IDs",
                       resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, "max RSS", flush=True)

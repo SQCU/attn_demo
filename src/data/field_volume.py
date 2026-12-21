@@ -20,7 +20,6 @@ from .sparse_enclosure import Alphabet, entries, ranks
 
 KINDS = "PSTAIM"
 LABEL = dict(P="program", S="register", T="text", I="image", M="motion", A="pcm")
-TICK_SAMPLES = 800
 AUDIO_BASE = 17
 MOTION_RATE = CHIRP_RATE_Q16_DENOMINATOR
 AUDIO_RATE = CHIRP_RATE_Q16_DENOMINATOR // 2
@@ -38,6 +37,11 @@ class Aperture(NamedTuple):
     left: int
     chars: int
     precision: int = 0
+    block: int = 800
+    rate: int = 48000
+    channels: int = 2
+    state_bytes: int = 114
+    program_bytes: int = 0
 
     @property
     def order(self):
@@ -46,10 +50,6 @@ class Aperture(NamedTuple):
     @property
     def edge(self):
         return 1 << self.order
-
-    @property
-    def block(self):
-        return TICK_SAMPLES
 
     def instants(self):
         return range(self.ticks-self.samples, self.ticks)
@@ -80,8 +80,10 @@ class View(NamedTuple):
     target: str
     patches: bool = False
 
-    def sections(self, depth):
-        for name in ("P0","P1","S","T","A0"):
+    def sections(self, shape):
+        depth = shape.depth
+        setup = ("P2",) if shape.program_bytes else ("P0","P1")
+        for name in (*setup,"S","T","A0"):
             if name[0] in self.context:
                 yield name
         for d in range(depth):
@@ -171,6 +173,8 @@ class Domain:
         self.d = int(name[1:] or 0)
         self.limit = 127 << shape.precision
         match self.kind:
+            case "P" if name == "P2":
+                self.width,rows = 1,shape.program_bytes
             case "P":
                 from .live_guest.prism import LEVELS
                 self.values = (tuple(Alphabet(n-1) for n in HEADER) if not self.d else
@@ -178,15 +182,14 @@ class Domain:
                 self.width = len(self.values)
                 rows = shape.ticks if self.d else 1
             case "S":
-                from .live_guest.score import REGISTER_BYTES, STACK_BYTES
-                self.width = REGISTER_BYTES+STACK_BYTES
+                self.width = shape.state_bytes
                 rows = shape.samples
             case "T":
                 self.width, rows = 1, shape.chars
             case "A":
-                self.width = 4
+                self.width = 2*shape.channels
                 self.skip = AUDIO_BASE if self.d else 0
-                self.stride = shape.block-AUDIO_BASE if self.d else AUDIO_BASE
+                self.stride = max(0,shape.block-AUDIO_BASE) if self.d else min(shape.block,AUDIO_BASE)
                 rows = shape.samples*self.stride
             case "I" | "M":
                 self.width = 3 if self.kind == "I" else 6*shape.samples-3
@@ -197,7 +200,7 @@ class Domain:
     def alphabet(self, pos):
         match self.kind:
             case "P":
-                return self.values[pos%self.width]
+                return Alphabet(127,128) if self.d == 2 else self.values[pos%self.width]
             case "S" | "T":
                 return Alphabet(127,128)
             case _:
@@ -219,7 +222,7 @@ class Domain:
             case "I" | "M":
                 return self.shell.ranked(self.width,live)
             case "A":
-                return sorted(((t*self.stride+k-self.skip)*4+l,v) for (t,k,l),v in live.items())
+                return sorted(((t*self.stride+k-self.skip)*self.width+l,v) for (t,k,l),v in live.items())
             case _:
                 return sorted((t*self.width+l,v) for (t,l),v in live.items())
 
@@ -282,9 +285,15 @@ class VolumeReader(LiveReader):
             chars = yield _ask(11,65536)
         if any(k in exposed for k in "IMA"):
             precision = yield _ask(12,8)
-        self.shape = Aperture(samples,self.ticks,width,height,depth,base,focus,top,left,chars,precision)
+        block = 1+(yield _ask(13,65535)) if any(k in exposed for k in "IMA") else 1
+        rate = 1+(yield _ask(14,262144)) if any(k in exposed for k in "IMA") else 1
+        channels = 1+(yield _ask(15,32)) if "A" in exposed else 1
+        state = 1+(yield _ask(16,65535)) if "S" in exposed else 1
+        program = (yield _ask(17,65537)) if "P" in exposed else 0
+        self.shape = Aperture(samples,self.ticks,width,height,depth,base,focus,top,left,chars,precision,
+                              block,rate,channels,state,program)
         yield "layout"
-        for name in self.view.sections(depth):
+        for name in self.view.sections(self.shape):
             if name != "query":
                 yield from entries(self.fields,Domain(self.shape,name,self.view.patches))
             yield name
@@ -293,10 +302,11 @@ class VolumeReader(LiveReader):
     def write(self, shape, view, fields):
         data = (_bits(view.context,KINDS),_bits(view.target,"IMA")+8*view.patches,
                 shape.samples-1,shape.ticks-shape.samples,shape.width-1,shape.height-1,
-                shape.depth-1,shape.base,shape.focus,shape.top,shape.left,shape.chars,shape.precision)
+                shape.depth-1,shape.base,shape.focus,shape.top,shape.left,shape.chars,shape.precision,
+                shape.block-1,shape.rate-1,shape.channels-1,shape.state_bytes-1,shape.program_bytes)
         while self.pending and self.pending.label == "layout":
             self.answer(data[self.pending.role-1000])
-        for name in self.view.sections(self.shape.depth):
+        for name in self.view.sections(self.shape):
             if name != "query":
                 domain = Domain(self.shape,name,self.view.patches)
                 for rank in ranks(domain,fields.get(name,{})):
@@ -327,16 +337,35 @@ def _signed(byte):
     return (byte+128)%256-128
 
 
+def analyze_bytes(data, fields, name, default=0):
+    """A byte string with a declared inherited byte. No Unicode normalization."""
+    fields[name] = {(i,0):_signed(x-default) for i,x in enumerate(data) if x != default}
+
+
+def synthesize_bytes(fields, name, count, default=0):
+    data = bytearray([default])*count
+    for (i,_),v in fields.get(name,{}).items():
+        data[i] = (default+v)%256
+    return bytes(data)
+
+
 def analyze_text(data, fields):
-    """A byte string in an inherited field of spaces. No unicode normalization."""
-    fields["T"] = {(i,0):_signed(x-32) for i,x in enumerate(data) if x != 32}
+    analyze_bytes(data,fields,"T",32)
 
 
 def synthesize_text(shape, fields):
-    text = bytearray(b" "*shape.chars)
-    for (i,_),v in fields.get("T",{}).items():
-        text[i] = (32+v)%256
-    return bytes(text)
+    return synthesize_bytes(fields,"T",shape.chars,32)
+
+
+def analyze_memory(visible, fields):
+    changes = torch.diff(visible,dim=0,prepend=torch.zeros_like(visible[:1])).view(torch.int8)
+    fields["S"] = dict(_selected(changes))
+
+
+def synthesize_memory(shape, fields):
+    values = torch.zeros((shape.samples,shape.state_bytes),dtype=torch.int32)
+    _place(values,fields.get("S"),1)
+    return torch.cumsum(values,0).byte()
 
 
 def analyze_registers(shape, trace, stack, fields):
@@ -344,16 +373,12 @@ def analyze_registers(shape, trace, stack, fields):
     from .live_guest.score import REGISTER_BYTES,STACK_BYTES
     visible = torch.cat((torch.as_tensor(trace).view(torch.uint8).reshape(-1,REGISTER_BYTES),
                          torch.frombuffer(stack,dtype=torch.uint8).view(-1,STACK_BYTES)),1)
-    visible = visible[-shape.samples:]
-    changes = torch.diff(visible,dim=0,prepend=torch.zeros_like(visible[:1])).view(torch.int8)
-    fields["S"] = dict(_selected(changes))
+    analyze_memory(visible[-shape.samples:],fields)
 
 
 def synthesize_registers(shape, fields):
-    from .live_guest.score import REGISTER_BYTES,STACK_BYTES
-    values = torch.zeros((shape.samples,REGISTER_BYTES+STACK_BYTES),dtype=torch.int32)
-    _place(values,fields.get("S"),1)
-    memory = torch.cumsum(values,0).byte()
+    from .live_guest.score import REGISTER_BYTES
+    memory = synthesize_memory(shape,fields)
     return memory[:,:REGISTER_BYTES].contiguous().view(torch.int32), memory[:,REGISTER_BYTES:]
 
 
@@ -437,10 +462,10 @@ def synthesize_visual(shape, fields):
     return Cover(shape).frames(visual_leaves(shape,fields))
 
 
-def analyze_stereo(shape, pcm, fields):
-    """Measure the actual two output channels in units of 24-bit full scale."""
-    signal = torch.as_tensor(pcm, dtype=torch.float32).reshape(shape.samples, shape.block, 2)
-    spectrum = analyze_blocks(signal/(1 << 23), *_audio_axes(shape))
+def analyze_sound(shape, pcm, fields):
+    """Each actual channel in units of its declared full scale."""
+    signal = torch.as_tensor(pcm,dtype=torch.float32).reshape(shape.samples,shape.block,shape.channels)
+    spectrum = analyze_blocks(signal,*_audio_axes(shape))
     limit = 127 << shape.precision
     quantized = (torch.view_as_real(spectrum)/shape.quantum("A0")).round_().clamp_(-limit, limit).int()
     for (t, bin_id, c, q), v in _selected(quantized):
@@ -450,15 +475,15 @@ def analyze_stereo(shape, pcm, fields):
         fields.setdefault(name, {})[t,k,2*c+q] = v
 
 
-def synthesize_stereo(shape, fields):
-    pair = torch.zeros((shape.samples, shape.block, 4))
+def synthesize_sound(shape, fields):
+    pair = torch.zeros((shape.samples,shape.block,2*shape.channels))
     for name in ("A0", "A1"):
         live = {}
         for (t,k,lane), v in fields.get(name, {}).items():
             freq = k//2 if not k%2 else -(k+1)//2
             live[t, freq+shape.block//2, lane] = v
         _place(pair, live, shape.quantum(name))
-    spectrum = torch.view_as_complex(pair.reshape(shape.samples, shape.block, 2, 2))
+    spectrum = torch.view_as_complex(pair.reshape(shape.samples,shape.block,shape.channels,2))
     return synthesize_blocks(spectrum, *_audio_axes(shape)).clamp_(-1, 1)
 
 
@@ -507,6 +532,8 @@ class Beam(NamedTuple):
                 t, r = key
                 return any(t <= i and r == j for i,j in self.snapshots)
             case "P":
+                if name == "P2":
+                    return key in self.instructions
                 if name == "P0":
                     return bool(self.through >= 0 or self.snapshots or (name,key) in self.coefficients)
                 t, f = key

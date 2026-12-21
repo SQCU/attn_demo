@@ -10,7 +10,7 @@ import torch
 
 from src.data.header import (
     Aperture, View, VolumeReader, analyze_program, analyze_registers, analyze_text,
-    analyze_stereo, analyze_visual, synthesize_registers, synthesize_stereo,
+    analyze_sound, analyze_visual, synthesize_registers, synthesize_sound,
     synthesize_text, visual_leaves,
 )
 from .live_guest import prism, ticker
@@ -70,7 +70,7 @@ def observe(artist, score, shape, text):
     analyze_registers(shape,trace,stack,fields)
     analyze_text(text,fields)
     cover = analyze_visual(shape,sensor(artist,performance,shape.instants(),text),fields)
-    analyze_stereo(shape,pcm,fields)
+    analyze_sound(shape,pcm.float()/(1<<23),fields)
     return fields,commands,trace,stack,cover,pcm
 
 
@@ -90,7 +90,7 @@ def capture(i, source, config, lib, artist):
     canonical = rec.canonical()
     program = Score.from_commands(*rec.program_inputs())
     picture = visual_leaves(rec.shape,rec.fields)
-    audio = synthesize_stereo(rec.shape,rec.fields)
+    audio = synthesize_sound(rec.shape,rec.fields)
     registers,memory = synthesize_registers(rec.shape,rec.fields)
     sound = pcm.double()/(1<<23)
     query = rec.section("query").ids

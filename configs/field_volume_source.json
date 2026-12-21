@@ -1,6 +1,6 @@
 {
   "imports": [{"merge":"configs/prism_performance_corpus.json"}],
-  "identity": "pc01-native-enclosures-v2",
+  "identity": "pc01-native-enclosures-v3",
   "aperture": {"seed": 11407, "samples": [3,7], "depth": [4,11], "base": 3, "tile_log2": 3, "precision": 0},
   "capture": {"width": 1920, "height": 1080, "workers": 12},
   "context": "PSTAIM", "target": "IMA"
