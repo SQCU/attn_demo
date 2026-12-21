@@ -57,8 +57,9 @@ theorem body_reads {c : Chart} {xs : Body} {w t : Tape} :
     · intro x hx
       have a := p _ (List.mem_map_of_mem hx)
       exact ⟨by simpa [addresses] using a.1,a.2,l x hx⟩
-    · simpa only [bodyBytes,support,List.map_map,Function.comp_def,addresses,
-        List.flatMap_map,siteBytes,List.append_assoc] using wire
+    · simp only [List.map_map,Function.comp_def,addresses,List.flatMap_map] at wire
+      simp only [bodyBytes,support,List.append_assoc]
+      exact wire
   · rintro ⟨⟨outer,ok⟩,rfl⟩
     simp only [bodyBytes,support,List.append_assoc]
     refine ⟨xs.map Prod.fst,_,xs.map addresses,_,⟨outer,rfl⟩,⟨?_,?_,?_⟩,?_,rfl,rfl⟩
@@ -67,7 +68,8 @@ theorem body_reads {c : Chart} {xs : Body} {w t : Tape} :
       have a := ok x mem
       exact ⟨fun e => a.1 (List.map_eq_nil_iff.mp e),a.2.1⟩
     · simp [addresses,Function.comp_def]
-    · simp [List.flatMap_map,siteBytes,addresses]
+    · rw [List.flatMap_map]
+      rfl
     · exact fun x hx => (ok x hx).2.2
 
 end Closure
