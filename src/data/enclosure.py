@@ -5,10 +5,11 @@ writer's separate lookup cursor has access to the supplied source facts.
 """
 from __future__ import annotations
 
+from array import array
 from itertools import combinations
 from typing import NamedTuple
 
-from .live_program import LiveReader, Need, site_rank
+from .live_program import Cut, site_rank
 from .live_guest.wire import Op, Step
 
 
@@ -96,58 +97,155 @@ def changes(scope, limit, alternatives=None, enter=None, *, label="support", par
     return out
 
 
-class EnclosureReader(LiveReader):
-    """Drive a public generator with facts, bytes or generated model digits."""
+class Metadata(NamedTuple):
+    path: tuple
+    inherited: tuple[bytes,...]
+
+
+class Sections(NamedTuple):
+    path: tuple
+    shape: tuple[tuple[int,int,int],...]
+
+
+class Literal(NamedTuple):
+    path: tuple
+    count: int
+
+
+def native():
+    import _enclosure
+    return _enclosure
+
+
+class EnclosureReader:
+    """The generator describes the observation. Native sections run without the GIL."""
     def __init__(self, grammar):
         self.grammar = grammar
-        self.question = self.result = None
-        self.steps = self.implied = 0
-        super().__init__("enclosure")
+        self.question = self.result = self._io = None
+        self.cuts = []
+        self._lookup = None
+        self.published = {}
 
-    def _program(self):
-        answer = None
-        while True:
+    def _start(self, source=None):
+        if self._io is None:
+            self._io = native().Session(source is not None)
+            if source is not None:
+                self._lookup = _Lookup(source)
+            self._resume()
+        return self._io
+
+    def _cut(self, name):
+        self._io.cut()
+        self.cuts.append(Cut(name,0,*self._io.position))
+
+    def _resume(self):
+        io = self._io
+        while io.ready:
+            q, answer = self.question, None
+            match q:
+                case Ask():
+                    answer = q.domain[io.answer]
+                case Metadata():
+                    answer = tuple(io.fields)
+                case Sections():
+                    answer = tuple(io.rows)
+                    self.published[q.path] = answer
+                    self.cuts.extend(Cut((q.path,k),0,n,b) for k,n,b in io.cuts)
+                case Literal():
+                    answer = io.text
+            if q is not None:
+                self.published[q.path] = answer
             try:
                 q = self.grammar.send(answer)
+                while isinstance(q,str):
+                    self._cut(q)
+                    q = self.grammar.send(None)
             except StopIteration as done:
-                self.result = done.value
-                self.question = None
-                yield "end"
+                self._cut("end")
+                self.result, self.question = done.value, None
                 return
-            if isinstance(q,str):
-                yield q
-                answer = None
-                continue
-            n = len(q.domain)
-            if n == 0:
-                raise ValueError(f"empty required domain at {q.path}")
-            if n == 1:
-                self.implied += 1
-                answer = q.domain[0]
-                continue
             self.question = q
-            self.steps += 1
-            match q.label:
-                case "text":
-                    family = 0
-                case "layout":
-                    family = 1
-                case "support" | "route":
-                    family = 2
+            write = self._lookup is not None
+            match q:
+                case Ask():
+                    n = len(q.domain)
+                    rank = q.domain.index(self._lookup(q)) if write and n > 1 else 0
+                    match q.label:
+                        case "text": role = 0
+                        case "layout": role = 256
+                        case "support" | "route": role = 512
+                        case _: role = 768
+                    io.ask(role,n,rank)
+                case Metadata():
+                    io.metadata(q.inherited,self._lookup(q) if write else ())
+                case Sections():
+                    io.sections(q.shape,self._lookup(q) if write else ())
+                case Literal():
+                    io.literal(q.count,self._lookup(q) if write else b"")
                 case _:
-                    family = 3
-            rank = yield Need(family,n,q.parent,q.role,label=q.label,
-                              value=family in (0,3))
-            answer = q.domain[rank]
+                    raise TypeError(q)
 
     def write(self, facts):
-        lookup = _Lookup(facts)
-        while self.pending is not None:
-            q = self.question
-            self.answer(q.domain.index(lookup(q)))
+        self._start(facts)
         if self.complete() != facts:
             raise ValueError("source contradicts an inherited binding or has extra facts")
         return self
+
+    def _feed(self, data, operation):
+        pos = 0
+        while self.question is not None:
+            pos = operation(data,pos)
+            if not self._io.ready:
+                break
+            self._resume()
+        if pos != len(data):
+            raise ValueError("trailing data")
+        return self
+
+    def read(self, data):
+        return self._feed(data,self._start().read)
+
+    def consume(self, ids):
+        if not isinstance(ids,array):
+            ids = array("H",ids)
+        return self._feed(ids,self._start().consume)
+
+    def push(self, token):
+        return self.consume((token,))
+
+    def legal(self):
+        return range(*self._start().legal)
+
+    @property
+    def pending(self):
+        self._start()
+        return self.question
+
+    @property
+    def tokens(self):
+        ids = array("H")
+        ids.frombytes(self._start().digits)
+        return ids
+
+    @property
+    def wire(self):
+        return self._start().wire
+
+    @property
+    def available(self):
+        return self._start().available
+
+    @property
+    def steps(self):
+        return self._start().steps
+
+    @property
+    def implied(self):
+        return self._start().implied
+
+    @property
+    def bits(self):
+        return self._start().bits
 
     def complete(self):
         if self.pending is not None:
