@@ -1,5 +1,0 @@
-{
-  "imports": [{"merge": "configs/live_performance_population.json"}],
-  "identity": "recurrent-in01-av-v1",
-  "workers": 8
-}

@@ -9,7 +9,7 @@ from src.data.live_guest import llvmwrap
 from src.data.live_guest.score import Score
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
 from src.data.header import LiveReader, VolumeReader, analyze_program
-from publish_live_programs import replay, revision, ROOT
+from tools.live_source import replay, revision, ROOT
 
 
 def render_module(wire, destination, profile):

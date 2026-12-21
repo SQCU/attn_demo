@@ -1,7 +1,0 @@
-{
-  "imports": [{"merge": "configs/live_performance_population.json"}],
-  "profile": "prism",
-  "ticks": [175, 235],
-  "identity": "prism-in01-score-v1",
-  "workers": 8
-}

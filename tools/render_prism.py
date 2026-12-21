@@ -20,7 +20,7 @@ from src.data.live_guest import av_stage as av
 from src.data.live_guest import prism
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
 from src.data.header import LiveReader
-from publish_live_programs import replay, revision
+from tools.live_source import replay, revision
 
 
 def split(n, lo, hi, rng):
