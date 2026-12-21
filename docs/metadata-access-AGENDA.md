@@ -10,6 +10,13 @@ or schedule implementation work.
 
 ## Where to resume
 
+For [Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram),
+start with [one beam down to the bits](metadata-beams-and-engram.md#one-beam-down-to-the-bits).
+Follow [the same two bytes in four readers](metadata-beams-and-engram.md#the-same-two-bytes-in-four-readers)
+and [two requests through Engram](metadata-beams-and-engram.md#two-overlapping-requests-through-the-same-vocabulary).
+The [remaining work](metadata-beams-and-engram.md#what-remains-to-specify-in-the-repositories)
+distinguishes an independent reader from the existing conditioning path.
+
 For [Q12 and Q13](metadata-access-SPEC.md#q12--availability-and-levels-of-detail-in-bytecode),
 start with [one sequence under two ragged schedules](metadata-streaming-and-bytecode.md#one-sequence-two-partitions).
 The same program straddles a small arrival in one place and a large
@@ -42,6 +49,7 @@ may still be needed to reach descendants of a connector with no amplitude.
 | [Q10](metadata-access-SPEC.md#q10--what-supervision-does-the-vocabulary-create) | [The vocabulary note](metadata-vocabulary-gradients.md#two-directions-through-the-same-head) derives the contrast rank at the output interface and gives an exact correlation example. | After the grammar is fixed, which legal conditional alternatives require separate predictive contrasts? |
 | [Q12](metadata-access-SPEC.md#q12--availability-and-levels-of-detail-in-bytecode) | [One grammar](metadata-streaming-and-bytecode.md#one-grammar-also-suffices) allows an effect or its construction to arrive first. [Nesting of exact views](metadata-streaming-and-bytecode.md#which-cuts-can-coexist) limits which cuts can coexist. | Which register, outlet, trap or layout observations belong at each level? What summaries preserve them economically? |
 | [Q13](metadata-access-SPEC.md#q13--ragged-arrivals) | [Ragged arrival sizes](metadata-streaming-and-bytecode.md#how-often-can-a-whole-span-be-seen-at-once) change the opportunity to commit a whole observation. [Joining summaries](metadata-streaming-and-bytecode.md#what-can-be-joined-after-a-release) requires enough retained information. | Which support, scale and header facts are decidable by each actual release deadline? |
+| [Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram) | [Output dependencies and address closure](metadata-beams-and-engram.md#two-closures-precede-emission) separate what influences an answer from how to reach it. [Engram suffixes](metadata-beams-and-engram.md#conditional-memory) can change under omission at fixed logical addresses. | Which baseline and precision rules are recoverable at each cut? Which request facts also need to appear in model context? |
 
 ## Three distinctions to retain across revisions
 

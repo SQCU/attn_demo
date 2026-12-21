@@ -306,3 +306,56 @@ Only arrival sizes were newly sampled. The arithmetic transition spelling,
 the progressively refined offset spelling and the alternate source laws
 are analytical constructions. No new parser, encoder run or model result
 is behind them.
+
+## Selective detail and Engram
+
+[Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram)
+connects the [September demonstration plan](chirplet-engram-demonstration-plan.md)
+to [selective detail](metadata-beams-and-engram.md). The September 29
+session *Assess Engram tokens for signals* asked about recurring two-
+and three-token suffixes in a common discrete interface. Its October 1
+follow-up distinguished sharing memory updates with text from fitting
+the original signals. The new examples preserve that separation.
+
+### Evidence at the two interfaces
+
+At `7d7d32c005bcb08eda2d73f96828806d017e0913` in `attn_demo` the
+[shared header](../src/data/header.py#L64) exposes both the finite
+parametric grammar and the [coefficient packet](../src/data/model_tensor_packets.py#L210).
+The latter uses selected rows plus geometry and two graph fields.
+The former uses signed and unsigned parameter ranges represented by
+typed scalar digits. Being exported together does not give a reader a
+conversion between them.
+
+The [current selector](../src/data/basis_rejection.py#L1194) consumes
+activation ranks, indivisible costs, an unavoidable floor and budgets.
+[Critical significance and Boolean closure](../src/data/basis_refinement_graph.py#L88)
+use a common subtree maximum. [Compact row segments](../src/data/basis_rejection.py#L50)
+and [requested paths](../src/data/product_refinement.py#L830) are two
+existing ways to avoid spelling a full domain. The [earlier address
+generator](#3-give-a-local-instruction-its-address-through-inheritance)
+and [program evidence](#bytecode-and-arrivals) establish additional
+instances of locally determined placement.
+
+The separate `dff_sparsify` repository at
+`d7acfe59e9dfadaa74e17dfa4b6880c9efe7aead` contains the following
+observations.
+
+| Location | Fact used |
+|---|---|
+| `docs/chirplet_engram_gpt_20260930.md`, “Real-media pilot and its limits” | 16 stills, 32 audio windows and 16 motion descriptions, split into 52 training and 12 validation documents |
+| `src/dnn/modules/chirplet_engram.py` lines 16–84 | Projected suffixes, boundary handling, two heads per order, contextual gate and causal convolution |
+| `tools/run_chirplet_engram_gpt.py` lines 230–259 and 288–290 | Imports the projection from the spectral header and trains against the fine target |
+| `artifacts/chirplet_engram_comparison_20260930/summary.json` | Two-seed, step-160 held-out payload loss at matched parameter count, below |
+
+| Fine MoE and Engram, 2,341,056 parameters | All | Still | Audio | Motion |
+|---|---:|---:|---:|---:|
+| Identity address projection | 7.108 | 7.795 | 7.039 | 6.741 |
+| Discard four low bits per parameter for addresses | 6.310 | 6.680 | 6.435 | 5.895 |
+
+Units are bits per **fine payload token**. The 0.798 difference in the
+first column is a held-out likelihood comparison on the original atom
+order. It gives no estimate for a changed sequence, text transfer, or
+the storage cost of a beam. The proposed paths, two-byte refinements
+and extended ID tables are deductions on a stipulated small domain.
+No model or codec was run for Q14.

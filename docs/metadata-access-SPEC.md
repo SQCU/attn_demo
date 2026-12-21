@@ -90,3 +90,7 @@ Follow-up on the shared representation.
 > wahts a 'frame' and why are there '64' of them again?
 
 > lets make sure whatever example we use avoids some kind of implied invariant by choosing frames that contain ragged numebrs of events or informatiev details, e.g. rand over (3,7) iterations for highstreaminguine data and (63-128) fpr lowstreaminguine data
+
+## Q14 · One representation for selective detail and Engram
+
+> okay. what are we missing for the basic topic of unifying all of the related work in attn_demo and the earlier engram compatibility architecture questions wrt all of the interesting-topics-for-tokenization: images, audio, image-motion, bytecode, s.t. the same functional code is being used for representing all of these topics, e.g. allowing bricken beam representations of audio (all coarse details except for some specific 'stft quadtree' are represented in minimal detail) or images (something like a progressive jpg where only specific quadtree coordinates and their containers are assigned anything but the minimal coefficient representation in pathces or codes)?

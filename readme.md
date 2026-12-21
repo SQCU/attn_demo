@@ -46,6 +46,9 @@ occurrences, how a plain causal LM can decode the remaining events, and
 what a prefix reveals. [Ragged arrivals and bytecode](docs/metadata-streaming-and-bytecode.md)
 compares two schedules for the same source and shows which program,
 coefficient and offset observations survive literal tail cuts.
+The [selective detail analysis](docs/metadata-beams-and-engram.md)
+traces two requests through sparse placement, typed values and Engram
+addresses for images, audio, motion and bytecode.
 The [reading map](docs/metadata-access-AGENDA.md)
 connects the user questions, historical methods, closed-form costs and
 separate vocabulary analysis. These are research notes alongside the

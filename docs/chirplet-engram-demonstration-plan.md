@@ -9,6 +9,11 @@ now measures rank-two spatial chirplets, auxiliary-time integration, iterative
 gradient analysis, hard FSQ descriptions, and native-image reconstruction.
 It supplies parts of samples 1–4 before amortized analysis or sequence modeling.
 
+The later [selective detail analysis](metadata-beams-and-engram.md)
+works through the relationship between this atom vocabulary, the
+coefficient hierarchy and program descriptions. Its [overlapping requests](metadata-beams-and-engram.md#two-overlapping-requests-through-the-same-vocabulary)
+trace the same surviving value through two different suffix contexts.
+
 The representation question is whether a learned, compact chirplet description
 preserves a declared signal at useful rate. The Engram interface question is
 whether its discrete description admits a useful address projection and
