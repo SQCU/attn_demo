@@ -82,9 +82,24 @@ def defaults(kind):
             raise ValueError(f"unsupported format {kind}")
 
 
-def file_grammar():
-    kind = yield Ask((0,),FORMATS,"layout")
-    layout = yield Metadata((1,),defaults(kind),(VARIABLE,) if kind == "jpeg" else ())
+class Prior(NamedTuple):
+    kind: str = ""
+    layout: tuple = ()
+    fields: tuple = ()
+
+
+class Close(NamedTuple):
+    kind: None = None
+
+
+def file_grammar(prior=None):
+    """A shared prior makes a stream. It contains only the last published header."""
+    kind = yield Ask((0,),FORMATS if prior is None else (None,)+FORMATS,"layout")
+    if kind is None:
+        return Close()
+    previous = prior if prior is not None and prior.kind == kind else Prior()
+    base = previous.layout or defaults(kind)
+    layout = yield Metadata((1,),base,(VARIABLE,) if kind == "jpeg" else ())
     fields = ()
     match kind:
         case "in01" | "ex01":
@@ -98,21 +113,22 @@ def file_grammar():
             return Description(kind,layout,fields,rows)
         case "jpeg":
             order, = layout
-            prior = jpeg_defaults(order)
+            inherited = previous.fields if layout == previous.layout else jpeg_defaults(order)
             bounds = tuple(VARIABLE if tag in (0xff,0xd9) else 65533 for tag in order)
-            bounds += (VARIABLE,)*(len(prior)-len(order))
-            fields = yield Metadata((2,),prior,bounds)
+            bounds += (VARIABLE,)*(len(inherited)-len(order))
+            fields = yield Metadata((2,),inherited,bounds)
             shape = DCT.layout(*layout,fields).shape
         case "pcm" | "wav":
             info = PCM.read(layout)
             if kind == "wav":
-                fields = yield Metadata((2,),info.defaults(),
+                inherited = previous.fields if layout == previous.layout else info.defaults()
+                fields = yield Metadata((2,),inherited,
                                         (0,VARIABLE,VARIABLE,VARIABLE,0,VARIABLE))
             shape = info.shape
         case "video":
             info = Video.read(layout)
             if info.audio_frames:
-                fields = yield Metadata((2,),PCM(0).layout()[1:])
+                fields = yield Metadata((2,),previous.fields or PCM(0).layout()[1:])
             shape = tuple(shape for _,_,shape in info.schedule(info.audio(fields)))
         case "text":
             yield "header"
@@ -126,8 +142,72 @@ def file_grammar():
     return Description(kind,layout,fields,payload)
 
 
-def file_reader():
-    return EnclosureReader(file_grammar())
+def file_reader(prior=None):
+    return EnclosureReader(file_grammar(prior))
+
+
+def next_prior(doc):
+    return Prior(doc.kind,doc.layout,doc.fields if doc.kind in ("jpeg","wav","video") else ())
+
+
+class Publication(NamedTuple):
+    tokens: array
+    wire: bytes
+    header_digits: int
+
+
+class ReleaseWriter:
+    """Publish one outstanding observation. No outstanding horizon is needed."""
+    def __init__(self):
+        self.prior = Prior()
+
+    def publish(self,doc):
+        if self.prior is None:
+            raise ValueError("stream is closed")
+        written = file_reader(self.prior).write(doc)
+        start = int(bool(self.prior.kind))
+        self.prior = None if isinstance(doc,Close) else next_prior(doc)
+        return Publication(written.tokens[start:],written.wire,written.cuts[0].ids-1)
+
+    def finish(self):
+        return self.publish(Close())
+
+
+class ReleaseReader:
+    """Consume any transport fragments. Yield only complete releases."""
+    def __init__(self):
+        self.current = file_reader(Prior())
+        self.started = False
+
+    def _feed(self,data,wire):
+        pos = 0
+        if not self.started and len(data):
+            if not wire:
+                if data[0] != LIVE_BOS:
+                    raise ValueError("missing start token")
+                pos = 1
+            self.started = True
+        while pos < len(data):
+            if self.current is None:
+                raise ValueError("data after stream close")
+            pos = self.current.take(data,pos,wire=wire)
+            if self.current.pending is None:
+                doc = self.current.complete()
+                if isinstance(doc,Close):
+                    self.current = None
+                else:
+                    self.current = file_reader(next_prior(doc))
+                    yield doc
+
+    def consume(self,ids):
+        return self._feed(ids if isinstance(ids,array) else array("H",ids),False)
+
+    def read(self,data):
+        return self._feed(data,True)
+
+    @property
+    def closed(self):
+        return self.current is None
 
 
 def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,

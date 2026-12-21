@@ -89,7 +89,7 @@ from .enclosure import (
 from .sparse_enclosure import Alphabet
 from .enclosure_files import (
     Description, FilePrefix, file_reader, file_prefix, analyze_file, synthesize_file,
-    tokenize, decode_tokens, detokenize, video_fields,
+    tokenize, decode_tokens, detokenize, video_fields, ReleaseReader, ReleaseWriter,
 )
 from .enclosure_focus import restrict_file
 from .enclosure_pcm import PCM, wave_parts
@@ -483,7 +483,7 @@ __all__ = [
     "Ask", "Next", "EnclosureReader", "changes", "siblings", "sibling_facts", "records",
     "instructions", "Alphabet", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
-    "restrict_file", "PCM", "Video", "wave_parts",
+    "restrict_file", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "analyze_blocks", "synthesize_blocks",
     "ScheduleCursor",

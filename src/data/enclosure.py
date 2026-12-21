@@ -200,24 +200,27 @@ class EnclosureReader:
             raise ValueError("source contradicts an inherited binding or has extra facts")
         return self
 
-    def _feed(self, data, operation):
-        pos = 0
+    def take(self,data,pos=0,*,wire):
+        """Return the first unconsumed position at a document boundary."""
+        operation = self._start().read if wire else self._start().consume
         while self.question is not None:
             pos = operation(data,pos)
             if not self._io.ready:
                 break
             self._resume()
-        if pos != len(data):
-            raise ValueError("trailing data")
-        return self
+        return pos
 
     def read(self, data):
-        return self._feed(data,self._start().read)
+        if self.take(data,wire=True) != len(data):
+            raise ValueError("trailing bytes")
+        return self
 
     def consume(self, ids):
         if not isinstance(ids,array):
             ids = array("H",ids)
-        return self._feed(ids,self._start().consume)
+        if self.take(ids,wire=False) != len(ids):
+            raise ValueError("trailing tokens")
+        return self
 
     def push(self, token):
         return self.consume((token,))
@@ -247,6 +250,10 @@ class EnclosureReader:
     @property
     def wire(self):
         return self._start().wire
+
+    @property
+    def position(self):
+        return self._start().position
 
     @property
     def available(self):
