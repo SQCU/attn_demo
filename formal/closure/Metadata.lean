@@ -84,7 +84,7 @@ theorem split_header {x y : Header} {u v : Tape}
   simp only [List.map_id] at fields
   cases x
   cases y
-  simp_all only [Header.mk.injEq,and_self]
+  simp_all only [and_self]
 
 /-- Replaying the same XOR edits on the same inherited field recovers every
 octet. The prior function already includes the type/extent reset to zero. -/
