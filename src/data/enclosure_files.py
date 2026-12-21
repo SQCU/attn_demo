@@ -270,9 +270,10 @@ def file_grammar(prior=None):
     return Description(kind,layout,fields,payload)
 
 
-def file_reader(prior=None,*,trace=0,retain=True,trace_last=False):
-    """Set retain=False for an inverse that keeps positions without copying spellings."""
-    return EnclosureReader(file_grammar(prior),trace,retain=retain,trace_last=trace_last)
+def file_reader(prior=None,*,trace=0,retain=True,trace_last=False,history=None):
+    """Set retain=False for a pure inverse. With trace=None drain after each chunk."""
+    return EnclosureReader(file_grammar(prior),trace,retain=retain,trace_last=trace_last,
+                           history=history)
 
 
 def next_prior(doc):
@@ -326,7 +327,8 @@ class ReleaseReader:
                 if isinstance(doc,Close):
                     self.current = None
                 else:
-                    self.current = file_reader(next_prior(doc),**self.observation)
+                    self.current = file_reader(next_prior(doc),history=self.current,
+                                               **self.observation)
                     yield doc
 
     def consume(self,ids):
@@ -484,24 +486,19 @@ class Neighborhood(NamedTuple):
     semantic: tuple
 
 
-def engram_keys(reader,ids=None,*,history=(),since=0):
+def engram_keys(reader,*,drain=False):
     """Prehash keys after each traced commitment, usable for the next digit.
 
-    A live reader needs no completed description. For subsequent releases
-    pass the actual prefix (no virtual BOS) and the last two public IDs of
-    the preceding release as history. 'since' is a local reader ID offset.
+    Both sources and pure inverses capture the actual suffix on commitment.
+    For bounded streaming use trace=None and drain after each small feed.
     """
-    events = reader.events
+    events = reader.take_events() if drain else reader.events
     if not events:
         return
-    stop_id = reader.position[0]
-    virtual = 0 if ids is None else stop_id-len(ids)
-    if virtual not in (0,1):
-        raise ValueError("supply exactly the consumed prefix")
     facts = reader.published
     plan = document_order(facts[0,],facts[1,],facts.get((2,),()))
     for event in events:
-        if event.stop<=since or event.start==event.stop:
+        if event.start==event.stop:
             continue
         section = plan.sections[event.section]
         point = section.point(event.site)
@@ -511,11 +508,7 @@ def engram_keys(reader,ids=None,*,history=(),since=0):
             if p>1:
                 q = p//2
                 parent += (Step(facts[3,q,0],facts.get((3,q,1),0),facts.get((3,q,2),0)),)
-        stop = event.stop-virtual
-        suffix = (tuple(reader._io.suffix(event.stop,3)) if ids is None
-                  else tuple(ids[max(0,stop-3):stop]))
-        if len(suffix)<3:
-            suffix = (tuple(history[-2:])+suffix)[-3:]
+        suffix = event.serial
         digit = suffix[-1]
         mixed = (parent,suffix[-3],digit) if len(suffix)==3 else ()
         yield event,Neighborhood(point,suffix,(parent,role,digit),mixed,(parent,role,event.value))

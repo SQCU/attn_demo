@@ -41,10 +41,10 @@ def errors(reference,data,channels):
     return changed.sum(1)
 
 
-def chart(ledger,scene,doc,reader,ids):
+def chart(ledger,scene,doc,reader):
     plan = doc.plan
     labels = dict(coefficient_events(doc,reader))
-    for event,keys in engram_keys(reader,ids):
+    for event,keys in engram_keys(reader):
         s = plan.sections[event.section]
         p = keys.point
         coords = dict(p.coordinates)
@@ -111,7 +111,7 @@ def measure(root,scene):
             print(depth,end.ids,end.octets,counts,transitions,flush=True)
             del prefix,image,sound,pix
         list(view.read(raw[start:]))
-        chart(observations,scene,full,cursor,ids)
+        chart(observations,scene,full,cursor)
         print("resumed",cursor.complete()==full,flush=True)
         del view,raw,full
         full = cursor.complete()

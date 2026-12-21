@@ -102,6 +102,16 @@ class Event(NamedTuple):
     stop: int
     site: int
     value: object
+    recent: int
+
+    @property
+    def serial(self):
+        return _digits(self.recent)
+
+
+def _digits(window):
+    """A short prefix can include the start. Unfilled positions are 0xffff."""
+    return tuple(x for shift in (32,16,0) if (x:=(window>>shift)&65535)!=65535)
 
 
 class Commit(NamedTuple):
@@ -123,9 +133,10 @@ def native():
 
 class EnclosureReader:
     """The generator describes the observation. Native sections run without the GIL."""
-    def __init__(self, grammar, trace=0, *, retain=True, trace_last=False):
+    def __init__(self, grammar, trace=0, *, retain=True, trace_last=False, history=None):
         self.grammar = grammar
-        self._trace = trace
+        self._trace = (1<<64)-1 if trace is None else trace
+        self._history = history._start().recent if history is not None else None
         self._trace_last = trace_last
         self._retain = retain
         self.question = self.result = self._io = None
@@ -140,6 +151,8 @@ class EnclosureReader:
     def _start(self, source=None):
         if self._io is None:
             self._io = native().Session(source is not None,self._retain)
+            if self._history is not None:
+                self._io.recent = self._history
             self._io.trace_limit = self._trace
             self._io.trace_last = self._trace_last
             if source is not None:
@@ -181,7 +194,7 @@ class EnclosureReader:
                         stop = io.position[0]
                         self.published[q.path] = q.value
                         if self._seen<self._trace or self._trace_last:
-                            e = Event(q.section,self._start_id,stop,q.site,q.value)
+                            e = Event(q.section,self._start_id,stop,q.site,q.value,io.recent)
                             if self._seen<self._trace:
                                 self._commits.append(e)
                             else:
@@ -301,7 +314,23 @@ class EnclosureReader:
 
     @property
     def events(self):
-        return tuple(self._commits)+tuple(Event(*e) for e in self._start().trace)
+        io = self._start()
+        return tuple(self._commits)+tuple(Event(*e) for e in io.trace)
+
+    @property
+    def serial(self):
+        return _digits(self._start().recent)
+
+    def take_events(self):
+        """Drain exactly the commitments published since the preceding call.
+
+        A sampled last entry may be published only when its section closes.
+        Filtering by a digit offset would lose it at a transport split.
+        """
+        rows = self._start().take_trace()
+        events,self._commits = self._commits,[]
+        events.extend(Event(*e) for e in rows)
+        return events
 
     def complete(self):
         if self.pending is not None:

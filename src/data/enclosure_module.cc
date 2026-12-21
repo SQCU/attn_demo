@@ -184,11 +184,8 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("read",&feed<uint8_t,&Cursor::read>)
     .def("consume",&feed<uint16_t,&Cursor::consume>)
     .def("cut",&Session::cut)
-    .def("suffix",[](const Session& io,size_t stop,size_t length){
-      if (!io.retain || stop>io.ids.size()) throw invalid_argument("missing ID prefix");
-      auto last=io.ids.begin()+stop;
-      return std::vector<uint16_t>(last-std::min(stop,length),last);
-    })
+    .def_readwrite("recent",&Session::recent)
+    .def("take_trace",[](Session& io){ return std::exchange(io.trace,{}); })
     .def_property_readonly("legal",&Session::legal)
     .def_property_readonly("ready",&Session::ready)
     .def_property_readonly("fields",&fields)

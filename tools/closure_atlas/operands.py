@@ -76,23 +76,22 @@ def measure(root,dest):
             writer = doc.encode(trace=1,trace_last=True)
             reader = file_reader(trace=1,trace_last=True)
             keys = {}
-            before = since = 0
+            before = 0
             plan = doc.plan
             wire = memoryview(writer.wire)
             for cut in writer.cuts:
                 reader.read(wire[before:cut.octets])
                 before = cut.octets
-                for event,key in engram_keys(reader,since=since):
+                for event,key in engram_keys(reader,drain=True):
                     point = key.point
                     keys[point] = (event,key)
                     fields = " ".join(f"{k} {v}" for k,v in point.coordinates)
                     trace.writerow((name,point.family,plan.sections[event.section].depth,event.section,
                                     event.site,event.start,event.stop,fields,point.component,
                                     point.channel,describe(key),key.serial,*key.enclosure,key.mixed))
-                since = reader.position[0]
                 if isinstance(doc.payload,dict):
                     v = file_prefix(reader)
-                    ports.writerow((name,cut.kind,before,since,len(v.visible),v.pending_ports(),v.sealed))
+                    ports.writerow((name,cut.kind,before,reader.position[0],len(v.visible),v.pending_ports(),v.sealed))
             samples[name] = keys
             reference = {k.point:(e,k) for e,k in engram_keys(writer)}
             received = reader.complete()

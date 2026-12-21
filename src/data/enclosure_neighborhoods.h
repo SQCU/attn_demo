@@ -5,7 +5,7 @@
 // trace. Join the two sorted cursors with at most one feed of trace per side.
 namespace enclosure {
 using Tokens = std::span<const uint16_t>;
-using Mark = decltype(Cursor::trace)::value_type;
+using Mark = std::tuple<U,U,U,U,I>;
 
 struct Visits {
   Session io{false,false};
@@ -27,7 +27,8 @@ struct Visits {
       index = 0;
       offset += io.consume(ids.subspan(offset,std::min<size_t>(4096,ids.size()-offset)));
     }
-    mark = io.trace[index++];
+    const auto& [section,start,end,site,value,recent] = io.trace[index++];
+    mark = {section,start,end,site,value};
     return true;
   }
 };

@@ -74,7 +74,10 @@ struct Cursor {
   std::array<U,5> header_counts{};  // fields, changed, octets, edits, resized
   U section = 0, trace_limit = 0;
   bool trace_last = false;
-  std::vector<std::tuple<U,U,U,U,I>> trace;
+  // The last three actual IDs fit in one word. A partial digit never
+  // enters it. Carry the word, without another start, into a new release.
+  U recent = (U(UINT32_MAX) << 16) | start_token;
+  std::vector<std::tuple<U,U,U,U,I,U>> trace;
   U begin = 0, size = 0;
   unsigned width = 0, choices = 0, offset = 0;
   unsigned partial = 0, fill = 0, incoming = 0, available = 0;
@@ -108,7 +111,9 @@ struct Cursor {
   void digit(unsigned j) {
     if (j >= choices) throw invalid_argument("digit outside current domain");
     ++id_count;
-    if (retain) ids.push_back(uint16_t(offset+j));
+    const auto id = uint16_t(offset+j);
+    if (retain) ids.push_back(id);
+    recent = ((recent & UINT32_MAX)<<16) | id;
     bits += width;
     partial = (partial << width) | (tagged() ? offset-Layout+j : j);
     fill += width;
