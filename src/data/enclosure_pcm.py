@@ -105,24 +105,30 @@ class PCM(NamedTuple):
             rows.append(torch.stack((pos,q[t,k,c,z]),dim=1))
         return partition(torch.cat(rows),self.edges)
 
+    def address(self,ordinal):
+        """Recover block, signed frequency and real/imaginary channel lane."""
+        full,tail = divmod(self.frames,BLOCK)
+        index,lane = ordinal//(2*self.channels),ordinal%(2*self.channels)
+        last = (full+1)*tail
+        after = index >= last
+        width = full+1-after.long()
+        local = index-after.long()*last
+        t = local % width
+        rank = local//width + after.long()*tail
+        frequency = torch.where(rank%2 == 1,-((rank+1)//2),rank//2)
+        return t,frequency,lane
+
     def synthesize(self,sections):
         if not self.frames:
             return b""
         # Dense samples are requested only at the inverse boundary.
         spectrum = torch.zeros((self.frames,self.channels,2),dtype=torch.float64)
         full,tail = divmod(self.frames,BLOCK)
-        last = (full+1)*tail
         for start,section in zip(self.edges,sections):
             pos,value = pairs(section).unbind(1)
-            index,lane = (pos+start)//(2*self.channels),(pos+start)%(2*self.channels)
-            after = index >= last
-            width = full+1-after.long()
-            local = index-after.long()*last
-            t = local % width
-            rank = local//width + after.long()*tail
+            t,frequency,lane = self.address(pos+start)
             mid = torch.where(t == full,tail//2,BLOCK//2)
-            k = mid+torch.where(rank%2 == 1,-((rank+1)//2),rank//2)
-            spectrum[t*BLOCK+k,lane//2,lane%2] = value.double()/SCALE
+            spectrum[t*BLOCK+mid+frequency,lane//2,lane%2] = value.double()/SCALE
         frames = []
         for first,count,n in self.groups():
             block = spectrum.narrow(0,first*BLOCK,count*n).view(count,n,self.channels,2)

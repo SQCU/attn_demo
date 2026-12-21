@@ -91,6 +91,9 @@ from .enclosure_files import (
     Description, FilePrefix, file_reader, file_prefix, analyze_file, synthesize_file,
     tokenize, decode_tokens, detokenize, video_fields,
 )
+from .enclosure_focus import restrict_file
+from .enclosure_pcm import PCM, wave_parts
+from .enclosure_video import Video
 from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .field_volume import (
@@ -480,6 +483,7 @@ __all__ = [
     "Ask", "Next", "EnclosureReader", "changes", "siblings", "sibling_facts", "records",
     "instructions", "Alphabet", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
+    "restrict_file", "PCM", "Video", "wave_parts",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "analyze_blocks", "synthesize_blocks",
     "ScheduleCursor",

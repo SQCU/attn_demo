@@ -9,8 +9,12 @@ from io import BytesIO
 from pathlib import Path
 import sys
 import wave
+import torch
 
-from src.data.header import analyze_file, decode_tokens, file_prefix, file_reader
+from src.data.header import (
+    Beam, PCM, Video, analyze_file, decode_tokens, file_prefix, file_reader, restrict_file,
+    wave_parts,
+)
 from tools.enclosure import parameters, source_options
 
 
@@ -42,7 +46,48 @@ def wave_export(data):
         return out.getvalue()
 
 
-def observe(data,kind,**kwargs):
+def show_beam(data,doc,beam,base,drop):
+    selected = restrict_file(doc,beam,base=base,drop=drop)
+    encoded = selected.encode()
+    decoded = decode_tokens(encoded.tokens)
+    raw = decoded.render()
+    print(f"beam sites={sum(map(len,selected.payload))} "
+          f"digits={encoded.cuts[-1].ids-1} bytes={len(encoded.wire)} "
+          f"canonical={decoded.encode().wire==encoded.wire}")
+    if doc.kind == "jpeg":
+        from PIL import Image
+        with Image.open(BytesIO(data)) as a, Image.open(BytesIO(raw)) as b:
+            info = Video(height=a.height,width=a.width)
+            data = a.convert("RGB").tobytes()
+            raw = b.convert("RGB").tobytes()
+    if doc.kind == "video":
+        info = Video.read(doc.layout)
+        pcm = info.audio(doc.fields)
+    if doc.kind in ("jpeg","video"):
+        def pixels(buf):
+            return torch.frombuffer(bytearray(buf[:info.pixels]),dtype=torch.uint8).reshape(
+                info.frames,info.height,info.width,info.lanes)
+        delta = pixels(data) != pixels(raw)
+        for a,b,c,d in beam.rectangles:
+            selected = delta[:,a:c,b:d]
+            print(f"changed image lanes={int(selected.sum())}/{selected.numel()} "
+                  f"all={int(delta.sum())}/{delta.numel()}")
+        data,raw = data[info.pixels:],raw[info.pixels:]
+    if doc.kind == "wav":
+        pcm,_,data = wave_parts(data)
+        _,_,raw = wave_parts(raw)
+    if doc.kind == "pcm":
+        pcm = PCM.read(doc.layout)
+    if beam.sound:
+        delta = torch.frombuffer(bytearray(data),dtype=torch.uint8) != torch.frombuffer(
+            bytearray(raw),dtype=torch.uint8)
+        for a,b in beam.sound:
+            selected = delta[a*pcm.stride:b*pcm.stride]
+            print(f"changed PCM bytes={int(selected.sum())}/{selected.numel()} "
+                  f"all={int(delta.sum())}/{delta.numel()}")
+
+
+def observe(data,kind,*,beam=None,base=0,drop=None,**kwargs):
     doc = analyze_file(data,kind,**kwargs)
     written = doc.encode()
     ids,wire = written.tokens,written.wire
@@ -67,7 +112,7 @@ def observe(data,kind,**kwargs):
         match = partial.tokens == ids[:cut.ids]
         if isinstance(doc.payload,tuple):
             prefix = file_prefix(partial)
-            body = prefix.visible.payload
+            body = prefix.visible
             match &= body == doc.payload[:len(body)]
             if cut == header and not prefix.sealed:
                 print(f"first_body_choice={len(partial.legal())} "
@@ -80,6 +125,17 @@ def observe(data,kind,**kwargs):
         agree += match and resumed.complete() == doc and resumed.wire == wire
         published += 1
     print(f"wire_to_token_resumptions={agree}/{published}")
+    inside = fragments = 0
+    for boundary in sorted({len(wire)//3,len(wire)//2,2*len(wire)//3}):
+        partial = file_reader().read(wire[:boundary])
+        k = len(partial.tokens)
+        inside += bool(partial.available)
+        match = partial.tokens == ids[:k] and (k == len(ids) or ids[k] in partial.legal())
+        resumed = partial.consume(ids[k:])
+        fragments += match and resumed.complete() == doc and resumed.wire == wire
+    print(f"byte_fragments={fragments} partial_digits={inside}")
+    if beam:
+        show_beam(data,doc,beam,base,drop)
 
 
 def main():
@@ -88,6 +144,10 @@ def main():
     p.add_argument("source")
     p.add_argument("--jpeg",choices=("default","comment","progressive","gray","restart"))
     p.add_argument("--canonical-wave",action="store_true")
+    p.add_argument("--rectangle",type=int,nargs=4,action="append",default=[])
+    p.add_argument("--sound",type=int,nargs=2,action="append",default=[])
+    p.add_argument("--base",type=int,default=0)
+    p.add_argument("--drop",type=int)
     source_options(p)
     args = p.parse_args()
     data = sys.stdin.buffer.read() if args.source == "-" else Path(args.source).read_bytes()
@@ -95,7 +155,10 @@ def main():
         data = jpeg_export(data,args.jpeg)
     if args.canonical_wave:
         data = wave_export(data)
-    observe(data,args.kind,**parameters(args))
+    beam = None
+    if args.rectangle or args.sound:
+        beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),sound=tuple(map(tuple,args.sound)))
+    observe(data,args.kind,beam=beam,base=args.base,drop=args.drop,**parameters(args))
 
 
 if __name__ == "__main__":

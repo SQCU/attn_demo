@@ -31,27 +31,29 @@ class Description(NamedTuple):
 
 class FilePrefix(NamedTuple):
     """A published lower set. Supplying inherited detail is an explicit projection."""
-    visible: Description
+    kind: str
+    layout: tuple
+    fields: tuple
+    visible: tuple | bytes | dict
     sections: int
     sealed: bool
 
     def baseline(self):
-        data = self.visible.payload
-        if self.sealed:
-            return self.visible
-        rest = tuple(native().Relation() for _ in range(self.sections-len(data)))
-        return self.visible._replace(payload=data+rest)
+        data = self.visible
+        if not self.sealed:
+            data += tuple(native().Relation() for _ in range(self.sections-len(data)))
+        return Description(self.kind,self.layout,self.fields,data)
 
 
 def file_prefix(reader):
     if reader.pending is None:
         doc = reader.complete()
-        return FilePrefix(doc,len(doc.payload),True)
+        return FilePrefix(*doc,len(doc.payload),True)
     if not isinstance(reader.pending,Sections):
         raise EOFError("no coefficient section has been opened")
     known = reader.published
-    doc = Description(known[0,],known[1,],known.get((2,),()),reader.sealed_sections())
-    return FilePrefix(doc,len(reader.pending.shape),False)
+    return FilePrefix(known[0,],known[1,],known.get((2,),()),reader.sealed_sections(),
+                      len(reader.pending.shape),False)
 
 
 def number(x, width=4):
