@@ -62,14 +62,23 @@ def sample(runtime, document, section, boundary, length, seed):
         raw = float(mx.logsumexp(scores)-scores[token])/math.log(2.)
         prob = weights[token-domain.start]
         parent,role,_,_ = reader.features[len(reader.tokens)-1]
-        events.append(dict(label=reader.pending.label,value=reader.pending.value,parent=parent,role=role,
-                           token=token,legal_first=domain.start,choices=len(domain),
-                           raw_bits=raw,conditional_bits=-math.log2(prob)))
+        name = next(reversed(reader.fields))
+        values = reader.fields[name]
+        previous = len(values)
+        start = 8*(len(reader.wire)-sent)+reader.fill
+        event = dict(label=reader.pending.label,value=reader.pending.value,parent=parent,role=role,
+                     token=token,legal_first=domain.start,choices=len(domain),
+                     section=name,first_bit=start,end_bit=start+reader.width,
+                     raw_bits=raw,conditional_bits=-math.log2(prob))
         reader.push(token)
+        if len(values)>previous:
+            key = next(reversed(values))
+            event.update(coordinate=key,integer=values[key])
+        events.append(event)
     # Bytes can end inside a digit. Supply the remaining committed IDs under
     # the outstanding bit constraint instead of padding to an invented seal.
     replay = VolumeReader().read(reader.wire[:sent])
-    partial = 0
+    partial,fragments = 0,[]
     disagreements = 0
     for octet in reader.wire[sent:]:
         first = len(replay.tokens)
@@ -79,12 +88,13 @@ def sample(runtime, document, section, boundary, length, seed):
         if replay.available:
             partial += 1
             disagreements += int(reader.tokens[stop] not in replay.legal())
+        fragments.append([stop-1-inherited,replay.available,len(replay.legal())])
     complete = len(replay.tokens)-1
     replay.consume(reader.tokens[len(replay.tokens):])
     return dict(episode=document.episode,section=section,boundary=boundary,seed=seed,
                 inherited=inherited,context_start=predictor.start,complete_ids=complete,
                 released_hex=reader.wire[sent:].hex(),tail_bits=reader.fill,tail=reader.bits,
-                partial_cuts=partial,byte_prefix_disagreements=disagreements,
+                partial_cuts=partial,fragments=fragments,byte_prefix_disagreements=disagreements,
                 equal_tokens=reader.tokens==replay.tokens,equal_bindings=reader.features==replay.features,
                 equal_wire=(reader.wire,reader.bits,reader.fill)==(replay.wire,replay.bits,replay.fill),
                 events=events)

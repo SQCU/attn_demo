@@ -117,7 +117,7 @@ def scorecard(fit, data, target):
     grads = max(v for k,v in data["max_abs"].items() if k.startswith("gradient_"))
     label(56,845,"Maximum change in the prefix-loss gradients",18,ink)
     label(663,845,f"{grads:.3g}",21,teal,True,"rm")
-    label(753,735,"Unit row lengths",25,ink,True)
+    label(753,735,"Maximum row norm error",25,ink,True)
     for i,(key,title) in enumerate([("master","FP32 masters"),("raw_nvfp4","After NVFP4 rounding"),
                                     ("corrected_nvfp4","After the weight-only correction")]):
         peak = data["norm_errors"]["max_"+key+"_norm_error"]

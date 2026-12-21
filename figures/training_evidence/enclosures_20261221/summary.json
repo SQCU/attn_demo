@@ -1,0 +1,303 @@
+{
+ "training_revision": "5ddadfde7ce1bebd54ab262c4088fbf877f33d13",
+ "evaluation_revision": "59f1e96a48e84e266564978b26f4a65e710dc51a",
+ "source": "00ad3518459a80343902ee1075802bdd4c71d8de070f0a629b1587e491c2a3c3",
+ "ranks": 12,
+ "params": 1101111296,
+ "updates": 24,
+ "train_ids": 589824,
+ "step_seconds": 311.74398136138916,
+ "ids_s": 1892.0140732925543,
+ "median_seconds": 13.018741130828857,
+ "useful_training_tflops": 12.393845184365814,
+ "peak_mlx": 2920018922,
+ "norm_errors": {
+  "max_master_norm_error": 4.172325134277344e-07,
+  "max_storage_norm_error": 0.0009136199951171875,
+  "max_raw_nvfp4_norm_error": 0.01784646511077881,
+  "max_corrected_nvfp4_norm_error": 5.960464477539063e-08
+ },
+ "initial": 10.742772152026495,
+ "final": {
+  "count": 24576,
+  "bits": 4.044135389228662,
+  "perplexity": 16.497041187331938,
+  "metadata": {
+   "count": 12710,
+   "bits": 2.988332536818942,
+   "perplexity": 7.935562758198496
+  },
+  "values": {
+   "count": 11866,
+   "bits": 5.175034955563361,
+   "perplexity": 36.12773629476589
+  },
+  "regions": {
+   "layout": {
+    "count": 212,
+    "bits": 6.161876174638856,
+    "perplexity": 71.59942888085558
+   },
+   "P": {
+    "count": 3097,
+    "bits": 4.605517073604497,
+    "perplexity": 24.344383713029753
+   },
+   "S": {
+    "count": 1113,
+    "bits": 6.459602513617475,
+    "perplexity": 88.01042469030213
+   },
+   "T": {
+    "count": 1446,
+    "bits": 4.125954951158368,
+    "perplexity": 17.459676837619636
+   },
+   "A": {
+    "count": 1281,
+    "bits": 3.200320527480972,
+    "perplexity": 9.191628742296787
+   },
+   "I": {
+    "count": 374,
+    "bits": 4.573337004146474,
+    "perplexity": 23.80738079825362
+   },
+   "M": {
+    "count": 2990,
+    "bits": 3.1220293230037623,
+    "perplexity": 8.706116484755892
+   },
+   "query_I": {
+    "count": 4507,
+    "bits": 4.827705946999113,
+    "perplexity": 28.39777411135734
+   },
+   "query_M": {
+    "count": 7948,
+    "bits": 3.2714322785606442,
+    "perplexity": 9.65604419061013
+   },
+   "query_A": {
+    "count": 1608,
+    "bits": 4.825048494101757,
+    "perplexity": 28.345513388591247
+   }
+  },
+  "legal": {
+   "count": 24576,
+   "bits": 3.264160896341006,
+   "perplexity": 9.60749883495552,
+   "metadata": {
+    "count": 12710,
+    "bits": 2.0277499339226,
+    "perplexity": 4.077683875200062
+   },
+   "values": {
+    "count": 11866,
+    "bits": 4.588514792543427,
+    "perplexity": 24.059167077970464
+   },
+   "regions": {
+    "layout": {
+     "count": 212,
+     "bits": 4.210372061099646,
+     "perplexity": 18.51178438844223
+    },
+    "P": {
+     "count": 3097,
+     "bits": 3.755762944577161,
+     "perplexity": 13.508194426931178
+    },
+    "S": {
+     "count": 1113,
+     "bits": 5.0784694949250335,
+     "perplexity": 33.78871300533606
+    },
+    "T": {
+     "count": 1446,
+     "bits": 3.197107676483619,
+     "perplexity": 9.171181957419847
+    },
+    "A": {
+     "count": 1281,
+     "bits": 2.8676038350470825,
+     "perplexity": 7.298519455179589
+    },
+    "I": {
+     "count": 374,
+     "bits": 3.699067467674215,
+     "perplexity": 12.987640648815587
+    },
+    "M": {
+     "count": 2990,
+     "bits": 2.612368049749164,
+     "perplexity": 6.115065914731411
+    },
+    "query_I": {
+     "count": 4507,
+     "bits": 3.9017309879076993,
+     "perplexity": 14.946450300820286
+    },
+    "query_M": {
+     "count": 7948,
+     "bits": 2.706810024436179,
+     "perplexity": 6.52876459817703
+    },
+    "query_A": {
+     "count": 1608,
+     "bits": 3.391671251894823,
+     "perplexity": 10.49529819200179
+    }
+   }
+  },
+  "rank_bits": [
+   [
+    3.91355299949646
+   ],
+   [
+    4.077741622924805
+   ],
+   [
+    4.141110420227051
+   ],
+   [
+    4.141110420227051
+   ],
+   [
+    3.91355299949646
+   ],
+   [
+    4.077741622924805
+   ],
+   [
+    4.141110420227051
+   ],
+   [
+    4.077741622924805
+   ],
+   [
+    4.141110420227051
+   ],
+   [
+    3.91355299949646
+   ],
+   [
+    3.91355299949646
+   ],
+   [
+    4.077741622924805
+   ]
+  ],
+  "engram_gate": [
+   0.5328252911567688,
+   0.5046975016593933
+  ]
+ },
+ "context_initial": 10.357612972458204,
+ "context_final": 3.4871934155623117,
+ "restored": 4.044135197997093,
+ "prefix_ranks": 12,
+ "changed_ids": 7812,
+ "prefix_logits": 12616725,
+ "nonfinite": 0,
+ "max_abs": {
+  "prefix_logits": 0.0,
+  "suffix_logits": 9.5625,
+  "prefix_residual": 0.0,
+  "prefix_cotangent": 0.0,
+  "gradient_other": 0.0,
+  "gradient_attention": 0.0,
+  "gradient_ffn": 0.0,
+  "gradient_tables": 0.0,
+  "gradient_memory": 0.0
+ },
+ "max_suffix_cotangent": 0.0,
+ "drawn_ids": 288,
+ "partial_cuts": 198,
+ "byte_prefix_disagreements": 0,
+ "draws": {
+  "P2": {
+   "episode": 7,
+   "equal_tokens": true,
+   "equal_bindings": true,
+   "equal_wire": true
+  },
+  "A0": {
+   "episode": 31,
+   "equal_tokens": true,
+   "equal_bindings": true,
+   "equal_wire": true
+  },
+  "T": {
+   "episode": 23,
+   "equal_tokens": true,
+   "equal_bindings": true,
+   "equal_wire": true
+  },
+  "M4": {
+   "episode": 47,
+   "equal_tokens": true,
+   "equal_bindings": true,
+   "equal_wire": true
+  },
+  "S": {
+   "episode": 15,
+   "equal_tokens": true,
+   "equal_bindings": true,
+   "equal_wire": true
+  },
+  "I4": {
+   "episode": 39,
+   "equal_tokens": true,
+   "equal_bindings": true,
+   "equal_wire": true
+  }
+ },
+ "rates": {
+  "gate_512": 26.105370021018253,
+  "gate_1024": 39.729734283302655,
+  "gate_2048": 64.31375803677517,
+  "gate_3072": 74.65188473674426,
+  "gate_4096": 68.52947492931523,
+  "up": 70.49908688030577,
+  "down": 58.500305373038536,
+  "local_swiglu": 82.67839457746446,
+  "feature_sum": 0.0,
+  "ffn": 44.05179757044449,
+  "serial_pair": 46.59214536491512,
+  "queued_pair": 52.48254040205654,
+  "sequence_gradient_sum": 0.0,
+  "gate_5120": 64.46983825073426,
+  "gate_6144": 72.7766025490711,
+  "local_swiglu_6144": 79.75073635982599,
+  "ffn_6144": 49.596544566515306,
+  "gate_7168": 73.78172022562593,
+  "gate_8192": 75.19263365442687,
+  "forward_1": 23.06796937669607,
+  "forward_4": 24.471195559102043
+ },
+ "latency_ms": {
+  "gate_512": 7.8971656039357185,
+  "gate_1024": 10.378042235970497,
+  "gate_2048": 12.822042219340801,
+  "gate_3072": 16.569582745432854,
+  "gate_4096": 24.066541343927383,
+  "up": 23.39416742324829,
+  "down": 28.192458674311638,
+  "local_swiglu": 59.84395742416382,
+  "feature_sum": 35.31733527779579,
+  "ffn": 112.31783032417297,
+  "serial_pair": 212.3878300189972,
+  "queued_pair": 188.5504126548767,
+  "sequence_gradient_sum": 58.067500591278076,
+  "gate_5120": 31.977500766515732,
+  "gate_6144": 33.993083983659744,
+  "local_swiglu_6144": 93.06125342845917,
+  "ffn_6144": 149.64154362678528,
+  "gate_7168": 39.11833465099335,
+  "gate_8192": 43.867792934179306,
+  "forward_1": 1233.3277463912964,
+  "forward_4": 1113.3482456207275
+ }
+}
