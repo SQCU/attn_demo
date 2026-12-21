@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .enclosure_order import Product, native, order
-from .enclosure_schema import Part, header_fields, read_fields
+from .enclosure_schema import Part, SparseBytes, header_fields, read_fields
 
 
 def sparse_rows(pairs=b""):
@@ -18,8 +18,8 @@ def sparse_rows(pairs=b""):
 class Description(NamedTuple):
     """A parse result. The kind is an opaque label throughout the wire path."""
     kind: str
-    layout: tuple[bytes,...]
-    fields: tuple[bytes,...]
+    layout: tuple[bytes | SparseBytes,...]
+    fields: tuple[bytes | SparseBytes,...]
     roots: tuple[Product,...]
     payload: tuple
     part: Part | None = None

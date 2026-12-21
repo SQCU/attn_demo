@@ -7,6 +7,15 @@ from typing import NamedTuple
 from .enclosure_order import Axis, Product, order
 
 
+INDEXED = 1<<63
+
+
+class SparseBytes(NamedTuple):
+    """An indexed metadata field. Bindings are nonzero signed octets."""
+    extent: int
+    bindings: object
+
+
 class Part(NamedTuple):
     """An interval of sections belonging to one named open observation."""
     key: bytes
@@ -130,4 +139,5 @@ def read_fields(fields):
         source = Input(interval)
         part = Part(source.blob(),source.u(),source.u())
         source.finish()
-    return (kind.decode("utf-8"),tuple(tail[:k]),tuple(tail[k:]),read_declaration(chart),part)
+    tail = tuple(x if isinstance(x,bytes) else SparseBytes(*x) for x in tail)
+    return (kind.decode("utf-8"),tail[:k],tail[k:],read_declaration(chart),part)

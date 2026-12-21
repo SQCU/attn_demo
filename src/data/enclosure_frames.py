@@ -12,13 +12,20 @@ from typing import NamedTuple
 
 from .enclosure import Description, sparse_rows
 from .enclosure_order import Axis, Product, native, order
-from .enclosure_schema import Input, blob, header_fields, read_fields
+from .enclosure_schema import INDEXED, Input, SparseBytes, blob, header_fields, read_fields, unsigned
 
 _PAIR = Struct("<QQ")
 
 
+def _field(value):
+    if isinstance(value,SparseBytes):
+        n,r = value
+        return unsigned(INDEXED|n)+unsigned(len(r))+r.packed()
+    return blob(value)
+
+
 def frame_parts(doc):
-    header = b"".join(map(blob,header_fields(doc)))
+    header = b"".join(map(_field,header_fields(doc)))
     size = sum(_PAIR.size*(len(r)+1) for r in doc.payload if r)
     yield _PAIR.pack(len(header),size)
     yield header
@@ -42,7 +49,12 @@ def parse_frames(stream):
         cursor = Input(_read_exact(stream,h))
         fields = []
         while cursor.pos<h:
-            fields.append(cursor.blob())
+            length = cursor.u()
+            if length&INDEXED:
+                pairs = cursor.take(_PAIR.size*cursor.u())
+                fields.append(SparseBytes(length^INDEXED,sparse_rows(pairs)))
+            else:
+                fields.append(cursor.take(length))
         *facts,part = read_fields(fields)
         doc = Description(*facts,(),part)
         rows = [sparse_rows()]*len(doc.sections)

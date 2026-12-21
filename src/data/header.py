@@ -8,7 +8,7 @@ from .enclosure import (
     Description, FilePrefix, ReleaseReader, ReleaseWriter, assemble, decode_tokens,
     deserialize_many, file_prefix, file_reader, serialize, serialize_many, sparse_rows,
 )
-from .enclosure_schema import Part
+from .enclosure_schema import Part, SparseBytes
 from .enclosure_frames import Span, frame_parts, parse_frames, parse_spans, restore_spans
 from .enclosure_order import Axis, Point, Product, Transfer, order
 from .enclosure_neighborhoods import (

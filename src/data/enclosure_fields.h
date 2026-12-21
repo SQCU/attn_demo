@@ -2,6 +2,7 @@
 #include "enclosure_changes.h"
 #include <memory>
 #include <tuple>
+#include <variant>
 
 namespace enclosure {
 struct Relation {
@@ -12,9 +13,50 @@ using Sections = std::vector<Rows>;
 using Shape = std::vector<std::tuple<U,U,U,unsigned>>;
 using Boundary = std::pair<U,U>; // section, exclusive byte offset
 
+// Ordinary source strings and explicitly indexed byte fields have distinct
+// types. Both use exactly the same sparse edits on the wire. An indexed
+// field stays sparse across parsing, comparison, inheritance and replay.
+using Indexed = std::pair<U,Rows>;
+using Meta = std::variant<Bytes,Indexed>;
+using Fields = std::vector<Meta>;
+constexpr U indexed = U(1)<<63;
+
+inline U extent(const Meta& f) {
+  if (auto s=std::get_if<Bytes>(&f)) return s->size();
+  const auto& [n,r]=std::get<Indexed>(f);
+  if (n>=indexed || !r || (!r->entries.empty() && r->entries.back().site>=n))
+    throw invalid_argument("invalid sparse header extent");
+  return n|indexed;
+}
+
+inline const List& bindings(const Meta& f) {
+  static const List empty;
+  if (auto p=std::get_if<Indexed>(&f)) return p->second->entries;
+  return empty;
+}
+
+inline Rows xor_fields(const List& before,const List& diff,U n) {
+  auto result=std::make_shared<Relation>();
+  auto i=before.begin(),j=diff.begin();
+  while (i!=before.end() || j!=diff.end()) {
+    const U site=std::min(i==before.end() ? n : i->site,j==diff.end() ? n : j->site);
+    if (site>=n) break;
+    I v=0;
+    if (i!=before.end() && site==i->site) v=i++->value;
+    if (j!=diff.end() && site==j->site) {
+      if (!j->value || j->value < -128 || j->value>127)
+        throw invalid_argument("header bindings must be nonzero signed octets");
+      v^=j++->value;
+    }
+    if (v) result->entries.push_back({site,v});
+    if (j!=diff.end() && j->site<=site) throw invalid_argument("duplicate metadata site");
+  }
+  return result;
+}
+
 struct Session : Cursor {
   using Cursor::Cursor;
-  Headers base, fields;
+  Fields base, fields;
   Sections rows;
   Shape shape;
   std::vector<Boundary> published;
@@ -40,29 +82,51 @@ struct Session : Cursor {
     fields.resize(count);
     base.resize(count);
     Support changes;
-    if (writing)
-      for (size_t j=0;j<count;++j)
-        if (fields[j]!=base[j]) changes.append(j);
+    if (writing) {
+      for (size_t j=0;j<count;++j) {
+        if (extent(fields[j])!=extent(base[j]) ||
+            (fields[j].index() ? bindings(fields[j])!=bindings(base[j]) : fields[j]!=base[j]))
+          changes.append(j);
+      }
+    }
     co_await changes.transfer(*this,count);
     header_counts[0] = count;
     header_counts[1] = changes.size;
     std::vector<Support> edits(changes.size);
+    std::vector<Rows> updates(changes.size);
     size_t i=0;
     for (auto run : changes.runs) {
       for (U j=run.first;j<run.stop();++j) {
         auto& value=fields[j];
         const auto& inherited=base[j];
-        const U n = co_await number(value.size());
+        const U size = co_await number(extent(value));
+        const U n = size & ~indexed;
+        auto& update=updates[i];
         auto& delta=edits[i++];
-        if (writing) {
-          for (U k=0;k<n;++k)
-            if (value[k]!=(k<inherited.size() ? inherited[k] : 0)) delta.append(k);
-        } else value.resize(n);
+        if (size&indexed) {
+          if (writing) {
+            update=xor_fields(bindings(inherited),bindings(value),n);
+            for (auto e:update->entries) delta.append(e.site);
+          } else {
+            update=std::make_shared<Relation>();
+            value=Indexed{n,update};
+          }
+        } else {
+          const auto* prior=std::get_if<Bytes>(&inherited);
+          if (writing) {
+            const auto& s=std::get<Bytes>(value);
+            for (U k=0;k<n;++k)
+              if (s[k]!=(prior && k<prior->size() ? (*prior)[k] : 0)) delta.append(k);
+          } else {
+            if (!prior) value=Bytes{};
+            std::get<Bytes>(value).resize(n);
+          }
+        }
         co_await delta.transfer(*this,n);
-        if (n==inherited.size() && !delta.size)
+        if (size==extent(inherited) && !delta.size)
           throw invalid_argument("unchanged metadata field");
         header_counts[3] += delta.size;
-        header_counts[4] += n!=inherited.size();
+        header_counts[4] += size!=extent(inherited);
       }
     }
     meta_end = octets;
@@ -71,17 +135,29 @@ struct Session : Cursor {
       for (U j=run.first;j<run.stop();++j) {
         auto& value=fields[j];
         const auto& inherited=base[j];
+        auto& update=updates[i];
+        const auto* prior=std::get_if<Bytes>(&inherited);
+        auto* s=std::get_if<Bytes>(&value);
+        size_t pos=0;
         for (auto span : edits[i++].runs) {
           for (U k=span.first;k<span.stop();++k) {
-            uint8_t before = k<inherited.size() ? inherited[k] : 0;
-            uint8_t change = co_await byte(uint8_t(value[k])^before);
+            const uint8_t before = prior && k<prior->size() ? (*prior)[k] : 0;
+            uint8_t change = co_await byte(!writing ? 0 : s ? uint8_t((*s)[k])^before
+                                                          : uint8_t(update->entries[pos++].value));
             if (!change) throw invalid_argument("redundant metadata octet");
-            if (!writing) value[k]=char(change^before);
+            if (!writing) {
+              if (s) (*s)[k]=char(change^before);
+              else update->entries.push_back({k,int8_t(change)});
+            }
           }
+        }
+        if (!s && !writing) {
+          auto& [n,rows]=std::get<Indexed>(value);
+          rows=xor_fields(bindings(inherited),update->entries,n);
         }
       }
     }
-    for (const auto& f : fields) header_counts[2]+=f.size();
+    for (const auto& f : fields) header_counts[2]+=extent(f)&~indexed;
     base.clear();
   }
 
@@ -113,7 +189,6 @@ struct Session : Cursor {
         const Alternatives alphabet{p,m};
         auto& list=rows[j]->entries;
         if (!writing && collect_values) list.reserve(std::min<U>(masks[j].size,65536));
-        const size_t section_begin=trace.size();
         U i=0;
         for (auto span : masks[j].runs) {
           for (U site=span.first;site<span.stop();++site,++i) {
@@ -133,8 +208,7 @@ struct Session : Cursor {
               v=observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
             }
             if (!writing && collect_values) list.push_back({site,v});
-            if (trace_limit && (trace_last ? i+1==masks[j].size :
-                                trace.size()-section_begin<trace_limit))
+            if (trace_limit && (trace_last ? i+1==masks[j].size : i<trace_limit))
               trace.emplace_back(j,begin,octets,site,v,recent);
           }
         }

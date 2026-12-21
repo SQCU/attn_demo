@@ -85,7 +85,10 @@ py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {
 
 py::list fields(const Session& io) {
   py::list out;
-  for (const auto& f : io.fields) out.append(py::bytes(f));
+  for (const auto& f : io.fields) {
+    if (auto s=std::get_if<Bytes>(&f)) out.append(py::bytes(*s));
+    else out.append(py::cast(std::get<Indexed>(f)));
+  }
   return out;
 }
 
@@ -164,7 +167,7 @@ PYBIND11_MODULE(_enclosure, m) {
       Neighborhoods result(io.shape,a,b,header,shared_history);
       return std::make_tuple(result.prefix,std::move(result.counts),std::move(result.examples));
     })
-    .def("envelope",[](Session& io,bool first,Headers base,Headers fields,bool closed){
+    .def("envelope",[](Session& io,bool first,Fields base,Fields fields,bool closed){
       io.closed = closed;
       io.base = std::move(base);
       io.fields = std::move(fields);
