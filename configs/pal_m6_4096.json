@@ -8,5 +8,7 @@
   "training":{"updates":24, "document_count":320, "covers":2, "report_updates":2,
               "warm_fraction":0.125, "tail_factor":0.3},
   "evaluation":{"spans":[[4096],[1379,1191,887,639]],"prefix_rows":2051,"wide_rows":6144,
+                "draw":{"ids":48,"seed":8607,"after":{"P2":"layout","S":"P2","T":"S",
+                                                       "A0":"T","I4":"M3","M4":"I4"}},
                 "module_rows":[512,1024,2048,3072,4096,5120,6144,7168,8192]}
 }

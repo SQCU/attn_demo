@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import hashlib
 from pathlib import Path
 import time
 
@@ -10,7 +9,7 @@ import mlx.core as mx
 import mlx.nn as nn
 from mlx.utils import tree_flatten, tree_unflatten
 
-from src.artifact_publication import write_json_atomic
+from src.artifact_publication import file_sha256, write_json_atomic
 from src.data.enclosure_documents import REGIONS, WindowSampler
 from src.dnn.modules.stream_adam import ShardAdam
 from src.dnn.modules.stream_engram import distribute
@@ -184,10 +183,8 @@ def train(runtime, output: Path):
     if grid.sequence==0:
         path = output/f"feature-{grid.features.rank}.safetensors"
         runtime.model.save_weights(str(path))
-        with path.open("rb") as handle:
-            digest = hashlib.file_digest(handle,"sha256").hexdigest()
         write_json_atomic(path.with_suffix(".json"),dict(path=path.name,bytes=path.stat().st_size,
-                          sha256=digest,code=runtime.code,source=runtime.corpus.digest,rank=grid.rank,
+                          sha256=file_sha256(path),code=runtime.code,source=runtime.corpus.digest,rank=grid.rank,
                           feature=grid.features.rank,updates=cfg["updates"]))
     grid.barrier()
     if not grid.rank:
