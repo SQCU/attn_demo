@@ -9,7 +9,7 @@ final class Poster: NSObject, WKNavigationDelegate {
     let target: URL
     let view: WKWebView
     let action: String
-    init(_ args: [String]) {
+    init(_ args: [String]) throws {
         source = URL(fileURLWithPath:args[1])
         target = URL(fileURLWithPath:args[2])
         let config = WKWebViewConfiguration()
@@ -17,7 +17,12 @@ final class Poster: NSObject, WKNavigationDelegate {
         let w = Int(args[3])!
         let h = Int(args[4])!
         view = WKWebView(frame:NSRect(x:0,y:0,width:w,height:h),configuration:config)
-        action = args.count>5 ? "choose('\(args[5])');setCut(\(Int(args[6])!));" : ""
+        if args.count>6, let cut = Int(args[6]) {
+            let section = String(decoding:try JSONEncoder().encode(args[5]),as:UTF8.self)
+            action = "choose(\(section));setCut(\(cut));"
+        } else {
+            action = ""
+        }
         super.init()
         view.navigationDelegate = self
         view.loadFileURL(source,allowingReadAccessTo:source.deletingLastPathComponent())
@@ -40,7 +45,9 @@ final class Poster: NSObject, WKNavigationDelegate {
     }
 }
 
-let app = NSApplication.shared
-app.setActivationPolicy(.prohibited)
-let poster = Poster(CommandLine.arguments)
-app.run()
+try MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    let poster = try Poster(CommandLine.arguments)
+    withExtendedLifetime(poster) { app.run() }
+}
