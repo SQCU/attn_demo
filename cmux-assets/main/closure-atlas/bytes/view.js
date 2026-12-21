@@ -11,6 +11,8 @@ const scenes = readTable("scenes");
 const records = readTable("records");
 const cuts = readTable("cuts");
 const matches = readTable("matches");
+const costs = readTable("costs");
+const tracks = readTable("tracks");
 function element(tag, label, css) {
   const node = document.createElement(tag);
   if (label !== undefined) node.textContent = label;
@@ -139,6 +141,28 @@ function showLocality(scene, comparisons) {
     " shared sites kept their spelling but changed their three-byte window in the level stream.";
   byId("keyExamples").href = scene.scene + "/key-examples.tsv";
 }
+function showCosts(scene, cost) {
+  byId("accounting").textContent = scene.title + " · complete " + (mode === "film" ? "film" : "JPEG") +
+    " in one publication, before any local edits. " + fmt(cost.occupied) +
+    " occupied sites have " + fmt(cost.runs) + " maximal runs across " +
+    fmt(cost.extent) + " possible sites.";
+  table("costs", ["Header support", "Header XOR", "Body support", "Body values", "Record (B)"],
+    [[cost.headerSupport, cost.headerValues, cost.bodySupport, cost.values, cost.record].map(fmt)]);
+  byId("oldCost").textContent = "With the same source and " + fmt(cost.priorOccupied) +
+    " occupied sites, the archived joint spelling used " + fmt(cost.priorBytes) +
+    " bytes. Each figure excludes any separate stream close.";
+  byId("population").href = scene.scene + "/populations.tsv";
+  byId("fieldHash").href = scene.scene + "/sources.tsv";
+  const t = tracks.find(row => row.scene === scene.scene);
+  byId("container").textContent = scene.title + " · AVFoundation supplied " + t.video +
+    " video and " + t.audio + " audio sample ranges. The original file occupies " +
+    fmt(t.source) + " bytes. The standalone record occupies " + fmt(t.encoded) +
+    " bytes. The source and inverse hashes " + (t.exact === "True" ? "match." : "differ.");
+  byId("original").href = "../" + scene.scene + "/input.mp4";
+  byId("sampleGraph").href = scene.scene + "/track/spans.tsv";
+  byId("sampleWire").href = scene.scene + "/track/input.cl";
+  byId("trackHash").href = scene.scene + "/track/replay.txt";
+}
 function showMedia() {
   const scene = scenes.find(s => s.scene === scenePicker.value);
   const pick = row => row.scene === scene.scene && row.source === mode;
@@ -200,6 +224,7 @@ function showMedia() {
     "Both cuts include " + fmt(point.values) + " B of values. Header and support cost " +
     fmt(point.wholeOverhead) + " B whole or " + fmt(point.levelOverhead) + " B by level. The stream close is excluded.";
   showLocality(scene, comparisons);
+  showCosts(scene, costs.find(pick));
 }
 scenePicker.onchange = showMedia;
 level.oninput = showMedia;

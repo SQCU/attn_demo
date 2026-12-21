@@ -76,6 +76,19 @@
     <a id="downloadCut" download>First release ↓</a><a id="hashes">Inverse hashes ↗</a>
   </div>
   <p class="note" id="playerNote"></p>
+  <details>
+    <summary>Where do the bytes go?</summary>
+    <p id="accounting"></p>
+    <div class="scroll"><table id="costs"></table></div>
+    <p id="oldCost"></p>
+    <div class="links"><a id="population">Section populations ↗</a><a href="costs.tsv">All byte costs ↗</a><a id="fieldHash">Source hashes ↗</a></div>
+  </details>
+  <details>
+    <summary>Recover the original MP4 container</summary>
+    <p id="container"></p>
+    <p>The physical byte order is preserved as a permutation. This observation keeps encoded samples. The film slider above operates on the decoded picture and sound fields.</p>
+    <div class="links"><a id="original" download>Original MP4 ↓</a><a id="sampleGraph">Sample graph ↗</a><a id="sampleWire" download>Sample wire ↓</a><a id="trackHash">Inverse hashes ↗</a><a href="tracks.tsv">All ten files ↗</a></div>
+  </details>
 </section>
 <section id="reuse">
   <div class="kicker">03 / Two neighborhoods</div>
@@ -110,6 +123,7 @@ cmp "$root/mixed.cl" "$work/output"</pre>
     <summary>Source adapters and replay evidence</summary>
     <p>LLVM supplied the instruction boundaries and dependencies. The assembly text survived byte for byte. Reassembling it can produce a different bitcode file.</p>
     <div class="links"><a href="llvm/score.ll">LLVM dump</a><a href="llvm/spans.tsv">Prerequisites</a><a href="llvm/ir.log">LLVM receipts</a><a href="operands/ports.tsv">Guest ports</a><a href="journals/live.tsv">Journal keys</a><a href="operands/live.tsv">Mixed keys</a><a href="parameters/parameters.tsv">CHP1</a></div>
+    <div class="links"><a href="short/source.txt">Source text</a><a href="short/image.rgb" download>RGB ↓</a><a href="short/short.pcm" download>Stereo PCM ↓</a><a href="short/short.av" download>Five pictures + PCM ↓</a><a href="short/field-hashes.txt">Field hashes ↗</a></div>
     <p>Ten 144-frame movies were also acquired whole, in long intervals and in short intervals. On each worker the paired publication and interleaving measurement took <span id="duration"></span>. The measurements use replayed source fields. No learned predictor contributed to the data.</p>
     <div class="links"><a href="scenes.tsv">Timing and recovery</a><a href="histories.tsv">Arrival histories</a><a href="../../../../reports/2026-12-21-closure-bytes.md">Methods and limits</a></div>
   </details>

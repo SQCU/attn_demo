@@ -61,6 +61,14 @@ def pairs(scene,root,source):
                record["block16"],*counts,record["exactFull"],record["exactEdited"],record["closed"])
 
 
+def container(folder):
+    lines = (folder/"track/replay.txt").read_text().splitlines()
+    before,after,wire = (row.split()[0] for row in lines[-7:-4])
+    source,_,encoded = (int(row.split()[0]) for row in lines[-4:-1])
+    return (folder.name,source,encoded,*(int(row.split()[1]) for row in lines[2:4]),
+            before==after,before,wire)
+
+
 def publish(root):
     names = [f"{n+1:02d}" for n,_ in enumerate(SCENES)]
     def both(operation):
@@ -73,6 +81,11 @@ def publish(root):
           "spelling last serial3 mixed3 before3 exactFull exactEdited closed",both(pairs))
     table(root/"histories.tsv","scene mode releases min max instants exact closed equalRGB equalPCM metadata bytes",
           (row for name in names for row in histories(name,root)))
+    table(root/"tracks.tsv","scene source encoded video audio exact sha256 wireSHA256",
+          (container(root/name) for name in names))
+    columns = tuple(rows(root/names[0]/"cost.tsv")[0])
+    table(root/"costs.tsv","scene "+" ".join(columns),
+          ((name,*(row[k] for k in columns)) for name in names for row in rows(root/name/"cost.tsv")))
     def measurements():
         for name,scene in zip(names,SCENES):
             folder = root/name
@@ -98,7 +111,7 @@ def publish(root):
     with (root/"receipts.js").open("w") as out:
         print("// Recorded observations for the offline viewer. Regenerate with tools.closure_atlas.receipts.",file=out)
         print("const receipts = {",file=out)
-        for key in ("scenes","cuts","matches","histories","records/records"):
+        for key in ("scenes","cuts","matches","histories","costs","tracks","records/records"):
             body = (root/(key+".tsv")).read_text()
             print(f"  {Path(key).name}: {body!r},",file=out)
         for key in ("meter","changed"):
