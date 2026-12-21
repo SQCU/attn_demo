@@ -60,10 +60,10 @@ def measure(root,scene):
     d.mkdir(exist_ok=True)
     tagged = ReleaseReader()
     complete = tagged.current
-    full, = tape(root/"pub/full.u16.gz",tagged)
+    full, = tape(root/"pub/full.cl.gz",tagged)
     published = ReleaseWriter().publish(full)
     raw = memoryview(published.wire)
-    ids = memoryview(published.tokens)
+    ids = raw
     del published
     rgb = torch.from_file(str(root/"recovered.rgb"),dtype=torch.uint8,size=FRAMES*WIDTH*HEIGHT*3)
     pcm = torch.from_file(str(root/"recovered.s16"),dtype=torch.uint8,size=FRAMES*STEP*4)
@@ -71,7 +71,7 @@ def measure(root,scene):
     # Only the original tape provides the cut offsets. The receiver sees
     # successive contiguous byte intervals, including the original header.
     edges = tuple(plan.cuts(full.payload,complete.cuts))
-    print("first release",sha256(ids.cast("B")).hexdigest(),"digits",len(ids)-1,flush=True)
+    print("first release",sha256(ids.cast("B")).hexdigest(),"digits",len(ids),flush=True)
     del complete,tagged
     with ExitStack() as stack:
         stages = table(stack,d/"stages.tsv",
@@ -98,17 +98,17 @@ def measure(root,scene):
             samples = errors(pcm,sound,4)
             pix = torch.frombuffer(bytearray(image),dtype=torch.uint8).view(FRAMES,-1)
             transitions = int((pix[1:]!=pix[:-1]).any(1).sum())
-            stages.writerow((scene,depth,end.octets,end.ids-1,sum(counts.values()),*extent.values(),
+            stages.writerow((scene,depth,end.octets,end.octets,sum(counts.values()),*extent.values(),
                              *counts.values(),int(prefix==full.select(through=depth)),
-                             int(cursor.position[0]==end.ids),int(changes.sum()),int(samples.sum()),
+                             int(cursor.position==end.octets),int(changes.sum()),int(samples.sum()),
                              transitions+1))
             if depth!=edges[-1][0]:
                 playable(d,"cut"+str(depth),image,sound)
             if end.octets<=2<<20:
                 (d/f"cut{depth}.wire").write_bytes(raw[:end.octets])
-            if end.ids<=100_000:
-                (d/f"cut{depth}.u16").write_bytes(ids[:end.ids].cast("B"))
-            print(depth,end.ids,end.octets,counts,transitions,flush=True)
+            if end.octets<=100_000:
+                (d/f"cut{depth}.cl").write_bytes(ids[:end.octets].cast("B"))
+            print(depth,end.octets,counts,transitions,flush=True)
             del prefix,image,sound,pix
         list(view.read(raw[start:]))
         chart(observations,scene,full,cursor)
@@ -121,21 +121,21 @@ def measure(root,scene):
         beam = Beam(motion=((lo,hi),),sound=((0,FRAMES*STEP),))
         reduced = restrict_file(full,beam,base=0)
         tx = ReleaseWriter()
-        other = tx.publish(reduced).tokens
+        other = tx.publish(reduced).wire
         del reduced,full
-        seal = tx.finish().tokens
-        with (d/"time.u16.gz").open("wb") as f,GzipFile(filename="",mode="wb",fileobj=f,
+        seal = tx.finish().wire
+        with (d/"time.cl.gz").open("wb") as f,GzipFile(filename="",mode="wb",fileobj=f,
                                                         compresslevel=1,mtime=0) as out:
             out.write(memoryview(other).cast("B"))
             out.write(memoryview(seal).cast("B"))
         rx = ReleaseReader()
         partial = rx.current
-        recovered, = rx.consume(other)
+        recovered, = rx.read(other)
         agreement,counts,_ = coefficient_matches(cursor,partial,ids,other,shared_history=True)
         joined = table(stack,d/"common.tsv","scene family stage "+" ".join(COUNTS))
         for s,row in zip(plan.sections,counts,strict=True):
             joined.writerow((scene,s.family,s.depth,*row))
-        list(rx.consume(seal))
+        list(rx.read(seal))
         print("edit closed",rx.closed,"end",len(seal),"ID",sha256(memoryview(other).cast("B")).hexdigest())
         total = len(other)+len(seal)
         del cursor,partial,rx,ids,other

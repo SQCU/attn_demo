@@ -4,10 +4,9 @@ from contextlib import nullcontext
 from pathlib import Path
 import sys
 
-from src.data.header import (Beam, analyze_file, coefficient_events, deserialize_many, frame_parts,
-                             parse_frames, serialize_many,
-                             decode_tokens, engram_keys, file_prefix, file_reader, jpeg_preview,
-                             restrict_file)
+from src.data.header import (coefficient_events, deserialize_many, frame_parts,
+                             parse_frames, serialize_many, decode_tokens, engram_keys,
+                             file_prefix, file_reader)
 
 
 def load(path):
@@ -79,6 +78,7 @@ def beam_options(p):
 
 
 def request(args):
+    from src.data.header import Beam
     beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),motion=tuple(map(tuple,args.motion)),
                 sound=tuple(map(tuple,args.sound)),slots=tuple(map(tuple,args.slot)),
                 snapshots=tuple(map(tuple,args.snapshot)))
@@ -117,6 +117,7 @@ def main():
     args = cli.parse_args()
     if args.action in ("pack","unpack"):
         return transcode(args)
+    from src.data.header import analyze_file, jpeg_preview, restrict_file
     data = load(args.source)
     if args.action == "encode":
         doc = analyze_file(data,args.kind,**parameters(args))

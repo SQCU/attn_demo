@@ -35,18 +35,16 @@ class Record(NamedTuple):
     offset: int
 
     def label(self,index):
-        # The input-only start exists only in the first record on the tape.
-        virtual = self.reader.position[0]-len(self.ids)
-        return next(c.kind for c in self.reader.cuts if c.ids-virtual>index)
+        return next(c.kind for c in self.reader.cuts if c.octets>index)
 
 
 def performances(root,stack):
     photos = {}
     for key in (*SELECTIONS,"both"):
-        ids = memoryview((root/(key+".u16")).read_bytes()).cast("H")
-        photos[key] = Record(file_reader(retain=False).consume(ids,1),ids,0)
+        ids = memoryview((root/(key+".cl")).read_bytes())
+        photos[key] = Record(file_reader(retain=False).read(ids),ids,0)
     yield "jpeg",0,photos
-    streams = {k:stack.enter_context(unzip(root/(k+".u16.gz"),"rb")) for k in SELECTIONS}
+    streams = {k:stack.enter_context(unzip(root/(k+".cl.gz"),"rb")) for k in SELECTIONS}
     readers = {k:ReleaseReader() for k in streams}
     ends = dict.fromkeys(streams,0)
     lengths = [rows(root/(k+".tsv")) for k in streams]
@@ -54,14 +52,14 @@ def performances(root,stack):
         group = {}
         for (key,f),ledger in zip(streams.items(),ledgers):
             end = int(ledger["endID"])
-            ids = memoryview(f.read(2*(end-ends[key]))).cast("H")
+            ids = memoryview(f.read(end-ends[key]))
             rx = readers[key]
             group[key] = Record(rx.current,ids,ends[key])
-            doc, = rx.consume(ids)
+            doc, = rx.read(ids)
             ends[key] = end
         yield "movie",int(ledgers[0]["start"]),group
     for key,f in streams.items():
-        list(readers[key].consume(memoryview(f.read()).cast("H")))
+        list(readers[key].read(f.read()))
         print(key,ends[key]+1,"closed",readers[key].closed)
 
 
@@ -70,7 +68,7 @@ def suffix(ids,stop,n):
 
 
 def observe(root,scene):
-    lengths = {(r["kind"],r["view"]):int(r["ids"])+1 for r in rows(root/"fields.tsv")}
+    lengths = {(r["kind"],r["view"]):int(r["ids"]) for r in rows(root/"fields.tsv")}
     sums = defaultdict(Counter)
     diverged = set()
     with ExitStack() as stack:
@@ -85,14 +83,14 @@ def observe(root,scene):
             doc = records["full"].reader.complete()
             parts = [(s.family,s.depth,s.shape) for s in doc.plan.sections]
             for view,rec in records.items():
-                last = rec.reader.cuts[0].ids
+                last = rec.reader.cuts[0].octets
                 cuts = iter(rec.reader.cuts[1:])
                 for (name,depth,dims),r in zip(parts,rec.reader.complete().payload,strict=True):
-                    end = next(cuts).ids if len(r) else last
+                    end = next(cuts).octets if len(r) else last
                     costs.writerow((scene,kind,view,start,name,depth,dims[0] if dims else "-",len(r),end-last))
                     last = end
-                costs.writerow((scene,kind,view,start,"header",-1,"-",0,rec.reader.cuts[0].ids-1))
-                costs.writerow((scene,kind,view,start,"end",-1,"-",0,rec.reader.position[0]-last))
+                costs.writerow((scene,kind,view,start,"header",-1,"-",0,rec.reader.cuts[0].octets))
+                costs.writerow((scene,kind,view,start,"end",-1,"-",0,rec.reader.position-last))
             for ref,view in combinations(records,2):
                 key = (scene,kind,ref,view)
                 a,b = records[ref],records[view]

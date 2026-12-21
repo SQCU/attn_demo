@@ -39,12 +39,12 @@ def branches(root,scene):
                 branch = ReleaseWriter()
                 branch.prior = prior
                 change = branch.publish(version)
-                reader = file_reader(prior,retain=False).consume(change.tokens,start=int(start==0))
-                n,counts,_ = coefficient_matches(full.reader,reader,full.ids,change.tokens,shared_history=True)
+                reader = file_reader(prior,retain=False).read(change.wire)
+                n,counts,_ = coefficient_matches(full.reader,reader,full.ids,change.wire,shared_history=True)
                 removed = sum(c[0]-c[1] for c in counts)
-                total = end+len(change.tokens)-len(full.ids)
+                total = end+len(change.wire)-len(full.ids)
                 lcp = full.offset+n if removed else end
-                hit = min(lcp,total-1)//16*16
+                hit = min(lcp,total)//16*16
                 ledger.writerow((scene,locations[start],start,key,selected,lcp,hit,total,
                                  end-full.offset-len(full.ids),removed,int(branch.prior==stream.prior),
                                  full.label(n) if removed else "unchanged"))

@@ -13,7 +13,7 @@ def first(path):
     rx = ReleaseReader()
     with unzip(path,"rb") as f:
         while block := f.read(1<<20):
-            for doc in rx.consume(memoryview(block).cast("H")):
+            for doc in rx.read(block):
                 return doc
     raise EOFError("no complete release")
 
@@ -21,9 +21,9 @@ def first(path):
 def excerpt(src,dst,ref):
     tx = ReleaseWriter()
     doc = first(src)
-    canonical = memoryview(tx.publish(doc).tokens).cast("B")
-    seal = memoryview(tx.finish().tokens).cast("B")
-    # Preserve the published bytes, including the one input-only start.
+    canonical = memoryview(tx.publish(doc).wire).cast("B")
+    seal = memoryview(tx.finish().wire).cast("B")
+    # Preserve the published bytes.
     with unzip(src,"rb") as f:
         prefix = f.read(len(canonical))
     with dst.open("wb") as sink,GzipFile(filename="",mode="wb",fileobj=sink,
@@ -32,10 +32,10 @@ def excerpt(src,dst,ref):
         out.write(seal)
     rx = ReleaseReader()
     with unzip(dst,"rb") as f:
-        recovered, = rx.consume(memoryview(f.read()).cast("H"))
+        recovered, = rx.read(f.read())
     rgb,pcm = video_fields(recovered)
     with ref.with_suffix(".rgb").open("rb") as image,ref.with_suffix(".s16").open("rb") as sound:
-        return (ref.name,Video.read(recovered.layout).frames,len(prefix)//2,len(seal)//2,
+        return (ref.name,Video.read(recovered.layout).frames,len(prefix),len(seal),
                 prefix==canonical,rx.closed,rgb==image.read(len(rgb)),pcm==sound.read(len(pcm)),
                 sha256(prefix).hexdigest(),sha256(rgb).hexdigest(),sha256(pcm).hexdigest())
 
@@ -51,7 +51,7 @@ def main():
         out.writerow(("view","frames","endID","sealIDs","canonical","closed","exactRGB","exactPCM",
                       "prefixSHA256","rgbSHA256","pcmSHA256"))
         for key in SELECTIONS:
-            filename = key+".u16.gz"
+            filename = key+".cl.gz"
             out.writerow(excerpt(root/"pub"/filename,directory/filename,root/"decoded"/key))
 
 

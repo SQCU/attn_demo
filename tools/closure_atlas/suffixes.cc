@@ -1,5 +1,5 @@
 // All raw trigram occurrences, including headers and intermediate digits.
-// One four-word membership row per observed pair and third-symbol high byte.
+// One four-word membership row per observed pair and two preceding bytes.
 // These are exact integer tuples. A hash collision cannot make a match.
 #include <array>
 #include <bit>
@@ -15,20 +15,20 @@ using Row = std::array<U,4>;
 using Set = std::unordered_map<U,Row>;
 
 Set trigrams(const std::string& path, const Set& reference, U& total, U& seen) {
-    gzFile file = gzopen(path.c_str(),"rb"); // Also reads uncompressed uint16 files.
+    gzFile file = gzopen(path.c_str(),"rb"); // Also reads raw byte files.
     if (!file) throw std::runtime_error(path);
-    std::array<uint16_t,65536> buffer;
+    std::array<uint8_t,65536> buffer;
     Set found;
-    uint32_t history = 0;
+    uint16_t history = 0;
     U n = 0;
     for (;;) {
         int bytes = gzread(file,buffer.data(),sizeof(buffer));
-        if (bytes<0 || bytes%2) throw std::runtime_error(path);
+        if (bytes<0) throw std::runtime_error(path);
         if (!bytes) break;
-        for (int i=0; i<bytes/2; ++i) {
+        for (int i=0; i<bytes; ++i) {
             unsigned token = buffer[i];
             if (n++>=2) {
-                auto key = (U(history)<<8)|(token>>8);
+                auto key = U(history);
                 unsigned word = (token>>6)&3;
                 U bit = U(1)<<(token&63);
                 found[key][word] |= bit;
@@ -36,7 +36,7 @@ Set trigrams(const std::string& path, const Set& reference, U& total, U& seen) {
                 seen += hit!=reference.end() && (hit->second[word]&bit);
                 ++total;
             }
-            history = (history<<16)|token;
+            history = (history<<8)|token;
         }
     }
     if (gzclose(file)!=Z_OK) throw std::runtime_error(path);
@@ -48,7 +48,7 @@ int main(int argc,char** argv) {
     std::cout << "scene\tkind\tref\tview\ttriples\tmatched\tdistinct\tsharedDistinct\n";
     for (bool movie : {false,true}) {
         auto name = [&](std::string key) {
-            return std::string(argv[2])+"/"+key+(movie?".u16.gz":".u16");
+            return std::string(argv[2])+"/"+key+(movie?".cl.gz":".cl");
         };
         U n=0,seen=0;
         Set full=trigrams(name("full"),{},n,seen),a;

@@ -20,14 +20,14 @@ def tape(path,reader=None):
     rx = reader if reader is not None else ReleaseReader()
     with unzip(path,"rb") as f:
         while block := f.read(1<<20):
-            yield from rx.consume(memoryview(block).cast("H"))
+            yield from rx.read(block)
     if not rx.closed:
         raise EOFError("missing final release seal")
 
 
 def fields(src):
     for key in (*SELECTIONS,"both"):
-        yield decode_tokens(memoryview((src/f"{key}.u16").read_bytes()).cast("H"))
+        yield decode_tokens((src/f"{key}.cl").read_bytes())
 
 
 def differences(expected,observed):
@@ -94,7 +94,7 @@ def main():
         full,left,right,union = fields(src)
         photo = analyze_file((src/"input.jpg").read_bytes(),"jpeg")
         inspect(out,totals,photo,full,left,right,scene,union=union)
-        tapes = tuple(tape(src/f"{key}.u16.gz") for key in SELECTIONS)
+        tapes = tuple(tape(src/f"{key}.cl.gz") for key in SELECTIONS)
         for full,left,right in zip(*tapes,strict=True):
             n = Video.read(full.layout).frames
             original = analyze_file(rgb.read(RGB*n)+pcm.read(PCM*n),"video",width=WIDTH,height=HEIGHT,

@@ -54,7 +54,7 @@ def rows(path):
 def mpeg_inverse(src,lengths):
     """A second round trip, this time starting at the MPEG-2 decoder output."""
     tx,rx = ReleaseWriter(),ReleaseReader()
-    digits,wire,exact = -1,0,0
+    digits,wire,exact = 0,0,0
     with (src.with_suffix(".mpg.rgb").open("rb") as rgb,
           src.with_suffix(".mpg.s16").open("rb") as pcm):
         for n in lengths:
@@ -63,15 +63,15 @@ def mpeg_inverse(src,lengths):
                                frames=n,fps=FPS,rate=HZ,channels=2)
             p = tx.publish(doc)
             del doc
-            restored, = rx.consume(p.tokens)
+            restored, = rx.read(p.wire)
             exact += video_fields(restored)==(image,audio)
-            digits += len(p.tokens)
+            digits += len(p.wire)
             wire += len(p.wire)
             del p,restored
         all_read = not rgb.read(1) and not pcm.read(1)
     end = tx.finish()
-    list(rx.consume(end.tokens))
-    return (exact,len(lengths),digits+len(end.tokens),wire+len(end.wire),rx.closed,all_read)
+    list(rx.read(end.wire))
+    return (exact,len(lengths),digits+len(end.wire),wire+len(end.wire),rx.closed,all_read)
 
 
 def main():
@@ -104,7 +104,7 @@ def main():
             else:
                 ledger = rows(d/(key+".jpeg.tsv"))
                 end = ledger[-1]
-            stats.writerow(("jpeg",key,int(end["endID"])-1,ledger[0]["digits"],end["wireBytes"],
+            stats.writerow(("jpeg",key,int(end["endID"]),ledger[0]["digits"],end["wireBytes"],
                             *changes,"","",digest(file),"-"))
         for key in SELECTIONS:
             stem = d/key
@@ -113,8 +113,8 @@ def main():
             pcm = mapped(stem.with_suffix(".s16"),torch.int16,FRAMES*STEP,2)
             changes = picture(full_img,img,scene)
             video.writerows((key,i,*vals) for i,vals in enumerate(changes.tolist()))
-            # Each stream has one input-only BOS and one one-digit horizon seal.
-            ids = int(ledger[-1]["endID"])
+            # The close is one further byte.
+            ids = int(ledger[-1]["endID"])+1
             header = sum(int(r["header"]) for r in ledger)
             wire = sum(int(r["wireBytes"]) for r in ledger)+1
             stats.writerow(("movie",key,ids,header,wire,*changes.sum(0).tolist(),*sound(full_pcm,pcm),

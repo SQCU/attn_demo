@@ -28,11 +28,11 @@ fi
 tail -1 "$out/encode.log"
 d=$out/decoded
 for key in full a b both; do
-    "$PY" -m tools.closure_atlas.decode "$out/pub/$key.u16" "$d/$key" > "$d/$key.jpeg.log"
+    "$PY" -m tools.closure_atlas.decode "$out/pub/$key.cl" "$d/$key" > "$d/$key.jpeg.log"
     head -1 "$d/$key.jpeg.log"
 done
 for key in full a b; do
-    "$PY" -m tools.closure_atlas.decode "$out/pub/$key.u16.gz" "$d/$key" > "$d/$key.log"
+    "$PY" -m tools.closure_atlas.decode "$out/pub/$key.cl.gz" "$d/$key" > "$d/$key.log"
     tail -1 "$d/$key.log"
 done
 if [ "${AVAILABILITY:-aot}" != aot ]; then

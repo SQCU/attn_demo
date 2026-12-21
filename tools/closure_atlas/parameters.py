@@ -25,7 +25,7 @@ def measure(source,dest,first,stride):
         out = table(stack,dest/"parameters.tsv",
                     "index source rank channels slots scalars highChanges lowChanges independentLow "
                     "oldIDs headerIDs highIDs newIDs streamHeaderIDs highBytes wireBytes selectedIDs "
-                    "sourceMatch exact prefixExact highSpelling selectiveExact streamExact sha256")
+                    "sourceMatch exact prefixExact highBodySpelling selectiveExact streamExact sha256")
         for m in members[first::stride]:
             codes.seek(m["description_offset"])
             raw = codes.read(m["description_bytes"])
@@ -42,14 +42,14 @@ def measure(source,dest,first,stride):
             expected = bytearray(coarse)
             (_,cut),_ = doc.plan.cuts(doc.payload,written.cuts)
             wire = written.wire
-            ids = written.tokens
+            ids = wire
             view = file_reader().read(wire[:cut.octets])
             prefix = file_prefix(view).baseline()
             preview = prefix.render()
-            restored = view.consume(ids[cut.ids:]).complete()
+            restored = view.read(ids[cut.octets:]).complete()
             selected = restrict_file(doc,Beam(slots=((0,1),(k-1,k))))
             kept = selected.encode()
-            sample = decode_tokens(kept.tokens).render()
+            sample = decode_tokens(kept.wire).render()
             expected[len(raw)-body:len(raw)-body+width] = raw[len(raw)-body:len(raw)-body+width]
             expected[-width:] = raw[-width:]
             release = tx.publish(doc)
@@ -58,15 +58,14 @@ def measure(source,dest,first,stride):
                            if s.depth==d) for d in (0,1)]
             digest = sha256(raw).hexdigest()
             out.writerow((m["ordinal"],m["source"],r,c,k,body,*changes,int(((values<16)&(values!=0)).sum()),
-                          m["token_count"],written.cuts[0].ids-1,cut.ids-1,len(ids)-1,release.header_digits,
-                          cut.octets,len(wire),len(kept.tokens)-1,old.payload==raw and digest==m["description_sha256"],
-                          doc==restored==decode_tokens(ids) and restored.render()==raw and restored.encode().tokens==ids,
+                          m["token_count"],written.cuts[0].octets,cut.octets,len(ids),release.header_end,
+                          cut.octets,len(wire),len(kept.wire),old.payload==raw and digest==m["description_sha256"],
+                          doc==restored==decode_tokens(ids) and restored.render()==raw and restored.encode().wire==ids,
                           preview==coarse,
-                          kept.wire[:cut.octets]==wire[:cut.octets] and kept.tokens[:cut.ids]==ids[:cut.ids],
+                          kept.wire[kept.support_end:kept.support_end+cut.octets-written.support_end]==wire[written.support_end:cut.octets],
                           sample==expected,received==doc,digest))
             if m["ordinal"]<4:
                 stem = dest/str(m["ordinal"])
-                stem.with_suffix(".u16").write_bytes(memoryview(ids).cast("B"))
                 stem.with_suffix(".wire").write_bytes(wire)
                 stem.with_suffix(".high").write_bytes(wire[:cut.octets])
                 stem.with_suffix(".selected").write_bytes(kept.wire)

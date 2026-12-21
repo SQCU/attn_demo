@@ -19,9 +19,6 @@ from .subjects import WIDTH, HEIGHT, HZ, RGB, PCM
 
 
 def describe(key):
-    p = key.point
-    if p.component=="instruction":
-        return key.semantic[-1].describe()
     return str(key.semantic[-1])
 
 
@@ -69,7 +66,7 @@ def measure(root,dest):
             "roundTrip sameIDs sameSource outputSHA256")
         trace = table(stack,dest/"observed.tsv",
             "name family stage section site start end address component lane value serial parent role last mixed")
-        ports = table(stack,dest/"ports.tsv","name cut bytes ids visible pending sealed")
+        ports = table(stack,dest/"ports.tsv","name cut bytes sections knownPaths pendingValues sealed")
         common = table(stack,dest/"paired.tsv",
             "from to family shared identicalValueKey identicalEnclosureKey identicalSerialKey "
             "identicalMixedKey samePosition")
@@ -90,13 +87,16 @@ def measure(root,dest):
                     trace.writerow((name,point.family,plan.sections[event.section].depth,event.section,
                                     event.site,event.start,event.stop,fields,point.component,
                                     point.channel,describe(key),key.serial,*key.enclosure,key.mixed))
-                if isinstance(doc.payload,dict):
+                if doc.kind in ("in01","ex01"):
                     v = file_prefix(reader)
-                    ports.writerow((name,cut.kind,before,reader.position[0],len(v.visible),v.pending_ports(),v.sealed))
+                    known = sum(stop-first for j in range(len(doc.sections))
+                                for first,stop in reader.runs(j))
+                    ports.writerow((name,cut.kind,before,len(v.visible),known,
+                                    known-sum(map(len,v.visible)),v.sealed))
             samples[name] = keys
             reference = {k.point:(e,k) for e,k in engram_keys(writer)}
             received = reader.complete()
-            ids = reader.tokens
+            ids = reader.wire
             output = received.render()
             if name=="history":
                 register = output[-STATE.size:]
@@ -104,14 +104,13 @@ def measure(root,dest):
                 print("last register",STATE.unpack(register),STATE.unpack(output[-STATE.size:]))
             if len(wire)<65536:
                 (dest/(name+".wire")).write_bytes(wire)
-                (dest/(name+".u16")).write_bytes(memoryview(ids).cast("B"))
-            occupied = len(doc.payload) if isinstance(doc.payload,dict) else sum(map(len,doc.payload))
+            occupied = sum(map(len,doc.payload))
             motion = (sum(len(r) for s,r in zip(plan.sections,doc.payload,strict=True)
-                          if s.family=="M") if isinstance(doc.payload,tuple) else 0)
-            files.writerow((name,doc.kind,len(raw) if raw is not None else "projection",len(ids)-1,
+                          if s.family=="M"))
+            files.writerow((name,doc.kind,len(raw) if raw is not None else "projection",len(ids),
                             len(wire),occupied,motion,len(writer.cuts),len(reference),
                             sum(keys.get(p)==v for p,v in reference.items()),received==doc==decode_tokens(ids),
-                            ids==writer.tokens,"projection" if raw is None else raw==output,sha256(output).hexdigest()))
+                            ids==writer.wire,"projection" if raw is None else raw==output,sha256(output).hexdigest()))
             print(name,len(keys),len(reference),keys==reference,flush=True)
             del writer,reader,wire,output,ids,received
         for a,b,family in (("implicit","shuffled","P"),("image","one","I"),("image","held","I"),
@@ -123,31 +122,30 @@ def measure(root,dest):
             common.writerow((a,b,family,len(pairs),*counts,sum(i.stop==j.stop for (i,_),(j,_) in pairs)))
 
 
-def read_keys(digits,wire,width,sample):
-    """Read just one spelling. The recorded ID tape is used only for scoring."""
+def read_keys(source,width,sample):
+    """Compare each online suffix to a slice of the actual byte stream."""
     stream = ReleaseReader(trace=1 if sample else None,trace_last=sample)
-    source,feed = (wire,stream.read) if wire is not None else (digits,stream.consume)
     signature = sha256()
     cursor = stream.current
     base = count = released = partial = checks = different = wrong = 0
     peak = 0
     for pos in range(0,len(source),width):
         batch = 0
-        pieces = feed(source[pos:pos+width])
+        pieces = stream.read(source[pos:pos+width])
         while True:
             doc = next(pieces,None)
             for event,key in engram_keys(cursor,drain=True):
                 end = base+event.stop
-                wrong += tuple(digits[end-3:end])!=key.serial
+                wrong += tuple(source[end-3:end])!=key.serial
                 signature.update(repr((released,end,key)).encode())
                 batch += 1
-            stop = base+cursor.position[0]
+            stop = base+cursor.position
             checks += 1
-            different += cursor.serial!=tuple(digits[max(0,stop-3):stop])
-            partial += bool(cursor.available)
+            different += cursor.serial!=tuple(source[max(0,stop-3):stop])
+            partial += bool(cursor.partial_integer)
             if doc is None:
                 break
-            base = stop-1
+            base = stop
             released += 1
             cursor = stream.current
         count += batch
@@ -161,23 +159,19 @@ def streams(root,dest,mixed):
     dest.mkdir(exist_ok=True)
     if mixed:
         publisher = ReleaseWriter()
-        with (dest/"mixed.u16").open("wb") as ids,(dest/"mixed.wire").open("wb") as raw:
-            def append(part):
-                ids.write(memoryview(part.tokens).cast("B"))
-                raw.write(part.wire)
+        with (dest/"mixed.wire").open("wb") as raw:
             for _,doc,_ in operands(root):
-                append(publisher.publish(doc))
-            append(publisher.finish())
+                raw.write(publisher.publish(doc).wire)
+            raw.write(publisher.finish().wire)
         root = dest
     with ExitStack() as stack:
         ledger = table(stack,dest/"live.tsv",
-                       "schedule spelling chunk releases positions unfinishedDigits wrongSuffix "
+                       "schedule chunk releases positions unfinishedIntegers wrongSuffix "
                        "events wrongSerial maxEventsPerChunk closed keySHA256")
         for mode in (("mixed",) if mixed else ("aot","low","high")):
-            ids = memoryview((root/(mode+".u16")).read_bytes()).cast("H")
             wire = memoryview((root/(mode+".wire")).read_bytes())
-            ledger.writerow((mode,"octets",*read_keys(ids,wire,65521 if mixed else 1,mixed)))
-            ledger.writerow((mode,"ids",*read_keys(ids,None,65537 if mixed else 31,mixed)))
+            for width in ((65521,65537) if mixed else (1,31)):
+                ledger.writerow((mode,*read_keys(wire,width,mixed)))
 
 
 if __name__=="__main__":

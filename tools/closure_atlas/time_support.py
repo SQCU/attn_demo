@@ -23,13 +23,13 @@ def cost(doc):
     info = Video.read(doc.layout)
     schedule = tuple((s.family,s.depth,s.shape) for s in doc.plan.sections)
     c = Counter()
-    previous = io.cuts[0].ids
+    previous = io.cuts[0].octets
     cuts = iter(io.cuts[1:])
     for (family,depth,dims),relation in zip(schedule,doc.payload,strict=True):
         c[family+"Domain"] += dims[0]
         c[family+"Sites"] += len(relation)
         if len(relation):
-            end = next(cuts).ids
+            end = next(cuts).octets
             c[family+"IDs"] += end-previous
             previous = end
     first = {}
@@ -38,7 +38,7 @@ def cost(doc):
         lower = first.setdefault(event.section,event.start)
         c[family+"Values"] += event.stop-lower
         first[event.section] = event.stop
-    c["body"] = io.position[0]-io.cuts[0].ids
+    c["body"] = io.position-io.cuts[0].octets
     c["scale"] = info.scale
     return c
 
@@ -74,8 +74,8 @@ def poll(root,scene):
         rgb = f.read(n*RGB)
     original = video(rgb,n)
     tape = original.encode()
-    source = decode_tokens(tape.tokens)
-    body = memoryview(tape.tokens)[tape.cuts[0].ids:]
+    source = decode_tokens(tape.wire)
+    body = memoryview(tape.wire)[tape.cuts[0].octets:]
     # Column "sameGrid" only compares times that coincide with a source sample.
     with ExitStack() as stack:
         ledger = table(stack,root/"poll.tsv",
@@ -83,9 +83,9 @@ def poll(root,scene):
         def record(mode,hz,doc,samples,same):
             io = doc.encode()
             c = cost(doc)
-            h = io.cuts[0].ids
+            h = io.cuts[0].octets
             ledger.writerow((scene,mode,hz,Video.read(doc.layout).frames,samples,int(same),
-                             h-1,io.position[0]-h,c["MSites"],c["MIDs"],int(memoryview(io.tokens)[h:]==body)))
+                             h,io.position-h,c["MSites"],c["MIDs"],int(memoryview(io.wire)[h:]==body)))
         for hz in (25,50,100):
             tag = video(rgb,n,hz)
             record("retime",hz,tag,n,video_fields(tag)[0]==rgb)
@@ -103,7 +103,7 @@ def poll(root,scene):
 def one_atom(root,n):
     # An admissible coefficient description, constructed before any RGB rounding.
     info = Video(n,HEIGHT,WIDTH)
-    description = Description("video",info.layout(),(),())
+    description = Description("video",info.layout(),(),tuple(info.products()),())
     plan = description.plan
     empty, = analyze_file(b"","coefficients",sites=1).payload
     relations = [empty]*len(plan.sections)
@@ -113,24 +113,24 @@ def one_atom(root,n):
     value = round(16*info.scale*sqrt(n*WIDTH*HEIGHT))
     relations[section], = analyze_file(pack("<Qq",site,value),"coefficients",
                                       sites=size,positive=pos,negative=neg).payload
-    doc = Description("video",info.layout(),(),tuple(relations))
+    doc = description._replace(payload=tuple(relations))
     io = doc.encode(trace=1)
-    (root/"one-atom.u16").write_bytes(memoryview(io.tokens).cast("B"))
-    received = decode_tokens(io.tokens)
+    (root/"one-atom.cl").write_bytes(memoryview(io.wire).cast("B"))
+    received = decode_tokens(io.wire)
     rgb,_ = video_fields(received)
     high,_ = video_fields(received,torch.arange(2*n,dtype=torch.float64)/2)
     regular,oversampled = frames(rgb),frames(high)
     print("address",next(coefficient_events(doc,io))[1],"value",value,"scale",info.scale)
-    print("IDs",*io.tokens,"span",io.events[0].start,io.events[0].stop)
-    print("same description",doc==received,"total",io.position[0]-1,"body",cost(received)["body"])
+    print("IDs",*io.wire,"span",io.events[0].start,io.events[0].stop)
+    print("same description",doc==received,"total",io.position,"body",cost(received)["body"])
     print("grid",n,2*n,"coincident",torch.equal(regular,oversampled[::2]))
     # Rendering is a separate map with a real projection and integer rounding.
     fitted = video(rgb,n)
     repro = fitted.encode()
-    (root/"reanalyzed.u16").write_bytes(memoryview(repro.tokens).cast("B"))
-    alt = decode_tokens(repro.tokens)
+    (root/"reanalyzed.cl").write_bytes(memoryview(repro.wire).cast("B"))
+    alt = decode_tokens(repro.wire)
     interpolated = frames(video_fields(alt,torch.arange(2*n,dtype=torch.float64)/2)[0])
-    print("reanalyzed",cost(fitted),"IDs",repro.position[0]-1,"same RGB",video_fields(alt)[0]==rgb)
+    print("reanalyzed",cost(fitted),"IDs",repro.position,"same RGB",video_fields(alt)[0]==rgb)
     changed = (oversampled!=interpolated).view(2*n,-1,3).any(-1)
     print("different pixels at integer instants",int(changed[::2].sum()),
           "at intermediate instants",int(changed[1::2].sum()))

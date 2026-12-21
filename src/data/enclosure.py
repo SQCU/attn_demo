@@ -202,11 +202,11 @@ class Reader:
         return HeaderCounts(*self._io.header_counts)
 
     def take_events(self):
-        return tuple(Event(*x) for x in self._io.take_trace())
+        return tuple(Event(*x) for x in self._io.take_trace()) if self._io else ()
 
     @property
     def events(self):
-        return tuple(Event(*x) for x in self._io.trace)
+        return tuple(Event(*x) for x in self._io.trace) if self._io else ()
 
 
 def file_reader(prior=None,*,trace=0,retain=True,trace_last=False,history=None):

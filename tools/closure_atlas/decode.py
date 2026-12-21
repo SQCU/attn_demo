@@ -1,12 +1,11 @@
-"""A file inverse. Takes only .u16 or .u16.gz, never original media or a beam.
+"""A file inverse. Takes only .cl or .cl.gz, never original media or a beam.
 
-The compressed format is a sequence of uint16 IDs from ReleaseWriter.
+The compressed format is a byte sequence from ReleaseWriter.
 Gzip is outer storage only. The grammar, including the horizon seal, is
 sufficient to find every interval. No timestamps or lengths are read from
 the measurement tables. Re-encoding here is only for canonicality evidence.
 """
 from argparse import ArgumentParser
-from array import array
 from csv import writer
 from gzip import open as unzip
 from hashlib import sha256
@@ -26,13 +25,13 @@ def table(file):
 def event_rows(doc,read,ids,offset=0):
     """Committed endpoints of occupied sections, in the actual tape's coordinates."""
     for event,name in coefficient_events(doc,read):
-        start,stop = event.start-int(offset>0),event.stop-int(offset>0)
+        start,stop = event.start,event.stop
         yield (event.section,start+offset,stop+offset,event.site,
                event.value," ".join(map(str,ids[start:stop])),name)
 
 
 def still(src,dest):
-    ids = array("H",src.read_bytes())
+    ids = src.read_bytes()
     doc = decode_tokens(ids)
     decoded = doc.render() if dest.name=="full" else jpeg_preview(doc)
     dest.with_suffix(".jpg").write_bytes(decoded)
@@ -42,28 +41,28 @@ def still(src,dest):
     with dest.with_suffix(".jpeg.tsv").open("w") as f:
         out = table(f)
         out.writerow(("kind","endID","wireBytes","sites","digits"))
-        out.writerow(("header",header.ids,header.octets,0,header.ids-1))
+        out.writerow(("metadata and support",header.octets,header.octets,0,header.octets))
         # A cut is over the complete stage across all component roots.
-        previous = header.ids
+        previous = header.octets
         for depth,cut in doc.plan.cuts(doc.payload,written.cuts):
             n = sum(len(r) for s,r in zip(doc.plan.sections,doc.payload,strict=True) if s.depth==depth)
             size = 1<<depth
-            out.writerow((f"DCT through {size}×{size}",cut.ids,cut.octets,n,cut.ids-previous))
-            previous = cut.ids
+            out.writerow((f"DCT through {size}×{size}",cut.octets,cut.octets,n,cut.octets-previous))
+            previous = cut.octets
             if depth<3 and dest.name=="full":
-                receiver = file_reader(retain=False).consume(memoryview(ids)[1:cut.ids])
+                receiver = file_reader(retain=False).read(memoryview(ids)[:cut.octets])
                 coarse = file_prefix(receiver).baseline()
                 (dest.parent/(levels[depth]+".jpg")).write_bytes(jpeg_preview(coarse))
         end = written.cuts[-1]
-        out.writerow(("end",end.ids,end.octets,0,end.ids-cut.ids))
+        out.writerow(("end",end.octets,end.octets,0,end.octets-cut.octets))
     with dest.with_suffix(".dct.tsv").open("w") as f:
         out = table(f)
         out.writerow(("section","start","stop","site","value","IDs","address"))
         out.writerows(event_rows(doc,written,ids))
     counts = written.header_counts
-    print(f"JPEG {dest.name} ids={len(ids)-1} wire={written.position[1]} "
-          f"header={header.ids-1} changed={counts.changed}/{counts.fields} "
-          f"edits={counts.edits}/{counts.octets} canonical={ids==written.tokens} "
+    print(f"JPEG {dest.name} ids={len(ids)} wire={written.position} "
+          f"header={header.octets} changed={counts.changed}/{counts.fields} "
+          f"edits={counts.edits}/{counts.octets} canonical={ids==written.wire} "
           f"sha256={sha256(decoded).hexdigest()}",flush=True)
 
 
@@ -82,7 +81,7 @@ def movie(src,dest):
         events.writerow(("startFrame","section","start","stop","site","value","IDs","address"))
         while block := incoming.read(1<<20):
             raw.update(block)
-            for doc in rx.consume(memoryview(block).cast("H")):
+            for doc in rx.read(block):
                 image,pcm = video_fields(doc)
                 frames.write(image)
                 sound.write(pcm)
@@ -93,20 +92,18 @@ def movie(src,dest):
                 if count==0:
                     print(f"layout {info} {audio}",flush=True)
                 p = tx.publish(doc)
-                again.update(memoryview(p.tokens).cast("B"))
+                again.update(memoryview(p.wire).cast("B"))
                 sites = dict(I=0,M=0,A=0)
                 for r,section in zip(doc.payload,doc.plan.sections,strict=True):
                     sites[section.family] += len(r)
                 h = cursor.header_counts
-                end = ids+len(p.tokens)
-                stats.writerow((instants,info.frames,info.audio_frames,ids+int(count==0),end,
-                                p.header_digits,len(p.wire),h.fields,h.changed,h.octets,h.edits,
+                end = ids+len(p.wire)
+                stats.writerow((instants,info.frames,info.audio_frames,ids,end,
+                                p.support_end,len(p.wire),h.fields,h.changed,h.octets,h.edits,
                                 sites["I"],sites["M"],sites["A"]))
-                # Cursor offsets are local and include one virtual start for
-                # each release. Only the very first one lives on the tape.
-                events.writerows((instants,*row) for row in event_rows(doc,cursor,p.tokens,ids))
+                events.writerows((instants,*row) for row in event_rows(doc,cursor,p.wire,ids))
                 ids = end
-                header_digits += p.header_digits
+                header_digits += p.support_end
                 wire += len(p.wire)
                 count += 1
                 instants += info.frames
@@ -115,8 +112,8 @@ def movie(src,dest):
         if not rx.closed:
             raise EOFError("stream ended before the horizon seal")
         seal = tx.finish()
-        again.update(memoryview(seal.tokens).cast("B"))
-        ids += len(seal.tokens)-1
+        again.update(memoryview(seal.wire).cast("B"))
+        ids += len(seal.wire)
         wire += len(seal.wire)
     print(f"video {dest.name} frames={instants} releases={count} ids={ids} wire={wire} "
           f"header={header_digits} closed={rx.closed} canonical={raw.digest()==again.digest()}")

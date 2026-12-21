@@ -25,24 +25,24 @@ def jpeg(src, scene, directory):
         if key!="full":
             areas = (scene.a,scene.b) if key=="both" else (getattr(scene,key),)
             view = restrict_file(doc,Beam(rectangles=tuple(s.rect for s in areas)),base=0)
-        digits = view.encode().tokens
-        (directory/f"{key}.u16").write_bytes(memoryview(digits).cast("B"))
+        digits = view.encode().wire
+        (directory/f"{key}.cl").write_bytes(memoryview(digits).cast("B"))
 
 
 def movie(rgb, pcm, scene, lengths, directory):
     writers = {key:ReleaseWriter() for key in SELECTIONS}
-    totals = dict.fromkeys(writers,-1)
+    totals = dict.fromkeys(writers,0)
     start = 0
     with ExitStack() as stack:
         tapes = {}
         for key in writers:
-            out = stack.enter_context((directory/f"{key}.u16.gz").open("wb"))
+            out = stack.enter_context((directory/f"{key}.cl.gz").open("wb"))
             tapes[key] = stack.enter_context(GzipFile(filename="",mode="wb",fileobj=out,
                                                     compresslevel=1,mtime=0))
 
         def record(key,publication):
-            totals[key] += len(publication.tokens)
-            tapes[key].write(memoryview(publication.tokens).cast("B"))
+            totals[key] += len(publication.wire)
+            tapes[key].write(publication.wire)
 
         for n in lengths:
             data = rgb.read(n*RGB)+pcm.read(n*PCM)
