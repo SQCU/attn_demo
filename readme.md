@@ -51,6 +51,10 @@ traces two requests through sparse placement, typed values and Engram
 addresses for images, audio, motion and bytecode.
 The [OCaml pseudocode](docs/metadata-bidirectional-ocaml.md)
 expresses reading and writing with one typed program.
+The [file tokenizer and inverse](docs/metadata-file-tokenizer.md) implement
+the shared traversal for JPEG, PCM, image and motion coefficients, sparse
+pairs, text, bytecode and snapshot histories. The [M6 observations](reports/2026-12-21-enclosure-files.md)
+include exact round trips, selected regions and changing release schedules.
 The [analysis of Engram neighborhoods](docs/metadata-engram-neighborhoods.md)
 derives when a short suffix can recover a distant dependency
 and when separate parent and suffix lookups determine an unseen pair.

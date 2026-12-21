@@ -1,6 +1,6 @@
 # Metadata, access and causality · transcript
 
-Verbatim user passages from the discussion of 20 December 2026, Pacific time.
+Verbatim user passages from the discussion of 20–21 December 2026, Pacific time.
 Spelling and emphasis are preserved. The headings are editorial. Questions
 remain questions, and the hardware comparison is a hypothesis. The four
 photographed pages were supplied in the conversation as William Bricken,
@@ -146,3 +146,11 @@ head allocations and comparisons are hypotheses.
 > so. do bricken beams expose a policy gradient measurement over AR decoding outputs within stack machines, time series, audio, motion, images, and text through a uniform mechanism? elaborate. read the user closer and ground more closely to the methodology in the existing literature which most closely matches their methods
 
 > make sure to write up the bricken beam policy gradient for all modalities in a multimodal 'post hegelian tokenizer' explicitly in the repository as documentation somewhere. it is too tedious to derive these things too many times for no reason; what matters is that a there is a well defiend policy gradient which can be used to implement a totally uniform bricken beam rlaif policy gradient by the same means as a rollout group rlaif policy gradient, up to and including uniformity in data loaders and expected training flops
+
+## Q20 · Concrete tokenization
+
+21 December 2026 · [File grammar](metadata-file-tokenizer.md) · [Observed inverses](../reports/2026-12-21-enclosure-files.md)
+
+> if the hypothesized tokenization scheme doesn't tokenize and detokenize jpegs or pcm audio successfully or sparsify their metadata, this would be one of the most urgent and basic things for you to dmeonstrate before trying to 'train' anything, btw
+
+> concretely imeplemtnign the tokenization scheme was, in any credible understanding of this as a planning and research activity, very important in a very basic way, and there was never going to be any way to get around doing it

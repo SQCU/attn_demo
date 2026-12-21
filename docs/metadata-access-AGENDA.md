@@ -19,9 +19,12 @@ Start with [receiver equivalence](metadata-access-relations.md#the-receivers-equ
 and the [single interpreter](metadata-bidirectional-ocaml.md#one-interpreter).
 Trace `41 e0` for a metadata change and `94 3d` for a sparse beam.
 Then apply [the same rule to the next exceptional site and its value](metadata-live-demonstration.md#one-sparse-operation-for-both-passes).
-The immediate task is independent tokenization and detokenization of JPEG and
-PCM, including sparse metadata. The user withdrew the December model runs
-and closed causal scale qualification. Do not repeat those measurements.
+The [file implementation](metadata-file-tokenizer.md) follows these
+questions through JPEG, PCM, text, state, programs and audiovisual releases.
+The [independent file observations](../reports/2026-12-21-enclosure-files.md)
+answer [Q20](metadata-access-SPEC.md#q20--concrete-tokenization). The user
+withdrew the December model runs and closed causal scale qualification.
+Do not repeat those measurements.
 
 For [Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration)
 and [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs),
