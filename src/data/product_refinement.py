@@ -26,17 +26,9 @@ from .source_sampling import (
     exclusive_prefix_offsets,
     packed_owner_ids,
 )
-
-
-class ProductRefinementSchedule(NamedTuple):
-    """One source-declared sequence of product-axis refinement events."""
-
-    axis_extents: torch.Tensor
-    temporal_axis_count: torch.Tensor
-    stage_event_axis_ids: torch.Tensor
-    stage_event_axis_digit_ordinals: torch.Tensor
-    stage_event_radices: torch.Tensor
-    stage_event_offsets: torch.Tensor
+from .finite_schedule import (
+    ProductRefinementSchedule, dyadic_product_schedule, schedule_morton_ranks,
+)
 
 
 class PackedProductRefinementSchedules(NamedTuple):
@@ -1068,54 +1060,6 @@ def pack_product_refinement_indices(
     )
 
 
-def dyadic_product_schedule(
-    axis_extents: torch.Tensor,
-    temporal_axis_count: int | torch.Tensor,
-) -> ProductRefinementSchedule:
-    """Build synchronized MSB-first dyadic stages for arbitrary ``R``/``T``."""
-
-    extents = torch.as_tensor(axis_extents, dtype=torch.int64)
-    temporal_count = torch.as_tensor(
-        temporal_axis_count,
-        dtype=torch.int64,
-        device=extents.device,
-    )
-    maximum_extent = int(
-        torch.cat((extents, extents.new_ones(1))).max().to("cpu")
-    )
-    stage_count = max(maximum_extent - 1, 0).bit_length()
-    remaining = (extents - 1).clamp_min(0)
-    widths = torch.zeros_like(extents)
-    for _ in range(stage_count):
-        widths = widths + remaining.gt(0).to(torch.int64)
-        remaining = torch.bitwise_right_shift(remaining, 1)
-    stages = torch.arange(
-        stage_count,
-        dtype=torch.int64,
-        device=extents.device,
-    )
-    axes = torch.arange(
-        extents.shape[0],
-        dtype=torch.int64,
-        device=extents.device,
-    )
-    active = stages[:, None] < widths[None, :]
-    event_axis_ids = axes[None, :].expand(stage_count, -1)[active]
-    event_axis_digit_ordinals = stages[:, None].expand(
-        -1,
-        extents.shape[0],
-    )[active]
-    event_counts = active.to(torch.int64).sum(1)
-    return ProductRefinementSchedule(
-        axis_extents=extents,
-        temporal_axis_count=temporal_count,
-        stage_event_axis_ids=event_axis_ids,
-        stage_event_axis_digit_ordinals=event_axis_digit_ordinals,
-        stage_event_radices=torch.full_like(event_axis_ids, 2),
-        stage_event_offsets=exclusive_prefix_offsets(event_counts),
-    )
-
-
 def refinement_schedule_event_rows(
     schedule: ProductRefinementSchedule,
 ) -> torch.Tensor:
@@ -1141,100 +1085,6 @@ def refinement_schedule_event_rows(
         ),
         dim=1,
     )
-
-
-def _schedule_event_suffix_divisors(
-    schedule: ProductRefinementSchedule,
-    device: torch.device,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Resolve one schedule's event operands without a dense child product."""
-
-    axes = schedule.stage_event_axis_ids.to(device)
-    radices = schedule.stage_event_radices.to(device)
-    divisors = torch.ones_like(radices)
-    running = torch.ones(
-        schedule.axis_extents.shape[0],
-        dtype=torch.int64,
-        device=device,
-    )
-    for event in reversed(range(axes.shape[0])):
-        axis = axes[event : event + 1]
-        suffix = running.index_select(0, axis)
-        divisors[event : event + 1] = suffix
-        running.index_copy_(
-            0,
-            axis,
-            suffix * radices[event : event + 1],
-        )
-    return axes, radices, divisors
-
-
-def _schedule_digit_relation(
-    coordinates: torch.Tensor,
-    axes: torch.Tensor,
-    radices: torch.Tensor,
-    divisors: torch.Tensor,
-) -> torch.Tensor:
-    return torch.remainder(
-        torch.div(
-            coordinates[:, axes],
-            divisors[None, :],
-            rounding_mode="floor",
-        ),
-        radices[None, :],
-    )
-
-
-def schedule_morton_ranks(
-    coordinates: torch.Tensor,
-    schedule: ProductRefinementSchedule,
-) -> torch.Tensor:
-    """Rank rows in one finite rectangular generalized-Morton domain.
-
-    The result is the contiguous position among coordinates inside
-    ``schedule.axis_extents``, not a packed representation of a graph path.
-    At each literal schedule event, the reduction counts only rectangular
-    suffixes compatible with the already-fixed prefix.  It therefore handles
-    non-power-of-radix extents without enumerating absent children or the
-    complete coordinate product.
-    """
-
-    values = torch.as_tensor(coordinates, dtype=torch.int64)
-    extents = schedule.axis_extents.to(values.device)
-    axes, radices, divisors = _schedule_event_suffix_divisors(
-        schedule,
-        values.device,
-    )
-    digits = _schedule_digit_relation(values, axes, radices, divisors)
-    prefix_lower_bounds = torch.zeros_like(values)
-    compatible_axis_counts = extents[None, :].expand_as(values).clone()
-    compatible_product_counts = extents.prod().expand(values.shape[0]).clone()
-    ranks = values.new_zeros(values.shape[0])
-    event_axes = axes.to(device="cpu").tolist()
-    for event, axis in enumerate(event_axes):
-        parent_lower = prefix_lower_bounds[:, axis]
-        child_extent = divisors[event]
-        child_lower = (
-            parent_lower + digits[:, event] * child_extent
-        )
-        smaller_axis_count = (
-            torch.minimum(extents[axis], child_lower) - parent_lower
-        ).clamp_min(0)
-        parent_axis_count = compatible_axis_counts[:, axis]
-        other_axis_count = torch.div(
-            compatible_product_counts,
-            parent_axis_count,
-            rounding_mode="floor",
-        )
-        ranks = ranks + smaller_axis_count * other_axis_count
-        child_axis_count = (
-            torch.minimum(extents[axis], child_lower + child_extent)
-            - child_lower
-        ).clamp_min(0)
-        compatible_axis_counts[:, axis] = child_axis_count
-        compatible_product_counts = other_axis_count * child_axis_count
-        prefix_lower_bounds[:, axis] = child_lower
-    return ranks
 
 
 @triton.jit

@@ -7,10 +7,10 @@ import triton
 import triton.language as tl
 
 from .sampled_fields import PackedSampledFields
+from .finite_axes import INVERSE_SQRT2, butterfly_fold, butterfly_unfold
 from .source_sampling import exclusive_prefix_offsets
 
 
-INVERSE_SQRT2 = 2.0 ** -0.5
 _INVERSE_SQRT2_TL = tl.constexpr(INVERSE_SQRT2)
 
 
@@ -255,27 +255,6 @@ def select_packed_haar_analysis_schedule_documents(
         layer_value_counts=layer_value_counts,
         maximum_level_count=maximum_level_count,
         arena_value_count=arena_value_count,
-    )
-
-
-def butterfly_fold(
-    even: torch.Tensor,
-    odd: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """One unitary Haar butterfly: paired operands to smooth and detail."""
-
-    return (even + odd) * INVERSE_SQRT2, (even - odd) * INVERSE_SQRT2
-
-
-def butterfly_unfold(
-    smooth: torch.Tensor,
-    detail: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Invert one unitary Haar butterfly into its paired operands."""
-
-    return (
-        (smooth + detail) * INVERSE_SQRT2,
-        (smooth - detail) * INVERSE_SQRT2,
     )
 
 

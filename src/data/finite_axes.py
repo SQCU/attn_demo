@@ -1,0 +1,175 @@
+"""Common tensor product on the active blocks of a finite field, on any torch device."""
+from __future__ import annotations
+
+import math
+import torch
+
+INVERSE_SQRT2 = 2.0 ** -0.5
+CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
+
+
+def butterfly_fold(
+    even: torch.Tensor,
+    odd: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """One unitary Haar butterfly: paired operands to smooth and detail."""
+
+    return (even + odd) * INVERSE_SQRT2, (even - odd) * INVERSE_SQRT2
+
+
+def butterfly_unfold(
+    smooth: torch.Tensor,
+    detail: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Invert one unitary Haar butterfly into its paired operands."""
+
+    return (
+        (smooth + detail) * INVERSE_SQRT2,
+        (smooth - detail) * INVERSE_SQRT2,
+    )
+
+
+def _chirp_phase(
+    block_count: int,
+    block_extents: torch.Tensor,
+    chirp_rates_q16: torch.Tensor,
+    dtype: torch.dtype,
+    device: torch.device,
+) -> torch.Tensor:
+    domain_rank = block_extents.shape[0]
+    phase = torch.zeros(
+        (block_count,) + tuple(int(value) for value in block_extents),
+        dtype=dtype,
+        device=device,
+    )
+    rates = chirp_rates_q16.to(dtype) / float(CHIRP_RATE_Q16_DENOMINATOR)
+    for axis in range(domain_rank):
+        extent = int(block_extents[axis])
+        local = (
+            torch.arange(extent, dtype=dtype, device=device) + 0.5
+        ) / float(extent) - 0.5
+        local_shape = [1] * (domain_rank + 1)
+        local_shape[axis + 1] = extent
+        rate_shape = [block_count] + [1] * domain_rank
+        phase = phase + rates[:, axis].reshape(rate_shape) * local.square().reshape(
+            local_shape
+        )
+    return phase
+
+
+def _axis_haar_forward(tensor: torch.Tensor, axis: int) -> torch.Tensor:
+    """Full-depth bounded orthonormal Haar along one axis, Mallat-packed.
+
+    Detail bands of each fold level are appended after the smooth prefix,
+    finest level last; an odd leftover passes through unchanged. Exactly
+    invertible by `_axis_haar_inverse`.
+    """
+
+    length = tensor.shape[axis]
+    parts: list[torch.Tensor] = []
+    current = tensor
+    while current.shape[axis] > 1:
+        even = current[(slice(None),) * axis + (slice(0, None, 2),)]
+        odd = current[(slice(None),) * axis + (slice(1, None, 2),)]
+        pairs = odd.shape[axis]
+        smooth_pairs, detail = butterfly_fold(
+            even.narrow(axis, 0, pairs), odd
+        )
+        smooth = torch.cat(
+            (
+                smooth_pairs,
+                even.narrow(axis, pairs, even.shape[axis] - pairs),
+            ),
+            dim=axis,
+        )
+        parts.append(detail)
+        current = smooth
+    return torch.cat([current] + list(reversed(parts)), dim=axis)
+
+
+def _axis_haar_inverse(tensor: torch.Tensor, axis: int) -> torch.Tensor:
+    length = tensor.shape[axis]
+    fold_pairs: list[int] = []
+    current_length = length
+    while current_length > 1:
+        fold_pairs.append(current_length // 2)
+        current_length = current_length - current_length // 2
+    current = tensor.narrow(axis, 0, current_length)
+    cursor = current_length
+    # Details were packed smooth-first then coarsest fold to finest fold;
+    # reconstruction consumes them in that same order.
+    for pairs in reversed(fold_pairs):
+        detail = tensor.narrow(axis, cursor, pairs)
+        cursor += pairs
+        smooth_pairs = current.narrow(axis, 0, pairs)
+        tail = current.narrow(axis, pairs, current.shape[axis] - pairs)
+        even, odd = butterfly_unfold(smooth_pairs, detail)
+        child_shape = list(even.shape)
+        child_shape[axis] = pairs * 2
+        interleaved = torch.stack((even, odd), dim=axis + 1).reshape(
+            child_shape
+        )
+        current = torch.cat((interleaved, tail), dim=axis)
+    return current
+
+
+def analyze_blocks(
+    blocks: torch.Tensor,
+    block_extents: torch.Tensor,
+    chirp_rates_q16: torch.Tensor,
+    temporal_axis_count: int,
+) -> torch.Tensor:
+    """Apply the declared within-block basis to already selected blocks."""
+
+    phase = _chirp_phase(
+        blocks.shape[0],
+        block_extents,
+        chirp_rates_q16,
+        blocks.dtype,
+        blocks.device,
+    )
+    modulation = torch.polar(torch.ones_like(phase), -2.0 * math.pi * phase)
+    temporal_axes = tuple(range(1, temporal_axis_count + 1))
+    coefficients = blocks.to(modulation.dtype) * modulation[..., None]
+    if temporal_axes:
+        coefficients = torch.fft.fftshift(
+            torch.fft.fftn(
+                coefficients,
+                dim=temporal_axes,
+                norm="ortho",
+            ),
+            dim=temporal_axes,
+        )
+    for axis in range(temporal_axis_count + 1, block_extents.shape[0] + 1):
+        coefficients = _axis_haar_forward(coefficients, axis)
+    return coefficients
+
+
+def synthesize_blocks(
+    coefficients: torch.Tensor,
+    block_extents: torch.Tensor,
+    chirp_rates_q16: torch.Tensor,
+    temporal_axis_count: int,
+) -> torch.Tensor:
+    """Invert the same selected blocks, before cropping or placing the result."""
+    for axis in range(
+        block_extents.shape[0], temporal_axis_count, -1
+    ):
+        coefficients = _axis_haar_inverse(coefficients, axis)
+    temporal_axes = tuple(range(1, temporal_axis_count + 1))
+    blocks = coefficients
+    if temporal_axes:
+        blocks = torch.fft.ifftn(
+            torch.fft.ifftshift(coefficients, dim=temporal_axes),
+            dim=temporal_axes,
+            norm="ortho",
+        )
+    phase = _chirp_phase(
+        blocks.shape[0],
+        block_extents,
+        chirp_rates_q16,
+        blocks.real.dtype,
+        blocks.device,
+    )
+    modulation = torch.polar(torch.ones_like(phase), 2.0 * math.pi * phase)
+    return (blocks * modulation[..., None]).real

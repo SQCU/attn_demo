@@ -83,6 +83,8 @@ from .parametric_chirplet_codec import (
 )
 
 from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
+from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks
+from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 
 # Keep the finite-description grammars importable on a CPU or Metal host.
 # The fused basis pipeline imports Triton even for its type declarations.
@@ -293,7 +295,6 @@ if _with_triton:
         row_routes,
     )
     from .finite_product_chirplet import (
-        CHIRP_RATE_Q16_DENOMINATOR,
         FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,
         FINITE_PRODUCT_CHIRPLET_AXIS_OPERAND_RECORD,
         PERIODIC_BLOCK_ZERO_EXTENDED_TERMINAL_BOUNDARY,
@@ -392,12 +393,10 @@ if _with_triton:
         mixed_radix_coordinates,
         mixed_radix_ordinals,
         construct_product_refinement_index,
-        dyadic_product_schedule,
         lexicographic_relation_order,
         pack_product_refinement_indices,
         plane_morton_order,
         refinement_schedule_event_rows,
-        schedule_morton_ranks,
     )
     from .task_basis_document_execution import (
         task_basis_population_normalized_document_error,
@@ -464,6 +463,8 @@ if _with_triton:
 
 __all__ = [
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
+    "analyze_blocks", "synthesize_blocks",
+    "ScheduleCursor",
     "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",

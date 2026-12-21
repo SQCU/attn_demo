@@ -9,19 +9,7 @@ import triton
 import triton.language as tl
 
 from codec.literal_numeric import literal_integer, literal_real
-
-
-def exclusive_prefix_offsets(counts: torch.Tensor) -> torch.Tensor:
-    """Lower one counted ragged relation to its exclusive prefix offsets."""
-
-    offsets = torch.empty(
-        counts.shape[0] + 1,
-        dtype=counts.dtype,
-        device=counts.device,
-    )
-    offsets[:1].zero_()
-    torch.cumsum(counts, dim=0, out=offsets[1:])
-    return offsets
+from .finite_schedule import exclusive_prefix_offsets
 
 
 def _signed64(value: int) -> int:
