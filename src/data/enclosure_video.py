@@ -8,10 +8,12 @@ from typing import NamedTuple
 
 import torch
 
-from .enclosure_media import data_view, morton_blocks, ordered, pairs
+from .enclosure import native
+from .enclosure_media import data_view, morton_blocks, pairs, spatial_schedule
+from .finite_schedule import ScheduleCursor
 from .enclosure_pcm import LE32, PCM, raw_pcm
 from .field_volume import MOTION_RATE, split_motion, motion_spectrum, moving_rows
-from .finite_axes import analyze_blocks, synthesize_blocks, synthesize_time_at
+from .finite_axes import analyze_spatial_axes, synthesize_spatial_axes, synthesize_time_at
 
 
 def _growth(n):
@@ -47,16 +49,36 @@ def layers(height,width):
     return tuple(out)
 
 
-def pack_layer(samples,tiles,scale):
-    rows,start = [],0
-    lanes = samples.shape[2]
-    for y,x,h,w in tiles:
-        data = (samples[y:y+h,x:x+w]*scale).round().to(torch.int64)
-        i,j,lane = data.nonzero(as_tuple=True)
-        ordinal = morton_blocks(i*w+j,(h,w))
-        rows.append(torch.stack(((ordinal+start)*lanes+lane,data[i,j,lane]),dim=1))
-        start += h*w
-    return ordered(torch.cat(rows))
+# Four MiB of real lanes per working strip. No effect on rank, grouping,
+# numerical precision, release boundaries or the extent of a temporal basis.
+WORK = (4<<20)//8
+SPATIAL_AXES = range(1,3)
+
+
+def windows(tiles,columns):
+    """A bounded cover of source sites in exact rank order."""
+    count = max(1,WORK//columns)
+    start = 0
+    for t in tiles:
+        cursor = ScheduleCursor(spatial_schedule((t.height,t.width)))
+        for i in range(0,t.size,count):
+            ranks = torch.arange(i,min(i+count,t.size))
+            y,x = cursor.coordinates(ranks).unbind(1)
+            yield start+i,t.y+y,t.x+x
+        start += t.size
+
+
+def append(collector,start,values,scale):
+    q = (values*scale).round().to(torch.int64).contiguous()
+    collector.append(start*q.shape[-1],data_view(q))
+
+
+def window(rows,start,count,width,scale):
+    if rows is not None and len(rows):
+        data = rows.window(start*width,count*width)
+        if data:
+            return torch.frombuffer(data,dtype=torch.int64).view(1,count,width).double()/scale
+    return None
 
 
 def expand_layer(rows,tiles,lanes):
@@ -98,9 +120,6 @@ class Video(NamedTuple):
         limit = 6 if self.frames == 1 else 6*(2+isqrt(2*self.frames-1))
         return 1 << limit.bit_length()
 
-    def axes(self,count):
-        return torch.tensor((self.height,self.width)),torch.zeros(count,2,dtype=torch.int64),0
-
     def audio(self,fields):
         return PCM.read((LE32.pack(self.audio_frames),*fields)) if self.audio_frames else PCM(0)
 
@@ -121,50 +140,63 @@ class Video(NamedTuple):
     def analyze(self,images,pcm,sound):
         samples = torch.frombuffer(bytearray(images),dtype=torch.uint8).reshape(
             self.frames,self.height,self.width,self.lanes)
-        spatial = analyze_blocks(samples.double()-128,*self.axes(self.frames)).real
-        if self.frames == 1:
-            image,motion = spatial[0],None
-        else:
-            image,motion = split_motion(spatial)
-        del spatial
-        spectral = sound.analyze(pcm)
-        hierarchy = layers(self.height,self.width)
-        rows = []
-        for name,d,_ in self.schedule(sound):
-            if name == "A":
-                rows.append(spectral[d])
-            else:
-                rows.append(pack_layer(image if name == "I" else motion,hierarchy[d],self.scale))
-        return tuple(rows)
-
-    def parts(self,sections,sound):
-        base = torch.zeros(self.height,self.width,self.lanes,dtype=torch.float64)
-        detail = (torch.zeros(self.height,self.width,self.lanes*(2*self.frames-1),
-                              dtype=torch.float64) if self.frames > 1 else None)
-        audio = []
-        hierarchy = layers(self.height,self.width)
-        for rows,(name,d,_) in zip(sections,self.schedule(sound)):
-            if name == "A":
-                audio.append(rows)
-                continue
-            target = base if name == "I" else detail
-            for y,x,lane,value in expand_layer(rows,hierarchy[d],target.shape[2]):
-                target[y,x,lane] = value.double()/self.scale
-        return base,detail,audio
+        # A constant time series has exactly zero residual by construction.
+        if self.frames > 1 and torch.equal(samples[1:],samples[:-1]):
+            samples = samples[:1]
+        n = len(samples)
+        strip = max(1,WORK//(self.height*self.width*self.lanes))
+        spatial = torch.empty(samples.shape,dtype=torch.float64)
+        for dest,src in zip(spatial.split(strip),samples.split(strip)):
+            dest.copy_(analyze_spatial_axes(src.double()-128,SPATIAL_AXES))
+        del samples
+        values = {("A",d):a for d,a in enumerate(sound.analyze(pcm))}
+        for d,tiles in enumerate(layers(self.height,self.width)):
+            image,motion = native().Collector(),native().Collector()
+            for start,y,x in windows(tiles,n*self.lanes):
+                current = spatial[:,None,y,x,:]
+                if n == 1 or torch.equal(current[1:],current[:-1]):
+                    base = current[0]
+                else:
+                    base,change = split_motion(current)
+                    append(motion,start,change,self.scale)
+                append(image,start,base,self.scale)
+            values["I",d] = image.finish()
+            values["M",d] = motion.finish()
+        return tuple(values[k,d] for k,d,_ in self.schedule(sound))
 
     def synthesize(self,sections,sound,positions=None):
-        base,detail,audio = self.parts(sections,sound)
-        if detail is None:
-            spatial = base[None]
-        else:
-            residual = motion_spectrum(base,detail,self.frames)
-            if positions is None:
-                spatial = moving_rows(base,residual)
-            else:
-                spatial = base+synthesize_time_at(residual,positions,MOTION_RATE)
-        samples = synthesize_blocks(spatial,*self.axes(len(spatial)))
-        raw = (samples+128).round().clamp_(0,255).to(torch.uint8).contiguous()
-        return bytes(data_view(raw)),sound.synthesize(audio)
+        values = {(k,d):r for r,(k,d,_) in zip(sections,self.schedule(sound))}
+        audio = sound.synthesize(tuple(values["A",d] for d in range(len(sound.shape))))
+        moving = any(k=="M" and len(r) for (k,_),r in values.items())
+        instants = self.frames if positions is None else len(positions)
+        n = instants if moving else 1
+        spatial = torch.zeros((n,self.height,self.width,self.lanes),dtype=torch.float64)
+        for d,tiles in enumerate(layers(self.height,self.width)):
+            image,change = values["I",d],values.get(("M",d))
+            if not image and not change:
+                continue
+            for start,y,x in windows(tiles,max(self.frames if change else 1,n)*self.lanes):
+                base = window(image,start,len(y),self.lanes,self.scale)
+                delta = window(change,start,len(y),self.lanes*(2*self.frames-1),self.scale)
+                if delta is None:
+                    if base is not None:
+                        spatial[:,y,x,:] = base
+                    continue
+                if base is None:
+                    base = torch.zeros(1,len(y),self.lanes,dtype=torch.float64)
+                residual = motion_spectrum(base,delta,self.frames)
+                if positions is None:
+                    current = moving_rows(base,residual)
+                else:
+                    current = base+synthesize_time_at(residual,positions,MOTION_RATE)
+                spatial[:,y,x,:] = current[:,0]
+        pixels = bytearray()
+        strip = max(1,WORK//(self.height*self.width*self.lanes))
+        for chunk in spatial.split(strip):
+            samples = synthesize_spatial_axes(chunk,SPATIAL_AXES)
+            raw = (samples+128).round().clamp_(0,255).to(torch.uint8).contiguous()
+            pixels.extend(data_view(raw))
+        return bytes(pixels)*(1 if moving else instants),audio
 
 
 def video_parts(data,height,width,lanes,frames,fps,channels,bits,rate):
