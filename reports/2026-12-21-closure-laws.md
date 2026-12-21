@@ -205,8 +205,10 @@ earlier divergence. This cannot authorize reuse of a full causal history.
 
 ## Reproduce
 
-The algebra ran on M6v8 and the production core on M6v9. Both used
-committed source. No training, rendering or source reanalysis is needed.
+The algebra ran on M6v8 and the production core on M6v9. Fresh builds
+of revision `d60d7d9b` reproduced the [Lean dependencies](../cmux-assets/main/closure-atlas/laws/proof.txt)
+and all [twelve native ledgers](../cmux-assets/main/closure-atlas/laws/replay.sha256)
+byte for byte. No training, rendering or source reanalysis is needed.
 Run from `attn_demo`. The native build uses the existing C++20,
 Python and pybind11 toolchain. `PY` selects that Python executable.
 
@@ -222,9 +224,9 @@ for module in equivalence restrictions continuations operand_laws
 do
     "$PY" -S -m "tools.closure_atlas.$module" "$atlas/bytes" "$work/laws"
 done
-for ledger in "$work"/laws/*.tsv
+for ledger in "$atlas"/laws/*.tsv
 do
-    cmp "$ledger" "$atlas/laws/$(basename "$ledger")"
+    cmp "$ledger" "$work/laws/$(basename "$ledger")"
 done
 ```
 
