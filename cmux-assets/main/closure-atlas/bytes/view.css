@@ -63,6 +63,7 @@ output { min-width:12ch; text-align:right; font:600 13px var(--mono) }
 #slots b { color:var(--muted); font-size:14px }
 #slots .known { color:#924d11 }
 #meaning { margin-top:9px; color:var(--muted); font-size:13px }
+#question { margin:8px 0 3px; font:12px/1.42 var(--mono); color:var(--teal) }
 select { border-radius:7px; font-size:14px; padding:7px 25px 7px 9px; background:white; border:1px solid var(--line) }
 .player { display:grid; grid-template-columns:1.55fr 1fr; overflow:hidden }
 .visual { display:grid; align-content:center; background:#101417; min-width:0; min-height:215px }

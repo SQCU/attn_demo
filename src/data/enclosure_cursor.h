@@ -53,6 +53,7 @@ struct Flow {
 };
 
 struct Cursor {
+  static constexpr U none=UINT64_MAX;
   const bool writing, retain;
   U octets = 0, recent = 0, partial = 0;
   unsigned shift = 0;
@@ -60,6 +61,15 @@ struct Cursor {
   Bytes wire;
   Flow root;
   std::coroutine_handle<> waiting;
+  // The question is observable at suspension, before its next byte.
+  // These names and ordinals are never serialized.
+  const char *scope="stream", *question=nullptr;
+  U owner=none, anchor=none;
+
+  void within(const char *name,U ordinal=none) {
+    scope=name;
+    owner=ordinal;
+  }
 
   explicit Cursor(bool writing, bool retain) : writing(writing), retain(retain) {}
 
@@ -83,6 +93,8 @@ struct Cursor {
     Cursor& io;
     U answer;
     bool raw;
+    const char* question;
+    U anchor;
     bool await_ready() const {
       io.literal = raw;
       io.shift = 0;
@@ -101,11 +113,15 @@ struct Cursor {
       }
       return true;
     }
-    void await_suspend(std::coroutine_handle<> h) const noexcept { io.waiting = h; }
+    void await_suspend(std::coroutine_handle<> h) const noexcept {
+      io.waiting=h;
+      io.question=question;
+      io.anchor=anchor;
+    }
     U await_resume() const noexcept { return io.partial; }
   };
-  Field number(U value = 0) { return {*this,value,false}; }
-  Field byte(uint8_t value = 0) { return {*this,value,true}; }
+  Field number(U value,const char* name,U start=none) { return {*this,value,false,name,start}; }
+  Field byte(uint8_t value,const char* name,U start=none) { return {*this,value,true,name,start}; }
 
   size_t read(std::span<const uint8_t> input) {
     size_t n = 0;

@@ -80,6 +80,15 @@ class SupportCounts(NamedTuple):
     committed: int
 
 
+class Question(NamedTuple):
+    """Before the next byte. Owner and anchor are local to this record."""
+    scope: str
+    operation: str
+    owner: int | None
+    anchor: int | None
+    digit: int
+
+
 class Event(NamedTuple):
     section: int
     start: int
@@ -180,6 +189,14 @@ class Reader:
     @property
     def partial_integer(self):
         return bool(self._io and not self._io.ready and self._io.shift)
+
+    @property
+    def question(self):
+        """Start a reader if needed. Expose only its currently suspended instruction."""
+        if self._io is None:
+            self._begin()
+        state = self._io.pending
+        return Question(*state) if state is not None else None
 
     @property
     def metadata_support_end(self):

@@ -78,13 +78,15 @@ def meter_steps(root):
         for stop in range(len(data)+1):
             if stop:
                 rx.read(data[stop-1:stop])
+            question = rx.question or ("end","-",None,None,None)
             settled = rx.support_end is not None
             runs = rx.runs(0) if settled else ()
             sites = " ".join(str(i) for first,end in runs for i in range(first,end))
             events = " ".join(str(e.value) for e in rx.events)
             yield (key,stop,bytes(rx.serial).hex(" "),int(rx.partial_integer),
                    int(rx.metadata_support_end is not None),int(rx.header_end is not None),
-                   int(settled),int(settled and file_prefix(rx).sealed),sites,events or "-")
+                   int(settled),int(settled and file_prefix(rx).sealed),sites,events or "-",
+                   *("-" if v is None else v for v in question))
 
 
 def publish(root):
@@ -102,7 +104,7 @@ def publish(root):
     table(root/"tracks.tsv","scene source encoded video audio exact sha256 wireSHA256",
           (container(root/name) for name in names))
     table(root/"steps.tsv","file received suffix partialInteger headerSupport header bodySupport "
-          "sealed sites committed",meter_steps(root))
+          "sealed sites committed scope operation owner anchor digit",meter_steps(root))
     columns = tuple(rows(root/names[0]/"cost.tsv")[0])
     table(root/"costs.tsv","scene "+" ".join(columns),
           ((name,*(row[k] for k in columns)) for name in names for row in rows(root/name/"cost.tsv")))

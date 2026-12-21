@@ -181,6 +181,14 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readwrite("recent",&Session::recent)
     .def("take_trace",[](Session& io){ return std::exchange(io.trace,{}); })
     .def_property_readonly("ready",&Session::ready)
+    .def_property_readonly("pending",[](const Session& io)->py::object {
+      if (io.ready() || !io.question) return py::none();
+      auto ordinal=[](U k)->py::object {
+        if (k==Cursor::none) return py::none();
+        return py::int_(k);
+      };
+      return py::make_tuple(io.scope,io.question,ordinal(io.owner),ordinal(io.anchor),io.shift/7);
+    })
     .def_property_readonly("fields",&fields)
     .def_readonly("octets",&Session::octets)
     .def_readonly("shift",&Session::shift)

@@ -79,6 +79,13 @@ function showMeter(file) {
     const at = Number(stopInput.value);
     const observed = trace[at];
     byId("recent").textContent = observed.suffix.toUpperCase() || "—";
+    const {scope, operation, owner, anchor, digit} = observed;
+    const context = [];
+    if (owner !== "-") context.push((scope === "value" || scope === "sites" ? "section " : "field ") + owner);
+    if (anchor !== "-") context.push((scope === "value" ? "site " : "offset ") + fmt(anchor));
+    if (Number(digit) > 0) context.push("digit " + (Number(digit) + 1));
+    byId("question").textContent = scope === "end" ? "End of record" :
+      ["Next byte", scope + " / " + operation, ...context].join("  ·  ");
     byId("offset").textContent = at + " / " + end + " B";
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", at === bounds[i+1]));
     bytes.forEach((b, i) => {

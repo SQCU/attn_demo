@@ -73,13 +73,14 @@ struct Session : Cursor {
   Flow envelope(bool first) {
     if (first) {
       for (auto b : std::array<uint8_t,3>{'C','L',2})
-        if (co_await byte(b) != b) throw invalid_argument("unknown closure wire version");
+        if (co_await byte(b,"signature",octets) != b) throw invalid_argument("unknown closure wire version");
     }
-    const U tag = co_await byte(!closed);
+    const U tag = co_await byte(!closed,"publication");
     if (tag>1) throw invalid_argument("unknown publication");
     closed = !tag;
     if (closed) co_return;
-    const U count = co_await number(fields.size());
+    within("header");
+    const U count = co_await number(fields.size(),"count");
     if (!writing) fields = base;
     fields.resize(count);
     base.resize(count);
@@ -90,6 +91,7 @@ struct Session : Cursor {
           changes.append(j);
       }
     }
+    within("fields");
     co_await changes.transfer(*this,count);
     header_counts[0] = count;
     header_counts[1] = changes.size;
@@ -100,7 +102,8 @@ struct Session : Cursor {
       for (U j=run.first;j<run.stop();++j) {
         auto& value=fields[j];
         const auto& inherited=base[j];
-        const U size = co_await number(extent(value));
+        within("edits",j);
+        const U size = co_await number(extent(value),"extent");
         const U n = size & ~indexed;
         auto& update=updates[i];
         auto& delta=edits[i++];
@@ -140,11 +143,12 @@ struct Session : Cursor {
         const auto* prior=std::get_if<Bytes>(&inherited);
         auto* s=std::get_if<Bytes>(&value);
         size_t pos=0;
+        within("header",j);
         for (auto span : edits[i++].runs) {
           for (U k=span.first;k<span.stop();++k) {
             const uint8_t before = prior && k<prior->size() ? (*prior)[k] : 0;
             uint8_t change = co_await byte(!writing ? 0 : s ? uint8_t((*s)[k])^before
-                                                          : uint8_t(update->entries[pos++].value));
+                                                          : uint8_t(update->entries[pos++].value),"xor",k);
             if (!change) throw invalid_argument("redundant metadata octet");
             if (!writing) {
               if (s) (*s)[k]=char(change^before);
@@ -172,11 +176,13 @@ struct Session : Cursor {
     } else {
       for (size_t j=0;j<shape.size();++j) rows.push_back(std::make_shared<Relation>());
     }
+    within("sections");
     co_await occupied.transfer(*this,shape.size());
     for (auto run : occupied.runs) {
       for (U j=run.first;j<run.stop();++j) {
         auto& mask=masks[j];
         if (writing) for (auto e : rows[j]->entries) mask.append(e.site);
+        within("sites",j);
         co_await mask.transfer(*this,std::get<0>(shape[j]));
         if (!mask.size) throw invalid_argument("empty occupied section");
       }
@@ -190,6 +196,7 @@ struct Session : Cursor {
         const auto [extent,p,m,encoding]=shape[j];
         const Alternatives alphabet{p,m};
         auto& list=rows[j]->entries;
+        within("value",j);
         if (!writing && collect_values) list.reserve(std::min<U>(masks[j].size,65536));
         U i=0;
         for (auto span : masks[j].runs) {
@@ -198,14 +205,14 @@ struct Session : Cursor {
             I v=writing ? list[i].value : 0;
             if (encoding==2) {
               if (v < -128 || v>127) throw invalid_argument("invalid byte");
-              v=int8_t(co_await byte(uint8_t(v)));
+              v=int8_t(co_await byte(uint8_t(v),"octet",site));
               if (!v) throw invalid_argument("inherited octet");
             } else {
               // encoding 1 distinguishes an observed zero from an absent site.
               const bool observe_zero=encoding==1;
               U rank=writing && (!observe_zero || v) ? alphabet.index(v)+observe_zero : 0;
               const U last=observe_zero ? alphabet.size() : alphabet.size()-1;
-              rank=last ? co_await number(rank) : 0;
+              rank=last ? co_await number(rank,"rank",site) : 0;
               if (rank>last) throw invalid_argument("coefficient outside declared bounds");
               v=observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
             }

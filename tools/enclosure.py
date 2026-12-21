@@ -97,6 +97,11 @@ def describe_prefix(reader):
     print("received",reader.position,"metadata support",reader.metadata_support_end,
           "metadata",reader.header_end,"body support",reader.support_end,
           "partial integer",reader.partial_integer,file=sys.stderr)
+    if q:=reader.question:
+        print("next",q,"suffix",reader.serial,file=sys.stderr)
+        if q.scope=="value":
+            s = reader.header.sections[q.owner]
+            print("point",s.point(q.anchor),"context",s.context(q.anchor),file=sys.stderr)
     if reader.support_end is None:
         return
     view = file_prefix(reader)
