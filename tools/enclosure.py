@@ -96,6 +96,7 @@ def main():
         p = cmd.add_parser(action,help="convert between declared source frames and wire bytes")
         p.add_argument("source")
         p.add_argument("output")
+    enc.add_argument("--spans",type=Path,help="ordered rows of role, first, stop and prerequisite ordinals (TSV)")
     source_options(enc)
     for action in ("decode","inspect"):
         p = cmd.add_parser(action)
@@ -104,6 +105,7 @@ def main():
                        help="use a new sequential display scan for a projected JPEG")
         if action == "decode":
             p.add_argument("output")
+            p.add_argument("--spans",action="store_true",help="restore the physical bytes of a declared span graph")
             beam_options(p)
             p.add_argument("--through",type=int,help="retain all roots through this refinement")
             p.add_argument("--family",action="append",
@@ -120,7 +122,16 @@ def main():
     from src.data.header import analyze_file, jpeg_preview, restrict_file
     data = load(args.source)
     if args.action == "encode":
-        doc = analyze_file(data,args.kind,**parameters(args))
+        if args.spans:
+            from src.data.header import Span, parse_spans
+            def spans():
+                with args.spans.open(encoding="utf-8") as f:
+                    for line in f:
+                        role,a,b,*parents = line.rstrip("\n").split("\t")
+                        yield Span(role,int(a),int(b),tuple(map(int,parents)))
+            doc = parse_spans(data,args.kind,spans())
+        else:
+            doc = analyze_file(data,args.kind,**parameters(args))
         encoded = doc.encode()
         summary(doc,encoded)
         save(args.output,encoded.wire)
@@ -143,7 +154,11 @@ def main():
             doc = restrict_file(doc,beam,base=args.base,drop=args.drop)
         if args.through is not None or args.family:
             doc = doc.select(through=args.through,families=args.family)
-        save(args.output,jpeg_preview(doc) if args.jpeg_preview else doc.render())
+        if args.spans:
+            from src.data.header import restore_spans
+            save(args.output,restore_spans(doc))
+        else:
+            save(args.output,jpeg_preview(doc) if args.jpeg_preview else doc.render())
         return
     encoded = doc.encode(trace=args.events)
     summary(doc,encoded)
