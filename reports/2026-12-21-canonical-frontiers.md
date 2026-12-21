@@ -1,6 +1,8 @@
 # One refinement order for fields and programs
 
-21 December 2026 · [Review checklist](../docs/metadata-canonicalization-checklist.md) · [Joint refinement viewer](../cmux-assets/main/closure-atlas/frontiers/index.html) · [File API and inverse bounds](../docs/metadata-file-tokenizer.md) · [Receiver logs from the 12 M6 workers](../cmux-assets/main/closure-atlas/frontiers/verification.txt)
+> Earlier wire at `4d96daa1`. [CL2 measurements](2026-12-21-closure-bytes.md) supersede these byte costs, token counts and cache comparisons.
+
+21 December 2026 · [Review checklist](../docs/metadata-canonicalization-checklist.md) · [Joint refinement viewer](../cmux-assets/main/closure-atlas/frontiers/index.html) · [File API and inverse bounds](../docs/metadata-file-tokenizer-history.md) · [Receiver logs from the 12 M6 workers](../cmux-assets/main/closure-atlas/frontiers/verification.txt)
 
 **A coefficient at a very fine temporal coordinate cannot enter the coarse
 pass by hiding in a channel of a coarse spatial coefficient.** In Aphelion,

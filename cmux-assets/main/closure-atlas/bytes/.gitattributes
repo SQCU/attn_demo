@@ -1,0 +1,7 @@
+*.av binary
+*.rgb binary
+*.pcm binary
+*.cl binary
+*.wire binary
+*.frames binary
+*.states binary
