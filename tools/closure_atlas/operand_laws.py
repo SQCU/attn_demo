@@ -105,6 +105,7 @@ def cuts(name,doc,record,ledger):
     with the full run.
     """
     a,b = ReleaseWriter(),ReleaseWriter()
+    rx_changed,changed_view = ReleaseReader(),Assembly()
     rx,view,reader = ReleaseReader(),Assembly(),file_reader(retain=False)
     prior = None
     start = 0
@@ -124,19 +125,24 @@ def cuts(name,doc,record,ledger):
         one_view = file_prefix(reader).baseline()
         aa,bb = a.publish(part),b.publish(rev)
         received, = rx.read(aa.wire)
+        reduced, = rx_changed.read(bb.wire)
         staged = view.publish(received)
+        staged_reduced = changed_view.publish(reduced)
         meet = (prior is not None and (expected.select(through=depth-1)!=prior
                                       or prior.select(through=depth)!=prior))
         prior = expected
         if depth<last:
             prefix_errors += aa.wire!=bb.wire
         ledger.writerow((name,depth,int(one_view!=expected),int(one_view.select(through=depth)!=expected),
-                         int(staged.baseline()!=expected),int(meet),
+                         int(staged.baseline()!=expected),
+                         int(staged_reduced.baseline()!=changed.select(through=depth)),int(meet),
                          int(expected.select(through=depth)!=expected),
                          int(prefix_errors>0) if depth<last else "NA",
                          int(wire[:start]!=revised[:second.octets]) if depth<last else "NA"))
     list(rx.read(a.finish().wire))
-    return int(not rx.closed or view.active or reader.complete()!=doc)
+    list(rx_changed.read(b.finish().wire))
+    return int(not rx.closed or not rx_changed.closed or view.active or changed_view.active
+               or reader.complete()!=doc)
 
 
 def publish(src,out):
@@ -145,7 +151,7 @@ def publish(src,out):
         ops = table(f,"name kind presentations parseErrors spellingErrors edges latePrerequisites "
                     "metaSupportErrors headerErrors occupancyErrors inverseErrors replayErrors "
                     "metaInterventionErrors valueInterventionErrors finishErrors")
-        views = table(g,"name depth directErrors projectionErrors stagedErrors meetErrors "
+        views = table(g,"name depth directErrors projectionErrors stagedErrors editedStageErrors meetErrors "
                        "idempotenceErrors sharedHistoryErrors wholeSupportDifferences")
         for name,doc in observations(src):
             record = doc.encode()

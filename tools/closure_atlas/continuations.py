@@ -89,7 +89,8 @@ def forced(name,original,owner,history,record):
     for j in range(len(wire)):
         q = cursor.question
         if (q.scope,q.owner)==owner and q.operation=="count":
-            record.writerow((name,q.scope,q.owner,j,wire[:j].hex(),wire[j:j+1].hex()))
+            record.writerow((name,q.scope,q.owner,j,wire[:j].hex(),wire[j:j+1].hex(),
+                             wire[j+1:].hex()))
         list(rx.read(wire[j:j+1]))
 
 
@@ -157,7 +158,7 @@ def publish(src,out):
         for path,(n,forms) in sorted(prefixes.items()):
             rows.writerow(("".join(path),n,len(forms)))
     with (out/"forced.tsv").open("w") as f, (out/"progress.tsv").open("w") as g:
-        rows = table(f,"name scope owner offset precedingBytes count")
+        rows = table(f,"name scope owner offset precedingBytes count followingBytes")
         progress = table(g,"name offset capacity lead minCount pending nextScope nextOp nextDigit feasibleCount")
         for n in ("implicit","shuffled"):
             forced(n,docs[n],("sites",0),(),rows)
