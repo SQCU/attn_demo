@@ -80,6 +80,14 @@ theorem read64_iff {t tail : Tape} {n : Nat} :
   · rintro ⟨fit,rfl⟩
     simp [read64,read_written,Option.filter,fit]
 
+private theorem separated (g h : Nat) (ss : List Span) :
+    prepend g (prepend (h+1) ss) = ⟨g,1⟩ :: prepend h ss := by
+  cases ss with
+  | nil => rfl
+  | cons s tail =>
+    rcases s with ⟨j,_⟩
+    cases j <;> rfl
+
 /-- Undo the reader's mandatory separator. -/
 private theorem rebuild (g len : Nat) (ss : List Span) (h : 0 < len)
     (ih : coalesce (expand ss) = ss) :
@@ -94,10 +102,8 @@ private theorem rebuild (g len : Nat) (ss : List Span) (h : 0 < len)
       | cons s tail =>
         rw [expand]
         simp only [Nat.sub_self,List.replicate_zero,List.nil_append,expand,separate]
-        rw [coalesce,coalesce,prepend]
+        rw [coalesce,coalesce,separated]
         simp only [expand,coalesce] at ih
-        cases s
-        simp only [prepend] at *
         exact congrArg (List.cons ⟨g,1⟩) ih
     | succ m =>
       have prev := step 0 (by omega)
