@@ -21,7 +21,8 @@ GEOMETRY = (COARSE, DETAIL)
 TAG = ("patch", "presentation", "write", "audio", "video")
 LIVE_FIELDS = ("framing", "setup", "escape", "close", *TAG, "site",
                "chord", "bass", "lead", "drum", "orbit", "tint", "lens",
-               "modulation", "answer", "spark", "torsion", "chirp", "band")
+               "modulation", "answer", "spark", "torsion", "chirp", "band",
+               "layout", "support", "register", "image", "motion", "pcm")
 
 
 class Need(NamedTuple):
@@ -33,6 +34,7 @@ class Need(NamedTuple):
     limit: int = 256
     shift: int = 0
     label: str = ""
+    value: bool = False
 
 
 class Cut(NamedTuple):
@@ -287,7 +289,7 @@ def _prism_pass(n, fine, g, coarse):
             else:
                 inherited = facts.get((t, 3), 0)
             parent = 768+(inherited+1)*2+presentation
-            rank = yield Need(2+fine, LEVELS[f], parent, 640+f, False, 256, 224, FIELDS[f])
+            rank = yield Need(2+fine, LEVELS[f], parent, 640+f, False, 256, 224, FIELDS[f], True)
             v = (-1, 1)[rank] if f == 2 else 1+rank
         result.append((t, f, v))
         facts[t, f] = v
@@ -303,7 +305,7 @@ class LiveReader:
     alternatives are retrospective analysis products indexed by target.
     """
     def __init__(self, profile="sparse"):
-        if profile not in ("sparse", "tuples", "block", "recipe", "prism"):
+        if profile not in ("sparse", "tuples", "block", "recipe", "prism") and type(self) is LiveReader:
             raise ValueError("unknown profile")
         self.profile = profile
         self.guest = self.recipe = None
@@ -317,13 +319,40 @@ class LiveReader:
         self.program = self._program()
         self._resume(None)
 
-    def _program(self):
-        from av_stage import Guest, Recipe, Rules
+    def _guest(self):
+        from av_stage import Guest
         setup = []
         for i, n in enumerate(HEADER):
             setup.append((yield Need(1, n, 0, i)))
         self.guest = Guest(*setup)
         yield "guest"
+
+    def _journal(self, n, g, profile):
+        coarse = ()
+        for fine in (0, 1):
+            if profile == "sparse":
+                group = yield from _sparse_pass(n, fine, g, coarse)
+            elif profile == "prism":
+                group = yield from _prism_pass(n, fine, g, coarse)
+            else:
+                group = yield from _dense_pass(n, fine, profile)
+            if fine:
+                self.releases[-1] = self.releases[-1]._replace(detail=group)
+                g ^= sum(f == 1 for t, f, v in coarse) & 1
+                yield "detail"
+            else:
+                coarse = group
+                if profile == "prism":
+                    from prism import CHANNELS
+                    self.releases.append(Release(n, coarse, None, CHANNELS))
+                else:
+                    self.releases.append(Release(n, coarse, None))
+                yield "coarse"
+        return g
+
+    def _program(self):
+        from av_stage import Recipe, Rules
+        yield from self._guest()
         if self.profile == "recipe":
             shape, layers, history = yield from _read_recipe()
             self.recipe = Recipe(Rules(self.guest, shape, layers), history)
@@ -341,26 +370,7 @@ class LiveReader:
             if self.profile == "recipe":
                 self.releases.append(Release(n, (), None))
                 continue
-            coarse = ()
-            for fine in (0, 1):
-                if self.profile == "sparse":
-                    group = yield from _sparse_pass(n, fine, g, coarse)
-                elif self.profile == "prism":
-                    group = yield from _prism_pass(n, fine, g, coarse)
-                else:
-                    group = yield from _dense_pass(n, fine, self.profile)
-                if fine:
-                    self.releases[-1] = self.releases[-1]._replace(detail=group)
-                    g ^= sum(f == 1 for t, f, v in coarse) & 1
-                    yield "detail"
-                else:
-                    coarse = group
-                    if self.profile == "prism":
-                        from prism import CHANNELS
-                        self.releases.append(Release(n, coarse, None, CHANNELS))
-                    else:
-                        self.releases.append(Release(n, coarse, None))
-                    yield "coarse"
+            g = yield from self._journal(n, g, self.profile)
 
     def _resume(self, rank):
         while True:
@@ -431,12 +441,14 @@ class LiveReader:
         peer = -1
         if self.size > 1:
             label = "escape"
+            if self.profile == "volume" and q.value:
+                label, peer = q.label, -4
             self._request()
         else:
             label = ("framing", "setup", "coarse", "detail")[q.bank]
             if q.label:
                 label = "close" if q.gap and not self.base else q.label
-                if q.shift:
+                if q.value:
                     peer = -4  # a separate, wholly value-bearing token
             if q.gap and self.profile == "sparse":
                 label = "close"

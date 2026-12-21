@@ -85,6 +85,11 @@ from .parametric_chirplet_codec import (
 from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
 from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
+from .field_volume import (
+    Aperture, View, VolumeReader, Beam, restrict_volume,
+    analyze_visual, analyze_stereo, analyze_registers,
+    synthesize_visual, synthesize_stereo, synthesize_registers,
+)
 
 # Keep the finite-description grammars importable on a CPU or Metal host.
 # The fused basis pipeline imports Triton even for its type declarations.
@@ -465,6 +470,9 @@ __all__ = [
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "analyze_blocks", "synthesize_blocks",
     "ScheduleCursor",
+    "Aperture", "View", "VolumeReader", "Beam", "restrict_volume",
+    "analyze_visual", "analyze_stereo", "analyze_registers",
+    "synthesize_visual", "synthesize_stereo", "synthesize_registers",
     "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",
