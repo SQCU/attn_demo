@@ -1,0 +1,3 @@
+*.bin binary
+*.wire binary
+*.u16le binary

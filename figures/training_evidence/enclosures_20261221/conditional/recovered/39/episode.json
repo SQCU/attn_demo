@@ -1,0 +1,43 @@
+{
+ "code": "8a7f2ad21864884f75556876f6d42911bf79f540",
+ "episode": 39,
+ "shape": {
+  "samples": 6,
+  "ticks": 95,
+  "width": 320,
+  "height": 200,
+  "depth": 9,
+  "base": 9,
+  "focus": 0,
+  "top": 0,
+  "left": 0,
+  "chars": 83,
+  "precision": 0,
+  "block": 819,
+  "rate": 41052,
+  "channels": 1,
+  "state_bytes": 289,
+  "program_bytes": 22197
+ },
+ "full_ids": 1442392,
+ "octets": 1229536,
+ "section": "I4",
+ "inherited": 33575,
+ "sample_ids": 48,
+ "commits": {
+  "P2": 16252,
+  "S": 66,
+  "T": 55,
+  "A0": 118,
+  "I0": 2,
+  "M0": 0,
+  "I1": 3,
+  "M1": 0,
+  "I2": 11,
+  "M2": 15,
+  "I3": 41,
+  "M3": 183,
+  "I4": 23
+ },
+ "pending": "image"
+}

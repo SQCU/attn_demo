@@ -24,7 +24,8 @@ def replay(out, raw, config, draw):
     program,_,warm,n = experiment(config,raw.episode)
     frames,pcm,_ = samples(program,warm,n)
     for i,frame in enumerate(frames):
-        rgb(out/f"native-{i}.png",frame)
+        # The PAL engine lends the same bottom-up surface as haar_numerators.
+        rgb(out/f"native-{i}.png",frame.flip(0))
     sound(out/"native.wav",shape,pcm)
     render(out,"decoded",shape,truth.fields,"PSTAIM")
     write_bytes_atomic(out/"target.wire",raw.wire)
