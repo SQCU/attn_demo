@@ -7,6 +7,10 @@ over every well-formed candidate body and arbitrary following bytes.
 The source handoff determines a chart before any of these bytes arrive. -/
 namespace Closure.Recorded
 
+private theorem short {n : Nat} (h : n < 128) : digits n = [n] := by
+  rw [digits]
+  simp [h]
+
 def ports : Chart := ⟨3, fun i => 2^i, fun _ => .coeff (2^18) (2^18) false⟩
 
 def instructions : Body :=
@@ -17,10 +21,11 @@ def portBytes : Tape := [3,1,2,2,0,1,8,6,16,48,34]
 
 private theorem program_typed : declared ports instructions := by
   simp [ports,instructions,declared,known,ready,Inside,allowed,legal]
+  constructor <;> rintro a b (⟨_,rfl⟩|⟨_,rfl⟩) <;> decide
 
 private theorem program_written : bodyBytes ports instructions = portBytes := by
   simp [ports,instructions,portBytes,bodyBytes,support,placement,countBytes,siteBytes,
-    gaps,coalesce,prepend,runs,groupValues,values,emit,width,rank,Bool.toNat,send,digits]
+    gaps,coalesce,prepend,runs,groupValues,values,emit,width,rank,Bool.toNat,send,short]
 
 theorem instruction_fiber {xs : Body} {u v : Tape} (h : declared ports xs) :
     bodyBytes ports xs ++ u = portBytes ++ v ↔ xs = instructions ∧ u = v := by
@@ -38,13 +43,14 @@ theorem reading_fiber {xs : Body} {u v : Tape} (h : declared meter xs)
     bodyBytes meter xs ++ u = [1,4,0,1,2,1] ++ digits (first+first) ++ [1,3,0] ++ v ↔
     xs = readings first ∧ u = v := by
   have hr : declared meter (readings first) := by
-    simp [meter,readings,declared,known,ready,Inside,allowed,legal,bound]
+    simp [meter,readings,declared,known,ready,Inside,allowed,legal]
+    rintro a b (⟨_,rfl⟩|⟨_,rfl⟩|⟨_,rfl⟩|⟨_,rfl⟩) <;> first | exact bound | decide
   have small : min first (2^31) = first := Nat.min_eq_left (by omega)
   have eq : bodyBytes meter (readings first) =
       [1,4,0,1,2,1] ++ digits (first+first) ++ [1,3,0] := by
     simp [meter,readings,bodyBytes,support,placement,countBytes,siteBytes,
       gaps,coalesce,prepend,runs,groupValues,values,emit,width,rank,Bool.toNat,send,small]
-    simp [digits]
+    simp [short]
   rw [← eq]
   exact ⟨split_body h hr,by rintro ⟨rfl,rfl⟩; rfl⟩
 
@@ -58,7 +64,7 @@ theorem unit_change {x : Header} {u v : Tape} (h : typedHeader x) :
     simp [units,typedHeader,typedEdit,Inside,ready,allowed,legal]
   have e : headerBytes units = [6,1,4,1,1,1] := by
     simp [units,headerBytes,headerSupport,editBytes,editValues,tag,Bool.toNat,
-      placement,countBytes,gaps,coalesce,prepend,runs,values,emit,raw,digits]
+      placement,countBytes,gaps,coalesce,prepend,runs,values,emit,raw,short]
   rw [← e]
   exact ⟨split_header h t,by rintro ⟨rfl,rfl⟩; rfl⟩
 
