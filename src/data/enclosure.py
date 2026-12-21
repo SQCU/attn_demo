@@ -183,6 +183,12 @@ class Reader:
     def support_end(self):
         return (self._io.support_end or None) if self._io is not None else None
 
+    def metadata_runs(self):
+        """Changed field, extent, indexed flag and ranges before any header value."""
+        if self.metadata_support_end is None:
+            raise EOFError("pending metadata support")
+        return tuple(self._io.metadata_runs())
+
     def runs(self,section):
         """Half-open ranges. An unfinished mask is distinct from an empty mask."""
         if self.support_end is None:

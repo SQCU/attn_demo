@@ -188,6 +188,17 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readonly("shift",&Session::shift)
     .def_readonly("closed",&Session::closed)
     .def_readonly("meta_end",&Session::meta_end)
+    .def("metadata_runs",[](const Session& io) {
+      py::list out;
+      size_t i=0;
+      for (auto r:io.changes.runs) for (U j=r.first;j<r.stop();++j) {
+        const U n=extent(io.fields[j]);
+        std::vector<std::pair<U,U>> spans;
+        for (auto run:io.edits[i++].runs) spans.emplace_back(run.first,run.stop());
+        out.append(py::make_tuple(j,n&~indexed,bool(n&indexed),spans));
+      }
+      return out;
+    })
     .def_readonly("support_end",&Session::support_end)
     .def("runs",[](const Session& io,size_t section) {
       std::vector<std::pair<U,U>> spans;

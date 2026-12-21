@@ -61,6 +61,8 @@ struct Session : Cursor {
   Shape shape;
   std::vector<Boundary> published;
   std::vector<Support> masks;
+  Support changes;
+  std::vector<Support> edits;
   std::array<U,5> header_counts{}; // fields, changed, octets, edits, resized
   U meta_end = 0, support_end = 0, trace_limit = 0;
   bool closed = false, collect_values = true, trace_last = false;
@@ -70,7 +72,7 @@ struct Session : Cursor {
   // agree on no source-specific tables or defaults.
   Flow envelope(bool first) {
     if (first) {
-      for (auto b : std::array<uint8_t,3>{'C','L',1})
+      for (auto b : std::array<uint8_t,3>{'C','L',2})
         if (co_await byte(b) != b) throw invalid_argument("unknown closure wire version");
     }
     const U tag = co_await byte(!closed);
@@ -81,7 +83,6 @@ struct Session : Cursor {
     if (!writing) fields = base;
     fields.resize(count);
     base.resize(count);
-    Support changes;
     if (writing) {
       for (size_t j=0;j<count;++j) {
         if (extent(fields[j])!=extent(base[j]) ||
@@ -92,7 +93,7 @@ struct Session : Cursor {
     co_await changes.transfer(*this,count);
     header_counts[0] = count;
     header_counts[1] = changes.size;
-    std::vector<Support> edits(changes.size);
+    edits.resize(changes.size);
     std::vector<Rows> updates(changes.size);
     size_t i=0;
     for (auto run : changes.runs) {

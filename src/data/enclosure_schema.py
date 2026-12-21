@@ -46,22 +46,67 @@ def _series(values):
     return unsigned(len(values))+b"".join(map(unsigned,values))
 
 
+_EMPTY = Product("",(),1,(),(0,0))
+_AXIS = Axis("",(),"")
+
+
+def _mask(*changed):
+    return sum(int(flag)<<j for j,flag in enumerate(changed))
+
+
+def _write_axes(out,axes,previous):
+    for j,a in enumerate(axes):
+        q = previous[j] if j<len(previous) else _AXIS
+        changed = _mask(a.name!=q.name,a.law!=q.law,a.first!=q.first,a.stop!=q.stop,
+                        a.ends!=q.ends,a.links!=q.links,j+1==len(axes),
+                        a.ends!=q.ends and len(a.ends)!=1)
+        out.append(changed)
+        if changed&1:
+            out += _text(a.name)
+        if changed&2:
+            out += _text(a.law)
+        if changed&4:
+            out += unsigned(a.first)
+        if changed&8:
+            out += unsigned(a.stop)
+        if changed&16:
+            out += _series(a.ends) if changed&128 else unsigned(a.ends[0])
+        if changed&32:
+            out += _series(tuple(x+1 for x in a.links))
+
+
 @lru_cache(maxsize=128)
 def declaration(roots):
-    """Declare every refinement boundary and parent law, including slices."""
+    """Carry adjacent declaration fields. No external defaults or learned table."""
     order(roots)
-    out = bytearray(unsigned(len(roots)))
-    for p in roots:
-        out += _text(p.family)+unsigned(p.instance)+_series(p.requires)
-        out += _text(p.encoding)+unsigned(p.bounds[0])+unsigned(p.bounds[1])
-        out += unsigned(p.channels)+unsigned(len(p.components))
-        for c in p.components:
-            out += _text(c)
-        out += unsigned(p.temporal)+unsigned(len(p.axes))
-        for a in p.axes:
-            out += _text(a.name)+_text(a.law)+unsigned(a.first)+unsigned(a.stop)
-            out += _series(a.ends)+_series(tuple(x+1 for x in a.links))
-    return bytes(out)
+    masks = bytearray()
+    out = bytearray()
+    q = _EMPTY
+    for i,p in enumerate(roots):
+        changed = _mask(p.family!=q.family,p.instance!=i,p.requires!=q.requires,
+                        (p.encoding,p.bounds)!=(q.encoding,q.bounds),p.channels!=q.channels,
+                        p.components!=q.components,p.temporal!=q.temporal,p.axes!=q.axes)
+        masks.append(changed)
+        if changed&1:
+            out += _text(p.family)
+        if changed&2:
+            out += unsigned(p.instance)
+        if changed&4:
+            out += _series(tuple(i-j for j in p.requires))
+        if changed&8:
+            out += _text(p.encoding)+unsigned(p.bounds[0])+unsigned(p.bounds[1])
+        if changed&16:
+            out += unsigned(p.channels)
+        if changed&32:
+            out += unsigned(len(p.components))
+            for c in p.components:
+                out += _text(c)
+        if changed&64:
+            out += unsigned(p.temporal)
+        if changed&128:
+            _write_axes(out,p.axes,q.axes)
+        q = p
+    return unsigned(len(roots))+masks+out
 
 
 class Input:
@@ -101,23 +146,45 @@ class Input:
             raise ValueError("unused bytes in declaration")
 
 
+def _read_axes(r,previous):
+    axes = []
+    while True:
+        changed, = r.take(1)
+        q = previous[len(axes)] if len(axes)<len(previous) else _AXIS
+        name = r.text() if changed&1 else q.name
+        law = r.text() if changed&2 else q.law
+        first = r.u() if changed&4 else q.first
+        stop = r.u() if changed&8 else q.stop
+        ends = q.ends
+        if changed&16:
+            ends = r.series() if changed&128 else (r.u(),)
+        links = tuple(x-1 for x in r.series()) if changed&32 else q.links
+        axes.append(Axis(name,ends,law,first,stop,links))
+        if changed&64:
+            return tuple(axes)
+
+
 @lru_cache(maxsize=128)
 def read_declaration(data):
     r = Input(data)
     roots = []
-    for _ in range(r.u()):
-        family,instance,requires = r.text(),r.u(),r.series()
-        encoding,bounds = r.text(),(r.u(),r.u())
-        channels,components = r.u(),tuple(r.text() for _ in range(r.u()))
-        temporal = r.u()
-        axes = []
-        for _ in range(r.u()):
-            name,law,first,stop = r.text(),r.text(),r.u(),r.u()
-            axes.append(Axis(name,r.series(),law,first,stop,tuple(x-1 for x in r.series())))
-        roots.append(Product(family,tuple(axes),channels,components,bounds,temporal,
-                             instance,requires,encoding))
+    q = _EMPTY
+    for i,changed in enumerate(r.take(r.u())):
+        family = r.text() if changed&1 else q.family
+        instance = r.u() if changed&2 else i
+        requires = tuple(i-x for x in r.series()) if changed&4 else q.requires
+        encoding,bounds = (r.text(),(r.u(),r.u())) if changed&8 else (q.encoding,q.bounds)
+        channels = r.u() if changed&16 else q.channels
+        components = tuple(r.text() for _ in range(r.u())) if changed&32 else q.components
+        temporal = r.u() if changed&64 else q.temporal
+        axes = _read_axes(r,q.axes) if changed&128 else q.axes
+        q = Product(family,axes,channels,components,bounds,temporal,instance,requires,encoding)
+        roots.append(q)
     r.finish()
-    return order(tuple(roots)).roots
+    roots = tuple(roots)
+    if declaration(roots)!=data:
+        raise ValueError("redundant declaration fields")
+    return roots
 
 
 def header_fields(doc):
