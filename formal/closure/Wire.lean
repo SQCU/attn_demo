@@ -6,7 +6,7 @@ abbrev Tape := List Nat
 
 /-- Minimal little-endian base 128. -/
 def digits (n : Nat) : Tape :=
-  if n < 128 then [n] else 128 + n % 128 :: digits (n / 128)
+  if n < 128 then [n] else (128 + n % 128) :: digits (n / 128)
 termination_by n
 decreasing_by omega
 
@@ -26,7 +26,7 @@ theorem split_digits {n m : Nat} {x y : Tape}
     (h : digits n ++ x = digits m ++ y) : n = m ∧ x = y := by
   induction n using Nat.strongRecOn generalizing m with
   | ind n ih =>
-    rw [digits n, digits m] at h
+    rw [digits.eq_def n, digits.eq_def m] at h
     split at h <;> split at h <;> simp only [List.cons_append, List.nil_append,
       List.cons.injEq] at h
     · exact h
