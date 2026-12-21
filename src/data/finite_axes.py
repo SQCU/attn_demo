@@ -173,3 +173,18 @@ def synthesize_blocks(
     )
     modulation = torch.polar(torch.ones_like(phase), 2.0 * math.pi * phase)
     return (blocks * modulation[..., None]).real
+
+
+def synthesize_time_at(spectrum, positions, rate_q16):
+    """Evaluate one shifted temporal spectrum at real-valued sample indices.
+
+    Use the centered frequency representatives of fftshift, including
+    -N/2 for even N. This is the continuous extension inside one block.
+    """
+    n = spectrum.shape[0]
+    t = positions.to(device=spectrum.device,dtype=spectrum.real.dtype)
+    k = torch.arange(n,dtype=t.dtype,device=t.device)-n//2
+    u = (t+0.5)/n-0.5
+    cycles = t[:,None]*(k/n)+(rate_q16/CHIRP_RATE_Q16_DENOMINATOR)*u[:,None].square()
+    basis = torch.polar(torch.ones_like(cycles),2*math.pi*cycles)/math.sqrt(n)
+    return (basis@spectrum.flatten(1)).real.reshape(len(t),*spectrum.shape[1:])

@@ -14,7 +14,7 @@ from typing import NamedTuple
 
 import torch
 
-from .finite_axes import analyze_blocks, synthesize_blocks, CHIRP_RATE_Q16_DENOMINATOR
+from .finite_axes import analyze_blocks, synthesize_blocks, synthesize_time_at, CHIRP_RATE_Q16_DENOMINATOR
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .haar_cover import Cover, axis_plan
 from .live_program import LiveReader, Need, HEADER
@@ -468,8 +468,8 @@ def analyze_visual(shape, frames, fields):
     return cover
 
 
-def visual_leaves(shape, fields):
-    """Inverse of the finite representation, independent of the program."""
+def _visual_parts(shape, fields):
+    """Unpack appearance and the shifted temporal quadratures at the same sites."""
     n = shape.samples
     cover = Cover(shape)
     y,x = cover.y,cover.x
@@ -484,13 +484,27 @@ def visual_leaves(shape, fields):
     p = 6*(n//2)
     pair = torch.cat((detail[:,:,:p],torch.zeros_like(base),detail[:,:,p:]),-1)
     pair = pair.reshape(ny,nx,n,2,3).permute(2,0,1,4,3)
-    spectrum = torch.view_as_complex(pair.contiguous())+_carrier(n)[:,None,None,None]*base
+    return cover,base,torch.view_as_complex(pair.contiguous())
+
+
+def visual_leaves(shape, fields):
+    """Inverse of the finite representation, independent of the program."""
+    n = shape.samples
+    cover,base,detail = _visual_parts(shape,fields)
+    spectrum = detail+_carrier(n)[:,None,None,None]*base
     spatial = synthesize_blocks(spectrum.reshape(1,n,-1),*_temporal(n)).reshape(spectrum.shape)
     return cover.inverse(spatial)
 
 
 def synthesize_visual(shape, fields):
     return Cover(shape).frames(visual_leaves(shape,fields))
+
+
+def motion_at(shape, fields, positions):
+    """Hold appearance fixed. Return moving Haar coefficients and the RGB inverse."""
+    cover,base,detail = _visual_parts(shape,fields)
+    wavelets = base+synthesize_time_at(detail,positions,MOTION_RATE)
+    return wavelets,cover.frames(cover.inverse(wavelets))
 
 
 def analyze_sound(shape, pcm, fields):
