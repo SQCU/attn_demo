@@ -1,6 +1,5 @@
 """Encode, inspect, or synthesize a file. "-" is stdin or stdout."""
 from argparse import ArgumentParser
-from array import array
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -76,14 +75,14 @@ def main():
         doc = analyze_file(data,args.kind,**parameters(args))
         encoded = doc.encode()
         summary(doc,encoded)
-        save(args.output,encoded.tokens.tobytes())
+        save(args.output,memoryview(encoded.tokens).cast("B"))
         if args.wire:
             save(args.wire,encoded.wire)
         return
     if args.wire:
-        doc = file_reader().read(data).complete()
+        doc = file_reader(retain=False).read(data).complete()
     else:
-        doc = decode_tokens(array("H",data))
+        doc = decode_tokens(memoryview(data).cast("H"))
     if args.action == "decode":
         save(args.output,doc.render())
         return

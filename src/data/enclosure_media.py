@@ -141,27 +141,3 @@ class DCT(NamedTuple):
             pos = 64*b+coeff[take]
             result.append(ordered(torch.stack((pos,values[take]),dim=1)))
         return result
-
-
-def signed_bytes(data, stride):
-    if not data:
-        return ()
-    x = torch.frombuffer(bytearray(data),dtype=torch.uint8)
-    if stride:
-        x[stride:] ^= x[:-stride].clone()
-    live = x.nonzero().flatten()
-    values = x.view(torch.int8)[live]
-    return (relation(torch.stack((live,values),dim=1)),)
-
-
-def restore_bytes(rows, count, stride):
-    if not count:
-        return b""
-    pos,value = pairs(rows[0]).unbind(1)
-    x = torch.zeros(count,dtype=torch.int8)
-    x[pos] = value.to(torch.int8)
-    gap = stride
-    while 0 < gap < count:
-        x[gap:] ^= x[:-gap].clone()
-        gap *= 2
-    return bytes(cpu_tensor_byte_view(x).view)

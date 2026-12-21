@@ -21,8 +21,8 @@ def receive(receiver,publication):
     split = len(publication.wire)//3
     first = not receiver.started
     yield from receiver.read(publication.wire[:split])
-    used = receiver.current.position[0] - int(not first)
-    yield from receiver.consume(publication.tokens[used:])
+    used = receiver.current.position[0] - int(not first) if split else 0
+    yield from receiver.consume(memoryview(publication.tokens)[used:])
 
 
 def visit(images,sound,count,options,writer,reader,replay):

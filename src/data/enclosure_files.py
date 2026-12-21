@@ -5,7 +5,7 @@ from array import array
 from typing import NamedTuple
 
 from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, instructions, native
-from .enclosure_media import DCT, ORDER, jpeg_defaults, signed_bytes, restore_bytes
+from .enclosure_media import DCT, ORDER, jpeg_defaults
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .enclosure_video import Video, video_parts
 from .live_program import LIVE_BOS
@@ -148,6 +148,8 @@ def file_grammar(prior=None):
             text = yield Literal((3,),integer(layout[0]))
             return Description(kind,layout,fields,text)
         case "bytes" | "stack":
+            if kind == "stack" and not integer(layout[1]):
+                raise ValueError("a stack history needs a positive byte stride")
             n = integer(layout[0])
             shape = ((n,127,128),) if n else ()
     yield "header"
@@ -155,8 +157,9 @@ def file_grammar(prior=None):
     return Description(kind,layout,fields,payload)
 
 
-def file_reader(prior=None,*,trace=0):
-    return EnclosureReader(file_grammar(prior),trace)
+def file_reader(prior=None,*,trace=0,retain=True):
+    """Set retain=False for an inverse that keeps positions without copying spellings."""
+    return EnclosureReader(file_grammar(prior),trace,retain=retain)
 
 
 def next_prior(doc):
@@ -180,7 +183,7 @@ class ReleaseWriter:
         written = file_reader(self.prior).write(doc)
         start = int(bool(self.prior.kind))
         self.prior = None if isinstance(doc,Close) else next_prior(doc)
-        return Publication(written.tokens[start:],written.wire,written.cuts[0].ids-1)
+        return Publication(written.tokens_from(start),written.wire,written.cuts[0].ids-1)
 
     def finish(self):
         return self.publish(Close())
@@ -189,7 +192,7 @@ class ReleaseWriter:
 class ReleaseReader:
     """Consume any transport fragments. Yield only complete releases."""
     def __init__(self):
-        self.current = file_reader(Prior())
+        self.current = file_reader(Prior(),retain=False)
         self.started = False
 
     def _feed(self,data,wire):
@@ -209,11 +212,11 @@ class ReleaseReader:
                 if isinstance(doc,Close):
                     self.current = None
                 else:
-                    self.current = file_reader(next_prior(doc))
+                    self.current = file_reader(next_prior(doc),retain=False)
                     yield doc
 
     def consume(self,ids):
-        return self._feed(ids if isinstance(ids,array) else array("H",ids),False)
+        return self._feed(ids if isinstance(ids,(array,memoryview)) else array("H",ids),False)
 
     def read(self,data):
         return self._feed(data,True)
@@ -262,10 +265,13 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
         case "bytes" | "stack":
             layout = (number(len(data),8),)
             if kind == "stack":
+                if stride < 1:
+                    raise ValueError("a stack history needs a positive byte stride")
                 layout += (number(stride),)
             else:
                 stride = 0
-            return Description(kind,layout,(),signed_bytes(data,stride))
+            body = (native().byte_changes(data,stride),) if data else ()
+            return Description(kind,layout,(),body)
         case _:
             raise ValueError(f"unsupported format {kind}")
 
@@ -292,7 +298,8 @@ def synthesize_file(doc):
             return doc.payload
         case "bytes" | "stack":
             stride = integer(doc.layout[1]) if doc.kind == "stack" else 0
-            return restore_bytes(doc.payload,integer(doc.layout[0]),stride)
+            n = integer(doc.layout[0])
+            return native().restore_bytes(doc.payload[0],n,stride) if n else b""
         case _:
             raise ValueError(doc.kind)
 
@@ -338,11 +345,11 @@ def tokenize(data, kind, **parameters):
 
 
 def decode_tokens(ids):
-    if not isinstance(ids,array):
+    if not isinstance(ids,(array,memoryview)):
         ids = array("H",ids)
     if not ids or ids[0] != LIVE_BOS:
         raise ValueError("missing start token")
-    return file_reader().consume(ids[1:]).complete()
+    return file_reader(retain=False).consume(ids,start=1).complete()
 
 
 def detokenize(ids):

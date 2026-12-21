@@ -110,9 +110,10 @@ def native():
 
 class EnclosureReader:
     """The generator describes the observation. Native sections run without the GIL."""
-    def __init__(self, grammar, trace=0):
+    def __init__(self, grammar, trace=0, *, retain=True):
         self.grammar = grammar
         self._trace = trace
+        self._retain = retain
         self.question = self.result = self._io = None
         self.cuts = []
         self._lookup = None
@@ -120,7 +121,7 @@ class EnclosureReader:
 
     def _start(self, source=None):
         if self._io is None:
-            self._io = native().Session(source is not None)
+            self._io = native().Session(source is not None,self._retain)
             self._io.trace_limit = self._trace
             if source is not None:
                 self._lookup = _Lookup(source)
@@ -199,10 +200,10 @@ class EnclosureReader:
             raise ValueError("trailing bytes")
         return self
 
-    def consume(self, ids):
-        if not isinstance(ids,array):
+    def consume(self, ids, start=0):
+        if not isinstance(ids,(array,memoryview)):
             ids = array("H",ids)
-        if self.take(ids,wire=False) != len(ids):
+        if self.take(ids,start,wire=False) != len(ids):
             raise ValueError("trailing tokens")
         return self
 
@@ -227,9 +228,10 @@ class EnclosureReader:
 
     @property
     def tokens(self):
-        ids = array("H")
-        ids.frombytes(self._start().digits)
-        return ids
+        return self.tokens_from(0)
+
+    def tokens_from(self, start):
+        return self._start().tokens(start)
 
     @property
     def wire(self):

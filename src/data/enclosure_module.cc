@@ -33,6 +33,36 @@ Rows relation(py::buffer data) {
   return result;
 }
 
+// A byte inherits the previous byte in its lane, or zero for a plain
+// byte field and the first snapshot. The exception list alone is sparse.
+Rows byte_changes(py::buffer data, size_t stride) {
+  auto b = data.request();
+  auto x = view<uint8_t>(b);
+  Unlock unlock;
+  auto r = std::make_shared<Relation>();
+  for (size_t j = 0; j < x.size(); ++j) {
+    const uint8_t d = x[j] ^ (stride && j >= stride ? x[j-stride] : 0);
+    if (d) r->entries.push_back({j,int8_t(d)});
+  }
+  return r;
+}
+
+py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {
+  auto result = py::reinterpret_steal<py::bytes>(PyBytes_FromStringAndSize(nullptr,count));
+  if (!result) throw py::error_already_set();
+  auto out = reinterpret_cast<uint8_t*>(PyBytes_AS_STRING(result.ptr()));
+  {
+    Unlock unlock;
+    auto it = r.entries.begin();
+    for (size_t j = 0; j < count; ++j) {
+      uint8_t value = stride && j >= stride ? out[j-stride] : 0;
+      if (it != r.entries.end() && it->site == j) value ^= uint8_t((it++)->value);
+      out[j] = value;
+    }
+  }
+  return result;
+}
+
 py::list fields(const Session& io) {
   py::list out;
   for (const auto& f : io.fields) out.append(py::bytes(f));
@@ -98,7 +128,7 @@ PYBIND11_MODULE(_enclosure, m) {
     },py::call_guard<Unlock>());
 
   py::class_<Session>(m,"Session")
-    .def(py::init<bool>())
+    .def(py::init<bool,bool>())
     .def("ask",[](Session& io, unsigned role, U n, U proposed){
       io.run(io.choice(Role(role),n,proposed));
     },py::call_guard<Unlock>())
@@ -127,11 +157,20 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_property_readonly("fields",&fields)
     .def_property_readonly("text",[](const Session& io){ return py::bytes(io.text); })
     .def_property_readonly("position",[](const Session& io){
-      return std::make_pair(io.ids.size(),io.wire.size());
+      return std::make_pair(io.id_count,io.octets);
     })
-    .def_property_readonly("wire",[](const Session& io){return py::bytes(io.wire);})
-    .def_property_readonly("digits",[](const Session& io){
-      return py::bytes(reinterpret_cast<const char*>(io.ids.data()),2*io.ids.size());
+    .def_property_readonly("wire",[](const Session& io){
+      if (!io.retain) throw invalid_argument("reader did not retain the spelling");
+      return py::bytes(io.wire);
+    })
+    .def("tokens",[](const Session& io, size_t start){
+      if (!io.retain) throw invalid_argument("reader did not retain the spelling");
+      if (start > io.ids.size()) throw invalid_argument("token offset");
+      auto out = py::module_::import("array").attr("array")("H");
+      // array.frombytes copies synchronously. No borrowed view escapes this call.
+      out.attr("frombytes")(py::memoryview::from_memory(
+        static_cast<const void*>(io.ids.data()+start),2*(io.ids.size()-start)));
+      return out;
     })
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
@@ -143,5 +182,7 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readonly("steps",&Session::questions)
     .def_readonly("implied",&Session::forced)
     .def_readonly("available",&Session::available);
+  m.def("byte_changes",&byte_changes);
+  m.def("restore_bytes",&restore_bytes);
   bind_jpeg(m);
 }

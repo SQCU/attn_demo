@@ -57,9 +57,14 @@ struct Flow {
 };
 
 struct Cursor {
-  explicit Cursor(bool writing) : writing(writing) {}
-  const bool writing;
-  std::vector<uint16_t> ids{start_token};
+  explicit Cursor(bool writing, bool retain) : writing(writing), retain(retain) {
+    if (retain) ids.push_back(start_token);
+  }
+  const bool writing, retain;
+  // Position and a partial digit suffice to resume a pure inverse. Only
+  // materialize either spelling when a caller wants to publish or inspect it.
+  U id_count = 1, octets = 0;
+  std::vector<uint16_t> ids;
   Bytes wire;
   U questions = 0, forced = 0, bits = 0;
   std::array<U,5> header_counts{};  // fields, changed, octets, edits, resized
@@ -90,15 +95,20 @@ struct Cursor {
     unsigned w = width-available;
     return {offset+(incoming<<w),offset+std::min((incoming+1)<<w,choices)};
   }
+  void emit(unsigned b) {
+    ++octets;
+    if (retain) wire.push_back(char(b));
+  }
   void digit(unsigned j) {
     if (j >= choices) throw invalid_argument("digit outside current domain");
-    ids.push_back(uint16_t(offset+j));
+    ++id_count;
+    if (retain) ids.push_back(uint16_t(offset+j));
     bits += width;
     partial = (partial << width) | j;
     fill += width;
     if (fill >= 8) {
       fill -= 8;
-      wire.push_back(char(partial >> fill));
+      emit(partial >> fill);
       partial &= (1u << fill)-1;
     }
     if (size <= 256) {
@@ -175,7 +185,7 @@ struct Cursor {
   void cut() {
     if (incoming) throw invalid_argument("nonzero alignment at cut");
     available = 0;
-    if (fill) wire.push_back(char(partial << (8-fill)));
+    if (fill) emit(partial << (8-fill));
     partial = fill = 0;
   }
 };

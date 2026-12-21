@@ -42,7 +42,7 @@ struct Session : Cursor {
       const auto [n,p,m] = shape[e.site];
       co_await changes(*this,Value,n,{p,m},rows[e.site]->entries,true);
       cut();
-      published.emplace_back(e.site,ids.size(),wire.size());
+      published.emplace_back(e.site,id_count,octets);
     };
     co_await changes(*this,Route,shape.size(),{1,0},occupied,false,enter);
   }

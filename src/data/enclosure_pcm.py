@@ -29,7 +29,8 @@ class PCM(NamedTuple):
 
     @classmethod
     def read(cls,layout):
-        return cls(*(LE32.unpack(x)[0] for x in layout))
+        frames,channels,bits,rate = (LE32.unpack(x)[0] for x in layout)
+        return integer_pcm(frames,channels,bits,rate)
 
     @property
     def stride(self):
@@ -148,13 +149,18 @@ def rates(count):
     return torch.full((count,1),AUDIO_RATE,dtype=torch.int64)
 
 
-def raw_pcm(data,channels,bits,rate):
+def integer_pcm(frames,channels,bits,rate):
     if bits not in (8,16,24,32) or not 0 < channels or rate <= 0:
         raise ValueError("PCM requires a sample width, positive channel count and rate")
-    n,remainder = divmod(len(data),channels*(bits//8))
+    return PCM(frames,channels,bits,rate)
+
+
+def raw_pcm(data,channels,bits,rate):
+    layout = integer_pcm(0,channels,bits,rate)
+    n,remainder = divmod(len(data),layout.stride)
     if remainder:
         raise ValueError("partial interleaved sample frame")
-    return PCM(n,channels,bits,rate)
+    return layout._replace(frames=n)
 
 
 def wave_parts(data):
