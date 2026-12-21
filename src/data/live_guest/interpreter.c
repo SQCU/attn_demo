@@ -68,7 +68,13 @@ static void settle(Frame *frames, uint32_t id, int32_t value, int32_t *next) {
     *next = value;
 }
 
-#ifdef LIVE_CAPTURE
+#if defined(STACK_HISTORY)
+/* Every interpreter activation and the returned register, before reuse. */
+#define TRACE_ARGUMENT , uint8_t *stack, size_t capacity
+#define OPEN(path) ((void)0)
+#define TERMINAL(path, v) ((void)0)
+#define RETURNED(x) ((void)0)
+#elif defined(LIVE_CAPTURE)
 /* One prevalidated, single-tick SUM/DIFF guest. Same dispatch, distinct sink. */
 #define TRACE_ARGUMENT , int32_t *trace, uint8_t *stack
 #define OPEN(path) (trace[0] = (trace[0] << 4) | (int32_t)(path))
@@ -180,12 +186,20 @@ int INTERPRET(const unsigned char *code, uint64_t size TRACE_ARGUMENT) {
 #else
         if (offset != size) goto bad;
 #endif
-#ifdef LIVE_CAPTURE
-        /* Break at return, before reclaiming the three live activation
-         * records. Copy the actual bytes up to ready, never ABI padding. */
+#if defined(LIVE_CAPTURE) || defined(STACK_HISTORY)
+        /* Copy through the final ready byte, excluding tail padding. */
         if (stack) {
             const size_t n = (uint8_t *)(&frames->ready + 1) - (uint8_t *)frames;
+#ifdef STACK_HISTORY
+            const size_t stride = n*used + sizeof(state);
+            if (capacity < stride) goto bad;
+#endif
             for (uint32_t j=0; j<used; ++j) memcpy(stack+n*j, frames+j, n);
+#ifdef STACK_HISTORY
+            memcpy(stack+n*used, &state, sizeof(state));
+            stack += stride;
+            capacity -= stride;
+#endif
         }
 #endif
         RETURNED(state);
@@ -198,6 +212,6 @@ bad:
     return 2;
 }
 
-#ifndef LIVE_CAPTURE
+#if !defined(LIVE_CAPTURE) && !defined(STACK_HISTORY)
 int main(void) { return INTERPRET(enclosure_bytecode, enclosure_size); }
 #endif
