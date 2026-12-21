@@ -8,7 +8,7 @@ namespace Closure.Normal
 
 def countWord (lo n k : Nat) := if lo < n then digits k else []
 
-theorem question_word {lo n k : Nat} (a : lo ≤ k) (b : k ≤ n) :
+theorem question_word {lo n k : Nat} (a : lo ≤ k) (_b : k ≤ n) :
     countWord lo n k =
     send (form (.count lo) (n-lo+1)) (n-lo+1) (k-lo) := by
   by_cases h : lo < n
