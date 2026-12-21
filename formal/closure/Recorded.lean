@@ -19,11 +19,11 @@ def instructions : Body :=
 /-- operands/implicit.wire from 74 and operands/shuffled.wire from 84. -/
 def portBytes : Tape := [3,1,2,2,0,1,8,6,16,48,34]
 
-private theorem program_typed : declared ports instructions := by
+theorem program_typed : declared ports instructions := by
   simp [ports,instructions,declared,known,ready,Inside,allowed,legal]
   constructor <;> rintro a b (⟨_,rfl⟩|⟨_,rfl⟩) <;> decide
 
-private theorem program_written : bodyBytes ports instructions = portBytes := by
+theorem program_written : bodyBytes ports instructions = portBytes := by
   simp [ports,instructions,portBytes,bodyBytes,support,placement,countBytes,siteBytes,
     gaps,coalesce,prepend,runs,groupValues,values,emit,width,rank,Bool.toNat,send,short]
 
