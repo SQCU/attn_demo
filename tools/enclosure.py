@@ -37,6 +37,9 @@ def main():
     enc.add_argument("output")
     enc.add_argument("--wire")
     enc.add_argument("--stride",type=int,default=1)
+    enc.add_argument("--channels",type=int,default=1)
+    enc.add_argument("--bits",type=int,default=16)
+    enc.add_argument("--rate",type=int,default=44100)
     for action in ("decode","inspect"):
         p = cmd.add_parser(action)
         p.add_argument("source")
@@ -46,7 +49,8 @@ def main():
     args = cli.parse_args()
     data = load(args.source)
     if args.action == "encode":
-        doc = analyze_file(data,args.kind,stride=args.stride)
+        doc = analyze_file(data,args.kind,stride=args.stride,channels=args.channels,
+                           bits=args.bits,rate=args.rate)
         encoded = doc.encode()
         summary(doc,encoded)
         save(args.output,encoded.tokens.tobytes())

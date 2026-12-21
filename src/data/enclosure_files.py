@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, native
 from .enclosure_media import DCT, ORDER, jpeg_defaults, signed_bytes, restore_bytes
+from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .live_program import LIVE_BOS
 
 
@@ -37,6 +38,8 @@ def defaults(kind):
     match kind:
         case "jpeg":
             return (ORDER,)
+        case "pcm" | "wav":
+            return PCM(0).layout()
         case "text" | "bytes":
             return (bytes(8),)
         case "stack":
@@ -53,6 +56,11 @@ def file_grammar():
         case "jpeg":
             fields = yield Metadata((2,),jpeg_defaults(*layout))
             shape = DCT.layout(*layout,fields).shape
+        case "pcm" | "wav":
+            info = PCM.read(layout)
+            if kind == "wav":
+                fields = yield Metadata((2,),info.defaults())
+            shape = info.shape
         case "text":
             yield "header"
             text = yield Literal((3,),integer(layout[0]))
@@ -69,12 +77,18 @@ def file_reader():
     return EnclosureReader(file_grammar())
 
 
-def analyze_file(data, kind, *, stride=1):
+def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100):
     match kind:
         case "jpeg":
             order,fields,coefficients = native().jpeg_fields(data)
             dct = DCT.layout(order,fields)
             return Description(kind,(order,),tuple(fields),dct.analyze(coefficients))
+        case "pcm" | "wav":
+            if kind == "wav":
+                info,fields,samples = wave_parts(data)
+            else:
+                info,fields,samples = raw_pcm(data,channels,bits,rate),(),data
+            return Description(kind,info.layout(),fields,info.analyze(samples))
         case "text":
             if isinstance(data,str):
                 data = data.encode("utf-8")
@@ -95,6 +109,9 @@ def synthesize_file(doc):
         case "jpeg":
             dct = DCT.layout(*doc.layout,doc.fields)
             return native().jpeg_pack(*doc.layout,doc.fields,dct.synthesize(doc.payload))
+        case "pcm" | "wav":
+            samples = PCM.read(doc.layout).synthesize(doc.payload)
+            return samples if doc.kind == "pcm" else wave_bytes(doc.fields,samples)
         case "text":
             return doc.payload
         case "bytes" | "stack":
