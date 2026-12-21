@@ -24,6 +24,10 @@ The results are derivations. The [proposed comparison](#isolating-the-tokenizer-
 distinguishes the value of order alone from that of adding new heads.
 No training was run.
 
+[Measurements on the ten atlas scenes](../reports/2026-12-21-token-order.md)
+compare the actual serial suffix, enclosing role, committed coefficient
+and mixed keys after the first differing ID.
+
 ## Which question is the key allowed to answer?
 
 In the [million-position example](metadata-access-relations.md#one-million-positions-four-data-occurrences)

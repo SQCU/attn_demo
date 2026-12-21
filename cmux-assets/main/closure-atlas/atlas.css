@@ -76,6 +76,7 @@ label{display:inline-flex;align-items:center;cursor:pointer}
 #bars i{display:block;width:100%;border-radius:2px 2px 0 0;background:#425260}
 #bars button[aria-pressed=true] i{background:var(--selected)}
 #bars button:hover i{background:var(--ink)}
+#schedule a{color:var(--a)}
 .times{font-size:11px;margin-top:5px}
 .summary{background:var(--plane);border-radius:10px;border:1px solid #253039;padding:16px 18px}
 #choice{color:var(--selected);font-size:17px}
@@ -127,6 +128,7 @@ label{display:inline-flex;align-items:center;cursor:pointer}
 .tile .caption{font-size:13px;padding-left:7px;padding-right:5px}.strip{gap:6px}
 }
 @media(max-width:540px){
+.mast{flex-wrap:wrap;gap:8px}
 h1{font-size:18px}h2{font-size:22px}.mast svg{width:20px}.mast nav{font-size:12px;gap:8px}.mast nav span,.identity .brand,#expand{display:none!important}
 #scenes{grid-template-columns:repeat(5,1fr)}#mode{width:100%}
 #counter{display:inline-block}#format{font-size:10px}

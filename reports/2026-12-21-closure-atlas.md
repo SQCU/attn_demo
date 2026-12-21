@@ -4,6 +4,12 @@
 [Play the 28.8 s comparison reel](../cmux-assets/main/closure-atlas/closures.mp4) ·
 [See all ten JPEG comparisons](../cmux-assets/main/closure-atlas/contact.jpg)
 
+The [ordering analysis](2026-12-21-token-order.md) separates the simulated
+live schedule in these movies from the fully available case. The motion
+levels here refine space. They expose the full temporal bin range at every
+spatial level. The [interactive comparison](../cmux-assets/main/closure-atlas/order/index.html)
+shows what that means for a coarse cut, KV reuse and Engram addresses.
+
 In **Glasshouse**, watch the hummingbird's feathers and the dahlia's petals.
 Select A and the bird keeps its detail. Select B and the flower keeps its
 detail. The inverse receives just the selected token sequence. It never

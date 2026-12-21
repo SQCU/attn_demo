@@ -19,6 +19,9 @@ The [closure atlas](../cmux-assets/main/closure-atlas/index.html) shows
 ten examples with published IDs, video, sound, JPEG refinement cuts and
 selected spatial supports. The [measurement note](../reports/2026-12-21-closure-atlas.md)
 follows a single motion ID into a 2 × 2 support.
+The [ordering analysis](../reports/2026-12-21-token-order.md) measures
+how much of each ID stream survives edits. It also shows why the current
+video schedule has no independent temporal refinement cut.
 
 ## Use the reader
 
