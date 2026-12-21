@@ -5,9 +5,7 @@ and one resumable transducer handle support and values across all domains.
 """
 from __future__ import annotations
 
-from array import array
 from bisect import bisect_right
-from struct import Struct
 from functools import lru_cache
 import math
 from typing import NamedTuple
@@ -255,41 +253,12 @@ def _ask(field, count):
     return Need(0,count,0,1000+field,label="layout")
 
 
-class _Bindings:
-    """Four uint16s per next question. Avoid one Python tuple per digit."""
-    row = Struct("<4H")
-
-    def __init__(self, initial):
-        self.buffer = array("H")
-        for record in initial:
-            self.append(record)
-
-    def append(self, record):
-        self.buffer.extend(record)
-
-    def __len__(self):
-        return len(self.buffer)//4
-
-    def __getitem__(self, index):
-        if isinstance(index,slice):
-            return [self[i] for i in range(*index.indices(len(self)))]
-        if index >= len(self):
-            raise IndexError(index)
-        return self.row.unpack_from(self.buffer,8*index)
-
-    def __eq__(self, other):
-        return self.buffer == other.buffer
-
-
 class VolumeReader(LiveReader):
     """A complete cut is public. An interrupted digit remains a request."""
     def __init__(self):
         self.shape = self.view = None
         self.fields = {}
         super().__init__("volume")
-        self.tokens = array("H",self.tokens)
-        self.features = _Bindings(self.features)
-        self.peers = array("h",self.peers)
 
     def _program(self):
         context = _names((yield _ask(0,1 << len(KINDS))), KINDS)

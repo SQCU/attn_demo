@@ -1,0 +1,41 @@
+"""Display the bidirectional walks in docs/metadata-bidirectional-ocaml.md."""
+from functools import partial
+
+from src.data.header import (
+    Alphabet, EnclosureReader, changes, instructions, records, sibling_facts, siblings,
+)
+from src.data.live_guest.wire import Op, Step
+
+
+def walk(title, grammar, facts):
+    written = EnclosureReader(grammar()).write(facts)
+    print(f"{title}    {written.wire.hex(' ')}")
+    print(f"  {written.steps} choices, {written.implied} forced, {len(written.tokens)-1} digits")
+    read = EnclosureReader(grammar())
+    for b in written.wire:
+        read.read(bytes((b,)))
+        if read.pending:
+            print(f"  after {b:02x} waiting at {read.question.path} "
+                  f"with {read.available} bits of the next digit")
+    generated = EnclosureReader(grammar()).consume(written.tokens[1:])
+    print(f"  decoded {generated.complete()}")
+    print(f"  byte and digit readings agree {read.complete() == generated.complete()}  "
+          f"re-encoded digits agree {EnclosureReader(grammar()).write(read.complete()).tokens == written.tokens}")
+
+
+def main():
+    facts = sibling_facts({(2,1,0):0xA3, (2,1,3):0xAD})
+    walk("sibling pair", partial(siblings,10), facts)
+    route = {k:facts[k] for k in ("first","second","pair")}
+    walk("shared route", partial(siblings,10,route), facts)
+    walk("metadata binds value range", partial(records,6),
+         {1:dict(fields={},value=0),4:dict(fields={0:1},value=6)})
+    walk("ordered arithmetic program", partial(instructions,2,arithmetic=True),
+         {1:Step(Op.DIFF,0,3), 2:Step(Op.SUM,0,3), 3:Step(Op.ADD,1),
+          4:Step(Op.ADD,3), 5:Step(Op.MUL,2)})
+    walk("joint next site and value", partial(changes,(),10**9,Alphabet(127,128),label="value"),
+         {0:3,1:-1,5:-2,6:1})
+
+
+if __name__ == "__main__":
+    main()

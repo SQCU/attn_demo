@@ -17,6 +17,17 @@ class Alphabet(NamedTuple):
     def size(self):
         return self.positive+self.negative
 
+    def __len__(self):
+        return self.size
+
+    def index(self, value):
+        if not value or not -self.negative <= value <= self.positive:
+            raise ValueError("outside the nondefault alternatives")
+        return self.rank(value)
+
+    def __getitem__(self, rank):
+        return self.unrank(rank)
+
     def rank(self, x):
         k = abs(x)-1
         return k+min(k, self.negative) if x > 0 else k+min(k+1, self.positive)

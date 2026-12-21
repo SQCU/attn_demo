@@ -83,6 +83,10 @@ from .parametric_chirplet_codec import (
 )
 
 from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
+from .enclosure import (
+    Ask, Next, EnclosureReader, changes, sibling_facts, siblings, records, instructions,
+)
+from .sparse_enclosure import Alphabet
 from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .field_volume import (
