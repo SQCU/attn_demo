@@ -51,7 +51,7 @@ theorem expanded_size {f k : Nat} {ss : List Span} (h : Fits f k ss) :
     cases hx : expand tail with
     | nil =>
       rw [hx] at ih
-      simp [List.sum_replicate_nat] at ih ⊢
+      simp [separate,List.sum_replicate_nat] at ih ⊢
       omega
     | cons i more =>
       rw [hx] at ih
