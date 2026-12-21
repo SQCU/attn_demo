@@ -88,6 +88,7 @@ uv.lock
 .DS_Store
 # Complete movie tapes are local. Rebuild them from the tracked lossless media.
 cmux-assets/main/closure-atlas/*/*.u16.gz
+cmux-assets/main/closure-atlas/frontiers/*/*.u16.gz
 cmux-assets/main/closure-atlas/views/
 .claude/worktrees/
 

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Joint refinement · Closure atlas</title>
+<link rel="stylesheet" href="screen.css">
+<header>
+  <a id="logo" href="#top" aria-label="Joint refinement home"><svg viewBox="0 0 32 32" width="27" height="27" aria-hidden="true">
+    <path d="M2 2h28v28H2ZM2 16h14V2M16 16v14M16 16h14M2 9h14M9 2v14"/>
+    <path fill="currentColor" d="M2 2h7v7H2Z"/></svg>Closure atlas</a>
+  <nav><a href="#matches">Engram keys</a><a href="#program">Bytecode</a><a href="../../../../reports/2026-12-21-canonical-frontiers.md">Methods ↗</a></nav>
+</header>
+<main id="top">
+  <div class="title"><h1>Joint refinement</h1><span class="note">10 scenes · one shared traversal</span></div>
+  <div id="scenes" aria-label="Select film"></div>
+  <div class="title small"><h2 id="title"></h2><div class="modes"><button id="movie">Movie + audio</button><button id="jpeg">JPEG</button></div></div>
+  <div id="desk">
+    <div>
+      <div id="display">
+        <video id="film" controls muted playsinline loop preload="auto" aria-label="Playback from the selected coefficient description"></video>
+        <img id="photo" alt="Reconstructed JPEG" hidden>
+        <span id="rect" hidden></span>
+      </div>
+      <div class="status mono"><span id="clock"></span><a id="file" href="#" download>Save playback ↓</a></div>
+    </div>
+    <div class="side">
+      <div class="row"><span class="overline" id="kind"></span><strong id="stage"></strong></div>
+      <div id="passes" aria-label="Refinement cut"></div>
+      <div id="edits" aria-label="Selective projections"></div>
+      <p id="summary"></p>
+      <div id="stats" class="stats"></div>
+      <div class="links" id="tapes"></div>
+    </div>
+  </div>
+  <p id="footnote" class="hint"></p>
+  <section id="shape">
+    <div class="title small"><h2>What arrives together</h2><a id="stagefile">Stage data ↗</a></div>
+    <p id="law"></p>
+    <div id="axes"></div>
+    <details><summary>Counts at every cut</summary><div class="scroll" id="all"></div></details>
+  </section>
+  <section id="matches">
+    <div class="title small"><h2>After the first different ID</h2><select id="against" aria-label="Compare full recording with"></select></div>
+    <p id="lcp"></p>
+    <div class="scroll" id="matchTable"></div>
+    <p id="keynote" class="hint"></p>
+    <div class="links" id="matchLinks"></div>
+    <details id="other"><summary>Change one field at a time</summary>
+      <p>Keep the complete film except for one family of coefficients. In that family alone, take the selection for subject B.</p>
+      <div class="scroll" id="isolated"></div>
+    </details>
+  </section>
+  <section id="trace">
+    <div class="title small"><h2>Read a commitment</h2><select id="site" aria-label="Select a coefficient from this stage"></select></div>
+    <p>At the end of each choice the reader can form these keys for the next prediction. The trace samples the first and last occupied addresses of each section.</p>
+    <dl id="event"></dl>
+    <div class="links" id="traceLinks"></div>
+  </section>
+  <section id="program">
+    <div class="title small"><h2>Open instruction ports</h2><select id="language" aria-label="Program format"><option value="implicit">IN01 · implicit</option><option value="shuffled">EX01 · shuffled</option></select></div>
+    <p>The same order visits reachable ports. A fork commits its instruction and opens its successors. Move the cut to reveal the next depth.</p>
+    <div class="programGrid">
+      <div class="tree" aria-label="Program tree">
+        <svg viewBox="0 0 400 200" id="tree" role="img" aria-label="Visible program and pending ports"></svg>
+      </div>
+      <div>
+        <div id="steps"></div>
+        <p id="progress"></p>
+        <p id="inst"></p>
+        <div class="links" id="codeLinks"></div>
+      </div>
+    </div>
+    <details><summary>Live keys across all operands</summary>
+      <p>Each row used the same incremental reader. “Stable” counts sampled keys recovered during arrival that equal the final keys. “Source” compares bytes against the original input, where one exists.</p>
+      <div class="scroll" id="ops"></div>
+      <div class="links"><a href="operands/observed.tsv">Every key ↗</a><a href="operands/paired.tsv">Shared addresses ↗</a><a href="operands/ports.tsv">Port ledger ↗</a><a href="operands/history.log">257-tick replay ↗</a><a href="operands/operands.tsv">Digests ↗</a></div>
+    </details>
+  </section>
+  <section>
+    <h2>One recording, three arrival schedules</h2>
+    <p>The complete Aphelion buffer allows one coarse pass over all 144 frames. A live publisher can refine only the material it has. All three runs restored the same RGB and PCM. Each release chose its own finite transform.</p>
+    <div class="scroll"><table><thead><tr><th>Frames per release</th><th>Releases</th><th>Values</th><th>Predicted IDs</th><th>Wire bytes</th></tr></thead><tbody>
+      <tr><th>144</th><td>1</td><td>42,432,146</td><td>150,154,569</td><td>116,080,737</td></tr>
+      <tr><th>66, 78</th><td>2</td><td>42,283,869</td><td>142,777,819</td><td>109,981,091</td></tr>
+      <tr><th>3–7</th><td>31</td><td>38,997,788</td><td>109,008,676</td><td>83,413,286</td></tr>
+    </tbody></table></div>
+    <div class="links"><a href="operands/11-availability.log">144 frames ↗</a><a href="operands/12-availability.log">137 frames ↗</a><a href="operands/one-atom.tsv">One chirplet at two playback rates ↗</a><a href="operands/atom.log">Atom IDs ↗</a></div>
+  </section>
+  <footer><span>attn_demo · 21 Dec 2026</span><a href="../order/index.html">Earlier ordering measurements ↗</a><a href="#top">Back to top ↑</a></footer>
+</main>
+<script>const catalog = {}</script>
+<script src="01/measurements.js"></script>
+<script src="02/measurements.js"></script>
+<script src="03/measurements.js"></script>
+<script src="04/measurements.js"></script>
+<script src="05/measurements.js"></script>
+<script src="06/measurements.js"></script>
+<script src="07/measurements.js"></script>
+<script src="08/measurements.js"></script>
+<script src="09/measurements.js"></script>
+<script src="10/measurements.js"></script>
+<script src="operands/traces.js"></script>
+<script src="screen.js"></script>
+</html>
