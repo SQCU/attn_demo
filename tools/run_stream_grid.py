@@ -9,6 +9,7 @@ from src.dnn.stream_execution import Execution, profile
 from src.dnn.stream_training import train
 from src.dnn.stream_prefix import prefix
 from src.dnn.stream_generation import generate
+from src.dnn.stream_independent import independent
 
 
 def main():
@@ -18,7 +19,7 @@ def main():
     parser.add_argument("links",type=Path)
     parser.add_argument("rank",type=int)
     parser.add_argument("output",type=Path)
-    parser.add_argument("--mode",choices=["profile","train","prefix","draw"],required=True)
+    parser.add_argument("--mode",choices=["profile","train","prefix","draw","iid"],required=True)
     parser.add_argument("--checkpoint",type=Path)
     args = parser.parse_args()
     cfg = load_configuration(args.config).values
@@ -33,6 +34,8 @@ def main():
             prefix(runtime,args.output,args.checkpoint)
         case "draw":
             generate(runtime,args.output,args.checkpoint)
+        case "iid":
+            independent(runtime,args.output,args.checkpoint)
 
 
 if __name__ == "__main__":

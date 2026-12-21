@@ -91,18 +91,22 @@ def _summary(batches, losses, grid):
                 regions={r:score(values[i::size]) for i,r in enumerate(REGIONS)})
 
 
+def event_losses(y, b):
+    """Report both model and reader-conditioned code lengths in nats."""
+    first,count = b.scoring[:,:2].T
+    offset = mx.arange(256,dtype=mx.uint32)[None,:]
+    choices = first[:,None]+mx.minimum(offset,count[:,None]-1)
+    allowed = mx.take_along_axis(y,choices,axis=1)
+    normalizer = mx.logsumexp(mx.where(offset<count[:,None],allowed,-mx.inf),axis=1)
+    local = normalizer-mx.take_along_axis(y,b.target[:,None],axis=1)[:,0]
+    return nn.losses.cross_entropy(y,b.target),local
+
+
 def _evaluate(runtime, batches):
     raw,conditional,gates = [],[],[]
     for b in batches:
         y,_,weights = runtime.model(*b.inputs,runtime.biases)
-        loss = nn.losses.cross_entropy(y,b.target)
-        # Legality is an auxiliary score. The training loss sees all IDs.
-        first,count = b.scoring[:,:2].T
-        offset = mx.arange(256,dtype=mx.uint32)[None,:]
-        choices = first[:,None]+mx.minimum(offset,count[:,None]-1)
-        allowed = mx.take_along_axis(y,choices,axis=1)
-        normalizer = mx.logsumexp(mx.where(offset<count[:,None],allowed,-mx.inf),axis=1)
-        local = normalizer-mx.take_along_axis(y,b.target[:,None],axis=1)[:,0]
+        loss,local = event_losses(y,b)
         mx.eval(loss,local,weights)
         gates.append(mx.stack(weights))
         raw.append(loss)
