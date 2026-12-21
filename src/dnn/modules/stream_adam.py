@@ -88,7 +88,7 @@ class ShardAdam:
         cfg = self.cfg
         norms = self._norms({k:mx.sum(mx.square(x)) for k,x in self.pending.items()})
         norm = math.hypot(*norms.values())
-        clip = min(1.,cfg["clip_norm"]/max(1e-12,norm))
+        clip = 1. if cfg["clip_norm"] is None else min(1.,cfg["clip_norm"]/max(1e-12,norm))
         b1,b2 = cfg["betas"]
         c1,c2 = 1/(1-b1**step),1/(1-b2**step)
         warm = math.ceil(cfg["updates"]*cfg["warm_fraction"])

@@ -1,4 +1,4 @@
-// Each simdgroup owns 32 adjacent entries of a transposed contraction.
+// Each simdgroup owns 32 adjacent features of exactly one row.
 // A power-of-two scale covers the largest magnitude without clipping.
 // The residual in E4M3 ULPs is the probability of rounding up.
 uint i = thread_position_in_grid.x;

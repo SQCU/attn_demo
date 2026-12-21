@@ -10,9 +10,9 @@ import mlx.nn as nn
 
 @cache
 def _quantizer():
-    return mx.fast.metal_kernel(name="reblock_mx8",
+    return mx.fast.metal_kernel(name="feature_mx8",
         input_names=["values","seed"],output_names=["codes","scales"],
-        source=Path(__file__).with_name("metal").joinpath("mx_transpose.metal").read_text())
+        source=Path(__file__).with_name("metal").joinpath("mx_features.metal").read_text())
 
 
 def _reverse_factor(a):
@@ -22,24 +22,28 @@ def _reverse_factor(a):
     effective = mx.dequantize(*pair,mode="nvfp4",dtype=mx.bfloat16)
     n,k = effective.shape
     seed = mx.random.randint(0,1<<30,(1,),dtype=mx.uint32)
-    codes,scales = _quantizer()(inputs=[effective.T,seed],
+    codes,scales = _quantizer()(inputs=[effective,seed],
         grid=(n*k,1,1),threadgroup=(256,1,1),
-        output_shapes=[(k,n),(k,n//32)],output_dtypes=[mx.uint8,mx.uint8])
+        output_shapes=[(n,k),(n,k//32)],output_dtypes=[mx.uint8,mx.uint8])
     return codes.view(mx.uint32),scales
 
 
 @mx.custom_function
 def nv_product(x, weight):
-    return mx.qqmm(x,weight,mode="nvfp4")
+    # No tensor-wide amax. The last axis is local input features on both sides.
+    return mx.qqmm(x,weight,group_size=16,mode="nvfp4")
 
 
 @nv_product.vjp
 def _adjoint(primals, cotangent, _):
     x,w = primals
-    g = cotangent.astype(mx.bfloat16)
-    # The gradient operand is dynamically quantized in the current direction.
-    dx = mx.qqmm(g,*_reverse_factor(w),mode="mxfp8")
-    dw = mx.qqmm(g.T,*_reverse_factor(x),mode="mxfp8")
+    # The output cotangent has rows (token, output features). Freeze its
+    # MXFP8 rounding before transposing. Requantizing g.T or x.T would let
+    # unscored tokens set the scale for an earlier outer product.
+    packed = mx.quantize(cotangent.astype(mx.bfloat16),group_size=32,mode="mxfp8")
+    g = mx.dequantize(*packed,mode="mxfp8",dtype=mx.bfloat16)
+    dx = mx.quantized_matmul(g,*_reverse_factor(w),transpose=False,mode="mxfp8")
+    dw = mx.quantized_matmul(g.T,*_reverse_factor(x),transpose=False,mode="mxfp8")
     return dx,dw
 
 

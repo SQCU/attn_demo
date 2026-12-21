@@ -29,19 +29,24 @@ def _reverse(module, params, apply, inputs, cotangent):
     return out[0],dict(zip(keys,grads)),grads[len(keys):]
 
 
-def _backward(runtime, optimizer, batches, tape, rows):
+def _backward(runtime, optimizer, batches, tape, rows, step, cuts=None, observe=None):
     model = runtime.model
     dy = [[] for _ in batches]
     losses = []
     for i in reversed(range(-1,len(model.blocks)+1)):
         sums = {}
         for j,batch in enumerate(batches):
+            # Fix stochastic rounding by update, feature, layer and cover.
+            # Contents and sizes of later documents never advance this key.
+            mx.random.seed(runtime.seed+7919*step+101*runtime.grid.features.rank+17*(i+1)+j)
             b = batch.inputs
             if i == len(model.blocks):
                 def readout(x):
                     return nn.losses.cross_entropy(model.readout(x),batch.target)
                 params = dict(head=model.head,final_norm=model.final_norm.parameters())
-                grad = mx.full((b.ids.size,),1./b.ids.size)
+                grad = mx.full((b.ids.size,),1./runtime.config["training"]["rows_per_partition"])
+                if cuts is not None:
+                    grad = mx.where(mx.arange(b.ids.size)<cuts[j],grad,0)
                 loss,update,dy[j] = _reverse(model,params,readout,[tape[j].pop()],grad)
                 losses.append(loss)
                 prefix = ""
@@ -61,6 +66,8 @@ def _backward(runtime, optimizer, batches, tape, rows):
                 key = prefix+k
                 sums[key] = v.astype(mx.float32)+sums.get(key,0.)
             mx.eval(sums,dy[j],losses)
+            if observe is not None and dy[j]:
+                observe(i,j,dy[j][0])
             del update
         for k in list(sums):
             optimizer.accept(k,sums.pop(k))
@@ -147,7 +154,7 @@ def train(runtime, output: Path):
         read = time.perf_counter()
         tape,rows = runtime.model.checkpoints([b.inputs for b in batches],runtime.biases)
         mid = time.perf_counter()
-        loss = _backward(runtime,optimizer,batches,tape,rows)
+        loss = _backward(runtime,optimizer,batches,tape,rows,step)
         end = time.perf_counter()
         update = optimizer.step(step)
         done = time.perf_counter()
