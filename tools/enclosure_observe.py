@@ -49,10 +49,10 @@ def wave_export(data):
 def show_beam(data,doc,beam,base,drop):
     selected = restrict_file(doc,beam,base=base,drop=drop)
     encoded = selected.encode()
-    decoded = decode_tokens(encoded.tokens)
+    decoded = decode_tokens(encoded.wire)
     raw = jpeg_preview(decoded) if decoded.kind=="jpeg" else decoded.render()
     print(f"beam sites={sum(map(len,selected.payload))} "
-          f"digits={encoded.cuts[-1].ids-1} bytes={len(encoded.wire)} "
+          f"digits={encoded.cuts[-1].octets} bytes={len(encoded.wire)} "
           f"canonical={decoded.encode().wire==encoded.wire}")
     if doc.kind == "jpeg":
         from PIL import Image
@@ -96,50 +96,42 @@ def show_beam(data,doc,beam,base,drop):
 def observe(data,kind,*,beam=None,base=0,drop=None,**kwargs):
     doc = analyze_file(data,kind,**kwargs)
     written = doc.encode()
-    ids,wire = written.tokens,written.wire
+    ids,wire = written.wire,written.wire
     from_ids = decode_tokens(ids)
     from_wire = file_reader().read(wire).complete()
     recovered = from_ids.render()
     counts = written.header_counts
-    header = next(c for c in written.cuts if c.kind == "header")
+    header = written.cuts[0]
     print(f"{kind} input={len(data)}  sha256={sha256(data).hexdigest()}")
     print(f"header fields={counts.changed}/{counts.fields} "
           f"octet_edits={counts.edits}/{counts.octets} "
-          f"lengths={counts.resized} digits={header.ids-1} bytes={header.octets}")
+          f"lengths={counts.resized} metadata={written.header_end} support_end={header.octets}")
     occupied = sum(map(len,doc.payload)) if isinstance(doc.payload,tuple) else len(doc.payload)
-    print(f"sites={occupied} digits={len(ids)-1} bytes={len(wire)}")
+    print(f"sites={occupied} digits={len(ids)} bytes={len(wire)}")
     print("inverse",f"file={recovered==data}",f"fields={doc==from_ids==from_wire}",
-          f"fixed_point={from_wire.encode().tokens==ids}",
+          f"fixed_point={from_wire.encode().wire==ids}",
           f"reanalyzed={analyze_file(recovered,kind,**kwargs)==doc}")
     published = 0
     agree = 0
     for cut in written.cuts[:-1]:
         partial = file_reader().read(wire[:cut.octets])
-        match = partial.tokens == ids[:cut.ids]
+        match = partial.wire == ids[:cut.octets]
         if isinstance(doc.payload,tuple):
             prefix = file_prefix(partial)
             body = prefix.visible
             match &= body == doc.payload[:len(body)]
-            if cut == header and not prefix.sealed:
-                print(f"first_body_choice={len(partial.legal())} "
-                      f"prefix_open={not prefix.sealed}",end=" ")
-                closed = file_reader().consume(ids[1:cut.ids])
-                closed.push(closed.legal().start)
-                print(f"seal_sites={sum(map(len,closed.complete().payload))} "
-                      f"seal_canonical={closed.complete().encode().tokens==closed.tokens}")
-        resumed = partial.consume(ids[cut.ids:])
+        resumed = partial.read(ids[cut.octets:])
         agree += match and resumed.complete() == doc and resumed.wire == wire
         published += 1
-    print(f"wire_to_token_resumptions={agree}/{published}")
-    inside = fragments = 0
+    print(f"cut_resumptions={agree}/{published}")
+    fragments = 0
     for boundary in sorted({len(wire)//3,len(wire)//2,2*len(wire)//3}):
         partial = file_reader().read(wire[:boundary])
-        k = len(partial.tokens)
-        inside += bool(partial.available)
-        match = partial.tokens == ids[:k] and (k == len(ids) or ids[k] in partial.legal())
-        resumed = partial.consume(ids[k:])
+        k = len(partial.wire)
+        match = partial.wire == ids[:k]
+        resumed = partial.read(ids[k:])
         fragments += match and resumed.complete() == doc and resumed.wire == wire
-    print(f"byte_fragments={fragments} partial_digits={inside}")
+    print(f"byte_fragments={fragments}")
     if beam:
         show_beam(data,doc,beam,base,drop)
 

@@ -1,85 +1,69 @@
-"""The Ask, Cut and changes interpreter in docs/metadata-bidirectional-ocaml.md.
+"""Canonical publication of declared closures. The token alphabet is bytes.
 
-A grammar is a generator. Its suspended frame is the continuation. Only the
-writer's separate lookup cursor has access to the supplied source facts.
+This layer reads a declaration, two sparse supports and their bodies. It
+has no source parsers, fitted transforms, modality registry or ML imports.
 """
 from __future__ import annotations
-
-from array import array
-from itertools import combinations
 from typing import NamedTuple
 
-LIVE_BOS = 1024
-LIVE_VOCABULARY = LIVE_BOS+1
+from .enclosure_order import Product, native, order
+from .enclosure_schema import Part, header_fields, read_fields
+
+
+def sparse_rows(pairs=b""):
+    """Read little-endian (u64 ordinal, i64 value) pairs in any physical order."""
+    return native().Relation(pairs)
+
+
+class Description(NamedTuple):
+    """A parse result. The kind is an opaque label throughout the wire path."""
+    kind: str
+    layout: tuple[bytes,...]
+    fields: tuple[bytes,...]
+    roots: tuple[Product,...]
+    payload: tuple
+    part: Part | None = None
+
+    @property
+    def plan(self):
+        return order(self.roots)
+
+    @property
+    def sections(self):
+        all_sections = self.plan.sections
+        if self.part is None:
+            return all_sections
+        key,lo,hi = self.part
+        if not key or not 0<=lo<hi<=len(all_sections):
+            raise ValueError("invalid publication interval")
+        return all_sections[lo:hi]
+
+    def interval(self,key,first,stop):
+        """Explicit publication choice over a fixed source chart."""
+        if self.part is not None:
+            raise ValueError("already a partial observation")
+        return self._replace(payload=self.payload[first:stop],part=Part(key,first,stop))
+
+    def select(self,*,through=None,families=None):
+        """Keep the original domain and replace unrequested detail by inheritance."""
+        empty = sparse_rows()
+        return self._replace(payload=tuple(
+            r if (through is None or s.depth<=through) and (families is None or s.family in families)
+            else empty for s,r in zip(self.sections,self.payload,strict=True)))
+
+    def encode(self,*,trace=0,trace_last=False):
+        return file_reader(trace=trace,trace_last=trace_last).write(self)
+
+    def render(self):
+        if self.part is not None:
+            raise ValueError("assemble section intervals before rendering")
+        from .enclosure_files import synthesize_file
+        return synthesize_file(self)
 
 
 class Cut(NamedTuple):
     kind: str
-    ids: int
     octets: int
-
-
-class Next(NamedTuple):
-    """The optional next record of the OCaml grammar. None seals this scope."""
-    first: int
-    stop: int
-
-    def __len__(self):
-        return self.stop-self.first+1
-
-    def index(self, site):
-        return 0 if site is None else 1+range(self.first,self.stop).index(site)
-
-    def __getitem__(self, rank):
-        return None if not rank else self.first+rank-1
-
-
-class Ask(NamedTuple):
-    path: tuple
-    domain: object
-    label: str = "field"
-
-    def given(self, x):
-        self.domain.index(x)
-        return self._replace(domain=(x,))
-
-
-class _Lookup:
-    """Read sorted nondefault sites once per active scope, only on the writer."""
-    def __init__(self, facts):
-        self.facts = facts
-        self.open = {}
-
-    def __call__(self, q):
-        data = self.facts
-        for key in q.path:
-            data = data[key]
-        if isinstance(q,Ask) and isinstance(q.domain,Next):
-            if not q.domain.first:
-                self.open[q.path] = iter(sorted(data)) if isinstance(data,dict) else iter(data)
-            j = next(self.open[q.path],None)
-            if j is None or j+1 == q.domain.stop:
-                del self.open[q.path]
-            return j
-        return data
-
-
-def changes(scope,limit,enter,*,label="support"):
-    """Structured records can pose further questions after choosing a site."""
-    out,i = {},0
-    while i < limit:
-        j = yield Ask(scope,Next(i,limit),label)
-        if j is None:
-            break
-        out[j] = yield from enter(scope+(j,))
-        i = j+1
-    return out
-
-
-class Metadata(NamedTuple):
-    path: tuple
-    inherited: tuple[bytes,...]
-    limits: tuple[int,...] = ()  # zero means the inherited extent is fixed
 
 
 class HeaderCounts(NamedTuple):
@@ -90,286 +74,252 @@ class HeaderCounts(NamedTuple):
     resized: int
 
 
-class Sections(NamedTuple):
-    path: tuple
-    shape: tuple[tuple[int,int,int],...]
-    labels: tuple[str,...]
-
-
 class Event(NamedTuple):
     section: int
     start: int
     stop: int
     site: int
-    value: object
+    value: int
     recent: int
 
     @property
     def serial(self):
-        return _digits(self.recent)
+        return tuple(self.recent.to_bytes(3,"big"))
 
 
-def _digits(window):
-    """A short prefix can include the start. Unfilled positions are 0xffff."""
-    return tuple(x for shift in (32,16,0) if (x:=(window>>shift)&65535)!=65535)
+class FilePrefix(NamedTuple):
+    header: Description
+    visible: tuple
+    sealed: bool
+
+    def baseline(self):
+        """An explicit projection. No such defaulting happens on short reads."""
+        n = len(self.header.sections)-len(self.visible)
+        return self.header._replace(payload=self.visible+(sparse_rows(),)*n)
 
 
-class Commit(NamedTuple):
-    section: int
-    site: int
-    value: object
-    path: tuple
+class Reader:
+    """The writer and incremental reader execute the same native traversal."""
+    def __init__(self,prior,trace,retain,trace_last,history):
+        self.prior = prior
+        self.trace = (1<<64)-1 if trace is None else trace
+        self.retain = retain
+        self.trace_last = trace_last
+        self.recent = history._io.recent if history else 0
+        self._io = self.header = self.header_end = None
 
+    def _begin(self,doc=None,*,closing=False):
+        writing = doc is not None or closing
+        self._io = io = native().Session(writing,self.retain)
+        io.trace_limit,io.trace_last,io.recent = self.trace,self.trace_last,self.recent
+        fields = header_fields(doc) if doc is not None else ()
+        io.envelope(self.prior is None,self.prior or (),fields,closing)
+        if io.ready and not io.closed:
+            self._body(doc)
 
-class Literal(NamedTuple):
-    path: tuple
-    count: int
-
-
-def native():
-    import _enclosure
-    return _enclosure
-
-
-class EnclosureReader:
-    """The generator describes the observation. Native sections run without the GIL."""
-    def __init__(self, grammar, trace=0, *, retain=True, trace_last=False, history=None):
-        self.grammar = grammar
-        self._trace = (1<<64)-1 if trace is None else trace
-        self._history = history._start().recent if history is not None else None
-        self._trace_last = trace_last
-        self._retain = retain
-        self.question = self.result = self._io = None
-        self.cuts = []
-        self._lookup = None
-        self.published = {}
-        self._commits = []
-        self._last = None
-        self._start_id = 1
-        self._seen = 0
-
-    def _start(self, source=None):
-        if self._io is None:
-            self._io = native().Session(source is not None,self._retain)
-            if self._history is not None:
-                self._io.recent = self._history
-            self._io.trace_limit = self._trace
-            self._io.trace_last = self._trace_last
-            if source is not None:
-                self._lookup = _Lookup(source)
-            self._resume()
-        return self._io
-
-    def _cut(self, name):
-        self._io.cut()
-        self._start_id = self._io.position[0]
-        if self._last is not None:
-            self._commits.append(self._last)
-            self._last = None
-        self._seen = 0
-        self.cuts.append(Cut(name,*self._io.position))
-
-    def _resume(self):
+    def _body(self,doc=None):
         io = self._io
-        while io.ready:
-            q, answer = self.question, None
-            match q:
-                case Ask():
-                    answer = q.domain[io.answer]
-                case Metadata():
-                    answer = tuple(io.fields)
-                case Sections():
-                    answer = tuple(io.rows)
-                    self.cuts.extend(Cut(q.labels[k],n,b) for k,n,b in io.cuts)
-                case Literal():
-                    answer = io.text
-            if q is not None:
-                self.published[q.path] = answer
-            try:
-                q = self.grammar.send(answer)
-                while isinstance(q,(str,Commit)):
-                    if isinstance(q,str):
-                        self._cut(q)
-                    else:
-                        stop = io.position[0]
-                        self.published[q.path] = q.value
-                        if self._seen<self._trace or self._trace_last:
-                            e = Event(q.section,self._start_id,stop,q.site,q.value,io.recent)
-                            if self._seen<self._trace:
-                                self._commits.append(e)
-                            else:
-                                self._last = e
-                        self._seen += 1
-                        self._start_id = stop
-                    q = self.grammar.send(None)
-            except StopIteration as done:
-                self._cut("end")
-                self.result, self.question = done.value, None
-                return
-            self.question = q
-            write = self._lookup is not None
-            match q:
-                case Ask():
-                    n = len(q.domain)
-                    rank = q.domain.index(self._lookup(q)) if write and n > 1 else 0
-                    match q.label:
-                        case "text": role = 0
-                        case "file": role = 480
-                        case "release": role = 496
-                        case "layout": role = 256
-                        case "support" | "route": role = 512
-                        case _: role = 768
-                    io.ask(role,n,rank)
-                case Metadata():
-                    limits = q.limits or (0,)*len(q.inherited)
-                    io.metadata(q.inherited,limits,self._lookup(q) if write else ())
-                case Sections():
-                    io.sections(q.shape,self._lookup(q) if write else ())
-                case Literal():
-                    io.literal(q.count,self._lookup(q) if write else b"")
-                case _:
-                    raise TypeError(q)
+        self.header_end = io.octets
+        if doc is None:
+            *facts,part = read_fields(io.fields)
+            self.header = Description(*facts,(),part)
+        else:
+            self.header = doc._replace(payload=())
+        shape = tuple((*s.shape,("signed","observed","octet").index(s.product.encoding))
+                      for s in self.header.sections)
+        io.sections(shape,doc.payload if doc is not None else ())
 
-    def write(self, facts):
-        self._start(facts)
-        if self.complete() != facts:
-            raise ValueError("source contradicts an inherited binding or has extra facts")
+    def write(self,doc):
+        if self._io is not None:
+            raise ValueError("publication already started")
+        self._begin(doc)
         return self
 
-    def take(self,data,pos=0,*,wire):
-        """Return the first unconsumed position at a document boundary."""
-        operation = self._start().read if wire else self._start().consume
-        while self.question is not None:
-            pos = operation(data,pos)
-            if not self._io.ready:
-                break
-            self._resume()
-        return pos
+    def take(self,data,start):
+        if self._io is None:
+            self._begin()
+        io = self._io
+        end = io.read(data,start)
+        if io.ready and not io.closed and self.header is None:
+            self._body()
+            end = io.read(data,end)
+        return end
 
-    def read(self, data):
-        if self.take(data,wire=True) != len(data):
-            raise ValueError("trailing bytes")
+    def read(self,data):
+        if self.take(data,0)!=len(data):
+            raise ValueError("trailing data after publication")
         return self
 
-    def consume(self, ids, start=0):
-        if not isinstance(ids,(array,memoryview)):
-            ids = array("H",ids)
-        if self.take(ids,start,wire=False) != len(ids):
-            raise ValueError("trailing tokens")
-        return self
-
-    def push(self, token):
-        return self.consume((token,))
-
-    def legal(self):
-        return range(*self._start().legal)
-
-    def sealed_sections(self):
-        """Publish only completed scopes. An unfinished rank stays private."""
-        if not isinstance(self.pending,Sections):
-            raise ValueError("no open coefficient frontier")
-        cuts = self._io.cuts
-        end = 1+cuts[-1][0] if cuts else 0
-        return tuple(self._io.rows[:end])
-
-    @property
-    def pending(self):
-        self._start()
-        return self.question
-
-    @property
-    def tokens(self):
-        return self.tokens_from(0)
-
-    def tokens_from(self, start):
-        return self._start().tokens(start)
+    def complete(self):
+        if self._io is None or not self._io.ready:
+            raise EOFError("incomplete publication")
+        if self._io.closed:
+            raise ValueError("expected a publication, got end of stream")
+        return self.header._replace(payload=tuple(self._io.rows))
 
     @property
     def wire(self):
-        return self._start().wire
+        return self._io.wire if self._io is not None else b""
 
     @property
     def position(self):
-        return self._start().position
+        return self._io.octets if self._io is not None else 0
 
     @property
-    def available(self):
-        return self._start().available
+    def metadata_support_end(self):
+        return self._io.meta_end or None if self._io is not None else None
 
     @property
-    def steps(self):
-        return self._start().steps
+    def support_end(self):
+        return self._io.support_end or None if self._io is not None else None
+
+    def runs(self,section):
+        """Half-open ranges. An unfinished mask is distinct from an empty mask."""
+        if self.support_end is None:
+            raise EOFError("pending support")
+        return tuple(self._io.runs(section))
 
     @property
-    def implied(self):
-        return self._start().implied
-
-    @property
-    def bits(self):
-        return self._start().bits
+    def cuts(self):
+        if self.support_end is None:
+            return ()
+        sections = self.header.sections
+        return (Cut("support",self.support_end),
+                *(Cut(sections[i].label,n) for i,n in self._io.cuts))
 
     @property
     def header_counts(self):
-        return HeaderCounts(*self._start().header_counts)
+        return HeaderCounts(*self._io.header_counts)
+
+    def take_events(self):
+        return tuple(Event(*x) for x in self._io.take_trace())
 
     @property
     def events(self):
-        io = self._start()
-        return tuple(self._commits)+tuple(Event(*e) for e in io.trace)
+        return tuple(Event(*x) for x in self._io.trace)
+
+
+def file_reader(prior=None,*,trace=0,retain=True,trace_last=False,history=None):
+    return Reader(prior,trace,retain,trace_last,history)
+
+
+def file_prefix(reader):
+    if reader.support_end is None:
+        raise EOFError("support is still open")
+    io = reader._io
+    count = len(reader.header.sections) if io.ready else (io.cuts[-1][0]+1 if io.cuts else 0)
+    return FilePrefix(reader.header,tuple(io.rows[:count]),io.ready)
+
+
+def serialize(doc):
+    return doc.encode().wire
+
+
+def decode_tokens(data):
+    return file_reader(retain=False).read(data).complete()
+
+
+class Publication(NamedTuple):
+    wire: bytes
+    header_end: int
+    support_end: int
+
+
+def _advance(active,doc):
+    """Only declared, disjoint lower-set extensions can continue an open key."""
+    if doc.part is None:
+        return
+    key,first,stop = doc.part
+    chart = doc[:4]
+    if active.get(key,(chart,0))!=(chart,first):
+        raise ValueError("changed chart or out-of-order continuation")
+    if stop==len(doc.plan.sections):
+        active.pop(key,None)
+    else:
+        active[key] = chart,stop
+
+
+class ReleaseWriter:
+    def __init__(self):
+        self.prior = None
+        self.active = {}
+        self.closed = False
+
+    def publish(self,doc):
+        if self.closed:
+            raise ValueError("stream is closed")
+        tx = file_reader(self.prior).write(doc)
+        _advance(self.active,doc)
+        self.prior = header_fields(doc)
+        return Publication(tx.wire,tx.header_end,tx.support_end)
+
+    def finish(self):
+        if self.closed or self.active:
+            raise ValueError("closed stream or outstanding observations")
+        tx = file_reader(self.prior)
+        tx._begin(closing=True)
+        self.closed = True
+        return Publication(tx.wire,tx.position,tx.position)
+
+
+class ReleaseReader:
+    """Feed arbitrary transport fragments. Yield each newly committed record."""
+    def __init__(self,*,trace=0,trace_last=False):
+        self.observation = dict(retain=False,trace=trace,trace_last=trace_last)
+        self.current = file_reader(**self.observation)
+        self.active = {}
+
+    def read(self,data):
+        pos = 0
+        while pos<len(data):
+            rx = self.current
+            if rx is None:
+                raise ValueError("data after stream close")
+            pos = rx.take(data,pos)
+            if rx._io.ready:
+                if rx._io.closed:
+                    if self.active:
+                        raise ValueError("incomplete observations at close")
+                    self.current = None
+                else:
+                    doc = rx.complete()
+                    _advance(self.active,doc)
+                    self.current = file_reader(tuple(rx._io.fields),history=rx,**self.observation)
+                    yield doc
 
     @property
-    def serial(self):
-        return _digits(self._start().recent)
-
-    def take_events(self):
-        """Drain exactly the commitments published since the preceding call.
-
-        A sampled last entry may be published only when its section closes.
-        Filtering by a digit offset would lose it at a transport split.
-        """
-        rows = self._start().take_trace()
-        events,self._commits = self._commits,[]
-        events.extend(Event(*e) for e in rows)
-        return events
-
-    def complete(self):
-        if self.pending is not None:
-            raise EOFError(f"unresolved {self.question.path}")
-        return self.result
+    def closed(self):
+        return self.current is None
 
 
-def sibling_facts(cells):
-    """Project two paths to the unique prefix and its ordered pair of children."""
-    left, right = sorted(cells)
-    return dict(first=left[0], second=left[1], pair=(left[2],right[2]), cells=cells)
+def assemble(records):
+    """Explicitly reconstruct whole observations, retaining only open payloads."""
+    active,rows = {},{}
+    for doc in records:
+        if len(doc.payload)!=len(doc.sections):
+            raise ValueError("section count")
+        if doc.part is None:
+            yield doc
+            continue
+        _advance(active,doc)
+        key = doc.part.key
+        rows.setdefault(key,[]).extend(doc.payload)
+        if key not in active:
+            yield doc._replace(part=None,payload=tuple(rows.pop(key)))
+    if active:
+        raise EOFError("missing continuation")
 
 
-def siblings(high, route=None):
-    """Two depth-three paths with a common parent and inherited high digit."""
-    def known(q, value):
-        return q if route is None else q.given(route[value])
-
-    child = range(4)
-    a = yield known(Ask(("first",),child,"route"),"first")
-    b = yield known(Ask(("second",),child,"route"),"second")
-    pair = yield known(Ask(("pair",),tuple(combinations(child,2)),"route"),"pair")
-    yield "route"
-    cells = {}
-    for c in pair:
-        path = a,b,c
-        cells[path] = yield Ask(("cells",path),range(16*high,16*high+16),"value")
-    return sibling_facts(cells)
+def serialize_many(records):
+    tx = ReleaseWriter()
+    for doc in records:
+        yield tx.publish(doc).wire
+    yield tx.finish().wire
 
 
-def records(count):
-    """A binary metadata override changes the interpretation of a two-bit value."""
-    def override(path):
-        return (yield Ask(path,(1,),"layout"))
-
-    def record(path):
-        fields = yield from changes(path+("fields",),1,enter=override,label="route")
-        h = fields.get(0,0)
-        value = yield Ask(path+("value",),range(4*h,4*h+4),"value")
-        return dict(fields=fields,value=value)
-
-    return (yield from changes((),count,enter=record))
+def deserialize_many(fragments):
+    rx = ReleaseReader()
+    for data in fragments:
+        yield from rx.read(data)
+    if not rx.closed:
+        raise EOFError("missing end of stream")

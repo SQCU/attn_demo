@@ -6,7 +6,7 @@ valid input has to bind them. No input image or stored example is used.
 from io import BytesIO
 
 from PIL import Image
-from _enclosure import jpeg_fields
+from _enclosure_jpeg import jpeg_fields
 
 
 def main():

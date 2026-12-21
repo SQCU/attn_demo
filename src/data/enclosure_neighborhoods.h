@@ -4,7 +4,7 @@
 // Observation only. Use the ordinary section reader and its existing event
 // trace. Join the two sorted cursors with at most one feed of trace per side.
 namespace enclosure {
-using Tokens = std::span<const uint16_t>;
+using Tokens = std::span<const uint8_t>;
 using Mark = std::tuple<U,U,U,U,I>;
 
 struct Visits {
@@ -14,7 +14,7 @@ struct Visits {
 
   Visits(const Shape& shape, Tokens tape, size_t start) : ids(tape), offset(start) {
     io.shape = shape;
-    io.id_count = start;
+    io.octets = start;
     io.collect_values = false;
     io.trace_limit = UINT64_MAX;
     io.run(io.body());
@@ -25,7 +25,7 @@ struct Visits {
       if (offset == ids.size()) throw invalid_argument("incomplete coefficient body");
       io.trace.clear();
       index = 0;
-      offset += io.consume(ids.subspan(offset,std::min<size_t>(4096,ids.size()-offset)));
+      offset += io.read(ids.subspan(offset,std::min<size_t>(4096,ids.size()-offset)));
     }
     const auto& [section,start,end,site,value,recent] = io.trace[index++];
     mark = {section,start,end,site,value};
@@ -35,7 +35,7 @@ struct Visits {
 
 // Both sides have the same published layout, section order and header
 // length. A section/site pair therefore resolves the identical typed role.
-// Each window is measured at the last digit of a committed choice. No ID
+// Each window is measured at the last digit of a committed choice. No byte
 // from the next question is read into that choice's key.
 struct Neighborhoods {
   // left, right, common, in prefix, same value, same spelling, same final
@@ -50,7 +50,7 @@ struct Neighborhoods {
       : counts(shape.size()), prefix(std::ranges::mismatch(a,b).in1-a.begin()) {
     if (prefix < header) throw invalid_argument("coefficient comparison needs the same header");
     Visits left(shape,a,header), right(shape,b,header);
-    Mark x,y;
+    Mark x{},y{};
     bool l=left.next(x), r=right.next(y);
     bool gap_example=false, suffix_example=false, recovery_example=false;
     while (l || r) {
@@ -96,7 +96,7 @@ struct Neighborhoods {
       }
     }
     if (left.offset!=a.size() || right.offset!=b.size())
-      throw invalid_argument("trailing IDs after coefficient section list");
+      throw invalid_argument("trailing bytes after coefficient section list");
   }
 };
 } // namespace enclosure

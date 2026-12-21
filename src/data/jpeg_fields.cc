@@ -148,7 +148,7 @@ Bytes pack(const Bytes& order, const Headers& fields, const Sections& coefficien
 }
 }  // namespace
 
-void bind_jpeg(py::module_& m) {
+PYBIND11_MODULE(_enclosure_jpeg, m) {
   m.def("jpeg_fields",[](const Bytes& data){
     Image img;
     { py::gil_scoped_release unlock; img = unpack(data); }

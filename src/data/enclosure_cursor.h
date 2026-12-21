@@ -1,6 +1,5 @@
-// The Ask / Cut / Return continuation from metadata-bidirectional-ocaml.
-// A coroutine frame owns the unfinished question. It is resumed by a rank
-// supplied by the writer, a stream of bytes, or generated token digits.
+// The continuation waits for one raw octet or a minimal unsigned LEB128.
+// No vocabulary, role offsets, lookahead or bit alignment at record cuts.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -21,12 +20,6 @@ using I = int64_t;
 using Bytes = std::string;
 using Headers = std::vector<Bytes>;
 using std::invalid_argument;
-// The first layout digit carries its dialect in the high nibble of the
-// ordinary layout byte. Old (four-bit kind) files never start with E or F.
-enum Role : uint16_t { Text = 0, Layout = 256, File = 480, Release = 496,
-                       Route = 512, Value = 768 };
-constexpr uint16_t start_token = 1024;
-
 struct Flow {
   struct promise_type;
   using Handle = std::coroutine_handle<promise_type>;
@@ -60,29 +53,15 @@ struct Flow {
 };
 
 struct Cursor {
-  explicit Cursor(bool writing, bool retain) : writing(writing), retain(retain) {
-    if (retain) ids.push_back(start_token);
-  }
   const bool writing, retain;
-  bool collect_values = true;
-  // Position and a partial digit suffice to resume a pure inverse. Only
-  // materialize either spelling when a caller wants to publish or inspect it.
-  U id_count = 1, octets = 0;
-  std::vector<uint16_t> ids;
+  U octets = 0, recent = 0, partial = 0;
+  unsigned shift = 0;
+  bool literal = false;
   Bytes wire;
-  U questions = 0, forced = 0, bits = 0;
-  std::array<U,5> header_counts{};  // fields, changed, octets, edits, resized
-  U section = 0, trace_limit = 0;
-  bool trace_last = false;
-  // The last three actual IDs fit in one word. A partial digit never
-  // enters it. Carry the word, without another start, into a new release.
-  U recent = (U(UINT32_MAX) << 16) | start_token;
-  std::vector<std::tuple<U,U,U,U,I,U>> trace;
-  U begin = 0, size = 0;
-  unsigned width = 0, choices = 0, offset = 0;
-  unsigned partial = 0, fill = 0, incoming = 0, available = 0;
   Flow root;
   std::coroutine_handle<> waiting;
+
+  explicit Cursor(bool writing, bool retain) : writing(writing), retain(retain) {}
 
   void resume(std::coroutine_handle<> h) {
     h.resume();
@@ -90,115 +69,63 @@ struct Cursor {
   }
   bool ready() const { return !root.h || root.h.done(); }
   void run(Flow f) {
-    if (!ready()) throw invalid_argument("unfinished question");
-    std::swap(f.h, root.h);
+    if (!ready()) throw invalid_argument("unfinished field");
+    std::swap(f.h,root.h);
     resume(root.h);
   }
-  void level() {
-    choices = unsigned(std::min<U>(256,size));
-    width = tagged() ? 8 : std::bit_width(choices-1);
-  }
-  bool tagged() const { return offset==File || offset==Release; }
-  std::pair<unsigned,unsigned> legal() const {
-    if (ready()) return {0,0};
-    unsigned w = width-available;
-    return {offset+(incoming<<w),offset+std::min((incoming+1)<<w,choices)};
-  }
-  void emit(unsigned b) {
+
+  void emit(uint8_t b) {
     ++octets;
     if (retain) wire.push_back(char(b));
+    recent = ((recent<<8) | b) & 0xffffff;
   }
-  void digit(unsigned j) {
-    if (j >= choices) throw invalid_argument("digit outside current domain");
-    ++id_count;
-    const auto id = uint16_t(offset+j);
-    if (retain) ids.push_back(id);
-    recent = ((recent & UINT32_MAX)<<16) | id;
-    bits += width;
-    partial = (partial << width) | (tagged() ? offset-Layout+j : j);
-    fill += width;
-    if (fill >= 8) {
-      fill -= 8;
-      emit(partial >> fill);
-      partial &= (1u << fill)-1;
-    }
-    if (size <= 256) {
-      begin += j;
-      size = 1;
-    } else {
-      // floor(i*n/q) without overflow. q=256 at every internal node.
-      const U lo = (static_cast<__uint128_t>(size)*j) >> 8;
-      const U hi = (static_cast<__uint128_t>(size)*(j+1)) >> 8;
-      begin += lo;
-      size = hi-lo;
-      if (size > 1) level();
-    }
-  }
-  struct Ask {
+  struct Field {
     Cursor& io;
-    Role role;
-    U n, answer;
+    U answer;
+    bool raw;
     bool await_ready() const {
-      if (!n) throw invalid_argument("empty required domain");
-      if (io.writing && answer >= n) throw invalid_argument("answer outside domain");
-      io.begin = 0;
-      io.size = n;
-      if (n == 1) {
-        ++io.forced;
-        return true;
-      }
-      ++io.questions;
-      io.offset = role;
-      io.level();
+      io.literal = raw;
+      io.shift = 0;
+      io.partial = 0;
       if (!io.writing) return false;
-      while (io.size > 1) {
-        U r = answer-io.begin;
-        io.digit(io.size <= 256 ? unsigned(r)
-                 : unsigned(((static_cast<__uint128_t>(r)+1)*256-1)/io.size));
+      io.partial = answer;
+      if (raw) {
+        io.emit(uint8_t(answer));
+      } else {
+        U n = answer;
+        while (n >= 128) {
+          io.emit(uint8_t(n)|128);
+          n >>= 7;
+        }
+        io.emit(uint8_t(n));
       }
       return true;
     }
-    void await_suspend(std::coroutine_handle<> f) const noexcept { io.waiting = f; }
-    U await_resume() const noexcept { return io.begin; }
+    void await_suspend(std::coroutine_handle<> h) const noexcept { io.waiting = h; }
+    U await_resume() const noexcept { return io.partial; }
   };
-  Ask ask(Role role, U n, U answer = 0) { return {*this,role,n,answer}; }
+  Field number(U value = 0) { return {*this,value,false}; }
+  Field byte(uint8_t value = 0) { return {*this,value,true}; }
 
-  void advance(unsigned j) {
-    digit(j);
-    if (size == 1) resume(waiting);
-  }
-  size_t consume(std::span<const uint16_t> input) {
-    size_t count = 0;
-    while (!ready() && count < input.size()) {
-      auto [lo,hi] = legal();
-      unsigned token = input[count++];
-      if (token < lo || token >= hi) throw invalid_argument("illegal continuation");
-      incoming = available = 0;
-      advance(token-offset);
-    }
-    return count;
-  }
   size_t read(std::span<const uint8_t> input) {
-    size_t count = 0;
-    while (!ready()) {
-      if (available < width) {
-        if (count == input.size()) break;
-        incoming = (incoming<<8) | input[count++];
-        available += 8;
+    size_t n = 0;
+    while (!ready() && n < input.size()) {
+      const uint8_t b = input[n++];
+      emit(b);
+      if (literal) {
+        partial = b;
+      } else {
+        if (shift == 63 && b>1) throw invalid_argument("integer exceeds 64 bits");
+        partial |= U(b&127)<<shift;
+        if (b>=128) {
+          shift += 7;
+          continue;
+        }
+        if (shift && !b) throw invalid_argument("nonminimal integer");
       }
-      available -= width;
-      unsigned j = incoming>>available;
-      incoming &= (1u<<available)-1;
-      if (tagged()) j-=offset-Layout;
-      advance(j);
+      resume(waiting);
     }
-    return count;
-  }
-  void cut() {
-    if (incoming) throw invalid_argument("nonzero alignment at cut");
-    available = 0;
-    if (fill) emit(partial << (8-fill));
-    partial = fill = 0;
+    return n;
   }
 };
-}  // namespace enclosure
+} // namespace enclosure

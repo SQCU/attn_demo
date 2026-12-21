@@ -8,23 +8,9 @@ import torch
 from .dataset_service import cpu_tensor_byte_view
 from .parametric_chirplet_codec import CHIRPLET_HEADER, ChirpletParameterFields, chirplet_field_widths
 
-from .enclosure import native
+
 from .enclosure_order import Axis, Product
-from .jpeg_defaults import ORDER, BODIES
-
-
-def jpeg_defaults(order):
-    """Insertion of an APP or COM field leaves unrelated defaults in scope."""
-    by_tag = {}
-    for tag,body in zip(ORDER,BODIES):
-        by_tag.setdefault(tag,[]).append(body)
-    used, fields = {}, []
-    for tag in order:
-        n = used.get(tag,0)
-        prior = by_tag.get(tag,())
-        fields.append(prior[n] if n < len(prior) else b"")
-        used[tag] = n+1
-    return tuple(fields)+(b"",)*(1+2*order.count(b"\xda"))
+from .jpeg_defaults import BODIES
 
 
 def display_scan(markers,fields):
@@ -58,7 +44,8 @@ class DCT(NamedTuple):
 
     @classmethod
     def layout(cls, order, fields):
-        h,w,planes = native().jpeg_geometry(order,fields)
+        from _enclosure_jpeg import jpeg_geometry
+        h,w,planes = jpeg_geometry(order,fields)
         return cls(h,w,tuple(planes))
 
     def products(self):

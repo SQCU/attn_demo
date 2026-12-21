@@ -1,9 +1,8 @@
 #pragma once
 #include "enclosure_fields.h"
 
-// Execute the events of the existing product schedule on one coefficient
-// frontier. A prefix is a box. Its population excludes the previous box.
-// Nothing here knows the meanings of the axes, the root or the value lanes.
+// A section is an ordered product minus the preceding inner product.
+// Count its suffixes directly, using only the axes the source declared.
 namespace enclosure {
 using Index = std::vector<U>;
 using Intervals = std::vector<std::pair<U,U>>;
@@ -15,7 +14,7 @@ struct Collector {
     auto result = std::make_shared<Relation>();
     auto& out = result->entries;
     out.swap(entries);
-    // Independent acquisition strips may intersect the same Morton subtree.
+    // Independent acquisition strips may intersect overlapping rank intervals.
     auto earlier=[](Entry a,Entry b) { return a.site<b.site; };
     if (!std::is_sorted(out.begin(),out.end(),earlier))
       std::sort(out.begin(),out.end(),earlier);
@@ -24,35 +23,25 @@ struct Collector {
 };
 
 struct Frontier {
-  using Event = std::pair<size_t,U>;
-  Index origin, end, prev;
-  std::vector<Event> events;
+  Index origin, end, prev, outer, inner;
   U lanes, size;
 
-  Frontier(Index first, Index last, Index previous, std::vector<Event> steps, U width)
+  Frontier(Index first, Index last, Index previous, U width)
       : origin(std::move(first)), end(std::move(last)), prev(std::move(previous)),
-        events(std::move(steps)), lanes(width) {
+        outer(end.size()), inner(end.size()), lanes(width) {
     if (!width || origin.empty() || origin.size()!=end.size() || prev.size()!=end.size())
       throw invalid_argument("empty or inconsistent product");
-    U n=width;
-    for (size_t i=0;i<end.size();++i) {
-      if (origin[i]>=end[i] || prev[i]<origin[i] || prev[i]>end[i] ||
-          end[i]-origin[i]>UINT64_MAX/n)
+    U n=width, k=width;
+    for (size_t a=end.size();a-->0;) {
+      if (origin[a]>=end[a] || prev[a]<origin[a] || prev[a]>end[a] ||
+          end[a]-origin[a]>UINT64_MAX/n)
         throw invalid_argument("invalid finite axis or product exceeds the site alphabet");
-      n*=end[i]-origin[i];
+      outer[a]=n;
+      inner[a]=k;
+      n*=end[a]-origin[a];
+      k*=prev[a]-origin[a];
     }
-    for (auto [a,w]:events)
-      if (a>=end.size() || !w) throw invalid_argument("invalid schedule event");
-    size = population(origin,end);
-  }
-
-  U population(const Index& lo, const Index& hi) const {
-    U outer=lanes, inner=lanes;
-    for (size_t a=0;a<lo.size();++a) {
-      outer*=hi[a]-lo[a];
-      inner*=lo[a]<prev[a] ? std::min(hi[a],prev[a])-lo[a] : 0;
-    }
-    return outer-inner;
+    size=n-k;
   }
 
   bool contains(const Index& x) const {
@@ -65,74 +54,72 @@ struct Frontier {
     return fresh;
   }
 
-  // The same counted binary split for rank, inverse and bounded blocks.
-  U split(Index& lo, Index& hi, size_t a, U w) const {
-    const U top=hi[a];
-    hi[a]=lo[a]+std::min(top-lo[a],w);
-    const U left=population(lo,hi);
-    hi[a]=top;
-    return left;
-  }
-
-  U rank(const Index& x, U lane) const {
+  U rank(const Index& x,U lane) const {
     if (!contains(x) || lane>=lanes) throw invalid_argument("address outside frontier");
-    Index lo=origin,hi=end;
-    U first=lane;
-    for (auto [a,w]:events) {
-      if (w>=hi[a]-lo[a]) continue;
-      if (x[a]<lo[a]+w) hi[a]=lo[a]+w;
-      else {
-        first+=split(lo,hi,a,w);
-        lo[a]+=w;
-      }
+    U j=lane;
+    bool overlap=true;
+    for (size_t a=0;a<x.size();++a) {
+      j+=(x[a]-origin[a])*outer[a];
+      if (overlap) j-=(std::min(x[a],prev[a])-origin[a])*inner[a];
+      overlap &= x[a]<prev[a];
     }
-    return first;
+    return j;
   }
 
   std::pair<Index,U> address(U ordinal) const {
     if (ordinal>=size) throw invalid_argument("site outside frontier");
-    Index lo=origin,hi=end;
-    for (auto [a,w]:events) {
-      if (w>=hi[a]-lo[a]) continue;
-      const U left=split(lo,hi,a,w);
-      if (ordinal<left) hi[a]=lo[a]+w;
-      else {
-        ordinal-=left;
-        lo[a]+=w;
+    Index x(end.size());
+    bool overlap=true;
+    for (size_t a=0;a<end.size();++a) {
+      const U stride=outer[a]-inner[a];
+      const U n=overlap ? (prev[a]-origin[a])*stride : 0;
+      if (ordinal<n) {
+        x[a]=origin[a]+ordinal/stride;
+        ordinal%=stride;
+      } else {
+        ordinal-=n;
+        x[a]=(overlap ? prev[a] : origin[a])+ordinal/outer[a];
+        ordinal%=outer[a];
+        overlap=false;
       }
     }
-    return {std::move(lo),ordinal};
+    return {std::move(x),ordinal};
   }
 
-  // Walk only intervals intersecting the acquisition strip. An inverse
-  // also skips entire empty subtrees. Each leaf is one typed location.
+  // There are at most two spans of equally sized child blocks per axis.
+  // Skip the excluded prefix, unrequested strips and unoccupied blocks.
   template<class Visitor>
-  void walk(Index& lo, Index& hi, size_t event, U first, U length,
-            Visitor& v) const {
-    if (!length || !v.visit(first,length)) return;
-    for (;event<events.size();++event) {
-      auto [a,w]=events[event];
-      U b=lo[a], e=hi[a];
-      if (w>=e-b) continue;
-      U mid=b+w;
-      hi[a]=mid;
-      const U left=population(lo,hi);
-      if (v.intersects(a,b,mid)) walk(lo,hi,event+1,first,left,v);
-      hi[a]=e;
-      lo[a]=mid;
-      if (v.intersects(a,mid,e)) walk(lo,hi,event+1,first+left,length-left,v);
-      lo[a]=b;
-      return;
-    }
-    v.leaf(lo,first,lanes);
+  void walk(Index& x,size_t a,U first,bool overlap,Visitor& v) const {
+    const U middle=overlap ? prev[a] : origin[a];
+    const U step=outer[a]-inner[a];
+    auto span=[&](U lo,U hi,U start,U width,bool inside) {
+      if (!width || lo>=hi) return;
+      const U base=lo;
+      if constexpr (requires {v.strip;}) {
+        lo=std::max(lo,v.strip.start[a]);
+        hi=std::min(hi,v.strip.stop[a]);
+      }
+      while (lo<hi) {
+        U offset=start+(lo-base)*width;
+        if constexpr (requires {v.cursor;}) {
+          if (!v.visit(offset,(hi-lo)*width)) break;
+          U skip=(v.source[v.cursor].site-offset)/width;
+          lo+=skip;
+          offset+=skip*width;
+        }
+        x[a]=lo++;
+        if (a+1==x.size()) v.leaf(x,offset,width);
+        else walk(x,a+1,offset,inside,v);
+      }
+    };
+    span(origin[a],middle,first,step,true);
+    span(middle,end[a],first+(middle-origin[a])*step,outer[a],false);
   }
 
   template<class Visitor>
   void run(Visitor& v) const {
-    Index lo=origin,hi=end;
-    for (size_t a=0;a<lo.size();++a)
-      if (!v.intersects(a,lo[a],hi[a])) return;
-    walk(lo,hi,0,0,size,v);
+    Index x(origin.size());
+    walk(x,0,0,true,v);
   }
 
   struct Occupied {
@@ -145,7 +132,7 @@ struct Frontier {
       }
       return cursor<source.size() && source[cursor].site-first<length;
     }
-    bool intersects(size_t,U,U) const { return true; }
+
   };
 
   struct Strip {
@@ -163,7 +150,7 @@ struct Frontier {
       }
       if (n!=count) throw invalid_argument("strip lane count");
     }
-    bool intersects(size_t a,U b,U e) const { return b<stop[a] && e>start[a]; }
+
     U offset(const Index& x) const {
       U j=0;
       for (size_t a=0;a<x.size();++a) j+=(x[a]-start[a])*stride[a];
@@ -175,8 +162,8 @@ struct Frontier {
     const Strip& strip;
     std::span<const I> data;
     List& out;
-    bool visit(U,U) const { return true; }
-    bool intersects(size_t a,U b,U e) const { return strip.intersects(a,b,e); }
+
+
     void leaf(const Index& x,U first,U width) {
       auto row=data.subspan(strip.offset(x),width);
       for (U j=0;j<width;++j) if (row[j]) out.push_back({first+j,row[j]});
@@ -186,7 +173,7 @@ struct Frontier {
   struct Scatter : Occupied {
     const Strip& strip;
     std::span<I> data;
-    bool intersects(size_t a,U b,U e) const { return strip.intersects(a,b,e); }
+
     void leaf(const Index& x,U first,U width) {
       U j=strip.offset(x);
       do {

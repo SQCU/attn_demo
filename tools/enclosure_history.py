@@ -51,7 +51,7 @@ def record(program, kind, code):
         doc, = receive(rx,p)
         restored.extend(doc.render())
         count += 1
-        digits += len(p.tokens)
+        digits += len(p.wire)
         octets += len(p.wire)
         start = stop
     list(rx.read(tx.finish().wire))

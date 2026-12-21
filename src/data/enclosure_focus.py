@@ -2,9 +2,7 @@
 from typing import NamedTuple
 
 from .enclosure_files import integer
-from .enclosure_media import DCT
-from .enclosure_pcm import PCM
-from .enclosure_video import Video
+
 
 
 class Beam(NamedTuple):
@@ -86,6 +84,9 @@ def _requests(p,info,beam):
 
 def restrict_file(doc,beam,*,base=0,drop=None):
     """Take the union with the shared coarse cut. Only occupied sites are visited."""
+    from .enclosure_media import DCT
+    from .enclosure_pcm import PCM
+    from .enclosure_video import Video
     if drop is not None and drop<0:
         raise ValueError("negative precision reduction")
     sound = info = None
@@ -104,7 +105,7 @@ def restrict_file(doc,beam,*,base=0,drop=None):
         case _:
             raise ValueError("a field or byte history is required")
     rows = []
-    for s,r in zip(doc.plan.sections,doc.payload,strict=True):
+    for s,r in zip(doc.sections,doc.payload,strict=True):
         if not r or (s.depth<=base and s.family not in ("stack","bytes")):
             rows.append(r)
         else:

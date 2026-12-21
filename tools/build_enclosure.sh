@@ -10,6 +10,16 @@ out=$(cd "$out" && pwd)
 build=$(mktemp -d "$cache/build.XXXXXX")
 trap 'rm -r -- "$build"' EXIT
 
+includes=$("$py" -c 'import sysconfig; print(sysconfig.get_path("include"))')
+binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.find_spec("pybind11") or u.find_spec("torch")).origin).parent / "include")')
+suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
+link="-shared"
+if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
+${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
+    -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" -o "$build/_enclosure$suffix"
+mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
+if [ "${2:-}" = --core ]; then exit 0; fi
+
 source_archive() {
     url="https://codeload.github.com/google/$1/tar.gz/$2"
     tgz="$cache/$1-$2.tgz"
@@ -28,17 +38,12 @@ br="$build/brunsli-$pin/c"
 bt="$build/brotli-1.2.0/c"
 (cd "$br/enc" && git apply --unidiff-zero "$root/src/data/jpeg_markers.patch")
 cd "$build"
-includes=$("$py" -c 'import sysconfig; print(sysconfig.get_path("include"))')
-binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.find_spec("pybind11") or u.find_spec("torch")).origin).parent / "include")')
-suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
-link="-shared"
-if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
 ${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c
 ${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" -I"$br/include" -I"$bt/include" \
-    "$root/src/data/jpeg_fields.cc" "$root/src/data/enclosure_module.cc" \
+    "$root/src/data/jpeg_fields.cc" \
     "$br"/enc/jpeg_data_reader.cc "$br"/enc/jpeg_huffman_decode.cc \
     "$br"/dec/jpeg_data_writer.cc "$br"/dec/state.cc \
     "$br"/common/constants.cc "$br"/common/platform.cc \
-    ./*.o -o "$build/_enclosure$suffix"
-mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
+    ./*.o -o "$build/_enclosure_jpeg$suffix"
+mv "$build/_enclosure_jpeg$suffix" "$out/_enclosure_jpeg$suffix"

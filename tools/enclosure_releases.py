@@ -28,12 +28,10 @@ def groups(n,seed,availability):
 
 
 def receive(receiver,publication):
-    """Switch transport in the middle of the release, including a partial digit."""
+    """Supply two fragments, including any pending variable-width integer."""
     split = len(publication.wire)//3
-    first = not receiver.started
     yield from receiver.read(publication.wire[:split])
-    used = receiver.current.position[0] - int(not first) if split else 0
-    yield from receiver.consume(memoryview(publication.tokens)[used:])
+    yield from receiver.read(memoryview(publication.wire)[split:])
 
 
 def visit(images,sound,count,options,writer,reader,replay):
@@ -59,7 +57,6 @@ def present(lengths,options):
     writer,reader,replay = ReleaseWriter(),ReleaseReader(),ReleaseWriter()
     visual,acoustic = sha256(),sha256()
     sites = passed = 0
-    digits = -1  # skip the single input-only start
     octets = 0
     headers = []
     with open(options.rgb,"rb") as images,open(options.pcm,"rb") as sound:
@@ -69,9 +66,8 @@ def present(lengths,options):
             acoustic.update(y)
             passed += exact
             sites += n
-            digits += len(p.tokens)
             octets += len(p.wire)
-            headers.append(p.header_digits)
+            headers.append(p.header_end)
             del p,x,y
         if images.read(1) or sound.read(1):
             raise ValueError("input extends past the declared release")
@@ -79,7 +75,7 @@ def present(lengths,options):
     list(reader.read(final.wire))
     print(f"releases={lengths} exact_and_canonical={passed}/{len(lengths)} "
           f"closed={reader.closed and replay.finish()==final}")
-    print(f"header_digits={headers} sites={sites} digits={digits+len(final.tokens)} "
+    print(f"metadata_bytes={headers} sites={sites} "
           f"wire={octets+len(final.wire)}")
     print("RGB",visual.hexdigest(),"PCM",acoustic.hexdigest(),flush=True)
 

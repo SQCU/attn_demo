@@ -11,11 +11,9 @@ from bisect import bisect_right
 from functools import lru_cache
 from typing import NamedTuple
 
-import torch
-
-from .dataset_service import cpu_tensor_byte_view
-from .enclosure import native
-from .finite_schedule import ScheduleCursor, dyadic_product_schedule
+def native():
+    import _enclosure
+    return _enclosure
 
 
 def signed_bin(rank):
@@ -152,6 +150,8 @@ class Product(NamedTuple):
     bounds: tuple[int,int]
     temporal: int = 0
     instance: int = 0
+    requires: tuple[int,...] = ()
+    encoding: str = "signed"
 
     @property
     def storage(self):
@@ -181,10 +181,8 @@ class Point(NamedTuple):
 
 
 @lru_cache(maxsize=1024)
-def _frontier(first,end,previous,temporal,width):
-    extents = torch.tensor([b-a for a,b in zip(first,end)],dtype=torch.int64)
-    schedule = dyadic_product_schedule(extents,temporal)
-    return native().Frontier(first,end,previous,ScheduleCursor(schedule).events,width)
+def _frontier(first,end,previous,width):
+    return native().Frontier(first,end,previous,width)
 
 
 class Section(NamedTuple):
@@ -194,6 +192,7 @@ class Section(NamedTuple):
     first: tuple
     end: tuple
     previous: tuple
+    local: int
 
     @property
     def family(self):
@@ -202,7 +201,7 @@ class Section(NamedTuple):
     @property
     def frontier(self):
         p = self.product
-        return _frontier(self.first,self.end,self.previous,p.temporal,
+        return _frontier(self.first,self.end,self.previous,
                          p.channels*len(p.components))
 
     @property
@@ -230,9 +229,13 @@ class Section(NamedTuple):
         for axis,(_,value) in zip(self.product.axes,point.coordinates,strict=True):
             x = axis.index(value)
             d = axis.depth(x)
-            parent = axis.parent(x) if d==self.depth else x
+            parent = axis.parent(x) if d==self.local else x
+            if axis.law=="chain" and x:
+                parent = x-1
             enclosing.append((axis.name,axis.ends[-1],axis.display(parent)))
-            if not d or d!=self.depth:
+            if axis.law=="chain" and x:
+                digit = "next"
+            elif not d or d!=self.local:
                 digit = None
             elif axis.law=="linked":
                 digit = x
@@ -245,14 +248,10 @@ class Section(NamedTuple):
             else:
                 digit = x&1
             branch.append((axis.name,d,digit))
-        parent = (point.family,point.instance,"scope" if not self.depth else "cell",tuple(enclosing))
+        parent = (point.family,point.instance,"scope" if not self.local else "cell",tuple(enclosing),
+                  self.product.requires)
         role = (tuple(branch),point.component,point.channel)
         return parent,role
-
-    def licensed(self,coordinates):
-        """Sparse obligations on a dynamically opened frontier."""
-        component, = self.product.components
-        return sorted((self.site(x,component,0),x) for x in coordinates)
 
     def site(self,coordinates,component,channel):
         p = self.product
@@ -270,7 +269,7 @@ class Order(NamedTuple):
         """Complete *joint* passes, including stages consisting only of omissions.
 
         A sparse release emits no row for an empty section. A cut can thus
-        retain its earlier offset. Never include the route to the next pass.
+        retain its earlier offset. All support is known at the first cut.
         """
         edges = iter(boundaries)
         previous = next(edges)
@@ -301,19 +300,42 @@ class Order(NamedTuple):
 @lru_cache(maxsize=128)
 def order(roots):
     """Stable root order is the order of the source declaration."""
-    sections = []
-    for p in roots:
-        if not 0<=p.temporal<=len(p.axes) or len(p.axes)==0:
+    sections,levels = [],[]
+    for ordinal,p in enumerate(roots):
+        if not p.axes or not 0<=p.temporal<=len(p.axes):
             raise ValueError("invalid temporal or total support rank")
-        if p.channels<=0 or not p.components or any(a.first>=a.last for a in p.axes):
-            raise ValueError("empty coefficient product")
-    for d in range(max((p.levels for p in roots),default=0)):
-        for ordinal,p in enumerate(roots):
-            first = tuple(a.first for a in p.axes)
+        if p.channels<=0 or not p.components or len(set(p.components))!=len(p.components):
+            raise ValueError("missing or duplicated lanes")
+        if len(set(a.name for a in p.axes))!=len(p.axes):
+            raise ValueError("duplicate coordinate name")
+        positive,negative = p.bounds
+        if not (0<=positive<1<<63 and 0<=negative<=1<<63):
+            raise ValueError("value outside the signed 64-bit domain")
+        if (p.encoding not in ("signed","observed","octet") or
+            (p.encoding=="octet" and p.bounds!=(127,128)) or
+            (p.encoding=="signed" and not positive+negative)):
+            raise ValueError("inconsistent scalar declaration")
+        if tuple(sorted(set(p.requires)))!=p.requires or any(i<0 or i>=ordinal for i in p.requires):
+            raise ValueError("prerequisites must be increasing, earlier root ordinals")
+        for a in p.axes:
+            if (not a.ends or not 0<=a.first<a.last<=a.ends[-1] or
+                any(x>=y for x,y in zip((0,)+a.ends,a.ends))):
+                raise ValueError("invalid closure extent")
+            if a.law=="linked":
+                if Axis.linked(a.name,a.links).ends!=a.ends:
+                    raise ValueError("links disagree with levels")
+            elif a.links or a.law not in ("band","fold","tree","fixed","signed","chain"):
+                raise ValueError("unknown closure declaration")
+        base = 1+max((levels[i] for i in p.requires),default=-1)
+        first = tuple(a.first for a in p.axes)
+        previous = first
+        for d in range(p.levels):
             end = tuple(a.end(d) for a in p.axes)
-            previous = tuple(a.end(d-1) for a in p.axes) if d else first
             if end!=previous and all(a<b for a,b in zip(first,end)):
-                sections.append(Section(d,ordinal,p,first,end,previous))
+                sections.append(Section(base+d,ordinal,p,first,end,previous,d))
+            previous = end
+        levels.append(sections[-1].depth)
+    sections.sort(key=lambda s:(s.depth,s.ordinal))
     return Order(roots,tuple(sections))
 
 
@@ -335,6 +357,8 @@ class Transfer:
 
     def strip(self,product,origin,values):
         """The last dimensions must be exactly (orientation, channel)."""
+        import torch
+        from .dataset_service import cpu_tensor_byte_view
         shape = tuple(values.shape)
         if (values.dtype!=torch.int64 or len(shape)!=len(product.axes)+2 or
             shape[-2:]!=product.storage[-2:] or any(

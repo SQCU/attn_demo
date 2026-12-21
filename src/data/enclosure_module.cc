@@ -1,5 +1,5 @@
 // Python coordinates whole observations. No callback, container conversion
-// or interpreter lock for a digit walk, a sparse row traversal or JPEG I/O.
+// or interpreter lock for a digit walk, a sparse row traversal or transfer.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <cstring>
@@ -10,7 +10,7 @@ namespace py = pybind11;
 using namespace enclosure;
 using Unlock = py::gil_scoped_release;
 
-void bind_jpeg(py::module_&);
+
 
 namespace {
 // Compare occupied sites in one public section. Never visit the complement
@@ -47,6 +47,9 @@ Rows relation(py::buffer data) {
   auto result = std::make_shared<Relation>();
   result->entries.resize(input.size()/sizeof(Entry));
   if (!input.empty()) std::memcpy(result->entries.data(),input.data(),input.size());
+  auto earlier=[](Entry a, Entry b){ return a.site<b.site; };
+  if (!std::is_sorted(result->entries.begin(),result->entries.end(),earlier))
+    std::sort(result->entries.begin(),result->entries.end(),earlier);
   return result;
 }
 
@@ -115,7 +118,7 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("finish",&Collector::finish,py::call_guard<Unlock>());
 
   py::class_<Frontier>(m,"Frontier")
-    .def(py::init<Index,Index,Index,std::vector<Frontier::Event>,U>())
+    .def(py::init<Index,Index,Index,U>())
     .def_readonly("size",&Frontier::size)
     .def("rank",&Frontier::rank)
     .def("address",&Frontier::address)
@@ -155,25 +158,17 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("coefficient_matches",[](const Session& io,py::buffer left,py::buffer right,
                                   size_t header,bool shared_history) {
       auto x=left.request(),y=right.request();
-      auto a=view<uint16_t>(x),b=view<uint16_t>(y);
+      auto a=view<uint8_t>(x),b=view<uint8_t>(y);
       if (header>a.size() || header>b.size()) throw invalid_argument("header exceeds input");
       Unlock unlock;
       Neighborhoods result(io.shape,a,b,header,shared_history);
       return std::make_tuple(result.prefix,std::move(result.counts),std::move(result.examples));
     })
-    .def("ask",[](Session& io, unsigned role, U n, U proposed){
-      io.run(io.choice(Role(role),n,proposed));
-    },py::call_guard<Unlock>())
-    .def("metadata",[](Session& io, Headers inherited, std::vector<U> limits,
-                       Headers proposed){
-      io.base = std::move(inherited);
-      io.limits = std::move(limits);
-      io.fields = std::move(proposed);
-      io.run(metadata(io,io.base,io.limits,io.fields));
-    },py::call_guard<Unlock>())
-    .def("literal",[](Session& io, U n, Bytes text){
-      io.text = std::move(text);
-      io.run(literal(io,n,io.text));
+    .def("envelope",[](Session& io,bool first,Headers base,Headers fields,bool closed){
+      io.closed = closed;
+      io.base = std::move(base);
+      io.fields = std::move(fields);
+      io.run(io.envelope(first));
     },py::call_guard<Unlock>())
     .def("sections",[](Session& io, Shape shape, Sections rows){
       io.shape = std::move(shape);
@@ -182,42 +177,29 @@ PYBIND11_MODULE(_enclosure, m) {
       io.run(io.body());
     },py::call_guard<Unlock>())
     .def("read",&feed<uint8_t,&Cursor::read>)
-    .def("consume",&feed<uint16_t,&Cursor::consume>)
-    .def("cut",&Session::cut)
     .def_readwrite("recent",&Session::recent)
     .def("take_trace",[](Session& io){ return std::exchange(io.trace,{}); })
-    .def_property_readonly("legal",&Session::legal)
     .def_property_readonly("ready",&Session::ready)
     .def_property_readonly("fields",&fields)
-    .def_property_readonly("text",[](const Session& io){ return py::bytes(io.text); })
-    .def_property_readonly("position",[](const Session& io){
-      return std::make_pair(io.id_count,io.octets);
+    .def_readonly("octets",&Session::octets)
+    .def_readonly("closed",&Session::closed)
+    .def_readonly("meta_end",&Session::meta_end)
+    .def_readonly("support_end",&Session::support_end)
+    .def("runs",[](const Session& io,size_t section) {
+      std::vector<std::pair<U,U>> spans;
+      for (auto r : io.masks.at(section).runs) spans.emplace_back(r.first,r.stop());
+      return spans;
     })
     .def_property_readonly("wire",[](const Session& io){
       if (!io.retain) throw invalid_argument("reader did not retain the spelling");
       return py::bytes(io.wire);
-    })
-    .def("tokens",[](const Session& io, size_t start){
-      if (!io.retain) throw invalid_argument("reader did not retain the spelling");
-      if (start > io.ids.size()) throw invalid_argument("token offset");
-      auto out = py::module_::import("array").attr("array")("H");
-      // array.frombytes copies synchronously. No borrowed view escapes this call.
-      out.attr("frombytes")(py::memoryview::from_memory(
-        static_cast<const void*>(io.ids.data()+start),2*(io.ids.size()-start)));
-      return out;
     })
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
     .def_readwrite("trace_limit",&Session::trace_limit)
     .def_readwrite("trace_last",&Session::trace_last)
     .def_readonly("trace",&Session::trace)
-    .def_readonly("header_counts",&Session::header_counts)
-    .def_readonly("answer",&Session::answer)
-    .def_readonly("bits",&Session::bits)
-    .def_readonly("steps",&Session::questions)
-    .def_readonly("implied",&Session::forced)
-    .def_readonly("available",&Session::available);
+    .def_readonly("header_counts",&Session::header_counts);
   m.def("byte_changes",&byte_changes);
   m.def("restore_bytes",&restore_bytes);
-  bind_jpeg(m);
 }

@@ -1,10 +1,11 @@
 """Encode, inspect, or synthesize a file. "-" is stdin or stdout."""
 from argparse import ArgumentParser
-from hashlib import sha256
+from contextlib import nullcontext
 from pathlib import Path
 import sys
 
-from src.data.header import (Beam, LIVE_BOS, ReleaseReader, analyze_file, coefficient_events,
+from src.data.header import (Beam, analyze_file, coefficient_events, deserialize_many, frame_parts,
+                             parse_frames, serialize_many,
                              decode_tokens, engram_keys, file_prefix, file_reader, jpeg_preview,
                              restrict_file)
 
@@ -21,16 +22,27 @@ def save(path, data):
 
 
 def summary(doc, encoded):
-    header = next(c for c in encoded.cuts if c.kind == "header")
     counts = encoded.header_counts
     print(f"  changed {counts.changed}/{counts.fields} header fields,"
           f" {counts.edits}/{counts.octets} octet exceptions,"
           f" {counts.resized} extents",file=sys.stderr)
-    print(f"{doc.kind} header {header.ids-1} digits / {header.octets} B,"
-          f" total {encoded.cuts[-1].ids-1} digits / {encoded.cuts[-1].octets} B,"
-          f" {encoded.steps} choices, {encoded.implied} forced",file=sys.stderr)
-    if isinstance(doc.payload,tuple):
-        print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
+    print(f"{doc.kind} metadata support ends at {encoded.metadata_support_end},"
+          f" metadata at {encoded.header_end}, support at {encoded.support_end},"
+          f" publication at {encoded.position} bytes",file=sys.stderr)
+    print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
+
+
+def transcode(args):
+    source = nullcontext(sys.stdin.buffer) if args.source=="-" else open(args.source,"rb")
+    output = nullcontext(sys.stdout.buffer) if args.output=="-" else open(args.output,"wb")
+    with source as src, output as dst:
+        if args.action=="pack":
+            for chunk in serialize_many(parse_frames(src)):
+                dst.write(chunk)
+        else:
+            for doc in deserialize_many(iter(lambda:src.read1(65536),b"")):
+                for chunk in frame_parts(doc):
+                    dst.write(chunk)
 
 
 def source_options(p):
@@ -80,12 +92,14 @@ def main():
     enc.add_argument("kind")
     enc.add_argument("source")
     enc.add_argument("output")
-    enc.add_argument("--wire")
+    for action in ("pack","unpack"):
+        p = cmd.add_parser(action,help="convert between declared source frames and wire bytes")
+        p.add_argument("source")
+        p.add_argument("output")
     source_options(enc)
     for action in ("decode","inspect"):
         p = cmd.add_parser(action)
         p.add_argument("source")
-        p.add_argument("--wire",action="store_true")
         p.add_argument("--jpeg-preview",action="store_true",
                        help="use a new sequential display scan for a projected JPEG")
         if action == "decode":
@@ -97,42 +111,32 @@ def main():
         else:
             p.add_argument("--events",type=int,default=1,help="examples per occupied section")
             p.add_argument("--keys",action="store_true",help="show serial, enclosing and mixed operands")
-    prefix = cmd.add_parser("prefix",help="read a literal byte or ID prefix, without a completion seal")
+    prefix = cmd.add_parser("prefix",help="read a literal byte prefix, without a completion seal")
     prefix.add_argument("source")
     prefix.add_argument("output",nargs="?",help="write the inherited field or display JPEG")
-    prefix.add_argument("--wire",action="store_true")
-    prefix.add_argument("--release",action="store_true",help="the prefix of a first live or AOT release")
     args = cli.parse_args()
+    if args.action in ("pack","unpack"):
+        return transcode(args)
     data = load(args.source)
     if args.action == "encode":
         doc = analyze_file(data,args.kind,**parameters(args))
         encoded = doc.encode()
         summary(doc,encoded)
-        save(args.output,memoryview(encoded.tokens).cast("B"))
-        if args.wire:
-            save(args.wire,encoded.wire)
+        save(args.output,encoded.wire)
         return
     if args.action=="prefix":
-        reader = ReleaseReader().current if args.release else file_reader(retain=False)
-        if args.wire:
-            reader.read(data)
-        else:
-            tape = memoryview(data).cast("H")
-            if not tape or tape[0]!=LIVE_BOS:
-                raise ValueError("missing start token")
-            reader.consume(tape,1)
+        reader = file_reader(retain=False).read(data)
         view = file_prefix(reader)
-        print(view.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
-        if isinstance(view.visible,dict):
-            print("pending ports",view.pending_ports(),file=sys.stderr)
+        print(view.header.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
+        for i,s in enumerate(view.header.sections):
+            spans = reader.runs(i)
+            if spans:
+                print(s.label,"runs",len(spans),"first",spans[:4],file=sys.stderr)
         if args.output:
             doc = view.baseline()
             save(args.output,jpeg_preview(doc) if doc.kind=="jpeg" else doc.render())
         return
-    if args.wire:
-        doc = file_reader(retain=False).read(data).complete()
-    else:
-        doc = decode_tokens(memoryview(data).cast("H"))
+    doc = decode_tokens(data)
     if args.action == "decode":
         if beam:=request(args):
             doc = restrict_file(doc,beam,base=args.base,drop=args.drop)
@@ -143,16 +147,14 @@ def main():
     encoded = doc.encode(trace=args.events)
     summary(doc,encoded)
     for c in encoded.cuts:
-        print(f"  {c.kind}  {c.ids-1} digits  {c.octets} bytes")
-    tokens = encoded.tokens
+        print(f"  {c.kind}  {c.octets} bytes")
+    tokens = encoded.wire
     for e,label in coefficient_events(doc,encoded):
         print(f"  tokens[{e.start}:{e.stop}] {list(tokens[e.start:e.stop])}  {label} = {e.value}")
     if args.keys:
         for e,k in engram_keys(encoded):
             print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")
-    print("canonical", data == (encoded.wire if args.wire else tokens.tobytes()))
-    data = jpeg_preview(doc) if args.jpeg_preview else doc.render()
-    print("synthesis SHA256",sha256(data).hexdigest())
+    print("canonical",data==tokens)
 
 
 if __name__ == "__main__":

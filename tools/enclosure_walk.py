@@ -1,28 +1,8 @@
-"""Display the bidirectional walks in docs/metadata-bidirectional-ocaml.md."""
-from functools import partial
+"""Show a declared billion-site domain and two physical guest layouts."""
 from struct import pack
-
-from src.data.header import (
-    EnclosureReader, analyze_file, decode_tokens, instructions, records, sibling_facts, siblings,
-)
+from src.data.header import analyze_file, decode_tokens, file_reader
 from src.data.live_guest.wire import Op, Step, Program
 from tools.enclosure_observe import observe
-
-
-def walk(title, grammar, facts):
-    written = EnclosureReader(grammar()).write(facts)
-    print(f"{title}    {written.wire.hex(' ')}")
-    print(f"  {written.steps} choices, {written.implied} forced, {len(written.tokens)-1} digits")
-    read = EnclosureReader(grammar())
-    for b in written.wire:
-        read.read(bytes((b,)))
-        if read.pending:
-            print(f"  after {b:02x} waiting at {read.question.path} "
-                  f"with {read.available} bits of the next digit")
-    generated = EnclosureReader(grammar()).consume(written.tokens[1:])
-    print(f"  decoded {generated.complete()}")
-    print(f"  byte and digit readings agree {read.complete() == generated.complete()}  "
-          f"re-encoded digits agree {EnclosureReader(grammar()).write(read.complete()).tokens == written.tokens}")
 
 
 def example():
@@ -32,22 +12,18 @@ def example():
 
 
 def main():
-    facts = sibling_facts({(2,1,0):0xA3, (2,1,3):0xAD})
-    walk("sibling pair", partial(siblings,10), facts)
-    route = {k:facts[k] for k in ("first","second","pair")}
-    walk("shared route", partial(siblings,10,route), facts)
-    walk("metadata binds value range", partial(records,6),
-         {1:dict(fields={},value=0),4:dict(fields={0:1},value=6)})
     guest = example()
-    walk("ordered arithmetic program", partial(instructions,2,arithmetic=True),guest.rows)
     observe(guest.implicit(),"in01")
     observe(guest.explicit(),"ex01")
     data = b"".join(pack("<Qq",j,v) for j,v in ((0,3),(1,-1),(5,-2),(6,1)))
     doc = analyze_file(data,"coefficients",sites=10**9)
     encoded = doc.encode()
-    body = encoded.tokens[encoded.cuts[0].ids:]
-    print("one billion sites, joint body digits",list(body),
-          "exact",decode_tokens(encoded.tokens).render()==data)
+    data_only = encoded.wire
+    receiver = file_reader().read(data_only[:encoded.support_end])
+    print("one billion sites, support",receiver.runs(0),
+          "support bytes",data_only[encoded.header_end:encoded.support_end].hex(" "),
+          "values",data_only[encoded.support_end:].hex(" "),
+          "exact",decode_tokens(data_only).render()==data)
     observe(data,"coefficients",sites=10**9)
 
 
