@@ -94,3 +94,7 @@ Follow-up on the shared representation.
 ## Q14 · One representation for selective detail and Engram
 
 > okay. what are we missing for the basic topic of unifying all of the related work in attn_demo and the earlier engram compatibility architecture questions wrt all of the interesting-topics-for-tokenization: images, audio, image-motion, bytecode, s.t. the same functional code is being used for representing all of these topics, e.g. allowing bricken beam representations of audio (all coarse details except for some specific 'stft quadtree' are represented in minimal detail) or images (something like a progressive jpg where only specific quadtree coordinates and their containers are assigned anything but the minimal coefficient representation in pathces or codes)?
+
+## Q15 · A bidirectional reader and writer
+
+> "The central missing artifact is a single bidirectional reader and writer" okay try writing this up as pseudocode for AML or ocaml before thinking about it in terms so crass as the pythonic

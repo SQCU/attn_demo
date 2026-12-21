@@ -10,6 +10,12 @@ or schedule implementation work.
 
 ## Where to resume
 
+For [Q15](metadata-access-SPEC.md#q15--a-bidirectional-reader-and-writer),
+read the [OCaml description](metadata-bidirectional-ocaml.md).
+The [beam](metadata-bidirectional-ocaml.md#the-two-byte-beam), [sparse fields](metadata-bidirectional-ocaml.md#sparse-metadata-and-sparse-values-use-the-same-loop)
+and [arithmetic program](metadata-bidirectional-ocaml.md#a-bytecode-grammar-with-the-same-interpreter)
+all use the same typed interpreter. The examples are pseudocode.
+
 For [Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram),
 start with [one beam down to the bits](metadata-beams-and-engram.md#one-beam-down-to-the-bits).
 Follow [the same two bytes in four readers](metadata-beams-and-engram.md#the-same-two-bytes-in-four-readers)
@@ -50,6 +56,7 @@ may still be needed to reach descendants of a connector with no amplitude.
 | [Q12](metadata-access-SPEC.md#q12--availability-and-levels-of-detail-in-bytecode) | [One grammar](metadata-streaming-and-bytecode.md#one-grammar-also-suffices) allows an effect or its construction to arrive first. [Nesting of exact views](metadata-streaming-and-bytecode.md#which-cuts-can-coexist) limits which cuts can coexist. | Which register, outlet, trap or layout observations belong at each level? What summaries preserve them economically? |
 | [Q13](metadata-access-SPEC.md#q13--ragged-arrivals) | [Ragged arrival sizes](metadata-streaming-and-bytecode.md#how-often-can-a-whole-span-be-seen-at-once) change the opportunity to commit a whole observation. [Joining summaries](metadata-streaming-and-bytecode.md#what-can-be-joined-after-a-release) requires enough retained information. | Which support, scale and header facts are decidable by each actual release deadline? |
 | [Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram) | [Output dependencies and address closure](metadata-beams-and-engram.md#two-closures-precede-emission) separate what influences an answer from how to reach it. [Engram suffixes](metadata-beams-and-engram.md#conditional-memory) can change under omission at fixed logical addresses. | Which baseline and precision rules are recoverable at each cut? Which request facts also need to appear in model context? |
+| [Q15](metadata-access-SPEC.md#q15--a-bidirectional-reader-and-writer) | [One interpreter](metadata-bidirectional-ocaml.md#one-interpreter) takes the same continuation in both directions. [The inverse law](metadata-bidirectional-ocaml.md#why-one-program-is-enough) applies to the selected observations. | Which contextual domains can be ranked cheaply? Which publication cuts preserve every fact needed when the current arrival expires? |
 
 ## Three distinctions to retain across revisions
 

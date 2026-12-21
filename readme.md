@@ -49,6 +49,8 @@ coefficient and offset observations survive literal tail cuts.
 The [selective detail analysis](docs/metadata-beams-and-engram.md)
 traces two requests through sparse placement, typed values and Engram
 addresses for images, audio, motion and bytecode.
+The [OCaml pseudocode](docs/metadata-bidirectional-ocaml.md)
+expresses reading and writing with one typed program.
 The [reading map](docs/metadata-access-AGENDA.md)
 connects the user questions, historical methods, closed-form costs and
 separate vocabulary analysis. These are research notes alongside the

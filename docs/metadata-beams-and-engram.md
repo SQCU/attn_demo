@@ -364,6 +364,9 @@ coefficient readers do not accept `94 3d` by themselves.
 
 ## One shared operation
 
+The [OCaml pseudocode](metadata-bidirectional-ocaml.md) gives the
+bidirectional interpreter and [walks this example in both directions](metadata-bidirectional-ocaml.md#walk-both-directions).
+
 The common work is to interpret a choice in an inherited environment.
 A source declares the geometry or ports, availability, address order,
 type and range of each field, how to derive any forced fields, and
