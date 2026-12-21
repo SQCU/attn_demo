@@ -28,9 +28,11 @@ theorem split_scalar {s : Scalar} {x y : Coeff} {u v : Tape}
     (e : emit s x ++ u = emit s y ++ v) : x = y ∧ u = v := by
   cases s with
   | octet =>
-    cases x <;> cases y <;> simp [emit,raw,allowed,legal] at * <;> omega
+    simp only [emit,List.cons_append,List.nil_append,List.cons.injEq] at e
+    refine ⟨?_,e.2⟩
+    have h := e.1
+    cases x <;> cases y <;> simp [raw,allowed,legal] at hx hy h ⊢ <;> omega
   | coeff p m o =>
-    have a : Fin (width p m o) := ⟨rank p m o x, rank_in_range hx⟩
     obtain ⟨eq,t⟩ := split_send (mode:=.rank 0) (i:=⟨_,rank_in_range hx⟩)
       (j:=⟨_,rank_in_range hy⟩) e
     have r : rank p m o x = rank p m o y := congrArg Fin.val eq
@@ -83,20 +85,20 @@ theorem split_values {s : Scalar} {xs ys : Rows} {u v : Tape}
 def ready (n : Nat) (s : Scalar) (xs : Rows) :=
   Inside 0 n (xs.map Prod.fst) ∧ ∀ x ∈ xs, allowed s x.2
 
-def section (n : Nat) (s : Scalar) (xs : Rows) :=
+def sectionBytes (n : Nat) (s : Scalar) (xs : Rows) :=
   placement n (xs.map Prod.fst) ++ values s xs
 
 theorem split_section {n : Nat} {s : Scalar} {xs ys : Rows} {u v : Tape}
     (hx : ready n s xs) (hy : ready n s ys)
-    (e : section n s xs ++ u = section n s ys ++ v) :
+    (e : sectionBytes n s xs ++ u = sectionBytes n s ys ++ v) :
     xs = ys ∧ u = v := by
-  simp only [section,List.append_assoc] at e
+  simp only [sectionBytes,List.append_assoc] at e
   obtain ⟨same,t⟩ := split_placement hx.1 hy.1 e
   exact split_values hx.2 hy.2 same t
 
 theorem physical_pairs {n : Nat} {s : Scalar} {xs ys : Rows}
     (unique : Functional xs) (hx : ready n s (normalize xs)) (hy : ready n s (normalize ys)) :
-    section n s (normalize xs) = section n s (normalize ys) ↔ xs.Perm ys := by
+    sectionBytes n s (normalize xs) = sectionBytes n s (normalize ys) ↔ xs.Perm ys := by
   rw [← permutation_iff unique]
   exact ⟨fun h => (split_section hx hy (u:=[]) (v:=[]) (by rw [h])).1,
     fun h => by rw [h]⟩
