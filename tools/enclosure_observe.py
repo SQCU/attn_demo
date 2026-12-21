@@ -74,6 +74,10 @@ def show_beam(data,doc,beam,base,drop):
             selected = delta[:,a:c,b:d]
             print(f"changed image lanes={int(selected.sum())}/{selected.numel()} "
                   f"all={int(delta.sum())}/{delta.numel()}")
+        for lo,hi in beam.motion:
+            local = delta[lo:hi]
+            print(f"changed motion lanes={int(local.sum())}/{local.numel()} "
+                  f"all={int(delta.sum())}/{delta.numel()}")
         data,raw = data[info.pixels:],raw[info.pixels:]
     if doc.kind == "wav":
         pcm,_,data = wave_parts(data)
@@ -147,6 +151,7 @@ def main():
     p.add_argument("--jpeg",choices=("default","comment","progressive","gray","restart"))
     p.add_argument("--canonical-wave",action="store_true")
     p.add_argument("--rectangle",type=int,nargs=4,action="append",default=[])
+    p.add_argument("--motion",type=int,nargs=2,action="append",default=[])
     p.add_argument("--sound",type=int,nargs=2,action="append",default=[])
     p.add_argument("--base",type=int,default=0)
     p.add_argument("--drop",type=int)
@@ -158,8 +163,9 @@ def main():
     if args.canonical_wave:
         data = wave_export(data)
     beam = None
-    if args.rectangle or args.sound:
-        beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),sound=tuple(map(tuple,args.sound)))
+    if args.rectangle or args.motion or args.sound:
+        beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),motion=tuple(map(tuple,args.motion)),
+                    sound=tuple(map(tuple,args.sound)))
     observe(data,args.kind,beam=beam,base=args.base,drop=args.drop,**parameters(args))
 
 

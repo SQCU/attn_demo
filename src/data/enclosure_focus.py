@@ -1,6 +1,5 @@
 """Pull an observation back to products of intervals in the public plan."""
 from typing import NamedTuple
-import torch
 
 from .enclosure_files import integer
 from .enclosure_media import DCT
@@ -20,23 +19,6 @@ class Beam(NamedTuple):
     bands: tuple = ()
     text: tuple = ()
     snapshots: tuple = ()
-
-
-def haar_support(coordinates,n):
-    """Packed detail i combines two adjacent live children. An odd tail
-    carries its old support until the first fold in which it is paired.
-    """
-    lower = torch.zeros_like(coordinates)
-    upper = torch.full_like(coordinates,n)
-    span,extent = 2,n
-    while extent > 1:
-        mid = (extent+1)//2
-        inside = (coordinates>=mid) & (coordinates<extent)
-        left = (coordinates-mid)*span
-        lower = torch.where(inside,left,lower)
-        upper = torch.where(inside,(left+span).clamp_max(n),upper)
-        span,extent = 2*span,mid
-    return lower,upper
 
 
 def _region(p,**limits):

@@ -91,7 +91,7 @@ from .enclosure_files import (
     tokenize, decode_tokens, detokenize, video_fields, ReleaseReader, ReleaseWriter,
     coefficient_events, coefficient_matches, instructions, engram_keys, Neighborhood, jpeg_preview,
 )
-from .enclosure_focus import Beam, haar_support, restrict_file
+from .enclosure_focus import Beam, restrict_file
 from .enclosure_order import Axis, Point, Product, order
 from .enclosure_pcm import PCM, wave_parts
 from .enclosure_video import Video
@@ -480,7 +480,7 @@ __all__ = [
     "Ask", "Next", "EnclosureReader", "changes", "siblings", "sibling_facts", "records",
     "instructions", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
-    "restrict_file", "haar_support", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
+    "restrict_file", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
     "coefficient_events", "coefficient_matches", "engram_keys", "Neighborhood", "jpeg_preview",
     "Beam", "Axis", "Point", "Product", "order",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",

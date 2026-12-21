@@ -61,6 +61,7 @@ def measure(root,scene):
     published = ReleaseWriter().publish(full)
     raw = memoryview(published.wire)
     ids = memoryview(published.tokens)
+    del published
     rgb = torch.from_file(str(root/"recovered.rgb"),dtype=torch.uint8,size=FRAMES*WIDTH*HEIGHT*3)
     pcm = torch.from_file(str(root/"recovered.s16"),dtype=torch.uint8,size=FRAMES*STEP*4)
     plan = full.plan
@@ -110,26 +111,28 @@ def measure(root,scene):
         list(view.read(raw[start:]))
         chart(observations,scene,full,cursor,ids)
         print("resumed",cursor.complete()==full,flush=True)
-        del view
+        del view,raw,full
+        full = cursor.complete()
         # A temporal beam independent of the spatial beams in the atlas.
         # Neither endpoint is a window or power-of-two boundary.
         lo,hi = 53,91
         beam = Beam(motion=((lo,hi),),sound=((0,FRAMES*STEP),))
         reduced = restrict_file(full,beam,base=0)
-        other = ReleaseWriter().publish(reduced)
-        del reduced
+        other = ReleaseWriter().publish(reduced).tokens
+        del reduced,full
         rx = ReleaseReader()
         partial = rx.current
-        recovered, = rx.consume(other.tokens)
-        agreement,counts,_ = coefficient_matches(cursor,partial,ids,other.tokens,shared_history=True)
+        recovered, = rx.consume(other)
+        agreement,counts,_ = coefficient_matches(cursor,partial,ids,other,shared_history=True)
         joined = table(stack,d/"common.tsv","scene family stage "+" ".join(COUNTS))
         for s,row in zip(plan.sections,counts,strict=True):
             joined.writerow((scene,s.family,s.depth,*row))
+        del cursor,partial,rx,ids
         image,sound = video_fields(recovered)
         delta = errors(rgb,image,3)
         playable(d,"time",image,sound)
         timeline = table(stack,d/"time.tsv","scene lo hi ids prefix before inside after audio")
-        timeline.writerow((scene,lo,hi,len(other.tokens)-1,agreement,int(delta[:lo].sum()),
+        timeline.writerow((scene,lo,hi,len(other)-1,agreement,int(delta[:lo].sum()),
                            int(delta[lo:hi].sum()),int(delta[hi:].sum()),int(errors(pcm,sound,4).sum())))
         print("time",lo,hi,agreement,int(delta[lo:hi].sum()),int(delta.sum()),flush=True)
 

@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 import torch
 
-from src.data.header import haar_support
+from src.data.header import Axis
 from .subjects import FRAMES, HEIGHT, SCENES, SELECTIONS, WIDTH
 from .measure import jpeg, mapped
 
@@ -88,7 +88,7 @@ def browser_tables(root):
                 # Store as quoted lines so no file access is needed in the UI.
                 text = (base/(tag+".tsv")).read_text()
                 if tag.endswith(".events"):
-                    for y,x in re.findall(r"Haar\(y,x\)=\((\d+),(\d+)\)",text):
+                    for y,x in re.findall(r" y (\d+) x (\d+)",text):
                         axes[0].add(int(y))
                         axes[1].add(int(x))
                 out.write(f"{tag!r}:{text!r},\n")
@@ -96,9 +96,8 @@ def browser_tables(root):
         out.write("]\n")
         supports = []
         for sites,extent in zip(axes,(HEIGHT,WIDTH)):
-            sites = sorted(sites)
-            edges = torch.stack(haar_support(torch.tensor(sites),extent),1)
-            supports.append(dict(zip(sites,edges.tolist())))
+            axis = Axis.folded("space",extent)
+            supports.append({i:list(axis.support(i)) for i in sorted(sites)})
         out.write(f"const traceBounds = {supports}\n")
 
 

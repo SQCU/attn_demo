@@ -24,7 +24,7 @@ fi
     -map 0:v -pix_fmt rgb24 -f rawvideo "$out/recovered.rgb" \
     -map 0:a -f s16le "$out/recovered.s16"
 "$PY" -m tools.closure_atlas.encode "$n" "$out/recovered.rgb" "$out/recovered.s16" \
-    "$out/pub" "$@" > "$out/encode.log"
+    "$out/pub" --availability "${AVAILABILITY:-aot}" "$@" > "$out/encode.log"
 tail -1 "$out/encode.log"
 d=$out/decoded
 for key in full a b both; do
@@ -35,7 +35,9 @@ for key in full a b; do
     "$PY" -m tools.closure_atlas.decode "$out/pub/$key.u16.gz" "$d/$key" > "$d/$key.log"
     tail -1 "$d/$key.log"
 done
-"$PY" -m tools.closure_atlas.first "$out"
+if [ "${AVAILABILITY:-aot}" != aot ]; then
+    "$PY" -m tools.closure_atlas.first "$out"
+fi
 sh tools/closure_atlas/players.sh "$d" > "$out/players.log"
 if [ "$#" -gt 0 ]; then
     set -- --from-container

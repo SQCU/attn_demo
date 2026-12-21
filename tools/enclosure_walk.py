@@ -25,6 +25,12 @@ def walk(title, grammar, facts):
           f"re-encoded digits agree {EnclosureReader(grammar()).write(read.complete()).tokens == written.tokens}")
 
 
+def example():
+    tree = {1:Step(Op.DIFF,0,3), 2:Step(Op.SUM,0,3), 3:Step(Op.ADD,1),
+            4:Step(Op.ADD,3), 5:Step(Op.MUL,2)}
+    return Program(-7,9,tree)
+
+
 def main():
     facts = sibling_facts({(2,1,0):0xA3, (2,1,3):0xAD})
     walk("sibling pair", partial(siblings,10), facts)
@@ -32,10 +38,8 @@ def main():
     walk("shared route", partial(siblings,10,route), facts)
     walk("metadata binds value range", partial(records,6),
          {1:dict(fields={},value=0),4:dict(fields={0:1},value=6)})
-    tree = {1:Step(Op.DIFF,0,3), 2:Step(Op.SUM,0,3), 3:Step(Op.ADD,1),
-            4:Step(Op.ADD,3), 5:Step(Op.MUL,2)}
-    walk("ordered arithmetic program", partial(instructions,2,arithmetic=True),tree)
-    guest = Program(-7,9,tree)
+    guest = example()
+    walk("ordered arithmetic program", partial(instructions,2,arithmetic=True),guest.rows)
     observe(guest.implicit(),"in01")
     observe(guest.explicit(),"ex01")
     data = b"".join(pack("<Qq",j,v) for j,v in ((0,3),(1,-1),(5,-2),(6,1)))

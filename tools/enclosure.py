@@ -4,7 +4,8 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from src.data.header import analyze_file, coefficient_events, decode_tokens, file_reader, jpeg_preview
+from src.data.header import (LIVE_BOS, ReleaseReader, analyze_file, coefficient_events,
+                             decode_tokens, engram_keys, file_prefix, file_reader, jpeg_preview)
 
 
 def load(path):
@@ -67,10 +68,19 @@ def main():
         p.add_argument("--wire",action="store_true")
         if action == "decode":
             p.add_argument("output")
+            p.add_argument("--through",type=int,help="retain all roots through this refinement")
+            p.add_argument("--family",action="append",
+                           help="keep this field in the original geometry, e.g. M for motion")
             p.add_argument("--jpeg-preview",action="store_true",
                            help="use a new sequential display scan for a projected JPEG")
         else:
             p.add_argument("--events",type=int,default=1,help="examples per occupied section")
+            p.add_argument("--keys",action="store_true",help="show serial, enclosing and mixed operands")
+    prefix = cmd.add_parser("prefix",help="read a literal byte or ID prefix, without a completion seal")
+    prefix.add_argument("source")
+    prefix.add_argument("output",nargs="?",help="write the inherited field or display JPEG")
+    prefix.add_argument("--wire",action="store_true")
+    prefix.add_argument("--release",action="store_true",help="the prefix of a first live or AOT release")
     args = cli.parse_args()
     data = load(args.source)
     if args.action == "encode":
@@ -81,11 +91,30 @@ def main():
         if args.wire:
             save(args.wire,encoded.wire)
         return
+    if args.action=="prefix":
+        reader = ReleaseReader().current if args.release else file_reader(retain=False)
+        if args.wire:
+            reader.read(data)
+        else:
+            tape = memoryview(data).cast("H")
+            if not tape or tape[0]!=LIVE_BOS:
+                raise ValueError("missing start token")
+            reader.consume(tape,1)
+        view = file_prefix(reader)
+        print(view.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
+        if isinstance(view.visible,dict):
+            print("pending ports",view.pending_ports(),file=sys.stderr)
+        if args.output:
+            doc = view.baseline()
+            save(args.output,jpeg_preview(doc) if doc.kind=="jpeg" else doc.render())
+        return
     if args.wire:
         doc = file_reader(retain=False).read(data).complete()
     else:
         doc = decode_tokens(memoryview(data).cast("H"))
     if args.action == "decode":
+        if args.through is not None or args.family:
+            doc = doc.select(through=args.through,families=args.family)
         save(args.output,jpeg_preview(doc) if args.jpeg_preview else doc.render())
         return
     encoded = doc.encode(trace=args.events)
@@ -95,6 +124,9 @@ def main():
     tokens = encoded.tokens
     for e,label in coefficient_events(doc,encoded):
         print(f"  tokens[{e.start}:{e.stop}] {list(tokens[e.start:e.stop])}  {label} = {e.value}")
+    if args.keys:
+        for e,k in engram_keys(encoded):
+            print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")
     print("canonical", data == (encoded.wire if args.wire else tokens.tobytes()))
     print("synthesis SHA256",sha256(doc.render()).hexdigest())
 
