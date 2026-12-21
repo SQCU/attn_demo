@@ -25,8 +25,8 @@ The down product has the same local dimensions. Four ranks sum partial
 outputs. All three sequence partitions contribute to one loss and update.
 The gradient reduction and parameter distribution run on the four columns
 of the same grid. Each column shards FP32 Adam state across three ranks.
-A local bandwidth sum would double-count traffic if treated as shared RAM
-accessible at that bandwidth from any one rank.
+Each rank has its own unified memory. Aggregate memory bandwidth measures
+concurrent local transfers. Cross-rank reads still pay for Thunderbolt traffic.
 
 The model uses 32 heads of width 128 with RoPE and a 4,096-position causal
 window. The first two blocks each have twelve 64-wide Engram heads, three
@@ -66,7 +66,9 @@ nothing about which internal multiply instructions run on the silicon.
 
 The [weight geometry](../src/dnn/modules/stream_sphere.py) projects each
 logical FP32 direction to unit Euclidean length before the first batch and
-after each update. Rows of the attention output, Engram projection and FFN
+after each [Adam update](../src/dnn/modules/stream_adam.py). This includes
+each input embedding, output classifier row, Engram lookup row and matrix
+output row. Rows of the attention output, Engram projection and FFN
 down matrix span four feature ranks. Sum their squared norms before taking
 a reciprocal square root. Depthwise temporal filters normalize over their
 four taps. The scalar gain per RMSNorm coordinate stays learnable. Fixed
@@ -84,6 +86,24 @@ after both covers have contributed. A later supervised loss can send
 gradients through earlier keys and values. A loss supported on a prefix
 has no path through later activations.
 
+For one unit row `w` and a bias-corrected Adam direction `d`, the update
+is `u = w − ηd` followed by `w' = u / ||u||₂`. To first order,
+`w' − w = −η(d − w〈w,d〉) + O(η²)`. Projection cancels radial motion
+to first order and preserves tangential motion. It places no hard cap on
+the gradient or the angular step. This is why learning-rate calibration
+still matters. For a row split across ranks `r` the denominator is
+`sqrt(Σᵣ〈uᵣ,uᵣ〉)`. Projecting the four pieces independently would give
+the assembled row length two.
+
+Across initialization and all 24 updates, the largest absolute error in
+the FP32 row lengths was 4.17e−7. Storage rounding took this to 9.14e−4.
+For the shared feed-forward weights the largest error after NVFP4
+quantization alone was 0.01785. The computed row length times its
+weight-only correction differed from one by at most 5.96e−8. This last
+number measures the scale calculation. The rounded components and the
+matrix product still have numerical error. All 24 recorded gradient
+multipliers were exactly one.
+
 [Streaming attention](../src/dnn/modules/packed_attention.py) computes the
 softmax online over each visible interval. Its reverse traverses those same
 edges in both directions using the saved row normalizer. No square mask
@@ -100,8 +120,9 @@ The inspector uses the [saved sampler traces](../figures/training_evidence/enclo
 It needs no server. The six starts are immediately before program bytes,
 runtime bytes, text, audio, image and motion. Select a column to see a
 decoded integer, a coordinate or a support digit. The slider is an actual
-byte cut. The gray part of the graph is an offline reference. At a partial
-cut the reader exposes only arrived bits and the remaining legal IDs.
+byte cut. The faded bars are an offline reference. At a
+[partial cut](../figures/training_evidence/enclosures_20261221/mobile.png)
+the reader exposes only arrived bits and the remaining legal IDs.
 
 ![Training, speed, weight norms and prefix behavior](../figures/training_evidence/enclosures_20261221/grid.png)
 
@@ -114,8 +135,9 @@ The 6510, VIC-II and SID cycle engines are pinned in the
 [chips](https://github.com/floooh/chips/tree/7ef8776f637a6424ac615da64de6b968b06de791).
 The clock is 985,248 Hz, with 19,656 cycles per captured display interval
 and 819 mono samples at 41,052 Hz. The sampled intervals have 3–7 display
-updates. Program, snapshot, text, audio chirplet, image wavelet and motion
-chirplet entries share the same sparse rank grammar. The joint view has
+updates after 12–113 warmup ticks. Program, snapshot, text, audio chirplet,
+image wavelet and motion chirplet entries share the same sparse rank grammar.
+The joint view has
 41,522,228 next-ID targets in 35,089,169 wire bytes. Its appearance and
 motion coefficients can use a complete released interval. This defines
 causality with respect to the coded sequence. It does not imply that the
@@ -212,4 +234,75 @@ was unstable. The final model uses 1.2e-5 for backbone parameters and
 30% of the peak. Earlier directories preserve the intermediate timing,
 rounding and attention measurements. In particular, `prefix2` contains
 nonfinite long-span adjoints, `prefix3` uses the bounded kernel and
-`replay24` contains the final trained checkpoint with ordered table sums.
+`replay24` records the trained checkpoint replay with ordered table sums.
+
+## Reproducing the measurements
+
+Use the same committed `attn_demo` revision and a separate local `JOB`
+directory on each Mac. This run used the Apple command line tools, Python
+3.12.14 and Torch 2.15.0. Stage MLX and mlx-metal 0.32.5 and nanobind 3.1.0
+(including their headers) in `$JOB/vendor`. The report also uses Pillow
+12.3.0. The PAL build fetches the four pinned headers if absent. They can
+also be staged in `$JOB/vendor/chips-7ef8776f637a6424ac615da64de6b968b06de791`.
+
+The PAL entry points are `tools/run_stream_grid.py` and the offline
+`inspect.html`. The older PC01 allocation and prediction clients refer
+to their historical model interface at revision `74615360`.
+
+Use zero-based ranks 0 through 11 in the order `m6v1` through `m6v12`.
+Put the same link file in `$JOB/transfer/links` on every machine. Each
+of the 18 direct Thunderbolt links has one line per direction, with
+space-separated `rank peer localIPv6%interface remoteIPv6%interface`.
+Scope both addresses using the sender's interface. Refresh the addresses
+after cabling changes. The recorded link file lives under
+`project_outputs/enclosures_20261221/links` on the controller. Ports
+49632 and 49641–49643 carry the replica and tensor traffic. A local range
+server listens on loopback port 49893 during each model phase.
+
+Run each line of the [rank launcher](../tools/pal_grid_rank.sh) on all
+twelve ranks concurrently. Finish a phase everywhere before starting
+the next. Use a fresh job directory to repeat training without replacing
+the existing files. These commands assume `rank` is already set on each
+host and the current directory is the checkout root.
+
+```sh
+export JOB="$HOME/attn-m6-reproduction" PY="$HOME/.venv-mesh-uv/bin/python"
+export PYTHONPATH="$JOB/vendor:$PWD" OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+sh tools/pal_grid_rank.sh "$rank" capture pal
+sh tools/pal_grid_rank.sh "$rank" replicate pal
+sh tools/pal_grid_rank.sh "$rank" train unit24
+sh tools/pal_grid_rank.sh "$rank" profile deployment24 --checkpoint "$JOB/results/unit24"
+sh tools/pal_grid_rank.sh "$rank" prefix replay24 --checkpoint "$JOB/results/unit24"
+sh tools/pal_grid_rank.sh "$rank" draw trace24 --checkpoint "$JOB/results/unit24"
+```
+
+`capture` writes a binary part and a provenance receipt per rank. `replicate`
+assembles the shared immutable data under `$JOB/immutable/pal`. The
+[repeat capture](../figures/training_evidence/enclosures_20261221/recapture/presentation.json)
+has the same descriptor digest as the training source. A second
+[draw through the launcher](../figures/training_evidence/enclosures_20261221/from_cli)
+produced identical sample records on all twelve ranks.
+
+The sequence-zero ranks 0, 9, 10 and 4 own `feature-0.safetensors` through
+`feature-3.safetensors` in that order. They distribute the corresponding
+weights to the other two sequence partitions at reload. Each file is
+575,030,072 bytes. The controller holds all four under
+`project_outputs/enclosures_20261221/unit24` with `SHA256SUMS`. To reuse
+them, place each shard on its owner under `$JOB/results/unit24` and skip
+`train`. The saved files contain inference weights. The sharded FP32 masters
+and Adam moments in `optimizer/` are transient working files. Training
+starts from initialization. Omitting `--checkpoint` for `profile` measures
+the freshly initialized model.
+
+Collect the twelve rank receipts from each of `unit24`, `deployment24`,
+`replay24` and `trace24` under the respective subdirectories of `$r`
+on a reporting Mac. Keep `grid.png` alongside `inspect.html`. The last
+command selects motion and stops after 15 bytes.
+
+```sh
+r="$JOB/results"
+"$PY" tools/report_stream_grid.py "$r/unit24" "$r/deployment24" "$r/replay24" "$r/trace24" "$r"
+swiftc tools/render_stream_inspector.swift -o "$JOB/render"
+"$JOB/render" "$r/inspect.html" "$r/inspector.png" 1240 1015
+"$JOB/render" "$r/inspect.html" "$r/mobile.png" 412 1455 M4 15
+```
