@@ -9,7 +9,8 @@ from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 
-from src.data.header import Beam, restrict_file, analyze_file, decode_tokens, engram_keys, file_prefix, file_reader
+from src.data.header import (Beam, ReleaseReader, ReleaseWriter, restrict_file,
+                             analyze_file, decode_tokens, engram_keys, file_prefix, file_reader)
 from src.data.live_guest.score import Score, av
 from tools.enclosure_history import FRAME, STATE, capture
 from tools.enclosure_walk import example
@@ -122,9 +123,70 @@ def measure(root,dest):
             common.writerow((a,b,family,len(pairs),*counts,sum(i.stop==j.stop for (i,_),(j,_) in pairs)))
 
 
+def read_keys(digits,wire,width,sample):
+    """Read just one spelling. The recorded ID tape is used only for scoring."""
+    stream = ReleaseReader(trace=1 if sample else None,trace_last=sample)
+    source,feed = (wire,stream.read) if wire is not None else (digits,stream.consume)
+    signature = sha256()
+    cursor = stream.current
+    base = count = released = partial = checks = different = wrong = 0
+    peak = 0
+    for pos in range(0,len(source),width):
+        batch = 0
+        pieces = feed(source[pos:pos+width])
+        while True:
+            doc = next(pieces,None)
+            for event,key in engram_keys(cursor,drain=True):
+                end = base+event.stop
+                wrong += tuple(digits[end-3:end])!=key.serial
+                signature.update(repr((released,end,key)).encode())
+                batch += 1
+            stop = base+cursor.position[0]
+            checks += 1
+            different += cursor.serial!=tuple(digits[max(0,stop-3):stop])
+            partial += bool(cursor.available)
+            if doc is None:
+                break
+            base = stop-1
+            released += 1
+            cursor = stream.current
+        count += batch
+        peak = max(batch,peak)
+    return (width,released,checks,partial,different,count,wrong,peak,stream.closed,
+            signature.hexdigest())
+
+
+def streams(root,dest,mixed):
+    """Measure single-byte journal arrivals and a heterogeneous publication."""
+    dest.mkdir(exist_ok=True)
+    if mixed:
+        publisher = ReleaseWriter()
+        with (dest/"mixed.u16").open("wb") as ids,(dest/"mixed.wire").open("wb") as raw:
+            def append(part):
+                ids.write(memoryview(part.tokens).cast("B"))
+                raw.write(part.wire)
+            for _,doc,_ in operands(root):
+                append(publisher.publish(doc))
+            append(publisher.finish())
+        root = dest
+    with ExitStack() as stack:
+        ledger = table(stack,dest/"live.tsv",
+                       "schedule spelling chunk releases positions unfinishedDigits wrongSuffix "
+                       "events wrongSerial maxEventsPerChunk closed keySHA256")
+        for mode in (("mixed",) if mixed else ("aot","low","high")):
+            ids = memoryview((root/(mode+".u16")).read_bytes()).cast("H")
+            wire = memoryview((root/(mode+".wire")).read_bytes())
+            ledger.writerow((mode,"octets",*read_keys(ids,wire,65521 if mixed else 1,mixed)))
+            ledger.writerow((mode,"ids",*read_keys(ids,None,65537 if mixed else 31,mixed)))
+
+
 if __name__=="__main__":
     p = ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path)
     p.add_argument("dest",type=Path)
+    p.add_argument("--stream",choices=("journals","mixed"),help="compare live key reads across transports")
     args = p.parse_args()
-    measure(args.source,args.dest)
+    if args.stream:
+        streams(args.source,args.dest,args.stream=="mixed")
+    else:
+        measure(args.source,args.dest)
