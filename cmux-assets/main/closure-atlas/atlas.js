@@ -194,9 +194,11 @@ function updateTrace(){
   for(const [j,r] of traceRows.entries()){
     const part=r.address.split(" ")[0], layer=isFilm()?Math.floor(+r.section/3):2**(+r.section);
     const name=isFilm()?({image:"Image",motion:"Motion",audio:"Sound"}[part]+" · level "+layer):"DCT through "+layer+" × "+layer;
-    const option=new Option(name,j);option.dataset.name=name;selector.add(option);
+    const edge=traceRows[j-1]?.section===r.section?"last":"first";
+    const label=name+" · "+edge;
+    const option=new Option(label,j);option.dataset.name=label;selector.add(option);
   }
-  const desired=traceName||(isFilm()?"Motion · level 9":"DCT through 8 × 8");
+  const desired=traceName||(isFilm()?"Motion · level 9 · last":"DCT through 8 × 8 · first");
   const k=Array.from(selector.options).findIndex(o=>o.dataset.name===desired);
   selector.selectedIndex=k>=0?k:selector.length-1;
   showTrace();
@@ -262,7 +264,7 @@ function links(){
   }
   if(isFilm()){
     add("Play MP4",key+".mp4");add("MPEG-2",key+".mpg",true);
-    add("PCM · WAV",key+".wav");add("All IDs · gzip",key+".u16.gz",true);
+    add("PCM · WAV",key+".wav");add("Local IDs · gzip",key+".u16.gz",true);
     add("Releases",key+".tsv",true);add("Coefficient trace",key+".events.tsv",true);
     add("Original RGB movie","input.mp4",true);add("MPEG-2 inverse","mpeg.tsv",true);
     add("Frame errors","frames.tsv",true);add("Replay log",key+".log");
@@ -306,8 +308,13 @@ for(const b of el("mode").children)b.onclick=()=>selectMode(b.dataset.mode);
 for(const b of el("levels").children)b.onclick=()=>selectView(b.dataset.key);
 el("union").onclick=()=>selectView("both");
 el("boxes").onchange=showSelections;
+el("trace").onpointerdown=()=>{if(isFilm())pause()};
 el("trace").onchange=()=>{traceName=el("trace").selectedOptions[0].dataset.name;showTrace()};
-el("highlight").onchange=showTrace;
+el("highlight").onchange=()=>{
+  if(el("highlight").checked&&isFilm())pause();
+  showTrace();
+  if(el("highlight").checked)el("stage").scrollIntoView({block:"center"});
+};
 el("play").onclick=el("start").onclick=toggle;
 el("mute").onclick=mute;
 el("scrub").oninput=e=>seek(+e.target.value);
