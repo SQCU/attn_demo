@@ -5,7 +5,6 @@ import torch
 from .enclosure_files import integer
 from .enclosure_media import DCT
 from .enclosure_pcm import PCM
-from .enclosure_temporal import signed_bin
 from .enclosure_video import Video
 
 
@@ -85,8 +84,11 @@ def _requests(p,info,beam):
                     yield _region(p,time=_time(p,info.time,lo,hi))
             for window,lo,hi in beam.bands:
                 t,f = p.axes
-                ranks = {i for i in range(f.ends[-1]) if lo<=signed_bin(i)<hi}
-                ranks.update(i>>d for i in tuple(ranks) for d in range(1,i.bit_length()+1))
+                ranks = {i for i in range(f.ends[-1]) if lo<=f.display(i)<hi}
+                for i in tuple(ranks):
+                    while i:
+                        i = f.parent(i)
+                        ranks.add(i)
                 yield _region(p,time=t.intersecting(window,window+1),
                               bin=tuple((i,i+1) for i in sorted(ranks)))
         case "stack":

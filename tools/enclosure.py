@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from src.data.header import analyze_file, coefficient_events, decode_tokens, file_reader
+from src.data.header import analyze_file, coefficient_events, decode_tokens, file_reader, jpeg_preview
 
 
 def load(path):
@@ -67,6 +67,8 @@ def main():
         p.add_argument("--wire",action="store_true")
         if action == "decode":
             p.add_argument("output")
+            p.add_argument("--jpeg-preview",action="store_true",
+                           help="use a new sequential display scan for a projected JPEG")
         else:
             p.add_argument("--events",type=int,default=1,help="examples per occupied section")
     args = cli.parse_args()
@@ -84,7 +86,7 @@ def main():
     else:
         doc = decode_tokens(memoryview(data).cast("H"))
     if args.action == "decode":
-        save(args.output,doc.render())
+        save(args.output,jpeg_preview(doc) if args.jpeg_preview else doc.render())
         return
     encoded = doc.encode(trace=args.events)
     summary(doc,encoded)

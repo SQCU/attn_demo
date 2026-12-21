@@ -72,14 +72,15 @@ struct Neighborhoods {
           spelling += identical;
           const bool same = a[j-1]==b[m-1];
           last += same;
-          const bool two = same && a[j-2]==b[m-2];
-          const bool lag2 = a[j-3]==b[m-3];
+          const size_t n=std::min(j,m);
+          const bool two = same && n>=2 && a[j-2]==b[m-2];
+          const bool lag2 = n>=3 && a[j-3]==b[m-3];
           const bool three = two && lag2;
           s2 += two;
           s3 += three;
-          s4 += three && a[j-4]==b[m-4];
+          s4 += three && n>=4 && a[j-4]==b[m-4];
           mixed += same && lag2;
-          before += std::equal(a.begin()+i-3,a.begin()+i,b.begin()+k-3);
+          before += std::min(i,k)>=3 && std::equal(a.begin()+i-3,a.begin()+i,b.begin()+k-3);
           if (!in_prefix && v==z) {
             bool& observed = !identical ? gap_example : (!three ? suffix_example : recovery_example);
             if (!observed) {

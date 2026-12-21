@@ -18,6 +18,10 @@ from .enclosure import native
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule
 
 
+def signed_bin(rank):
+    return -(rank//2+1) if rank&1 else rank//2
+
+
 class Axis(NamedTuple):
     name: str
     ends: tuple[int,...]
@@ -36,6 +40,19 @@ class Axis(NamedTuple):
     @classmethod
     def spectral(cls,name,length):
         return cls(name,tuple(1<<d for d in range((length-1).bit_length()))+(length,),"band")
+
+    @classmethod
+    def centered(cls,length):
+        # Pair the two signs in the same refinement. An even transform
+        # has a single unmatched negative Nyquist bin in the final shell.
+        sizes = tuple((1<<d)-1 for d in range(1,length.bit_length()))
+        return cls("bin",sizes+(length,),"signed")
+
+    def display(self,x):
+        return signed_bin(x) if self.law=="signed" else x
+
+    def index(self,x):
+        return 2*abs(x)-int(x<0) if self.law=="signed" else x
 
     @classmethod
     def fixed(cls,name,length):
@@ -64,6 +81,9 @@ class Axis(NamedTuple):
                 return (x-1)//2
             case "band":
                 return x//2
+            case "signed":
+                f = signed_bin(x)
+                return self.index((abs(f)//2)*(-1 if f<0 else 1))
             case "fold":
                 # A carried unpaired tail has no contrast until it meets
                 # another child. Follow its actual enclosing support.
@@ -111,7 +131,7 @@ class Product(NamedTuple):
         return max(len(a.ends) for a in self.axes)
 
     def point(self,xyz,component,channel):
-        return Point(self.family,self.instance,tuple(zip((a.name for a in self.axes),xyz,strict=True)),
+        return Point(self.family,self.instance,tuple((a.name,a.display(x)) for a,x in zip(self.axes,xyz,strict=True)),
                      component,channel)
 
 
@@ -171,20 +191,23 @@ class Section(NamedTuple):
         """
         point = self.point(site)
         enclosing,branch = [],[]
-        for axis,(_,x) in zip(self.product.axes,point.coordinates,strict=True):
+        for axis,(_,value) in zip(self.product.axes,point.coordinates,strict=True):
+            x = axis.index(value)
             d = axis.depth(x)
             parent = axis.parent(x) if d==self.depth else x
-            enclosing.append((axis.name,axis.ends[-1],parent))
+            enclosing.append((axis.name,axis.ends[-1],axis.display(parent)))
             if not d or d!=self.depth:
                 digit = None
             elif axis.law=="tree":
                 digit = (x+1)&1
             elif axis.law=="fold":
                 digit = (x-axis.ends[d-1])&1
+            elif axis.law=="signed":
+                digit = value-2*axis.display(parent)
             else:
                 digit = x&1
             branch.append((axis.name,d,digit))
-        parent = (point.family,point.instance,tuple(enclosing))
+        parent = (point.family,point.instance,"scope" if not self.depth else "cell",tuple(enclosing))
         role = (tuple(branch),point.component,point.channel)
         return parent,role
 
@@ -211,9 +234,9 @@ class Order(NamedTuple):
             if ((point.family,point.instance)!=(p.family,p.instance) or
                 point.component not in p.components or len(point.coordinates)!=len(p.axes)):
                 continue
-            xyz = tuple(x for _,x in point.coordinates)
-            if all(a.name==name and l<=x<r for a,(name,x),l,r in
-                   zip(p.axes,point.coordinates,section.first,section.end,strict=True)) and any(
+            xyz = tuple(a.index(x) for a,(_,x) in zip(p.axes,point.coordinates))
+            if all(a.name==name and l<=x<r for a,(name,_),x,l,r in
+                   zip(p.axes,point.coordinates,xyz,section.first,section.end,strict=True)) and any(
                        x>=b for x,b in zip(xyz,section.previous)):
                 return i,section.site(xyz,point.component,point.channel)
         raise ValueError("no such coefficient in the declared product")

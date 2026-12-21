@@ -13,14 +13,10 @@ import torch
 
 from .finite_axes import (CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks,
                           synthesize_time_at, fold_windows, unfold_windows)
-from .enclosure_order import Axis, Product
+from .enclosure_order import Axis, Product, signed_bin
 
 MOTION_RATE = CHIRP_RATE_Q16_DENOMINATOR
 AUDIO_RATE = CHIRP_RATE_Q16_DENOMINATOR//2
-
-
-def signed_bin(rank):
-    return -(rank//2+1) if rank&1 else rank//2
 
 
 @lru_cache(maxsize=32)
@@ -73,7 +69,7 @@ class Lattice(NamedTuple):
         yield full,tail,self.span
 
     def products(self,family,space,channels,cap,*,carrier=False):
-        f = Axis.spectral("bin",self.span)
+        f = Axis.centered(self.span)
         bounds = cap,cap
         for count,lo,hi in self.bands():
             t = Axis.folded("time",count)

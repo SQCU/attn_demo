@@ -6,8 +6,7 @@ from typing import NamedTuple
 
 from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, Commit, native
 from .enclosure_order import Axis, Product, Transfer, order
-from .enclosure_temporal import signed_bin
-from .enclosure_media import DCT, ORDER, jpeg_defaults
+from .enclosure_media import DCT, ORDER, jpeg_defaults, display_scan
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .enclosure_video import Video, video_parts
 from .live_program import LIVE_BOS
@@ -395,6 +394,14 @@ def synthesize_file(doc):
             raise ValueError(doc.kind)
 
 
+def jpeg_preview(doc):
+    """A fresh display scan over the same quantized values, with no pixel refit."""
+    if doc.kind!="jpeg":
+        raise ValueError("expected JPEG coefficients")
+    rows = Transfer(doc.plan,doc.payload).to_sparse()
+    return native().jpeg_pack(*display_scan(*doc.layout,doc.fields),list(rows))
+
+
 def video_fields(doc,positions=None):
     """Return full-frame bytes and PCM separately, with optional real image times."""
     info = Video.read(doc.layout)
@@ -410,18 +417,24 @@ class Neighborhood(NamedTuple):
     semantic: tuple
 
 
-def engram_keys(doc,encoded,ids=None,*,history=()):
+def engram_keys(reader,ids=None,*,history=(),since=0):
     """Prehash keys after each traced commitment, usable for the next digit.
 
-    For subsequent releases pass the actual publication (no virtual BOS)
-    and the last two public IDs of the preceding release as history.
+    A live reader needs no completed description. For subsequent releases
+    pass the actual prefix (no virtual BOS) and the last two public IDs of
+    the preceding release as history. 'since' is a local reader ID offset.
     """
-    if ids is None:
-        ids = encoded.tokens
-    virtual = encoded.position[0]-len(ids)
-    plan = doc.plan
-    for event in encoded.events:
-        if event.start==event.stop:
+    events = reader.events
+    if not events:
+        return
+    stop_id = reader.position[0]
+    virtual = 0 if ids is None else stop_id-len(ids)
+    if virtual not in (0,1):
+        raise ValueError("supply exactly the consumed prefix")
+    facts = reader.published
+    plan = document_order(facts[0,],facts[1,],facts.get((2,),()))
+    for event in events:
+        if event.stop<=since or event.start==event.stop:
             continue
         section = plan.sections[event.section]
         point = section.point(event.site)
@@ -429,14 +442,16 @@ def engram_keys(doc,encoded,ids=None,*,history=()):
         if point.component=="instruction":
             p = point.coordinates[0][1]+1
             if p>1:
-                parent += (doc.payload[p//2],)
+                q = p//2
+                parent += (Step(facts[3,q,0],facts.get((3,q,1),0),facts.get((3,q,2),0)),)
         stop = event.stop-virtual
-        suffix = tuple(ids[max(0,stop-3):stop])
+        suffix = (tuple(reader._io.suffix(event.stop,3)) if ids is None
+                  else tuple(ids[max(0,stop-3):stop]))
         if len(suffix)<3:
             suffix = (tuple(history[-2:])+suffix)[-3:]
         digit = suffix[-1]
-        yield event,Neighborhood(point,suffix,(parent,role,digit),
-                                 (parent,*suffix[::2]),(parent,role,event.value))
+        mixed = (parent,suffix[-3],digit) if len(suffix)==3 else ()
+        yield event,Neighborhood(point,suffix,(parent,role,digit),mixed,(parent,role,event.value))
 
 
 def coefficient_events(doc,encoded):
@@ -447,8 +462,6 @@ def coefficient_events(doc,encoded):
     for event in encoded.events:
         p = plan.sections[event.section].point(event.site)
         coords = dict(p.coordinates)
-        if "bin" in coords:
-            coords["bin"] = signed_bin(coords["bin"])
         if "port" in coords:
             coords["port"] = bin(coords["port"]+1)[3:] or "root"
         if doc.kind=="stack":

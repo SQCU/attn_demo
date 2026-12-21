@@ -15,7 +15,7 @@ from time import perf_counter
 
 from src.data.header import (
     ReleaseReader, ReleaseWriter, Video, coefficient_events, decode_tokens,
-    file_prefix, file_reader, video_fields,
+    file_prefix, file_reader, video_fields, jpeg_preview,
 )
 
 
@@ -34,7 +34,7 @@ def event_rows(doc,read,ids,offset=0):
 def still(src,dest):
     ids = array("H",src.read_bytes())
     doc = decode_tokens(ids)
-    decoded = doc.render()
+    decoded = doc.render() if dest.name=="full" else jpeg_preview(doc)
     dest.with_suffix(".jpg").write_bytes(decoded)
     written = doc.encode(trace=1,trace_last=True)
     header = written.cuts[0]
@@ -42,21 +42,24 @@ def still(src,dest):
     with dest.with_suffix(".jpeg.tsv").open("w") as f:
         out = table(f)
         out.writerow(("kind","endID","wireBytes","sites","digits"))
-        previous = 1
-        occupied = [(s,r) for s,r in zip(doc.plan.sections,doc.payload,strict=True) if r]
-        parts = iter(occupied)
-        for i,cut in enumerate(written.cuts):
-            group = cut.kind
-            n = 0
-            if group.startswith("DCT"):
-                section,rows = next(parts)
-                n,k = len(rows),section.depth
-                if k<3 and dest.name=="full" and (i==len(occupied) or occupied[i][0].depth!=k):
-                    r = file_reader(retain=False).consume(memoryview(ids)[1:cut.ids])
-                    coarse = file_prefix(r).baseline()
-                    (dest.parent/(levels[k]+".jpg")).write_bytes(coarse.render())
-            out.writerow((group,cut.ids,cut.octets,n,cut.ids-previous))
-            previous = cut.ids
+        out.writerow(("header",header.ids,header.octets,0,header.ids-1))
+        # A cut is over the complete stage across all component roots.
+        cuts = iter(written.cuts[1:])
+        cut = header
+        for depth in range(4):
+            previous,n = cut.ids,0
+            for s,r in zip(doc.plan.sections,doc.payload,strict=True):
+                if s.depth==depth and r:
+                    cut = next(cuts)
+                    n += len(r)
+            size = 1<<depth
+            out.writerow((f"DCT through {size}×{size}",cut.ids,cut.octets,n,cut.ids-previous))
+            if depth<3 and dest.name=="full":
+                receiver = file_reader(retain=False).consume(memoryview(ids)[1:cut.ids])
+                coarse = file_prefix(receiver).baseline()
+                (dest.parent/(levels[depth]+".jpg")).write_bytes(jpeg_preview(coarse))
+        end = written.cuts[-1]
+        out.writerow(("end",end.ids,end.octets,0,end.ids-cut.ids))
     with dest.with_suffix(".dct.tsv").open("w") as f:
         out = table(f)
         out.writerow(("section","start","stop","site","value","IDs","address"))

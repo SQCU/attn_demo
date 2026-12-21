@@ -107,7 +107,7 @@ def one_atom(root,n):
     plan = description.plan
     empty, = analyze_file(b"","coefficients",sites=1).payload
     relations = [empty]*len(plan.sections)
-    point = Point("M",0,(("time",0),("bin",4),("y",0),("x",0)),"real",0)
+    point = Point("M",0,(("time",0),("bin",2),("y",0),("x",0)),"real",0)
     section,site = plan.locate(point)
     size,pos,neg = plan.sections[section].shape
     value = round(16*info.scale*sqrt(n*WIDTH*HEIGHT))

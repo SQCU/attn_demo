@@ -13,7 +13,7 @@ import torch
 
 from src.data.header import (
     Beam, PCM, Video, analyze_file, decode_tokens, file_prefix, file_reader, restrict_file,
-    wave_parts,
+    wave_parts, jpeg_preview,
 )
 from tools.enclosure import parameters, source_options
 
@@ -50,12 +50,14 @@ def show_beam(data,doc,beam,base,drop):
     selected = restrict_file(doc,beam,base=base,drop=drop)
     encoded = selected.encode()
     decoded = decode_tokens(encoded.tokens)
-    raw = decoded.render()
+    raw = jpeg_preview(decoded) if decoded.kind=="jpeg" else decoded.render()
     print(f"beam sites={sum(map(len,selected.payload))} "
           f"digits={encoded.cuts[-1].ids-1} bytes={len(encoded.wire)} "
           f"canonical={decoded.encode().wire==encoded.wire}")
     if doc.kind == "jpeg":
         from PIL import Image
+        print("same selected DCT rows after display scan",
+              analyze_file(raw,"jpeg").payload==decoded.payload)
         with Image.open(BytesIO(data)) as a, Image.open(BytesIO(raw)) as b:
             info = Video(height=a.height,width=a.width)
             data = a.convert("RGB").tobytes()
