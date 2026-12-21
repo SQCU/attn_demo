@@ -238,6 +238,10 @@ nonfinite long-span adjoints, `prefix3` uses the bounded kernel and
 
 ## Reproducing the measurements
 
+The 21 December 2026 decision closes the scaling investigation. Use the
+archived `replay24` receipts when rebuilding the original plot. Omit that
+phase from new work.
+
 Use the same committed `attn_demo` revision and a separate local `JOB`
 directory on each Mac. This run used the Apple command line tools, Python
 3.12.14 and Torch 2.15.0. Stage MLX and mlx-metal 0.32.5 and nanobind 3.1.0
@@ -272,7 +276,6 @@ sh tools/pal_grid_rank.sh "$rank" capture pal
 sh tools/pal_grid_rank.sh "$rank" replicate pal
 sh tools/pal_grid_rank.sh "$rank" train unit24
 sh tools/pal_grid_rank.sh "$rank" profile deployment24 --checkpoint "$JOB/results/unit24"
-sh tools/pal_grid_rank.sh "$rank" prefix replay24 --checkpoint "$JOB/results/unit24"
 sh tools/pal_grid_rank.sh "$rank" draw trace24 --checkpoint "$JOB/results/unit24"
 ```
 
@@ -294,8 +297,8 @@ and Adam moments in `optimizer/` are transient working files. Training
 starts from initialization. Omitting `--checkpoint` for `profile` measures
 the freshly initialized model.
 
-Collect the twelve rank receipts from each of `unit24`, `deployment24`,
-`replay24` and `trace24` under the respective subdirectories of `$r`
+Collect the twelve rank receipts from each of `unit24`, `deployment24`
+and `trace24` plus the archived `replay24` under the respective subdirectories of `$r`
 on a reporting Mac. Keep `grid.png` alongside `inspect.html`. The last
 command selects motion and stops after 15 bytes.
 

@@ -16,6 +16,11 @@ feature-local quantization and frozen-prefix adjoints. The
 [offline inspector](../figures/training_evidence/enclosures_20261221/inspect.html)
 connects generated IDs to wire cuts and decoded coordinates.
 
+The user closed causal scale qualification on 21 December 2026. Keep the
+existing measurements as the record and do not repeat them. The current
+questions concern independent program draws and the field validity of
+free-running continuations.
+
 For [Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration)
 and [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs),
 start with the [implementation order](metadata-live-demonstration.md#implementation-order).

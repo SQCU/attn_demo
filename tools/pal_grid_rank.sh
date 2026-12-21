@@ -9,12 +9,12 @@ shift 3
 export JOB PY
 export PYTHONPATH="$JOB/vendor:$PWD"
 export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
-dataset="$JOB/immutable/pal"
+dataset="$JOB/immutable/${PAL_DATASET:-pal}"
 output="$JOB/results/$run"
 links="$JOB/transfer/links"
 mkdir -p "$output" "$dataset"
-source_config=configs/pal_av_source.json
-model_config=configs/pal_m6_4096.json
+source_config=${PAL_SOURCE_CONFIG:-configs/pal_av_source.json}
+model_config=${PAL_MODEL_CONFIG:-configs/pal_m6_4096.json}
 case "$stage" in
     capture)
         make -s -j2 -C src/data/live_guest pal

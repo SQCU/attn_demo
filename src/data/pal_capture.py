@@ -48,7 +48,7 @@ def capture_pal(config, index):
     analyze_bytes(program,fields,"P2")
     analyze_text(text,fields)
     sender = VolumeReader().write(shape,View(*config["views"]["joint"]),fields)
-    item = Measured(index,index+1,0,"train",(0,0,0,0),bytes(sender.wire))
+    item = Measured(index,index+1,0,config["capture"]["split"],(0,0,0,0),bytes(sender.wire))
     tokens = sender.tokens
     del sender
     reader = VolumeReader().read(item.wire)

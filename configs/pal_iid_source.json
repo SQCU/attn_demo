@@ -1,0 +1,6 @@
+{
+  "imports":[{"merge":"configs/pal_av_source.json"}],
+  "dataset_identity":"afterimage-pal-independent-192-v3",
+  "seed":728642069,
+  "capture":{"programs":192,"split":"iid"}
+}
