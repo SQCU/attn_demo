@@ -341,6 +341,21 @@ def coefficient_events(doc,encoded):
         yield e,label
 
 
+def coefficient_matches(left,right,a,b,*,shared_history):
+    """Compare two same-layout published records at coefficient commitments.
+
+    Supply completed readers and their actual ID buffers, without the horizon
+    seal. A first record includes BOS. Later releases omit its virtual copy.
+    Set shared_history only while the entire preceding stream is identical.
+    """
+    if left.complete()[:3]!=right.complete()[:3]:
+        raise ValueError("different coefficient coordinate systems")
+    header = left.cuts[0].ids + len(a) - left.position[0]
+    if header != right.cuts[0].ids + len(b) - right.position[0]:
+        raise ValueError("different header extents")
+    return left._io.coefficient_matches(a,b,header,shared_history)
+
+
 def tokenize(data, kind, **parameters):
     return analyze_file(data,kind,**parameters).encode().tokens
 

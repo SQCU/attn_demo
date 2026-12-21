@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 #include <cstring>
 #include "enclosure_fields.h"
+#include "enclosure_neighborhoods.h"
 
 namespace py = pybind11;
 using namespace enclosure;
@@ -148,6 +149,15 @@ PYBIND11_MODULE(_enclosure, m) {
 
   py::class_<Session>(m,"Session")
     .def(py::init<bool,bool>())
+    .def("coefficient_matches",[](const Session& io,py::buffer left,py::buffer right,
+                                  size_t header,bool shared_history) {
+      auto x=left.request(),y=right.request();
+      auto a=view<uint16_t>(x),b=view<uint16_t>(y);
+      if (header < 3) throw invalid_argument("include three prior IDs for order-four keys");
+      Unlock unlock;
+      Neighborhoods result(io.shape,a,b,header,shared_history);
+      return std::make_tuple(result.prefix,std::move(result.counts),std::move(result.examples));
+    })
     .def("ask",[](Session& io, unsigned role, U n, U proposed){
       io.run(io.choice(Role(role),n,proposed));
     },py::call_guard<Unlock>())
