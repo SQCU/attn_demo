@@ -1,0 +1,43 @@
+#!/bin/sh
+# Build a standalone Python adapter. Put its output directory on PYTHONPATH.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-"$root/.venv/lib"}
+py=${PY:-python3}
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/attn-demo-jpeg
+mkdir -p "$cache" "$out"
+out=$(cd "$out" && pwd)
+build=$(mktemp -d "$cache/build.XXXXXX")
+trap 'rm -r -- "$build"' EXIT
+
+source_archive() {
+    url="https://codeload.github.com/google/$1/tar.gz/$2"
+    tgz="$cache/$1-$2.tgz"
+    if [ ! -f "$tgz" ]; then
+        curl -fsSL --retry 2 "$url" -o "$build/download"
+        mv "$build/download" "$tgz"
+    fi
+    printf '%s  %s\n' "$3" "$tgz" | shasum -a 256 -c -
+    tar -xf "$tgz" -C "$build"
+}
+
+pin=c18b9625ef045b0b89ebb4439ae2339e2160df71
+source_archive brunsli "$pin" dfc22b0090ea90767879507bc8aaa90991a268554c4adf37c7808a895ba1b7a9
+source_archive brotli v1.2.0 816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec
+br="$build/brunsli-$pin/c"
+bt="$build/brotli-1.2.0/c"
+(cd "$br/enc" && patch -p1 < "$root/src/data/jpeg_markers.patch")
+cd "$build"
+includes=$("$py" -c 'import sysconfig; print(sysconfig.get_path("include"))')
+binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.find_spec("pybind11") or u.find_spec("torch")).origin).parent / "include")')
+suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
+link="-shared"
+if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
+${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c
+${CXX:-c++} -std=c++17 -O3 -fPIC -fvisibility=hidden $link \
+    -I"$binding" -I"$includes" -I"$br/include" -I"$bt/include" \
+    "$root/src/data/jpeg_fields.cc" \
+    "$br"/enc/jpeg_data_reader.cc "$br"/enc/jpeg_huffman_decode.cc \
+    "$br"/dec/jpeg_data_writer.cc "$br"/dec/state.cc \
+    "$br"/common/constants.cc "$br"/common/platform.cc \
+    ./*.o -o "$out/_enclosure_jpeg$suffix"
