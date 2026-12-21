@@ -7,6 +7,7 @@ from mlx.utils import tree_flatten
 
 from .stream_engram import ConditionalMemory, addresses, distribute, exact, matrix, project
 from .microscaled_linear import MicroscaledLinear, swiglu_epilogue
+from .packed_attention import attend
 
 
 def partitioned(path):
@@ -97,7 +98,7 @@ class Attention(nn.Module):
         return mx.fast.scaled_dot_product_attention(q,k,v,scale=self.width**-0.5,
                         mask="causal",window_size=window,force_fused=q.shape[2]>128)
 
-    def __call__(self, x, stops, cache):
+    def __call__(self, x, stops, position, cache):
         t,d = x.shape[0],self.width
         inp = self.fabric.fan_out(x)
         q,k,v = project(inp,self.qkv).reshape(t,3,self.heads,d).transpose(1,2,0,3)
@@ -113,6 +114,8 @@ class Attention(nn.Module):
             cache["kv"] = kv[:,:,-(self.window-1):]
             cache["position"] = offset+t
             local = self.apply(keys[:1],kv[:1],kv[1:])
+        elif any(b-a<=128 for a,b in zip([0,*stops],[*stops,t])):
+            local = attend(mx.concatenate([keys,values],axis=0),position,stops,self.window)
         else:
             pack = mx.concatenate([keys,values],axis=0)
             # A common RoPE offset cancels exactly in the dot products.
@@ -140,7 +143,7 @@ class Block(nn.Module):
         gate = None
         if self.bank >= 0:
             x,gate = self.memory(x,rows[self.bank],position,cache)
-        x = x+self.attn(self.norm(x),stops,cache)
+        x = x+self.attn(self.norm(x),stops,position,cache)
         return x,gate
 
     def __call__(self, x, stops, position, rows, bias, cache):
