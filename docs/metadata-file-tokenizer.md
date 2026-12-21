@@ -1,6 +1,6 @@
 # Sparse file tokenization and its inverse
 
-21 December 2026 · [User request](metadata-access-SPEC.md#q20--concrete-tokenization) · [Current measurements](../reports/2026-12-21-canonical-frontiers.md)
+21 December 2026 · [User request](metadata-access-SPEC.md#q20--concrete-tokenization) · [Review checklist](metadata-canonicalization-checklist.md) · [Current measurements](../reports/2026-12-21-canonical-frontiers.md)
 
 Take a billion ordered sites. Supply just `(0,+3), (1,−1), (5,−2), (6,+1)`.
 The complete body has six tokens. One opens the only occupied section. Four
@@ -37,9 +37,9 @@ For one release and product $p$, let $B_p(d)$ be the product of the axes'
 declared prefixes at depth $d$, intersected with its actual domain. Start
 with $B_p(-1)=\varnothing$. Emit the occupied entries of
 
-$
+$$
  B_p(d)\setminus B_p(d-1)
-$
+$$
 
 in stable root order within stage $d$. Within each difference use the
 [existing generalized Morton schedule](../src/data/finite_schedule.py),
@@ -109,6 +109,41 @@ digits and packed octets without keeping either sequence. The partial
 digit, publication cuts, decoded fields and sparse entries remain available.
 `decode_tokens`, `detokenize` and `ReleaseReader` use that mode. The default
 standalone reader keeps both spellings for prefix inspection.
+
+### Live lookup without the tape
+
+For every traced commitment the cursor remembers the three most recent
+actual IDs in one word. This includes any metadata and routes that really
+occurred. An unfinished digit is absent until it commits. The register
+passes across a release boundary without injecting another start. A
+sampled last entry can be reported at its section seal, but its saved
+suffix ends at the value. The same rule handles a committed instruction.
+
+```python
+from src.data.header import ReleaseReader, engram_keys
+
+stream = ReleaseReader(trace=None)
+record = stream.current
+for fragment in byte_fragments:
+    for doc in stream.read(fragment):
+        for event, key in engram_keys(record, drain=True):
+            observe(event.stop, key.serial, key.enclosure, key.mixed)
+        display(doc)
+        record = stream.current
+    if record is not None:
+        for event, key in engram_keys(record, drain=True):
+            observe(event.stop, key.serial, key.enclosure, key.mixed)
+```
+
+Here `trace=None` observes all commitments. Feed bounded fragments and
+drain between them. `trace=0` disables tracing. `trace=1, trace_last=True`
+samples the first and last event per section. The trace is bounded by the
+unconsumed observations. The inverse still holds the decoded sparse data.
+`event.stop` counts local digits including a virtual start. Add the count
+of actual preceding predicted IDs for a stream position. The key is usable
+for predictions after the commitment. In online prediction, drain before
+requesting the next ID. The [live records](../cmux-assets/main/closure-atlas/frontiers/operands/live.tsv)
+compare actual byte feeds with separate ID feeds.
 
 ## The decision made by a token
 
@@ -254,8 +289,10 @@ A [single time analysis](../src/data/enclosure_temporal.py) handles the
 [PCM](../src/data/enclosure_pcm.py). For $N>0$ time samples the chosen
 local span and window count are
 
-$ B=\min(N,256,2^{\lceil\log_2(N)/2\rceil}),\qquad
- W=\lceil N/B\rceil. $
+$$
+B=\min(N,256,2^{\lceil\log_2(N)/2\rceil}),\qquad
+W=\lceil N/B\rceil.
+$$
 
 This choice roughly balances window and frequency depths before the
 local FFT ceiling. It is a design choice, with no claim of rate optimality.
@@ -294,10 +331,10 @@ rounding error. The spatial inverse in one dimension has row sum at
 most $1+\sqrt2$ by $L'=(L+1)/\sqrt2$, with carried tails unchanged.
 With $B\ge2$, the two-dimensional sample error is bounded by
 
-$
+$$
  \frac{6}{32}\left(1+\frac{\sqrt{2BW}+\sqrt W}{s}\right)
  < \frac{6}{32}(1+1+1/2) < 1/2.
-$
+$$
 
 For the still only the first term applies. This bound concerns a complete
 observation and exact arithmetic. The [actual replay](../reports/2026-12-21-canonical-frontiers.md)

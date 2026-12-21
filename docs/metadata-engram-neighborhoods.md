@@ -29,6 +29,11 @@ compare the actual serial suffix, enclosing role, committed coefficient
 and mixed keys after the first differing ID. The [earlier release order](../reports/2026-12-21-token-order.md)
 has a separate record.
 
+The [review checklist](metadata-canonicalization-checklist.md#what-an-ordinary-causal-gpt-can-rely-on)
+gives two observed examples in which the neighborhoods disagree in
+opposite directions. [Live lookup](metadata-file-tokenizer.md#live-lookup-without-the-tape)
+reads both from the same committed prefix without retaining the full tape.
+
 ## Which question is the key allowed to answer?
 
 In the [million-position example](metadata-access-relations.md#one-million-positions-four-data-occurrences)

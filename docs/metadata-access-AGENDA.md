@@ -10,6 +10,12 @@ or schedule implementation work.
 
 ## Where to resume
 
+Start with the [review checklist for canonical streams](metadata-canonicalization-checklist.md)
+for [Q21](metadata-access-SPEC.md#q21--one-processing-module) and
+[Q22](metadata-access-SPEC.md#q22--canonicalization-given-arrival-order).
+It separates literal inverses, legal permutations, whole-buffer omission
+and the unique continuation for a given time and resolution history.
+
 The [joint refinement implementation and measurements](../reports/2026-12-21-canonical-frontiers.md)
 apply the [file grammar](metadata-file-tokenizer.md) to image, motion, sound,
 program and parameter supports. The [viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)

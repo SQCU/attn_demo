@@ -309,5 +309,25 @@ for(const key of ["movie","jpeg"]) $(key).onclick=()=>{
 table("ops",["Record","Kind","IDs","Values","Stable","Source"],traces.operands.map(row=>[
   row.name,row.format,row.digits,row.occupied,row.stableKeys+" / "+row.prefixKeys,
   row.sameSource==="True"?"exact":row.sameSource]))
+function illustrateCut() {
+  const n=Number($("commitments").value)
+  $("known-count").textContent=n
+  const histories=[
+    ["Both spans together", "L0","R0","L1","R1"],
+    ["All of L, then all of R", "L0","L1","R0","R1"],
+    ["Both coarse, then R detail, then L detail", "L0","R0","R1","L1"],
+  ]
+  const rows=histories.map(([name,...order])=>{
+    const known=order.slice(0,n)
+    const state=span=>known.includes(span+"1")?"full":known.includes(span+"0")?"coarse":"pending"
+    return [name,...order,"L "+state("L")+" · R "+state("R")]
+  })
+  table("arrival-plan",["History","1","2","3","4","Receiver"],rows)
+  for (const row of $("arrival-plan").querySelectorAll("tbody tr")) {
+    for(let i=1;i<=n;i++) row.cells[i].classList.add("known")
+  }
+}
+$("commitments").oninput=illustrateCut
+illustrateCut()
 program()
 draw()

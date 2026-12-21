@@ -46,6 +46,20 @@
     <div class="scroll" id="matchTable"></div>
     <p id="keynote" class="hint"></p>
     <div class="links" id="matchLinks"></div>
+    <details id="key-pair"><summary>Where the two lookups disagree</summary>
+      <p>These two observations from the recordings show what each key preserves. The serial key reads the last three IDs. The enclosure key reads a parent, a role and the final ID.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Source and value</th><th>Three IDs</th><th>Enclosure</th></tr></thead>
+        <tbody>
+          <tr><th>Still · +49</th><td>782 774 787</td><td>Image · y 160, x 0</td></tr>
+          <tr><th>Motion · +49</th><td>782 774 787</td><td>Time 1, bin 0 · y 5, x 0</td></tr>
+          <tr><th>Aphelion · full JPEG · −1</th><td>770 770 770</td><td>Section 3, site 45</td></tr>
+          <tr><th>Aphelion · subject A · −1</th><td>772 782 770</td><td>Section 3, site 45</td></tr>
+        </tbody>
+      </table></div>
+      <p>The first pair shares a trigram and has different parents. The second pair keeps the same parent and role after the preceding gap changes.</p>
+      <div class="links"><a href="operands/observed.tsv">Field traces ↗</a><a href="01/key-examples.tsv">JPEG observations ↗</a><a href="operands/live.tsv">Live byte and ID feeds ↗</a><a href="operands/mixed.wire" download>Mixed stream · 20 MB ↓</a></div>
+    </details>
     <details id="other"><summary>Change one field at a time</summary>
       <p>Keep the complete film except for one family of coefficients. In that family alone, take the selection for subject B.</p>
       <div class="scroll" id="isolated"></div>
@@ -105,6 +119,14 @@
       <tr><th>3–7</th><td>31</td><td>38,997,788</td><td>109,008,676</td><td>83,413,286</td></tr>
     </tbody></table></div>
     <div class="links"><a href="operands/11-availability.log">144 frames ↗</a><a href="operands/12-availability.log">137 frames ↗</a><a href="operands/one-atom.tsv">One chirplet at two playback rates ↗</a><a href="operands/atom.log">Atom IDs ↗</a></div>
+  </section>
+  <section id="arrivals">
+    <div class="title small"><h2>Which view survives a cut?</h2><a href="../../../../docs/metadata-canonicalization-checklist.md">Review checklist ↗</a></div>
+    <p>Consider two spans L and R, with four and seven instants. Both have a coarse band 0 and a detail band 1. Move the cut to see which bands the receiver knows for each arrival history.</p>
+    <label for="commitments">After <output for="commitments" id="known-count">2</output> of 4 commitments</label>
+    <input id="commitments" type="range" min="0" max="4" value="2" step="1">
+    <div class="scroll" id="arrival-plan"></div>
+    <p class="hint">This diagram illustrates the review rule on a fixed chart. The cells are logical facts, each of which could be omitted or use several IDs. Independently adding detail to a previous span remains open. Splitting the transport into packets leaves all three orders unchanged.</p>
   </section>
   <footer><span>attn_demo · 21 Dec 2026</span><a href="verification.txt">All 12 replay logs ↗</a><a href="../order/index.html">Earlier measurements ↗</a><a href="#top">Back to top ↑</a></footer>
 </main>

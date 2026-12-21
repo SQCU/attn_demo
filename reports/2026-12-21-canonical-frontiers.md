@@ -1,6 +1,6 @@
 # One refinement order for fields and programs
 
-21 December 2026 · [Open the joint refinement viewer](../cmux-assets/main/closure-atlas/frontiers/index.html) · [File API and inverse bounds](../docs/metadata-file-tokenizer.md) · [Receiver logs from the 12 M6 workers](../cmux-assets/main/closure-atlas/frontiers/verification.txt)
+21 December 2026 · [Review checklist](../docs/metadata-canonicalization-checklist.md) · [Joint refinement viewer](../cmux-assets/main/closure-atlas/frontiers/index.html) · [File API and inverse bounds](../docs/metadata-file-tokenizer.md) · [Receiver logs from the 12 M6 workers](../cmux-assets/main/closure-atlas/frontiers/verification.txt)
 
 **A coefficient at a very fine temporal coordinate cannot enter the coarse
 pass by hiding in a channel of a coarse spatial coefficient.** In Aphelion,
@@ -187,6 +187,41 @@ four keys. The same occurred for 20 audio events between PCM and movie
 and 20 appearance events between a still and a held sequence. The
 13-frame hold contained no motion occurrences.
 
+### Byte-only arrival and different neighborhoods
+
+The opposite direction also occurs. In the [still](../cmux-assets/main/closure-atlas/frontiers/operands/observed.tsv#L39)
+and the [movie](../cmux-assets/main/closure-atlas/frontiers/operands/observed.tsv#L187),
+`782 774 787` ends in the value +49. The first address refines appearance
+at y=160, x=0. The second refines motion at time coordinate 1, bin 0,
+y=5, x=0. A serial head sees the same trigram. An enclosure head sees a
+different parent and role. The JPEG at site 45 above shows the converse.
+
+The [byte-only reader](../docs/metadata-file-tokenizer.md#live-lookup-without-the-tape)
+records the last three IDs at the instant of commitment and drains
+observations as it consumes fragments. It has no saved tape. The
+[observer](../tools/closure_atlas/operands.py) uses the recorded tape
+separately to score each suffix. The receiver then repeats the read using
+ID chunks. The digest covers the release ordinal, global end position
+and full key record, including the address and the committed value.
+
+| Input | Releases | Wire fragment | ID fragment | Wire observations with a partial digit | Commitments scored | Wrong trigrams | Matching digest pairs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Whole journals | 12 | 1 B | 31 | 18,847 | 18,432 | 0 | 12/12 |
+| 63–128 ticks per release | 181 | 1 B | 31 | 19,194 | 18,432 | 0 | 12/12 |
+| 3–7 ticks per release | 3,485 | 1 B | 31 | 17,826 | 18,432 | 0 | 12/12 |
+| [Mixed operands](../cmux-assets/main/closure-atlas/frontiers/operands/mixed.wire) | 15 | 65,521 B | 65,537 | 258 | 319 | 0 | 1/1 |
+
+[Per-stream measurements](../cmux-assets/main/closure-atlas/frontiers/operands/live.tsv)
+cover all non-forced instruction commitments. For the mixed data, the
+observer samples each section's endpoints in the order of the
+[operand ledger](../cmux-assets/main/closure-atlas/frontiers/operands/operands.tsv).
+The mixed wire is 20,097,722 bytes. Its 25,919,420 stored uint16 IDs
+remain local. Agreement is within each history. Changing the actual
+release schedule changes the digest. Additional [file observations](../cmux-assets/main/closure-atlas/frontiers/operands/formats.txt)
+include the same UTF-8 source under both the literal and zero-prior byte
+profiles, the silent PCM case, sparse pairs, two loaded program tables,
+the PC01 guest and its debugger state.
+
 ## One buffer and two kinds of deadline
 
 The caller decides when information is available. With all frames
@@ -311,6 +346,11 @@ ln -s "$run"/pub/*.u16 "$run"/pub/*.u16.gz "$run"/decoded/*.tsv "$run/keys/"
 "$PY" -m tools.closure_atlas.gallery "$run" --frontiers 1
 "$PY" -m tools.enclosure_releases "$run/recovered.rgb" "$run/recovered.s16" --width 512 --height 320 --frames 144
 "$PY" -m tools.closure_atlas.time_support 1 "$work" --atom
+mkdir "$work/operands"
+ln -s "$run/recovered.rgb" "$work/operands/input.rgb"
+ln -s "$run/recovered.s16" "$work/operands/input.s16"
+ln -s "$run/pub/input.jpg" "$run/decoded/full.wav" "$work/operands/"
+"$PY" -m tools.closure_atlas.operands "$work/operands" "$work/mix" --stream mixed
 ```
 
 For timed programs use `LLVM_CONFIG` pointing at LLVM 21's `llvm-config`.
@@ -320,6 +360,7 @@ For the original parameter tables use an existing read-only mount of
 ```sh
 make -C src/data/live_guest build/stage.so build/score.so
 "$PY" -m tools.render_prism "$work/score" --seed 816 --score-only
+"$PY" -m tools.closure_atlas.operands "$work/score" "$work/journals" --stream journals
 "$PY" -m tools.perform_score_module "$work/score/aot.wire" "$work/module"
 "$PY" -m tools.perform_score_module "$cuts/programs/llvm-score/stage0/canonical.wire" "$work/low" --standalone
 "$PY" -m tools.closure_atlas.parameters "$HOME/datasets/ghost_chirplet_gpt_20260930_v1" "$work/parameters"
@@ -327,8 +368,9 @@ make -C src/data/live_guest build/stage.so build/score.so
 
 The archive records collection at `a0280f23`, key observations at
 `c91fe291`, cuts at `cfad6109`, isolated edits at `2f7d791d`,
-LLVM at `76b8f260`, parameter tables at `f08d1942` and the final
-80-tape replay at `0edcf652`. The format tags separate current files
+LLVM at `76b8f260`, parameter tables at `f08d1942`, full 80-tape
+replays at `0edcf652` and `1a0c6e72` and live observation at
+`b478cfc6`. The format tags separate current files
 and releases from [earlier untagged tapes](2026-12-21-token-order.md).
 Use `f5266903` for those. The [research index](../docs/metadata-access-AGENDA.md)
 separates these representation results from the training questions.

@@ -154,3 +154,17 @@ head allocations and comparisons are hypotheses.
 > if the hypothesized tokenization scheme doesn't tokenize and detokenize jpegs or pcm audio successfully or sparsify their metadata, this would be one of the most urgent and basic things for you to dmeonstrate before trying to 'train' anything, btw
 
 > concretely imeplemtnign the tokenization scheme was, in any credible understanding of this as a planning and research activity, very important in a very basic way, and there was never going to be any way to get around doing it
+
+## Q21 · One processing module
+
+21 December 2026 · [Joint refinement](metadata-file-tokenizer.md#one-declaration-and-one-order) · [Observed cuts](../reports/2026-12-21-canonical-frontiers.md)
+
+> "### 2. I flattened temporal refinement inside spatial refinement" then this is a tensor shape issue and reflects an error-as-in-type-error in canonicalization. ensure there is only one data processing module for canonicalizing/serializing all 4 of images, audio, video, image-motion, and revise it to canonicalize in this manner. we do not want or need to have multiple different canonicalization algorithms for these different types of operand; in fact most of the work done here has been to define a canonicalization that presrves the property of locally semantic engram-embeddings over the serialized codes which holds the same over all of these modalities and also bytecode too
+
+## Q22 · Canonicalization given arrival order
+
+21 December 2026 · [Review checklist](metadata-canonicalization-checklist.md)
+
+> okay well we do want for the two kinds of locality to produce different entailments for engrams, that's the merit of the format i suppose. can we come up with a review checklist of which data types we 1: want to be able to canonicalize 2: want to be able to literally serialize 3: want to be able to represent as swizzlings or permutations of headers and contents s.t. 3a: we can decode and encode data as maximally-sparse metadata,data, 3b: s.t. we can decode and encode data as maximally-sparse-given-the-constraints of 'streamed' continuations while still preserving a unique canonicalization of how any particular composition of the underlying coefficients would be serialized given the particular slicings to 'frames' of different resolution range or temporal range per 'frame'...
+
+> 3b is here to suggest that there is no unique canonicalization of all media given all arrival orders (that would be perhaps absurd) but that given each medium and each arrival order we should end up with a canonical representation, which blah blah blah allows unique tokenization therefore blah blah blah gpt decoding pretraining and perplexity measure blah blah blah allowing streaming of encoded and decoded state machines, images, audio, etcetera while preserving kv caching and other desirable properties and eliminating the folk-wisdom-inductive-bias of bidirectional raster order convolutions or attention or whatever over data types where the authors feel confused (note that llvm bytecode is almost never described as a special case which requires the folk wisdom about bidirectional aka not-causal-sparse interaction patterns despite similar problems of a missing obvious canonicalization of instruction orders other than dependency graph ordering...)

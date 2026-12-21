@@ -90,6 +90,12 @@ dt {font-size:12px}
 .programGrid {display:grid;align-items:center;grid-template-columns:1fr 1fr;gap:22px}
 .tree svg {width:100%;display:block;font:15px var(--mono)}
 .tree text {fill:var(--text)}
+#arrivals label {display:block;margin:16px 0 6px;font-size:13px;color:var(--accent)}
+#commitments {width:100%;accent-color:var(--accent);margin:0}
+#arrival-plan td:nth-child(-n+5) {color:var(--dim);text-align:center}
+#arrival-plan td.known:nth-child(-n+5) {color:var(--accent);background:#1f3431;font-weight:600}
+#arrival-plan th:not(:first-child):not(:last-child) {text-align:center}
+#arrival-plan th {white-space:normal}
 #progress {color:var(--accent)}
 footer {border-top:1px solid var(--line);padding:21px 0 40px}
 @media(max-width:930px) {
