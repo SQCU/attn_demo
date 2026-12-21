@@ -21,6 +21,10 @@ def save(path, data):
 
 def summary(doc, encoded):
     header = next(c for c in encoded.cuts if c.kind == "header")
+    counts = encoded.header_counts
+    print(f"  changed {counts.changed}/{counts.fields} header fields,"
+          f" {counts.edits}/{counts.octets} octet exceptions,"
+          f" {counts.resized} extents",file=sys.stderr)
     print(f"{doc.kind} header {header.ids-1} digits / {header.octets} B,"
           f" total {encoded.cuts[-1].ids-1} digits / {encoded.cuts[-1].octets} B,"
           f" {encoded.steps} choices, {encoded.implied} forced",file=sys.stderr)

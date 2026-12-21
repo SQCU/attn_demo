@@ -16,6 +16,7 @@ struct Session : Cursor {
   using Cursor::Cursor;
   U answer = 0;
   Headers base, fields;
+  std::vector<U> limits;
   Bytes text;
   Sections rows;
   Shape shape;

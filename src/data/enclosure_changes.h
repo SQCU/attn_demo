@@ -92,15 +92,16 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
     throw invalid_argument("unused or contradictory source facts");
 }
 
-inline Flow override_field(Cursor& io, const Bytes& inherited, Bytes& field) {
-  constexpr U lengths = U(1)<<32;
+inline Flow override_field(Cursor& io, const Bytes& inherited, Bytes& field, U max_size) {
   const U old = inherited.size();
   U n = io.writing ? field.size() : 0;
-  bool resized = !old || (co_await io.ask(Layout,2,n != old));
+  if (io.writing && (max_size ? n > max_size : n != old))
+    throw invalid_argument("metadata field size outside its schema");
+  bool resized = max_size && (!old || (co_await io.ask(Layout,2,n != old)));
   if (resized) {
     // Exclude the existing size. An empty inherited field must become nonempty.
     if (io.writing) n -= n > old;
-    co_await tail(io,Layout,lengths-1,n);
+    co_await tail(io,Layout,max_size,n);
     n += n >= old;
   } else n = old;
 
@@ -112,6 +113,8 @@ inline Flow override_field(Cursor& io, const Bytes& inherited, Bytes& field) {
     }
   }
   co_await changes(io,Layout,n,{127,128},delta,!resized);
+  io.header_counts[3] += delta.size();
+  io.header_counts[4] += resized;
   if (!io.writing) {
     field = inherited;
     field.resize(n);
@@ -119,7 +122,8 @@ inline Flow override_field(Cursor& io, const Bytes& inherited, Bytes& field) {
   }
 }
 
-inline Flow metadata(Cursor& io, const Headers& inherited, Headers& fields) {
+inline Flow metadata(Cursor& io, const Headers& inherited,
+                     const std::vector<U>& limits, Headers& fields) {
   List edits;
   if (io.writing) {
     if (fields.size() != inherited.size())
@@ -129,9 +133,12 @@ inline Flow metadata(Cursor& io, const Headers& inherited, Headers& fields) {
     }
   } else fields = inherited;
   auto enter = [&](Entry e) {
-    return override_field(io,inherited[e.site],fields[e.site]);
+    return override_field(io,inherited[e.site],fields[e.site],limits.at(e.site));
   };
   co_await changes(io,Route,inherited.size(),{1,0},edits,false,enter);
+  io.header_counts[0] += fields.size();
+  io.header_counts[1] += edits.size();
+  for (const auto& f : fields) io.header_counts[2] += f.size();
 }
 
 inline Flow literal(Cursor& io, U count, Bytes& text) {

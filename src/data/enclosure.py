@@ -100,6 +100,15 @@ def changes(scope, limit, alternatives=None, enter=None, *, label="support", par
 class Metadata(NamedTuple):
     path: tuple
     inherited: tuple[bytes,...]
+    limits: tuple[int,...] = ()  # zero means the inherited extent is fixed
+
+
+class HeaderCounts(NamedTuple):
+    fields: int
+    changed: int
+    octets: int
+    edits: int
+    resized: int
 
 
 class Sections(NamedTuple):
@@ -176,7 +185,8 @@ class EnclosureReader:
                         case _: role = 768
                     io.ask(role,n,rank)
                 case Metadata():
-                    io.metadata(q.inherited,self._lookup(q) if write else ())
+                    limits = q.limits or (0,)*len(q.inherited)
+                    io.metadata(q.inherited,limits,self._lookup(q) if write else ())
                 case Sections():
                     io.sections(q.shape,self._lookup(q) if write else ())
                 case Literal():
@@ -245,6 +255,10 @@ class EnclosureReader:
     @property
     def bits(self):
         return self._start().bits
+
+    @property
+    def header_counts(self):
+        return HeaderCounts(*self._start().header_counts)
 
     def complete(self):
         if self.pending is not None:

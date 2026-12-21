@@ -11,6 +11,7 @@ from .live_program import LIVE_BOS
 
 
 FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video")
+VARIABLE = (1<<32)-1
 
 
 class Description(NamedTuple):
@@ -50,16 +51,21 @@ def defaults(kind):
 
 def file_grammar():
     kind = yield Ask((0,),FORMATS,"layout")
-    layout = yield Metadata((1,),defaults(kind))
+    layout = yield Metadata((1,),defaults(kind),(VARIABLE,) if kind == "jpeg" else ())
     fields = ()
     match kind:
         case "jpeg":
-            fields = yield Metadata((2,),jpeg_defaults(*layout))
+            order, = layout
+            prior = jpeg_defaults(order)
+            bounds = tuple(VARIABLE if tag in (0xff,0xd9) else 65533 for tag in order)
+            bounds += (VARIABLE,)*(len(prior)-len(order))
+            fields = yield Metadata((2,),prior,bounds)
             shape = DCT.layout(*layout,fields).shape
         case "pcm" | "wav":
             info = PCM.read(layout)
             if kind == "wav":
-                fields = yield Metadata((2,),info.defaults())
+                fields = yield Metadata((2,),info.defaults(),
+                                        (0,VARIABLE,VARIABLE,VARIABLE,0,VARIABLE))
             shape = info.shape
         case "text":
             yield "header"

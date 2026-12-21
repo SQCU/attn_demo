@@ -3,6 +3,7 @@
 // supplied by the writer, a stream of bytes, or generated token digits.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <coroutine>
 #include <cstdint>
@@ -60,6 +61,7 @@ struct Cursor {
   std::vector<uint16_t> ids{start_token};
   Bytes wire;
   U questions = 0, forced = 0, bits = 0;
+  std::array<U,5> header_counts{};  // fields, changed, octets, edits, resized
   U begin = 0, size = 0;
   unsigned width = 0, choices = 0, offset = 0;
   unsigned partial = 0, fill = 0, incoming = 0, available = 0;

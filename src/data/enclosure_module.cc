@@ -24,7 +24,6 @@ Rows relation(py::buffer data) {
   auto b = data.request();
   auto input = view<uint8_t>(b);
   Unlock unlock;
-  static_assert(sizeof(Entry) == 2*sizeof(I));
   if (input.size()%sizeof(Entry)) throw invalid_argument("incomplete ordinal/value pair");
   auto result = std::make_shared<Relation>();
   result->entries.resize(input.size()/sizeof(Entry));
@@ -72,10 +71,12 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("ask",[](Session& io, unsigned role, U n, U proposed){
       io.run(io.choice(Role(role),n,proposed));
     },py::call_guard<Unlock>())
-    .def("metadata",[](Session& io, Headers inherited, Headers proposed){
+    .def("metadata",[](Session& io, Headers inherited, std::vector<U> limits,
+                       Headers proposed){
       io.base = std::move(inherited);
+      io.limits = std::move(limits);
       io.fields = std::move(proposed);
-      io.run(metadata(io,io.base,io.fields));
+      io.run(metadata(io,io.base,io.limits,io.fields));
     },py::call_guard<Unlock>())
     .def("literal",[](Session& io, U n, Bytes text){
       io.text = std::move(text);
@@ -107,6 +108,7 @@ PYBIND11_MODULE(_enclosure, m) {
     })
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
+    .def_readonly("header_counts",&Session::header_counts)
     .def_readonly("answer",&Session::answer)
     .def_readonly("bits",&Session::bits)
     .def_readonly("steps",&Session::questions)
