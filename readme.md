@@ -55,6 +55,10 @@ The [file tokenizer and inverse](docs/metadata-file-tokenizer.md) implement
 the shared traversal for JPEG, PCM, image and motion coefficients, sparse
 pairs, text, bytecode and snapshot histories. The [M6 observations](reports/2026-12-21-enclosure-files.md)
 include exact round trips, selected regions and changing release schedules.
+The [closure atlas](cmux-assets/main/closure-atlas/index.html) shows ten
+JPEGs and ten films with stereo audio alongside two selections per scene.
+The [28.8-second reel](cmux-assets/main/closure-atlas/closures.mp4) and
+[measurements](reports/2026-12-21-closure-atlas.md) cover the same sources.
 The [analysis of Engram neighborhoods](docs/metadata-engram-neighborhoods.md)
 derives when a short suffix can recover a distant dependency
 and when separate parent and suffix lookups determine an unseen pair.

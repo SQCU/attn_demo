@@ -146,8 +146,9 @@ function toggle(){if(player){if(running)pause();else play()}}
 function seek(n){
   if(!player)return;
   pause();frame=Math.min(143,Math.max(0,n));
-  if(player.readyState>=1)player.currentTime=(frame+.15)/fps;
-  else player.addEventListener("loadedmetadata",()=>{if(player)player.currentTime=(frame+.15)/fps},{once:true});
+  const view=player;
+  if(view.readyState>=1)view.currentTime=(frame+.15)/fps;
+  else view.addEventListener("loadedmetadata",()=>{if(player===view)view.currentTime=(frame+.15)/fps},{once:true});
   frameChanged();
 }
 function mute(){
@@ -190,13 +191,17 @@ function updateTrace(){
     el("observed").textContent="JPEG · frame 28";
   }
   const selector=el("trace");
-  selector.replaceChildren();
-  for(const [j,r] of traceRows.entries()){
-    const part=r.address.split(" ")[0], layer=isFilm()?Math.floor(+r.section/3):2**(+r.section);
-    const name=isFilm()?({image:"Image",motion:"Motion",audio:"Sound"}[part]+" · level "+layer):"DCT through "+layer+" × "+layer;
-    const edge=traceRows[j-1]?.section===r.section?"last":"first";
-    const label=name+" · "+edge;
-    const option=new Option(label,j);option.dataset.name=label;selector.add(option);
+  const schema=traceRows.map(r=>r.section).join("/")+(isFilm()?"v":"j");
+  if(selector.dataset.schema!==schema){
+    selector.dataset.schema=schema;
+    selector.replaceChildren();
+    for(const [j,r] of traceRows.entries()){
+      const part=r.address.split(" ")[0], layer=isFilm()?Math.floor(+r.section/3):2**(+r.section);
+      const name=isFilm()?({image:"Image",motion:"Motion",audio:"Sound"}[part]+" · level "+layer):"DCT through "+layer+" × "+layer;
+      const edge=traceRows[j-1]?.section===r.section?"last":"first";
+      const label=name+" · "+edge;
+      const option=new Option(label,j);option.dataset.name=label;selector.add(option);
+    }
   }
   const desired=traceName||(isFilm()?"Motion · level 9 · last":"DCT through 8 × 8 · first");
   const k=Array.from(selector.options).findIndex(o=>o.dataset.name===desired);
@@ -225,6 +230,25 @@ function showTrace(){
     context="Stereo frames ["+fmt(start)+", "+fmt(Math.min(start+256,(+release.start+(+release.frames))*960))+").";
   }
   el("context").textContent=context+" The IDs settle a gap and a signed value. The site is relative to this section.";
+  showOccupancy(r);
+}
+function showOccupancy(event){
+  const kind=isFilm()?"video":"jpeg";
+  const start=isFilm()?release.start:"0";
+  const part=table("occupancy").find(r=>r.kind===kind&&r.start===start&&r.section===event.section);
+  el("liveSites").textContent=fmt(part.full)+" sites";
+  el("composition").replaceChildren();
+  el("members").replaceChildren();
+  for(const [field,name,tint] of [["shared","Both","#dfe7ec"],["aOnly","Only A","var(--a)"],["bOnly","Only B","var(--b)"],["neither","Neither","#60717e"]]){
+    const segment=document.createElement("i"),label=document.createElement("div");
+    segment.style.flexGrow=part[field];
+    segment.style.background=tint;
+    el("composition").append(segment);
+    label.innerHTML='<i style="background:'+tint+'"></i>'+name+'<code>'+fmt(part[field])+'</code>';
+    el("members").append(label);
+  }
+  el("support").textContent="Of the occupied sites in the full section, "+fmt(part.neither)+
+    " appear in neither selection. "+fmt(part.changedFromFull)+" retained values changed.";
 }
 
 function region(parent,k,name,extent,changes,n){
@@ -275,7 +299,7 @@ function links(){
     add("DCT trace",tape+".dct.tsv",true);add("Cuts",tape+".jpeg.tsv",true);
     add("Replay log",tape+".jpeg.log");
   }
-  add("Field comparison","fields.tsv",true);add("Source digests","sources.tsv",true);
+  add("Coefficient sets","occupancy.tsv",true);add("Field comparison","fields.tsv",true);add("Source digests","sources.tsv",true);
 }
 function redraw(){
   releaseIndex=-1;

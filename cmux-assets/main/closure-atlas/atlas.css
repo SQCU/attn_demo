@@ -98,6 +98,12 @@ label{display:inline-flex;align-items:center;cursor:pointer}
 #value{font:12px/1.6 var(--mono);color:var(--dim)}
 #value strong{color:var(--selected);font-weight:600;font-size:14px}
 #scope{margin-top:8px}
+.section-detail{margin-top:18px}
+#composition{display:flex;overflow:hidden;border-radius:3px;height:8px;margin:12px 0}
+#members{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+#members div{display:flex;align-items:center;color:var(--dim);font-size:13px;gap:6px}
+#members i{display:inline-block;width:8px;height:8px;border-radius:2px}
+#members code{margin-left:auto;color:var(--ink);font:12px var(--mono)}
 #links{display:flex;gap:7px;flex-wrap:wrap;padding-top:12px}
 #links a{border:1px solid #35444f;border-radius:5px;padding:6px 9px;color:#dce5eb;font-size:13px;text-decoration:none}
 .notes{margin-top:28px;padding-bottom:40px}

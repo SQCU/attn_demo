@@ -15,6 +15,11 @@ In both traversals, an unvisited region has no private representation in the
 sequence. A seal is a decision about the remaining region. Silence on an
 open transport makes no such decision.
 
+The [closure atlas](../cmux-assets/main/closure-atlas/index.html) shows
+ten examples with published IDs, video, sound, JPEG refinement cuts and
+selected spatial supports. The [measurement note](../reports/2026-12-21-closure-atlas.md)
+follows a single motion ID into a 2 × 2 support.
+
 ## Use the reader
 
 The [public header](../src/data/header.py) exposes the three distinct maps.

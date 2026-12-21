@@ -78,14 +78,17 @@ def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("number",type=int,choices=range(1,len(SCENES)+1))
     cli.add_argument("root",type=Path)
+    cli.add_argument("--from-container",action="store_true",
+                     help="start at decoded input.mp4 when the renderer was not run")
     args = cli.parse_args()
     scene = SCENES[args.number-1]
     root,d = args.root,args.root/"decoded"
     now = perf_counter()
     src_jpg = root/"pub/input.jpg"
     full_jpeg = jpeg(src_jpg)
-    full_img = mapped(root/"input.rgb",torch.uint8,FRAMES,HEIGHT,WIDTH,3)
-    full_pcm = mapped(root/"input.s16",torch.int16,FRAMES*STEP,2)
+    ref = root/("recovered" if args.from_container else "input")
+    full_img = mapped(ref.with_suffix(".rgb"),torch.uint8,FRAMES,HEIGHT,WIDTH,3)
+    full_pcm = mapped(ref.with_suffix(".s16"),torch.int16,FRAMES*STEP,2)
     with (d/"fields.tsv").open("w") as f,(d/"frames.tsv").open("w") as g:
         stats = writer(f,delimiter="\t",lineterminator="\n")
         video = writer(g,delimiter="\t",lineterminator="\n")
@@ -119,9 +122,11 @@ def main():
     with (d/"sources.tsv").open("w") as f:
         out = writer(f,delimiter="\t",lineterminator="\n")
         out.writerow(("input","sha256","inverse","inverseSHA256"))
-        for original,recovered in ((src_jpg,d/"full.jpg"),(root/"input.rgb",root/"recovered.rgb"),
-                                   (root/"input.s16",root/"recovered.s16"),
-                                   (root/"recovered.rgb",d/"full.rgb"),(root/"recovered.s16",d/"full.s16")):
+        hops = [(src_jpg,d/"full.jpg")]
+        if not args.from_container:
+            hops += [(root/"input.rgb",root/"recovered.rgb"),(root/"input.s16",root/"recovered.s16")]
+        hops += [(root/"recovered.rgb",d/"full.rgb"),(root/"recovered.s16",d/"full.s16")]
+        for original,recovered in hops:
             out.writerow((original.name,digest(original),recovered.name,digest(recovered)))
     for row in rows(d/"fields.tsv"):
         if row["view"] in SELECTIONS:
