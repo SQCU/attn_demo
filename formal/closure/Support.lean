@@ -72,9 +72,9 @@ private theorem split_field {p : Prop} [Decidable p] {a b : Nat} {x y : Tape}
     (eq : (if p then digits a else []) ++ x = (if p then digits b else []) ++ y) :
     a = b ∧ x = y := by
   by_cases h : p
-  · simp only [if_pos h] at eq
+  · simp only [h, ↓reduceIte] at eq
     exact split_digits eq
-  · simp only [if_neg h, List.nil_append] at eq
+  · simp only [h, ↓reduceIte, List.nil_append] at eq
     exact ⟨forced h, eq⟩
 
 /-- Local inverse, including the unconsumed suffix of the enclosing publication. -/
