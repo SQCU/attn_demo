@@ -59,9 +59,17 @@ class Sensitivity:
         self.folder,self.cuts,self.reference = folder,cuts,reference
         self.stats = defaultdict(list)
         self.tail = []
+        self.nonfinite = {}
+
+    def inspect(self, name, x):
+        count = int(mx.sum(~mx.isfinite(x)))
+        if count:
+            self.nonfinite[name] = count
+            print("nonfinite",name,count,"of",x.size,flush=True)
 
     def record(self, group, name, value):
         path = self.folder/(name+".safetensors")
+        self.inspect(name,value)
         if self.reference:
             mx.save_safetensors(str(path),{"x":value})
             return
@@ -78,15 +86,19 @@ class Sensitivity:
     def adjoint(self, i, j, gradient):
         n = self.cuts[j]
         self.record("prefix_cotangent",f"dx-{i}-{j}",gradient[:n])
+        self.inspect(f"tail-{i}-{j}",gradient[n:])
         self.tail.append(mx.max(mx.abs(gradient[n:])).item())
 
     def report(self):
-        result = {"suffix_cotangent_max":max(self.tail)}
+        result = dict(suffix_cotangent_max=max(self.tail) if not self.nonfinite else None,
+                      nonfinite=self.nonfinite)
         for group,rows in self.stats.items():
             sizes,maximum,distance,reference = zip(*rows)
-            result[group] = dict(elements=sum(sizes),max_abs=max(maximum),
-                                 delta_l2=math.sqrt(sum(distance)),
-                                 reference_l2=math.sqrt(sum(reference)))
+            def statistic(x):
+                return x if math.isfinite(x) else None
+            result[group] = dict(elements=sum(sizes),max_abs=statistic(max(maximum)),
+                                 delta_l2=statistic(math.sqrt(sum(distance))),
+                                 reference_l2=statistic(math.sqrt(sum(reference))))
         return result
 
 
@@ -103,6 +115,8 @@ def prefix(runtime, output, checkpoint):
     receipt = dict(cuts=cuts,changed_inputs=counts,restored=restored,
                    nvfp4_error=weight_geometry(runtime).forward_error(grid),
                    checkpoint=checkpoint.name)
+    if not grid.rank:
+        print("restored bits",restored["bits"],"NVFP4 norm drift",receipt["nvfp4_error"],flush=True)
     with TemporaryDirectory(dir=output) as temp:
         for phase,batches in (("original",baseline),("repeat",baseline),("other_suffix",changed)):
             meter = Sensitivity(Path(temp),cuts,phase=="original")
