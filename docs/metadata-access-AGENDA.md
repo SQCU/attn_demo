@@ -1,0 +1,51 @@
+# Sparse metadata analysis · reading map and open questions
+
+20 December 2026. The [transcript](metadata-access-SPEC.md) preserves the
+questions. The [main note](metadata-access-relations.md) gives the algorithms
+and proofs. The [record](metadata-access-RECORD.md) identifies the reusable
+methods in earlier revisions. The [vocabulary note](metadata-vocabulary-gradients.md)
+is downstream of the coding problem. This agenda indexes research questions.
+It does not replace the [production sequence contract](literal-metadata-coefficient-sequence-revision-plan.md)
+or schedule implementation work.
+
+## Where to resume
+
+Start with [Q11, literal omission](metadata-access-SPEC.md#q11--scope-and-literal-omission).
+Specify a receiver, the observation it must recover, and the earliest point
+at which that observation is required. Establish the **smallest domain on
+which a question actually arises** before pricing a code for its answers.
+
+For example, coefficient records live on a selection of addresses. Changed
+metadata fields can live on a selection of those records. Active refinement
+stages can live on a selection of the changed fields. A shared rule can make
+an entire one of these sets unnecessary to signal. A separate routing mark
+may still be needed to reach descendants of a connector with no amplitude.
+
+## Map from questions to results
+
+| User passage | Established in the analysis | Remaining question for a specific codec |
+|---|---|---|
+| [Q1](metadata-access-SPEC.md#q1--what-should-truncation-remove), [Q5](metadata-access-SPEC.md#q5--how-do-the-different-senses-of-causality-compare) | [Replay and truncation](metadata-access-relations.md#6-what-the-sparse-form-must-preserve) separate a settled coarse answer from a prefix free of premature fine distinctions. | Which observations should be available after each cut, including cuts inside a header or a word? Which facts may an ahead-of-time root share with a later streaming root? |
+| [Q2](metadata-access-SPEC.md#q2--what-does-a-missing-relation-mean), [Q11](metadata-access-SPEC.md#q11--scope-and-literal-omission) | [Receiver equivalence](metadata-access-relations.md#1-which-occurrences-can-disappear) and [sparse event grammar](metadata-access-relations.md#2-a-sparse-language-at-both-levels) give conditions for removing occurrences with no placeholder. | Which future observations distinguish two apparently identical current scopes? Which bindings are inherited, expire, or create new choices? |
+| [Q3](metadata-access-SPEC.md#q3--what-counts-as-sparse), [Q7](metadata-access-SPEC.md#q7--could-the-relation-itself-fit-in-registers) | [Factored actions and register words](metadata-access-relations.md#8-from-marks-to-linear-actions-and-register-words) separate description length, discovery, contraction, transpose and operand traffic. | Which source geometries admit direct rank/select, interval or factored actions on the original coordinates? What does reconstruction of those operands cost? |
+| [Q4](metadata-access-SPEC.md#q4--can-structure-and-values-share-a-causal-presentation) | [Causal conditioning](metadata-access-relations.md#4-enclosures-and-directed-information) prices only the information available by the decision deadline. [Prefix decoding](metadata-access-relations.md#5-an-exact-grammar-for-an-ordinary-causal-lm) constructs a grammar for an ordinary next-token LM. | Does the current value settle its own placement, only its successors, or neither? What state must accompany a restart? |
+| [Q6](metadata-access-SPEC.md#q6--what-was-paid-for) | [Exact counts](metadata-access-relations.md#3-exact-counts-and-the-cost-of-omission), [forest counts](metadata-access-relations.md#7-counting-and-selecting-a-live-forest) and [September accounting](metadata-access-RECORD.md#september-accounting) distinguish a rule, its corrections, and their physical spelling. | Which geometry, selection and row-ownership operands can an independent receiver derive without the source? Which fields are observed in their own right? |
+| [Q8](metadata-access-SPEC.md#q8--analysis-and-durable-documentation) | Transcript, derivations and evidence have separate locations in version control. | Further analysis can extend the definitions with a stated observer, causal order and units. |
+| [Q9](metadata-access-SPEC.md#q9--byte-pair-encoding) | [String substitution and actions](metadata-vocabulary-gradients.md#one-substitution-three-different-effects) distinguish a literal repeated spelling from an inherited operation. | Which admissible adjacent occurrences can be merged without changing promised cuts or requiring unreleased input? |
+| [Q10](metadata-access-SPEC.md#q10--what-supervision-does-the-vocabulary-create) | [The vocabulary note](metadata-vocabulary-gradients.md#two-directions-through-the-same-head) derives the contrast rank at the output interface and gives an exact correlation example. | After the grammar is fixed, which legal conditional alternatives require separate predictive contrasts? |
+
+## Three distinctions to retain across revisions
+
+1. **Serialization** establishes a causal inverse for the declared observation.
+   A decoder-side zero stage can still have an explicit event. Inheritance
+   can remove the event altogether.
+2. **Tokenization** assigns a spelling and stopping points to the remaining
+   events. Fewer positions, fewer bits and cheaper operations are distinct
+   outcomes.
+3. **Training** concerns the distribution a learner can fit on that alphabet
+   with the admitted history. A learned distribution can favor a sparse
+   grammar without establishing which omissions are sound.
+
+A complete derivation can answer these questions without writing code or
+running an experiment. A hardware performance claim or a trained likelihood
+claim would need evidence beyond this analysis.

@@ -48,6 +48,11 @@ edge relation remains distinct from the encoder/decoder patch sequence.
 
 ## Geometry header
 
+Related research on [sparse serialization of metadata and values](metadata-access-relations.md)
+examines which occurrences a receiver could derive from inherited rules.
+The [September accounting](metadata-access-RECORD.md#september-accounting)
+separates the measured presentation below from conditional coding bounds.
+
 `metadata_img` names the exact domain, support normalization, and ordering operands
 needed to interpret a Morton-coded coefficient relation. It is one ragged
 integer relation inside the existing first header span, not a new basis

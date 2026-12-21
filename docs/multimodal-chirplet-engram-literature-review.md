@@ -289,6 +289,11 @@ those gradient paths.
 
 ## 5. Autoregressive decoding, perplexity, and rate
 
+The [sparse grammar analysis](metadata-access-relations.md#5-an-exact-grammar-for-an-ordinary-causal-lm)
+derives causal decodability before fitting a model. The separate
+[vocabulary analysis](metadata-vocabulary-gradients.md) treats BPE,
+conditional legal alphabets and gradients through the LM output head.
+
 **Derived.** For a complete grammatical description `C=(c_1,...,c_L)`,
 
 $$

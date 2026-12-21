@@ -90,6 +90,11 @@ authoritative. Python container shapes and old module names do not define a
 second contract. Historical names are evidence locations, not restoration
 instructions.
 
+The research map in `docs/metadata-access-AGENDA.md` links the December
+transcript on literal omission to the access, serialization and tokenization
+derivations. It keeps the separate LM training questions and the historical
+evidence distinct from production requirements.
+
 ## One coefficient-processing implementation
 
 `src/data/header.py` is the one import surface for coefficient processing:

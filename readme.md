@@ -40,6 +40,14 @@ lowering used by Haar, audio chirplets, and motion chirplets. A source may
 declare any number of refinable axes; it may not introduce a basis-local graph,
 ordering, embedding, or epsilon-ZTC head.
 
+The [sparse serialization analysis](docs/metadata-access-relations.md)
+derives when an inherited rule can eliminate metadata and coefficient
+occurrences, how a plain causal LM can decode the remaining events, and
+what a prefix reveals. The [reading map](docs/metadata-access-AGENDA.md)
+connects the user questions, historical methods, closed-form costs and
+separate vocabulary analysis. These are research notes alongside the
+production contract.
+
 Datasets are content-addressed services rather than checkout contents. Read
 [`docs/dataset-service-and-replica-authority.md`](docs/dataset-service-and-replica-authority.md)
 before adding a corpus or deployment path. A trainer discovers any reachable
