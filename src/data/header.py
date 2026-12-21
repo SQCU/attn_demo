@@ -105,6 +105,7 @@ from .field_volume import (
     analyze_program, analyze_text, synthesize_text, visual_leaves,
     analyze_visual, analyze_sound, analyze_registers,
     synthesize_visual, synthesize_sound, synthesize_registers, motion_at,
+    split_motion, motion_spectrum, moving_rows,
 )
 
 # Keep the finite-description grammars importable on a CPU or Metal host.
@@ -496,6 +497,7 @@ __all__ = [
     "analyze_program", "analyze_text", "synthesize_text", "visual_leaves",
     "analyze_visual", "analyze_sound", "analyze_registers",
     "synthesize_visual", "synthesize_sound", "synthesize_registers", "motion_at",
+    "split_motion", "motion_spectrum", "moving_rows",
     "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",

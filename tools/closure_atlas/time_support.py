@@ -7,7 +7,8 @@ from pathlib import Path
 from struct import pack
 import torch
 
-from src.data.header import Description, Video, analyze_file, decode_tokens, file_reader, video_fields
+from src.data.header import (Description, Video, analyze_file, decode_tokens, file_reader,
+                             motion_spectrum, moving_rows, split_motion, video_fields)
 from .neighborhoods import rows, table
 from .subjects import FPS, FRAMES, HEIGHT, HZ, PCM, RGB, WIDTH
 
@@ -122,12 +123,29 @@ def one_atom(root,n):
     print("IDs",*io.tokens,"span",io.events[0].start,io.events[0].stop)
     print("same description",doc==received,"total",io.position[0]-1,"body",cost(received)["body"])
     print("grid",n,2*n,"coincident",torch.equal(regular,oversampled[::2]))
-    with ExitStack() as stack:
-        ledger = table(stack,root/"one-atom.tsv","halfStep seconds redAtOrigin")
-        ledger.writerows((i,i/(2*FPS),x) for i,x in enumerate(oversampled[:,0].tolist()))
+    # Isolate the temporal real projection, before inverse Haar or pixel rounding.
+    base = torch.zeros(1,1,info.lanes,dtype=torch.float64)
+    delta = torch.zeros(1,1,size,dtype=torch.float64)
+    delta[0,0,site] = value/info.scale
+    signal = moving_rows(base,motion_spectrum(base,delta,n))
+    anchor,residual = split_motion(signal)
+    restored = moving_rows(anchor,motion_spectrum(anchor,residual,n))
+    print("real trajectory only",int((residual*info.scale).round().count_nonzero()),
+          "motion components after requantization","unrounded error",float((signal-restored).abs().max()))
     # Rendering is a separate map with a real projection and integer rounding.
     fitted = video(rgb,n)
-    print("reanalyzed",cost(fitted),"same RGB",video_fields(fitted)[0]==rgb)
+    repro = fitted.encode()
+    (root/"reanalyzed.u16").write_bytes(memoryview(repro.tokens).cast("B"))
+    alt = decode_tokens(repro.tokens)
+    interpolated = frames(video_fields(alt,torch.arange(2*n,dtype=torch.float64)/2)[0])
+    print("reanalyzed",cost(fitted),"IDs",repro.position[0]-1,"same RGB",video_fields(alt)[0]==rgb)
+    changed = (oversampled!=interpolated).view(2*n,-1,3).any(-1)
+    print("different pixels at integer instants",int(changed[::2].sum()),
+          "at intermediate instants",int(changed[1::2].sum()))
+    with ExitStack() as stack:
+        ledger = table(stack,root/"one-atom.tsv","halfStep seconds redAtOrigin reanalyzedRed changedPixels")
+        samples = zip(oversampled[:,0].tolist(),interpolated[:,0].tolist(),changed.sum(1).tolist())
+        ledger.writerows((i,i/(2*FPS),*data) for i,data in enumerate(samples))
 
 
 if __name__=="__main__":
