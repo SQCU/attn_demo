@@ -12,7 +12,7 @@ theorem question_word {lo n k : Nat} (a : lo ≤ k) (b : k ≤ n) :
     countWord lo n k =
     send (form (.count lo) (n-lo+1)) (n-lo+1) (k-lo) := by
   by_cases h : lo < n
-  · simp [form,send,countWord,h,show n-lo+1 ≠ 1 by omega,Nat.add_sub_of_le a]
+  · simp [form,send,countWord,h,show n-lo ≠ 0 by omega,Nat.add_sub_of_le a]
   · simp [form,send,countWord,h,show n-lo+1 = 1 by omega]
 
 theorem only_forced {lo n k : Nat} (a : lo ≤ k) (b : k ≤ n) :
@@ -20,13 +20,13 @@ theorem only_forced {lo n k : Nat} (a : lo ≤ k) (b : k ≤ n) :
   by_cases h : lo < n
   · simp only [countWord,h,↓reduceIte,digits_nonempty]
     constructor
-    · contradiction
+    · exact False.elim
     · intro all
       have := all lo (by omega) (by omega)
       have := all n (by omega) (by omega)
       omega
   · simp only [countWord,h,↓reduceIte]
-    exact ⟨fun _ j l u => by omega, fun _ => rfl⟩
+    exact ⟨fun _ j l u => by omega, fun _ => trivial⟩
 
 def place (lo n : Nat) (xs : List Nat) :=
   countWord lo n xs.length ++ runs (n-xs.length) xs.length (coalesce (gaps 0 xs))
@@ -66,7 +66,8 @@ theorem scope_cancel {lo n : Nat} {xs ys : List Nat} {u v : Tape}
     simpa only [place,placement,countWord,countBytes,h,pos,↓reduceIte] using eq
   · have len : xs.length = ys.length := by omega
     simp only [place,countWord,h,↓reduceIte,List.nil_append] at eq
-    simp only [placement,List.append_assoc,eq,len]
+    rw [len] at eq
+    simp only [placement,List.append_assoc,len,eq]
 
 /-- Same storage tag and extent plus a changed field entail nonempty edits.
 A changed extent or storage type can instead explain the whole difference. -/
