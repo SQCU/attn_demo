@@ -22,6 +22,9 @@ def inventory():
     lines = subprocess.check_output(["sysctl","-n",*keys],text=True).splitlines()
     links = subprocess.check_output(["system_profiler","SPThunderboltDataType"],text=True)
     return dict(sysctl=dict(zip(keys,lines)),device=mx.device_info(),
+                display=[line.strip() for line in subprocess.check_output(
+                    ["system_profiler","SPDisplaysDataType"],text=True).splitlines()
+                    if "Total Number of Cores:" in line or "Metal Support:" in line],
                 speed=[line.split(":")[-1].strip() for line in links.splitlines() if "Speed:" in line])
 
 
@@ -70,6 +73,20 @@ def execute(fabric, spec):
             data[key] = measure(fabric,spec,lambda:mx.matmul(a,b,stream=device),
                                 math.ceil(spec["compute_work"]/work),work,key)
             del a,b
+    # Weight and activation rounding are inside the timer. FLOP/s always
+    # counts useful matrix products, including both elements of an FMA.
+    products = [(n,n,n) for n in spec["quantized_sizes"]]
+    products.extend((m,k,n) for k,n in spec["projection_widths"] for m in spec["group_rows"])
+    for m,k,n in products:
+        a = mx.random.uniform(-0.25,0.25,(m,k),dtype=mx.bfloat16)
+        b = mx.random.uniform(-0.25,0.25,(n,k),dtype=mx.bfloat16)
+        mx.eval(a,b)
+        for mode in spec["formats"]:
+            key = f"gemm_{mode}_{m}_{k}_{n}"
+            work = 2*m*n*k
+            op = (lambda:a@b.T) if mode == "bfloat16" else (lambda:mx.qqmm(a,b,mode=mode))
+            data[key] = measure(fabric,spec,op,min(28,math.ceil(spec["compute_work"]/work)),work,key)
+        del a,b
     n = spec["stream_elements"]
     x = mx.random.uniform(shape=(n,))
     y = mx.random.uniform(shape=(n,))

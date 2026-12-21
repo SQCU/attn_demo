@@ -2,8 +2,12 @@
   "fabric": {"size":12, "port":49637, "memory_mib":2560, "cache_mib":128},
   "calibration": {
     "product_sizes":[1024,2048,3072,4096],
+    "quantized_sizes":[512,1024,2048,4096,6144],
+    "formats":["bfloat16","nvfp4","mxfp8"],
+    "projection_widths":[[96,32],[32,96],[96,64],[384,128],[768,256],[1536,512]],
+    "group_rows":[64,256,1024,4096,16384],
     "activation_bytes":[4,384,49152,393216,1572864,6291456,25165824,100663296],
-    "stream_elements":33554432,
+    "stream_elements":8388608,
     "samples":5, "warm":2, "stream_repeats":8,
     "compute_work":275000000000, "link_work":50331648
   }
