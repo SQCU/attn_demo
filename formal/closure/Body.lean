@@ -59,7 +59,7 @@ theorem exact_support {c : Chart} {xs ys : Body}
     have outer := congrArg (List.map Prod.fst) eq
     have inner := congrArg (List.flatMap (fun z => placement (c.extent z.1) z.2)) eq
     simp only [List.map_map, Function.comp_def, addresses] at outer
-    simp only [List.flatMap_map, Function.comp_def, addresses] at inner
+    simp only [List.flatMap_map, addresses] at inner
     unfold support siteBytes
     rw [outer, inner]
 
@@ -72,7 +72,7 @@ private theorem values_step {c : Chart} {x y : Block} {u v : Tape}
   change j = k at jk
   subst k
   obtain ⟨s,t⟩ := split_values a.2.2 b.2.2 sites t
-  exact ⟨by rw [s],t⟩
+  exact ⟨Prod.ext rfl s,t⟩
 
 theorem split_body {c : Chart} {xs ys : Body} {u v : Tape}
     (hx : declared c xs) (hy : declared c ys)
