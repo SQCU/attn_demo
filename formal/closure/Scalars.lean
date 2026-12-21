@@ -29,9 +29,17 @@ theorem scalar_iff {s : Scalar} {w t : Tape} {x : Coeff} :
     · rintro ⟨b,lo,hi,rfl,rfl⟩
       split <;> simp [emit,raw,allowed,legal] <;> omega
     · rintro ⟨ok,rfl⟩
-      refine ⟨raw x,?_,?_,rfl,?_⟩ <;>
-        cases x <;> simp [raw,allowed,legal] at ok ⊢ <;>
-        (repeat' split) <;> first | omega | congr 1 <;> omega
+      cases x with
+      | zero => cases ok
+      | pos k =>
+        have small : k < 127 := ok
+        refine ⟨k+1,by omega,by omega,rfl,?_⟩
+        simp [show k+1 < 128 by omega]
+      | neg k =>
+        have small : k < 128 := ok
+        refine ⟨255-k,by omega,by omega,rfl,?_⟩
+        rw [if_neg (by omega : ¬255-k < 128)]
+        exact congrArg Coeff.neg (by omega)
 
 /-- Bind the continuation of each successful read to the next address. -/
 inductive Scan {A X : Type} (step : A → Tape → X → Tape → Prop) :
