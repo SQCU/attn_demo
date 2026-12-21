@@ -12,8 +12,12 @@ private theorem by_site {c : Chart} {x y : Block} {u v : Tape}
   have ix := a.2.1
   unfold occupied at t
   rw [e] at t ix
-  have ax : 1 ≤ (x.2.map Prod.fst).length := by simpa using a.1
-  have ay : 1 ≤ (y.2.map Prod.fst).length := by simpa using b.1
+  have ax : 1 ≤ (x.2.map Prod.fst).length := by
+    rw [List.length_map]
+    exact List.length_pos_iff.mpr a.1
+  have ay : 1 ≤ (y.2.map Prod.fst).length := by
+    rw [List.length_map]
+    exact List.length_pos_iff.mpr b.1
   obtain ⟨same,tail⟩ := scope_cancel ax ay ix b.2.1 t
   exact ⟨Prod.ext e same,tail⟩
 
