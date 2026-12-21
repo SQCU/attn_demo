@@ -94,7 +94,10 @@ from .enclosure_files import (
 from .enclosure_focus import restrict_file
 from .enclosure_pcm import PCM, wave_parts
 from .enclosure_video import Video
-from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks
+from .finite_axes import (
+    CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks,
+    analyze_spatial_axes, synthesize_spatial_axes,
+)
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .field_volume import (
     Aperture, View, VolumeReader, Beam, restrict_volume,
@@ -485,7 +488,7 @@ __all__ = [
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
     "restrict_file", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
-    "analyze_blocks", "synthesize_blocks",
+    "analyze_blocks", "synthesize_blocks", "analyze_spatial_axes", "synthesize_spatial_axes",
     "ScheduleCursor",
     "Aperture", "View", "VolumeReader", "Beam", "restrict_volume",
     "analyze_bytes", "synthesize_bytes", "analyze_memory", "synthesize_memory",

@@ -12,6 +12,8 @@ using Unlock = py::gil_scoped_release;
 void bind_jpeg(py::module_&);
 
 namespace {
+struct Collector { List entries; };
+
 template<class T>
 std::span<const T> view(const py::buffer_info& b) {
   if (b.ndim != 1 || b.itemsize != sizeof(T) ||
@@ -56,14 +58,43 @@ PYBIND11_MODULE(_enclosure, m) {
       return py::bytearray(reinterpret_cast<const char*>(r.entries.data()),
                            r.entries.size()*sizeof(Entry));
     })
-    .def("select",[](const Relation& r, U lower, U upper){
-      auto result = std::make_shared<Relation>();
-      for (auto e : r.entries)
-        if (e.site >= lower && e.site < upper) result->entries.push_back(e);
-      return result;
-    },py::call_guard<Unlock>())
     .def("__eq__",[](const Relation& a, const Relation& b){
       return a.entries == b.entries;
+    },py::call_guard<Unlock>())
+    .def("window",[](const Relation& r, U start, U count){
+      const auto end = r.entries.end();
+      auto p = std::lower_bound(r.entries.begin(),end,start,
+                                [](Entry e,U a){return e.site<a;});
+      if (p == end || p->site-start >= count) return py::bytearray("",0);
+      py::bytearray out(static_cast<const char*>(nullptr),count*sizeof(I));
+      char* raw = PyByteArray_AsString(out.ptr());
+      {
+        Unlock unlock;
+        std::memset(raw,0,count*sizeof(I));
+        for (;p != end && p->site-start < count; ++p)
+          std::memcpy(raw+(p->site-start)*sizeof(I),&p->value,sizeof(I));
+      }
+      return out;
+    });
+
+  py::class_<Collector>(m,"Collector")
+    .def(py::init<>())
+    .def("append",[](Collector& r, U start, py::buffer integers){
+      auto b = integers.request();
+      auto p = view<uint8_t>(b);
+      Unlock unlock;
+      if (p.size()%sizeof(I) || (!r.entries.empty() && start <= r.entries.back().site))
+        throw invalid_argument("coefficient cover is incomplete or out of order");
+      for (size_t j = 0; j < p.size()/sizeof(I); ++j) {
+        I v;
+        std::memcpy(&v,p.data()+j*sizeof(I),sizeof(I));
+        if (v) r.entries.push_back({start+j,v});
+      }
+    })
+    .def("finish",[](Collector& r){
+      auto result = std::make_shared<Relation>();
+      result->entries.swap(r.entries);
+      return result;
     },py::call_guard<Unlock>());
 
   py::class_<Session>(m,"Session")

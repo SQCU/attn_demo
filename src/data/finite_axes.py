@@ -113,6 +113,19 @@ def _axis_haar_inverse(tensor: torch.Tensor, axis: int) -> torch.Tensor:
     return current
 
 
+def analyze_spatial_axes(blocks: torch.Tensor, axes: range) -> torch.Tensor:
+    """Apply unmodulated Haar analysis, retaining real input precision."""
+    for axis in axes:
+        blocks = _axis_haar_forward(blocks,axis)
+    return blocks
+
+
+def synthesize_spatial_axes(blocks: torch.Tensor, axes: range) -> torch.Tensor:
+    for axis in reversed(axes):
+        blocks = _axis_haar_inverse(blocks,axis)
+    return blocks
+
+
 def analyze_blocks(
     blocks: torch.Tensor,
     block_extents: torch.Tensor,
@@ -140,9 +153,8 @@ def analyze_blocks(
             ),
             dim=temporal_axes,
         )
-    for axis in range(temporal_axis_count + 1, block_extents.shape[0] + 1):
-        coefficients = _axis_haar_forward(coefficients, axis)
-    return coefficients
+    return analyze_spatial_axes(
+        coefficients,range(temporal_axis_count+1,block_extents.shape[0]+1))
 
 
 def synthesize_blocks(
@@ -152,10 +164,8 @@ def synthesize_blocks(
     temporal_axis_count: int,
 ) -> torch.Tensor:
     """Invert the same selected blocks, before cropping or placing the result."""
-    for axis in range(
-        block_extents.shape[0], temporal_axis_count, -1
-    ):
-        coefficients = _axis_haar_inverse(coefficients, axis)
+    coefficients = synthesize_spatial_axes(
+        coefficients,range(temporal_axis_count+1,block_extents.shape[0]+1))
     temporal_axes = tuple(range(1, temporal_axis_count + 1))
     blocks = coefficients
     if temporal_axes:
