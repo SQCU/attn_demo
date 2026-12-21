@@ -1,25 +1,25 @@
-"""One finite-description grammar for program, register and measured fields.
+"""One causal wire description for timed code, memory, text and measured fields.
 
-This is a wire experiment. Analysis touches a bounded sensor block once.
-Neither a row list for absent coefficients nor a time-by-image token tape
-is an operand of the reader. Sparse maps contain nonzero integer codes only.
+The domains below only name coordinates and inherited states. One rank law
+and one resumable transducer handle support and values across all domains.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
 from functools import lru_cache
 import math
 from typing import NamedTuple
 
-import numpy as np
 import torch
 
 from .finite_axes import analyze_blocks, synthesize_blocks, CHIRP_RATE_Q16_DENOMINATOR
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
-from .live_program import LiveReader, Need, _pass_ranks
+from .haar_cover import Cover, axis_plan
+from .live_program import LiveReader, Need, HEADER
+from .sparse_enclosure import Alphabet, entries, ranks
 
-KINDS = "PSAIM"
-LABEL = dict(S="register", I="image", M="motion", A="pcm")
-# Wire v1. A tick of the score corresponds to 800 stereo sample pairs.
+KINDS = "PSTAIM"
+LABEL = dict(P="program", S="register", T="text", I="image", M="motion", A="pcm")
 TICK_SAMPLES = 800
 AUDIO_BASE = 17
 MOTION_RATE = CHIRP_RATE_Q16_DENOMINATOR
@@ -27,53 +27,71 @@ AUDIO_RATE = CHIRP_RATE_Q16_DENOMINATOR // 2
 
 
 class Aperture(NamedTuple):
-    samples: int   # observation times in one available interval
-    stride: int    # ticks between samples
-    depth: int     # square spatial block has edge 2**depth
-    ticks: int     # program length including any warmup
+    samples: int
+    ticks: int
+    width: int
+    height: int
+    depth: int
+    base: int
+    focus: int
+    top: int
+    left: int
+    chars: int
     precision: int = 0
 
     @property
+    def order(self):
+        return max(1, (max(self.width, self.height)-1).bit_length())
+
+    @property
     def edge(self):
-        return 1 << self.depth
+        return 1 << self.order
 
     @property
     def block(self):
-        return TICK_SAMPLES*self.stride
+        return TICK_SAMPLES
 
     def instants(self):
-        return range(self.ticks-self.stride*self.samples, self.ticks, self.stride)
+        return range(self.ticks-self.samples, self.ticks)
+
+    def axes(self):
+        return tuple(axis_plan(self.order,self.base,self.depth,self.focus,i)
+                     for i in (self.top,self.left))
+
+    def window(self):
+        n = self.edge >> self.focus
+        return (self.top*n,self.left*n,min(self.height,(self.top+1)*n),
+                min(self.width,(self.left+1)*n))
 
     def quantum(self, name):
         d = int(name[1:])
         match name[0]:
             case "A":
-                unit = 0.26*math.sqrt(self.block/3200)
+                unit = 0.29
             case "I":
-                unit = self.edge*1.02 if not d else max(6, 4*(self.edge >> d))
+                unit = self.edge*1.02 if not d else max(5, 5*(self.edge >> d))
             case "M":
-                unit = max(16, 3*(self.edge >> d))*math.sqrt(self.samples/4)
+                unit = max(6, 4*(self.edge >> d))*math.sqrt(self.samples/4)
         return unit/(1 << self.precision)
 
 
 class View(NamedTuple):
-    context: str   # subset of PSAIM, e.g. IM or PSAIM
-    target: str    # subset of IMA, in that order
+    context: str
+    target: str
     patches: bool = False
 
     def sections(self, depth):
-        if "S" in self.context:
-            yield "S"
-        if "A" in self.context:
-            yield "A0"
+        for name in ("P0","P1","S","T","A0"):
+            if name[0] in self.context:
+                yield name
         for d in range(depth):
-            for kind in "IM":
-                if kind in self.context:
-                    yield kind+str(d)
+            for k in "IM":
+                if k in self.context:
+                    yield k+str(d)
         yield "query"
-        for kind in "IMA":
-            if kind in self.target:
-                yield kind+("1" if kind == "A" else str(depth))
+        for k in "IMA":
+            if k in self.target:
+                yield k+("1" if k == "A" else str(depth))
 
 
 def _bits(subset, alphabet):
@@ -84,37 +102,87 @@ def _names(n, alphabet):
     return "".join(k for i,k in enumerate(alphabet) if n & (1 << i))
 
 
-@lru_cache(48)
-def _order(d, patches):
-    """Schedule the three occupied high-digit rectangles of a Haar shell.
-
-    Keep the leading quadrant. In the control, visit the 2x2 blocks in
-    row-major order inside each rectangle. Both orders map the same sites.
-    """
-    schedule = dyadic_product_schedule(torch.tensor([1 << d]*2), 0)
-    if patches and d > 2:
-        events = schedule.stage_event_axis_ids
-        p = [0, 1, *range(2, 2*d-2, 2), *range(3, 2*d-2, 2), 2*d-2, 2*d-1]
+@lru_cache(512)
+def _order(ny, nx, patches):
+    schedule = dyadic_product_schedule(torch.tensor([ny,nx]), 0)
+    if patches:
+        axes = schedule.stage_event_axis_ids.tolist()
+        # Major Y,X prefixes, then the final bit of each varying axis.
+        remaining = [axes.count(i) for i in range(2)]
+        order = [[],[],[]]
+        for index, axis in enumerate(axes):
+            remaining[axis] -= 1
+            order[axis if remaining[axis] else 2].append(index)
+        p = sum(order, [])
         schedule = schedule._replace(
-            stage_event_axis_ids=events[p],
+            stage_event_axis_ids=schedule.stage_event_axis_ids[p],
             stage_event_axis_digit_ordinals=schedule.stage_event_axis_digit_ordinals[p],
         )
     return schedule, ScheduleCursor(schedule)
 
 
-class Band:
-    """Each selected scalar has one logical coordinate and one ordinal."""
+class Shell:
+    """Three high-digit rectangles in the declared, pruned axis product."""
+    def __init__(self, shape, depth, patches):
+        self.y,self.x = shape.axes()
+        def spans(axis):
+            n = len(axis.bands[depth])
+            a = sum(map(len,axis.bands[:depth]))
+            return (0,a),(a,n)
+        y,dy = spans(self.y)
+        x,dx = spans(self.x)
+        self.size = 0
+        self.starts, self.regions = [], []
+        for (top,h),(left,w) in ((y,dx),(dy,x),(dy,dx)):
+            if h and w:
+                schedule,cursor = _order(h,w,patches)
+                self.starts.append(self.size)
+                self.regions.append((top,left,schedule,cursor))
+                self.size += cursor.size
+        self.cut = y[1],x[1]
 
+    def coordinate(self, row):
+        j = bisect_right(self.starts,row)-1
+        top,left,_,cursor = self.regions[j]
+        a,b = cursor.coordinate(row-self.starts[j])
+        return self.y.ordinal[a+top], self.x.ordinal[b+left]
+
+    def ranked(self, width, live):
+        rows = [[] for _ in self.starts]
+        cy,cx = self.cut
+        for (y,x,lane),value in live.items():
+            a,b = self.y.packed[y],self.x.packed[x]
+            region = (0 if a < cy else 1 if b < cx else -1)
+            top,left,_,_ = self.regions[region]
+            rows[region].append((a-top,b-left,lane,value))
+        for start,(_,_,schedule,_),group in zip(self.starts,self.regions,rows):
+            if group:
+                coords = torch.tensor(group)
+                order = schedule_morton_ranks(coords[:,:2],schedule)
+                places = (start+order)*width+coords[:,2]
+                yield from sorted(zip(places.tolist(),coords[:,3].tolist()))
+
+
+class Domain:
+    """Logical coordinates, value domains and prefix features for one enclosure."""
     def __init__(self, shape, name, patches):
-        self.name = name
-        self.kind = name[0]
+        self.name, self.kind = name, name[0]
+        self.label = LABEL[self.kind]
         self.d = int(name[1:] or 0)
-        self.maximum = 511 if name == "S" else 127 << shape.precision
-        self.skip = 0
+        self.limit = 127 << shape.precision
         match self.kind:
+            case "P":
+                from .live_guest.prism import LEVELS
+                self.values = (tuple(Alphabet(n-1) for n in HEADER) if not self.d else
+                               tuple(Alphabet(1,1) if i==2 else Alphabet(n) for i,n in enumerate(LEVELS)))
+                self.width = len(self.values)
+                rows = shape.ticks if self.d else 1
             case "S":
-                self.width = 6
+                from .live_guest.score import REGISTER_BYTES, STACK_BYTES
+                self.width = REGISTER_BYTES+STACK_BYTES
                 rows = shape.samples
+            case "T":
+                self.width, rows = 1, shape.chars
             case "A":
                 self.width = 4
                 self.skip = AUDIO_BASE if self.d else 0
@@ -122,231 +190,251 @@ class Band:
                 rows = shape.samples*self.stride
             case "I" | "M":
                 self.width = 3 if self.kind == "I" else 6*shape.samples-3
-                self.schedule, self.cursor = _order(self.d, patches)
-                self.skip = self.cursor.size//4
-                rows = self.cursor.size-self.skip
+                self.shell = Shell(shape,self.d,patches)
+                rows = self.shell.size
         self.size = rows*self.width
 
-    def coordinate(self, pos):
-        row, lane = divmod(pos, self.width)
+    def alphabet(self, pos):
         match self.kind:
-            case "S":
-                return row, lane
-            case "A":
-                t, k = divmod(row, self.stride)
-                return t, k+self.skip, lane
+            case "P":
+                return self.values[pos%self.width]
+            case "S" | "T":
+                return Alphabet(127,128)
             case _:
-                return (*self.cursor.coordinate(row+self.skip), lane)
+                return Alphabet(self.limit,self.limit)
+
+    def coordinate(self, pos):
+        row,lane = divmod(pos,self.width)
+        match self.kind:
+            case "A":
+                t,k = divmod(row,self.stride)
+                return t,k+self.skip,lane
+            case "I" | "M":
+                return *self.shell.coordinate(row),lane
+            case _:
+                return row,lane
 
     def ranked(self, live):
-        if not live:
-            return ()
         match self.kind:
-            case "S":
-                return sorted((i*self.width+l, v) for (i,l),v in live.items())
+            case "I" | "M":
+                return self.shell.ranked(self.width,live)
             case "A":
-                return sorted(((t*self.stride+k-self.skip)*4+l, v) for (t,k,l),v in live.items())
+                return sorted(((t*self.stride+k-self.skip)*4+l,v) for (t,k,l),v in live.items())
             case _:
-                coords = torch.tensor(list(live), dtype=torch.long)
-                row = schedule_morton_ranks(coords[:, :2], self.schedule)
-                places = ((row-self.skip)*self.width+coords[:, 2]).tolist()
-                return sorted(zip(places, live.values()))
+                return sorted((t*self.width+l,v) for (t,l),v in live.items())
+
+    def context(self, fields, pos):
+        """Only the next possible site or a reached ordinal can enter a key."""
+        key = self.coordinate(pos)
+        lane = key[-1]
+        d,kind = self.d,self.kind
+        match kind:
+            case "S" | "T" | "P":
+                t,l = key
+                value = fields[self.name].get((t-1,l),0)
+                if self.name == "P1":
+                    value += 257*fields["P0"].get((0,l%4),0)
+            case "A":
+                t,k,l = key
+                value = fields.get("A0",{}).get((t,k%AUDIO_BASE,l),0) if d else 0
+            case _:
+                y,x,l = key
+                value = fields.get(kind+str(d-1),{}).get((y//2,x//2,l),0)
+                if kind == "M":
+                    value += 257*fields.get("I"+str(d),{}).get((y,x,l%3),0)
+        role = 2048+4096*KINDS.index(kind)+256*d+(lane%128)*2
+        return key,value&65535,role
 
 
-@lru_cache(512)
-def _band(samples, stride, precision, name, patches):
-    return Band(Aperture(samples, stride, 0, 0, precision), name, patches)
-
-
-def _layout(shape, name, patches):
-    return _band(shape.samples, shape.stride, shape.precision, name, patches)
-
-
-def _context(fields, band, pos):
-    """Only reached ordinals or the first possible next site may enter a key."""
-    key = band.coordinate(pos)
-    lane = key[-1]
-    d, kind = band.d, band.kind
-    match kind:
-        case "S":
-            t, l = key
-            value = fields["S"].get((t-1, l), 0)
-        case "A":
-            t, k, l = key
-            value = fields.get("A0", {}).get((t, k % AUDIO_BASE, l), 0) if d else 0
-        case _:
-            y, x, l = key
-            value = fields.get(kind+str(d-1), {}).get((y//2, x//2, l), 0)
-            if kind == "M":
-                value += 257*fields.get("I"+str(d), {}).get((y, x, l%3), 0)
-    parent = value & 65535
-    role = 2048 + 4096*KINDS.index(kind) + 256*d + (lane % 128)*2
-    return key, parent, role
-
-
-def _log_digit(gap):
-    # 0 seals the suffix. Gaps 1..15 are singletons. Thereafter the
-    # exponent identifies a slab and the residual selects within it.
-    return gap if gap < 16 else gap.bit_length()+11
-
-
-def _ranks(band, live):
-    cursor = 0
-    for pos, v in band.ranked(live):
-        distance = pos+1-cursor
-        if distance <= 0 or pos >= band.size or not 0 < abs(v) <= band.maximum:
-            raise ValueError("noncanonical site or value")
-        g = _log_digit(distance)
-        yield g
-        if g >= 16:
-            lo = 1 << (g-12)
-            if min(lo, band.size-cursor-lo+1) > 1:
-                yield distance-lo
-        cursor = pos+1
-        yield 2*(min(128, abs(v))-1)+int(v < 0)
-        if abs(v) >= 128:
-            yield abs(v)-128
-    if cursor < band.size:
-        yield 0
-
-
-def _read_band(fields, band):
-    cursor = 0
-    live = fields[band.name] = {}
-    shift = 48*(KINDS.index(band.kind)-1)
-    while cursor < band.size:
-        remaining = band.size-cursor
-        _, parent, role = _context(fields, band, cursor)
-        g = yield Need(2, _log_digit(remaining)+1, parent, role,
-                       shift=shift, label="support")
-        if not g:
-            break
-        if g >= 16:
-            lo = 1 << (g-12)
-            g = lo+(yield Need(1, min(lo, remaining-lo+1), parent, role, label="support"))
-        cursor += g
-        key, parent, role = _context(fields, band, cursor-1)
-        label = LABEL[band.kind]
-        v = yield Need(3, 2*min(128, band.maximum), parent, role+1, label=label, value=True)
-        magnitude = 1+v//2
-        if magnitude == 128:
-            magnitude += yield Need(3, band.maximum-127, parent, role+1, label=label, value=True)
-        live[key] = -magnitude if v % 2 else magnitude
+def _ask(field, count):
+    return Need(0,count,0,1000+field,label="layout")
 
 
 class VolumeReader(LiveReader):
-    """An enclosure may stop after any complete section, or suspend in a digit."""
-
+    """A complete cut is public. An interrupted digit remains a request."""
     def __init__(self):
         self.shape = self.view = None
         self.fields = {}
         super().__init__("volume")
 
     def _program(self):
-        context = _names((yield Need(0, 32, 0, 1000, label="layout")), KINDS)
-        mode = yield Need(0, 16, 0, 1001, shift=32, label="layout")
-        self.view = View(context, _names(mode & 7, "IMA"), bool(mode >> 3))
-        samples = 1+(yield Need(0, 128, 0, 1002, label="layout"))
-        stride = 1+(yield Need(0, 16, 0, 1003, label="layout"))
-        depth = 1+(yield Need(0, 12, 0, 1004, label="layout"))
-        precision = yield Need(0, 8, 0, 1005, label="layout")
-        self.ticks = samples*stride
+        context = _names((yield _ask(0,1 << len(KINDS))), KINDS)
+        mode = yield _ask(1,16)
+        self.view = View(context,_names(mode&7,"IMA"),bool(mode>>3))
+        samples = 1+(yield _ask(2,128))
+        self.ticks = samples
         if "P" in context:
-            self.ticks += yield Need(0, 256, 0, 1006, label="layout")
-        self.shape = Aperture(samples, stride, depth, self.ticks, precision)
+            self.ticks += yield _ask(3,65536-samples)
+        width = height = depth = 1
+        base = focus = top = left = chars = precision = 0
+        exposed = self.view.context+self.view.target
+        if "I" in exposed or "M" in exposed:
+            width = 1+(yield _ask(4,4096))
+            height = 1+(yield _ask(5,4096))
+            order = max(1,(max(width,height)-1).bit_length())
+            depth = 1+(yield _ask(6,order))
+            base = yield _ask(7,depth+1)
+            focus = yield _ask(8,depth+1)
+            side = 1 << (order-focus)
+            top = yield _ask(9,(height+side-1)//side)
+            left = yield _ask(10,(width+side-1)//side)
+        if "T" in context:
+            chars = yield _ask(11,65536)
+        if any(k in exposed for k in "IMA"):
+            precision = yield _ask(12,8)
+        self.shape = Aperture(samples,self.ticks,width,height,depth,base,focus,top,left,chars,precision)
         yield "layout"
-        if "P" in context:
-            yield from self._guest()
-            yield from self._journal(self.ticks, 0, "prism")
         for name in self.view.sections(depth):
             if name != "query":
-                yield from _read_band(self.fields, _layout(self.shape, name, self.view.patches))
+                yield from entries(self.fields,Domain(self.shape,name,self.view.patches))
             yield name
         yield "end"
 
-    def write(self, shape, view, fields, program=None):
-        for x in (_bits(view.context, KINDS), _bits(view.target, "IMA")+8*view.patches,
-                  shape.samples-1, shape.stride-1, shape.depth-1, shape.precision):
-            self.answer(x)
-        if "P" in view.context:
-            self.answer(shape.ticks-shape.samples*shape.stride)
-            guest, changes = program
-            self.start(guest)
-            for fine in (0, 1):
-                for r in _pass_ranks(changes, fine, "prism"):
-                    self.answer(r)
-        for name in view.sections(shape.depth):
+    def write(self, shape, view, fields):
+        data = (_bits(view.context,KINDS),_bits(view.target,"IMA")+8*view.patches,
+                shape.samples-1,shape.ticks-shape.samples,shape.width-1,shape.height-1,
+                shape.depth-1,shape.base,shape.focus,shape.top,shape.left,shape.chars,shape.precision)
+        while self.pending and self.pending.label == "layout":
+            self.answer(data[self.pending.role-1000])
+        for name in self.view.sections(self.shape.depth):
             if name != "query":
-                band = _layout(shape, name, view.patches)
-                for r in _ranks(band, fields.get(name, {})):
-                    self.answer(r)
+                domain = Domain(self.shape,name,self.view.patches)
+                for rank in ranks(domain,fields.get(name,{})):
+                    self.answer(rank)
         return self
 
     def section(self, name):
         return next(c for c in self.cuts if c.kind == name)
 
     def program_inputs(self):
-        if self.guest is not None:
-            return self.guest, self.releases[0].render()
+        from .live_guest.av_stage import Guest
+        from .live_guest.prism import CHANNELS
+        guest = Guest(*(self.fields["P0"].get((0,i),0) for i in range(len(HEADER))))
+        values = torch.zeros((self.ticks,CHANNELS),dtype=torch.int8)
+        _place(values,self.fields["P1"],1)
+        return guest,values.numpy()
 
     def canonical(self):
-        return VolumeReader().write(self.shape, self.view, self.fields, self.program_inputs())
-
-@lru_cache(32)
-def _carrier(samples):
-    # Response of the *same transform* to a stationary unit signal. In
-    # fftshift order its zero-frequency real component is strictly positive
-    # for this rate and these finite, half-sample-centred supports.
-    return analyze_blocks(torch.ones((1, samples, 1)), torch.tensor([samples]),
-                          torch.tensor([[MOTION_RATE]]), 1)[0, :, 0]
+        return VolumeReader().write(self.shape,self.view,self.fields)
 
 
-def _visual_axes(shape):
-    return torch.tensor([shape.samples, shape.edge, shape.edge]), torch.tensor([[MOTION_RATE, 0, 0]]), 1
+def analyze_program(score, fields):
+    fields["P0"] = {(0,i):v for i,v in enumerate(score.guest) if v}
+    fields["P1"] = {(t,f):v for t,f,v in score.instructions}
 
 
-def _audio_axes(shape):
-    return torch.tensor([shape.block]), torch.full((shape.samples, 1), AUDIO_RATE), 1
+def _signed(byte):
+    return (byte+128)%256-128
+
+
+def analyze_text(data, fields):
+    """A byte string in an inherited field of spaces. No unicode normalization."""
+    fields["T"] = {(i,0):_signed(x-32) for i,x in enumerate(data) if x != 32}
+
+
+def synthesize_text(shape, fields):
+    text = bytearray(b" "*shape.chars)
+    for (i,_),v in fields.get("T",{}).items():
+        text[i] = (32+v)%256
+    return bytes(text)
+
+
+def analyze_registers(shape, trace, stack, fields):
+    """Modulo byte differences against the previous observed image."""
+    from .live_guest.score import REGISTER_BYTES,STACK_BYTES
+    visible = torch.cat((torch.as_tensor(trace).view(torch.uint8).reshape(-1,REGISTER_BYTES),
+                         torch.frombuffer(stack,dtype=torch.uint8).view(-1,STACK_BYTES)),1)
+    visible = visible[-shape.samples:]
+    changes = torch.diff(visible,dim=0,prepend=torch.zeros_like(visible[:1])).view(torch.int8)
+    fields["S"] = dict(_selected(changes))
+
+
+def synthesize_registers(shape, fields):
+    from .live_guest.score import REGISTER_BYTES,STACK_BYTES
+    values = torch.zeros((shape.samples,REGISTER_BYTES+STACK_BYTES),dtype=torch.int32)
+    _place(values,fields.get("S"),1)
+    memory = torch.cumsum(values,0).byte()
+    return memory[:,:REGISTER_BYTES].contiguous().view(torch.int32), memory[:,REGISTER_BYTES:]
+
+
+def _place(target, live, scale):
+    if live:
+        indices = tuple(torch.tensor(c) for c in zip(*live))
+        target[indices] = torch.tensor(list(live.values()),dtype=target.dtype)*scale
 
 
 def _selected(codes):
-    coords = torch.nonzero(codes, as_tuple=True)
-    return zip(zip(*(c.tolist() for c in coords)), codes[coords].tolist())
+    coords = torch.nonzero(codes,as_tuple=True)
+    return zip(zip(*(c.tolist() for c in coords)),codes[coords].tolist())
+
+
+def _temporal(n):
+    return torch.tensor([n]),torch.tensor([[MOTION_RATE]]),1
+
+
+@lru_cache(32)
+def _carrier(n):
+    return analyze_blocks(torch.ones((1,n,1),dtype=torch.float64),*_temporal(n))[0,:,0]
+
+
+def _audio_axes(shape):
+    return torch.tensor([shape.block]),torch.full((shape.samples,1),AUDIO_RATE),1
 
 
 def _spatial_codes(shape, kind, tensor, fields):
-    quantum = torch.empty((shape.edge, shape.edge))
-    for d in reversed(range(shape.depth+1)):
-        quantum[:1 << d, :1 << d] = shape.quantum(kind+str(d))
+    y,x = shape.axes()
+    yd = torch.tensor([v.bit_length() for v in y.ordinal])
+    xd = torch.tensor([v.bit_length() for v in x.ordinal])
+    quantum = torch.tensor([shape.quantum(kind+str(d)) for d in range(shape.depth+1)])
+    unit = quantum[torch.maximum(yd[:,None],xd[None,:])]
     limit = 127 << shape.precision
-    codes = (tensor/quantum[:, :, None]).round().clamp_(-limit, limit).int()
-    for key, value in _selected(codes):
-        d = max(key[:2]).bit_length()
-        fields.setdefault(kind+str(d), {})[key] = value
+    codes = (tensor/unit[...,None]).round_().clamp_(-limit,limit).int()
+    for (i,j,l),value in _selected(codes):
+        a,b = y.ordinal[i],x.ordinal[j]
+        d = max(a,b).bit_length()
+        fields.setdefault(kind+str(d),{})[a,b,l] = value
 
 
-def analyze_visual(shape, pixels, fields):
-    """A change of coordinates *after* the joint transform. No reference frame.
-
-    The ratio of real pivots Re(C)/Re(g) defines an appearance coordinate per
-    spatial atom. Static content has C[k] = g[k]*appearance for all k.
-    Its known response is removed and the forced zero is never transmitted.
-    """
-    rgb = torch.as_tensor(np.ascontiguousarray(pixels), dtype=torch.float32)
-    r, g, b = rgb.unbind(-1)
-    y = (r+2*g+b)*0.25
-    signal = torch.stack((y-128, (r-b)*0.5, g-y), -1)
-    spectrum = analyze_blocks(signal[None], *_visual_axes(shape))[0]
-    carrier = _carrier(shape.samples)
-    pivot = shape.samples//2
+def analyze_visual(shape, frames, fields):
+    """The generator lends one native RGBA8 surface per actual tick."""
+    cover = Cover(shape)
+    spatial = cover.project(frames)
+    n = shape.samples
+    spectrum = analyze_blocks(spatial.view(1,n,-1),*_temporal(n)).reshape(spatial.shape)
+    carrier = _carrier(n)
+    pivot = n//2
     appearance = spectrum[pivot].real/carrier[pivot].real
-    residual = spectrum-carrier[:, None, None, None]*appearance
-    # Each frequency contributes RGB-like real and imaginary triples.
-    # Remove the three forced real lanes at the carrier pivot.
-    quadratures = torch.view_as_real(residual).permute(1, 2, 0, 4, 3).flatten(2)
-    change = torch.cat((quadratures[:, :, :6*pivot], quadratures[:, :, 6*pivot+3:]), -1)
-    _spatial_codes(shape, "I", appearance, fields)
-    _spatial_codes(shape, "M", change, fields)
+    residual = spectrum-carrier[:,None,None,None]*appearance
+    quadratures = torch.view_as_real(residual).permute(1,2,0,4,3).flatten(2)
+    change = torch.cat((quadratures[:,:,:6*pivot],quadratures[:,:,6*pivot+3:]),-1)
+    _spatial_codes(shape,"I",appearance,fields)
+    _spatial_codes(shape,"M",change,fields)
+    return cover
+
+
+def visual_leaves(shape, fields):
+    """Inverse of the finite representation, independent of the program."""
+    n = shape.samples
+    cover = Cover(shape)
+    y,x = cover.y,cover.x
+    ny,nx = len(y.ordinal),len(x.ordinal)
+    base = torch.zeros((ny,nx,3),dtype=torch.float64)
+    detail = torch.zeros((ny,nx,6*n-3),dtype=torch.float64)
+    for kind,value in (("I",base),("M",detail)):
+        for d in range(shape.depth+1):
+            name = kind+str(d)
+            live = {(y.packed[a],x.packed[b],l):v for (a,b,l),v in fields.get(name,{}).items()}
+            _place(value,live,shape.quantum(name))
+    p = 6*(n//2)
+    pair = torch.cat((detail[:,:,:p],torch.zeros_like(base),detail[:,:,p:]),-1)
+    pair = pair.reshape(ny,nx,n,2,3).permute(2,0,1,4,3)
+    spectrum = torch.view_as_complex(pair.contiguous())+_carrier(n)[:,None,None,None]*base
+    spatial = synthesize_blocks(spectrum.reshape(1,n,-1),*_temporal(n)).reshape(spectrum.shape)
+    return cover.inverse(spatial)
+
+
+def synthesize_visual(shape, fields):
+    return Cover(shape).frames(visual_leaves(shape,fields))
 
 
 def analyze_stereo(shape, pcm, fields):
@@ -362,36 +450,6 @@ def analyze_stereo(shape, pcm, fields):
         fields.setdefault(name, {})[t,k,2*c+q] = v
 
 
-def analyze_registers(shape, trace, fields):
-    visible = torch.as_tensor(trace[list(shape.instants())], dtype=torch.int32)
-    fields["S"] = dict(_selected(torch.diff(visible, dim=0, prepend=torch.zeros_like(visible[:1]))))
-
-
-def _place(target, live, scale):
-    if live:
-        indices = tuple(torch.tensor(c) for c in zip(*live))
-        target[indices] = torch.tensor(list(live.values()), dtype=target.dtype)*scale
-
-
-def synthesize_visual(shape, fields):
-    """Inverse field transform. No recipe, guest, renderer, or previous RGB."""
-    n, side = shape.samples, shape.edge
-    base = torch.zeros((side, side, 3))
-    detail = torch.zeros((side, side, 6*n-3))
-    for kind, value in (("I", base), ("M", detail)):
-        for d in range(shape.depth+1):
-            name = kind+str(d)
-            _place(value, fields.get(name), shape.quantum(name))
-    p = 6*(n//2)
-    pair = torch.cat((detail[:, :, :p], torch.zeros_like(base), detail[:, :, p:]), -1)
-    pair = pair.reshape(side, side, n, 2, 3).permute(2, 0, 1, 4, 3)
-    spectrum = torch.view_as_complex(pair.contiguous()) + _carrier(n)[:, None, None, None]*base
-    signal = synthesize_blocks(spectrum[None], *_visual_axes(shape))[0]
-    y, co, cg = signal.unbind(-1)
-    rgb = torch.stack((y-cg+co, y+cg, y-cg-co), -1)
-    return (rgb+128).clamp_(0, 255).numpy()
-
-
 def synthesize_stereo(shape, fields):
     pair = torch.zeros((shape.samples, shape.block, 4))
     for name in ("A0", "A1"):
@@ -401,13 +459,7 @@ def synthesize_stereo(shape, fields):
             live[t, freq+shape.block//2, lane] = v
         _place(pair, live, shape.quantum(name))
     spectrum = torch.view_as_complex(pair.reshape(shape.samples, shape.block, 2, 2))
-    return synthesize_blocks(spectrum, *_audio_axes(shape)).clamp_(-1, 1).numpy()
-
-
-def synthesize_registers(shape, fields):
-    values = torch.zeros((shape.samples, 6), dtype=torch.int32)
-    _place(values, fields.get("S"), 1)
-    return torch.cumsum(values, 0).numpy()
+    return synthesize_blocks(spectrum, *_audio_axes(shape)).clamp_(-1, 1)
 
 
 def _intersects(i, side, lo, hi):
@@ -429,7 +481,8 @@ class Beam(NamedTuple):
     rectangles: tuple = ()    # y0,x0,y1,x1
     sound: tuple = ()         # sample0,sample1
     bands: tuple = ()         # block, signed frequency lo, hi
-    snapshots: tuple = ()     # snapshot, register
+    text: tuple = ()          # byte start, stop
+    snapshots: tuple = ()     # snapshot, byte
     instructions: tuple = ()  # tick, opcode slot
     through: int = -1         # retain program state and devices through this tick
     coefficients: tuple = ()  # exact (name, coordinate) seeds
@@ -448,10 +501,14 @@ class Beam(NamedTuple):
                 f = k//2 if not k%2 else -(k+1)//2
                 return (any(t*shape.block < b and (t+1)*shape.block > a for a,b in self.sound)
                         or any(t == i and (name == "A0" or lo <= f < hi) for i,lo,hi in self.bands))
+            case "T":
+                return any(lo <= key[0] < hi for lo,hi in self.text)
             case "S":
                 t, r = key
                 return any(t <= i and r == j for i,j in self.snapshots)
             case "P":
+                if name == "P0":
+                    return bool(self.through >= 0 or self.snapshots or (name,key) in self.coefficients)
                 t, f = key
                 return (t <= self.through or key in self.instructions or
                         (f < 3 and any(t <= shape.instants()[i] for i,_ in self.snapshots)))
@@ -473,6 +530,8 @@ class Beam(NamedTuple):
                     case "A" if name == "A1":
                         t, k, lane = key
                         more.add(("A0", (t, k % AUDIO_BASE, lane)))
+                    case "P" if name == "P1":
+                        more.add(("P0",(0,key[1]%4)))
                     case "S" if key[0]:
                         more.add(("S", (key[0]-1, key[1])))
             if not more.difference(seeds):
@@ -494,9 +553,4 @@ def restrict_volume(reader, beam, drop):
         return (1 if v > 0 else -1)*((abs(v) >> bits) << bits)
     fields = {name:{k:w for k,v in live.items() if (w := kept(name,k,v))}
               for name,live in reader.fields.items()}
-    program = reader.program_inputs()
-    if program is not None:
-        guest, values = program
-        for t, f in zip(*np.nonzero(values)):
-            values[t,f] = kept("P", (int(t),int(f)), int(values[t,f]))
-    return VolumeReader().write(reader.shape, reader.view, fields, program)
+    return VolumeReader().write(reader.shape,reader.view,fields)

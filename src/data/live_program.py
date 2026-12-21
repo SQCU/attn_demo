@@ -22,7 +22,7 @@ TAG = ("patch", "presentation", "write", "audio", "video")
 LIVE_FIELDS = ("framing", "setup", "escape", "close", *TAG, "site",
                "chord", "bass", "lead", "drum", "orbit", "tint", "lens",
                "modulation", "answer", "spark", "torsion", "chirp", "band",
-               "layout", "support", "register", "image", "motion", "pcm")
+               "layout", "support", "register", "image", "motion", "pcm", "program", "text")
 
 
 class Need(NamedTuple):
@@ -315,6 +315,7 @@ class LiveReader:
         self.features, self.labels, self.peers = [], [], []
         self.wire = bytearray()
         self.bits = self.fill = self.incoming = self.available = 0
+        self.support_bits = self.value_bits = self.layout_bits = 0
         self.pending = None
         self.program = self._program()
         self._resume(None)
@@ -431,6 +432,12 @@ class LiveReader:
         if not 0 <= j < self.choices:
             raise ValueError("ID outside the current bank or digit interval")
         self.tokens.append(int(token))
+        if q.value:
+            self.value_bits += self.width
+        elif q.label == "layout":
+            self.layout_bits += self.width
+        else:
+            self.support_bits += self.width
         self._write(j)
         if q.gap:
             left, right = j, self.size if j == q.limit-1 else j+1

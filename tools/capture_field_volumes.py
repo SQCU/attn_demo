@@ -42,6 +42,7 @@ def main():
                       round(totals["prefix"]/n,1), "prefix", round(totals["ids"]/n,1), "IDs",
                       resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, "max RSS", flush=True)
     receipts.update(sha256=file_sha256(args.output), totals=totals,
+                    peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                     psnr=10*math.log10(3*totals["pixels"]*255**2/totals["rgb_sse"]),
                     snr=10*math.log10(totals["pcm_energy"]/totals["pcm_sse"]),
                     seconds=time.perf_counter()-start)

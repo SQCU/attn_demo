@@ -70,7 +70,7 @@ static void settle(Frame *frames, uint32_t id, int32_t value, int32_t *next) {
 
 #ifdef LIVE_CAPTURE
 /* One prevalidated, single-tick SUM/DIFF guest. Same dispatch, distinct sink. */
-#define TRACE_ARGUMENT , int32_t *trace
+#define TRACE_ARGUMENT , int32_t *trace, uint8_t *stack
 #define OPEN(path) (trace[0] = (trace[0] << 4) | (int32_t)(path))
 #define TERMINAL(path, v) (trace[(path) - 1] = (v))
 #define RETURNED(x) (trace[3] = (x))
@@ -179,6 +179,14 @@ int INTERPRET(const unsigned char *code, uint64_t size TRACE_ARGUMENT) {
         if (used != limit) goto bad;
 #else
         if (offset != size) goto bad;
+#endif
+#ifdef LIVE_CAPTURE
+        /* Break at return, before reclaiming the three live activation
+         * records. Copy the actual bytes up to ready, never ABI padding. */
+        if (stack) {
+            const size_t n = (uint8_t *)(&frames->ready + 1) - (uint8_t *)frames;
+            for (uint32_t j=0; j<used; ++j) memcpy(stack+n*j, frames+j, n);
+        }
 #endif
         RETURNED(state);
     }

@@ -63,17 +63,23 @@ void perform(int w, int l, int width, int depth, const int8_t *code,
 
 /* Observe loaded code before each dispatch. Record FIFO path order, the two
  * terminal values, the root return, the post-write register and presentation. */
-int guest_ticks(uint8_t *code, int *g, const int8_t *events, int n, int32_t *trace) {
+static int dispatch_ticks(uint8_t *code, int *g, const int8_t *events, int n,
+                          int32_t *trace, uint8_t *stack) {
     for (int i=0; i<n; ++i, events+=SITES, trace+=6) {
         code[15] ^= events[0];
         *g ^= events[1];
         trace[0] = 0;
-        if (interpret_implicit(code, 17, trace)) return 1;
+        if (interpret_implicit(code, 17, trace, stack)) return 1;
+        if (stack) stack+=90;
         code[4] = (uint8_t)(trace[3] + events[2]);
         trace[4] = code[4];
         trace[5] = *g;
     }
     return 0;
+}
+
+int guest_ticks(uint8_t *code, int *g, const int8_t *events, int n, int32_t *trace) {
+    return dispatch_ticks(code,g,events,n,trace,NULL);
 }
 
 /* The same ordered supports implement synthesis and the signed residual

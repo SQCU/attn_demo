@@ -3,9 +3,10 @@
 #include "stage.c"
 
 #ifdef SCORE_NATIVE
-#define OUTPUT , int32_t *states, int8_t *outputs
+#define OUTPUT , int32_t *states, int8_t *outputs, uint8_t *stack
 #else
 #define OUTPUT
+#define stack NULL
 #endif
 __attribute__((noinline))
 int interpret_score(const unsigned char *bytes, uint64_t size OUTPUT) {
@@ -45,8 +46,9 @@ int interpret_score(const unsigned char *bytes, uint64_t size OUTPUT) {
             last=slot;
             pc+=6;
         }
-        if(guest_ticks(in,&presentation,values,1,trace))return 2;
+        if(dispatch_ticks(in,&presentation,values,1,trace,stack))return 2;
 #ifdef SCORE_NATIVE
+        if(stack)stack+=90;
         memcpy(states,trace,sizeof(trace));
         memcpy(outputs,values,sizeof(values));
         states+=6;

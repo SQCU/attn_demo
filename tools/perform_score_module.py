@@ -8,7 +8,7 @@ import numpy as np
 from src.data.live_guest import llvmwrap
 from src.data.live_guest.score import Score
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
-from src.data.header import LiveReader, VolumeReader
+from src.data.header import LiveReader, VolumeReader, analyze_program
 from publish_live_programs import replay, revision, ROOT
 
 
@@ -37,7 +37,9 @@ def render_module(wire, destination, profile):
             i += r.length
         sender.finish()
     else:
-        sender = VolumeReader().write(reader.shape, reader.view, reader.fields, (parsed.guest, output))
+        fields = dict(reader.fields)
+        analyze_program(Score.from_commands(parsed.guest, output),fields)
+        sender = VolumeReader().write(reader.shape, reader.view, fields)
     write_bytes_atomic(destination/"canonical.wire", sender.wire)
     report = dict(llvm=llvmwrap.version(), data=revision(ROOT), guest_revision=revision(llvmwrap.ROOT),
                   module=file_sha256(bc), binary=hashlib.sha256(raw).hexdigest(), carrier_bytes=bc.stat().st_size,

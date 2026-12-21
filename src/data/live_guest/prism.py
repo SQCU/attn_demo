@@ -83,6 +83,11 @@ class Conductor:
         self.shift = (tag+recipe.history[2])%3
 
     def advance(self, n):
+        trace, _, out = self.instructions(n)
+        return observe(trace,out)
+
+    def instructions(self, n):
+        """Unprojected instructions before either sample-valued instrument bus."""
         if self.null is None:
             changes, state = self.machine.advance(n)
         else:
@@ -128,7 +133,7 @@ class Conductor:
             if visual:
                 out.append((i, 15, graded(visual, (x >> 2)&3)))
         self.tick += n
-        return observe(trace, out)
+        return trace, changes[:, :3], out
 
 
 def observe(trace, changes):

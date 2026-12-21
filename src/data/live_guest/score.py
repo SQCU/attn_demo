@@ -13,6 +13,9 @@ from .prism import LEVELS, CHANNELS
 
 LOAD = struct.Struct("<4sI17s")
 RECORD = struct.Struct("<IBb")
+ACTIVATION = struct.Struct("<QIIiiiBB")
+STACK_BYTES = 3*ACTIVATION.size
+REGISTER_BYTES = 6*4
 
 
 class Score(NamedTuple):
@@ -26,21 +29,35 @@ class Score(NamedTuple):
             raw += RECORD.pack(tick, 16+field, value)
         return bytes(raw)
 
-    def execute(self):
+    def execute(self, stack=None):
         code = self.code()
         if not 1 <= self.duration <= 65535:
             raise ValueError("unsupported performance length")
         trace = np.empty((self.duration, 6), np.int32)
         commands = np.empty((self.duration, CHANNELS), np.int8)
-        status = implementation()(code, len(code), trace, commands)
+        status = implementation()(code, len(code), trace, commands, stack)
         if status:
             raise ValueError("malformed timed instructions")
         return trace, commands
+
+    def debug(self):
+        stack = bytearray(self.duration*STACK_BYTES)
+        registers, commands = self.execute((ct.c_uint8*len(stack)).from_buffer(stack))
+        return registers, commands, stack
 
     @classmethod
     def from_commands(cls, guest, journal):
         ticks, fields = np.nonzero(journal)
         return cls(guest, len(journal), tuple(zip(ticks.tolist(), fields.tolist(), journal[ticks,fields].tolist())))
+
+    @classmethod
+    def compose(cls, guest, conductor, ticks):
+        trace,base,device = conductor.instructions(ticks)
+        journal = np.zeros((ticks,CHANNELS),np.int8)
+        journal[:,:3] = base
+        for t,f,v in device:
+            journal[t,f] = v
+        return cls.from_commands(guest,journal), trace, journal
 
     @classmethod
     def parse(cls, code):
@@ -66,6 +83,6 @@ def implementation():
     lib = ct.CDLL(str(Path(__file__).with_name("build")/"score.so"))
     op = lib.interpret_score
     op.argtypes = [ct.c_char_p,ct.c_uint64,*(np.ctypeslib.ndpointer(t, flags=("C_CONTIGUOUS", "ALIGNED"))
-                                           for t in (np.int32, np.int8))]
+                                           for t in (np.int32, np.int8)), ct.c_void_p]
     op.restype = ct.c_int
     return op

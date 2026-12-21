@@ -5,7 +5,11 @@ CXXFLAGS = -std=c++17 -O3 -Wall -Wextra -ffp-contract=off
 
 all: build/stage.so build/prism.so build/score.so
 
-production: all build/prism_gl.so
+production: all build/prism_gl.so build/haar_pixels.so
+
+build/haar_pixels.so: ../haar_pixels.cpp
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) -fPIC -shared $< -o $@
 
 web: production build/prism.wasm
 
