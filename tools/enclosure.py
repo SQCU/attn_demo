@@ -4,8 +4,9 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from src.data.header import (LIVE_BOS, ReleaseReader, analyze_file, coefficient_events,
-                             decode_tokens, engram_keys, file_prefix, file_reader, jpeg_preview)
+from src.data.header import (Beam, LIVE_BOS, ReleaseReader, analyze_file, coefficient_events,
+                             decode_tokens, engram_keys, file_prefix, file_reader, jpeg_preview,
+                             restrict_file)
 
 
 def load(path):
@@ -55,6 +56,23 @@ def parameters(args):
         "sites","positive","negative","temporal_rank","presentation_law")}
 
 
+def beam_options(p):
+    p.add_argument("--rectangle",type=int,nargs=4,action="append",default=[])
+    p.add_argument("--motion",type=int,nargs=2,action="append",default=[])
+    p.add_argument("--sound",type=int,nargs=2,action="append",default=[])
+    p.add_argument("--slot",type=int,nargs=2,action="append",default=[],help="CHP1 interval [first,stop)")
+    p.add_argument("--snapshot",type=int,nargs=2,action="append",default=[],help="snapshot and byte")
+    p.add_argument("--base",type=int,default=0)
+    p.add_argument("--drop",type=int)
+
+
+def request(args):
+    beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),motion=tuple(map(tuple,args.motion)),
+                sound=tuple(map(tuple,args.sound)),slots=tuple(map(tuple,args.slot)),
+                snapshots=tuple(map(tuple,args.snapshot)))
+    return beam if any(beam) else None
+
+
 def main():
     cli = ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(required=True,dest="action")
@@ -68,13 +86,14 @@ def main():
         p = cmd.add_parser(action)
         p.add_argument("source")
         p.add_argument("--wire",action="store_true")
+        p.add_argument("--jpeg-preview",action="store_true",
+                       help="use a new sequential display scan for a projected JPEG")
         if action == "decode":
             p.add_argument("output")
+            beam_options(p)
             p.add_argument("--through",type=int,help="retain all roots through this refinement")
             p.add_argument("--family",action="append",
                            help="keep this field in the original geometry, e.g. M for motion")
-            p.add_argument("--jpeg-preview",action="store_true",
-                           help="use a new sequential display scan for a projected JPEG")
         else:
             p.add_argument("--events",type=int,default=1,help="examples per occupied section")
             p.add_argument("--keys",action="store_true",help="show serial, enclosing and mixed operands")
@@ -115,6 +134,8 @@ def main():
     else:
         doc = decode_tokens(memoryview(data).cast("H"))
     if args.action == "decode":
+        if beam:=request(args):
+            doc = restrict_file(doc,beam,base=args.base,drop=args.drop)
         if args.through is not None or args.family:
             doc = doc.select(through=args.through,families=args.family)
         save(args.output,jpeg_preview(doc) if args.jpeg_preview else doc.render())
@@ -130,7 +151,8 @@ def main():
         for e,k in engram_keys(encoded):
             print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")
     print("canonical", data == (encoded.wire if args.wire else tokens.tobytes()))
-    print("synthesis SHA256",sha256(doc.render()).hexdigest())
+    data = jpeg_preview(doc) if args.jpeg_preview else doc.render()
+    print("synthesis SHA256",sha256(data).hexdigest())
 
 
 if __name__ == "__main__":

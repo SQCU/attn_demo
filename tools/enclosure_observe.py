@@ -12,10 +12,10 @@ import wave
 import torch
 
 from src.data.header import (
-    Beam, PCM, Video, analyze_file, decode_tokens, file_prefix, file_reader, restrict_file,
+    PCM, Video, analyze_file, decode_tokens, file_prefix, file_reader, restrict_file,
     wave_parts, jpeg_preview,
 )
-from tools.enclosure import parameters, source_options
+from tools.enclosure import beam_options, parameters, request, source_options
 
 
 def jpeg_export(data, style):
@@ -150,11 +150,7 @@ def main():
     p.add_argument("source")
     p.add_argument("--jpeg",choices=("default","comment","progressive","gray","restart"))
     p.add_argument("--canonical-wave",action="store_true")
-    p.add_argument("--rectangle",type=int,nargs=4,action="append",default=[])
-    p.add_argument("--motion",type=int,nargs=2,action="append",default=[])
-    p.add_argument("--sound",type=int,nargs=2,action="append",default=[])
-    p.add_argument("--base",type=int,default=0)
-    p.add_argument("--drop",type=int)
+    beam_options(p)
     source_options(p)
     args = p.parse_args()
     data = sys.stdin.buffer.read() if args.source == "-" else Path(args.source).read_bytes()
@@ -162,11 +158,7 @@ def main():
         data = jpeg_export(data,args.jpeg)
     if args.canonical_wave:
         data = wave_export(data)
-    beam = None
-    if args.rectangle or args.motion or args.sound:
-        beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),motion=tuple(map(tuple,args.motion)),
-                    sound=tuple(map(tuple,args.sound)))
-    observe(data,args.kind,beam=beam,base=args.base,drop=args.drop,**parameters(args))
+    observe(data,args.kind,beam=request(args),base=args.base,drop=args.drop,**parameters(args))
 
 
 if __name__ == "__main__":

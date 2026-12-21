@@ -1,6 +1,6 @@
 # Sparse file tokenization and its inverse
 
-21 December 2026 · [User request](metadata-access-SPEC.md#q20--concrete-tokenization) · [Worked measurements](../reports/2026-12-21-enclosure-files.md)
+21 December 2026 · [User request](metadata-access-SPEC.md#q20--concrete-tokenization) · [Current measurements](../reports/2026-12-21-canonical-frontiers.md)
 
 Take a billion ordered sites. Supply just `(0,+3), (1,−1), (5,−2), (6,+1)`.
 The complete body has six tokens. One opens the only occupied section. Four
@@ -15,13 +15,52 @@ In both traversals, an unvisited region has no private representation in the
 sequence. A seal is a decision about the remaining region. Silence on an
 open transport makes no such decision.
 
-The [closure atlas](../cmux-assets/main/closure-atlas/index.html) shows
-ten examples with published IDs, video, sound, JPEG refinement cuts and
-selected spatial supports. The [measurement note](../reports/2026-12-21-closure-atlas.md)
-follows a single motion ID into a 2 × 2 support.
-The [ordering analysis](../reports/2026-12-21-token-order.md) measures
-how much of each ID stream survives edits. It also shows why the current
-video schedule has no independent temporal refinement cut.
+The [joint refinement viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
+shows ten films and ten JPEGs, the original cuts, spatial and temporal
+selections, bytecode, and Engram addresses. The [earlier ordering
+measurements](../reports/2026-12-21-token-order.md) record the superseded
+grammar at `f5266903`. Use that revision to read its tapes.
+
+## One declaration and one order
+
+[The file grammar](../src/data/enclosure_files.py) resolves the declared
+geometry on each side of the same reader. A source supplies `Product`
+records. The [shared traversal](../src/data/enclosure_order.py) and
+[its native cursor](../src/data/enclosure_order.h) own the order, rank,
+inverse rank, acquisition strips, cuts and interval requests. The input to
+a strip has the type `(*support, component, channel)`. Time support
+coordinates lead the support tuple. An image has no temporal axis. A
+motion row has four support coordinates even when it has only one
+component and one channel.
+
+For one release and product $p$, let $B_p(d)$ be the product of the axes'
+declared prefixes at depth $d$, intersected with its actual domain. Start
+with $B_p(-1)=\varnothing$. Emit the occupied entries of
+
+$
+ B_p(d)\setminus B_p(d-1)
+$
+
+in stable root order within stage $d$. Within each difference use the
+[existing generalized Morton schedule](../src/data/finite_schedule.py),
+then explicit component and channel. For a cursor box $R$, its population
+is the number of lanes times $|R\cap B_p(d)|-|R\cap B_p(d-1)|$, with the
+subtraction performed before multiplication. Advancing past the left
+child adds its population. Inverse rank makes the same split by comparing
+with that count. No Morton code per leaf is needed.
+
+The stage of an address is the maximum of its axis entry depths.
+Consequently replacing every coordinate newly admitted at $d$ by its
+declared parent leaves only coordinates already available by $d-1$.
+This is an ancestry relation over **addresses**. An inherited parent can
+be absent from the wire. A declared operand can be fixed, e.g. a JPEG
+block location. A program fork can activate ports dynamically.
+
+Only publishing another release advances the availability key. A buffer
+already available to the producer is one release by default. Neither a
+transform window, an output clock, an acquisition strip nor a transport
+fragment advances it. A live source may require many releases. Their
+coarse passes cover the material available to that release.
 
 ## Use the reader
 
@@ -44,12 +83,19 @@ same_ids = doc.encode().tokens
 
 pcm = analyze_file(raw_s16le, "pcm", channels=2, bits=16, rate=48000)
 sent = pcm.encode()
-cut = sent.cuts[1]
+depth, cut = next(pcm.plan.cuts(pcm.payload, sent.cuts))
 receiver = file_reader().read(sent.wire[:cut.octets])
 view = file_prefix(receiver)
 coarse_pcm = view.baseline().render()
 full_pcm = receiver.consume(sent.tokens[cut.ids:]).complete().render()
 ```
+
+`plan.cuts` gives **joint** boundaries. `sent.cuts` also contains boundaries
+between roots at the same depth. When a stage changes nothing the joint
+cut may repeat the earlier byte offset. Silence alone does not certify an
+empty next stage. The receiver can render the inherited view without
+closing the stream. `doc.select(through=d)` makes that projection an
+independently sealable description.
 
 An unfinished reader retains the grammar continuation, the unresolved
 rank interval and any high bits already received. `legal()` intersects
@@ -144,21 +190,29 @@ array of absent coefficients or a pairwise attention mask.
 | `bytes` | A byte field inheriting zero. Nonzero signed byte differences identify their own positions. |
 | `stack` | A byte history with a declared stride. Each lane inherits its last value. XOR changes invert by a prefix XOR within the lane. |
 | `in01`, `ex01` | The [guest bytecode](../src/data/live_guest/wire.py) with implicit paths or explicit PCs. A fork opens only the indicated ports. The frontier fixes the operand addresses. The explicit form preserves the physical permutation through a final metadata difference from frontier order. These formats describe the guest within the LLVM experiment. |
+| `pc01` | A timed instruction journal with its IN01 guest. Each operand has the finite alphabet of the interpreter. The declared trigger graph orders the ten base operands, five dependent operands and the last dependent operand. |
+| `image` | A single row-major unsigned byte image with explicit width, height and lanes. It has no frame clock and no audio layout. |
+| `chp` | An eight-bit CHP1 parameter chart without residual quantization, with `temporal_rank` and `presentation_law`. Frozen slots receive high then low nibbles. The inverse is the finite description. |
 | `jpeg` | Actual quantized DCT coefficients, component geometry, marker fields and reconstruction exceptions. The default observation is the JPEG file itself. |
 | `pcm`, `wav` | Unsigned 8-bit or signed little-endian 16-, 24- or 32-bit interleaved integer samples. RIFF WAVE preserves ancillary chunks, padding and format fields. |
 | `video` | An interval of uncompressed, row-major 8-bit image lanes followed by optional interleaved integer PCM. Width, height, lane count, frame count, rational frame rate and audio layout are explicit or inherited. `video_fields` returns the two byte strings separately. |
 
 For a byte history with stride $s$, the first snapshot inherits zero.
 Each subsequent byte at $j$ inherits the reconstructed byte at $j-s$.
-Only a nonzero XOR creates an occurrence. During synthesis one forward
-pass reads the sparse entries and the output already written. Apart from
-the requested byte array and the entries, that pass needs constant space.
+Only a nonzero XOR creates an occurrence. Snapshot and byte are separate
+coordinates. A short final snapshot contributes only its actual byte range.
+The same inverse ranks recover sparse source offsets, then one forward pass
+reads the sparse entries and the output already written.
 The [native guest observation](../tools/enclosure_history.py) records the
 activations and returned register at the interpreter's return boundary.
 Each release starts its own history. Only the last public header crosses
 the boundary between releases.
 
 A standalone record starts with the existing input-only start token.
+The first predicted ID distinguishes a standalone kind (`480 + kind`)
+from a release (`496 + choice`, where zero closes the stream). The
+corresponding first packed octet is `0xE0 + kind` or `0xF0 + choice`.
+This prevents silent interpretation of the old, untagged order.
 The 1,024 predicted IDs cover literal bytes, layout digits, routes and
 value-bearing choices. Token storage on the M6 hosts uses little-endian
 uint16. A wire digit costs $\lceil\log_2 q\rceil$ bits for $q$ legal
@@ -195,36 +249,75 @@ physical support of a JPEG basis function shrinks as frequency increases.
 
 ### Integer sound and full image motion
 
-[PCM analysis](../src/data/enclosure_pcm.py) applies the existing unitary
-temporal transform to blocks of at most 256 sample frames with the actual
-final length. The chirp rate is the shared half-cycle rate. A real or
-imaginary component is rounded after multiplication by 32. At one
-reconstructed sample, Cauchy–Schwarz bounds the error by
-$\sqrt{2n}/64 \le 0.354$ sample units in exact arithmetic. Rounding at
-synthesis recovers the integer. The frequency order is $0,-1,+1,-2,+2,\ldots$
-across blocks and channels. A longer input need not have more occupied
-coefficients, and real broadband audio can occupy nearly every lane.
+A [single time analysis](../src/data/enclosure_temporal.py) handles the
+[image coefficient trajectories](../src/data/enclosure_video.py) and
+[PCM](../src/data/enclosure_pcm.py). For $N>0$ time samples the chosen
+local span and window count are
 
-[Video analysis](../src/data/enclosure_video.py) centers physical image
-lanes at 128 and applies the real separable Haar transform at the actual
-height and width. An unpaired sample carries through a fold. For every
-spatial row, the [same temporal decomposition](../src/data/field_volume.py)
-uses $C=FDHx$, $g=FD\mathbf1$, $a=\Re C[0]/\Re g[0]$ and $b=C-ga$.
-The zero frequency here is the shifted pivot. The real pivot of $b$ is
-forced to zero. The motion section has $2T-1$ possible quadrature lanes
-per channel at the **same spatial locations** as the appearance section.
-For one frame motion is entirely implied. A constant interval needs a
-single spatial analysis and no motion values.
+$ B=\min(N,256,2^{\lceil\log_2(N)/2\rceil}),\qquad
+ W=\lceil N/B\rceil. $
 
-For the full inverse the one-axis absolute row sum of inverse Haar is
-bounded by $1+\sqrt2$ by the recursion $L'=(L+1)/\sqrt2$ with untouched
-tails. The two-axis bound is below 6. For rounding scale $S$, the pointwise
-error is at most $6(1+\sqrt{2T-1})/(2S)$ including the appearance term.
-The implementation chooses a power of two above that requirement and
-omits the motion term for a still. This explains the precision choice.
-The stated bounds describe the mathematical transforms. The
-[measurements](../reports/2026-12-21-enclosure-files.md) compare actual
-reconstructed bytes, including floating-point effects.
+This choice roughly balances window and frequency depths before the
+local FFT ceiling. It is a design choice, with no claim of rate optimality.
+Within each window use the declared unitary chirp-modulated transform at
+the actual length. Motion uses rate 1 and sound uses rate 1/2 in the
+[finite analysis convention](../src/data/finite_axes.py). Admit signed
+bins $0,-1,+1,-2,+2,\ldots$ in widths $1,3,7,15,\ldots$ capped by the
+domain. A lone Nyquist bin of an even transform has no positive partner.
+For each available bin, apply the orthogonal Haar folds across windows.
+A pair of subtrees of sizes $l,r$ uses weights
+$\sqrt{l/(l+r)},\sqrt{r/(l+r)}$. A carried odd child has no invented sibling.
+If the last window is short, only the ranks that it supplies enter the
+longer time tree. The two rectangles have exactly $N$ temporal locations
+in total.
+
+A still is the separable, unpadded spatial Haar analysis of the samples
+centered at 128. For motion, analyze that **same spatial row** across
+time. In each window let $C=FDx$, $g=FD\mathbf1$ and
+$a=\Re C_0/\Re g_0$. The residual $b=C-ga$ has $\Re b_0=0$. Use that
+real pivot to hold $a$ during the across-window fold. Store its smooth
+root divided by $\sqrt W$ as the appearance. Its contrasts, the imaginary
+pivot and all other quadratures belong to motion. The domain contains
+one appearance and $2N-1$ possible motion scalars per spatial row and
+channel when $N>1$. Window and frequency ranks participate in refinement.
+Only the real/imaginary part and channel are lanes. A still, a one-frame
+movie and a sequence of identical frames need no motion values.
+
+For $s$ the smallest power of two strictly above $\sqrt{2BW}$, the
+integer scales are $s$ for sound, 16 for appearance and $16s$ for
+motion. A real output of the unitary time inverse has absolute row
+sum at most $\sqrt{2BW}$ on the quadratures, by Cauchy–Schwarz.
+Rounding the sound coefficients therefore costs less than half a sample
+unit in exact arithmetic. For motion allow another $\sqrt W$ for the
+real pivot contrasts. The normalized appearance contributes its own
+rounding error. The spatial inverse in one dimension has row sum at
+most $1+\sqrt2$ by $L'=(L+1)/\sqrt2$, with carried tails unchanged.
+With $B\ge2$, the two-dimensional sample error is bounded by
+
+$
+ \frac{6}{32}\left(1+\frac{\sqrt{2BW}+\sqrt W}{s}\right)
+ < \frac{6}{32}(1+1+1/2) < 1/2.
+$
+
+For the still only the first term applies. This bound concerns a complete
+observation and exact arithmetic. The [actual replay](../reports/2026-12-21-canonical-frontiers.md)
+compares bytes including floating-point computation. A prefix can have
+large error. Integer sampling and subsequent analysis can identify a
+different continuous trajectory.
+
+### Frozen chirplet tables
+
+For the [already fitted case](metadata-live-demonstration.md#when-only-the-media-arrive)
+a scalar $q$ belongs to an ordered slot in a public chart. The same plan
+uses two precision coordinates. The first contributes $q\gg4$, the
+second $q\bmod16$, each relative to zero. A low nibble may occur even
+when the high nibble was omitted. A partial reconstruction uses
+$16\lfloor q/16\rfloor$. The slot count, presentation, physical extents
+and chart bounds are recoverable from the sparse prologue. The fitted
+atoms can overlap physically. The nesting here concerns parameter
+intervals in fixed slots. The empirical cost can exceed that of an
+unsplit scalar. The [64-record comparison](../cmux-assets/main/closure-atlas/frontiers/parameters/parameters.tsv)
+uses the immutable September files.
 
 ## Selective precision, arrivals and limits
 
@@ -245,14 +338,20 @@ list(rx.read(tx.finish().wire))
 ```
 
 `restrict_file` retains all levels through `base`, every intersecting
-spatial ancestor and every contributing time quadrature. A requested
-sound interval retains complete intersecting transform blocks. Outside
+spatial ancestor and every contributing time quadrature. `motion=((53,91),)`
+keeps the supports needed by those frames, including the appearance. A
+six-coordinate request adds a spatial rectangle. `sound` retains the
+intersecting window ancestors and local bins. `slots` keeps the selected
+parameter slots. `snapshots` preserves the inherited byte history needed
+at specific debugger observations. Outside
 the union it omits detail or clears `drop` low magnitude bits. The
 projected description uses the ordinary writer. No beam bitmap is sent.
 A JPEG projection can require symbols absent from a customized Huffman
 table. The file inverse is guaranteed only for representable descriptions.
 In particular, reproducing an input JPEG differs from promising that every
 altered coefficient set can be emitted with that file's original tables.
+Use `jpeg_preview(doc)` for an edited display scan with fresh Huffman
+tables over the selected DCT coefficients.
 
 `ReleaseWriter` keeps the last decoded header as public context. Each
 release has its own finite transform support. `ReleaseReader` accepts

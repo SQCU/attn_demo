@@ -50,8 +50,9 @@ class Video(NamedTuple):
 
     @property
     def scale(self):
-        # The time inverse row has norm at most sqrt(2*span*windows)
-        # in l1. Reserve a separate rounding allowance for the still image.
+        # The quadratures have inverse row sum <= sqrt(2*span*windows).
+        # Allow another sqrt(windows) for pivot contrasts. See the file note
+        # for the separate still-image contribution and spatial bound.
         return IMAGE_SCALE*self.time.scale
 
     def audio(self,fields):
