@@ -27,6 +27,31 @@ class Description(NamedTuple):
         return synthesize_file(self)
 
 
+class FilePrefix(NamedTuple):
+    """A published lower set. Supplying inherited detail is an explicit projection."""
+    visible: Description
+    sections: int
+    sealed: bool
+
+    def baseline(self):
+        data = self.visible.payload
+        if self.sealed:
+            return self.visible
+        rest = tuple(native().Relation() for _ in range(self.sections-len(data)))
+        return self.visible._replace(payload=data+rest)
+
+
+def file_prefix(reader):
+    if reader.pending is None:
+        doc = reader.complete()
+        return FilePrefix(doc,len(doc.payload),True)
+    if not isinstance(reader.pending,Sections):
+        raise EOFError("no coefficient section has been opened")
+    known = reader.published
+    doc = Description(known[0,],known[1,],known.get((2,),()),reader.sealed_sections())
+    return FilePrefix(doc,len(reader.pending.shape),False)
+
+
 def number(x, width=4):
     return x.to_bytes(width,"little")
 

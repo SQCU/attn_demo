@@ -225,6 +225,14 @@ class EnclosureReader:
     def legal(self):
         return range(*self._start().legal)
 
+    def sealed_sections(self):
+        """Publish only completed scopes. An unfinished rank stays private."""
+        if not isinstance(self.pending,Sections):
+            raise ValueError("no open coefficient frontier")
+        cuts = self._io.cuts
+        end = 1+cuts[-1][0] if cuts else 0
+        return tuple(self._io.rows[:end])
+
     @property
     def pending(self):
         self._start()
