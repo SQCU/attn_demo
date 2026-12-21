@@ -9,8 +9,14 @@ from array import array
 from itertools import combinations
 from typing import NamedTuple
 
-from .live_program import Cut
+LIVE_BOS = 1024
+LIVE_VOCABULARY = LIVE_BOS+1
 
+
+class Cut(NamedTuple):
+    kind: str
+    ids: int
+    octets: int
 
 
 class Next(NamedTuple):
@@ -148,7 +154,7 @@ class EnclosureReader:
             self._commits.append(self._last)
             self._last = None
         self._seen = 0
-        self.cuts.append(Cut(name,0,*self._io.position))
+        self.cuts.append(Cut(name,*self._io.position))
 
     def _resume(self):
         io = self._io
@@ -161,7 +167,7 @@ class EnclosureReader:
                     answer = tuple(io.fields)
                 case Sections():
                     answer = tuple(io.rows)
-                    self.cuts.extend(Cut(q.labels[k],0,n,b) for k,n,b in io.cuts)
+                    self.cuts.extend(Cut(q.labels[k],n,b) for k,n,b in io.cuts)
                 case Literal():
                     answer = io.text
             if q is not None:

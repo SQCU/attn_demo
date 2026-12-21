@@ -22,6 +22,8 @@ FIELDS = ("patch", "presentation", "write", "chord", "bass", "lead", "drum", "or
           "tint", "lens", "modulation", "answer", "spark", "torsion", "chirp", "band")
 LEVELS = (1, 1, 2, 8, 16, 16, 15, 12, 16, 8, 8, 16, 8, 8, 8, 8)
 SPLIT = 10
+# The inherited command at this tick binds the refinement operand.
+PARENTS = (-1,)*SPLIT + (5,5,6,2,2,14)
 CHANNELS = len(FIELDS)
 MOTION_WIDTH = 32
 PROGRESSIONS = ((1, 6, 4, 5), (1, 4, 6, 7), (6, 4, 1, 5), (1, 3, 7, 4),

@@ -4,12 +4,11 @@ from __future__ import annotations
 from array import array
 from typing import NamedTuple
 
-from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, Commit, native
+from .enclosure import LIVE_BOS, Ask, Metadata, Sections, Literal, EnclosureReader, Commit, native
 from .enclosure_order import Axis, Product, Transfer, order
 from .enclosure_media import DCT, ORDER, jpeg_defaults, display_scan
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
 from .enclosure_video import Video, video_parts
-from .live_program import LIVE_BOS
 from .live_guest.wire import MAX_DEPTH, Program, Step, Op, parse, explicit_layout
 
 
@@ -180,9 +179,9 @@ def document_order(kind,layout,fields):
         case "in01" | "ex01":
             return program_order(MAX_DEPTH)
         case "pc01":
-            from .live_guest.prism import LEVELS
+            from .live_guest.prism import LEVELS, PARENTS
             ticks = Axis.fixed("tick",integer(layout[0]))
-            field = Axis.fixed("operand",len(LEVELS))
+            field = Axis.linked("operand",PARENTS)
             # A command may be absent. A present command has exactly the
             # operand alphabet that the timed machine can execute.
             roots = tuple(Product("P",(ticks,field._replace(first=f,stop=f+1)),1,

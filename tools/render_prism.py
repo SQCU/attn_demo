@@ -19,15 +19,8 @@ sys.path.insert(0, str(ROOT))
 from src.data.live_guest import av_stage as av
 from src.data.live_guest import prism
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
-from src.data.header import LiveReader
-from tools.live_source import replay, revision
-
-
-def split(n, lo, hi, rng):
-    while n:
-        a = rng.choice([i for i in range(lo, hi+1) if i == n or n-i >= lo])
-        yield a
-        n -= a
+from tools.live_source import publish, replay, revision, split_at
+from tools.enclosure_releases import groups
 
 
 def performance(seed):
@@ -35,7 +28,7 @@ def performance(seed):
     shape = (16, 16, 16, 4)
     recipe = av.Recipe(av.sample_rules(shape, rng), rng.randbytes(shape[0]*shape[1]))
     n = 24*prism.FPS
-    schedules = {"buffered":[480]*3, "low":list(split(n, 63, 128, rng)), "high":list(split(n, 3, 7, rng))}
+    schedules = {k:list(groups(n,seed,k)) for k in ("aot","low","high")}
     lib, guest = av.library(), recipe.rules.guest
     source = prism.Conductor(lib, recipe).advance(n)
     reference = prism.Recorder(guest).capture(source)
@@ -43,16 +36,15 @@ def performance(seed):
     for name, lengths in schedules.items():
         conductor = prism.Conductor(lib, recipe)
         recorder = prism.Recorder(guest)
-        sender = LiveReader("prism").start(guest)
-        for length in lengths:
-            sender.release(recorder.capture(conductor.advance(length)))
-        sender.finish()
-        reader = LiveReader("prism").read(sender.wire)
-        regenerated = LiveReader("prism").consume(reader.tokens[1:])
-        readings[name] = dict(wire=reader.wire.hex(), tokens=reader.tokens, spans=lengths, cuts=reader.cuts,
-                             byte_exact=regenerated.wire == sender.wire, id_exact=reader.tokens == sender.tokens,
-                             different_commands=int(np.count_nonzero(reference != replay(regenerated))))
-    received = replay(regenerated)
+        wire,ids,cuts = publish(guest,(recorder.capture(conductor.advance(n)) for n in lengths))
+        decoded,spans = replay(wire=wire)
+        generated,boundaries = replay(ids=ids)
+        _,received = generated.execute()
+        rebuilt,tokens,_ = publish(generated.guest,split_at(received,boundaries))
+        readings[name] = dict(wire=wire.hex(),tokens=ids.tolist(),spans=spans,cuts=cuts,
+                             byte_exact=rebuilt==wire and decoded==generated,
+                             id_exact=tokens==ids and spans==boundaries==lengths,
+                             different_commands=int(np.count_nonzero(reference!=received)))
     trace = prism.dispatch(lib, guest, received)
     return readings, guest, source, reference, trace, received
 

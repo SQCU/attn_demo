@@ -28,6 +28,7 @@ class Axis(NamedTuple):
     law: str
     first: int = 0
     stop: int = 0
+    links: tuple[int,...] = ()
 
     @classmethod
     def folded(cls,name,length):
@@ -59,6 +60,23 @@ class Axis(NamedTuple):
         return cls(name,(length,),"fixed")
 
     @classmethod
+    def linked(cls,name,parents):
+        """A declared ordered list of anchors and their dependent coordinates."""
+        depths,ends = [],[]
+        for i,parent in enumerate(parents):
+            if parent < -1 or parent>=i:
+                raise ValueError("a dependency must already be available")
+            depth = 0 if parent==-1 else depths[parent]+1
+            if depths and depth<depths[-1]:
+                raise ValueError("dependent coordinates must be declared by level")
+            if depth==len(ends):
+                ends.append(i+1)
+            else:
+                ends[depth] = i+1
+            depths.append(depth)
+        return cls(name,tuple(ends),"linked",links=tuple(parents))
+
+    @classmethod
     def paths(cls,depth):
         return cls("port",tuple((2<<d)-1 for d in range(depth+1)),"tree")
 
@@ -77,6 +95,8 @@ class Axis(NamedTuple):
         if not d:
             return x
         match self.law:
+            case "linked":
+                return self.links[x]
             case "tree":
                 return (x-1)//2
             case "band":
@@ -214,6 +234,8 @@ class Section(NamedTuple):
             enclosing.append((axis.name,axis.ends[-1],axis.display(parent)))
             if not d or d!=self.depth:
                 digit = None
+            elif axis.law=="linked":
+                digit = x
             elif axis.law=="tree":
                 digit = (x+1)&1
             elif axis.law=="fold":

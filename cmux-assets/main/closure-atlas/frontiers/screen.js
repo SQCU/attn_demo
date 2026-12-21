@@ -1,7 +1,12 @@
 "use strict"
 const $ = id => document.getElementById(id)
 const fmt = n => Number(n).toLocaleString("en-US")
-const pct = (n,d) => d===0 ? "—" : n===d ? "100%" : (100*n/d).toFixed(4)+"%"
+function pct(n,d) {
+  if(!d) return "—"
+  if(n===d) return "100%"
+  const value=(100*n/d).toFixed(4)
+  return value==="100.0000" ? ">99.9999%" : value+"%"
+}
 const entries = (target,content) => $(target).replaceChildren(...content)
 function el(tag,text) {
   const node = document.createElement(tag)
@@ -62,7 +67,7 @@ let number=1, mode="movie", depth=7, projection="", target="a", step=2
 let newTime=0, playing=false
 const root=()=>index(number)+"/"
 const get=()=>catalog[number]
-const open=()=>projection|| (mode==="movie" ? (depth===10 ? "full" : "cut"+depth) : stagesJ[depth])
+const selectionFile=()=>projection|| (mode==="movie" ? (depth===10 ? "full" : "cut"+depth) : stagesJ[depth])
 const max=()=>mode==="movie" ? 10 : 3
 const projectName=k=>k==="time" ? "Time interval" : k==="both" ? "Both subjects" : get()[k].name
 
@@ -81,7 +86,7 @@ function movie(source) {
 }
 function updateImage() {
   const video=mode==="movie"
-  const src=root()+open()+(video?".mp4":".jpg")
+  const src=root()+selectionFile()+(video?".mp4":".jpg")
   media.hidden=!video
   $("photo").hidden=video
   if(video) movie(src)
@@ -137,7 +142,7 @@ function stageView() {
       files.push(["Source digests ↗",root()+"sources.tsv"])
     } else {
       $("summary").textContent="The first "+(1<<depth)+" × "+(1<<depth)+" frequency square of every component block. "+(depth===3?"The original file is byte-exact.":"All blocks share this cut.")
-      stats([["Packed bytes",r.wireBytes],["IDs after start",r.endID-1],["New values",r.sites],["Changed pixels",a.fields.find(f=>f.kind==="jpeg"&&f.view===open()).pixelsTotal]])
+      stats([["Packed bytes",r.wireBytes],["IDs after start",r.endID-1],["New values",r.sites],["Changed pixels",a.fields.find(f=>f.kind==="jpeg"&&f.view===selectionFile()).pixelsTotal]])
       files.push(["Full JPEG IDs ↓",root()+"full.u16"],["DCT stages ↗",root()+"full.jpeg.tsv"])
     }
   } else if(projection==="time") {
@@ -272,7 +277,7 @@ function program() {
   $("inst").textContent=pending.length?"The reader is waiting for "+(pending.length===1?"port ":"ports ")+pending.join(" and ")+".":"True"===r.sealed ?
     "The program is complete. Both layouts gave the same five instruction keys." :
     "All five instructions are known. The explicit table still owes its physical permutation."
-  links("codeLinks",[["Wire ↓","operands/"+name+".wire"],["IDs ↓","operands/"+name+".u16"],["12-byte cut ↓","operands/program-prefix.wire"]])
+  links("codeLinks",[["Wire ↓","operands/"+name+".wire"],["IDs ↓","operands/"+name+".u16"],["IN01 · 12-byte cut ↓","operands/program-prefix.wire"]])
 }
 function draw() {
   const a=get()

@@ -82,8 +82,8 @@ from .parametric_chirplet_codec import (
     unpack_chirplet_unsigned_codes,
 )
 
-from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
 from .enclosure import (
+    LIVE_BOS, LIVE_VOCABULARY,
     Ask, Next, EnclosureReader, changes, sibling_facts, siblings, records,
 )
 from .enclosure_files import (
@@ -483,7 +483,7 @@ __all__ = [
     "restrict_file", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
     "coefficient_events", "coefficient_matches", "engram_keys", "Neighborhood", "jpeg_preview",
     "Beam", "Axis", "Point", "Product", "order",
-    "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
+    "LIVE_BOS", "LIVE_VOCABULARY",
     "analyze_blocks", "synthesize_blocks", "analyze_spatial_axes", "synthesize_spatial_axes",
     "ScheduleCursor",
     "lower_task_basis_source_rows",
