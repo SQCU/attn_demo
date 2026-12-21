@@ -64,11 +64,14 @@ theorem future_independent (s : S) (past left right : List Packet) :
     (canonicalBytes policy s (past ++ left)).take n =
       (canonicalBytes policy s (past ++ right)).take n := by
   let initial : Tape := [67,76,2] ++ emitted policy s past
-  change (canonicalBytes policy s (past ++ left)).take initial.length =
-    (canonicalBytes policy s (past ++ right)).take initial.length
-  unfold canonicalBytes
-  rw [append_publications,append_publications,← List.append_assoc,← List.append_assoc]
-  simp [initial,List.append_assoc]
+  have committed (next : List Packet) :
+      (canonicalBytes policy s (past ++ next)).take initial.length = initial := by
+    unfold canonicalBytes
+    rw [append_publications,← List.append_assoc,List.append_assoc initial]
+    exact List.take_left
+  have len : initial.length = 3 + (emitted policy s past).length := by simp [initial]
+  dsimp only
+  rw [← len, committed left, committed right]
 
 theorem closed_cancel {s : S} {xs ys : List Packet} {u v : Tape}
     (hx : admissible policy s xs) (hy : admissible policy s ys)
