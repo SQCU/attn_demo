@@ -21,8 +21,7 @@ struct Alternatives {
   I at(U rank) const {
     const U half = std::min(positive,negative);
     if (rank < 2*half) return (rank&1 ? -1 : 1)*I(1+rank/2);
-    I x = I(rank-half+1);
-    return positive > negative ? x : -x;
+    return positive > negative ? I(rank-half+1) : -I(rank-half)-1;
   }
 };
 
@@ -50,6 +49,7 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
   const U weight = alternatives.size();
   U i = 0, j = 0;
   while (i < limit && weight) {
+    const U first_digit = io.ids.size();
     const U remaining = limit-i;
     const bool optional = j || !required;
     const bool present = io.writing && j < live.size();
@@ -83,6 +83,8 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
       alt += col;
     } else alt = col;
     Entry event{i+gap,alternatives.at(alt)};
+    if (role == Value && j < io.trace_limit)
+      io.trace.emplace_back(io.section,first_digit,io.ids.size(),event.site,event.value);
     if (!io.writing) live.push_back(event);
     if constexpr (!std::is_same_v<Body,Flat>) co_await enter(event);
     i = event.site+1;

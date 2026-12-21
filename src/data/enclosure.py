@@ -87,6 +87,15 @@ class HeaderCounts(NamedTuple):
 class Sections(NamedTuple):
     path: tuple
     shape: tuple[tuple[int,int,int],...]
+    labels: tuple[str,...]
+
+
+class Event(NamedTuple):
+    section: int
+    start: int
+    stop: int
+    site: int
+    value: int
 
 
 class Literal(NamedTuple):
@@ -101,8 +110,9 @@ def native():
 
 class EnclosureReader:
     """The generator describes the observation. Native sections run without the GIL."""
-    def __init__(self, grammar):
+    def __init__(self, grammar, trace=0):
         self.grammar = grammar
+        self._trace = trace
         self.question = self.result = self._io = None
         self.cuts = []
         self._lookup = None
@@ -111,6 +121,7 @@ class EnclosureReader:
     def _start(self, source=None):
         if self._io is None:
             self._io = native().Session(source is not None)
+            self._io.trace_limit = self._trace
             if source is not None:
                 self._lookup = _Lookup(source)
             self._resume()
@@ -131,7 +142,7 @@ class EnclosureReader:
                     answer = tuple(io.fields)
                 case Sections():
                     answer = tuple(io.rows)
-                    self.cuts.extend(Cut((q.path,k),0,n,b) for k,n,b in io.cuts)
+                    self.cuts.extend(Cut(q.labels[k],0,n,b) for k,n,b in io.cuts)
                 case Literal():
                     answer = io.text
             if q is not None:
@@ -247,6 +258,10 @@ class EnclosureReader:
     @property
     def header_counts(self):
         return HeaderCounts(*self._start().header_counts)
+
+    @property
+    def events(self):
+        return tuple(Event(*e) for e in self._start().trace)
 
     def complete(self):
         if self.pending is not None:

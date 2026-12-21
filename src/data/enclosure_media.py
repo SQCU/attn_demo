@@ -3,8 +3,8 @@ into the shared grammar. No learned fit or sample selection happens here.
 """
 from __future__ import annotations
 
-import ctypes
 from functools import lru_cache
+from bisect import bisect_right
 from itertools import accumulate
 from math import prod
 from typing import NamedTuple
@@ -12,13 +12,9 @@ from typing import NamedTuple
 import torch
 
 from .enclosure import native
+from .dataset_service import cpu_tensor_byte_view
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .jpeg_defaults import ORDER, BODIES
-
-
-def data_view(t):
-    """Borrow a packed CPU buffer for one synchronous native operation."""
-    return (ctypes.c_ubyte*(t.numel()*t.element_size())).from_address(t.data_ptr())
 
 
 def pairs(rows):
@@ -29,7 +25,7 @@ def pairs(rows):
 
 def relation(rows):
     data = rows.to(dtype=torch.int64,device="cpu").contiguous()
-    return native().Relation(data_view(data))
+    return native().Relation(cpu_tensor_byte_view(data).view)
 
 
 def ordered(rows):
@@ -119,6 +115,14 @@ class DCT(NamedTuple):
             chunks.append(torch.stack((pos,value),dim=1))
         return partition(torch.cat(chunks),self.edges)
 
+    def address(self,depth,site):
+        orientation,block = divmod(self.edges[depth]+site,self.roots[-1])
+        channel = bisect_right(self.roots,block)-1
+        shape = self.planes[channel]
+        xy = ScheduleCursor(spatial_schedule(shape)).coordinate(block-self.roots[channel])
+        vu = ScheduleCursor(spatial_schedule((8,8))).coordinate(orientation)
+        return f"JPEG component {channel} block(y,x)={xy} DCT(v,u)={vu}"
+
     def synthesize(self, sections):
         _,orientation = dct_order()
         chunks = []
@@ -160,4 +164,4 @@ def restore_bytes(rows, count, stride):
     while 0 < gap < count:
         x[gap:] ^= x[:-gap].clone()
         gap *= 2
-    return bytes(data_view(x))
+    return bytes(cpu_tensor_byte_view(x).view)

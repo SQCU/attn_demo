@@ -11,6 +11,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -62,6 +63,8 @@ struct Cursor {
   Bytes wire;
   U questions = 0, forced = 0, bits = 0;
   std::array<U,5> header_counts{};  // fields, changed, octets, edits, resized
+  U section = 0, trace_limit = 0;
+  std::vector<std::tuple<U,U,U,U,I>> trace;
   U begin = 0, size = 0;
   unsigned width = 0, choices = 0, offset = 0;
   unsigned partial = 0, fill = 0, incoming = 0, available = 0;

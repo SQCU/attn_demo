@@ -22,8 +22,8 @@ class Description(NamedTuple):
     fields: tuple[bytes,...]
     payload: tuple | bytes | dict
 
-    def encode(self):
-        return file_reader().write(self)
+    def encode(self,*,trace=0):
+        return file_reader(trace=trace).write(self)
 
     def render(self):
         return synthesize_file(self)
@@ -103,6 +103,7 @@ def file_grammar(prior=None):
     base = previous.layout or defaults(kind)
     layout = yield Metadata((1,),base,(VARIABLE,) if kind == "jpeg" else ())
     fields = ()
+    labels = (kind,)
     match kind:
         case "coefficients":
             extent,positive,negative = map(integer,layout)
@@ -125,6 +126,7 @@ def file_grammar(prior=None):
             bounds += (VARIABLE,)*(len(inherited)-len(order))
             fields = yield Metadata((2,),inherited,bounds)
             shape = DCT.layout(*layout,fields).shape
+            labels = tuple(f"DCT through {k}×{k}" for k in (1,2,4,8))
         case "pcm" | "wav":
             info = PCM.read(layout)
             if kind == "wav":
@@ -132,11 +134,15 @@ def file_grammar(prior=None):
                 fields = yield Metadata((2,),inherited,
                                         (0,VARIABLE,VARIABLE,VARIABLE,0,VARIABLE))
             shape = info.shape
+            labels = tuple(f"audio {d}" for d in range(len(shape)))
         case "video":
             info = Video.read(layout)
             if info.audio_frames:
                 fields = yield Metadata((2,),previous.fields or PCM(0).layout()[1:])
-            shape = tuple(shape for _,_,shape in info.schedule(info.audio(fields)))
+            parts = tuple(info.schedule(info.audio(fields)))
+            shape = tuple(dims for _,_,dims in parts)
+            names = {"I":"image","M":"motion","A":"audio"}
+            labels = tuple(f"{names[k]} {d}" for k,d,_ in parts)
         case "text":
             yield "header"
             text = yield Literal((3,),integer(layout[0]))
@@ -145,12 +151,12 @@ def file_grammar(prior=None):
             n = integer(layout[0])
             shape = ((n,127,128),) if n else ()
     yield "header"
-    payload = yield Sections((3,),shape)
+    payload = yield Sections((3,),shape,labels)
     return Description(kind,layout,fields,payload)
 
 
-def file_reader(prior=None):
-    return EnclosureReader(file_grammar(prior))
+def file_reader(prior=None,*,trace=0):
+    return EnclosureReader(file_grammar(prior),trace)
 
 
 def next_prior(doc):
@@ -295,6 +301,36 @@ def video_fields(doc,positions=None):
     """Return full-frame bytes and PCM separately, with optional real image times."""
     info = Video.read(doc.layout)
     return info.synthesize(doc.payload,info.audio(doc.fields),positions)
+
+
+def coefficient_events(doc,encoded):
+    """Resolve a bounded native trace using exactly the decoded layout."""
+    if not encoded.events:
+        return
+    if doc.kind == "jpeg":
+        dct = DCT.layout(*doc.layout,doc.fields)
+    if doc.kind == "video":
+        info = Video.read(doc.layout)
+        pcm = info.audio(doc.fields)
+        schedule = tuple(info.schedule(pcm))
+    if doc.kind in ("pcm","wav"):
+        pcm = PCM.read(doc.layout)
+    for e in encoded.events:
+        d,j = e.section,e.site
+        match doc.kind:
+            case "jpeg":
+                label = dct.address(d,j)
+            case "pcm" | "wav":
+                label = pcm.label(d,j)
+            case "video":
+                k,level,_ = schedule[d]
+                label = pcm.label(level,j) if k == "A" else info.address(k,level,j)
+            case "stack":
+                t,b = divmod(j,integer(doc.layout[1]))
+                label = f"snapshot {t} byte {b} XOR"
+            case _:
+                label = f"{doc.kind} site {j}"
+        yield e,label
 
 
 def tokenize(data, kind, **parameters):

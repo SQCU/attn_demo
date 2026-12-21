@@ -38,6 +38,7 @@ struct Session : Cursor {
         rows.push_back(std::make_shared<Relation>());
     }
     auto enter = [&](Entry e) -> Flow {
+      section = e.site;
       const auto [n,p,m] = shape[e.site];
       co_await changes(*this,Value,n,{p,m},rows[e.site]->entries,true);
       cut();

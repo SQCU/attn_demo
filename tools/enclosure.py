@@ -5,7 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import sys
 
-from src.data.header import analyze_file, decode_tokens, file_reader
+from src.data.header import analyze_file, coefficient_events, decode_tokens, file_reader
 
 
 def load(path):
@@ -68,6 +68,8 @@ def main():
         p.add_argument("--wire",action="store_true")
         if action == "decode":
             p.add_argument("output")
+        else:
+            p.add_argument("--events",type=int,default=1,help="examples per occupied section")
     args = cli.parse_args()
     data = load(args.source)
     if args.action == "encode":
@@ -85,11 +87,14 @@ def main():
     if args.action == "decode":
         save(args.output,doc.render())
         return
-    encoded = doc.encode()
+    encoded = doc.encode(trace=args.events)
     summary(doc,encoded)
     for c in encoded.cuts:
         print(f"  {c.kind}  {c.ids-1} digits  {c.octets} bytes")
-    print("canonical", data == (encoded.wire if args.wire else encoded.tokens.tobytes()))
+    tokens = encoded.tokens
+    for e,label in coefficient_events(doc,encoded):
+        print(f"  tokens[{e.start}:{e.stop}] {list(tokens[e.start:e.stop])}  {label} = {e.value}")
+    print("canonical", data == (encoded.wire if args.wire else tokens.tobytes()))
     print("synthesis SHA256",sha256(doc.render()).hexdigest())
 
 

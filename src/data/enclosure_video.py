@@ -9,7 +9,8 @@ from typing import NamedTuple
 import torch
 
 from .enclosure import native
-from .enclosure_media import data_view, morton_blocks, pairs, spatial_schedule
+from .dataset_service import cpu_tensor_byte_view
+from .enclosure_media import morton_blocks, pairs, spatial_schedule
 from .finite_schedule import ScheduleCursor
 from .enclosure_pcm import LE32, PCM, raw_pcm
 from .field_volume import MOTION_RATE, split_motion, motion_spectrum, moving_rows
@@ -70,7 +71,7 @@ def windows(tiles,columns):
 
 def append(collector,start,values,scale):
     q = (values*scale).round().to(torch.int64).contiguous()
-    collector.append(start*q.shape[-1],data_view(q))
+    collector.append(start*q.shape[-1],cpu_tensor_byte_view(q).view)
 
 
 def window(rows,start,count,width,scale):
@@ -164,6 +165,25 @@ class Video(NamedTuple):
             values["M",d] = motion.finish()
         return tuple(values[k,d] for k,d,_ in self.schedule(sound))
 
+    def address(self,name,depth,site):
+        width = self.lanes if name == "I" else self.lanes*(2*self.frames-1)
+        block,lane = divmod(site,width)
+        for tile in layers(self.height,self.width)[depth]:
+            if block < tile.size:
+                cursor = ScheduleCursor(spatial_schedule((tile.height,tile.width)))
+                y,x = cursor.coordinate(block)
+                break
+            block -= tile.size
+        label = f"Haar(y,x)=({tile.y+y},{tile.x+x}) channel {lane%self.lanes}"
+        if name == "I":
+            return "image "+label
+        pivot = self.frames//2
+        if lane >= 2*self.lanes*pivot:
+            lane += self.lanes
+        k,quadrature = divmod(lane//self.lanes,2)
+        part = ("real","imag")[quadrature]
+        return f"motion {label} bin {k-pivot} {part}"
+
     def synthesize(self,sections,sound,positions=None):
         values = {(k,d):r for r,(k,d,_) in zip(sections,self.schedule(sound))}
         audio = sound.synthesize(tuple(values["A",d] for d in range(len(sound.shape))))
@@ -195,7 +215,7 @@ class Video(NamedTuple):
         for chunk in spatial.split(strip):
             samples = synthesize_spatial_axes(chunk,SPATIAL_AXES)
             raw = (samples+128).round().clamp_(0,255).to(torch.uint8).contiguous()
-            pixels.extend(data_view(raw))
+            pixels.extend(cpu_tensor_byte_view(raw).view)
         return bytes(pixels)*(1 if moving else instants),audio
 
 

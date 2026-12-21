@@ -6,7 +6,8 @@ from typing import NamedTuple
 
 import torch
 
-from .enclosure_media import data_view, pairs, partition
+from .dataset_service import cpu_tensor_byte_view
+from .enclosure_media import pairs, partition
 from .field_volume import AUDIO_RATE
 from .finite_axes import analyze_blocks, synthesize_blocks
 
@@ -85,7 +86,7 @@ class PCM(NamedTuple):
         else:
             raw = q.to({16:torch.int16,32:torch.int32}[self.bits])
         raw = raw.contiguous()
-        return bytes(data_view(raw))
+        return bytes(cpu_tensor_byte_view(raw).view)
 
     def analyze(self,data):
         if not self.frames:
@@ -117,6 +118,12 @@ class PCM(NamedTuple):
         rank = local//width + after.long()*tail
         frequency = torch.where(rank%2 == 1,-((rank+1)//2),rank//2)
         return t,frequency,lane
+
+    def label(self,depth,site):
+        t,f,lane = self.address(torch.tensor([self.edges[depth]+site]))
+        channel,z = divmod(int(lane.item()),2)
+        part = ("real","imag")[z]
+        return f"audio block {t.item()} channel {channel} bin {f.item()} {part}"
 
     def synthesize(self,sections):
         if not self.frames:
