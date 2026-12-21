@@ -27,7 +27,7 @@ def _rectangles(y0,x0,y1,x1,beam):
     return mask
 
 
-def _haar_support(coordinates,n):
+def haar_support(coordinates,n):
     """Packed detail i combines two adjacent live children. An odd tail
     carries its old support until the first fold in which it is paired.
     """
@@ -47,8 +47,8 @@ def _haar_support(coordinates,n):
 def _visual(rows,info,depth,lanes,beam,drop):
     masks = []
     for y,x,_,_ in expand_layer(rows,layers(info.height,info.width)[depth],lanes):
-        y0,y1 = _haar_support(y,info.height)
-        x0,x1 = _haar_support(x,info.width)
+        y0,y1 = haar_support(y,info.height)
+        x0,x1 = haar_support(x,info.width)
         masks.append(_rectangles(y0,x0,y1,x1,beam))
     return _retain(pairs(rows),torch.cat(masks),drop)
 

@@ -4,11 +4,13 @@ from csv import writer
 from itertools import combinations
 from os import environ
 from pathlib import Path
+import re
 from subprocess import run
 from tempfile import TemporaryDirectory
 
 import torch
 
+from src.data.header import haar_support
 from .subjects import FRAMES, HEIGHT, SCENES, SELECTIONS, WIDTH
 from .measure import jpeg, mapped
 
@@ -42,6 +44,7 @@ def separation(root):
 def browser_tables(root):
     # Embed bounded receiver excerpts for file:// viewing. A camera pixel,
     # an audio sample or a coefficient never passes through this operation.
+    axes = (set(),set())
     with (root/"evidence.js").open("w") as out:
         out.write("/* Receiver tables for local viewing, in scene order. */\n")
         out.write("const observations = [\n")
@@ -58,9 +61,19 @@ def browser_tables(root):
                 # These are local numeric observations with fixed column names.
                 # Store as quoted lines so no file access is needed in the UI.
                 text = (base/(tag+".tsv")).read_text()
+                if tag.endswith(".events"):
+                    for y,x in re.findall(r"Haar\(y,x\)=\((\d+),(\d+)\)",text):
+                        axes[0].add(int(y))
+                        axes[1].add(int(x))
                 out.write(f"{tag!r}:{text!r},\n")
             out.write("}},\n")
         out.write("]\n")
+        supports = []
+        for sites,extent in zip(axes,(HEIGHT,WIDTH)):
+            sites = sorted(sites)
+            edges = torch.stack(haar_support(torch.tensor(sites),extent),1)
+            supports.append(dict(zip(sites,edges.tolist())))
+        out.write(f"const traceBounds = {supports}\n")
 
 
 def main():

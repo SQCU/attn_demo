@@ -91,7 +91,7 @@ from .enclosure_files import (
     tokenize, decode_tokens, detokenize, video_fields, ReleaseReader, ReleaseWriter,
     coefficient_events,
 )
-from .enclosure_focus import restrict_file
+from .enclosure_focus import haar_support, restrict_file
 from .enclosure_pcm import PCM, wave_parts
 from .enclosure_video import Video
 from .finite_axes import (
@@ -486,7 +486,7 @@ __all__ = [
     "Ask", "Next", "EnclosureReader", "changes", "siblings", "sibling_facts", "records",
     "instructions", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
-    "restrict_file", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
+    "restrict_file", "haar_support", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
     "coefficient_events",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "analyze_blocks", "synthesize_blocks", "analyze_spatial_axes", "synthesize_spatial_axes",
