@@ -68,7 +68,7 @@ class _Lookup:
         data = self.facts
         for key in q.path:
             data = data[key]
-        if isinstance(q.domain,Next):
+        if isinstance(q,Ask) and isinstance(q.domain,Next):
             if not q.domain.first:
                 self.open[q.path] = iter(sorted(data)) if isinstance(data,dict) else iter(data)
             j = next(self.open[q.path],None)
@@ -149,7 +149,6 @@ class EnclosureReader:
                     answer = tuple(io.fields)
                 case Sections():
                     answer = tuple(io.rows)
-                    self.published[q.path] = answer
                     self.cuts.extend(Cut((q.path,k),0,n,b) for k,n,b in io.cuts)
                 case Literal():
                     answer = io.text

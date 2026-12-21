@@ -87,6 +87,9 @@ from .enclosure import (
     Ask, Next, EnclosureReader, changes, sibling_facts, siblings, records, instructions,
 )
 from .sparse_enclosure import Alphabet
+from .enclosure_files import (
+    Description, file_reader, analyze_file, synthesize_file, tokenize, decode_tokens, detokenize,
+)
 from .finite_axes import CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 from .field_volume import (
@@ -473,6 +476,9 @@ if _with_triton:
 
 
 __all__ = [
+    "Ask", "Next", "EnclosureReader", "changes", "siblings", "sibling_facts", "records",
+    "instructions", "Alphabet", "Description", "file_reader", "analyze_file",
+    "synthesize_file", "tokenize", "decode_tokens", "detokenize",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "analyze_blocks", "synthesize_blocks",
     "ScheduleCursor",

@@ -198,3 +198,19 @@ class ScheduleCursor:
             counts[axis] = min(width, self.extents[axis]-lower[axis])
             total = other*counts[axis]
         return tuple(lower)
+
+    def coordinates(self, ordinals: torch.Tensor) -> torch.Tensor:
+        """Invert a vector of occupied ranks with the same counted suffixes."""
+        remaining = ordinals.to(torch.int64)
+        shape = remaining.new_tensor(self.extents)
+        counts = shape.expand(remaining.numel(),-1).clone()
+        lower = torch.zeros_like(counts)
+        total = self.size
+        for axis, width in self.events:
+            other = total//counts[:,axis]
+            stride = other*width
+            lower[:,axis] += (remaining//stride)*width
+            remaining = remaining % stride
+            counts[:,axis] = (shape[axis]-lower[:,axis]).clamp_max(width)
+            total = other*counts[:,axis]
+        return lower

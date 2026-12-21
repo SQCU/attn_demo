@@ -1,0 +1,120 @@
+"""Public file-to-description, description-to-digits and inverse boundaries."""
+from __future__ import annotations
+
+from array import array
+from typing import NamedTuple
+
+from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, native
+from .enclosure_media import DCT, ORDER, jpeg_defaults, signed_bytes, restore_bytes
+from .live_program import LIVE_BOS
+
+
+FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video")
+
+
+class Description(NamedTuple):
+    kind: str
+    layout: tuple[bytes,...]
+    fields: tuple[bytes,...]
+    payload: tuple | bytes
+
+    def encode(self):
+        return file_reader().write(self)
+
+    def render(self):
+        return synthesize_file(self)
+
+
+def number(x, width=4):
+    return x.to_bytes(width,"little")
+
+
+def integer(x):
+    return int.from_bytes(x,"little")
+
+
+def defaults(kind):
+    match kind:
+        case "jpeg":
+            return (ORDER,)
+        case "text" | "bytes":
+            return (bytes(8),)
+        case "stack":
+            return bytes(8),number(1)
+        case _:
+            raise ValueError(f"unsupported format {kind}")
+
+
+def file_grammar():
+    kind = yield Ask((0,),FORMATS,"layout")
+    layout = yield Metadata((1,),defaults(kind))
+    fields = ()
+    match kind:
+        case "jpeg":
+            fields = yield Metadata((2,),jpeg_defaults(*layout))
+            shape = DCT.layout(*layout,fields).shape
+        case "text":
+            yield "header"
+            text = yield Literal((3,),integer(layout[0]))
+            return Description(kind,layout,fields,text)
+        case "bytes" | "stack":
+            n = integer(layout[0])
+            shape = ((n,127,128),) if n else ()
+    yield "header"
+    payload = yield Sections((3,),shape)
+    return Description(kind,layout,fields,payload)
+
+
+def file_reader():
+    return EnclosureReader(file_grammar())
+
+
+def analyze_file(data, kind, *, stride=1):
+    match kind:
+        case "jpeg":
+            order,fields,coefficients = native().jpeg_fields(data)
+            dct = DCT.layout(order,fields)
+            return Description(kind,(order,),tuple(fields),dct.analyze(coefficients))
+        case "text":
+            if isinstance(data,str):
+                data = data.encode("utf-8")
+            return Description(kind,(number(len(data),8),),(),data)
+        case "bytes" | "stack":
+            layout = (number(len(data),8),)
+            if kind == "stack":
+                layout += (number(stride),)
+            else:
+                stride = 0
+            return Description(kind,layout,(),signed_bytes(data,stride))
+        case _:
+            raise ValueError(f"unsupported format {kind}")
+
+
+def synthesize_file(doc):
+    match doc.kind:
+        case "jpeg":
+            dct = DCT.layout(*doc.layout,doc.fields)
+            return native().jpeg_pack(*doc.layout,doc.fields,dct.synthesize(doc.payload))
+        case "text":
+            return doc.payload
+        case "bytes" | "stack":
+            stride = integer(doc.layout[1]) if doc.kind == "stack" else 0
+            return restore_bytes(doc.payload,integer(doc.layout[0]),stride)
+        case _:
+            raise ValueError(doc.kind)
+
+
+def tokenize(data, kind, **parameters):
+    return analyze_file(data,kind,**parameters).encode().tokens
+
+
+def decode_tokens(ids):
+    if not isinstance(ids,array):
+        ids = array("H",ids)
+    if not ids or ids[0] != LIVE_BOS:
+        raise ValueError("missing start token")
+    return file_reader().consume(ids[1:]).complete()
+
+
+def detokenize(ids):
+    return decode_tokens(ids).render()

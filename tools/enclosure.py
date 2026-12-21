@@ -1,0 +1,72 @@
+"""Encode, inspect, or synthesize a file. "-" is stdin or stdout."""
+from argparse import ArgumentParser
+from array import array
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+from src.data.header import analyze_file, decode_tokens, file_reader
+
+
+def load(path):
+    return sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
+
+
+def save(path, data):
+    if path == "-":
+        sys.stdout.buffer.write(data)
+    else:
+        Path(path).write_bytes(data)
+
+
+def summary(doc, encoded):
+    header = next(c for c in encoded.cuts if c.kind == "header")
+    print(f"{doc.kind} header {header.ids-1} digits / {header.octets} B,"
+          f" total {encoded.cuts[-1].ids-1} digits / {encoded.cuts[-1].octets} B,"
+          f" {encoded.steps} choices, {encoded.implied} forced",file=sys.stderr)
+    if isinstance(doc.payload,tuple):
+        print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
+
+
+def main():
+    cli = ArgumentParser(description=__doc__)
+    cmd = cli.add_subparsers(required=True,dest="action")
+    enc = cmd.add_parser("encode")
+    enc.add_argument("kind")
+    enc.add_argument("source")
+    enc.add_argument("output")
+    enc.add_argument("--wire")
+    enc.add_argument("--stride",type=int,default=1)
+    for action in ("decode","inspect"):
+        p = cmd.add_parser(action)
+        p.add_argument("source")
+        p.add_argument("--wire",action="store_true")
+        if action == "decode":
+            p.add_argument("output")
+    args = cli.parse_args()
+    data = load(args.source)
+    if args.action == "encode":
+        doc = analyze_file(data,args.kind,stride=args.stride)
+        encoded = doc.encode()
+        summary(doc,encoded)
+        save(args.output,encoded.tokens.tobytes())
+        if args.wire:
+            save(args.wire,encoded.wire)
+        return
+    if args.wire:
+        doc = file_reader().read(data).complete()
+    else:
+        doc = decode_tokens(array("H",data))
+    if args.action == "decode":
+        save(args.output,doc.render())
+        return
+    encoded = doc.encode()
+    summary(doc,encoded)
+    for c in encoded.cuts:
+        print(f"  {c.kind}  {c.ids-1} digits  {c.octets} bytes")
+    print("canonical", data == (encoded.wire if args.wire else encoded.tokens.tobytes()))
+    print("synthesis SHA256",sha256(doc.render()).hexdigest())
+
+
+if __name__ == "__main__":
+    main()
