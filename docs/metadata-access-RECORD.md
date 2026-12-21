@@ -378,3 +378,57 @@ The source spans, conditional entropies, alternating sums and sparse
 lookup identities are calculations on stated assumptions. The
 [comparison of orders](metadata-engram-neighborhoods.md#isolating-the-tokenizer-contribution)
 is a design for distinguishing effects. There are no new measurements.
+
+## Recurrent programs and live observations
+
+[Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration)
+asks what to build. [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs)
+makes the sampled family of programs central. The [source and capture
+plan](metadata-live-demonstration.md) and [token and GPT calculations](metadata-streaming-tokenization.md)
+are proposed work. They draw on four existing interfaces.
+
+| Source | Existing capability | Remaining distinction |
+|---|---|---|
+| `Documents/closure-bytecode` at `7ae3b48fecd05831ad77e90f0a1c60f6342e2b08` | `wire.py` lines 139–249, `layout.py` and `tokens.py` lines 17–67 handle canonical records, partial delivery, PC placement and reversible tokens. `interpreter.c` lines 72–170 read a completed program and report openings, terminal observations and guest state. | A timed loader, post-step debugger writes, controller family and shared AV clock still need a host. The new controller opcodes are distinct from the original six guest opcodes. |
+| `attn_demo` at `769a3c61412d4297c6de4fff1434fcf6d7e9d9fd` | [Header](../src/data/header.py#L64), [parameter bytes](../src/data/parametric_chirplet_codec.py#L255), [scalar vocabulary](../src/data/chirplet_token_grammar.py#L27) and [corpus publisher](../tools/publish_chirplet_gpt_corpus.py#L53) contain bounded-coordinate fitting, chart metadata, typed digits, ordering and synthesis. | The new direct-media profile needs declared release-local operands, inherited field changes and an inverse over stable ordered slots. |
+| `dff_sparsify` at `d7acfe59e9dfadaa74e17dfa4b6880c9efe7aead` | `tools/run_chirplet_engram_gpt.py` lines 37–84 and 112–121 implement corpus reading, document-isolated shifted examples and loss. `src/dnn/modules/chirplet_engram.py` lines 94–142 wrap the causal LM and permit the no-memory case. | The current wrapper sets a 2,050-ID vocabulary. The pilot's source labels, payload ranges and fixed continuation slots in `tools/decode_chirplet_gpt_continuations.py` lines 53–84 depend on that grammar. New roles and legal choices must come from the shared reader. |
+| `de-fault-transformer` at `6872a5780c675251dd206a39e678a5f1d2a23a54` | `src/de_fault_transformer/causal_lm.py` lines 140–191 and 215 onward expose vocabulary and embedding configuration. | The proposed plain model can consume the new IDs without a second transformer implementation. No compatibility or speed result is inferred from inspection. |
+
+### Prior ordinary GPT over sparse events
+
+The separate, unversioned `/Users/mdot/Documents/Chirplet-causal-language`
+directory contains a useful smaller precedent. `prefix_gpt.py` lines
+24–134 present positive or zero gaps, typed amplitudes, level seals and
+a prefix reader. Lines 231–305 use a width-32, two-block model, ordinary
+shifted targets, separate support and value accounting and legal sampling
+with re-encoding of complete generated strings. Its 17 output symbols
+include a start symbol. The gap at an immediately present site can
+itself be an occurrence. The new joint event can include that placement
+in the value choice.
+
+The retained JSON lines give the following **previously recorded**
+validation results in bits per symbol, all targets. Both populations
+use 2,048 training and 512 validation examples and 320 training steps.
+The last two columns replace inputs while keeping the original targets.
+
+| Population | Seed | Both visible | Values hidden | Location digits hidden |
+|---|---:|---:|---:|---:|
+| Synthetic | 23 | 1.11744 | 1.39824 | 1.43710 |
+| Synthetic | 67 | 1.07644 | 1.36198 | 1.36696 |
+| Analytic chirped fields | 23 | 1.52877 | 1.54541 | 1.59222 |
+| Analytic chirped fields | 67 | 1.51952 | 1.54464 | 1.60802 |
+
+Each full-input row records 12 generated round trips. The analytic fields
+were transformed and quantized before modeling. The small precedent
+establishes experience with training and sampling a sparse language.
+It provides no performance estimate for the new recurrent family, no
+measurement of live latency and no proof of arbitrary-prefix stability.
+
+The inspected files have these SHA-256 digests.
+
+| File | Digest |
+|---|---|
+| `prefix_gpt.py` | `4c4c0242c81181d3d69a5360ab57debd30436291d681b1e11ada77ab75af852b` |
+| `gpt-results.jsonl` | `5683d898acc0e72a475dd7f57209469ef73d5229d2c1a7b096ce602711a1db3b` |
+| `spectral_fields.py` | `e84f2c90df563f5c45f2b5af856c3a00822754bf47ffa70f012385e644c3ce5d` |
+| `spectral-results.jsonl` | `a732274e86e06eef86f98d235a3cd0bdf67a46509ecef691c8858c38daaec331` |

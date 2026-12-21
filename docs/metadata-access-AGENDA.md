@@ -10,6 +10,18 @@ or schedule implementation work.
 
 ## Where to resume
 
+For [Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration)
+and [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs),
+start with the [implementation order](metadata-live-demonstration.md#implementation-order).
+[Two different programs](metadata-live-demonstration.md#two-depths-one-visible-prefix)
+agree until the third tick. [One ten-tick show](metadata-live-demonstration.md#a-ten-tick-message)
+has two exact messages under different release deadlines. Follow
+[a generated digit](metadata-streaming-tokenization.md#what-must-be-stable-under-generation)
+from partial decision through canonical replay, then see
+[how to distinguish local patterns from recurrence](metadata-streaming-tokenization.md#how-to-tell-whether-the-gpt-used-recurrence).
+The [prior model receipts](metadata-access-RECORD.md#prior-ordinary-gpt-over-sparse-events)
+cover smaller languages.
+
 For [Q16](metadata-access-SPEC.md#q16--serialization-and-enclosure-neighborhoods),
 follow [one occurrence into three addresses](metadata-engram-neighborhoods.md#three-ways-to-read-one-committed-event).
 The [ragged calculation](metadata-engram-neighborhoods.md#an-exact-ragged-example)
@@ -68,6 +80,8 @@ may still be needed to reach descendants of a connector with no amplitude.
 | [Q14](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram) | [Output dependencies and address closure](metadata-beams-and-engram.md#two-closures-precede-emission) separate what influences an answer from how to reach it. [Engram suffixes](metadata-beams-and-engram.md#conditional-memory) can change under omission at fixed logical addresses. | Which baseline and precision rules are recoverable at each cut? Which request facts also need to appear in model context? |
 | [Q15](metadata-access-SPEC.md#q15--a-bidirectional-reader-and-writer) | [One interpreter](metadata-bidirectional-ocaml.md#one-interpreter) takes the same continuation in both directions. [The inverse law](metadata-bidirectional-ocaml.md#why-one-program-is-enough) applies to the selected observations. | Which contextual domains can be ranked cheaply? Which publication cuts preserve every fact needed when the current arrival expires? |
 | [Q16](metadata-access-SPEC.md#q16--serialization-and-enclosure-neighborhoods) | [Serial and enclosure keys](metadata-engram-neighborhoods.md#causality-and-replay) can use the same prefix with different replay guarantees. [Four conditions](metadata-engram-neighborhoods.md#isolating-the-tokenizer-contribution) isolate the change in usefulness of conventional memory. | Which legal traversal makes a short suffix useful? Which inherited facts still add information? Which mixed interactions survive collisions? |
+| [Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration) | [One sparse operation](metadata-live-demonstration.md#one-sparse-operation-for-both-passes) encodes metadata and values. [Prefix stability](metadata-streaming-tokenization.md#what-must-be-stable-under-generation) applies to partial decisions and complete messages. | Which observations are supplied? Which cuts must be byte aligned? What needs a timed load record? |
+| [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs) | A [random program family](metadata-live-demonstration.md#a-distribution-over-machines) has an exact full-state memory calculation and a [matched local probability law](metadata-streaming-tokenization.md#the-information-that-a-predictor-can-actually-use). | Which regularities can a finite-context GPT use on unseen programs? How much of the state survives the observation projection? |
 
 ## Three distinctions to retain across revisions
 

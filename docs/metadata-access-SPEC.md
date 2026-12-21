@@ -128,3 +128,11 @@ head allocations and comparisons are hypotheses.
 
 > And neither requires sacrificing the other neighborhood.
 > new representational machinery just dropped
+
+## Q17 · A streaming audiovisual and debugger demonstration
+
+> lets step through what must be implemented explicitly to be able to test brickenified encodings of a streaming bytecode source (like an active debugger which is blasting some active bytecode as it is loaded, or descirbing a runtime statemachine as bytes rather than describing its serial source representation, or audio, or image motion) which use these intra-tokenization sparsity mechanisms in both metadata and value representation; we should be able to show off a somewhat simple demonstration of aot encoding big outstanding buffers of a demoscene program iwth audiovisual components in any of these representations or all of them, and also highstreaminguinely available audiovisual and debugger register history encodings. since all of this should be causally tokenizable (in all interesting senses at once, including tokenization and retokenization stability under autoregressive decoding?) this should give us a perfect opportunity to demonstrate a multimodal data stream, its capacity for compact canonical tokenization, and the tractability of training boring old gpts upon these tokenizations
+
+## Q18 · A distribution over recurrent programs
+
+> "If the program and seed determine every register, sample, and pixel, the best encoder can omit all of them." then have a parametric family of audiovisual programs whose latent rules have a randomly selected depth complexity and widht complexity of recurrence and information processing rather than a single program for a training case

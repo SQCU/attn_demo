@@ -806,3 +806,8 @@ A causal ordering of the body alone gives no such guarantee.
 The useful invariant is what the receiver can **derive, skip, execute or
 refine** at each promised cut. How many arrivals it took to make that
 answer available is a separate property of the source and the deadline.
+
+The [audiovisual demonstration](metadata-live-demonstration.md#three-releases-of-the-same-source)
+uses these release sizes on ticks of a randomly sampled recurrent
+program. Its [two complete messages](metadata-live-demonstration.md#a-ten-tick-message)
+illustrate how the scope of a playable coarse cut changes with availability.

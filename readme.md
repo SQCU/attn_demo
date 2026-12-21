@@ -54,6 +54,11 @@ expresses reading and writing with one typed program.
 The [analysis of Engram neighborhoods](docs/metadata-engram-neighborhoods.md)
 derives when a short suffix can recover a distant dependency
 and when separate parent and suffix lookups determine an unseen pair.
+The [streaming demonstration plan](docs/metadata-live-demonstration.md)
+derives bytecode, debugger, audio and image changes from a family of
+recurrent programs. The [tokenization analysis](docs/metadata-streaming-tokenization.md)
+works through canonical generated prefixes, compactness and a plain
+GPT comparison.
 The [reading map](docs/metadata-access-AGENDA.md)
 connects the user questions, historical methods, closed-form costs and
 separate vocabulary analysis. These are research notes alongside the

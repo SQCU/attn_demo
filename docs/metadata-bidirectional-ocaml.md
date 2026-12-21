@@ -588,6 +588,11 @@ A rendered picture alone or a register return can forget those choices.
 The reverse law applies to the chosen description, before that further
 projection.
 
+For autoregressive generation [a finer suspension point](metadata-streaming-tokenization.md#the-small-change-to-the-shared-reader)
+exposes one digit of a rank before the answer is known. The same
+question can then take several causal model steps. The [prefix law](metadata-streaming-tokenization.md#what-must-be-stable-under-generation)
+keeps each digit fixed across continuations.
+
 The interpreter visits one branch per answered question. Its work
 includes domain construction, source lookup, forced deductions and
 frontier maintenance. Their costs depend on the chosen data structures.
