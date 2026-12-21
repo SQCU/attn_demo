@@ -1,0 +1,10 @@
+{
+  "seed": 20261220,
+  "rules": {"train": 12, "dev": 2, "unseen": 2},
+  "histories": 4,
+  "hold_lag_depth": [16, 4],
+  "ticks": [200, 310],
+  "low": [63, 128],
+  "high": [3, 7],
+  "null_on": "unseen"
+}

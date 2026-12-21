@@ -19,6 +19,7 @@ COARSE = ((0, 1, 1), (1, 1, 2), (2, -1, 4), (2, 1, 4))
 DETAIL = ((3, -1, 2), (3, 1, 2), (4, -1, 4), (4, 1, 4))
 GEOMETRY = (COARSE, DETAIL)
 TAG = ("patch", "presentation", "write", "audio", "video")
+LIVE_FIELDS = ("framing", "setup", "escape", "close", *TAG)
 
 
 class Need(NamedTuple):

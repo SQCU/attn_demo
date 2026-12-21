@@ -82,7 +82,7 @@ from .parametric_chirplet_codec import (
     unpack_chirplet_unsigned_codes,
 )
 
-from .live_program import LIVE_BOS, LIVE_VOCABULARY, LiveReader
+from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
 
 # Keep the finite-description grammars importable on a CPU or Metal host.
 # The fused basis pipeline imports Triton even for its type declarations.
@@ -463,7 +463,7 @@ if _with_triton:
 
 
 __all__ = [
-    "LIVE_BOS", "LIVE_VOCABULARY", "LiveReader",
+    "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
     "lower_task_basis_source_rows",
     "basis_geometry_selected_row_positions",
     "basis_geometry_with_ordering",
