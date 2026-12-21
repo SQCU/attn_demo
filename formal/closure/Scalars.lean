@@ -38,7 +38,7 @@ theorem scalar_iff {s : Scalar} {w t : Tape} {x : Coeff} :
       | neg k =>
         have small : k < 128 := ok
         refine ⟨255-k,by omega,by omega,rfl,?_⟩
-        rw [if_neg (by omega : ¬255-k < 128)]
+        simp only [show ¬255-k < 128 by omega,↓reduceIte]
         exact congrArg Coeff.neg (by omega)
 
 /-- Bind the continuation of each successful read to the next address. -/
