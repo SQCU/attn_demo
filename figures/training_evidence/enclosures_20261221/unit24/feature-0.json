@@ -1,0 +1,10 @@
+{
+ "path": "feature-0.safetensors",
+ "bytes": 575030072,
+ "sha256": "1deb70579c37a6d9358c66a1fba53f163925ad1093c36a9f1f83a5393e10a8d9",
+ "code": "5ddadfde7ce1bebd54ab262c4088fbf877f33d13",
+ "source": "00ad3518459a80343902ee1075802bdd4c71d8de070f0a629b1587e491c2a3c3",
+ "rank": 0,
+ "feature": 0,
+ "updates": 24
+}
