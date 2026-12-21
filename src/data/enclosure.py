@@ -308,21 +308,36 @@ class ReleaseReader:
         return self.current is None
 
 
-def assemble(records):
-    """Explicitly reconstruct whole observations, retaining only open payloads."""
-    active,rows = {},{}
-    for doc in records:
+class Assembly:
+    """Accumulate only the observations requested by the caller."""
+    def __init__(self):
+        self.active = {}
+        self.rows = {}
+
+    def publish(self,doc):
         if len(doc.payload)!=len(doc.sections):
             raise ValueError("section count")
+        header = doc._replace(part=None,payload=())
         if doc.part is None:
-            yield doc
-            continue
-        _advance(active,doc)
+            return FilePrefix(header,doc.payload,True)
+        _advance(self.active,doc)
         key = doc.part.key
-        rows.setdefault(key,[]).extend(doc.payload)
-        if key not in active:
-            yield doc._replace(part=None,payload=tuple(rows.pop(key)))
-    if active:
+        rows = self.rows.setdefault(key,[])
+        rows.extend(doc.payload)
+        complete = key not in self.active
+        if complete:
+            del self.rows[key]
+        return FilePrefix(header,tuple(rows),complete)
+
+
+def assemble(records):
+    """Yield whole observations in completion order."""
+    receiver = Assembly()
+    for doc in records:
+        prefix = receiver.publish(doc)
+        if prefix.sealed:
+            yield prefix.baseline()
+    if receiver.active:
         raise EOFError("missing continuation")
 
 

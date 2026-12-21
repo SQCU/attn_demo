@@ -115,11 +115,30 @@ def main():
             p.add_argument("--keys",action="store_true",help="show serial, enclosing and mixed operands")
     prefix = cmd.add_parser("prefix",help="read a literal byte prefix, without a completion seal")
     prefix.add_argument("source")
+    prefix.add_argument("--key",help="read completed intervals for this UTF-8 key from a stream prefix")
     prefix.add_argument("output",nargs="?",help="write the inherited field or display JPEG")
     args = cli.parse_args()
     if args.action in ("pack","unpack"):
         return transcode(args)
     from src.data.header import analyze_file, jpeg_preview, restrict_file
+    if args.action=="prefix" and args.key is not None:
+        from src.data.header import Assembly, ReleaseReader
+        key = args.key.encode()
+        view = None
+        stream,assembly = ReleaseReader(),Assembly()
+        source = nullcontext(sys.stdin.buffer) if args.source=="-" else open(args.source,"rb")
+        with source as src:
+            while block := src.read1(65536):
+                for doc in stream.read(block):
+                    if doc.part and doc.part.key==key:
+                        view = assembly.publish(doc)
+        if view is None:
+            raise EOFError("no complete interval for this key")
+        print(view.header.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
+        if args.output:
+            doc = view.baseline()
+            save(args.output,jpeg_preview(doc) if doc.kind=="jpeg" else doc.render())
+        return
     data = load(args.source)
     if args.action == "encode":
         if args.spans:

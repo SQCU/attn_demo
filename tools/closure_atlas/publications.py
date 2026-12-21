@@ -6,12 +6,13 @@ the inverse and address-aligned byte neighborhoods. No source parser or model.
 from argparse import ArgumentParser
 from contextlib import ExitStack
 from csv import writer
+from gzip import open as unzip
 from hashlib import sha256
 from itertools import groupby, zip_longest
 from pathlib import Path
 
 from src.data.header import (
-    ReleaseReader, ReleaseWriter, assemble, coefficient_matches, decode_tokens,
+    Assembly, ReleaseReader, ReleaseWriter, assemble, coefficient_matches, decode_tokens,
     deserialize_many, serialize, serialize_many,
 )
 
@@ -29,6 +30,14 @@ def read(path):
         yield from deserialize_many(iter(lambda:f.read(4093),b""))
 
 
+def source(path):
+    if path.suffix==".gz":
+        with unzip(path,"rb") as incoming:
+            doc, = deserialize_many(iter(lambda:incoming.read(1<<20),b""))
+        return doc
+    return decode_tokens(path.read_bytes())
+
+
 def compare(left,right,folder,mode,ledger):
     names = "full","edited"
     docs = left,right
@@ -39,6 +48,7 @@ def compare(left,right,folder,mode,ledger):
     prefix = 0
     diverged = False
     sizes = [0,0]
+    receivers = Assembly(),Assembly()
     records_exact = [True,True]
     with ExitStack() as stack:
         files = [stack.enter_context(p.open("wb")) for p in paths]
@@ -49,7 +59,9 @@ def compare(left,right,folder,mode,ledger):
                 dst.write(pub.wire)
                 sizes[n]+=len(pub.wire)
                 received, = r.read(pub.wire)
-                records_exact[n] &= received==records[n]
+                view = receivers[n].publish(received)
+                records_exact[n] &= (received==records[n] and
+                                     view.visible==docs[n].payload[:len(view.visible)])
             a,b = publications
             common,counts,_ = coefficient_matches(*readers,a.wire,b.wire,
                                                   shared_history=not diverged)
@@ -58,7 +70,9 @@ def compare(left,right,folder,mode,ledger):
                 diverged = common<max(len(a.wire),len(b.wire))
             totals = tuple(map(sum,zip(*counts)))
             ledger.writerow((mode,i,records[0].sections[0].depth,records[0].sections[-1].depth,
-                            len(a.wire),len(b.wire),b.header_end,b.support_end,common,prefix,*totals))
+                            len(a.wire),len(b.wire),a.header_end,a.support_end,
+                            b.header_end,b.support_end,common,prefix,*totals))
+            del publications,readers,a,b,pub,received,view
         for n,(t,dst,r) in enumerate(zip(tx,files,rx)):
             seal = t.finish().wire
             sizes[n]+=len(seal)
@@ -66,6 +80,7 @@ def compare(left,right,folder,mode,ledger):
             list(r.read(seal))
         if not diverged:
             prefix = sizes[0]
+    del receivers
     exact = []
     for target,path,intact in zip(docs,paths,records_exact):
         restored, = assemble(read(path))
@@ -93,10 +108,10 @@ def interleave(docs,folder):
 
 def publish(left,right,folder):
     folder.mkdir(parents=True,exist_ok=True)
-    docs = tuple(decode_tokens(path.read_bytes()) for path in (left,right))
+    docs = tuple(source(path) for path in (left,right))
     with ((folder/"records.tsv").open("w") as f,(folder/"prefix.tsv").open("w") as g):
         ledger,stats = (writer(file,delimiter="\t",lineterminator="\n") for file in (f,g))
-        ledger.writerow(("mode record fromLevel throughLevel full edited editedMetadata editedSupportEnd "
+        ledger.writerow(("mode record fromLevel throughLevel full edited fullMetadata fullSupportEnd editedMetadata editedSupportEnd "
                         "localPrefix streamPrefix leftSites rightSites common prefixSites value spelling "
                         "last serial2 serial3 serial4 mixed3 before3").split())
         stats.writerow("mode full edited prefix block16 exactFull exactEdited closed".split())
