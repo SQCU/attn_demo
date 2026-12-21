@@ -2,7 +2,7 @@
 
 Only a requirement and its already-decoded environment travel out of the
 grammar. A rank writer, a byte reader and a generated-ID reader all resume the
-same continuation. The guest host lives in Documents/closure-bytecode.
+same continuation. The guest host lives in src.data.live_guest.
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _tag(m):
 
 
 def _layer_domains(layer, inputs):
-    from av_stage import BIASES
+    from src.data.live_guest.av_stage import BIASES
     return tuple(tuple(x for x in choices if x != inherited)
                  for choices, inherited in zip((range(4), range(1, inputs), BIASES),
                                                (layer.operation, 1, layer.bias)))
@@ -83,7 +83,7 @@ def _offer(sites, stop):
 
 
 def _recipe_ranks(recipe):
-    from av_stage import BIASES, SHAPES
+    from src.data.live_guest.av_stage import BIASES, SHAPES
     rules = recipe.rules
     w, lag, width, depth = rules.shape
     yield SHAPES.index(rules.shape)
@@ -109,7 +109,7 @@ def _recipe_ranks(recipe):
 
 
 def _read_recipe():
-    from av_stage import BIASES, SHAPES, Layer
+    from src.data.live_guest.av_stage import BIASES, SHAPES, Layer
     shape = SHAPES[(yield Need(1, len(SHAPES), 0, 5))]
     w, lag, width, depth = shape
     layers = []
@@ -157,7 +157,7 @@ def _sparse_sites(changes, fine):
 
 def _pass_ranks(changes, fine, profile):
     if profile == "prism":
-        from prism import LEVELS, SPLIT, CHANNELS
+        from src.data.live_guest.prism import LEVELS, SPLIT, CHANNELS
         first, last = (SPLIT, CHANNELS) if fine else (0, SPLIT)
         section = changes[:, first:last]
         t, j = np.nonzero(section)
@@ -254,7 +254,7 @@ def _prism_pass(n, fine, g, coarse):
     A closure key has access to previously installed coarse instructions.
     The pending support never uses the identity of the next selected site.
     """
-    from prism import LEVELS, FIELDS, SPLIT, CHANNELS
+    from src.data.live_guest.prism import LEVELS, FIELDS, SPLIT, CHANNELS
     first, stride = (SPLIT, CHANNELS-SPLIT) if fine else (0, SPLIT)
     # A sparse relation indexed by local tick and actual field.
     facts = {(i, f): v for i, f, v in coarse}
@@ -320,7 +320,7 @@ class LiveReader:
         self._resume(None)
 
     def _guest(self):
-        from av_stage import Guest
+        from src.data.live_guest.av_stage import Guest
         setup = []
         for i, n in enumerate(HEADER):
             setup.append((yield Need(1, n, 0, i)))
@@ -343,7 +343,7 @@ class LiveReader:
             else:
                 coarse = group
                 if profile == "prism":
-                    from prism import CHANNELS
+                    from src.data.live_guest.prism import CHANNELS
                     self.releases.append(Release(n, coarse, None, CHANNELS))
                 else:
                     self.releases.append(Release(n, coarse, None))
@@ -351,7 +351,7 @@ class LiveReader:
         return g
 
     def _program(self):
-        from av_stage import Recipe, Rules
+        from src.data.live_guest.av_stage import Recipe, Rules
         yield from self._guest()
         if self.profile == "recipe":
             shape, layers, history = yield from _read_recipe()

@@ -20,7 +20,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import av_stage as av
+from src.data.live_guest import av_stage as av
 from codec.sit_configuration_io import load_configuration
 from src.artifact_publication import atomic_binary_publication, file_sha256, write_json_atomic
 from src.data.dataset_service import DatasetBlobDescriptor, make_dataset_descriptor, publish_dataset_descriptor
@@ -128,7 +128,7 @@ def publish_episode(source):
         err["recipe_mismatch"] += program.recipe != recipe
         episode.update(recipe=recipe_writer.wire.hex(), recipe_ids=len(recipe_writer.tokens)-1)
     if rich:
-        import prism
+        from src.data.live_guest import prism
         orchestra = prism.Conductor(lib, program.recipe, words)
         reference = prism.Recorder(guest).capture(orchestra.advance(n))
     elif words is None:

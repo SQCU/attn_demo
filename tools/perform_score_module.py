@@ -5,8 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-import llvmwrap
-from score import Score
+from src.data.live_guest import llvmwrap
+from src.data.live_guest.score import Score
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
 from src.data.header import LiveReader, VolumeReader
 from publish_live_programs import replay, revision, ROOT

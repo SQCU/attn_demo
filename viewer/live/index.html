@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IN01 · Stream inspector</title>
+<style>/*STYLES*/</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="brand">
+   <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M2 21H9V8H17V32H24V14H31V21H38" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="3"/></svg>
+   <strong>IN01</strong><i></i><h1 id="title">Stream inspector</h1>
+  </div>
+  <span class="mode" id="mode">Opening decoder traces…</span>
+ </div>
+</header>
+<div id="error" role="alert" hidden></div>
+<main class="wrap" id="app" hidden>
+ <section class="controls">
+  <label><span>Machine</span><select id="machine"></select></label>
+  <fieldset><legend>Release schedule</legend><div class="segment" id="schedule">
+    <button data-k="aot" aria-pressed="true">One buffer</button>
+    <button data-k="low" aria-pressed="false">63–128</button>
+    <button data-k="high" aria-pressed="false">3–7</button>
+  </div></fieldset>
+  <label><span>Trace</span><select id="path"></select></label>
+  <label><span>Scoring model</span><select id="model"></select></label>
+ </section>
+ <section id="live" hidden>
+  <label>Episode <input type="number" id="episode" min="0" value="56"></label>
+  <button id="load">Load episode</button>
+  <span class="push"></span>
+  <label>Seed <input type="number" id="seed" min="0" max="4294967295" value="457"></label>
+  <label>Temperature <input type="number" id="temp" min="0" max="3" step="0.1" value="1"></label>
+  <button id="pull" class="primary">Draw from byte cut</button>
+ </section>
+ <div class="caption"><span id="caseNotes"></span><span id="prompt" aria-live="polite"></span></div>
+ <div id="scopeNote" hidden><b>Procedural score</b><span>IDs select timed commands and two instrument coefficients. The renderer supplies the final RGB frames and stereo mix.</span></div>
+ <div class="deck">
+  <section class="panel player">
+   <div class="heading"><h2>Score rendering</h2><button id="expand" hidden>Full screen</button><span id="clock"></span></div>
+   <div class="frames">
+    <div><div class="minor"><b>Source</b><span id="lhs"></span></div>
+     <canvas id="source" width="64" height="32" aria-label="Source luminance frame"></canvas>
+     <p id="baseReg" class="mono"></p></div>
+    <div><div class="minor"><b id="rxLabel">Decoder</b><span id="rhs"></span></div>
+     <div class="frame"><canvas id="receiver" width="64" height="32" aria-label="Decoded luminance at the byte cut"></canvas>
+     <span id="missing" hidden>Pending</span></div>
+     <p id="viewReg" class="mono"></p></div>
+   </div>
+   <div class="transport">
+    <button id="play" class="primary" aria-keyshortcuts="Space">▶ Play</button>
+    <select id="sound" aria-label="Audible signal"><option value="receiver">Decoder audio</option><option value="source">Source audio</option><option value="off">Mute</option></select>
+    <input type="range" aria-label="Source tick" id="time" min="0" value="0">
+    <output for="time" id="tick"></output>
+   </div>
+   <div class="scope">
+    <canvas id="tracks" aria-label="Post-write register, audio envelope, writes and detail signs by source tick"></canvas>
+   </div>
+   <div class="minor foot"><span id="execution" class="mono"></span><span id="phase"></span></div>
+  </section>
+  <section class="panel prob">
+   <div class="heading"><h2>Next-ID probabilities</h2>
+    <div id="policy" class="segment small"><button data-k="raw" aria-pressed="true">Raw</button><button data-k="legal" aria-pressed="false">Legal</button></div>
+   </div>
+   <div class="metrics">
+    <div><small>Perplexity</small><strong id="ppl"></strong><span>All next IDs</span></div>
+    <div><small>Bits / tick</small><strong id="bpt"></strong><span>Body only</span></div>
+    <div><small>Invalid mass</small><strong id="invalid"></strong><span>Mean, raw</span></div>
+   </div>
+   <div class="minor"><b>Surprise by token</b><span id="unit"></span></div>
+   <canvas id="bars" aria-label="Conditional surprise in bits by canonical ID"></canvas>
+   <div class="legend"><span><i class="control"></i>Framing</span><span><i class="coarse"></i>Coarse</span><span><i class="detail"></i>Detail</span><span class="push" id="idCount"></span></div>
+   <div class="detailBox">
+    <div class="minor"><b id="what"></b><span id="surprise"></span></div>
+    <p id="why"></p>
+    <div id="choices"></div>
+   </div>
+  </section>
+ </div>
+ <section class="panel inspect">
+  <div class="heading"><h2>Bytes received</h2><span id="frontier" aria-live="polite"></span></div>
+  <div class="transport bytes">
+    <button id="back" aria-label="One byte less">−</button>
+    <button id="next" aria-label="One byte more">+</button>
+    <output for="cut" id="count"></output>
+    <input type="range" id="cut" min="0" aria-label="Number of bytes delivered">
+    <button id="coarse">First coarse</button>
+    <button id="nextView">Next pass</button>
+    <button id="all">All</button>
+  </div>
+  <div class="wireline"><b id="wireOffset"></b><div class="cells" id="hex"></div></div>
+  <div class="wireline"><b id="idOffset"></b><div class="cells" id="ids"></div></div>
+  <div class="caption"><span id="packing"></span><span id="decision"></span></div>
+  <p id="meaning"></p>
+  <label class="scrub">Inspect ID <input type="range" aria-label="Canonical ID under inspection" id="selection" min="0" value="0"></label>
+ </section>
+ <details class="panel">
+  <summary>Execution, memory addresses and round trip</summary>
+  <div class="explain"><div><h3>Loaded program</h3><p id="loadCode" class="mono"></p><p id="instruction"></p></div>
+    <div><h3>Address operands</h3><p id="operands" class="mono"></p><p id="layers"></p></div>
+    <div><h3>Replay receipt</h3><p id="checks"></p><p id="hash" class="mono hash"></p></div>
+  </div>
+  <div class="minor"><b>Full canonical wire</b><button id="download">Save bytes</button></div>
+  <p id="complete" class="mono"></p>
+ </details>
+ <details class="panel">
+  <summary>How to read this recording</summary>
+  <div class="explain">
+   <div><h3>Two clocks</h3><p id="intro">One source tick is 20 ms, with 320 audio samples and one luma frame. Byte delivery follows the selected schedule. Only a completed pass publishes a new view. A pending detail still leaves the coarse performance playable.</p></div>
+   <div><h3>One vocabulary</h3><p>Every prediction uses preceding IDs. Raw probabilities include all 1,025 entries. Legal probabilities condition on the current question. Perplexity is two to the mean surprise in bits. Body cost excludes setup and clock tags. Scores cover the whole chosen trace, including the prompt.</p></div>
+   <div><h3>Conditional draws</h3><p>The prefix stays fixed. The guest and actual arrival tags are supplied. “Sampled p” is the probability used by the incremental decoder, including temperature and any known high bits inside the digit. Charts score complete IDs in a separate pass. Floating-point differences can change expert selection.</p></div>
+  </div>
+  <p id="scopeDetail" hidden>The coarse pass selects patches, presentation toggles, register writes, chord, bass, lead, drums, camera orbit, tint and lens. The fine pass selects modulation, a second note, sparks, torsion and two packet gains. A chirp is a stereo basis function lasting 800 samples. A band is a 32 × 32 Gabor basis function sampled by the shader. Both packets are upstream of the final mix. The decoder receives no frame-sized tree of coefficients. The offline scores exclude the shared interpreter, graphics and audio code.</p>
+ </details>
+ <footer><span id="format">IN01 · 50 Hz · 16 kHz mono · 64 × 32</span><span id="provenance"></span></footer>
+</main>
+<script type="application/octet-stream" id="archive"><!--SNAPSHOT--></script>
+<script>const service = "__SERVICE__"; /*SCRIPT*/</script>
+</body>
+</html>

@@ -16,8 +16,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import av_stage as av
-import prism
+from src.data.live_guest import av_stage as av
+from src.data.live_guest import prism
 from src.artifact_publication import write_bytes_atomic, write_json_atomic, file_sha256
 from src.data.header import LiveReader
 from publish_live_programs import replay, revision

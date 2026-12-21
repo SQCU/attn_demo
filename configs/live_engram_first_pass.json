@@ -1,0 +1,9 @@
+{
+  "imports": [{"merge": "configs/live_engram_default.json"}],
+  "training": {"epochs": 1, "seeds": [1709], "report_updates": 100},
+  "grid": {
+    "reference": [],
+    "neighborhoods": ["additive", "serial", "closure", "mixed"],
+    "percent": [25]
+  }
+}
