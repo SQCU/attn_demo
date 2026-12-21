@@ -28,7 +28,10 @@ theorem permutation_iff {xs ys : List (Row V)} (hx : Functional xs) :
   have g := List.mergeSort_perm ys earlier
   constructor
   · intro eq
-    exact f.symm.trans (eq.symm ▸ (show (normalize ys).Perm ys from g))
+    apply f.symm.trans
+    change (normalize xs).Perm ys
+    rw [eq]
+    exact g
   · intro p
     refine List.Perm.eq_of_pairwise ?_ (ordered xs) (ordered ys)
       (f.trans (p.trans g.symm))
@@ -80,8 +83,8 @@ theorem commute (p q : A → Bool) (x : View A V) :
   rw [combine, combine]
   simp only [Bool.or_comm]
 
-def ClosedUnder (requires : A → A → Prop) (p : A → Bool) :=
-  ∀ a b, requires a b → p a = true → p b = true
+def ClosedUnder (depends : A → A → Prop) (p : A → Bool) :=
+  ∀ a b, depends a b → p a = true → p b = true
 
 theorem closed_views {r : A → A → Prop} {p q : A → Bool}
     (hp : ClosedUnder r p) (hq : ClosedUnder r q) :
