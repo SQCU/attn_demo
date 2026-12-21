@@ -10,11 +10,10 @@ import time
 import torch
 
 from codec.sit_configuration_io import load_configuration
+from codec.repository_paths import repository_revision
 from src.artifact_publication import atomic_binary_publication, file_sha256, write_json_atomic
-from src.data.live_guest import prism
 from src.data.volume_capture import capture
 from src.data.pal_capture import capture_pal
-from publish_live_programs import ROOT, host, population, revision
 
 
 def main():
@@ -33,10 +32,12 @@ def main():
             sources,duplicates = range(c["programs"]),0
             renderer = nullcontext()
         case "pc01-native-enclosures-v3":
+            from src.data.live_guest import prism
+            from publish_live_programs import host, population
             sources,duplicates = population(conf)
             renderer = prism.Artist(c["width"],c["height"])
     ranks = c["workers"]
-    receipts = dict(data=revision(ROOT), rank=args.rank, ranks=ranks, resampled=duplicates,
+    receipts = dict(data=repository_revision(), rank=args.rank, ranks=ranks, resampled=duplicates,
                     source=conf["identity"], config=conf)
     with renderer as artist, atomic_binary_publication(args.output) as out:
         receipts["renderer"] = artist.device if artist else "6510 / 6569 / 6581 PAL"

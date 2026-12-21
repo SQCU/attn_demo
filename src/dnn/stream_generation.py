@@ -61,18 +61,30 @@ def sample(runtime, document, section, boundary, length, seed):
         token = rng.choices(domain,weights=weights,k=1)[0]
         raw = float(mx.logsumexp(scores)-scores[token])/math.log(2.)
         prob = weights[token-domain.start]
-        events.append(dict(label=reader.pending.label,value=reader.pending.value,
+        parent,role,_,_ = reader.features[len(reader.tokens)-1]
+        events.append(dict(label=reader.pending.label,value=reader.pending.value,parent=parent,role=role,
                            token=token,legal_first=domain.start,choices=len(domain),
                            raw_bits=raw,conditional_bits=-math.log2(prob)))
         reader.push(token)
     # Bytes can end inside a digit. Supply the remaining committed IDs under
     # the outstanding bit constraint instead of padding to an invented seal.
-    replay = VolumeReader().read(reader.wire)
+    replay = VolumeReader().read(reader.wire[:sent])
+    partial = 0
+    disagreements = 0
+    for octet in reader.wire[sent:]:
+        first = len(replay.tokens)
+        replay.read((octet,))
+        stop = len(replay.tokens)
+        disagreements += int(replay.tokens[first:stop]!=reader.tokens[first:stop])
+        if replay.available:
+            partial += 1
+            disagreements += int(reader.tokens[stop] not in replay.legal())
     complete = len(replay.tokens)-1
     replay.consume(reader.tokens[len(replay.tokens):])
     return dict(episode=document.episode,section=section,boundary=boundary,seed=seed,
                 inherited=inherited,context_start=predictor.start,complete_ids=complete,
                 released_hex=reader.wire[sent:].hex(),tail_bits=reader.fill,tail=reader.bits,
+                partial_cuts=partial,byte_prefix_disagreements=disagreements,
                 equal_tokens=reader.tokens==replay.tokens,equal_bindings=reader.features==replay.features,
                 equal_wire=(reader.wire,reader.bits,reader.fill)==(replay.wire,replay.bits,replay.fill),
                 events=events)

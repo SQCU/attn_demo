@@ -45,6 +45,8 @@ def summarize(train, profile, prefixes, draws):
                  for k,v in checks[0].items() if isinstance(v,dict) and "max_abs" in v},
         max_suffix_cotangent=max(r["suffix_cotangent_max"] for r in checks),
         drawn_ids=sum(len(s["events"]) for s in samples),
+        partial_cuts=sum(s["partial_cuts"] for s in samples),
+        byte_prefix_disagreements=sum(s["byte_prefix_disagreements"] for s in samples),
         draws={s["section"]:{k:s[k] for k in ("episode","equal_tokens","equal_bindings","equal_wire")}
                for s in samples},
         rates={k:r["aggregate_tflops"] for k,r in timings.items()},

@@ -9,8 +9,6 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from typing import NamedTuple
 
-import numpy as np
-
 LIVE_BOS = 1024
 LIVE_VOCABULARY = LIVE_BOS + 1
 HEADER = (16, 2, 4, 2)
@@ -52,6 +50,7 @@ class Release(NamedTuple):
 
     def render(self):
         """Allocate tick inputs only when replay was actually requested."""
+        import numpy as np
         values = np.zeros((self.length, self.channels), np.int8)
         for group in (self.coarse, self.detail or ()):
             for t, field, value in group:
@@ -141,6 +140,7 @@ def _read_recipe():
 
 
 def _sparse_sites(changes, fine):
+    import numpy as np
     section = changes[:, 3:] if fine else changes[:, :3]
     t, f = np.nonzero(section)
     for i, j, v in zip(t.tolist(), f.tolist(), section[t, f].tolist()):
@@ -157,6 +157,7 @@ def _sparse_sites(changes, fine):
 
 def _pass_ranks(changes, fine, profile):
     if profile == "prism":
+        import numpy as np
         from src.data.live_guest.prism import LEVELS, SPLIT, CHANNELS
         first, last = (SPLIT, CHANNELS) if fine else (0, SPLIT)
         section = changes[:, first:last]

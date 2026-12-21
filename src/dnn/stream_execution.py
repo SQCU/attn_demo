@@ -5,7 +5,6 @@ import math
 from pathlib import Path
 import resource
 from statistics import median
-import subprocess
 import time
 from typing import NamedTuple
 
@@ -14,6 +13,7 @@ import mlx.nn as nn
 from mlx.utils import tree_flatten, tree_unflatten
 import torch
 
+from codec.repository_paths import repository_revision
 from src.data.dataset_service import cpu_tensor_byte_view, dataset_client_metrics
 from src.data.enclosure_documents import Corpus, Span
 from src.data.header import LIVE_VOCABULARY
@@ -94,7 +94,7 @@ class Execution:
         self.biases = [mx.zeros((e,)) for e in self.arm.experts]
         mx.eval(self.model.parameters(),self.biases)
         self.inventory = self.model.inventory()
-        self.code = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+        self.code = repository_revision()
         if not rank:
             print("model",self.inventory,"memory",memory(),flush=True)
 

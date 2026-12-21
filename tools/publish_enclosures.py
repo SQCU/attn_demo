@@ -17,7 +17,7 @@ from src.data.enclosure_documents import INDEX, REGIONS, publish_document, segme
 from src.data.header import View, VolumeReader
 from src.data.volume_capture import measurements
 from src.literal_json import literal_json_loads
-from publish_live_programs import ROOT, revision
+from codec.repository_paths import repository_revision
 
 
 def lower(config, rank, source, out):
@@ -55,7 +55,7 @@ def lower(config, rank, source, out):
             if i%128 == 0:
                 print(i,record.ids,round(time.perf_counter()-start,2),flush=True)
     source_receipt = literal_json_loads((source/f"part-{rank}.json").read_text())
-    write_json_atomic(out/f"lower-{rank}.json",dict(rank=rank,code=revision(ROOT),
+    write_json_atomic(out/f"lower-{rank}.json",dict(rank=rank,code=repository_revision(),
         capture=source_receipt["totals"],capture_revision=source_receipt["data"],source=source_receipt["sha256"],
         views=costs,bits=sums,seconds=time.perf_counter()-start,
         rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
@@ -103,7 +103,7 @@ def publish(config, out):
     blobs = [DatasetBlobDescriptor(n,file_sha256(out/n),(out/n).stat().st_size) for n in names]
     desc = make_dataset_descriptor(config["dataset_identity"],blobs)
     publish_dataset_descriptor(out,desc)
-    summary = dict(code=revision(ROOT),digest=desc.digest,views=views,longest=maximum,counts=capture,
+    summary = dict(code=repository_revision(),digest=desc.digest,views=views,longest=maximum,counts=capture,
                    representation=bits,psnr=10*math.log10(3*capture["pixels"]*255**2/capture["rgb_sse"]),
                    snr=10*math.log10(capture["pcm_energy"]/capture["pcm_sse"]))
     write_json_atomic(out/"presentation.json",summary)
