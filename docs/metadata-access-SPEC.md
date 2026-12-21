@@ -71,3 +71,22 @@ photographed pages were supplied in the conversation as William Bricken,
 > " The training interface can accidentally erase a distinction that still matters. " we aren't here to discuss code that subagents mangled in previous strata of history: we're here for the serialization of values in coding schemes, the serialziation of metadata in coding schemes, the specific potential for representing metadata sparsity through ltieraly omission instead of, for example, a codebook stage which is made of zeroes or acts as a stand-in for zeroes, while still preserving a causal decodability of metadata and data codes through plain old gpts. we are mining the history of the repo for the meta-theorem methods and the research approaches used, not for their failures, dense materializations, intractables, or their implementation errors! we are still ehre to do the closed form analysis steps from earlier, remember?
 
 > " I’ll work through when the decoder can tell those apart, what must be paid elsewhere, " this means discussing explicit brickenification s.t. we can sparsely tokenize sparse metadata and sparse data rather htan being forced to densely tokenize sparse metadat and sparse data, using tokenization/coding schemes which are nevertheless preserving all of the important algebras and properties needed for tokenized data for causal lm or similar
+
+## Q12 · Availability and levels of detail in bytecode
+
+Continuation of the earlier Q1 passage.
+
+> 2: confusingly, if you have 64 frames of 1.2-typed highstreaminguinely available frames, they could trivially have been encoded more efficiently in terms of sparsity-at-scales and perhaps therefore bits of conditional information per serialization-causal marginal bit of code capacity if they were encoded all at once (lowstreaminguinely) instead of in many little isolated frames (highstreaminguinely).
+> 3: all that this tells us is that highstreaminguinely avialable data shouldn't be expected to be totally commutative in encoded properties to lowstreaminguinely available data, not that we actually have to have two different codecs or do something strange like densely represent all streaming-frames at teh finest level of streaming-frame-scale imaginable; its' better to say there's no 'encode(small)encode(small)encode(small)encode(small)encode(small) <-> encode(allatonce) <-> reencode(smallsallatonce)' commutativity we expect in the first place...? were the previous implementations by agents somewhat confused in motivation or method once they realized that the morton coding trick provides a closure-causality representation of some images, and just didn't know how to generalize the closure-causality to things that have an implied latent-temporal-causality as data types (but have no necessary limits on how their serial-causality is implemented; obviously an audio or video codec could be tokenized mostly scale causal with some 'zig zags' of less-efficiently-in-absolute-compression high-streaminguinely-encoded-chunks representing data which became asynchronously available after some previous partial encoding...? hold on a second this reminds me of some important formal structures, one of them being the famous 'sheaf' that everyone loves to hate for being confusing and complicated.
+
+Follow-up on the shared representation.
+
+> "## Why an ordinary GPT can still decode it
+>
+> The decoder maintains the inherited environment and derives all forced consequences before requesting another symbol." yeah this basically tracks the underlying value system motivating the earlier prototypical research code in attn_demo. lets move on to articulating how this is gonna be the exact same representational topic, how to reconcile it with the earlier user turns about highstreaminguinely and lowstreaminguinely encoded data, and what the enclosure-metadata-structured and therefore truncatable-by-closure-level-of-detail descriptions of state machine bytecode examples of this look like in turn
+
+## Q13 · Ragged arrivals
+
+> wahts a 'frame' and why are there '64' of them again?
+
+> lets make sure whatever example we use avoids some kind of implied invariant by choosing frames that contain ragged numebrs of events or informatiev details, e.g. rand over (3,7) iterations for highstreaminguine data and (63-128) fpr lowstreaminguine data

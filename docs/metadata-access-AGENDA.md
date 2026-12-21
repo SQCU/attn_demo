@@ -10,7 +10,14 @@ or schedule implementation work.
 
 ## Where to resume
 
-Start with [Q11, literal omission](metadata-access-SPEC.md#q11--scope-and-literal-omission).
+For [Q12 and Q13](metadata-access-SPEC.md#q12--availability-and-levels-of-detail-in-bytecode),
+start with [one sequence under two ragged schedules](metadata-streaming-and-bytecode.md#one-sequence-two-partitions).
+The same program straddles a small arrival in one place and a large
+arrival in another. Compare the [literal cuts](metadata-streaming-and-bytecode.md#what-the-existing-bytes-settle)
+with [an executable summary](metadata-streaming-and-bytecode.md#an-executable-transition-before-its-instructions)
+and [progressive access to offsets](metadata-streaming-and-bytecode.md#a-level-of-detail-for-metadata-itself).
+
+The starting point for both is [Q11, literal omission](metadata-access-SPEC.md#q11--scope-and-literal-omission).
 Specify a receiver, the observation it must recover, and the earliest point
 at which that observation is required. Establish the **smallest domain on
 which a question actually arises** before pricing a code for its answers.
@@ -33,6 +40,8 @@ may still be needed to reach descendants of a connector with no amplitude.
 | [Q8](metadata-access-SPEC.md#q8--analysis-and-durable-documentation) | Transcript, derivations and evidence have separate locations in version control. | Further analysis can extend the definitions with a stated observer, causal order and units. |
 | [Q9](metadata-access-SPEC.md#q9--byte-pair-encoding) | [String substitution and actions](metadata-vocabulary-gradients.md#one-substitution-three-different-effects) distinguish a literal repeated spelling from an inherited operation. | Which admissible adjacent occurrences can be merged without changing promised cuts or requiring unreleased input? |
 | [Q10](metadata-access-SPEC.md#q10--what-supervision-does-the-vocabulary-create) | [The vocabulary note](metadata-vocabulary-gradients.md#two-directions-through-the-same-head) derives the contrast rank at the output interface and gives an exact correlation example. | After the grammar is fixed, which legal conditional alternatives require separate predictive contrasts? |
+| [Q12](metadata-access-SPEC.md#q12--availability-and-levels-of-detail-in-bytecode) | [One grammar](metadata-streaming-and-bytecode.md#one-grammar-also-suffices) allows an effect or its construction to arrive first. [Nesting of exact views](metadata-streaming-and-bytecode.md#which-cuts-can-coexist) limits which cuts can coexist. | Which register, outlet, trap or layout observations belong at each level? What summaries preserve them economically? |
+| [Q13](metadata-access-SPEC.md#q13--ragged-arrivals) | [Ragged arrival sizes](metadata-streaming-and-bytecode.md#how-often-can-a-whole-span-be-seen-at-once) change the opportunity to commit a whole observation. [Joining summaries](metadata-streaming-and-bytecode.md#what-can-be-joined-after-a-release) requires enough retained information. | Which support, scale and header facts are decidable by each actual release deadline? |
 
 ## Three distinctions to retain across revisions
 

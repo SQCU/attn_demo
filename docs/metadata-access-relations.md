@@ -604,9 +604,10 @@ facts. A live source cannot supply an unreleased future frame. The
 [production ordering](literal-metadata-coefficient-sequence-revision-plan.md#single-causal-product-refinement-reduction)
 prioritizes temporal availability, then stage across simultaneous roots,
 then stable root and generalized Morton order. Its scale guarantee is local
-to an availability class. A 64-frame joint fit and 64 separately committed
-fits can use one interpreter with different classes. Neither the order nor
-a shared interpreter makes their independently chosen representations equal.
+to an availability class. [The same events under two ragged schedules](metadata-streaming-and-bytecode.md#one-sequence-two-partitions)
+can use one interpreter. Their independently chosen fits may differ.
+[Exact views at successive cuts](metadata-streaming-and-bytecode.md#which-cuts-can-coexist)
+must be nested even when the different possible release schedules are not.
 A future change must leave a claimed online prefix unchanged, including
 lengths, selection and metadata, with shared randomness fixed.
 

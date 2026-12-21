@@ -262,3 +262,47 @@ These source locations establish the presentation and model dimensions.
 The projection percentages in the [linked paper](https://arxiv.org/abs/2603.10145v2)
 belong to the paper's experiments. The sparse grammars, binary decision
 examples and analytical comparisons here require no new model results.
+
+## Bytecode and arrivals
+
+[Q12 and Q13](metadata-access-SPEC.md#q12--availability-and-levels-of-detail-in-bytecode)
+ask how a single representation can expose different levels of detail
+under different release schedules. [The derivation](metadata-streaming-and-bytecode.md)
+uses two separately versioned sources.
+
+* In `attn_demo` at `043f4745bd1f4d2e2a565753ba6281384079796c`,
+  [root construction](../src/data/finite_product_chirplet_documents.py#L1146)
+  and [product ordering](../src/data/product_refinement.py#L789) separate
+  when a root becomes available from how its interior is refined.
+* In the separate `closure-bytecode` repository at
+  `7ae3b48fecd05831ad77e90f0a1c60f6342e2b08` the following locations
+  identify the reusable examples. The guest formats and observations
+  predate this analysis.
+
+| Location in `closure-bytecode` | What it establishes |
+|---|---|
+| `FORMAT.md`, `machines.py` lines 7–97, `interpreter.c`, `llvmwrap.py` | Finite guest semantics, five selected program shapes, implicit and explicit interpreters |
+| `wire.py` lines 139–249, `layout.py`, `tokens.py` | Prefix queue, canonical release, physical PC residual and separate token spelling |
+| `net.py` line 51, `observations.py` lines 13–115 | Active-pair reduction, exhaustive order enumeration for the diamond and the two Haar prefix observations |
+| `evidence/observations.json` lines 3–90, 356–669 | First-tick order counts and literal prefix views |
+| Same file, `machines` entries beginning at lines 824, 943, 1048, 1141 and 1271 | Instruction and byte counts for `diamond`, `haar`, `hole`, `spine` and `ragged`. The first three include literal hex at lines 867, 980 and 1083. |
+
+The [arrival table](metadata-streaming-and-bytecode.md#one-sequence-two-partitions)
+retains the integer draws used from `jot -r 64 3 7` and `jot -r 6 63 128`.
+The sample pool lengths play no role in the analysis. The common endpoint
+at event 265 and the arrangement of the example programs were chosen
+after the draws. The independent uniform renewal calculation is separate
+from this constructed illustration.
+
+For each program subtract ten header bytes. A body with $n$ definitions
+and $b$ bytes contains $(b-n)/2$ immediates. In `ragged` all the
+immediate-bearing leaves are at the last depth. In queue order its
+173-byte body therefore starts with 62 short records followed by 37
+long ones. Combining the eight bodies gives the displayed 539 bytes,
+137 immediates and eight changes of width. The 80 header bytes remain
+outside the cursor calculation.
+
+Only arrival sizes were newly sampled. The arithmetic transition spelling,
+the progressively refined offset spelling and the alternate source laws
+are analytical constructions. No new parser, encoder run or model result
+is behind them.
