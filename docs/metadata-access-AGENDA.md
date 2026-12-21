@@ -10,6 +10,11 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Bricken beam policy gradients](metadata-beam-policy-gradient.md) derive
+the shared rollout law, conditional information scores, AI feedback,
+ragged group loader and the conditions for equal expected training FLOPs.
+See [Q19](metadata-access-SPEC.md#q19--bricken-beams-and-rollout-groups).
+
 The [twelve-node PAL implementation and measurements](stream-m6-grid.md)
 cover the shared sparse grammar, additive Engrams, unit weight vectors,
 feature-local quantization and frozen-prefix adjoints. The

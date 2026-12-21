@@ -136,3 +136,13 @@ head allocations and comparisons are hypotheses.
 ## Q18 · A distribution over recurrent programs
 
 > "If the program and seed determine every register, sample, and pixel, the best encoder can omit all of them." then have a parametric family of audiovisual programs whose latent rules have a randomly selected depth complexity and widht complexity of recurrence and information processing rather than a single program for a training case
+
+## Q19 · Bricken beams and rollout groups
+
+21 December 2026 · [Policy-gradient derivation and loader](metadata-beam-policy-gradient.md)
+
+> so the user is insisting on using mutual information and also on using coding schemes where there are implicit literal built-in ablations (e.g. through the bricken beam) which allow one specific datum to be turned itno a comparison class which vary along a causal axis.
+
+> so. do bricken beams expose a policy gradient measurement over AR decoding outputs within stack machines, time series, audio, motion, images, and text through a uniform mechanism? elaborate. read the user closer and ground more closely to the methodology in the existing literature which most closely matches their methods
+
+> make sure to write up the bricken beam policy gradient for all modalities in a multimodal 'post hegelian tokenizer' explicitly in the repository as documentation somewhere. it is too tedious to derive these things too many times for no reason; what matters is that a there is a well defiend policy gradient which can be used to implement a totally uniform bricken beam rlaif policy gradient by the same means as a rollout group rlaif policy gradient, up to and including uniformity in data loaders and expected training flops
