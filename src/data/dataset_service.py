@@ -541,17 +541,20 @@ def serve_dataset_replicas(
         "bytes_sent": 0,
     }
     counter_lock = threading.Lock()
-    threading.Thread(
-        target=_serve_discovery,
-        kwargs={
-            "replicas": catalog,
-            "group": multicast_group,
-            "port": multicast_port,
-            "service_port": port,
-        },
-        daemon=True,
-        name="dataset-discovery",
-    ).start()
+    # A loopback replica is reached through the configured local seed.
+    # Advertising it with the public interface address produces false peers.
+    if host not in ("127.0.0.1", "localhost"):
+        threading.Thread(
+            target=_serve_discovery,
+            kwargs={
+                "replicas": catalog,
+                "group": multicast_group,
+                "port": multicast_port,
+                "service_port": port,
+            },
+            daemon=True,
+            name="dataset-discovery",
+        ).start()
     with ThreadPoolExecutor(
         max_workers=worker_count,
         thread_name_prefix="dataset-range",
