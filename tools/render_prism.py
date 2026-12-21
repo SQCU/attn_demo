@@ -36,14 +36,12 @@ def performance(seed):
     for name, lengths in schedules.items():
         conductor = prism.Conductor(lib, recipe)
         recorder = prism.Recorder(guest)
-        wire,ids,cuts = publish(guest,(recorder.capture(conductor.advance(n)) for n in lengths))
+        wire,cuts = publish(guest,(recorder.capture(conductor.advance(n)) for n in lengths))
         decoded,spans = replay(wire=wire)
-        generated,boundaries = replay(ids=ids)
-        trace,received = generated.execute()
-        rebuilt,tokens,_ = publish(generated.guest,split_at(received,boundaries))
-        readings[name] = dict(wire=wire,tokens=ids,spans=spans,cuts=cuts,
-                             byte_exact=rebuilt==wire and decoded==generated,
-                             id_exact=tokens==ids and spans==boundaries==lengths,
+        trace,received = decoded.execute()
+        rebuilt,_ = publish(decoded.guest,split_at(received,spans))
+        readings[name] = dict(wire=wire,spans=spans,cuts=cuts,
+                             byte_exact=rebuilt==wire and spans==lengths,
                              different_commands=int(np.count_nonzero(reference!=received)),
                              different_states=int(np.count_nonzero(source.guest!=trace)))
     return readings, guest, source, reference, trace, received
@@ -75,14 +73,13 @@ def main():
     readings, guest, original, reference, trace, received = performance(args.seed)
     print("seed",args.seed,"guest",guest,"ticks",len(trace),"revision",revision(ROOT))
     with (folder/"score.tsv").open("w") as log:
-        print("mode","ticks","endID","endByte",sep="\t",file=log)
+        print("mode","ticks","endByte",sep="\t",file=log)
         for mode,r in readings.items():
             write_bytes_atomic(folder/(mode+".wire"),r["wire"])
-            write_bytes_atomic(folder/(mode+".u16"),r["tokens"].tobytes())
             for cut in r["cuts"]:
                 print(mode,*cut,sep="\t",file=log)
-            print(mode,"releases",len(r["spans"]),"digits",len(r["tokens"])-1,
-                  "bytes",len(r["wire"]),"IDs",r["id_exact"],"wire",r["byte_exact"],
+            print(mode,"releases",len(r["spans"]),
+                  "bytes",len(r["wire"]),"wire",r["byte_exact"],
                   "command differences",r["different_commands"],"state differences",r["different_states"])
     if args.score_only:
         return

@@ -105,6 +105,7 @@ class Reader:
         self.trace = (1<<64)-1 if trace is None else trace
         self.retain = retain
         self.trace_last = trace_last
+        self.before = 3 if history else 0
         self.recent = history._io.recent if history else 0
         self._io = self.header = self.header_end = None
 
@@ -166,12 +167,21 @@ class Reader:
         return self._io.octets if self._io is not None else 0
 
     @property
+    def serial(self):
+        data = self._io.recent if self._io is not None else self.recent
+        return tuple(data.to_bytes(3,"big")[max(0,3-self.before-self.position):])
+
+    @property
+    def partial_integer(self):
+        return bool(self._io and not self._io.ready and self._io.shift)
+
+    @property
     def metadata_support_end(self):
-        return self._io.meta_end or None if self._io is not None else None
+        return (self._io.meta_end or None) if self._io is not None else None
 
     @property
     def support_end(self):
-        return self._io.support_end or None if self._io is not None else None
+        return (self._io.support_end or None) if self._io is not None else None
 
     def runs(self,section):
         """Half-open ranges. An unfinished mask is distinct from an empty mask."""

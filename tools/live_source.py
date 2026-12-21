@@ -1,5 +1,4 @@
 """Timed guest observations. Only the shared release grammar reads or writes digits."""
-from array import array
 from pathlib import Path
 import subprocess
 
@@ -13,28 +12,25 @@ def publish(guest,recordings):
     """A score is cut only where the recorder released a new journal."""
     writer = ReleaseWriter()
     wire = bytearray()
-    ids = array("H")
     cuts = []
     for journal in recordings:
         code = Score.from_commands(guest,journal).code()
         p = writer.publish(analyze_file(code,"pc01"))
         wire.extend(p.wire)
-        ids.extend(p.tokens)
-        cuts.append((len(journal),len(ids),len(wire)))
+        cuts.append((len(journal),len(wire)))
     seal = writer.finish()
     wire.extend(seal.wire)
-    ids.extend(seal.tokens)
-    return bytes(wire),ids,cuts
+    return bytes(wire),cuts
 
 
-def replay(*,wire=None,ids=None):
+def replay(*,wire):
     """Assemble the decoded commands before executing the guest once.
 
     A release boundary changes which instructions were available. It never
     resets the register file of the running program.
     """
     reader = ReleaseReader()
-    documents = reader.read(wire) if ids is None else reader.consume(ids)
+    documents = reader.read(wire)
     guest = None
     sizes,commands = [],[]
     ticks = 0

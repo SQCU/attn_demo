@@ -149,6 +149,8 @@ Bytes pack(const Bytes& order, const Headers& fields, const Sections& coefficien
 }  // namespace
 
 PYBIND11_MODULE(_enclosure_jpeg, m) {
+  // Register the core's shared Relation holder before returning any rows.
+  py::module_::import("_enclosure");
   m.def("jpeg_fields",[](const Bytes& data){
     Image img;
     { py::gil_scoped_release unlock; img = unpack(data); }

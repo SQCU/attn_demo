@@ -32,17 +32,17 @@ def render_module(wire, destination, standalone=False):
     if standalone:
         data = Score.from_commands(parsed.guest,output).code()
         sender = analyze_file(data,"pc01").encode()
-        canonical,ids = sender.wire,sender.tokens
-        same = ids==reader.tokens
+        canonical = sender.wire
+        same = canonical==reader.wire
     else:
-        canonical,ids,_ = publish(parsed.guest,split_at(output,sizes))
-        same = replay(ids=ids)==(score,sizes)
+        canonical,_ = publish(parsed.guest,split_at(output,sizes))
+        same = replay(wire=canonical)==(score,sizes)
     write_bytes_atomic(destination/"canonical.wire",canonical)
     report = dict(llvm=llvmwrap.version(), data=revision(ROOT), guest_revision=revision(llvmwrap.ROOT),
                   module=file_sha256(bc), binary=hashlib.sha256(raw).hexdigest(), carrier_bytes=bc.stat().st_size,
                   program_bytes=len(raw), operations=len(score.instructions), detection=message,
                   ticks=score.duration, guest=score.guest, releases=sizes,
-                  stream_ids=len(ids)-1, stream_bytes=len(wire),
+                  stream_bytes=len(wire),
                   recovered=recovered == raw, reassembled=parsed.code() == raw,
                   reserialized=canonical==wire, retokenized=same,
                   discrepancy=dict(states=int(np.count_nonzero(columns["trace"] != trace)),

@@ -182,6 +182,7 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_property_readonly("ready",&Session::ready)
     .def_property_readonly("fields",&fields)
     .def_readonly("octets",&Session::octets)
+    .def_readonly("shift",&Session::shift)
     .def_readonly("closed",&Session::closed)
     .def_readonly("meta_end",&Session::meta_end)
     .def_readonly("support_end",&Session::support_end)

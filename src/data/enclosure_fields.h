@@ -112,7 +112,7 @@ struct Session : Cursor {
         const auto [extent,p,m,encoding]=shape[j];
         const Alternatives alphabet{p,m};
         auto& list=rows[j]->entries;
-        if (!writing && collect_values) list.reserve(masks[j].size);
+        if (!writing && collect_values) list.reserve(std::min<U>(masks[j].size,65536));
         const size_t section_begin=trace.size();
         U i=0;
         for (auto span : masks[j].runs) {
