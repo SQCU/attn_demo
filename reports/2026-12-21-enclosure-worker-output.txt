@@ -284,3 +284,67 @@ video header 28 digits / 20 B, total 3531326 digits / 2840421 B, 3353652 choices
   tokens[2180559:2180560] [775]  motion Haar(y,x)=(0,192) channel 0 bin -2 real = -4
 canonical True
 synthesis SHA256 a5b3054baea35e60585ad0f16638fb234641a0af7812c52f94ec62c485acc892
+
+Revision 220b16ead375b9a2ef28b7752ccd6b76eec763c9
+M6 v12  Ping mono unsigned PCM at 48 kHz
+pcm input=72073  sha256=8907fe3eae167532676ce02953d227ddaf5e480aa49a7dff0fa00bd41115cdb3
+header fields=3/4 octet_edits=6/16 lengths=0 digits=18 bytes=13
+sites=25545 digits=47841 bytes=38058
+inverse file=True fields=True fixed_point=True reanalyzed=True
+first_body_choice=10 prefix_open=True seal_sites=0 seal_canonical=True
+wire_to_token_resumptions=10/10
+byte_fragments=3 partial_digits=2
+
+M6 v4  Static interval
+releases=[3, 3, 5, 4, 4, 4, 3, 7, 3, 7, 6, 3, 3, 3, 4, 4, 7, 7, 3] exact_and_canonical=19/19 closed=True
+header_digits=[28, 3, 10, 10, 3, 3, 10, 9, 9, 9, 10, 11, 3, 3, 10, 3, 11, 3, 9] sites=458275 digits=1311248 wire=1026409
+RGB 5c06dd82ae784bf36d637eb37af556c9108880bacf966e9cd664dd02be0f41db PCM fe0949b4a89fb41a9df23d997290b8b8bc5e0d86873a6c83fb9b32de5cd01c88
+releases=[83] exact_and_canonical=1/1 closed=True
+header_digits=[30] sites=315557 digits=814055 wire=638113
+RGB 5c06dd82ae784bf36d637eb37af556c9108880bacf966e9cd664dd02be0f41db PCM fe0949b4a89fb41a9df23d997290b8b8bc5e0d86873a6c83fb9b32de5cd01c88
+maximum RSS (platform units) 384827392
+
+M6 v8  Moving interval
+releases=[3, 3, 5, 4, 4, 4, 3, 7, 3, 7, 6, 3, 3, 3, 4, 5] exact_and_canonical=16/16 closed=True
+header_digits=[28, 3, 10, 10, 3, 3, 10, 9, 9, 9, 10, 11, 3, 3, 10, 10] sites=27354729 digits=62388018 wire=48558184
+RGB ba9f9341e6ddff6232ef01a042f4379f572a4c01ac8fea78c1817f71b75663b5 PCM bc45e590d2ce2e6e2a0cdf463552045f19955e19d50cc030c746ea84fcd5e327
+releases=[67] exact_and_canonical=1/1 closed=True
+header_digits=[28] sites=35383504 digits=104038343 wire=80005669
+RGB ba9f9341e6ddff6232ef01a042f4379f572a4c01ac8fea78c1817f71b75663b5 PCM bc45e590d2ce2e6e2a0cdf463552045f19955e19d50cc030c746ea84fcd5e327
+maximum RSS (platform units) 2331803648
+
+Revision b8022e00b265aacf8e18d9dbff7c485b807ec4c8
+M6 v11  Native interpreter activations and returned registers
+in01 loaded program
+in01 input=21  sha256=58d9ff56f2221efe30120fcabd21f9e74b8a347a4d950cdd31565d77e78dbda5
+header fields=2/2 octet_edits=5/6 lengths=0 digits=8 bytes=5
+sites=5 digits=21 bytes=14
+inverse file=True fields=True fixed_point=True reanalyzed=True
+wire_to_token_resumptions=3/3
+byte_fragments=3 partial_digits=0
+in01 snapshots=257 stride=154 first=-5 final=507
+stack input=39578  sha256=89e7b752b294bab9afc9d195f618f9cb82d7be6e5bec15176b31b847f256599d
+header fields=2/2 octet_edits=3/12 lengths=0 digits=11 bytes=8
+sites=2676 digits=5902 bytes=4371
+inverse file=True fields=True fixed_point=True reanalyzed=True
+first_body_choice=2 prefix_open=True seal_sites=0 seal_canonical=True
+wire_to_token_resumptions=2/2
+byte_fragments=3 partial_digits=3
+stack releases=54 digits=7804 bytes=6921 inverse=True stream_closed=True
+ex01 loaded program
+ex01 input=73  sha256=223acdb1358d95bee83771a0a382e7554ed3cae70573c51b39e0e4995063555c
+header fields=3/3 octet_edits=8/46 lengths=0 digits=8 bytes=5
+sites=5 digits=27 bytes=19
+inverse file=True fields=True fixed_point=True reanalyzed=True
+wire_to_token_resumptions=3/3
+byte_fragments=3 partial_digits=1
+ex01 snapshots=257 stride=154 first=-5 final=507
+stack input=39578  sha256=b64097d9c9a35934a6831372cb5edcec76efefb7f544adfd78b8c3f7e0e8f061
+header fields=2/2 octet_edits=3/12 lengths=0 digits=11 bytes=8
+sites=2664 digits=5891 bytes=4359
+inverse file=True fields=True fixed_point=True reanalyzed=True
+first_body_choice=2 prefix_open=True seal_sites=0 seal_canonical=True
+wire_to_token_resumptions=2/2
+byte_fragments=3 partial_digits=3
+stack releases=54 digits=7210 bytes=6273 inverse=True stream_closed=True
+same returned register at every tick True

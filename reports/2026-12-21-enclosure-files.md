@@ -129,6 +129,52 @@ for the static comparison and 2,923,249,664 bytes for the moving comparison.
 Those peaks cover analysis, inverse, token and wire buffers and canonical
 replay. They exclude the separate source generators.
 
+### Inverse memory
+
+Revision `220b16ea` stopped retaining the two spellings during an ordinary
+inverse, removed full-array slices on transfer and used one native pass for
+byte histories. On the same workers, all twelve file observations and all
+four beam observations reproduced their earlier printed measurements.
+Fresh processes decoded each of twelve CLI inputs separately from the IDs
+and from the wire. Both outputs matched the input in every case. The
+additional unsigned 8-bit PCM observation recovered all 72,073 bytes.
+
+| Same command on worker | Earlier peak RSS in bytes | Revised peak RSS in bytes |
+|---|---:|---:|
+| v4, 83 static instants with sound | 384,516,096 | 384,827,392 |
+| v8, 67 moving instants with sound | 2,923,249,664 | 2,331,803,648 |
+
+The moving comparison used about 20% less peak memory. The static case
+was effectively unchanged. Both runs produced the same source digests,
+occupancies, token counts and byte counts for both arrival schedules.
+These are observations of whole processes. The writer still materializes
+the requested spellings and the transform visits the entire released input.
+
+## Loaded code and interpreter snapshots
+
+At `b8022e00`, [the capture command](../tools/enclosure_history.py) on v11
+encoded a five-instruction guest and fed the decoded program to each
+[C interpreter](../src/data/live_guest/interpreter.c). Each tick computes
+$(x+3+x)-(x+1)$, starting from $-7$. At the return boundary it copied
+five 30-byte activation records and the 4-byte returned register. Each
+record includes its path, PC, parent, input, both outlets, opcode and ready
+bits. This is the guest's own stack representation. It excludes C tail
+padding and host processor state.
+
+| Dispatch | Program input B | Program wire B | History input B | Changed byte sites | One history wire B | 54 releases wire B |
+|---|---:|---:|---:|---:|---:|---:|
+| Implicit FIFO | 21 | 14 | 39,578 | 2,676 | 4,371 | 6,921 |
+| Explicit LIFO | 73 | 19 | 39,578 | 2,664 | 4,359 | 6,273 |
+
+Both programs and both histories round-tripped byte for byte. The
+different PC representations produced distinct snapshot digests. All
+257 returned registers agreed across dispatch orders, from $-5$ through
+$507$. The last column counts the stack publications alone, excluding
+the preceding program and final horizon seal. Each new group of 3–7 ticks
+must supply its first snapshot again. Metadata inheritance can still save
+the stride and repeated extents. See the
+[worker excerpts](2026-12-21-enclosure-worker-output.txt) for both traces.
+
 ## Reproduce on a runtime node
 
 Use a committed checkout with the Python environment containing CPU
@@ -146,6 +192,7 @@ export PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 ff="$JOB/vendor/ffmpeg"
 sh tools/build_enclosure.sh "$JOB/vendor"
 "$PY" -m tools.enclosure_walk
+"$PY" -m tools.enclosure_history
 jpg="/System/Library/CoreServices/StageManagerOnboarding.app/Contents/Resources/StageManager_LT.ca/assets/wallpaper.jpg"
 "$PY" -m tools.enclosure_observe jpeg "$jpg"
 "$PY" -m tools.enclosure_observe jpeg "$jpg" --jpeg progressive

@@ -50,6 +50,12 @@ digit. `complete()` requires the end of the document. `file_prefix` exposes
 only published sections. Calling `baseline` explicitly supplies inherited
 detail for a preview and leaves the receiver untouched.
 
+Use `file_reader(retain=False)` for a pure inverse. It counts the consumed
+digits and packed octets without keeping either sequence. The partial
+digit, publication cuts, decoded fields and sparse entries remain available.
+`decode_tokens`, `detokenize` and `ReleaseReader` use that mode. The default
+standalone reader keeps both spellings for prefix inspection.
+
 ## The decision made by a token
 
 The [OCaml derivation](metadata-bidirectional-ocaml.md#one-interpreter)
@@ -133,6 +139,16 @@ array of absent coefficients or a pairwise attention mask.
 | `jpeg` | Actual quantized DCT coefficients, component geometry, marker fields and reconstruction exceptions. The default observation is the JPEG file itself. |
 | `pcm`, `wav` | Unsigned 8-bit or signed little-endian 16-, 24- or 32-bit interleaved integer samples. RIFF WAVE preserves ancillary chunks, padding and format fields. |
 | `video` | An interval of uncompressed, row-major 8-bit image lanes followed by optional interleaved integer PCM. Width, height, lane count, frame count, rational frame rate and audio layout are explicit or inherited. `video_fields` returns the two byte strings separately. |
+
+For a byte history with stride $s$, the first snapshot inherits zero.
+Each subsequent byte at $j$ inherits the reconstructed byte at $j-s$.
+Only a nonzero XOR creates an occurrence. During synthesis one forward
+pass reads the sparse entries and the output already written. Apart from
+the requested byte array and the entries, that pass needs constant space.
+The [native guest observation](../tools/enclosure_history.py) records the
+activations and returned register at the interpreter's return boundary.
+Each release starts its own history. Only the last public header crosses
+the boundary between releases.
 
 A standalone record starts with the existing input-only start token.
 The 1,024 predicted IDs cover literal bytes, layout digits, routes and
