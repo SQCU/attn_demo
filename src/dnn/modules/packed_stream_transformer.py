@@ -96,11 +96,6 @@ class Attention(nn.Module):
         self.query = nn.RMSNorm(d)
         self.key = nn.RMSNorm(d)
 
-    def apply(self, q, k, v):
-        window = self.window if k.shape[2]>self.window else -1
-        return mx.fast.scaled_dot_product_attention(q,k,v,scale=self.width**-0.5,
-                        mask="causal",window_size=window,force_fused=q.shape[2]>128)
-
     def __call__(self, x, stops, position, cache):
         t,d = x.shape[0],self.width
         inp = self.fabric.fan_out(x)
@@ -116,15 +111,12 @@ class Attention(nn.Module):
                 kv = mx.concatenate([cache["kv"],kv],axis=2)
             cache["kv"] = kv[:,:,-(self.window-1):]
             cache["position"] = offset+t
-            local = self.apply(keys[:1],kv[:1],kv[1:])
-        elif any(b-a<=128 for a,b in zip([0,*stops],[*stops,t])):
-            local = attend(mx.concatenate([keys,values],axis=0),position,stops,self.window)
+            window = self.window if kv.shape[2]>self.window else -1
+            local = mx.fast.scaled_dot_product_attention(keys[:1],kv[:1],kv[1:],
+                        scale=d**-0.5,mask="causal",window_size=window)
         else:
-            pack = mx.concatenate([keys,values],axis=0)
-            # A common RoPE offset cancels exactly in the dot products.
-            docs = mx.split(pack,stops,axis=2) if stops else [pack]
-            parts = [self.apply(z[:1],z[1:2],z[2:]) for z in docs]
-            local = mx.concatenate(parts,axis=2)
+            # A suffix must never switch an earlier row's arithmetic path.
+            local = attend(mx.concatenate([keys,values],axis=0),position,stops,self.window)
         partial = project(local[0].transpose(1,0,2).reshape(t,-1),self.out)
         return self.fabric.combine(partial)
 
