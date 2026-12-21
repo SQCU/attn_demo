@@ -460,9 +460,8 @@ consistent with an identical prefix.
 
 Start with the existing dense causal LM, no Engram, no expert routing,
 no controller simulator inside the model and no extra tokens for
-defaults. The prior [evidence](metadata-access-RECORD.md#recurrent-programs-and-live-observations)
-includes a small grammar model and the September signal GPT. Neither
-already measures this program population.
+defaults. The [September signal GPT](metadata-access-RECORD.md#the-september-language-model)
+used a different program population.
 
 ### Corpus and compute scale
 

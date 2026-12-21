@@ -1,9 +1,0 @@
-{
-  "imports": [{"merge":"configs/live_engram_default.json"}],
-  "model": {"inactive_experts":105,"shared_width":71,"window":1024},
-  "training": {"epochs":2,"target_ids":3072,"report_updates":200},
-  "grid": {
-    "percent":[25,100,5,10,20,40,50,75]
-  },
-  "discovery": {"multicast_port":49884,"seed_endpoints":["127.0.0.1:49883"]}
-}

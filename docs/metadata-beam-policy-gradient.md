@@ -1,6 +1,6 @@
 # Bricken beam policy gradients for a multimodal “post-Hegelian tokenizer”
 
-21 December 2026 · [Research map](metadata-access-AGENDA.md) · [Beam algebra](metadata-beams-and-engram.md) · [Shared reader](metadata-bidirectional-ocaml.md) · [PAL measurements](stream-m6-grid.md)
+21 December 2026 · [Research map](metadata-access-AGENDA.md) · [Beam algebra](metadata-beams-and-engram.md) · [Shared reader](metadata-bidirectional-ocaml.md)
 
 **One source draw can supply an entire rollout group.** Choose a question about
 that draw. Hold its answer, its coordinate system and its deadline fixed.
@@ -10,9 +10,7 @@ domain. A frozen AI evaluator scores completed answers. The trainer only needs
 packed histories, sampled actions, their probabilities, group membership and
 scalar feedback. The unit of comparison is a source and a question.
 
-This is a design for a shared RLAIF update. The 24-update PAL checkpoint
-was trained with next-ID cross-entropy. Its conditional draws can be used
-for measurement without claiming a policy update was made. The derivation
+This is a design for a shared RLAIF update. The derivation
 below applies equally when the judge inspects a decoded field, a checked
 machine observation, or a canonical event stream.
 
@@ -96,9 +94,8 @@ requires a subtree, close that subtree first. Remove the target from the
 | Image motion | Appearance and selected temporal chirplet ancestry | Predict the same motion packet for a fixed space–time region. Decode with an identical display base when isolating motion. |
 | Text | Enclosing document, visible byte spans, earlier bindings or program caption data | Recover the same omitted string, preserving literal spaces, byte offsets and the end decision. |
 
-The PAL experiment contains native 6510 program bytes and snapshots
-including the stack page. The general bytecode and stack-machine rows
-also describe other possible sources. A decoded machine transition needs
+One source can supply 6510 program bytes and snapshots including the
+stack page. A decoded machine transition needs
 its own specified interpreter or verifier to earn a semantic score.
 
 ## 3. Three different information measurements
@@ -398,7 +395,7 @@ A source compiler supplies the same immutable descriptor to the existing
 [binary range service](dataset-service-and-replica-authority.md). Keep
 the source, the withheld answer and the question definition once per group.
 The reader produces [ragged token documents](../src/dnn/modules/packed_token_documents.py)
-and [prefix-derived bindings](../src/data/enclosure_documents.py). The
+and [prefix-derived bindings](metadata-engram-neighborhoods.md#the-change-to-the-ocaml-description). The
 following ML sketch is the trainer-facing contract. Arrays represent
 packed columns or compact range references. An existing single-prompt
 record is the special case of one beam with unit probability.
@@ -503,11 +500,8 @@ a variational bound and a task reward.
 ## 8. Practical reading order
 
 Start with the [actual question](metadata-access-SPEC.md#q19--bricken-beams-and-rollout-groups).
-Use the [sparse rank law](../src/data/sparse_enclosure.py) and the
-[volume reader and beam restriction](../src/data/field_volume.py) to
-construct the group. The [KV sampler](../src/dnn/stream_generation.py)
-shows the autoregressive decision loop. The [motion film](../figures/training_evidence/enclosures_20261221/conditional/motion/motion.mp4)
-and its [sampled IDs and trajectories](../figures/training_evidence/enclosures_20261221/conditional/motion/curves.json)
-show what a sampled temporal quadrature means. The standing question for
+Use the [sparse rank law](metadata-live-demonstration.md#one-sparse-operation-for-both-passes)
+and the [beam closure](metadata-beams-and-engram.md#two-closures-precede-emission)
+to construct the group. The standing question for
 an experiment is which disclosure makes a fixed answer more useful, at
 which rate and compute budget.

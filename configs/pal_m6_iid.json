@@ -1,6 +1,0 @@
-{
-  "imports":[{"merge":"configs/pal_m6_4096.json"},
-             {"merge":"configs/pal_iid_source.json"},
-             {"merge":"configs/pal_independent_policy.json"}],
-  "corpus":{"digest":"942772d6efdcd3ceb61dd105db186a9a8ff1cd38169220922fdcf7bb729c0067"}
-}

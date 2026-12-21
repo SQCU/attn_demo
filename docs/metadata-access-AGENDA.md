@@ -15,16 +15,13 @@ the shared rollout law, conditional information scores, AI feedback,
 ragged group loader and the conditions for equal expected training FLOPs.
 See [Q19](metadata-access-SPEC.md#q19--bricken-beams-and-rollout-groups).
 
-The [twelve-node PAL implementation and measurements](stream-m6-grid.md)
-cover the shared sparse grammar, additive Engrams, unit weight vectors,
-feature-local quantization and frozen-prefix adjoints. The
-[offline inspector](../figures/training_evidence/enclosures_20261221/inspect.html)
-connects generated IDs to wire cuts and decoded coordinates.
-
-The user closed causal scale qualification on 21 December 2026. Keep the
-existing measurements as the record and do not repeat them. The current
-questions concern independent program draws and the field validity of
-free-running continuations.
+Start with [receiver equivalence](metadata-access-relations.md#the-receivers-equivalence)
+and the [single interpreter](metadata-bidirectional-ocaml.md#one-interpreter).
+Trace `41 e0` for a metadata change and `94 3d` for a sparse beam.
+Then apply [the same rule to the next exceptional site and its value](metadata-live-demonstration.md#one-sparse-operation-for-both-passes).
+The immediate task is independent tokenization and detokenization of JPEG and
+PCM, including sparse metadata. The user withdrew the December model runs
+and closed causal scale qualification. Do not repeat those measurements.
 
 For [Q17](metadata-access-SPEC.md#q17--a-streaming-audiovisual-and-debugger-demonstration)
 and [Q18](metadata-access-SPEC.md#q18--a-distribution-over-recurrent-programs),
@@ -35,8 +32,6 @@ has two exact messages under different release deadlines. Follow
 [a generated digit](metadata-streaming-tokenization.md#what-must-be-stable-under-generation)
 from partial decision through canonical replay, then see
 [how to distinguish local patterns from recurrence](metadata-streaming-tokenization.md#how-to-tell-whether-the-gpt-used-recurrence).
-The [prior model receipts](metadata-access-RECORD.md#prior-ordinary-gpt-over-sparse-events)
-cover smaller languages.
 
 For [Q16](metadata-access-SPEC.md#q16--serialization-and-enclosure-neighborhoods),
 follow [one occurrence into three addresses](metadata-engram-neighborhoods.md#three-ways-to-read-one-committed-event).

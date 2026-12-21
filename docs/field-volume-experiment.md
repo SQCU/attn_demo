@@ -81,13 +81,6 @@ The equality reference is the full finite decode at the same precision.
 
 ## Execution placement
 
-The experiment is owned here. The original interaction-net demonstration
-is in the closure-bytecode history. The early laptop measurements used
-the live extensions through e8d5331 and the decoder formerly in dff_sparsify
-through c864ee3. They are exploratory provenance only. The two independent
-processes lacked an aggregate memory policy. They were interrupted. Do
-not pool those measurements with the tensor-parallel study.
-
 Use a single model and one global ragged example order at a time across the
 twelve M6s. All model comparisons use tensor parallelism of at least four.
 Shard contractions and lookup channels. Sum their partial results before a
