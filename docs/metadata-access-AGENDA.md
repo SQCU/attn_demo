@@ -11,7 +11,8 @@ or schedule implementation work.
 ## Where to resume
 
 [Q23](metadata-access-SPEC.md#q23--the-byte-contract) sets the current
-serialization contract. Start with [the literal CL2 grammar](metadata-file-tokenizer.md)
+serialization contract. Start with [the literal CL2 grammar](metadata-file-tokenizer.md),
+[checked laws and counterexamples](../reports/2026-12-21-closure-laws.md)
 and [measured publications](../reports/2026-12-21-closure-bytes.md).
 [Move the byte boundary](../cmux-assets/main/closure-atlas/bytes/index.html)
 to inspect support before values, then compare the same observation

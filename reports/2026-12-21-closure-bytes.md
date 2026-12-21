@@ -12,6 +12,11 @@ the set before the values.
 
 ## What counts as evidence of canonicity
 
+The subsequent [algebraic validation](2026-12-21-closure-laws.md) checks
+the two inverse directions and expands the single reversal below into
+3,213 presentations under each of two priors. It also gives the exact
+limits of omission, progress and byte-only truncation.
+
 **Report the number of distinct byte strings per declared observation and
 the number of distinct observations per byte string. Both must be one.**
 Fix the grammar, shared prior, parser's closure declaration and ordered

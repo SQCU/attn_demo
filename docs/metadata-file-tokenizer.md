@@ -226,6 +226,11 @@ or its public prior.
 
 ## Canonicality and continuation
 
+The [checked laws and native examples](../reports/2026-12-21-closure-laws.md)
+specify the domain of each claim below. A valid completion preserves all
+earlier bytes on replay. A pending question alone cannot guarantee that
+such a completion exists.
+
 For a fixed source equivalence, declaration, named grouping and prior,
 maximal runs and the forced-step rule give exactly one sequence of supports.
 Each remaining value has a unique spelling. Induction on changed fields,
@@ -255,6 +260,12 @@ baseline is an explicit choice to fill still-unsupplied detail for display.
 `assemble` yields completed objects. The renderer never receives a
 partially read integer. Arbitrary overlapping revisions need the parser to
 supply a new version or a canonical ownership decision.
+
+Several levels may share a physical cut when placement entails their
+values. The [port presence example](../reports/2026-12-21-closure-laws.md#a-cut-can-have-more-than-one-meaning)
+has three views at one offset. Pass a level to the projection when the
+receiver may know more. Use separate publications when later support
+must remain undisclosed.
 
 ## Live lookup without the tape
 

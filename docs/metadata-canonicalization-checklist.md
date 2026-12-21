@@ -275,6 +275,12 @@ history, or the gain for a fixed capacity predictor, accordingly.
 
 ## Current review decision
 
+**Checked algebra** · The [law report](../reports/2026-12-21-closure-laws.md)
+separates the Lean proofs for declared packets from the native evidence.
+It covers normalization, both inverse directions, dependencies at a cut,
+compatible restrictions and legal extensions. The [class ledger](../cmux-assets/main/closure-atlas/laws/classes.tsv)
+enumerates every physical presentation in the stated finite comparison.
+
 **Demonstrated** · Fixed-description inverses, inherited header and value
 omission, joint cuts, selected projections, ragged complete releases,
 incremental key extraction and canonical replay on the cited inputs.
@@ -286,10 +292,12 @@ extend a known observation without changing its previous bytes. The
 [suspended questions](../cmux-assets/main/closure-atlas/bytes/steps.tsv)
 are visible before each header, support or value byte.
 
-**Counterexample to complete omission** · Once the sole site in a section
-is known to be occupied, CL2 still emits its count. The [two program
-traces](../reports/2026-12-21-closure-bytes.md#can-a-canonical-stream-repeat-an-already-known-fact)
-locate the repeated decision in the wire.
+**Three counterexamples** · CL2 still emits a forced count for occupied
+singletons and for certain metadata edits. A suspended integer may have
+no legal completion. A singleton alphabet can give different views the
+same byte offset. Use [the witnesses](../reports/2026-12-21-closure-laws.md#three-counterexamples)
+when reviewing claims of complete omission, legal generation or recovery
+from a byte cut alone.
 
 **Open** · Ownership of conflicting overlapping revisions, unannounced
 geometry changes, arbitrary refits across a support crossing the arrival
