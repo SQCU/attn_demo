@@ -1,0 +1,7 @@
+{
+  "imports": [{"merge":"configs/prism_performance_corpus.json"}],
+  "identity": "pc01-space-time-appearance-change-v1",
+  "aperture": {"seed": 11407, "samples": [3,7], "stride": 3, "depth": 4, "precision": 0},
+  "capture": {"width": 1920, "height": 1080, "square": 1024, "workers": 12},
+  "context": "PSAIM", "target": "IMA"
+}
