@@ -1,5 +1,9 @@
 # Ten JPEGs and ten films through the sparse tokenizer
 
+The [joint refinement viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
+and [current measurements](2026-12-21-canonical-frontiers.md) reuse these
+sources. This report describes the earlier untagged tapes, readable at `f5266903`.
+
 [Open the viewer](../cmux-assets/main/closure-atlas/index.html) ·
 [Play the 28.8 s comparison reel](../cmux-assets/main/closure-atlas/closures.mp4) ·
 [See all ten JPEG comparisons](../cmux-assets/main/closure-atlas/contact.jpg)

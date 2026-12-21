@@ -24,9 +24,10 @@ The results are derivations. The [proposed comparison](#isolating-the-tokenizer-
 distinguishes the value of order alone from that of adding new heads.
 No training was run.
 
-[Measurements on the ten atlas scenes](../reports/2026-12-21-token-order.md)
+[Measurements of joint refinement on the ten atlas scenes](../reports/2026-12-21-canonical-frontiers.md#what-survives-an-edit)
 compare the actual serial suffix, enclosing role, committed coefficient
-and mixed keys after the first differing ID.
+and mixed keys after the first differing ID. The [earlier release order](../reports/2026-12-21-token-order.md)
+has a separate record.
 
 ## Which question is the key allowed to answer?
 

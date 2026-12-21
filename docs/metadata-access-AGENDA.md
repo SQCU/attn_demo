@@ -10,6 +10,12 @@ or schedule implementation work.
 
 ## Where to resume
 
+The [joint refinement implementation and measurements](../reports/2026-12-21-canonical-frontiers.md)
+apply the [file grammar](metadata-file-tokenizer.md) to image, motion, sound,
+program and parameter supports. The [viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
+shows the same film at every complete stage and the Engram keys in both
+neighborhoods after an edit.
+
 [Bricken beam policy gradients](metadata-beam-policy-gradient.md) derive
 the shared rollout law, conditional information scores, AI feedback,
 ragged group loader and the conditions for equal expected training FLOPs.

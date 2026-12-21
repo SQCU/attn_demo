@@ -76,6 +76,25 @@
       <div class="scroll" id="ops"></div>
       <div class="links"><a href="operands/observed.tsv">Every key ↗</a><a href="operands/paired.tsv">Shared addresses ↗</a><a href="operands/ports.tsv">Port ledger ↗</a><a href="operands/history.log">257-tick replay ↗</a><a href="operands/operands.tsv">Digests ↗</a></div>
     </details>
+    <details id="score"><summary>LLVM execution of the same 1,440 ticks at three cuts</summary>
+      <p>These PC01 instructions set device controls. Each cut covers the whole performance. A missing change leaves the command at its default. The interpreter emitted 34,560 register bytes and 23,040 device bytes per run. Differences below use the complete run as reference.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Original prefix</th><th>Instructions</th><th>Register Δ</th><th>Device Δ</th><th>Execution</th></tr></thead>
+        <tbody>
+          <tr><th><a href="programs/llvm-score/stage0/prefix.wire" download>968 B ↓</a></th><td>735</td><td>0 B</td><td>831 B</td><td><a href="programs/llvm-score/stage0/observations.log">Log ↗</a> · <a href="programs/llvm-score/stage0/score.bc" download>LLVM ↓</a></td></tr>
+          <tr><th><a href="programs/llvm-score/stage1/prefix.wire" download>1,709 B ↓</a></th><td>1,339</td><td>0 B</td><td>227 B</td><td><a href="programs/llvm-score/stage1/observations.log">Log ↗</a> · <a href="programs/llvm-score/stage1/score.bc" download>LLVM ↓</a></td></tr>
+          <tr><th><a href="programs/llvm-score/stage2/prefix.wire" download>1,947 B ↓</a></th><td>1,566</td><td>0 B</td><td>0 B</td><td><a href="programs/llvm-score/stage2/observations.log">Log ↗</a> · <a href="programs/llvm-score/stage2/score.bc" download>LLVM ↓</a></td></tr>
+        </tbody>
+      </table></div>
+      <p class="hint">The decoder supplied the defaults before each projection was compiled to LLVM. The first two projections require one extra byte to be sent as complete files.</p>
+      <div class="links"><a href="programs/llvm-score/addresses.txt">Operand addresses ↗</a><a href="programs/llvm-score/hashes.txt">Module comparisons ↗</a><a href="programs/llvm-score/states.u16" download>Register and device IDs ↓</a><a href="programs/replay.tsv">12 programs × 3 schedules ↗</a></div>
+    </details>
+  </section>
+  <section id="parameters">
+    <div class="title small"><h2>Keep the atom, refine the value</h2><a href="parameters/parameters.tsv">64 fitted tables ↗</a></div>
+    <p>Each fitted chirplet has a fixed position. Read the high four bits of every parameter, then the low bits where needed. In 836 cases the high bits were all zero and the low bits carried information. Each of those values came through without a placeholder.</p>
+    <p>Keeping full precision only in the first and last slots left the high pass byte-for-byte identical in all 64 files. These tables are dense. The complete two-pass files took 149,796 stored IDs, up from 83,136 in the original format.</p>
+    <div class="links"><a href="parameters/0.high" download>First pass ↓</a><a href="parameters/0.selected" download>Slots 0 and 63 ↓</a><a href="parameters/0.wire" download>Full file ↓</a><a href="parameters/0.u16" download>Full IDs ↓</a></div>
   </section>
   <section>
     <h2>One recording, three arrival schedules</h2>
@@ -87,7 +106,7 @@
     </tbody></table></div>
     <div class="links"><a href="operands/11-availability.log">144 frames ↗</a><a href="operands/12-availability.log">137 frames ↗</a><a href="operands/one-atom.tsv">One chirplet at two playback rates ↗</a><a href="operands/atom.log">Atom IDs ↗</a></div>
   </section>
-  <footer><span>attn_demo · 21 Dec 2026</span><a href="../order/index.html">Earlier ordering measurements ↗</a><a href="#top">Back to top ↑</a></footer>
+  <footer><span>attn_demo · 21 Dec 2026</span><a href="verification.txt">All 12 replay logs ↗</a><a href="../order/index.html">Earlier measurements ↗</a><a href="#top">Back to top ↑</a></footer>
 </main>
 <script>const catalog = {}</script>
 <script src="01/measurements.js"></script>

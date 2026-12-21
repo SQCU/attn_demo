@@ -1,5 +1,9 @@
 # What survives a local coefficient edit?
 
+This report covers the earlier release order. Use `f5266903` to read its
+untagged tapes and [joint refinement](2026-12-21-canonical-frontiers.md)
+for the current order, time support and key measurements.
+
 [Interactive measurements](../cmux-assets/main/closure-atlas/order/index.html) ·
 [Ten source scenes](2026-12-21-closure-atlas.md) ·
 [Original question about truncation](../docs/metadata-access-SPEC.md#q1--what-should-truncation-remove)
@@ -86,7 +90,7 @@ commitments or identify its new basis and its new inverse explicitly.
 
 ## Motion sampling and token count
 
-The [temporal transform](../src/data/field_volume.py#L463) operates on the
+The temporal transform in `f5266903:src/data/field_volume.py` at line 463 operates on the
 real trajectory $x$ of a single spatial coefficient. Let $D$ be the fixed
 chirp modulation, $F$ the shifted unitary DFT, $A=FD$, $c=Ax$ and
 $g=A\mathbf1$. At the shifted zero bin $p$ the appearance value is
