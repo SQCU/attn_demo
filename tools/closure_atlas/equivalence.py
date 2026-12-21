@@ -13,7 +13,7 @@ from pathlib import Path
 from struct import Struct
 
 from src.data.header import (
-    SparseBytes, decode_tokens, deserialize_many, frame_parts, parse_frames,
+    ReleaseWriter, SparseBytes, decode_tokens, deserialize_many, frame_parts, parse_frames,
     serialize_many, sparse_rows,
 )
 
@@ -89,11 +89,13 @@ def evaluate(meter, prior, ledger):
         ledger.writerow((prior,*key,len(sources),len(wires),p,d,r))
         # Conditional independence of body support from its later values.
         # The same edited sites always have the same header bytes here.
-        if prior=="fresh":
-            record = expected.encode()
-            addresses = tuple(i for i,_ in values)
-            placements.setdefault((law,mask,addresses),set()).add(record.wire[:record.support_end])
-            headers.setdefault((law,mask),set()).add(record.wire[:record.header_end])
+        tx = ReleaseWriter()
+        for before in introductions:
+            tx.publish(before)
+        record = tx.publish(expected)
+        addresses = tuple(i for i,_ in values)
+        placements.setdefault((law,mask,addresses),set()).add(record.wire[:record.support_end])
+        headers.setdefault((law,mask),set()).add(record.wire[:record.header_end])
     yield prior, len(classes), sum(n>1 for n,_ in classes.values()), len(raw), len(streams), \
         sum(n>1 for _,n in classes.values()), sum(len(s)>1 for s in streams.values()), \
         bad_parse, bad_inverse, bad_replay
@@ -103,8 +105,8 @@ def evaluate(meter, prior, ledger):
             for key,prefixes in group.items():
                 for b in prefixes:
                     alternatives.setdefault(b,set()).add(key)
-            yield name,len(group),"","",len(alternatives),sum(len(s)>1 for s in group.values()), \
-                sum(len(s)>1 for s in alternatives.values()),"","",""
+            yield prior+" "+name,len(group),"NA","NA",len(alternatives),sum(len(s)>1 for s in group.values()), \
+                sum(len(s)>1 for s in alternatives.values()),"NA","NA","NA"
 
 
 def publish(src, out):
