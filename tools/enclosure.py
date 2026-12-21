@@ -188,8 +188,8 @@ def main():
             doc = view.baseline()
             save(args.output,render(doc,doc.kind=="jpeg"))
         return
-    doc = decode_tokens(data)
     if args.action in ("decode","project"):
+        doc = decode_tokens(data)
         if beam:=request(args):
             from src.data.header import restrict_file
             doc = restrict_file(doc,beam,base=args.base,drop=args.drop)
@@ -203,17 +203,17 @@ def main():
         else:
             save(args.output,render(doc,args.jpeg_preview))
         return
-    encoded = doc.encode(trace=args.events)
-    summary(doc,encoded)
-    for c in encoded.cuts:
+    reader = file_reader(trace=args.events,retain=False).read(data)
+    doc = reader.complete()
+    summary(doc,reader)
+    for c in reader.cuts:
         print(f"  {c.kind}  {c.octets} bytes")
-    tokens = encoded.wire
-    for e,label in coefficient_events(doc,encoded):
-        print(f"  tokens[{e.start}:{e.stop}] {list(tokens[e.start:e.stop])}  {label} = {e.value}")
+    for e,label in coefficient_events(doc,reader):
+        print(f"  tokens[{e.start}:{e.stop}] {list(data[e.start:e.stop])}  {label} = {e.value}")
     if args.keys:
-        for e,k in engram_keys(encoded):
+        for e,k in engram_keys(reader):
             print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")
-    print("canonical",data==tokens)
+    print("canonical",data==doc.encode().wire)
 
 
 if __name__ == "__main__":

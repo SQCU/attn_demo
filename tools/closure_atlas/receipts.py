@@ -4,6 +4,7 @@ from csv import DictReader, writer
 from pathlib import Path
 from re import search
 
+from src.data.header import file_prefix, file_reader
 from .subjects import SCENES
 
 
@@ -69,6 +70,23 @@ def container(folder):
             before==after,before,wire)
 
 
+def meter_steps(root):
+    """Read the two small physical records one byte at a time in the actual core."""
+    for key in ("meter","changed"):
+        data = (root/"records"/(key+".cl")).read_bytes()
+        rx = file_reader(trace=None,retain=False)
+        for stop in range(len(data)+1):
+            if stop:
+                rx.read(data[stop-1:stop])
+            settled = rx.support_end is not None
+            runs = rx.runs(0) if settled else ()
+            sites = " ".join(str(i) for first,end in runs for i in range(first,end))
+            events = " ".join(str(e.value) for e in rx.events)
+            yield (key,stop,bytes(rx.serial).hex(" "),int(rx.partial_integer),
+                   int(rx.metadata_support_end is not None),int(rx.header_end is not None),
+                   int(settled),int(settled and file_prefix(rx).sealed),sites,events or "-")
+
+
 def publish(root):
     names = [f"{n+1:02d}" for n,_ in enumerate(SCENES)]
     def both(operation):
@@ -83,6 +101,8 @@ def publish(root):
           (row for name in names for row in histories(name,root)))
     table(root/"tracks.tsv","scene source encoded video audio exact sha256 wireSHA256",
           (container(root/name) for name in names))
+    table(root/"steps.tsv","file received suffix partialInteger headerSupport header bodySupport "
+          "sealed sites committed",meter_steps(root))
     columns = tuple(rows(root/names[0]/"cost.tsv")[0])
     table(root/"costs.tsv","scene "+" ".join(columns),
           ((name,*(row[k] for k in columns)) for name in names for row in rows(root/name/"cost.tsv")))
@@ -111,7 +131,7 @@ def publish(root):
     with (root/"receipts.js").open("w") as out:
         print("// Recorded observations for the offline viewer. Regenerate with tools.closure_atlas.receipts.",file=out)
         print("const receipts = {",file=out)
-        for key in ("scenes","cuts","matches","histories","costs","tracks","records/records"):
+        for key in ("scenes","cuts","matches","histories","costs","tracks","steps","records/records"):
             body = (root/(key+".tsv")).read_text()
             print(f"  {Path(key).name}: {body!r},",file=out)
         for key in ("meter","changed"):

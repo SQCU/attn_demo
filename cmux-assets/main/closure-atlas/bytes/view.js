@@ -13,6 +13,7 @@ const cuts = readTable("cuts");
 const matches = readTable("matches");
 const costs = readTable("costs");
 const tracks = readTable("tracks");
+const steps = readTable("steps");
 function element(tag, label, css) {
   const node = document.createElement(tag);
   if (label !== undefined) node.textContent = label;
@@ -46,7 +47,7 @@ function showMeter(file) {
   const record = records.find(r => r.name === file);
   const hex = receipts[file].match(/../g);
   const bounds = [0, record.metaSupportEnd, record.metadataEnd, record.supportEnd, record.bytes].map(Number);
-  const [, headerSites, header, sites, end] = bounds;
+  const [, , header, , end] = bounds;
   const tape = byId("tape");
   const phases = byId("phases");
   const wasFull = stopInput.value === stopInput.max;
@@ -73,10 +74,11 @@ function showMeter(file) {
     phases.append(b);
     return b;
   });
-  // End offsets and decoded values of the two meter publications in records/.
-  const readings = [[0, file === "meter" ? "+3" : "+240,000"], [1, "−1"], [5, "−2"], [6, "+1"]];
+  const trace = steps.filter(row => row.file === file);
   function reveal() {
     const at = Number(stopInput.value);
+    const observed = trace[at];
+    byId("recent").textContent = observed.suffix.toUpperCase() || "—";
     byId("offset").textContent = at + " / " + end + " B";
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", at === bounds[i+1]));
     bytes.forEach((b, i) => {
@@ -87,27 +89,31 @@ function showMeter(file) {
     slots.replaceChildren();
     const state = byId("state");
     const note = byId("meaning");
-    if (at < headerSites) {
+    if (observed.headerSupport === "0") {
       state.textContent = at === 0 ? "Waiting for a publication" : "Header placement is incomplete";
       note.textContent = "The field count and runs locate edits against the inherited header.";
-    } else if (at < header) {
+    } else if (observed.header === "0") {
       state.textContent = "Header edits located";
       note.textContent = "The large indexed field changes at 3 and 999,999,999. Its contents and the chart become available at byte count " + header + ".";
-    } else if (at < sites) {
+    } else if (observed.bodySupport === "0") {
       state.textContent = "Declaration complete";
       note.textContent = "Metadata reads +43 and −7. The body declares a billion possible readings. Wait for the occupied ranges.";
     } else {
-      const complete = Math.max(0, at - end + readings.length);
-      state.textContent = at === end ? "All four readings committed" :
-        (at > sites && complete === 0 ? "First value still incomplete" :
-        "Four sites known · " + complete + " values committed");
-      readings.forEach(([site, value], i) => {
+      const measurements = observed.committed === "-" ? [] : observed.committed.split(" ");
+      const incomplete = observed.partialInteger === "1";
+      const sealed = observed.sealed === "1";
+      const count = measurements.length;
+      state.textContent = sealed ? "All four readings committed" :
+        (incomplete ? "First value still incomplete" :
+        "Four sites known · " + count + (count === 1 ? " value" : " values") + " committed");
+      observed.sites.split(" ").forEach((site, i) => {
         const cell = element("div", "site " + site);
-        cell.append(element("b", i < complete ? value : "…", i < complete ? "known" : ""));
+        const value = i < count ? Number(measurements[i]).toLocaleString("en-US", {signDisplay:"always"}).replace("-", "−") : "…";
+        cell.append(element("b", value, i < count ? "known" : ""));
         slots.append(cell);
       });
-      note.textContent = at === end ? "No bytes were sent for any other reading." :
-        (at > sites && complete === 0 ? "The three-byte rank FE A5 1D needs its last byte before it identifies +240,000." :
+      note.textContent = sealed ? "No bytes were sent for any other reading." :
+        (incomplete ? "The three-byte rank FE A5 1D needs its last byte before it identifies +240,000." :
         "The two runs cover [0, 2) and [5, 7). Each ellipsis marks an occupied site awaiting a value.");
     }
   }
