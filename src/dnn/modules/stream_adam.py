@@ -7,7 +7,7 @@ import mlx.core as mx
 from mlx.utils import tree_flatten, tree_unflatten
 
 from .packed_stream_transformer import partitioned
-from .stream_sphere import WeightSphere
+from .stream_sphere import weight_geometry
 
 
 @mx.compile
@@ -40,7 +40,7 @@ class ShardAdam:
         self.cfg = runtime.config["training"]
         self.model,self.grid = runtime.model,runtime.grid
         self.parts = self.grid.sequences
-        self.sphere = WeightSphere(self.model)
+        self.sphere = weight_geometry(runtime)
         self.scale = self.sphere.scale
         self.path = output/"optimizer"
         self.path.mkdir(exist_ok=True)

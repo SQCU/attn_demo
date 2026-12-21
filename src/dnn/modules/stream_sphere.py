@@ -5,6 +5,11 @@ import mlx.core as mx
 from mlx.utils import tree_flatten, tree_unflatten
 
 
+def weight_geometry(runtime):
+    kind = runtime.config["training"]["weight_normalization"]
+    return {"unit_rows_after_update":WeightSphere}[kind](runtime.model)
+
+
 class WeightSphere:
     """Rows of linear maps and embeddings, columns of depthwise time taps.
 
@@ -46,6 +51,14 @@ class WeightSphere:
         fp32,storage = map(max,zip(*grid.ranks(peak.tolist())))
         self.errors.clear()
         return dict(max_master_norm_error=fp32,max_storage_norm_error=storage)
+
+    def forward_error(self, grid):
+        maxima = []
+        for block in self.model.blocks:
+            for name in ("gate","up","down"):
+                norms = block.ff[name].lengths(self.features if name=="down" else None)
+                maxima.append(float(mx.max(mx.abs(norms-1))))
+        return max(map(max,grid.ranks(maxima)))
 
     def initialize(self, grid, remember=None):
         params = []

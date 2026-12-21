@@ -20,7 +20,7 @@ from src.data.header import LIVE_VOCABULARY
 from src.dnn.modules.stream_engram import configured_allocation
 from src.dnn.modules.packed_stream_transformer import StreamGPT
 from src.dnn.modules.tensor_fabric import TensorGrid
-from src.dnn.modules.stream_sphere import WeightSphere
+from src.dnn.modules.stream_sphere import weight_geometry
 
 
 class Inputs(NamedTuple):
@@ -154,7 +154,7 @@ def profile(runtime, out):
     """Trace the first FFN on its own real post-attention residual stream."""
     from src.artifact_publication import write_json_atomic
     model,grid = runtime.model,runtime.grid
-    initial = WeightSphere(model).initialize(grid)
+    initial = weight_geometry(runtime).initialize(grid)
     cfg,ev = runtime.config["model"],runtime.config["evaluation"]
     block = model.blocks[0]
     ff = block.ff

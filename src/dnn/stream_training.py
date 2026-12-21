@@ -131,7 +131,7 @@ def train(runtime, output: Path):
     mix = config["corpus"]["window_anchors"]
     training = WindowSampler(runtime.corpus,runtime.train,mix)
     held = WindowSampler(runtime.corpus,runtime.held,mix)
-    optimizer = ShardAdam(runtime,output)
+    optimizer = {"adamw":ShardAdam}[cfg["optimizer"]](runtime,output)
     validation = [runtime.read(spans) for spans in windows(runtime,held,0)]
     curve = []
     def report(step):

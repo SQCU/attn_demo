@@ -15,11 +15,15 @@ def _quantizer():
         source=Path(__file__).with_name("metal").joinpath("mx_features.metal").read_text())
 
 
+def nv_operand(a):
+    return mx.dequantize(*mx.quantize(a,group_size=16,mode="nvfp4"),
+                         mode="nvfp4",dtype=mx.bfloat16)
+
+
 def _reverse_factor(a):
-    # Recover what participated in forward *before* changing the reduction
+    # Recover what participated in forward before changing the reduction
     # direction. Original FP32/BF16 values cannot substitute for that operand.
-    pair = mx.quantize(a,mode="nvfp4")
-    effective = mx.dequantize(*pair,mode="nvfp4",dtype=mx.bfloat16)
+    effective = nv_operand(a)
     n,k = effective.shape
     seed = mx.random.randint(0,1<<30,(1,),dtype=mx.uint32)
     codes,scales = _quantizer()(inputs=[effective,seed],
@@ -56,6 +60,11 @@ class MicroscaledLinear(nn.Module):
 
     def product(self, x):
         return nv_product(x.astype(mx.bfloat16),self.weight)
+
+    def lengths(self, split=None):
+        w = nv_operand(self.weight).astype(mx.float32)*self.scale
+        n = mx.sum(mx.square(w),axis=-1)
+        return mx.sqrt(n if split is None else split.combine(n))
 
     def __call__(self, x):
         return self.product(x)*self.scale

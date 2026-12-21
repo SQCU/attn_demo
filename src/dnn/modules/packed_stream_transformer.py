@@ -25,9 +25,11 @@ class FeedForward(nn.Module):
         self.k,self.e = cfg["top_k"],e
         shard = distribute(s,fabric.size)[fabric.rank]
         mx.random.seed(seed+65537*fabric.rank)
-        self.gate = MicroscaledLinear(h,h,shard)
-        self.up = MicroscaledLinear(h,h,shard)
-        self.down = MicroscaledLinear(s,shard,h)
+        modes = cfg["ffn_forward"],cfg["ffn_backward"]
+        linear = {("nvfp4","mxfp8"):MicroscaledLinear}[modes]
+        self.gate = linear(h,h,shard)
+        self.up = linear(h,h,shard)
+        self.down = linear(s,shard,h)
         if e:
             local = exact(w,fabric.size)
             self.first = matrix(h,(e,2*local,h))
@@ -86,6 +88,7 @@ class Attention(nn.Module):
         self.heads = exact(cfg["heads"],fabric.size)
         self.width = cfg["head_dim"]
         self.window = cfg["window"]
+        self.dtype = {"bfloat16":mx.bfloat16}[cfg["attention_precision"]]
         h,d = cfg["hidden_dim"],self.width
         mx.random.seed(seed+65537*fabric.rank)
         self.qkv = matrix(h,(3*self.heads*d,h))
@@ -105,8 +108,8 @@ class Attention(nn.Module):
         qk = mx.stack([self.query(q),self.key(k)])
         offset = 0 if cache is None else cache.get("position",0)
         qk = mx.fast.rope(qk,d,traditional=False,base=10000.,scale=1.,offset=offset)
-        keys = qk.astype(mx.bfloat16)
-        values = v[None].astype(mx.bfloat16)
+        keys = qk.astype(self.dtype)
+        values = v[None].astype(self.dtype)
         if cache is not None:
             kv = mx.concatenate([keys[1:],values],axis=0)
             if "kv" in cache:
