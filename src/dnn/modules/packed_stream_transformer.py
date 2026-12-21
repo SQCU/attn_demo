@@ -6,7 +6,7 @@ import mlx.nn as nn
 from mlx.utils import tree_flatten
 
 from .stream_engram import ConditionalMemory, addresses, distribute, exact, matrix, project
-from .microscaled_linear import MicroscaledLinear
+from .microscaled_linear import MicroscaledLinear, swiglu_epilogue
 
 
 def partitioned(path):
@@ -65,7 +65,16 @@ class FeedForward(nn.Module):
 
     def local(self, x):
         x = x.astype(mx.bfloat16)
-        return self.down(nn.silu(self.gate(x))*self.up(x))
+        return self.down(swiglu_epilogue(self.gate.product(x),self.up.product(x),self.up.scale))
+
+    def covers(self, batches, bias):
+        """Queue the first host reduction while Metal starts the next batch."""
+        result = []
+        for x in batches:
+            update,load = self(x,bias)
+            mx.async_eval(update)
+            result.append((update,load))
+        return result
 
 
 class Attention(nn.Module):

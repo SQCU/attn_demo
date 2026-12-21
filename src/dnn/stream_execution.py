@@ -10,6 +10,7 @@ import time
 from typing import NamedTuple
 
 import mlx.core as mx
+import mlx.nn as nn
 import torch
 
 from src.data.dataset_service import cpu_tensor_byte_view, dataset_client_metrics
@@ -159,14 +160,29 @@ def profile(runtime, out):
         record(f"gate_{n}",lambda:ff.gate(z),flops)
         if n == m:
             record("up",lambda:ff.up(z),flops)
-            v = mx.sigmoid(ff.gate(z))*ff.gate(z)*ff.up(z)
+            v = nn.silu(ff.gate(z))*ff.up(z)
             mx.eval(v)
             record("down",lambda:ff.down(v),flops)
             del v
             record("local_swiglu",lambda:ff.local(z),3*flops)
             record("feature_sum",lambda:grid.features.combine(x),0)
             record("ffn",lambda:ff(x,runtime.biases[0])[0],3*flops)
+            other = runtime.read(runtime.observations(ev["spans"][-1]))
+            b = other.inputs
+            h,indices = model.embed(b.ids,b.position,b.binding)
+            y = block.mlp_norm(block.attend(h,b.stops,b.position,indices)[0])
+            mx.eval(y)
+            def serial():
+                a = ff(x,runtime.biases[0])[0]
+                mx.eval(a)
+                return a,ff(y,runtime.biases[0])[0]
+            record("serial_pair",serial,6*flops)
+            record("queued_pair",lambda:ff.covers((x,y),runtime.biases[0]),6*flops)
+            del h,indices,y,b,other
             record("sequence_gradient_sum",lambda:grid.replicas.combine(x),0)
+        if n == ev["wide_rows"]:
+            record(f"local_swiglu_{n}",lambda:ff.local(z),3*flops)
+            record(f"ffn_{n}",lambda:ff(x,runtime.biases[0])[0],3*flops)
         del x,z,residual,gate,rows,embedded,batch
     for lengths in ev["spans"]:
         spans = runtime.observations(lengths)

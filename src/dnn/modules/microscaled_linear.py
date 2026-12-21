@@ -50,5 +50,14 @@ class MicroscaledLinear(nn.Module):
         self.weight = mx.random.uniform(-1.,1.,(local_out,local_in),dtype=mx.bfloat16)
         self.scale = fan_in**-0.5
 
+    def product(self, x):
+        return nv_product(x.astype(mx.bfloat16),self.weight)
+
     def __call__(self, x):
-        return nv_product(x.astype(mx.bfloat16),self.weight)*self.scale
+        return self.product(x)*self.scale
+
+
+@mx.compile
+def swiglu_epilogue(gate, up, scale):
+    """Share the pointwise pass over both unit-scale accumulator tiles."""
+    return nn.silu(gate*scale)*(up*scale)
