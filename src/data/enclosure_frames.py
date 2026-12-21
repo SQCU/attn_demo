@@ -111,6 +111,8 @@ def restore_spans(doc):
         raise ValueError("assemble all intervals before restoring file bytes")
     positions, = doc.layout
     n = len(doc.roots)
+    if len(positions)>8*n or positions.endswith(b"\0"):
+        raise ValueError("redundant physical permutation bytes")
     positions = positions.ljust(8*n,b"\0")
     permutation = [j^int.from_bytes(positions[8*j:8*j+8],"little") for j in range(n)]
     if sorted(permutation)!=list(range(n)):

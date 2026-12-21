@@ -64,7 +64,7 @@ struct Session : Cursor {
   Support changes;
   std::vector<Support> edits;
   std::array<U,5> header_counts{}; // fields, changed, octets, edits, resized
-  U meta_end = 0, support_end = 0, trace_limit = 0;
+  U meta_end = 0, support_end = 0, complete_sections = 0, trace_limit = 0;
   bool closed = false, collect_values = true, trace_last = false;
   std::vector<std::tuple<U,U,U,U,I,U>> trace;
 
@@ -186,6 +186,7 @@ struct Session : Cursor {
     support_end = octets;
     for (auto run : occupied.runs) {
       for (U j=run.first;j<run.stop();++j) {
+        complete_sections = j;  // includes any intervening known omissions
         const auto [extent,p,m,encoding]=shape[j];
         const Alternatives alphabet{p,m};
         auto& list=rows[j]->entries;
@@ -216,6 +217,7 @@ struct Session : Cursor {
         published.emplace_back(j,octets);
       }
     }
+    complete_sections=shape.size();
   }
 };
 } // namespace enclosure

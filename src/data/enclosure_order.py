@@ -60,6 +60,7 @@ class Axis(NamedTuple):
     @classmethod
     def linked(cls,name,parents):
         """A declared ordered list of anchors and their dependent coordinates."""
+        parents = tuple(parents)
         depths,ends = [],[]
         for i,parent in enumerate(parents):
             if parent < -1 or parent>=i:
@@ -72,7 +73,7 @@ class Axis(NamedTuple):
             else:
                 ends[depth] = i+1
             depths.append(depth)
-        return cls(name,tuple(ends),"linked",links=tuple(parents))
+        return cls(name,tuple(ends),"linked",links=parents)
 
     @classmethod
     def paths(cls,depth):
@@ -87,6 +88,30 @@ class Axis(NamedTuple):
 
     def depth(self,x):
         return bisect_right(self.ends,x)
+
+    def validate(self):
+        """A named parent law must give a predecessor at every declared level."""
+        if (not self.ends or not 0<=self.first<self.last<=self.ends[-1] or
+            any(x>=y for x,y in zip((0,)+self.ends,self.ends))):
+            raise ValueError("invalid closure extent")
+        if self.law!="linked" and self.links:
+            raise ValueError("only linked axes carry explicit predecessors")
+        match self.law:
+            case "linked":
+                consistent = Axis.linked(self.name,self.links).ends==self.ends
+            case "fixed" | "chain":
+                consistent = len(self.ends)==1
+            case "fold":
+                consistent = self.ends==Axis.folded(self.name,self.ends[-1]).ends
+            case "tree" | "band" | "signed":
+                # The largest parent is at the end of a band, or on one
+                # of its final two signed bins. Never expand an axis here.
+                consistent = all(self.parent(x)<lo for lo,hi in zip(self.ends,self.ends[1:])
+                                 for x in range(max(lo,hi-2),hi))
+            case _:
+                raise ValueError("unknown closure declaration")
+        if not consistent:
+            raise ValueError("parent law disagrees with declared levels")
 
     def parent(self,x):
         d = self.depth(x)
@@ -318,14 +343,7 @@ def order(roots):
         if tuple(sorted(set(p.requires)))!=p.requires or any(i<0 or i>=ordinal for i in p.requires):
             raise ValueError("prerequisites must be increasing, earlier root ordinals")
         for a in p.axes:
-            if (not a.ends or not 0<=a.first<a.last<=a.ends[-1] or
-                any(x>=y for x,y in zip((0,)+a.ends,a.ends))):
-                raise ValueError("invalid closure extent")
-            if a.law=="linked":
-                if Axis.linked(a.name,a.links).ends!=a.ends:
-                    raise ValueError("links disagree with levels")
-            elif a.links or a.law not in ("band","fold","tree","fixed","signed","chain"):
-                raise ValueError("unknown closure declaration")
+            a.validate()
         base = 1+max((levels[i] for i in p.requires),default=-1)
         first = tuple(a.first for a in p.axes)
         previous = first
@@ -371,7 +389,7 @@ class Transfer:
             if any(lo>=x+n or hi<=x for lo,hi,x,n in zip(section.first,section.end,origin,shape)):
                 continue
             section.frontier.transfer(origin,shape[:-2],view,None if self.reading else r,
-                                      r if self.reading else None)
+                                      r if self.reading else None,product.encoding=="observed")
 
     def from_sparse(self,planes):
         keys = dict.fromkeys(p.plane for p in self.plan.roots)

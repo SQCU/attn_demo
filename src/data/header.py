@@ -5,7 +5,7 @@ native core alone. Source transforms and the neural basis are loaded only
 when explicitly requested.
 """
 from .enclosure import (
-    Assembly, Description, FilePrefix, ReleaseReader, ReleaseWriter, assemble, decode_tokens,
+    Assembly, Description, FilePrefix, ReleaseReader, ReleaseWriter, SupportCounts, assemble, decode_tokens,
     deserialize_many, file_prefix, file_reader, serialize, serialize_many, sparse_rows,
 )
 from .enclosure_schema import Part, SparseBytes
@@ -30,9 +30,9 @@ def __getattr__(name):
     else:
         from . import _basis_header as module
     if name=="__all__":
-        return [k for k in globals() if not k.startswith("_")] + [
+        return list(dict.fromkeys([k for k in globals() if not k.startswith("_")] + [
             "analyze_file","synthesize_file","tokenize","detokenize","video_fields","jpeg_preview",
-            "Beam","restrict_file","Video","PCM","wave_parts",*module.__all__]
+            "Beam","restrict_file","Video","PCM","wave_parts",*module.__all__]))
     value = getattr(module,name)
     globals()[name] = value
     return value

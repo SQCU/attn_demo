@@ -74,6 +74,12 @@ class HeaderCounts(NamedTuple):
     resized: int
 
 
+class SupportCounts(NamedTuple):
+    occupied: int
+    runs: int
+    committed: int
+
+
 class Event(NamedTuple):
     section: int
     start: int
@@ -189,11 +195,17 @@ class Reader:
             raise EOFError("pending metadata support")
         return tuple(self._io.metadata_runs())
 
-    def runs(self,section):
+    def support_counts(self,section):
+        """Occupied sites, maximal runs and values already read, without expanding the runs."""
+        if self.support_end is None:
+            raise EOFError("pending support")
+        return SupportCounts(*self._io.support_counts(section))
+
+    def runs(self,section,*,limit=None):
         """Half-open ranges. An unfinished mask is distinct from an empty mask."""
         if self.support_end is None:
             raise EOFError("pending support")
-        return tuple(self._io.runs(section))
+        return tuple(self._io.runs(section,(1<<64)-1 if limit is None else limit))
 
     @property
     def cuts(self):
@@ -223,8 +235,7 @@ def file_prefix(reader):
     if reader.support_end is None:
         raise EOFError("support is still open")
     io = reader._io
-    count = len(reader.header.sections) if io.ready else (io.cuts[-1][0]+1 if io.cuts else 0)
-    return FilePrefix(reader.header,tuple(io.rows[:count]),io.ready)
+    return FilePrefix(reader.header,tuple(io.rows[:io.complete_sections]),io.ready)
 
 
 def serialize(doc):

@@ -37,6 +37,7 @@ struct Support {
   U size = 0;
 
   void append(U site) {
+    if (site==UINT64_MAX) throw invalid_argument("site outside every finite extent");
     if (!runs.empty() && site < runs.back().stop())
       throw invalid_argument("duplicated or unordered site");
     if (!runs.empty() && site == runs.back().stop()) ++runs.back().count;

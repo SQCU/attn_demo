@@ -1,5 +1,6 @@
 #pragma once
 #include "enclosure_fields.h"
+#include <optional>
 
 // A section is an ordered product minus the preceding inner product.
 // Count its suffixes directly, using only the axes the source declared.
@@ -162,11 +163,11 @@ struct Frontier {
     const Strip& strip;
     std::span<const I> data;
     List& out;
-
+    bool observed;
 
     void leaf(const Index& x,U first,U width) {
       auto row=data.subspan(strip.offset(x),width);
-      for (U j=0;j<width;++j) if (row[j]) out.push_back({first+j,row[j]});
+      for (U j=0;j<width;++j) if (observed || row[j]) out.push_back({first+j,row[j]});
     }
   };
 
@@ -217,7 +218,8 @@ struct Frontier {
   // full-domain mask. Every selected original lane keeps its ordinal.
   struct Projection : Occupied {
     const std::vector<Region>& regions;
-    unsigned drop;
+    std::optional<unsigned> drop;
+    bool observed;
     List& out;
     bool keep(const Index& x) const {
       for (const auto& region:regions) {
@@ -235,22 +237,24 @@ struct Frontier {
       bool protected_site=keep(x);
       do {
         auto [site,v]=source[cursor++];
+        if (!protected_site && !drop) continue;
         if (!protected_site) {
           U m=v<0 ? -U(v) : U(v);
-          m=drop>=64 ? 0 : (m>>drop)<<drop;
+          m=*drop>=64 ? 0 : (m>>*drop)<<*drop;
           v=v<0 ? I(-m) : I(m);
         }
-        if (v) out.push_back({site,v});
+        if (v || observed) out.push_back({site,v});
       } while (cursor<source.size() && source[cursor].site-first<width);
     }
   };
 
-  Rows project(const Relation& source,const std::vector<Region>& regions,unsigned drop) const {
+  Rows project(const Relation& source,const std::vector<Region>& regions,
+               std::optional<unsigned> drop,bool observed) const {
     for (const auto& r:regions)
       if (r.size()!=end.size()) throw invalid_argument("region rank");
     auto out=std::make_shared<Relation>();
-    if (!regions.empty() || drop<64) {
-      Projection visitor{{source.entries},regions,drop,out->entries};
+    if (!regions.empty() || drop) {
+      Projection visitor{{source.entries},regions,drop,observed,out->entries};
       run(visitor);
     }
     return out;

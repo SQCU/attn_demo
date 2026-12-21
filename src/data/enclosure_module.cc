@@ -10,8 +10,6 @@ namespace py = pybind11;
 using namespace enclosure;
 using Unlock = py::gil_scoped_release;
 
-
-
 namespace {
 // Compare occupied sites in one public section. Never visit the complement
 // or allocate a join. Equality of ordinals and of their values are separate.
@@ -137,7 +135,7 @@ PYBIND11_MODULE(_enclosure, m) {
       f.run(visitor);
     },py::call_guard<Unlock>())
     .def("transfer",[](const Frontier& f,const Index& offset,const Index& shape,
-                       py::buffer buffer,Collector* to,const Relation* from) {
+                       py::buffer buffer,Collector* to,const Relation* from,bool observed) {
       if (offset.size()!=f.end.size() || bool(to)==bool(from))
         throw invalid_argument("strip rank or direction");
       auto b=buffer.request(from!=nullptr);
@@ -148,7 +146,7 @@ PYBIND11_MODULE(_enclosure, m) {
       std::span<I> data{static_cast<I*>(b.ptr),bytes.size()/sizeof(I)};
       Frontier::Strip strip(offset,shape,f.lanes,data.size());
       if (to) {
-        Frontier::Gather visitor{strip,data,to->entries};
+        Frontier::Gather visitor{strip,data,to->entries,observed};
         f.run(visitor);
       } else {
         Frontier::Scatter visitor{{from->entries},strip,data};
@@ -200,9 +198,17 @@ PYBIND11_MODULE(_enclosure, m) {
       return out;
     })
     .def_readonly("support_end",&Session::support_end)
-    .def("runs",[](const Session& io,size_t section) {
+    .def_readonly("complete_sections",&Session::complete_sections)
+    .def("support_counts",[](const Session& io,size_t section) {
+      const auto& mask=io.masks.at(section);
+      return std::make_tuple(mask.size,mask.runs.size(),io.rows.at(section)->entries.size());
+    })
+    .def("runs",[](const Session& io,size_t section,size_t limit) {
       std::vector<std::pair<U,U>> spans;
-      for (auto r : io.masks.at(section).runs) spans.emplace_back(r.first,r.stop());
+      for (auto r : io.masks.at(section).runs) {
+        if (spans.size()==limit) break;
+        spans.emplace_back(r.first,r.stop());
+      }
       return spans;
     })
     .def_property_readonly("wire",[](const Session& io){

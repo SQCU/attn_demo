@@ -78,11 +78,35 @@ def beam_options(p):
 
 
 def request(args):
+    if not any((args.rectangle,args.motion,args.sound,args.slot,args.snapshot)):
+        return None
     from src.data.header import Beam
-    beam = Beam(rectangles=tuple(map(tuple,args.rectangle)),motion=tuple(map(tuple,args.motion)),
+    return Beam(rectangles=tuple(map(tuple,args.rectangle)),motion=tuple(map(tuple,args.motion)),
                 sound=tuple(map(tuple,args.sound)),slots=tuple(map(tuple,args.slot)),
                 snapshots=tuple(map(tuple,args.snapshot)))
-    return beam if any(beam) else None
+
+
+def render(doc,preview):
+    if preview:
+        from src.data.header import jpeg_preview
+        return jpeg_preview(doc)
+    return doc.render()
+
+
+def describe_prefix(reader):
+    print("received",reader.position,"metadata support",reader.metadata_support_end,
+          "metadata",reader.header_end,"body support",reader.support_end,
+          "partial integer",reader.partial_integer,file=sys.stderr)
+    if reader.support_end is None:
+        return
+    view = file_prefix(reader)
+    print(view.header.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
+    for i,s in enumerate(view.header.sections):
+        counts = reader.support_counts(i)
+        if counts.occupied:
+            print(s.label,"runs",counts.runs,"first",reader.runs(i,limit=4),
+                  "committed",counts.committed,"of",counts.occupied,file=sys.stderr)
+    return view
 
 
 def main():
@@ -120,7 +144,6 @@ def main():
     args = cli.parse_args()
     if args.action in ("pack","unpack"):
         return transcode(args)
-    from src.data.header import analyze_file, jpeg_preview, restrict_file
     if args.action=="prefix" and args.key is not None:
         from src.data.header import Assembly, ReleaseReader
         key = args.key.encode()
@@ -137,7 +160,7 @@ def main():
         print(view.header.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
         if args.output:
             doc = view.baseline()
-            save(args.output,jpeg_preview(doc) if doc.kind=="jpeg" else doc.render())
+            save(args.output,render(doc,doc.kind=="jpeg"))
         return
     data = load(args.source)
     if args.action == "encode":
@@ -150,6 +173,7 @@ def main():
                         yield Span(role,int(a),int(b),tuple(map(int,parents)))
             doc = parse_spans(data,args.kind,spans())
         else:
+            from src.data.header import analyze_file
             doc = analyze_file(data,args.kind,**parameters(args))
         encoded = doc.encode()
         summary(doc,encoded)
@@ -157,19 +181,17 @@ def main():
         return
     if args.action=="prefix":
         reader = file_reader(retain=False).read(data)
-        view = file_prefix(reader)
-        print(view.header.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
-        for i,s in enumerate(view.header.sections):
-            spans = reader.runs(i)
-            if spans:
-                print(s.label,"runs",len(spans),"first",spans[:4],file=sys.stderr)
+        view = describe_prefix(reader)
         if args.output:
+            if view is None:
+                raise EOFError("cannot render before complete body support")
             doc = view.baseline()
-            save(args.output,jpeg_preview(doc) if doc.kind=="jpeg" else doc.render())
+            save(args.output,render(doc,doc.kind=="jpeg"))
         return
     doc = decode_tokens(data)
     if args.action in ("decode","project"):
         if beam:=request(args):
+            from src.data.header import restrict_file
             doc = restrict_file(doc,beam,base=args.base,drop=args.drop)
         if args.through is not None or args.family:
             doc = doc.select(through=args.through,families=args.family)
@@ -179,7 +201,7 @@ def main():
             from src.data.header import restore_spans
             save(args.output,restore_spans(doc))
         else:
-            save(args.output,jpeg_preview(doc) if args.jpeg_preview else doc.render())
+            save(args.output,render(doc,args.jpeg_preview))
         return
     encoded = doc.encode(trace=args.events)
     summary(doc,encoded)

@@ -110,5 +110,6 @@ def restrict_file(doc,beam,*,base=0,drop=None):
             rows.append(r)
         else:
             requests = tuple(_requests(s.product,sound if s.family=="A" else info,beam))
-            rows.append(s.frontier.project(r,requests,64 if drop is None else min(64,drop)))
+            rows.append(s.frontier.project(r,requests,None if drop is None else min(64,drop),
+                                           s.product.encoding=="observed"))
     return doc._replace(payload=tuple(rows))
