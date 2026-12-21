@@ -1,0 +1,659 @@
+{
+ "code": "ad9b6cb53e6d4e915a8975fc839574ef724df188",
+ "rank": 8,
+ "sequence": 2,
+ "feature": 1,
+ "traffic": {
+  "features": {
+   "calls": 69,
+   "reduced": 3221946400,
+   "ns": 1784478543,
+   "scratch": 67108864,
+   "sent": [
+    2416459800,
+    2416459800
+   ],
+   "received": [
+    2416459800,
+    2416459800
+   ],
+   "peers": [
+    0,
+    2
+   ]
+  },
+  "replicas": {
+   "calls": 53,
+   "reduced": 1126584640,
+   "ns": 1134258540,
+   "scratch": 111848108,
+   "sent": [
+    0,
+    751056460,
+    1877641100
+   ],
+   "received": [
+    0,
+    751056460,
+    1877641100
+   ],
+   "peers": [
+    2,
+    6,
+    10
+   ]
+  },
+  "control": {
+   "calls": 3,
+   "reduced": 288,
+   "ns": 13999124,
+   "scratch": 64,
+   "sent": [
+    144,
+    240,
+    192
+   ],
+   "received": [
+    144,
+    240,
+    192
+   ],
+   "peers": [
+    2,
+    6,
+    10
+   ]
+  }
+ },
+ "inventory": {
+  "total": 1092714496,
+  "vocabulary": 8396800,
+  "tables": 6291456,
+  "experts": 0,
+  "active": 1086424576,
+  "measured_inactive_rows": 6289920
+ },
+ "source": "00ad3518459a80343902ee1075802bdd4c71d8de070f0a629b1587e491c2a3c3",
+ "memory": {
+  "rss_peak": 823951360,
+  "mlx_peak": 2444480528,
+  "mlx_active": 575721488,
+  "cache": 192942508
+ },
+ "data_metrics": {
+  "range_count": 9018,
+  "range_batch_count": 136,
+  "range_retry_count": 0,
+  "bytes_received": 3213968,
+  "range_wait_seconds": 0.2380497904960066,
+  "range_cpu_seconds": 0.118927
+ },
+ "steps": [
+  {
+   "step": 1,
+   "counts": {
+    "T": 198,
+    "metadata": 4223,
+    "values": 3969,
+    "query_M": 2302,
+    "M": 1300,
+    "P": 1276,
+    "layout": 33,
+    "query_I": 1733,
+    "query_A": 712,
+    "A": 202,
+    "S": 329,
+    "I": 107
+   },
+   "sha256": "30324545f977a3210491ed5ef2ad0f0e6d0631ec6b8c08071c56f125fe37de4c"
+  },
+  {
+   "step": 2,
+   "counts": {
+    "M": 1255,
+    "values": 3944,
+    "metadata": 4248,
+    "T": 867,
+    "query_I": 1194,
+    "query_M": 2591,
+    "A": 274,
+    "S": 465,
+    "P": 662,
+    "query_A": 423,
+    "I": 372,
+    "layout": 89
+   },
+   "sha256": "3138cc00bafe32b809f7c84886903bbdcb4fb67ac13b31a2f857a780f089406b"
+  },
+  {
+   "step": 3,
+   "counts": {
+    "P": 769,
+    "metadata": 4214,
+    "values": 3978,
+    "query_M": 2801,
+    "A": 827,
+    "T": 468,
+    "query_I": 1027,
+    "M": 1387,
+    "query_A": 382,
+    "S": 435,
+    "layout": 63,
+    "I": 33
+   },
+   "sha256": "4c413a95fdc8a3556377199131e1bf04a7747e48baf1e732764fe1be0c22a256"
+  },
+  {
+   "step": 4,
+   "counts": {
+    "M": 1329,
+    "metadata": 4225,
+    "values": 3967,
+    "query_I": 1146,
+    "query_M": 3193,
+    "S": 565,
+    "T": 328,
+    "A": 290,
+    "I": 73,
+    "P": 977,
+    "layout": 68,
+    "query_A": 223
+   },
+   "sha256": "76da3b5856f6506f1368b61ad723bbd1747da47aaa93e463a1057947492a1cc3"
+  },
+  {
+   "step": 5,
+   "counts": {
+    "query_I": 1751,
+    "metadata": 4247,
+    "values": 3945,
+    "query_M": 2773,
+    "M": 1174,
+    "query_A": 492,
+    "S": 393,
+    "T": 474,
+    "P": 479,
+    "I": 177,
+    "A": 421,
+    "layout": 58
+   },
+   "sha256": "e86bda481182b6fb0d589f3ed589736de778c9ef9da4b4573076d654258b49ad"
+  },
+  {
+   "step": 6,
+   "counts": {
+    "S": 221,
+    "values": 3989,
+    "metadata": 4203,
+    "T": 409,
+    "query_I": 2067,
+    "M": 1518,
+    "query_M": 2473,
+    "P": 823,
+    "A": 159,
+    "query_A": 436,
+    "layout": 25,
+    "I": 61
+   },
+   "sha256": "3e3ca360a675dd5dc072b8a5c0759b39807eb6640877c0109997bfadc4674be7"
+  },
+  {
+   "step": 7,
+   "counts": {
+    "query_M": 3126,
+    "metadata": 4264,
+    "values": 3928,
+    "query_I": 1208,
+    "I": 625,
+    "A": 364,
+    "M": 944,
+    "P": 569,
+    "T": 377,
+    "query_A": 654,
+    "S": 274,
+    "layout": 51
+   },
+   "sha256": "a77053f49cf61847d3630e33968bbe21fd97e573ce489fd934e9ba948ee32d39"
+  },
+  {
+   "step": 8,
+   "counts": {
+    "query_I": 1106,
+    "values": 3939,
+    "metadata": 4253,
+    "P": 771,
+    "A": 815,
+    "query_M": 2637,
+    "query_A": 522,
+    "S": 493,
+    "T": 545,
+    "M": 1085,
+    "layout": 76,
+    "I": 142
+   },
+   "sha256": "de9abb122ed20e237e9927fa75b8ce68c94e0003ee4b47846d00cdbf0174ad4a"
+  },
+  {
+   "step": 9,
+   "counts": {
+    "query_I": 1513,
+    "values": 3948,
+    "metadata": 4244,
+    "M": 1537,
+    "query_M": 1774,
+    "P": 1176,
+    "S": 507,
+    "layout": 79,
+    "query_A": 422,
+    "T": 662,
+    "A": 322,
+    "I": 200
+   },
+   "sha256": "817896e0dbefe5985b076b717cca566adc812baeb44bc4510e713f91a70b6fab"
+  },
+  {
+   "step": 10,
+   "counts": {
+    "query_A": 200,
+    "metadata": 4198,
+    "values": 3994,
+    "T": 510,
+    "query_I": 1224,
+    "M": 1649,
+    "A": 446,
+    "query_M": 2660,
+    "I": 390,
+    "P": 517,
+    "S": 590,
+    "layout": 6
+   },
+   "sha256": "64bcbe903968f25c7530195fff0a0719c3250ea8875bed8bb3661d857d104da5"
+  },
+  {
+   "step": 11,
+   "counts": {
+    "I": 302,
+    "values": 3945,
+    "metadata": 4247,
+    "P": 674,
+    "query_M": 2757,
+    "query_A": 405,
+    "S": 377,
+    "query_I": 856,
+    "layout": 79,
+    "M": 1781,
+    "A": 546,
+    "T": 415
+   },
+   "sha256": "572144e15739c1083c15c3435db2fc292b097ed4b67f6e49d9eb0113f23fcea1"
+  },
+  {
+   "step": 12,
+   "counts": {
+    "query_M": 2878,
+    "metadata": 4235,
+    "values": 3957,
+    "P": 1106,
+    "query_A": 325,
+    "S": 409,
+    "query_I": 1432,
+    "M": 961,
+    "T": 583,
+    "A": 303,
+    "I": 120,
+    "layout": 75
+   },
+   "sha256": "c1ca7920dc2ea69a9935c501ab88ae8b41c380d35254e1d9816a06cc663c209e"
+  },
+  {
+   "step": 13,
+   "counts": {
+    "query_M": 2761,
+    "metadata": 4236,
+    "values": 3956,
+    "query_A": 398,
+    "query_I": 1309,
+    "T": 414,
+    "A": 459,
+    "I": 423,
+    "M": 1171,
+    "P": 794,
+    "S": 435,
+    "layout": 28
+   },
+   "sha256": "98699c54ba39dbcb090e450d2efc2b71e6d85ccc8718aed5622da5a3eb2afde4"
+  },
+  {
+   "step": 14,
+   "counts": {
+    "T": 378,
+    "metadata": 4223,
+    "values": 3969,
+    "query_A": 628,
+    "query_I": 1721,
+    "query_M": 2371,
+    "A": 481,
+    "I": 400,
+    "M": 1428,
+    "P": 338,
+    "S": 420,
+    "layout": 27
+   },
+   "sha256": "eab56386ffd285327cdd81e5ceefb7754ad94a54c79ad6a4cdd65c32093d2380"
+  },
+  {
+   "step": 15,
+   "counts": {
+    "A": 393,
+    "metadata": 4219,
+    "values": 3973,
+    "M": 1327,
+    "query_I": 1082,
+    "S": 572,
+    "query_A": 486,
+    "query_M": 3035,
+    "P": 709,
+    "T": 455,
+    "I": 104,
+    "layout": 29
+   },
+   "sha256": "110aeb75bd5138531a4452ca419c58eb00e968c0ece006a493383f817f358829"
+  },
+  {
+   "step": 16,
+   "counts": {
+    "query_I": 1070,
+    "metadata": 4240,
+    "values": 3952,
+    "query_A": 503,
+    "query_M": 3115,
+    "M": 1286,
+    "S": 322,
+    "T": 337,
+    "P": 929,
+    "layout": 94,
+    "A": 502,
+    "I": 34
+   },
+   "sha256": "6861f55a8714a7a039aa3f3138a19fc6c51a2121914c7bf211d3f4f3c193bcba"
+  },
+  {
+   "step": 17,
+   "counts": {
+    "T": 452,
+    "values": 3980,
+    "metadata": 4212,
+    "query_I": 1053,
+    "query_M": 2987,
+    "query_A": 423,
+    "S": 408,
+    "M": 1904,
+    "A": 349,
+    "P": 494,
+    "I": 107,
+    "layout": 15
+   },
+   "sha256": "4c477405f6a970d0aeb7b3d89daff56529ed011866d368589260759b96640d45"
+  },
+  {
+   "step": 18,
+   "counts": {
+    "query_M": 2385,
+    "metadata": 4239,
+    "values": 3953,
+    "M": 1085,
+    "query_A": 552,
+    "S": 521,
+    "query_I": 1465,
+    "P": 772,
+    "T": 522,
+    "I": 282,
+    "layout": 63,
+    "A": 545
+   },
+   "sha256": "50af291a521ce2cb4d233adc888422c8003960c9ca672377a23fd2e4eb3ec1ab"
+  },
+  {
+   "step": 19,
+   "counts": {
+    "query_M": 3195,
+    "metadata": 4242,
+    "values": 3950,
+    "query_I": 1190,
+    "S": 738,
+    "M": 1216,
+    "P": 553,
+    "T": 482,
+    "query_A": 220,
+    "I": 231,
+    "A": 318,
+    "layout": 49
+   },
+   "sha256": "2a7f52a3f53528704687bf035a58fa697689ef382107ad08b0a0ff86a76c77ec"
+  },
+  {
+   "step": 20,
+   "counts": {
+    "S": 434,
+    "metadata": 4326,
+    "values": 3866,
+    "T": 341,
+    "query_M": 2372,
+    "query_A": 670,
+    "query_I": 1196,
+    "M": 1247,
+    "P": 1061,
+    "A": 519,
+    "layout": 184,
+    "I": 168
+   },
+   "sha256": "945e9ca2cd9890fcc6951b35db833d93570a7480840a715f6b2fe412a1416fc0"
+  },
+  {
+   "step": 21,
+   "counts": {
+    "A": 534,
+    "values": 3966,
+    "metadata": 4226,
+    "query_M": 2403,
+    "P": 822,
+    "M": 1463,
+    "query_I": 1526,
+    "query_A": 410,
+    "T": 343,
+    "S": 416,
+    "I": 223,
+    "layout": 52
+   },
+   "sha256": "7167898b19fc89cd6dd92e4052fd16e4827db037625d16b8a1e5304cce216d4c"
+  },
+  {
+   "step": 22,
+   "counts": {
+    "query_I": 1456,
+    "values": 3978,
+    "metadata": 4214,
+    "query_M": 2420,
+    "P": 1116,
+    "S": 851,
+    "query_A": 270,
+    "T": 246,
+    "M": 1415,
+    "A": 274,
+    "I": 115,
+    "layout": 29
+   },
+   "sha256": "3b6e15e60bd6348155339bf76c163c52f94c7ca0684d0dbef3ce1a6b85da7b77"
+  },
+  {
+   "step": 23,
+   "counts": {
+    "query_I": 1509,
+    "values": 3961,
+    "metadata": 4231,
+    "M": 1580,
+    "query_A": 441,
+    "query_M": 2658,
+    "P": 739,
+    "S": 209,
+    "A": 455,
+    "T": 432,
+    "I": 80,
+    "layout": 89
+   },
+   "sha256": "7b170d5052d0956d64e8e44f0f90fd35b847be755b81a7677d9911b4269412a2"
+  },
+  {
+   "step": 24,
+   "counts": {
+    "query_A": 314,
+    "values": 3986,
+    "metadata": 4206,
+    "P": 553,
+    "M": 1392,
+    "A": 480,
+    "query_M": 2839,
+    "query_I": 1253,
+    "S": 499,
+    "I": 415,
+    "T": 422,
+    "layout": 25
+   },
+   "sha256": "8e50af22393694830ced7323a23ffdef33c90816eec82e81a40fe4c4c8d1306e"
+  }
+ ],
+ "before": {
+  "count": 24576,
+  "bits": 10.764645556608835,
+  "perplexity": 1739.7274069974505,
+  "metadata": {
+   "count": 12682,
+   "bits": 10.830502993600675,
+   "perplexity": 1820.9845840851856
+  },
+  "values": {
+   "count": 11894,
+   "bits": 10.694424939833109,
+   "perplexity": 1657.0770147233932
+  },
+  "regions": {
+   "layout": {
+    "count": 154,
+    "bits": 10.993392349837663,
+    "perplexity": 2038.6414560556957
+   },
+   "P": {
+    "count": 3475,
+    "bits": 11.032301034172662,
+    "perplexity": 2094.370598536861
+   },
+   "S": {
+    "count": 1014,
+    "bits": 10.747578336877465,
+    "perplexity": 1719.2675258725005
+   },
+   "T": {
+    "count": 1127,
+    "bits": 10.864377824839174,
+    "perplexity": 1864.2476723014397
+   },
+   "A": {
+    "count": 994,
+    "bits": 10.735920896472585,
+    "perplexity": 1705.4312667433803
+   },
+   "I": {
+    "count": 542,
+    "bits": 10.942838661785055,
+    "perplexity": 1968.4422359136263
+   },
+   "M": {
+    "count": 4110,
+    "bits": 10.699236808090024,
+    "perplexity": 1662.6131455215698
+   },
+   "query_I": {
+    "count": 5060,
+    "bits": 10.672754292243082,
+    "perplexity": 1632.3721563020215
+   },
+   "query_M": {
+    "count": 6866,
+    "bits": 10.715476965300029,
+    "perplexity": 1681.4346172743806
+   },
+   "query_A": {
+    "count": 1234,
+    "bits": 10.718406541227715,
+    "perplexity": 1684.8524533032803
+   }
+  }
+ },
+ "after": {
+  "count": 24576,
+  "bits": 4.136075439552466,
+  "perplexity": 17.582586863197424,
+  "metadata": {
+   "count": 12682,
+   "bits": 3.1243579373000983,
+   "perplexity": 8.720180134203341
+  },
+  "values": {
+   "count": 11894,
+   "bits": 5.214821140205276,
+   "perplexity": 37.137920757964544
+  },
+  "regions": {
+   "layout": {
+    "count": 154,
+    "bits": 6.12736887746043,
+    "perplexity": 69.90718695779395
+   },
+   "P": {
+    "count": 3475,
+    "bits": 4.761333886016187,
+    "perplexity": 27.120913843443397
+   },
+   "S": {
+    "count": 1014,
+    "bits": 6.443270530926405,
+    "perplexity": 87.01972369489019
+   },
+   "T": {
+    "count": 1127,
+    "bits": 4.064657189302351,
+    "perplexity": 16.733382406884875
+   },
+   "A": {
+    "count": 994,
+    "bits": 2.9637865031988806,
+    "perplexity": 7.801689076128161
+   },
+   "I": {
+    "count": 542,
+    "bits": 4.340035864347901,
+    "perplexity": 20.25260896237406
+   },
+   "M": {
+    "count": 4110,
+    "bits": 3.1570535850060826,
+    "perplexity": 8.920061055215857
+   },
+   "query_I": {
+    "count": 5060,
+    "bits": 4.949995947072629,
+    "perplexity": 30.909875691126476
+   },
+   "query_M": {
+    "count": 6866,
+    "bits": 3.4592352716283132,
+    "perplexity": 10.99850303073653
+   },
+   "query_A": {
+    "count": 1234,
+    "bits": 4.8401237005545985,
+    "perplexity": 28.643258114428065
+   }
+  }
+ }
+}
