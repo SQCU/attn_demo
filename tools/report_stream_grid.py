@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import argparse
 from functools import cache
+import json
 from pathlib import Path
 from statistics import median
 
 from PIL import Image, ImageDraw, ImageFont
 
-from src.artifact_publication import atomic_binary_publication, write_json_atomic
+from codec.repository_paths import ROOT
+from src.artifact_publication import atomic_binary_publication, write_json_atomic, write_text_atomic
 from src.literal_json import literal_json_loads
 
 
@@ -135,9 +137,14 @@ def main():
     args = cli.parse_args()
     training = load(args.train,"train")
     profile = next(p for p in load(args.profile,"profile") if p["rank"]==0)
-    result = summarize(training,profile,load(args.prefix,"prefix"),load(args.draw,"draw"))
+    draws = load(args.draw,"draw")
+    result = summarize(training,profile,load(args.prefix,"prefix"),draws)
     write_json_atomic(args.output/"summary.json",result)
     scorecard(next(t for t in training if t["rank"]==0),result,args.output/"grid.png")
+    samples = {s["section"]:s for rank in draws if not rank["feature"] for s in rank["samples"]}
+    template = (ROOT/"viewer"/"live"/"pal.html").read_text()
+    payload = json.dumps(samples,separators=(",",":"),allow_nan=False).replace("<","\\u003c")
+    write_text_atomic(args.output/"inspect.html",template.replace("__TRACES__",payload))
 
 
 if __name__ == "__main__":
