@@ -197,7 +197,8 @@ void market(){
         double x=-52+j*24,a=sin(2*t+j);
         curve(x,0,x+32*a,-31,x-26*a,-46,x+6,-80+14*a,0xffe4ce,3,.55);
     }
-    oval(0,2,94,62,0xd93a52);save();clip(0,2,94,62);box(-95,-62,190,62,0x191433);
+    save();CGContextClipToRect(dc,CGRectMake(-95,0,190,65));
+    oval(0,2,94,62,0xd93a52);clip(0,2,94,62);
     for(int j=-7;j<8;j++)poly({{j*14.,23},{j*14.+7,39},{j*14.+14,23}},ivory);back();
     roundbox(-36,49,72,10,4,0x80244a);oval(0,0,97,28,ivory);oval(0,1,89,22,0xe76825);
     for(int i=0;i<8;i++)curve(-68+i*4,0,-60+5*i,20,25+i,-20,45+i*4,1,0xffdb62,2);
@@ -605,7 +606,7 @@ void air(){
             CGContextAddCurveToPoint(dc,-r,-104,r,-104,r,-14);
             CGContextAddCurveToPoint(dc,r,13,r*.58,62,0,77);CGContextFillPath(dc);
         }
-        for(int j=0;j<8;j++){
+        for(int j=0;j<7;j++){
             double x=-70+j*20;
             curve(x,-9,x+4,10,x+14,10,x+20,-9,0xfff6c3,2);dot(x,-9,3,ivory);
         }
@@ -636,7 +637,8 @@ void draw(int scene,int tick,FILE *image){
     t=tau*tick/N;
     static array<uint8_t,W*H*4> buf;
     static array<uint8_t,W*H*3> pixels;
-    dc=CGBitmapContextCreate(buf.data(),W,H,8,W*4,rgb,kCGBitmapByteOrder32Big|kCGImageAlphaNoneSkipLast);
+    auto layout=CGBitmapInfo(kCGBitmapByteOrder32Big)|CGBitmapInfo(kCGImageAlphaNoneSkipLast);
+    dc=CGBitmapContextCreate(buf.data(),W,H,8,W*4,rgb,layout);
     CGContextTranslateCTM(dc,0,H);CGContextScaleCTM(dc,1,-1);
     CGContextSetLineCap(dc,kCGLineCapRound);CGContextSetLineJoin(dc,kCGLineJoinRound);
     compositions[scene]();
