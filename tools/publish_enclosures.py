@@ -1,9 +1,11 @@
 """Lower paired causal presentations once, then publish an immutable replica."""
 import argparse
+from contextlib import ExitStack
 from collections import Counter
 import math
 from pathlib import Path
 import resource
+import struct
 import time
 
 import torch
@@ -57,6 +59,28 @@ def lower(config, rank, source, out):
         rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
 
 
+def prestage(args):
+    """Collect unique acquisition products, then use the regular dataset service."""
+    from src.dnn.modules.tensor_fabric import Fabric
+
+    fabric = Fabric(args.links,args.port,args.rank)
+    start = time.perf_counter()
+    strip = 512 << 10
+    for name in ("lower-{}.json","directory-{}.bin","events-{}.bin"):
+        files = [args.output/name.format(i) for i in range(fabric.size)]
+        path = files[args.rank]
+        lengths = [struct.unpack("<Q",p)[0] for p in fabric.distribute(struct.pack("<Q",path.stat().st_size),8)]
+        with ExitStack() as scope:
+            source = scope.enter_context(path.open("rb"))
+            others = {i:scope.enter_context(atomic_binary_publication(p))
+                      for i,p in enumerate(files) if i != args.rank}
+            for offset in range(0,max(lengths),strip):
+                for i,data in enumerate(fabric.distribute(source.read(strip),strip)):
+                    if i != args.rank and offset < lengths[i]:
+                        others[i].write(data[:lengths[i]-offset])
+        print(name,round(time.perf_counter()-start,2),fabric.counters(),flush=True)
+
+
 def publish(config, out):
     ranks = range(config["capture"]["workers"])
     views = {v:Counter() for v in config["views"]}
@@ -90,10 +114,15 @@ def main():
     parser.add_argument("output",type=Path)
     parser.add_argument("--rank",type=int)
     parser.add_argument("--source",type=Path)
+    parser.add_argument("--links",type=Path)
+    parser.add_argument("--port",type=int)
     args = parser.parse_args()
     config = load_configuration(args.config).values
     torch.set_num_threads(1)
-    if args.rank is None:
+    if args.links is not None:
+        prestage(args)
+        publish(config,args.output)
+    elif args.rank is None:
         publish(config,args.output)
     else:
         lower(config,args.rank,args.source,args.output)

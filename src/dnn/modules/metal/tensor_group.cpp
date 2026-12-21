@@ -212,6 +212,26 @@ public:
     }
     int rank() override {return rank_;}
     int size() override {return count_;}
+    // Stage one immutable shard per producer, in bounded strips, over the
+    // outward half of the same trees. Used only before MLX dispatch.
+    nb::bytes distribute(nb::bytes input, size_t width) {
+        std::vector<float> buffer(width*count_/sizeof(float));
+        std::memcpy(buffer.data()+rank_*(width/sizeof(float)),input.c_str(),input.size());
+        {
+            nb::gil_scoped_release unlock;
+            size_t words=width/sizeof(float);
+            for(auto& s: stages) {
+                for(size_t i=0;i<links.size();++i) {
+                    auto& t=links[i];
+                    t.up.reset(); t.down.reset();
+                    for(int k:s.incoming[i]) t.up.add(buffer.data()+k*words,words);
+                    for(int k:s.outgoing[i]) t.down.add(buffer.data()+k*words,words);
+                }
+                exchange();
+            }
+        }
+        return nb::bytes(buffer.data(),width*count_);
+    }
     mx::Stream communication_stream(mx::StreamOrDevice s) override {
         return mx::to_stream(s,mx::Device::cpu);
     }
@@ -250,5 +270,9 @@ NB_MODULE(_tensor_group, m) {
     },nb::call_guard<nb::gil_scoped_release>());
     m.def("counters", [](const ds::Group& group) {
         return static_cast<TensorGroup*>(group.raw_group().get())->metrics();
+    });
+    m.def("distribute", [](const ds::Group& group, nb::bytes data, size_t width) {
+        if(width%sizeof(float) || width<data.size()) throw std::invalid_argument("invalid strip");
+        return static_cast<TensorGroup*>(group.raw_group().get())->distribute(data,width);
     });
 }
