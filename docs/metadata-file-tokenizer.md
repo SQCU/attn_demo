@@ -313,6 +313,13 @@ Omit `--core` to build the separate JPEG adapter. Source-specific sampled
 field analysis and synthesis use the existing tensor transforms. These do
 not participate in the canonical byte grammar.
 
+The [reproduction](../reports/2026-12-21-closure-bytes.md#how-to-reproduce-the-observations)
+also shows how to provide an independently parsed span table. The [MP4
+sample ranges](../cmux-assets/main/closure-atlas/bytes/01/track/spans.tsv)
+and [LLVM spans](../cmux-assets/main/closure-atlas/bytes/llvm/spans.tsv)
+use exactly the same format. A receiver can recover the original
+physical order with `decode --spans` and the standalone publication alone.
+
 ```python
 from src.data.header import (
     Assembly, ReleaseReader, ReleaseWriter, analyze_file, decode_tokens,

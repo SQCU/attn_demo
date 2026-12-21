@@ -325,6 +325,12 @@ prior, cuts, addressability and population.
 
 ## How to reproduce the observations
 
+The [recorded reproduction](../cmux-assets/main/closure-atlas/bytes/replay/reproduce.txt)
+ran the following commands on M6v11 at `747ac256`, including fresh core
+and JPEG builds. It regenerated both span tables, the Aphelion byte costs
+and the first-level RGB and PCM digest. The receipt shortens the temporary
+directory and home directory to `$work` and `$HOME`.
+
 Start in `attn_demo`. The [build script](../tools/build_enclosure.sh)
 uses a C++20 compiler, Python development headers and pybind11 headers.
 The following pipe needs no source adapter.
@@ -380,7 +386,9 @@ clang++ -O3 -std=c++20 -I"$LLVM/include" -L"$LLVM/lib" \
 ```
 
 The next commands include field analysis and synthesis. Use the media
-runtime with its existing tensor and playback dependencies. Building
+runtime with its existing tensor and playback dependencies. If these
+live in an additional site directory, append it to `PYTHONPATH` here.
+The recorded run included the M6 vendor directory at this step. Building
 without `--core` also builds the JPEG adapter. The level comparison
 operates directly on the resulting CL2 bytes.
 
