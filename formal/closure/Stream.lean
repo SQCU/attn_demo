@@ -69,7 +69,9 @@ theorem future_independent (s : S) (past left right : List Packet) :
     unfold canonicalBytes
     rw [append_publications,← List.append_assoc,List.append_assoc initial]
     exact List.take_left
-  have len : initial.length = 3 + (emitted policy s past).length := by simp [initial]
+  have len : initial.length = 3 + (emitted policy s past).length := by
+    simp [initial]
+    omega
   dsimp only
   rw [← len, committed left, committed right]
 
