@@ -162,8 +162,11 @@ For each maximal occupied run in order, let `free=N-next-left`.
 No binary mask, dense coordinate list or token per absent site is made.
 For $r$ runs, placement uses at most $1+2r$ integers. A fully occupied
 interval costs one count, as does the empty subset of a nonempty interval.
-A change or occupancy marker always conveys a real distinction. An
-unoccupied section never gets a body record.
+An unoccupied section never gets a body record. A count can repeat a
+fact already known from the enclosing support. If an occupied section
+has capacity one, `K=1` is forced, and CL2 still writes `01`. The
+[bytecode examples](../reports/2026-12-21-closure-bytes.md#can-a-canonical-stream-repeat-an-already-known-fact)
+identify the exact offsets.
 
 ### Values
 

@@ -39,7 +39,12 @@ ordered sections. No reader can infer unseen bands by inspecting a value.
 Fill these out per **observation**, even when several rows use the same
 file type. The table records the intended coverage and the present boundary.
 “Open” means the named operation still needs a representation or evidence.
-A demonstrated spelling does not certify minimum bit length.
+Record the [canonicity evidence](../reports/2026-12-21-closure-bytes.md#what-counts-as-evidence-of-canonicity)
+for each observation and release history. Give the number of equivalent
+presentations compared, classes split across spellings, distinct classes
+merged, inverse errors and replay errors. Count forced metadata and value
+fields separately. Mark unexamined cases as such. A demonstrated spelling
+does not certify minimum bit length.
 
 ## Operand inventory
 
@@ -280,6 +285,11 @@ sparse pairs and independent fragmentations. A later publication can
 extend a known observation without changing its previous bytes. The
 [suspended questions](../cmux-assets/main/closure-atlas/bytes/steps.tsv)
 are visible before each header, support or value byte.
+
+**Counterexample to complete omission** · Once the sole site in a section
+is known to be occupied, CL2 still emits its count. The [two program
+traces](../reports/2026-12-21-closure-bytes.md#can-a-canonical-stream-repeat-an-already-known-fact)
+locate the repeated decision in the wire.
 
 **Open** · Ownership of conflicting overlapping revisions, unannounced
 geometry changes, arbitrary refits across a support crossing the arrival

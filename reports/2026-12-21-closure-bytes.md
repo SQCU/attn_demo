@@ -10,6 +10,77 @@ the set before the values.
 
 [![Byte viewer at the first body value](../cmux-assets/main/closure-atlas/bytes/views/support.png)](../cmux-assets/main/closure-atlas/bytes/index.html#wire)
 
+## What counts as evidence of canonicity
+
+**Report the number of distinct byte strings per declared observation and
+the number of distinct observations per byte string. Both must be one.**
+Fix the grammar, shared prior, parser's closure declaration and ordered
+release boundaries in time and resolution. Specify independently which
+source differences the receiver must recover. Two presentations belong
+to the same class when they promise the same observable facts at each cut
+and the same future obligations. For example, reversing unordered pairs
+preserves that class. Changing a required program counter mapping changes it.
+
+For this fixed contract $A$, write $x\sim_A y$ for that equivalence.
+The requirement on the encoder is
+
+$$
+E_A(x)=E_A(y)\quad\Longleftrightarrow\quad x\sim_A y.
+$$
+
+Count **splits** (one class, multiple spellings) and **merges** (one
+spelling, multiple classes) per operand, history and transformation.
+Give the number of classes with multiple presentations actually compared.
+Check the inverse against the promised observation independently. Check
+that decoding and writing each admitted stream again reproduces its bytes.
+A writer that preserves every incidental input ordering can pass this last
+check while splitting a single class. The [uniqueness argument](../docs/metadata-file-tokenizer.md#canonicality-and-continuation)
+starts with a normalized declaration. Each parser must justify how its
+source presentations produce that declaration.
+
+| Question | Evidence in this collection | Scope of the result |
+|---|---|---|
+| Do equivalent presentations converge? | [Two physical inputs](#which-permutations-disappear) reverse metadata and body pairs together. One class, one spelling, zero splits. | One paired permutation case. Independent swaps and other operand classes need their own comparisons. |
+| Do required distinctions survive? | [Absence and measured zero](#three-different-meanings-of-no-value) share 97 header bytes. Two distinct bodies decode to two distinct observations. | Zero merges for this pair. Pending input is a separate receiver state. |
+| Does the wire replay? | [315 of 315 releases](#arrival-is-distinct-from-transport) recovered RGB and PCM and repeated the publication. All 30 histories closed. | Ten movies under three schedules. These are inverse and replay observations. They give no additional permutation cases. |
+| What is known before a value? | [Both program traces](../cmux-assets/main/closure-atlas/bytes/operands/ports.tsv) have five paths known and five values pending at the support cut. The [meter](#before-the-next-byte) settles header edit support at byte count 34, its header at 95 and all four addresses at 101, before any readings. | Count values received before their address or prerequisites are known, separately for the header and body. |
+| Do local omissions preserve the requested support and values? | [Section comparisons](../cmux-assets/main/closure-atlas/bytes/01/occupancy.tsv) across ten scenes found zero missing, invented or changed entries in 120 JPEG, 100 appearance, 280 motion and 110 audio section rows. | [Compare the decoded selections](../tools/closure_atlas/relations.py) with the requested projections and with one another on their intersection. This checks what survived. Forced fields require the separate audit below. |
+| Does a cut recover the requested facts? | [110 of 110 film stages](../cmux-assets/main/closure-atlas/bytes/scenes.tsv) matched the expected rows. The two publication choices agreed on RGB and PCM at [40 of 40 paired cuts](#what-a-cut-discloses). | Report missing, invented and changed facts separately from early disclosure. Whole publication reveals fine occupancy before coarse values. |
+| Does transport change replay? | [One-byte and 31-byte reads](../cmux-assets/main/closure-atlas/bytes/journals/live.tsv) yielded the same digest of the 1,465 event keys within each of three journal schedules. | A fragmentation comparison keeps the published bytes fixed. It cannot establish independence from a future release. |
+| Do the two neighborhoods differ? | In [by-level film edits](#neighborhoods), 2,030,670 of 201,559,988 aligned retained sites kept the enclosure key while the three-byte suffix changed. | Compare the actual operands before hashing. Count agreement of both, either alone and neither. Record common prefix length separately. |
+
+For a live source, also compare continuations with identical admitted
+history through release $i$ and different futures. All bytes committed
+through $i$ must agree. Varying transport fragments must preserve the
+receiver state at the same byte offset. Changing the release schedule
+defines another $A$. Compare the promised observations at shared cuts.
+For every failure give the input pair, release, first differing byte or
+first disputed address, and the question pending at the receiver.
+
+### Can a canonical stream repeat an already known fact?
+
+Yes. Audit metadata and values separately. For each emitted semantic
+field, ask which two answers a receiver with the **preceding** bytes
+could still legally need to distinguish. Count forced fields separately
+from missing exceptions and from framing. A forced field has only one
+legal answer. A zero octet alone tells us nothing about this.
+
+The [implicit program](../cmux-assets/main/closure-atlas/bytes/operands/implicit.wire)
+at offsets 74–79 and [shuffled program](../cmux-assets/main/closure-atlas/bytes/operands/shuffled.wire)
+at 84–89 both contain `03 01 02 02 00 01`. Offsets start at zero.
+The [declared tree](../src/data/enclosure_files.py) has three sections
+of capacities 1, 2 and 4. The `03` declares all three occupied. The
+[reader](../src/data/enclosure_fields.h) requires each occupied section
+to be nonempty. The first section therefore has exactly one occupied
+site before the receiver reads `01` at offset 75 or 85.
+
+That is **one forced count in each of these two traces**. The
+[CL2 support rule](../src/data/enclosure_changes.h) requires a count
+for every positive extent. Deleting the byte from an existing stream
+would break the reader. The evidence establishes a counterexample to
+omission of every entailed decision even with unique, reversible bytes.
+It gives no estimate of how often this occurs in other operands.
+
 ## What crosses the boundary
 
 The source parser hands over a header, a declared closure and sparse
@@ -189,7 +260,7 @@ analyzes only the material released on that call. All counts below include
 stream close. The [arrival ledger](../cmux-assets/main/closure-atlas/bytes/histories.tsv) includes the actual
 lengths' extrema, byte totals, inverse equality and close state.
 
-| Availability per movie | Actual lengths in pictures | Exact canonical releases | Header bytes | Stream bytes |
+| Availability per movie | Actual lengths in pictures | Exact inverse and replay | Header bytes | Stream bytes |
 |---|---:|---:|---:|---:|
 | Whole | 144 | 10 / 10 | 3,260 | 1,338,641,165 |
 | Long intervals | 63–81 | 20 / 20 | 4,554 | 1,206,228,571 |
