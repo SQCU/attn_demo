@@ -44,7 +44,7 @@ theorem layouts_read {ids : List Nat} {w t : Tape} {zs : List MetadataLayout} :
     obtain ⟨bound,rfl⟩ := extent_iff.mp ⟨a,b,c⟩
     exact ⟨⟨bound,d⟩,rfl,rfl⟩
   · rintro ⟨⟨bound,valid⟩,rfl,rfl⟩
-    obtain ⟨a,b,c⟩ := extent_iff.mpr (b:=z.2.1) ⟨bound,rfl⟩
+    obtain ⟨a,b,c⟩ := (extent_iff (b:=z.2.1)).mpr ⟨bound,rfl⟩
     exact ⟨_,_,⟨a,rfl⟩,rfl,b,c,valid,rfl⟩
 
 theorem changes_read {zs : List MetadataLayout} {w t : Tape} {xs : List Field} :
