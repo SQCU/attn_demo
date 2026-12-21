@@ -7,6 +7,7 @@ import mlx.core as mx
 from mlx.utils import tree_flatten, tree_unflatten
 
 from .packed_stream_transformer import partitioned
+from .stream_sphere import WeightSphere
 
 
 @mx.compile
@@ -39,13 +40,23 @@ class ShardAdam:
         self.cfg = runtime.config["training"]
         self.model,self.grid = runtime.model,runtime.grid
         self.parts = self.grid.sequences
-        self.scale = {f"blocks.{i}.ff.{name}.weight":block.ff[name].scale
-                      for i,block in enumerate(self.model.blocks) for name in ("gate","up","down")}
+        self.sphere = WeightSphere(self.model)
+        self.scale = self.sphere.scale
         self.path = output/"optimizer"
         self.path.mkdir(exist_ok=True)
         self.state = {}
         self.pending = {}
         self.buckets = ["tables","memory","ffn","attention","other"]
+        self.initial = self.sphere.initialize(self.grid,self._remember)
+
+    def _local(self, p):
+        chunk = (p.size+self.parts-1)//self.parts
+        start = self.grid.sequence*chunk
+        local = p.reshape(-1)[start:start+chunk]
+        return mx.pad(local,(0,chunk-local.size)) if local.size<chunk else local
+
+    def _remember(self, path, p):
+        self._write(path,(self._local(p),))
 
     def accept(self, path, summed):
         flat = summed.reshape(-1)
@@ -67,13 +78,16 @@ class ShardAdam:
         squares = self.grid.global_group.combine(mx.stack(list(grouped.values())))
         return {name:math.sqrt(x) for name,x in zip(grouped,squares.tolist())}
 
-    def _read(self, step, path, local):
-        if step == 1:
-            return local,mx.zeros_like(local),mx.zeros_like(local)
+    def _read(self, step, path):
         if self.cfg["optimizer_store"] == "safetensors":
             record = mx.load(str(self.path/(path+".safetensors")))
-            return record["param"],record["mean"],record["variance"]
-        return self.state.pop(path)
+            values = tuple(record[k] for k in ("param","mean","variance") if k in record)
+        else:
+            values = self.state.pop(path)
+        if step==1:
+            p, = values
+            return p,mx.zeros_like(p),mx.zeros_like(p)
+        return values
 
     def _write(self, path, values):
         if self.cfg["optimizer_store"] == "safetensors":
@@ -98,24 +112,22 @@ class ShardAdam:
         size = 0
         for k,w in tree_flatten(self.model.trainable_parameters()):
             grad = self.pending.pop(k)
-            a = self.grid.sequence*grad.size
             scale = self.scale.get(k,1.)
-            local = w.reshape(-1)[a:a+grad.size].astype(mx.float32)*scale
-            if local.size<grad.size:
-                local = mx.pad(local,(0,grad.size-local.size))
-            values = self._read(step,k,local)
+            values = self._read(step,k)
             rate = factor*cfg["memory_lr" if k.endswith(".rows") else "lr"]
             decay = cfg["weight_decay"] if w.ndim>1 else 0.
-            result = _adam(*values,grad,clip,rate,b1,b2,c1,c2,decay)
-            new = (result[0]/scale).astype(w.dtype).astype(mx.float32)
-            deltas[k] = mx.sum(mx.square(new*scale-local))
-            flat = self.grid.replicas.gather(new)
-            weights[k] = flat[:w.size].reshape(w.shape).astype(w.dtype)
+            p,m,v = _adam(*values,grad,clip,rate,b1,b2,c1,c2,decay)
+            merged = self.grid.replicas.gather(p)[:w.size].reshape(w.shape)
+            unit,weights[k] = self.sphere.project(k,merged,w.dtype)
+            result = self._local(unit),m,v
+            diff = self._local(weights[k]).astype(mx.float32)-self._local(w).astype(mx.float32)
+            deltas[k] = mx.sum(mx.square(diff*scale))
             mx.eval(weights[k],deltas[k],result)
             self._write(k,result)
             size += sum(v.nbytes for v in result)
         self.model.update(tree_unflatten(list(weights.items())))
         steps = self._norms(deltas)
         return dict(gradient_l2=norm,gradient_by_group=norms,clip_multiplier=clip,
+                    sphere=self.sphere.measure(self.grid),
                     delta_l2=math.hypot(*steps.values()),delta_by_group=steps,
                     lr=cfg["lr"]*factor,memory_lr=cfg["memory_lr"]*factor,optimizer_bytes=size)

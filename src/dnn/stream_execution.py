@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 import mlx.core as mx
 import mlx.nn as nn
+from mlx.utils import tree_flatten, tree_unflatten
 import torch
 
 from src.data.dataset_service import cpu_tensor_byte_view, dataset_client_metrics
@@ -19,6 +20,7 @@ from src.data.header import LIVE_VOCABULARY
 from src.dnn.modules.stream_engram import configured_allocation
 from src.dnn.modules.packed_stream_transformer import StreamGPT
 from src.dnn.modules.tensor_fabric import TensorGrid
+from src.dnn.modules.stream_sphere import WeightSphere
 
 
 class Inputs(NamedTuple):
@@ -99,6 +101,19 @@ class Execution:
     def read(self, spans):
         return present(self.corpus.pack(spans))
 
+    def restore(self, checkpoint):
+        """The first sequence owns one checkpoint file per feature rank."""
+        grid = self.grid
+        path = checkpoint/f"feature-{grid.features.rank}.safetensors"
+        source = mx.load(str(path)) if grid.sequence==0 else {}
+        updated = []
+        for key,local in tree_flatten(self.model.trainable_parameters()):
+            part = source.pop(key) if grid.sequence==0 else mx.zeros_like(local)
+            value = grid.replicas.combine(part).astype(local.dtype)
+            mx.eval(value)
+            updated.append((key,value))
+        self.model.update(tree_unflatten(updated))
+
     def observations(self, lengths):
         group = self.grid.sequence
         windows = []
@@ -139,6 +154,7 @@ def profile(runtime, out):
     """Trace the first FFN on its own real post-attention residual stream."""
     from src.artifact_publication import write_json_atomic
     model,grid = runtime.model,runtime.grid
+    initial = WeightSphere(model).initialize(grid)
     cfg,ev = runtime.config["model"],runtime.config["evaluation"]
     block = model.blocks[0]
     ff = block.ff
@@ -199,5 +215,5 @@ def profile(runtime, out):
         del logits,loss,gates
     result = runtime.receipt()
     if grid.rank==0:
-        result.update(timings=measured,config=runtime.config)
+        result.update(timings=measured,config=runtime.config,sphere=initial)
     write_json_atomic(Path(out)/f"profile-{grid.rank}.json",result)

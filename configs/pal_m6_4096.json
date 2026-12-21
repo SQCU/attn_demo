@@ -6,6 +6,6 @@
     "window_anchors":{"any":8,"P":1,"S":1,"T":1,"A":1,"query_I":2,"query_M":1,"query_A":1}
   },
   "training":{"updates":12, "document_count":320, "covers":2},
-  "evaluation":{"spans":[[4096],[1379,1191,887,639]],"wide_rows":6144,
+  "evaluation":{"spans":[[4096],[1379,1191,887,639]],"prefix_rows":2051,"wide_rows":6144,
                 "module_rows":[512,1024,2048,3072,4096,5120,6144,7168,8192]}
 }

@@ -131,11 +131,12 @@ class ConditionalMemory(nn.Module):
         self.key_norm = nn.RMSNorm(h)
         self.conv_norm = nn.RMSNorm(h)
         self.taps = mx.random.normal((4,h))*0.02
+        self.row_gain,self.tap_gain = cfg["memory_gains"]
 
     def __call__(self, x, indices, position, cache=None):
         # Enforce the same collective order even for different local hashes.
         e = self.rows[indices].reshape(x.shape[0],-1)
-        part = project(e,self.projection)
+        part = project(e*self.row_gain,self.projection)
         part, = mx.depends([part],[x])
         k,value = mx.split(self.fabric.combine(part),2,-1)
         similarity = mx.sum(self.query_norm(x)*self.key_norm(k),axis=-1,keepdims=True)
@@ -152,4 +153,4 @@ class ConditionalMemory(nn.Module):
             if distance < y.shape[0]:
                 past = mx.pad(y[:-distance],((distance,0),(0,0)))
                 z = z+mx.where(position[:,None]>=distance,past[-x.shape[0]:],0)*self.taps[i]
-        return x+v+nn.silu(z),mx.mean(weight)
+        return x+v+nn.silu(z*self.tap_gain),mx.mean(weight)

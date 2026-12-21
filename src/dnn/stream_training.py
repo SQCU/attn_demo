@@ -115,6 +115,13 @@ def _evaluate(runtime, batches):
     return report
 
 
+def windows(runtime, source, step):
+    cfg,grid = runtime.config["training"],runtime.grid
+    count = distribute(cfg["document_count"],grid.sequences)[grid.sequence]
+    return [source.sample(runtime.seed+(step*cfg["covers"]+j)*grid.sequences+grid.sequence,
+                          count,cfg["rows_per_partition"]) for j in range(cfg["covers"])]
+
+
 def train(runtime, output: Path):
     grid = runtime.grid
     config = runtime.config
@@ -124,12 +131,8 @@ def train(runtime, output: Path):
     mix = config["corpus"]["window_anchors"]
     training = WindowSampler(runtime.corpus,runtime.train,mix)
     held = WindowSampler(runtime.corpus,runtime.held,mix)
-    count = distribute(cfg["document_count"],grid.sequences)[grid.sequence]
     optimizer = ShardAdam(runtime,output)
-    def windows(source, step):
-        return [source.sample(runtime.seed+(step*cfg["covers"]+j)*grid.sequences+grid.sequence,
-                              count,cfg["rows_per_partition"]) for j in range(cfg["covers"])]
-    validation = [runtime.read(spans) for spans in windows(held,0)]
+    validation = [runtime.read(spans) for spans in windows(runtime,held,0)]
     curve = []
     def report(step):
         metrics = _evaluate(runtime,validation)
@@ -146,7 +149,7 @@ def train(runtime, output: Path):
     for step in range(1,cfg["updates"]+1):
         grid.barrier()
         start = time.perf_counter()
-        spans = windows(training,step)
+        spans = windows(runtime,training,step)
         work = sum(product_work(config["model"],runtime.arm,[s.length for s in cover],1)
                    for cover in spans)
         batches = [runtime.read(s) for s in spans]
@@ -173,7 +176,7 @@ def train(runtime, output: Path):
             report(step)
         receipt = runtime.receipt()
         if not grid.rank:
-            receipt.update(config=config,updates=times,curve=curve,
+            receipt.update(config=config,updates=times,curve=curve,initial_sphere=optimizer.initial,
                            train_episodes=[d.episode for d in runtime.train],
                            held_episodes=[d.episode for d in runtime.held])
         write_json_atomic(output/f"train-{grid.rank}.json",receipt)
