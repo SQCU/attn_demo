@@ -69,6 +69,7 @@ struct Cursor {
   U questions = 0, forced = 0, bits = 0;
   std::array<U,5> header_counts{};  // fields, changed, octets, edits, resized
   U section = 0, trace_limit = 0;
+  bool trace_last = false;
   std::vector<std::tuple<U,U,U,U,I>> trace;
   U begin = 0, size = 0;
   unsigned width = 0, choices = 0, offset = 0;

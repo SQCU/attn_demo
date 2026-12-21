@@ -175,6 +175,7 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
     .def_readwrite("trace_limit",&Session::trace_limit)
+    .def_readwrite("trace_last",&Session::trace_last)
     .def_readonly("trace",&Session::trace)
     .def_readonly("header_counts",&Session::header_counts)
     .def_readonly("answer",&Session::answer)

@@ -110,9 +110,10 @@ def native():
 
 class EnclosureReader:
     """The generator describes the observation. Native sections run without the GIL."""
-    def __init__(self, grammar, trace=0, *, retain=True):
+    def __init__(self, grammar, trace=0, *, retain=True, trace_last=False):
         self.grammar = grammar
         self._trace = trace
+        self._trace_last = trace_last
         self._retain = retain
         self.question = self.result = self._io = None
         self.cuts = []
@@ -123,6 +124,7 @@ class EnclosureReader:
         if self._io is None:
             self._io = native().Session(source is not None,self._retain)
             self._io.trace_limit = self._trace
+            self._io.trace_last = self._trace_last
             if source is not None:
                 self._lookup = _Lookup(source)
             self._resume()

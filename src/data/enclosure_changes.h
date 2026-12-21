@@ -48,6 +48,7 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
              List& live, bool required = false, Body enter = {}) {
   const U weight = alternatives.size();
   U i = 0, j = 0;
+  U last_start = 0, last_stop = 0;
   while (i < limit && weight) {
     const U first_digit = io.id_count;
     const U remaining = limit-i;
@@ -85,6 +86,10 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
     Entry event{i+gap,alternatives.at(alt)};
     if (role == Value && j < io.trace_limit)
       io.trace.emplace_back(io.section,first_digit,io.id_count,event.site,event.value);
+    if (role == Value && io.trace_last) {
+      last_start = first_digit;
+      last_stop = io.id_count;
+    }
     if (!io.writing) live.push_back(event);
     if constexpr (!std::is_same_v<Body,Flat>) co_await enter(event);
     i = event.site+1;
@@ -92,6 +97,10 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
   }
   if ((required && !j) || j != live.size())
     throw invalid_argument("unused or contradictory source facts");
+  // The optional seal is outside this span. The last occupied value
+  // may be separated from it by an arbitrarily long inherited suffix.
+  if (role == Value && io.trace_last && j > io.trace_limit)
+    io.trace.emplace_back(io.section,last_start,last_stop,live.back().site,live.back().value);
 }
 
 inline Flow override_field(Cursor& io, const Bytes& inherited, Bytes& field, U max_size) {

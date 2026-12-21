@@ -24,7 +24,7 @@ def table(file):
 
 
 def event_rows(doc,read,ids,offset=0):
-    """One committed value per occupied section, in the actual tape's coordinates."""
+    """Committed endpoints of occupied sections, in the actual tape's coordinates."""
     for event,name in coefficient_events(doc,read):
         start,stop = event.start-int(offset>0),event.stop-int(offset>0)
         yield (event.section,start+offset,stop+offset,event.site,
@@ -36,7 +36,7 @@ def still(src,dest):
     doc = decode_tokens(ids)
     decoded = doc.render()
     dest.with_suffix(".jpg").write_bytes(decoded)
-    written = doc.encode(trace=1)
+    written = doc.encode(trace=1,trace_last=True)
     header = written.cuts[0]
     levels = ["dc","two","four"]
     with dest.with_suffix(".jpeg.tsv").open("w") as f:
@@ -67,7 +67,7 @@ def still(src,dest):
 
 
 def movie(src,dest):
-    rx,tx = ReleaseReader(trace=1),ReleaseWriter()
+    rx,tx = ReleaseReader(trace=1,trace_last=True),ReleaseWriter()
     raw,again = sha256(),sha256()
     rgb_hash,pcm_hash = sha256(),sha256()
     count = instants = ids = wire = header_digits = 0

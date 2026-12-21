@@ -22,8 +22,8 @@ class Description(NamedTuple):
     fields: tuple[bytes,...]
     payload: tuple | bytes | dict
 
-    def encode(self,*,trace=0):
-        return file_reader(trace=trace).write(self)
+    def encode(self,*,trace=0,trace_last=False):
+        return file_reader(trace=trace,trace_last=trace_last).write(self)
 
     def render(self):
         return synthesize_file(self)
@@ -157,9 +157,9 @@ def file_grammar(prior=None):
     return Description(kind,layout,fields,payload)
 
 
-def file_reader(prior=None,*,trace=0,retain=True):
+def file_reader(prior=None,*,trace=0,retain=True,trace_last=False):
     """Set retain=False for an inverse that keeps positions without copying spellings."""
-    return EnclosureReader(file_grammar(prior),trace,retain=retain)
+    return EnclosureReader(file_grammar(prior),trace,retain=retain,trace_last=trace_last)
 
 
 def next_prior(doc):
@@ -191,9 +191,9 @@ class ReleaseWriter:
 
 class ReleaseReader:
     """Consume any transport fragments. Yield only complete releases."""
-    def __init__(self,*,trace=0):
-        self.trace = trace
-        self.current = file_reader(Prior(),retain=False,trace=trace)
+    def __init__(self,*,trace=0,trace_last=False):
+        self.observation = dict(retain=False,trace=trace,trace_last=trace_last)
+        self.current = file_reader(Prior(),**self.observation)
         self.started = False
 
     def _feed(self,data,wire):
@@ -213,7 +213,7 @@ class ReleaseReader:
                 if isinstance(doc,Close):
                     self.current = None
                 else:
-                    self.current = file_reader(next_prior(doc),retain=False,trace=self.trace)
+                    self.current = file_reader(next_prior(doc),**self.observation)
                     yield doc
 
     def consume(self,ids):
