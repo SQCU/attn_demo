@@ -45,8 +45,5 @@ struct Session : Cursor {
     };
     co_await changes(*this,Route,shape.size(),{1,0},occupied,false,enter);
   }
-  Flow flat(U count, Alternatives a) {
-    co_await changes(*this,Value,count,a,rows.front()->entries);
-  }
 };
 }  // namespace enclosure

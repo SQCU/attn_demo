@@ -6,9 +6,7 @@ same continuation. The guest host lives in src.data.live_guest.
 """
 from __future__ import annotations
 
-from array import array
 from bisect import bisect_left, bisect_right
-from struct import Struct
 from typing import NamedTuple
 
 LIVE_BOS = 1024
@@ -73,16 +71,11 @@ def _layer_domains(layer, inputs):
                                                (layer.operation, 1, layer.bias)))
 
 
-def site_rank(cursor, start, offset):
-    """One distinction chooses the next changed site and its alternative."""
-    return start+offset+1-cursor
-
-
 def _offer(sites, stop):
     """Rank the exceptional alternatives. Each site gives start, offset, end."""
     u = 0
     for start, offset, end in sites:
-        yield site_rank(u, start, offset)
+        yield start+offset+1-u
         u = end
     if u < stop:
         yield 0
@@ -306,32 +299,6 @@ def _prism_pass(n, fine, g, coarse):
     return tuple(result)
 
 
-class _Bindings:
-    """Four uint16s per next question. Avoid one Python tuple per digit."""
-    row = Struct("<4H")
-
-    def __init__(self, initial):
-        self.buffer = array("H")
-        for record in initial:
-            self.append(record)
-
-    def append(self, record):
-        self.buffer.extend(record)
-
-    def __len__(self):
-        return len(self.buffer)//4
-
-    def __getitem__(self, index):
-        if isinstance(index,slice):
-            return [self[i] for i in range(*index.indices(len(self)))]
-        if index >= len(self):
-            raise IndexError(index)
-        return self.row.unpack_from(self.buffer,8*index)
-
-    def __eq__(self, other):
-        return self.buffer == other.buffer
-
-
 class LiveReader:
     """Resumable program and publication frontier. Start is input-only.
 
@@ -353,10 +320,6 @@ class LiveReader:
         self.pending = None
         self.program = self._program()
         self._resume(None)
-        if profile in ("volume","enclosure"):
-            self.tokens = array("H",self.tokens)
-            self.features = _Bindings(self.features)
-            self.peers = array("h",self.peers)
 
     def _guest(self):
         from src.data.live_guest.av_stage import Guest

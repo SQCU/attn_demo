@@ -1,8 +1,9 @@
 """Display the bidirectional walks in docs/metadata-bidirectional-ocaml.md."""
 from functools import partial
+from struct import pack
 
 from src.data.header import (
-    Alphabet, EnclosureReader, changes, instructions, records, sibling_facts, siblings,
+    EnclosureReader, analyze_file, decode_tokens, instructions, records, sibling_facts, siblings,
 )
 from src.data.live_guest.wire import Op, Step, Program
 from tools.enclosure_observe import observe
@@ -37,8 +38,13 @@ def main():
     guest = Program(-7,9,tree)
     observe(guest.implicit(),"in01")
     observe(guest.explicit(),"ex01")
-    walk("joint next site and value", partial(changes,(),10**9,Alphabet(127,128),label="value"),
-         {0:3,1:-1,5:-2,6:1})
+    data = b"".join(pack("<Qq",j,v) for j,v in ((0,3),(1,-1),(5,-2),(6,1)))
+    doc = analyze_file(data,"coefficients",sites=10**9)
+    encoded = doc.encode()
+    body = encoded.tokens[encoded.cuts[0].ids:]
+    print("one billion sites, joint body digits",list(body),
+          "exact",decode_tokens(encoded.tokens).render()==data)
+    observe(data,"coefficients",sites=10**9)
 
 
 if __name__ == "__main__":

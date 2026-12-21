@@ -12,7 +12,7 @@ from .live_program import LIVE_BOS
 from .live_guest.wire import MAX_DEPTH, Program, parse, explicit_layout
 
 
-FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video")
+FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients")
 VARIABLE = (1<<32)-1
 
 
@@ -66,6 +66,8 @@ def integer(x):
 
 def defaults(kind):
     match kind:
+        case "coefficients":
+            return bytes(8),number(127,8),number(128,8)
         case "jpeg":
             return (ORDER,)
         case "pcm" | "wav":
@@ -102,6 +104,11 @@ def file_grammar(prior=None):
     layout = yield Metadata((1,),base,(VARIABLE,) if kind == "jpeg" else ())
     fields = ()
     match kind:
+        case "coefficients":
+            extent,positive,negative = map(integer,layout)
+            if positive >= 1<<63 or negative > 1<<63:
+                raise ValueError("coefficient alphabet exceeds signed 64-bit values")
+            shape = ((extent,positive,negative),) if extent and positive+negative else ()
         case "in01" | "ex01":
             yield "header"
             rows = yield from instructions(MAX_DEPTH,path=(3,))
@@ -211,8 +218,14 @@ class ReleaseReader:
 
 
 def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
-                 height=0,width=0,lanes=3,frames=0,fps=50):
+                 height=0,width=0,lanes=3,frames=0,fps=50,
+                 sites=0,positive=127,negative=128):
     match kind:
+        case "coefficients":
+            layout = tuple(number(n,8) for n in (sites,positive,negative))
+            records = native().Relation(data)
+            body = (records,) if len(records) or (sites and positive+negative) else ()
+            return Description(kind,layout,(),body)
         case "in01" | "ex01":
             if data[:4] != kind.upper().encode():
                 raise ValueError("guest bytecode magic")
@@ -253,6 +266,8 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
 
 def synthesize_file(doc):
     match doc.kind:
+        case "coefficients":
+            return bytes(doc.payload[0].packed()) if doc.payload else b""
         case "in01" | "ex01":
             seed,ticks = doc.layout
             program = Program(int.from_bytes(seed,"little",signed=True),integer(ticks),doc.payload)

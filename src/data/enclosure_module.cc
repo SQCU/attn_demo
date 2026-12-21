@@ -113,10 +113,6 @@ PYBIND11_MODULE(_enclosure, m) {
       io.text = std::move(text);
       io.run(literal(io,n,io.text));
     },py::call_guard<Unlock>())
-    .def("sparse",[](Session& io, U n, U p, U m, Rows live){
-      io.rows = {std::move(live)};
-      io.run(io.flat(n,{p,m}));
-    },py::call_guard<Unlock>())
     .def("sections",[](Session& io, Shape shape, Sections rows){
       io.shape = std::move(shape);
       io.rows = std::move(rows);

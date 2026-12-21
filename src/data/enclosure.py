@@ -9,49 +9,29 @@ from array import array
 from itertools import combinations
 from typing import NamedTuple
 
-from .live_program import Cut, site_rank
+from .live_program import Cut
 from .live_guest.wire import Op, Step
 
 
 class Next(NamedTuple):
-    """Ordered remaining sites. Each permits the same finite alternatives.
-
-    None as the alternatives means entering a nested record. None as the
-    answer seals the suffix. The suffix may contain billions of sites.
-    """
+    """The optional next record of the OCaml grammar. None seals this scope."""
     first: int
     stop: int
-    alternatives: object = None
-
-    @property
-    def weight(self):
-        return 1 if self.alternatives is None else len(self.alternatives)
 
     def __len__(self):
-        return 1+(self.stop-self.first)*self.weight
+        return self.stop-self.first+1
 
-    def index(self, answer):
-        if answer is None:
-            return 0
-        site, value = answer
-        if not self.first <= site < self.stop:
-            raise ValueError("site outside the remaining enclosure")
-        alt = 0 if self.alternatives is None else self.alternatives.index(value)
-        return site_rank(self.first*self.weight,site*self.weight,alt)
+    def index(self, site):
+        return 0 if site is None else 1+range(self.first,self.stop).index(site)
 
     def __getitem__(self, rank):
-        if rank == 0:
-            return None
-        j,a = divmod(rank-1,self.weight)
-        return self.first+j, None if self.alternatives is None else self.alternatives[a]
+        return None if not rank else self.first+rank-1
 
 
 class Ask(NamedTuple):
     path: tuple
     domain: object
     label: str = "field"
-    parent: int = 0
-    role: int = 0
 
     def given(self, x):
         self.domain.index(x)
@@ -74,25 +54,18 @@ class _Lookup:
             j = next(self.open[q.path],None)
             if j is None or j+1 == q.domain.stop:
                 del self.open[q.path]
-            if j is None:
-                return None
-            return (j, None if q.domain.alternatives is None else data[j])
+            return j
         return data
 
 
-def changes(scope, limit, alternatives=None, enter=None, *, label="support", parent=0, role=0,
-            initial=None):
-    """The same traversal for records, fields, digits or joint site/value choices."""
-    out = {} if initial is None else initial
-    i = 0
+def changes(scope,limit,enter,*,label="support"):
+    """Structured records can pose further questions after choosing a site."""
+    out,i = {},0
     while i < limit:
-        answer = yield Ask(scope,Next(i,limit,alternatives),label,parent,role)
-        if answer is None:
+        j = yield Ask(scope,Next(i,limit),label)
+        if j is None:
             break
-        j,x = answer
-        if enter is not None:
-            x = yield from enter(scope+(j,),x)
-        out[j] = x
+        out[j] = yield from enter(scope+(j,))
         i = j+1
     return out
 
@@ -294,26 +267,25 @@ def siblings(high, route=None):
 
     child = range(4)
     a = yield known(Ask(("first",),child,"route"),"first")
-    b = yield known(Ask(("second",),child,"route",a),"second")
-    p = 4*a+b
-    pair = yield known(Ask(("pair",),tuple(combinations(child,2)),"route",p),"pair")
+    b = yield known(Ask(("second",),child,"route"),"second")
+    pair = yield known(Ask(("pair",),tuple(combinations(child,2)),"route"),"pair")
     yield "route"
     cells = {}
     for c in pair:
         path = a,b,c
-        cells[path] = yield Ask(("cells",path),range(16*high,16*high+16),"value",p,c)
+        cells[path] = yield Ask(("cells",path),range(16*high,16*high+16),"value")
     return sibling_facts(cells)
 
 
 def records(count):
     """A binary metadata override changes the interpretation of a two-bit value."""
-    def override(path, _):
+    def override(path):
         return (yield Ask(path,(1,),"layout"))
 
-    def record(path, _):
+    def record(path):
         fields = yield from changes(path+("fields",),1,enter=override,label="route")
         h = fields.get(0,0)
-        value = yield Ask(path+("value",),range(4*h,4*h+4),"value",h)
+        value = yield Ask(path+("value",),range(4*h,4*h+4),"value")
         return dict(fields=fields,value=value)
 
     return (yield from changes((),count,enter=record))
@@ -329,15 +301,14 @@ def instructions(depth_limit, *, arithmetic=False, path=()):
     for depth in range(depth_limit+1):
         children = []
         for p in level:
-            parent = int(rows[p//2].op) if depth else 0
             allowed = leaves if arithmetic and depth == depth_limit else ops
-            op = yield Ask(path+(p,0),allowed,"program",parent,p&1)
+            op = yield Ask(path+(p,0),allowed,"program")
             mask = arg = 0
             if op.fork:
                 masks = (3,) if arithmetic else ((0,) if depth == depth_limit else range(4))
-                mask = yield Ask(path+(p,2),masks,"route",int(op))
+                mask = yield Ask(path+(p,2),masks,"route")
             if op.immediate:
-                arg = yield Ask(path+(p,1),range(-32768,32768),"program",int(op),2)
+                arg = yield Ask(path+(p,1),range(-32768,32768),"program")
             rows[p] = Step(op,arg,mask)
             children.extend(rows[p].children(p))
         if not children:

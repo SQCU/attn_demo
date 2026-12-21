@@ -33,6 +33,9 @@ def summary(doc, encoded):
 
 
 def source_options(p):
+    p.add_argument("--sites",type=int,default=0)
+    p.add_argument("--positive",type=int,default=127)
+    p.add_argument("--negative",type=int,default=128)
     p.add_argument("--stride",type=int,default=1)
     p.add_argument("--channels",type=int,default=1)
     p.add_argument("--bits",type=int,default=16)
@@ -46,7 +49,8 @@ def source_options(p):
 
 def parameters(args):
     return {k:getattr(args,k) for k in (
-        "stride","channels","bits","rate","height","width","lanes","frames","fps")}
+        "stride","channels","bits","rate","height","width","lanes","frames","fps",
+        "sites","positive","negative")}
 
 
 def main():

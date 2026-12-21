@@ -86,7 +86,6 @@ from .live_program import LIVE_BOS, LIVE_VOCABULARY, LIVE_FIELDS, LiveReader
 from .enclosure import (
     Ask, Next, EnclosureReader, changes, sibling_facts, siblings, records, instructions,
 )
-from .sparse_enclosure import Alphabet
 from .enclosure_files import (
     Description, FilePrefix, file_reader, file_prefix, analyze_file, synthesize_file,
     tokenize, decode_tokens, detokenize, video_fields, ReleaseReader, ReleaseWriter,
@@ -484,7 +483,7 @@ if _with_triton:
 
 __all__ = [
     "Ask", "Next", "EnclosureReader", "changes", "siblings", "sibling_facts", "records",
-    "instructions", "Alphabet", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
+    "instructions", "Description", "FilePrefix", "file_reader", "file_prefix", "analyze_file",
     "synthesize_file", "tokenize", "decode_tokens", "detokenize", "video_fields",
     "restrict_file", "PCM", "Video", "wave_parts", "ReleaseReader", "ReleaseWriter",
     "LIVE_BOS", "LIVE_VOCABULARY", "LIVE_FIELDS", "LiveReader",
