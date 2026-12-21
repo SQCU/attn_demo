@@ -138,6 +138,11 @@ class Product(NamedTuple):
         return tuple(a.last-a.first for a in self.axes)+(len(self.components),self.channels)
 
     @property
+    def plane(self):
+        """Source offsets use the unsliced strides, even for a ragged tail."""
+        return self.family,self.instance,tuple(a.ends[-1] for a in self.axes)
+
+    @property
     def levels(self):
         return max(len(a.ends) for a in self.axes)
 
@@ -323,13 +328,20 @@ class Transfer:
                                       r if self.reading else None)
 
     def from_sparse(self,planes):
-        return tuple(s.frontier.import_rows(planes[s.ordinal],s.product.storage[:-2])
+        keys = dict.fromkeys(p.plane for p in self.plan.roots)
+        inputs = dict(zip(keys,planes,strict=True))
+        return tuple(s.frontier.import_rows(inputs[s.product.plane],s.product.plane[2])
                      for s in self.plan.sections)
 
     def to_sparse(self):
+        # Several disjoint roots may have different alphabets or support
+        # extents while addressing the very same strided source relation.
+        outputs = {}
         for p in self.plan.roots:
-            c = native().Collector()
+            if p.plane not in outputs:
+                outputs[p.plane] = native().Collector()
             for s,r in self.parts[p]:
                 if r:
-                    s.frontier.export_rows(r,p.storage[:-2],c)
+                    s.frontier.export_rows(r,p.plane[2],outputs[p.plane])
+        for c in outputs.values():
             yield c.finish()

@@ -180,17 +180,34 @@ def document_order(kind,layout,fields):
         case "in01" | "ex01":
             return program_order(MAX_DEPTH)
         case "pc01":
-            from .live_guest.prism import CHANNELS
+            from .live_guest.prism import LEVELS
             ticks = Axis.fixed("tick",integer(layout[0]))
-            field = Axis.fixed("operand",CHANNELS)
-            roots = (Product("P",(ticks,field),1,("command",),(127,128),1),)
-        case "coefficients" | "bytes" | "stack":
+            field = Axis.fixed("operand",len(LEVELS))
+            # A command may be absent. A present command has exactly the
+            # operand alphabet that the timed machine can execute.
+            roots = tuple(Product("P",(ticks,field._replace(first=f,stop=f+1)),1,
+                                  ("command",),(1,1) if f==2 else (limit,0),1)
+                          for f,limit in enumerate(LEVELS))
+        case "stack":
+            n,stride = map(integer,layout)
+            if not stride:
+                raise ValueError("a stack history needs a positive byte stride")
+            count,tail = divmod(n,stride)
+            t = Axis.fixed("snapshot",count+bool(tail))
+            b = Axis.fixed("byte",stride)
+            # Separate only the partial row. Earlier XOR transitions for
+            # the same byte precede their consumers in the product walk.
+            roots = ()
+            if count:
+                roots += (Product("stack",(t._replace(stop=count),b),1,("xor",),(127,128),1),)
+            if tail:
+                roots += (Product("stack",(t._replace(first=count),b._replace(stop=tail)),1,
+                                  ("xor",),(127,128),1),)
+        case "coefficients" | "bytes":
             n = integer(layout[0])
             bounds = tuple(map(integer,layout[1:])) if kind=="coefficients" else (127,128)
             if bounds[0]>=1<<63 or bounds[1]>1<<63:
                 raise ValueError("coefficient alphabet exceeds signed 64-bit values")
-            if kind=="stack" and not integer(layout[1]):
-                raise ValueError("a stack history needs a positive byte stride")
             roots = (Product(kind,(Axis.fixed("site",n),),1,("value",),bounds),) if n and sum(bounds) else ()
         case _:
             raise ValueError("literal data has no coefficient address")
@@ -376,8 +393,9 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
                 layout += (number(stride),)
             else:
                 stride = 0
-            body = (native().byte_changes(data,stride),) if data else ()
-            return Description(kind,layout,(),body)
+            planes = (native().byte_changes(data,stride),) if data else ()
+            header = kind,layout,()
+            return Description(*header,Transfer(document_order(*header)).from_sparse(planes))
         case _:
             raise ValueError(f"unsupported format {kind}")
 
@@ -411,7 +429,10 @@ def synthesize_file(doc):
         case "bytes" | "stack":
             stride = integer(doc.layout[1]) if doc.kind == "stack" else 0
             n = integer(doc.layout[0])
-            return native().restore_bytes(doc.payload[0],n,stride) if n else b""
+            if not n:
+                return b""
+            changes, = Transfer(doc.plan,doc.payload).to_sparse()
+            return native().restore_bytes(changes,n,stride)
         case _:
             raise ValueError(doc.kind)
 
@@ -486,9 +507,6 @@ def coefficient_events(doc,encoded):
         coords = dict(p.coordinates)
         if "port" in coords:
             coords["port"] = bin(coords["port"]+1)[3:] or "root"
-        if doc.kind=="stack":
-            t,b = divmod(coords["site"],integer(doc.layout[1]))
-            coords = dict(snapshot=t,byte=b)
         label = " ".join(f"{k} {v}" for k,v in coords.items())
         yield event,f"{p.family} {p.instance} {label} channel {p.channel} {p.component}"
 

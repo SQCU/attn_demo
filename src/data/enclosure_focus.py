@@ -75,9 +75,8 @@ def _requests(p,info,beam):
                               bin=tuple((i,i+1) for i in sorted(ranks)))
         case "stack":
             for frame,byte in beam.snapshots:
-                if 0<=byte<info:
-                    yield _region(p,site=tuple((j,j+1) for j in
-                        range(byte,min((frame+1)*info,p.axes[0].last),info)))
+                if 0<=byte<info and frame>=0:
+                    yield _region(p,snapshot=((0,frame+1),),byte=((byte,byte+1),))
         case "bytes":
             yield _region(p,site=beam.text)
 

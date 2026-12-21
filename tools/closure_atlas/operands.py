@@ -9,8 +9,9 @@ from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 
-from src.data.header import analyze_file, decode_tokens, engram_keys, file_prefix, file_reader
+from src.data.header import Beam, restrict_file, analyze_file, decode_tokens, engram_keys, file_prefix, file_reader
 from src.data.live_guest.score import Score, av
+from tools.enclosure_history import FRAME, STATE, capture
 from tools.enclosure_walk import example
 from .neighborhoods import table
 from .subjects import WIDTH, HEIGHT, HZ, RGB, PCM
@@ -33,10 +34,14 @@ def operands(root):
     sound = dict(channels=2,bits=16,rate=HZ)
     guest = example()
     score = Score(av.Guest(1,0,2,1),n,((0,0,1),(5,2,-1),(12,0,1)))
+    stride = FRAME.size*len(guest.rows)+STATE.size
+    snapshots = capture("in01",guest.implicit(),guest.ticks*stride)
     for title,kind,data,options in (
         ("implicit","in01",guest.implicit(),{}),
         ("shuffled","ex01",guest.explicit(),{}),
         ("timed","pc01",score.code(),{}),
+        ("history","stack",snapshots,dict(stride=stride)),
+        ("interrupted","stack",snapshots[:-7],dict(stride=stride)),
         ("image","image",rgb[:RGB],viewport),
         ("one","video",rgb[:RGB],viewport),
         ("held","video",rgb[:RGB]*n,viewport),
@@ -45,6 +50,9 @@ def operands(root):
         ("wave","wav",(root/"full.wav").read_bytes(),{}),
     ):
         yield title,analyze_file(data,kind,**options),data
+    trace = analyze_file(snapshots,"stack",stride=stride)
+    last = tuple((guest.ticks-1,stride-i-1) for i in range(STATE.size))
+    yield "register",restrict_file(trace,Beam(snapshots=last)),None
     movie = analyze_file(memoryview(rgb+pcm),"video",frames=n,**viewport,**sound)
     yield "movie",movie,rgb+pcm
     yield "motion",movie.select(families=("M",)),None
@@ -90,6 +98,10 @@ def measure(root,dest):
             received = reader.complete()
             ids = reader.tokens
             output = received.render()
+            if name=="history":
+                register = output[-STATE.size:]
+            if name=="register":
+                print("last register",STATE.unpack(register),STATE.unpack(output[-STATE.size:]))
             if len(wire)<65536:
                 (dest/(name+".wire")).write_bytes(wire)
                 (dest/(name+".u16")).write_bytes(memoryview(ids).cast("B"))
