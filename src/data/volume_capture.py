@@ -13,8 +13,6 @@ from src.data.header import (
     analyze_sound, analyze_visual, synthesize_registers, synthesize_sound,
     synthesize_text, visual_leaves,
 )
-from .live_guest import prism, ticker
-from .live_guest.score import Score, STACK_BYTES
 
 SPLITS = ("train", "dev", "seen", "unseen", "shape", "iid")
 CAPTURE = Struct("<II6BI")
@@ -53,6 +51,7 @@ def aperture(config, i, ticks, chars):
 
 
 def sensor(artist, performance, instants, text):
+    from .live_guest import ticker
     letters = ticker.Ticker(text)
     for t in instants:
         artist.draw(performance.frames[t],performance.bands[t])
@@ -61,6 +60,7 @@ def sensor(artist, performance, instants, text):
 
 
 def observe(artist, score, shape, text):
+    from .live_guest import prism
     trace,commands,stack = score.debug()
     with prism.Player(score.guest) as player:
         performance = player.play(commands,trace)
@@ -75,6 +75,8 @@ def observe(artist, score, shape, text):
 
 
 def capture(i, source, config, lib, artist):
+    from .live_guest import prism, ticker
+    from .live_guest.score import Score, STACK_BYTES
     guest = source.recipe.rules.guest
     ticks = source.schedules["aot"][0]
     text = ticker.message(source.recipe.rules)

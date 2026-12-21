@@ -1,4 +1,4 @@
-// A sum-only MLX distributed group for heterogeneous Thunderbolt fabrics.
+// A tensor-parallel MLX distributed group for heterogeneous Thunderbolt fabrics.
 // MLX's shipped TCP ring accepts IPv4 host:port. The active TB4 interfaces
 // have scoped IPv6 addresses. Use all the direct edges of the observed graph.
 // Each destination interval has ONE reduction tree, then the same tree in
@@ -135,7 +135,8 @@ class TensorGroup final : public ds::detail::GroupImpl {
             }
         }
     }
-    void reduce(float *data, size_t length) {
+    enum class Phase { Both, Scatter, Gather };
+    void reduce(float *data, size_t length, Phase phase=Phase::Both) {
         const auto start=Clock::now();
         auto begin = [&](int i){return length*i/stripes;};
         auto part = [&](int k){return std::abs(slots[k])-1;};
@@ -144,6 +145,7 @@ class TensorGroup final : public ds::detail::GroupImpl {
         for(int k:routed) relay[k].assign(span(k),0.f);
         // Stage lists are in destination order on both ends of every cable.
         for(bool outward : {false,true}) {
+            if(outward ? phase==Phase::Scatter : phase==Phase::Gather) continue;
             for(size_t d=0;d<stages.size();++d) {
                 const auto& s=stages[outward ? d : stages.size()-1-d];
                 size_t cursor=0;
@@ -222,8 +224,9 @@ public:
             t.channel.configure();
         }
     }
-    int rank() override {return rank_;}
-    int size() override {return count_;}
+    // Relay vertices do not count as contributors to another team's sum.
+    int rank() override {return slots[rank_]-1;}
+    int size() override {return stripes;}
     // Stage one immutable shard per producer, in bounded strips, over the
     // outward half of the same trees. Used only before MLX dispatch.
     nb::bytes distribute(nb::bytes input, size_t width) {
@@ -259,6 +262,29 @@ public:
             reduce(dst,n);
         });
     }
+    void sum_scatter(const mx::array& input,mx::array& output,mx::Stream stream) override {
+        auto *src=input.data<float>();
+        auto *dst=output.data<float>();
+        auto& enc=mx::cpu::get_command_encoder(stream);
+        enc.set_input_array(input);
+        enc.set_output_array(output);
+        enc.dispatch([src,dst,this,n=input.size(),chunk=output.size()]{
+            std::vector<float> temp(src,src+n);
+            reduce(temp.data(),n,Phase::Scatter);
+            memcpy(dst,temp.data()+rank()*chunk,chunk*sizeof(float));
+        });
+    }
+    void all_gather(const mx::array& input,mx::array& output,mx::Stream stream) override {
+        auto *src=input.data<float>();
+        auto *dst=output.data<float>();
+        auto& enc=mx::cpu::get_command_encoder(stream);
+        enc.set_input_array(input);
+        enc.set_output_array(output);
+        enc.dispatch([src,dst,this,n=output.size(),chunk=input.size()]{
+            memcpy(dst+rank()*chunk,src,chunk*sizeof(float));
+            reduce(dst,n,Phase::Gather);
+        });
+    }
     std::vector<uint64_t> metrics() const {
         size_t words=scratch.capacity();
         for(const auto& v:relay)words+=v.capacity();
@@ -266,14 +292,12 @@ public:
         for(auto& link:links) result.insert(result.end(),{link.sent,link.received});
         return result;
     }
-    [[noreturn]] static void unused(){throw std::logic_error("this group provides sums only");}
+    [[noreturn]] static void unused(){throw std::logic_error("unsupported mesh operation");}
     std::shared_ptr<GroupImpl> split(int,int) override {unused();}
     void send(const mx::array&,int,mx::Stream) override {unused();}
     void recv(mx::array&,int,mx::Stream) override {unused();}
     void all_max(const mx::array&,mx::array&,mx::Stream) override {unused();}
     void all_min(const mx::array&,mx::array&,mx::Stream) override {unused();}
-    void all_gather(const mx::array&,mx::array&,mx::Stream) override {unused();}
-    void sum_scatter(const mx::array&,mx::array&,mx::Stream) override {unused();}
 };
 }
 NB_MODULE(_tensor_group, m) {

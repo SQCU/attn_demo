@@ -4,6 +4,7 @@ from __future__ import annotations
 from array import array
 from itertools import accumulate
 from pathlib import Path
+from random import Random
 from struct import Struct
 from typing import NamedTuple
 
@@ -118,6 +119,22 @@ class Corpus:
         read_dataset_ranges(self.client,[doc.request(doc.ids*ROW.size,doc.wire)],[data])
         return VolumeReader().read(cpu_tensor_byte_view(data).view)
 
+    def prefix_boundaries(self, docs):
+        """Find P/S/T/A/I starts from the source's region column.
+
+        All subsequent levels are I, M or a query. Only comparisons with
+        these five initial cuts are monotone. Batch one row per active cut.
+        """
+        cuts = {(d,i):(0,d.query) for d in docs for i in range(1,6)}
+        while todo := [(k,(a+b)//2) for k,(a,b) in cuts.items() if a<b]:
+            block = torch.empty((len(todo),8),dtype=torch.uint16)
+            ranges = [Span(d,j,1).request() for (d,_),j in todo]
+            read_dataset_ranges(self.client,ranges,list(block.unbind()))
+            for (key,j),k in zip(todo,block[:,6].tolist()):
+                a,b = cuts[key]
+                cuts[key] = (j+1,b) if k < key[1] else (a,j)
+        return {d:tuple(cuts[d,i][0] for i in range(1,6)) for d in docs}
+
     def pack(self, spans):
         ends = list(accumulate((s.length for s in spans), initial=0))
         data = torch.empty((ends[-1],8),dtype=torch.uint16)
@@ -129,3 +146,38 @@ class Corpus:
         read_dataset_ranges(self.client,[s.request() for s in spans],destinations)
         carrier = PackedTokenDocuments(data[:,0],torch.tensor(ends,dtype=torch.int64))
         return Pack(carrier,data,position)
+
+
+class WindowSampler:
+    """Independently choose a source for every ragged causal window."""
+    def __init__(self, corpus, docs, mixture):
+        self.docs = docs
+        self.weights = tuple(mixture.values())
+        self.anchors = tuple(mixture)
+        self.starts = corpus.prefix_boundaries(docs)
+
+    def sample(self, seed, count, rows):
+        rng = Random(seed)
+        cuts = [0,*sorted(rng.sample(range(1,rows),count-1)),rows]
+        anchors = rng.choices(self.anchors,weights=self.weights,k=count)
+        spans = []
+        for a,b,key in zip(cuts,cuts[1:],anchors):
+            d = rng.choice(self.docs)
+            n = b-a
+            match key:
+                case "any":
+                    left,right = 0,d.ids
+                case "query_I":
+                    left,right = d.query,d.end_i
+                case "query_M":
+                    left,right = d.end_i,d.end_m
+                case "query_A":
+                    left,right = d.end_m,d.ids
+                case _:
+                    i = REGIONS.index(key)-1
+                    left,right = self.starts[d][i:i+2]
+            # The anchor can be anywhere within the causal window. A span
+            # crossing a section boundary retains its literal next targets.
+            at = rng.randrange(left,max(left+1,right))-rng.randrange(n)
+            spans.append(Span(d,min(max(0,at),d.ids-n),n))
+        return spans

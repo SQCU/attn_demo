@@ -1,0 +1,91 @@
+{
+ "code": "f561fd8b504d7a00cccea36878999f84da55ef1b",
+ "rank": 8,
+ "sequence": 2,
+ "feature": 1,
+ "traffic": {
+  "features": {
+   "calls": 230,
+   "reduced": 18446549024,
+   "ns": 10163711956,
+   "scratch": 134217728,
+   "sent": [
+    13834911768,
+    13834911768
+   ],
+   "received": [
+    13834911768,
+    13834911768
+   ],
+   "peers": [
+    0,
+    2
+   ]
+  },
+  "replicas": {
+   "calls": 7,
+   "reduced": 469762048,
+   "ns": 383147875,
+   "scratch": 89478488,
+   "sent": [
+    0,
+    313174708,
+    782936756
+   ],
+   "received": [
+    0,
+    313174708,
+    782936756
+   ],
+   "peers": [
+    2,
+    6,
+    10
+   ]
+  },
+  "control": {
+   "calls": 128,
+   "reduced": 5748,
+   "ns": 428115372,
+   "scratch": 160,
+   "sent": [
+    2664,
+    4440,
+    3972
+   ],
+   "received": [
+    2664,
+    4440,
+    3972
+   ],
+   "peers": [
+    2,
+    6,
+    10
+   ]
+  }
+ },
+ "inventory": {
+  "total": 1092714496,
+  "vocabulary": 8396800,
+  "tables": 6291456,
+  "experts": 0,
+  "active": 1086424576,
+  "measured_inactive_rows": 6289920
+ },
+ "source": "00ad3518459a80343902ee1075802bdd4c71d8de070f0a629b1587e491c2a3c3",
+ "memory": {
+  "rss_peak": 754728960,
+  "mlx_peak": 2186227968,
+  "mlx_active": 575475736,
+  "cache": 134217728
+ },
+ "data_metrics": {
+  "range_count": 23,
+  "range_batch_count": 19,
+  "range_retry_count": 0,
+  "bytes_received": 800768,
+  "range_wait_seconds": 0.008584710769355297,
+  "range_cpu_seconds": 0.006344999999999212
+ }
+}

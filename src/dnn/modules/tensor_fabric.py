@@ -70,6 +70,12 @@ class Fabric:
         # The collective's VJP is identity. Its dual, fan_out, sums adjoints.
         return mx.distributed.all_sum(mx.contiguous(x.astype(mx.float32)),group=self.group)
 
+    def scatter(self, x):
+        return mx.distributed.sum_scatter(mx.contiguous(x.astype(mx.float32)),group=self.group)
+
+    def gather(self, x):
+        return mx.distributed.all_gather(mx.contiguous(x.astype(mx.float32)),group=self.group)
+
     def distribute(self, data, width):
         frame = memoryview(_tensor_group.distribute(self.group,data,width))
         return (frame[i*width:(i+1)*width] for i in range(self.size))

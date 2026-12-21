@@ -6,6 +6,7 @@ from pathlib import Path
 
 from codec.sit_configuration_io import load_configuration
 from src.dnn.stream_execution import Execution, profile
+from src.dnn.stream_training import train
 
 
 def main():
@@ -15,7 +16,7 @@ def main():
     parser.add_argument("links",type=Path)
     parser.add_argument("rank",type=int)
     parser.add_argument("output",type=Path)
-    parser.add_argument("--mode",choices=["profile"],required=True)
+    parser.add_argument("--mode",choices=["profile","train"],required=True)
     args = parser.parse_args()
     cfg = load_configuration(args.config).values
     runtime = Execution(cfg,args.links,args.rank,args.descriptor)
@@ -23,6 +24,8 @@ def main():
     match args.mode:
         case "profile":
             profile(runtime,args.output)
+        case "train":
+            train(runtime,args.output)
 
 
 if __name__ == "__main__":

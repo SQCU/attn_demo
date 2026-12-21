@@ -172,6 +172,28 @@ class StreamGPT(nn.Module):
             cache["history"] = (ids if previous is None else mx.concatenate([previous,ids]))[-2:]
         return self.token(ids),rows
 
+    def readout(self, x):
+        return project(self.final_norm(x),self.head)
+
+    def checkpoints(self, inputs, biases):
+        """Bound the live forward tape to one residual per block and cover."""
+        tape,addresses = [],[]
+        for b in inputs:
+            x,rows = self.embed(b.ids,b.position,b.binding)
+            addresses.append(rows)
+            tape.append([x])
+        for block,bias in zip(self.blocks,biases,strict=True):
+            residuals = []
+            for history,b,rows in zip(tape,inputs,addresses):
+                y,_ = block.attend(history[-1],b.stops,b.position,rows)
+                mx.async_eval(y)
+                residuals.append(y)
+            updates = block.ff.covers(map(block.mlp_norm,residuals),bias)
+            for history,x,(u,_) in zip(tape,residuals,updates):
+                history.append(x+u)
+            mx.eval([h[-1] for h in tape])
+        return tape,addresses
+
     def __call__(self, ids, stops, position, binding, biases, cache=None, last=False):
         x,rows = self.embed(ids,position,binding,cache)
         loads,gates = [],[]
@@ -183,7 +205,7 @@ class StreamGPT(nn.Module):
             if gate is not None:
                 gates.append(gate)
         x = x[-1:] if last else x
-        return project(self.final_norm(x),self.head),loads,gates
+        return self.readout(x),loads,gates
 
     def inventory(self):
         sizes = {k:v.size for k,v in tree_flatten(self.trainable_parameters())
