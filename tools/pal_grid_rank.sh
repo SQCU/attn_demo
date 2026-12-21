@@ -26,7 +26,7 @@ case "$stage" in
         "$PY" -u tools/publish_enclosures.py "$source_config" "$dataset" \
             --rank "$rank" --links "$links" --port 49632
         ;;
-    train|profile|draw|iid)
+    train|profile|draw|iid|exposure)
         make -s -j2 -C src/dnn/modules/metal
         descriptor="$dataset/dataset_descriptor.json"
         "$PY" -u tools/serve_dataset_replicas.py --dataset-descriptor "$descriptor" \
@@ -43,7 +43,7 @@ case "$stage" in
         tail -n 2 "$output/run.log"
         ;;
     *)
-        echo "usage: sh tools/pal_grid_rank.sh RANK {capture|replicate|train|profile|draw|iid} RUN [--checkpoint DIR]" >&2
+        echo "usage: sh tools/pal_grid_rank.sh RANK {capture|replicate|train|profile|draw|iid|exposure} RUN [--checkpoint DIR]" >&2
         exit 2
         ;;
 esac

@@ -19,7 +19,7 @@ def main():
     parser.add_argument("links",type=Path)
     parser.add_argument("rank",type=int)
     parser.add_argument("output",type=Path)
-    parser.add_argument("--mode",choices=["profile","train","prefix","draw","iid"],required=True)
+    parser.add_argument("--mode",choices=["profile","train","prefix","draw","iid","exposure"],required=True)
     parser.add_argument("--checkpoint",type=Path)
     args = parser.parse_args()
     cfg = load_configuration(args.config).values
@@ -36,6 +36,9 @@ def main():
             generate(runtime,args.output,args.checkpoint)
         case "iid":
             independent(runtime,args.output,args.checkpoint)
+        case "exposure":
+            from src.dnn.stream_exposure import exposure
+            exposure(runtime,args.output,args.checkpoint)
 
 
 if __name__ == "__main__":
