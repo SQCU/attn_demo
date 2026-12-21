@@ -62,10 +62,10 @@ def show_beam(data,doc,beam,base,drop):
             info = Video(height=a.height,width=a.width)
             data = a.convert("RGB").tobytes()
             raw = b.convert("RGB").tobytes()
-    if doc.kind == "video":
+    if doc.kind in ("image","video"):
         info = Video.read(doc.layout)
         pcm = info.audio(doc.fields)
-    if doc.kind in ("jpeg","video"):
+    if doc.kind in ("jpeg","image","video"):
         def pixels(buf):
             return torch.frombuffer(bytearray(buf[:info.pixels]),dtype=torch.uint8).reshape(
                 info.frames,info.height,info.width,info.lanes)

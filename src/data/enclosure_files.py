@@ -13,7 +13,7 @@ from .live_program import LIVE_BOS
 from .live_guest.wire import MAX_DEPTH, Program, Step, Op, parse, explicit_layout
 
 
-FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients","pc01")
+FORMATS = ("jpeg","text","bytes","stack","wav","pcm","in01","ex01","video","coefficients","pc01","image")
 VARIABLE = (1<<32)-1
 
 
@@ -52,9 +52,19 @@ class FilePrefix(NamedTuple):
     sections: int
     sealed: bool
 
+    def pending_ports(self):
+        if not isinstance(self.visible,dict):
+            raise ValueError("a program prefix is required")
+        if not self.visible:
+            return (1,)
+        return tuple(c for p,op in self.visible.items() for c in op.children(p)
+                     if c not in self.visible)
+
     def baseline(self):
         data = self.visible
         if not self.sealed:
+            if isinstance(data,dict):
+                raise EOFError("open program ports have no inherited instruction")
             data += tuple(native().Relation() for _ in range(self.sections-len(data)))
         return Description(self.kind,self.layout,self.fields,data)
 
@@ -62,10 +72,16 @@ class FilePrefix(NamedTuple):
 def file_prefix(reader):
     if reader.pending is None:
         doc = reader.complete()
-        return FilePrefix(*doc,len(doc.payload),True)
+        count = (max(doc.payload).bit_length() if isinstance(doc.payload,dict) else len(doc.payload))
+        return FilePrefix(*doc,count,True)
+    known = reader.published
+    if known.get((0,)) in ("in01","ex01") and (1,) in known:
+        depth = sum(c.kind.startswith("depth ") for c in reader.cuts)
+        rows = {p[1]:v for p,v in known.items() if len(p)==2 and p[0]==3
+                and p[1].bit_length()<=depth}
+        return FilePrefix(known[0,],known[1,],(),rows,depth,False)
     if not isinstance(reader.pending,Sections):
         raise EOFError("no coefficient section has been opened")
-    known = reader.published
     return FilePrefix(known[0,],known[1,],known.get((2,),()),reader.sealed_sections(),
                       len(reader.pending.shape),False)
 
@@ -88,6 +104,8 @@ def defaults(kind):
             return PCM(0).layout()
         case "video":
             return Video().layout()
+        case "image":
+            return Video().layout()[1:4]
         case "text" | "bytes":
             return (bytes(8),)
         case "stack":
@@ -140,11 +158,11 @@ def instructions(depth_limit, *, arithmetic=False, path=()):
             if op.immediate:
                 arg = yield Ask(path+(p,1),range(-32768,32768),"program")
             rows[p] = Step(op,arg,mask)
-            yield Commit(i,site,rows[p])
+            yield Commit(i,site,rows[p],path+(p,))
             following.extend((c-1,) for c in rows[p].children(p))
+        yield f"depth {section.depth}"
         if not following:
             break
-        yield f"depth {section.depth}"
         opened = following
     return rows
 
@@ -156,7 +174,7 @@ def document_order(kind,layout,fields):
             roots = tuple(DCT.layout(*layout,fields).products())
         case "pcm" | "wav":
             roots = PCM.read(layout).products()
-        case "video":
+        case "video" | "image":
             info = Video.read(layout)
             roots = (*info.products(),*info.audio(fields).products())
         case "in01" | "ex01":
@@ -335,9 +353,13 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             transfer = Transfer(document_order(*header))
             info.analyze(samples,transfer)
             return Description(*header,transfer.finish())
-        case "video":
+        case "image" | "video":
+            if kind=="image":
+                if frames not in (0,1) or len(data)!=height*width*lanes:
+                    raise ValueError("a still field has exactly one image and no soundtrack")
+                frames,fps = 1,1
             info,fields,sound = video_parts(data,height,width,lanes,frames,fps,channels,bits,rate)
-            header = kind,info.layout(),fields
+            header = kind,info.layout()[1:4] if kind=="image" else info.layout(),fields
             transfer = Transfer(document_order(*header))
             info.analyze(data[:info.pixels],transfer)
             sound.analyze(data[info.pixels:],transfer)
@@ -382,7 +404,7 @@ def synthesize_file(doc):
         case "pcm" | "wav":
             samples = PCM.read(doc.layout).synthesize(Transfer(doc.plan,doc.payload))
             return samples if doc.kind == "pcm" else wave_bytes(doc.fields,samples)
-        case "video":
+        case "image" | "video":
             return b"".join(video_fields(doc))
         case "text":
             return doc.payload

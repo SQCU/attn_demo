@@ -47,6 +47,7 @@ template<class Body = Flat>
 Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
              List& live, bool required = false, Body enter = {}) {
   const U weight = alternatives.size();
+  const bool store = io.writing || role!=Value || io.collect_values;
   U i = 0, j = 0;
   U last_start = 0, last_stop = 0;
   while (i < limit && weight) {
@@ -90,12 +91,12 @@ Flow changes(Cursor& io, Role role, U limit, Alternatives alternatives,
       last_start = first_digit;
       last_stop = io.id_count;
     }
-    if (!io.writing) live.push_back(event);
+    if (!io.writing && store) live.push_back(event);
     if constexpr (!std::is_same_v<Body,Flat>) co_await enter(event);
     i = event.site+1;
     ++j;
   }
-  if ((required && !j) || j != live.size())
+  if ((required && !j) || (store && j != live.size()))
     throw invalid_argument("unused or contradictory source facts");
   // The optional seal is outside this span. The last occupied value
   // may be separated from it by an arbitrarily long inherited suffix.

@@ -34,7 +34,8 @@ class Video(NamedTuple):
 
     @classmethod
     def read(cls,layout):
-        info = cls(*(LE32.unpack(x)[0] for x in layout))
+        values = tuple(LE32.unpack(x)[0] for x in layout)
+        info = cls(1,*values) if len(values)==3 else cls(*values)
         if min(info[:-1]) < 1:
             raise ValueError("video needs positive dimensions, frame count and frame rate")
         return info

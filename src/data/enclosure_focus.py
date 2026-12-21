@@ -110,7 +110,7 @@ def restrict_file(doc,beam,*,base=0,drop=None):
             info = DCT.layout(*doc.layout,doc.fields)
         case "pcm" | "wav":
             sound = PCM.read(doc.layout)
-        case "video":
+        case "image" | "video":
             info = Video.read(doc.layout)
             sound = info.audio(doc.fields)
         case "stack":

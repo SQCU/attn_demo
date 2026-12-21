@@ -44,16 +44,12 @@ def still(src,dest):
         out.writerow(("kind","endID","wireBytes","sites","digits"))
         out.writerow(("header",header.ids,header.octets,0,header.ids-1))
         # A cut is over the complete stage across all component roots.
-        cuts = iter(written.cuts[1:])
-        cut = header
-        for depth in range(4):
-            previous,n = cut.ids,0
-            for s,r in zip(doc.plan.sections,doc.payload,strict=True):
-                if s.depth==depth and r:
-                    cut = next(cuts)
-                    n += len(r)
+        previous = header.ids
+        for depth,cut in doc.plan.cuts(doc.payload,written.cuts):
+            n = sum(len(r) for s,r in zip(doc.plan.sections,doc.payload,strict=True) if s.depth==depth)
             size = 1<<depth
             out.writerow((f"DCT through {size}×{size}",cut.ids,cut.octets,n,cut.ids-previous))
+            previous = cut.ids
             if depth<3 and dest.name=="full":
                 receiver = file_reader(retain=False).consume(memoryview(ids)[1:cut.ids])
                 coarse = file_prefix(receiver).baseline()

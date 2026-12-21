@@ -45,7 +45,7 @@ def record(program, kind, code):
 
     start = count = digits = octets = 0
     restored = bytearray()
-    for ticks in groups(program.ticks,42):
+    for ticks in groups(program.ticks,42,"high"):
         stop = start+stride*ticks
         p = tx.publish(analyze_file(history[start:stop],"stack",stride=stride))
         doc, = receive(rx,p)

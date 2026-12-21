@@ -15,6 +15,7 @@ struct Visits {
   Visits(const Shape& shape, Tokens tape, size_t start) : ids(tape), offset(start) {
     io.shape = shape;
     io.id_count = start;
+    io.collect_values = false;
     io.trace_limit = UINT64_MAX;
     io.run(io.body());
   }

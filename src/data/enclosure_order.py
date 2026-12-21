@@ -112,6 +112,17 @@ class Axis(NamedTuple):
                 intervals.append((a,b))
         return tuple(intervals)
 
+    def support(self,x):
+        """Leaf interval of a packed coordinate. A folded root covers the axis."""
+        if self.law!="fold":
+            return x,x+1
+        d = self.depth(x)
+        if not d:
+            return 0,self.ends[-1]
+        width = 1<<(len(self.ends)-d)
+        left = (x-self.ends[d-1])*width
+        return left,min(left+width,self.ends[-1])
+
 
 class Product(NamedTuple):
     family: str
@@ -227,6 +238,24 @@ class Order(NamedTuple):
     """Exactly one release. The caller, never a transform strip, advances it."""
     roots: tuple[Product,...]
     sections: tuple[Section,...]
+
+    def cuts(self,rows,boundaries):
+        """Complete *joint* passes, including stages consisting only of omissions.
+
+        A sparse release emits no row for an empty section. A cut can thus
+        retain its earlier offset. Never include the route to the next pass.
+        """
+        edges = iter(boundaries)
+        previous = next(edges)
+        stage = 0
+        for s,r in zip(self.sections,rows,strict=True):
+            while stage<s.depth:
+                yield stage,previous
+                stage += 1
+            if r:
+                previous = next(edges)
+        if self.sections:
+            yield stage,previous
 
     def locate(self,point):
         for i,section in enumerate(self.sections):

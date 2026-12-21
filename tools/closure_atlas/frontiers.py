@@ -1,87 +1,142 @@
-"""Distinguish reordering existing sections from changing actual transform support."""
+"""Read actual byte cuts, project a local time interval and measure the two neighborhoods.
+
+Use the files from replay.sh on the media worker. The only source data for a
+preview or edit is the independently decoded description. RGB and PCM bytes
+from the capture enter only the error measurements.
+"""
 from argparse import ArgumentParser
-from collections import Counter
 from contextlib import ExitStack
+from hashlib import sha256
+from os import environ
 from pathlib import Path
-from src.data.header import Video, coefficient_events, file_reader, video_fields
-from .neighborhoods import rows, table
-from .subjects import FRAMES, PCM, RGB
-from .time_support import video
+from subprocess import run
+import torch
+
+from src.data.header import (Beam, ReleaseReader, ReleaseWriter, coefficient_events,
+                             coefficient_matches, engram_keys, file_prefix, restrict_file,
+                             video_fields)
+from .neighborhoods import table, COUNTS
+from .relations import tape
+from .subjects import WIDTH, HEIGHT, FPS, HZ, FRAMES, STEP
 
 
-def order_only(scene,root,stack):
-    # Keep the published sections as indivisible strings. Price a permutation
-    # of those strings only. No framing or new temporal atom is implied.
-    costs = {}
-    for row in rows(root/"section-costs.tsv"):
-        if row["kind"]=="movie" and row["view"]=="full":
-            by_depth = costs.setdefault(int(row["frame"]),Counter())
-            depth = int(row["level"]) if row["part"]!="end" else 10
-            by_depth[depth] += int(row["ids"])
-    split = next(t for t in costs if t>=63)
-    out = table(stack,root/"order-only.tsv",
-                "scene edit frame family depth groupStart groupEnd prefix beforeRemoved beforeAdded reordered targetIDs")
-    for edit in rows(root/"isolated.tsv"):
-        start = int(edit["frame"])
-        level = int(edit["section"].split()[-1])
-        original = int(edit["prefix"])
-        for label,lo,hi in (("two",0,split) if start<split else ("two",split,FRAMES),
-                            ("all",0,FRAMES)):
-            # Within the group, headers precede stages, stage precedes root.
-            # No earlier or later group changes its total cost.
-            removed = sum(n for t,c in costs.items() if lo<=t<start
-                          for d,n in c.items() if d>level)
-            added = sum(n for t,c in costs.items() if start<t<hi
-                        for d,n in c.items() if d<level)
-            out.writerow((scene,edit["when"],start,edit["family"],level,lo,hi,original,
-                          removed,added,original-removed+added,edit["targetIDs"]))
-    return split
+def playable(root,name,rgb,pcm):
+    audio = root/"audio.s16"
+    audio.write_bytes(pcm)
+    run([environ["FFMPEG"],"-v","error","-y","-f","rawvideo","-pixel_format","rgb24",
+         "-s",f"{WIDTH}x{HEIGHT}","-framerate",str(FPS),"-i","-",
+         "-f","s16le","-ar",str(HZ),"-ac","2","-i",str(audio),
+         "-c:v","libx264","-preset","fast","-crf","12","-threads:v","4",
+         "-vf","scale=out_color_matrix=bt709,format=yuv420p",
+         "-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709",
+         "-c:a","aac","-b:a","192k","-movflags","faststart",str(root/(name+".mp4"))],
+        input=rgb,check=True)
+    audio.unlink()
 
 
-def observe(scene,root):
+def errors(reference,data,channels):
+    x = torch.frombuffer(bytearray(data),dtype=torch.uint8).view(FRAMES,-1,channels)
+    changed = (reference.view_as(x)!=x).any(2)
+    return changed.sum(1)
+
+
+def chart(ledger,scene,doc,reader,ids):
+    plan = doc.plan
+    labels = dict(coefficient_events(doc,reader))
+    for event,keys in engram_keys(reader,ids):
+        s = plan.sections[event.section]
+        p = keys.point
+        coords = dict(p.coordinates)
+        support = tuple(axis.support(coords[axis.name]) for axis in s.product.axes if axis.law=="fold")
+        parent,role,v = keys.semantic
+        ledger.writerow((scene,s.depth,event.section,event.site,event.start,event.stop,
+                         labels[event],v,support,keys.serial,parent,role,keys.enclosure[-1],
+                         int(plan.locate(p)==(event.section,event.site))))
+
+
+def measure(root,scene):
+    d = root/"frontiers"
+    d.mkdir(exist_ok=True)
+    full, = tape(root/"pub/full.u16.gz")
+    published = ReleaseWriter().publish(full)
+    raw = memoryview(published.wire)
+    ids = memoryview(published.tokens)
+    rgb = torch.from_file(str(root/"recovered.rgb"),dtype=torch.uint8,size=FRAMES*WIDTH*HEIGHT*3)
+    pcm = torch.from_file(str(root/"recovered.s16"),dtype=torch.uint8,size=FRAMES*STEP*4)
+    plan = full.plan
+    # Only the original tape provides the cut offsets. The receiver sees
+    # successive contiguous byte intervals, including the original header.
+    tagged = ReleaseReader()
+    complete = tagged.current
+    decoded, = tagged.consume(ids)
+    edges = tuple(plan.cuts(full.payload,complete.cuts))
+    print("first release",sha256(ids.cast("B")).hexdigest(),"canonical",decoded==full,flush=True)
+    del complete,tagged,decoded
     with ExitStack() as stack:
-        split = order_only(scene,root,stack)
-        out = table(stack,root/"joint-support.tsv",
-                    "scene mode start frames exact scale imageIDs motionIDs audioIDs bodyIDs through5 "
-                    "motionSites motionPossible rootSites rootPossible firstAddress")
-        for label,lengths in (("two",(split,FRAMES-split)),("all",(FRAMES,))):
-            start = 0
-            with (root/"input.rgb").open("rb") as image,(root/"input.s16").open("rb") as sound:
-                for n in lengths:
-                    rgb,pcm = image.read(n*RGB),sound.read(n*PCM)
-                    doc = video(rgb,n,pcm=pcm)
-                    info = Video.read(doc.layout)
-                    parts = tuple((s.family,s.depth,s.shape) for s in doc.plan.sections)
-                    io = file_reader(retain=False,trace=1).write(doc)
-                    first = next((label for e,label in coefficient_events(doc,io) if parts[e.section][0]=="M"),"empty")
-                    previous = io.cuts[0].ids
-                    digits = Counter()
-                    cuts = iter(io.cuts[1:])
-                    for (family,d,shape),relation in zip(parts,doc.payload,strict=True):
-                        end = next(cuts).ids if len(relation) else previous
-                        digits[family] += end-previous
-                        if d<=5:
-                            digits["outer"] += end-previous
-                        if family=="M":
-                            digits["sites"] += len(relation)
-                            digits["domain"] += shape[0]
-                            if d==0:
-                                digits["root"] += len(relation)
-                                digits["rootDomain"] += shape[0]
-                        previous = end
-                    exact = video_fields(doc)==(rgb,pcm)
-                    total = io.position[0]-io.cuts[0].ids
-                    out.writerow((scene,label,start,n,int(exact),info.scale,digits["I"],digits["M"],
-                                  digits["A"],total,digits["outer"],digits["sites"],digits["domain"],
-                                  digits["root"],digits["rootDomain"],first))
-                    print(scene,label,start,n,exact,total,digits["outer"],first,flush=True)
-                    start += n
-                    del io,doc,relation
+        stages = table(stack,d/"stages.tsv",
+            "scene depth bytes ids sites windowCells binCount yCount xCount image motion audio "
+            "equalRows sameLength rgbErrors pcmErrors frameRuns")
+        observations = table(stack,d/"addresses.tsv",
+            "scene depth section site start stop address value support serial parent role digit located")
+        view = ReleaseReader(trace=1,trace_last=True)
+        cursor = view.current
+        start = 0
+        for depth,end in edges:
+            list(view.read(raw[start:end.octets]))
+            start = end.octets
+            prefix = file_prefix(cursor).baseline()
+            counts = dict(I=0,M=0,A=0)
+            extent = dict(time=0,bin=0,y=0,x=0)
+            for s,r in zip(plan.sections,prefix.payload,strict=True):
+                counts[s.family] += len(r)
+                if s.family=="M" and s.depth<=depth:
+                    for a,n in zip(s.product.axes,s.end):
+                        extent[a.name] = max(extent[a.name],n)
+            image,sound = video_fields(prefix)
+            changes = errors(rgb,image,3)
+            samples = errors(pcm,sound,4)
+            pix = torch.frombuffer(bytearray(image),dtype=torch.uint8).view(FRAMES,-1)
+            transitions = int((pix[1:]!=pix[:-1]).any(1).sum())
+            stages.writerow((scene,depth,end.octets,end.ids-1,sum(counts.values()),*extent.values(),
+                             *counts.values(),int(prefix==full.select(through=depth)),
+                             int(cursor.position[0]==end.ids),int(changes.sum()),int(samples.sum()),
+                             transitions+1))
+            if depth in (0,2,3,5,7):
+                playable(d,"cut"+str(depth),image,sound)
+            if depth in (0,2,5):
+                (d/f"cut{depth}.wire").write_bytes(raw[:end.octets])
+            print(depth,end.ids,end.octets,counts,transitions,flush=True)
+            del prefix,image,sound,pix
+        list(view.read(raw[start:]))
+        chart(observations,scene,full,cursor,ids)
+        print("resumed",cursor.complete()==full,flush=True)
+        del view
+        # A temporal beam independent of the spatial beams in the atlas.
+        # Neither endpoint is a window or power-of-two boundary.
+        lo,hi = 53,91
+        beam = Beam(motion=((lo,hi),),sound=((0,FRAMES*STEP),))
+        reduced = restrict_file(full,beam,base=0)
+        other = ReleaseWriter().publish(reduced)
+        del reduced
+        rx = ReleaseReader()
+        partial = rx.current
+        recovered, = rx.consume(other.tokens)
+        agreement,counts,_ = coefficient_matches(cursor,partial,ids,other.tokens,shared_history=True)
+        joined = table(stack,d/"common.tsv","scene family stage "+" ".join(COUNTS))
+        for s,row in zip(plan.sections,counts,strict=True):
+            joined.writerow((scene,s.family,s.depth,*row))
+        image,sound = video_fields(recovered)
+        delta = errors(rgb,image,3)
+        playable(d,"time",image,sound)
+        timeline = table(stack,d/"time.tsv","scene lo hi ids prefix before inside after audio")
+        timeline.writerow((scene,lo,hi,len(other.tokens)-1,agreement,int(delta[:lo].sum()),
+                           int(delta[lo:hi].sum()),int(delta[hi:].sum()),int(errors(pcm,sound,4).sum())))
+        print("time",lo,hi,agreement,int(delta[lo:hi].sum()),int(delta.sum()),flush=True)
 
 
 if __name__=="__main__":
-    parser = ArgumentParser(description=__doc__)
-    parser.add_argument("scene",type=int)
-    parser.add_argument("root",type=Path)
-    args = parser.parse_args()
-    observe(args.scene,args.root)
+    cli = ArgumentParser(description=__doc__)
+    cli.add_argument("scene",type=int)
+    cli.add_argument("root",type=Path)
+    a = cli.parse_args()
+    measure(a.root,a.scene)

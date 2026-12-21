@@ -64,6 +64,7 @@ struct Cursor {
     if (retain) ids.push_back(start_token);
   }
   const bool writing, retain;
+  bool collect_values = true;
   // Position and a partial digit suffice to resume a pure inverse. Only
   // materialize either spelling when a caller wants to publish or inspect it.
   U id_count = 1, octets = 0;

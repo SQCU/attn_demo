@@ -7,7 +7,7 @@ from resource import RUSAGE_SELF, getrusage
 from src.data.header import analyze_file, ReleaseReader, ReleaseWriter, video_fields
 
 
-def groups(n,seed,availability="high"):
+def groups(n,seed,availability):
     """Only the acquisition driver can introduce a new availability key."""
     match availability:
         case "aot":

@@ -74,12 +74,14 @@ class PCM(NamedTuple):
         return bytes(cpu_tensor_byte_view(raw).view)
 
     def analyze(self,data,transfer):
-        if self.frames:
+        if self.frames and data.count(128 if self.bits==8 else 0)!=len(data):
             self.time.write(transfer,self.products(),(),self.samples_from(data),self.time.scale)
 
     def synthesize(self,transfer):
         if not self.frames:
             return b""
+        if not any(transfer.occupied(p) for p in self.products()):
+            return bytes((128 if self.bits==8 else 0,))*(self.stride*self.frames)
         values = self.time.read(transfer,self.products(),(),(self.channels,),self.time.scale)
         return self.sample_bytes(values)
 

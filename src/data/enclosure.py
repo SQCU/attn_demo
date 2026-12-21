@@ -102,6 +102,7 @@ class Commit(NamedTuple):
     section: int
     site: int
     value: object
+    path: tuple
 
 
 class Literal(NamedTuple):
@@ -172,6 +173,7 @@ class EnclosureReader:
                         self._cut(q)
                     else:
                         stop = io.position[0]
+                        self.published[q.path] = q.value
                         if self._seen<self._trace or self._trace_last:
                             e = Event(q.section,self._start_id,stop,q.site,q.value)
                             if self._seen<self._trace:
