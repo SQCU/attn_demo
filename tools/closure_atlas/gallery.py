@@ -101,11 +101,41 @@ def browser_tables(root):
         out.write(f"const traceBounds = {supports}\n")
 
 
+def frontier_tables(root,number):
+    """Embed only small public receiver tables for a local file:// viewer."""
+    if number==0:
+        with (root/"traces.js").open("w") as out:
+            out.write("const traceTables = {\n")
+            for key in ("operands","observed","ports","paired"):
+                out.write(f"{key}:{(root/(key+'.tsv')).read_text()!r},\n")
+            out.write("}\n")
+        return
+    scene = SCENES[number-1]
+    d = root/"frontiers"
+    with (d/"measurements.js").open("w") as out:
+        out.write(f"catalog[{number}] = {{title:{scene.title!r},\n")
+        for key,subject in (("a",scene.a),("b",scene.b)):
+            out.write(f"{key}:{{name:{subject.name!r},rect:{list(subject.rect)}}},\n")
+        for directory,files in (
+            (d,("stages","time","common","addresses")),
+            (root/"decoded",("fields","full.jpeg")),
+            (root/"keys",("prefix-matches","key-matches","key-examples","isolated")),
+        ):
+            for key in files:
+                out.write(f"{key!r}:{(directory/(key+'.tsv')).read_text()!r},\n")
+        out.write("}\n")
+
+
 def main():
     p = ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
     p.add_argument("--tables-only",action="store_true")
+    p.add_argument("--frontiers",type=int,choices=range(len(SCENES)+1),
+                   help="embed a replay directory for one scene or 0 for program and key traces")
     args = p.parse_args()
+    if args.frontiers is not None:
+        frontier_tables(args.root,args.frontiers)
+        return
     if not args.tables_only:
         separation(args.root)
     browser_tables(args.root)

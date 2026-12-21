@@ -48,6 +48,7 @@ def branches(root,scene):
                 ledger.writerow((scene,locations[start],start,key,selected,lcp,hit,total,
                                  end-full.offset-len(full.ids),removed,int(branch.prior==stream.prior),
                                  full.label(n) if removed else "unchanged"))
+                del version,reader,change
 
 
 if __name__=="__main__":
