@@ -115,9 +115,9 @@ def main():
             digest.update(data)
             if not args.stills:
                 encoder.stdin.write(data)
+            other = stage.draw(source.frames[i], source.bands[i])
+            mismatched += int(np.count_nonzero(color != other))
             if i in selected:
-                other = stage.draw(source.frames[i], source.bands[i])
-                mismatched += int(np.count_nonzero(color != other))
                 img = Image.fromarray(color)
                 img.save(folder/f"frame-{i:04d}.png", compress_level=2)
                 frames.append(img.resize((496,279), Image.Resampling.LANCZOS))
@@ -136,7 +136,7 @@ def main():
         board.paste(img, (i%4*496, i//4*279))
     board.save(folder/"scenes.jpg", quality=95, subsampling=0)
     notes.update(render_seconds=time.perf_counter()-started, rgb_frames=(len(selected) if args.stills else len(trace)),
-                 rgb_sha256=digest.hexdigest(), reference_ticks=selected, distinct_colors=colors,
+                 rgb_sha256=digest.hexdigest(), palette_ticks=selected, distinct_colors=colors,
                  mismatched_rgb_components=mismatched)
     print(json.dumps(notes, indent=1))
     write_json_atomic(folder/"performance.json", notes)
