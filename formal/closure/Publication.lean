@@ -5,7 +5,7 @@ import Views
 /-! An emitted trace may stop between any two public questions. The
 remaining program carries the outstanding obligations, including cuts. -/
 namespace Closure
-variable {L : Type} {p q r : Program L} {xs ys : List (Fact L)} {a b : Tape}
+variable {L : Type}
 
 inductive Reaches : Program L → List (Fact L) → Tape → Program L → Prop
   | here {p} : Reaches p [] [] p
@@ -13,6 +13,8 @@ inductive Reaches : Program L → List (Fact L) → Tape → Program L → Prop
       Reaches (.cut v p) (.visible v :: xs) a r
   | ask {s m n k xs a r} (i : Fin n) (d : Reaches (k i) xs a r) :
       Reaches (.ask s m n k) (.recorded s i.val :: xs) (send m n i.val ++ a) r
+
+variable {p q r : Program L} {xs ys : List (Fact L)} {a b : Tape}
 
 theorem Reaches.extend (h : Reaches p xs a q) (g : Derives q ys b) :
     Derives p (xs ++ ys) (a ++ b) := by
