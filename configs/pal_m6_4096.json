@@ -3,9 +3,10 @@
   "corpus": {
     "digest":"00ad3518459a80343902ee1075802bdd4c71d8de070f0a629b1587e491c2a3c3",
     "view":"joint", "holdout_modulus":8, "holdout_remainder":7,
-    "window_anchors":{"any":8,"P":1,"S":1,"T":1,"A":1,"query_I":2,"query_M":1,"query_A":1}
+    "window_anchors":{"any":8,"layout":0.25,"P":1,"S":1,"T":1,"A":1,"query_I":2,"query_M":1,"query_A":1}
   },
-  "training":{"updates":12, "document_count":320, "covers":2},
+  "training":{"updates":24, "document_count":320, "covers":2, "report_updates":2,
+              "warm_fraction":0.125, "tail_factor":0.3},
   "evaluation":{"spans":[[4096],[1379,1191,887,639]],"prefix_rows":2051,"wide_rows":6144,
                 "module_rows":[512,1024,2048,3072,4096,5120,6144,7168,8192]}
 }

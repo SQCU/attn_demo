@@ -167,6 +167,8 @@ class WindowSampler:
             match key:
                 case "any":
                     left,right = 0,d.ids
+                case "layout":
+                    left,right = 0,self.starts[d][0]
                 case "query_I":
                     left,right = d.query,d.end_i
                 case "query_M":

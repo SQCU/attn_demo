@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import hashlib
 from pathlib import Path
 import time
 
@@ -181,7 +182,13 @@ def train(runtime, output: Path):
                            held_episodes=[d.episode for d in runtime.held])
         write_json_atomic(output/f"train-{grid.rank}.json",receipt)
     if grid.sequence==0:
-        runtime.model.save_weights(str(output/f"feature-{grid.features.rank}.safetensors"))
+        path = output/f"feature-{grid.features.rank}.safetensors"
+        runtime.model.save_weights(str(path))
+        with path.open("rb") as handle:
+            digest = hashlib.file_digest(handle,"sha256").hexdigest()
+        write_json_atomic(path.with_suffix(".json"),dict(path=path.name,bytes=path.stat().st_size,
+                          sha256=digest,code=runtime.code,source=runtime.corpus.digest,rank=grid.rank,
+                          feature=grid.features.rank,updates=cfg["updates"]))
     grid.barrier()
     if not grid.rank:
         print(f"finished {len(times)} updates in {time.perf_counter()-started:.2f}s",flush=True)
