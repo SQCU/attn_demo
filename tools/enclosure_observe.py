@@ -11,6 +11,7 @@ import sys
 import wave
 
 from src.data.header import analyze_file, decode_tokens, file_prefix, file_reader
+from tools.enclosure import parameters, source_options
 
 
 def jpeg_export(data, style):
@@ -87,17 +88,14 @@ def main():
     p.add_argument("source")
     p.add_argument("--jpeg",choices=("default","comment","progressive","gray","restart"))
     p.add_argument("--canonical-wave",action="store_true")
-    p.add_argument("--rate",type=int,default=44100)
-    p.add_argument("--channels",type=int,default=1)
-    p.add_argument("--bits",type=int,default=16)
-    p.add_argument("--stride",type=int,default=1)
+    source_options(p)
     args = p.parse_args()
     data = sys.stdin.buffer.read() if args.source == "-" else Path(args.source).read_bytes()
     if args.jpeg:
         data = jpeg_export(data,args.jpeg)
     if args.canonical_wave:
         data = wave_export(data)
-    observe(data,args.kind,rate=args.rate,channels=args.channels,bits=args.bits,stride=args.stride)
+    observe(data,args.kind,**parameters(args))
 
 
 if __name__ == "__main__":

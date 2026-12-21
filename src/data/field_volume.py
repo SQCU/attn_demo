@@ -423,18 +423,38 @@ def _spatial_codes(shape, kind, tensor, fields):
 def analyze_visual(shape, frames, fields):
     """The generator lends one native RGBA8 surface per actual tick."""
     cover = Cover(shape)
-    spatial = cover.project(frames)
-    n = shape.samples
-    spectrum = analyze_blocks(spatial.view(1,n,-1),*_temporal(n)).reshape(spatial.shape)
+    appearance,change = split_motion(cover.project(frames))
+    _spatial_codes(shape,"I",appearance,fields)
+    _spatial_codes(shape,"M",change,fields)
+    return cover
+
+
+def split_motion(spatial):
+    """Separate the constant temporal carrier on every observed spatial basis row."""
+    n,_,_,lanes = spatial.shape
+    spectrum = analyze_blocks(spatial.reshape(1,n,-1),*_temporal(n)).reshape(spatial.shape)
     carrier = _carrier(n)
     pivot = n//2
     appearance = spectrum[pivot].real/carrier[pivot].real
     residual = spectrum-carrier[:,None,None,None]*appearance
     quadratures = torch.view_as_real(residual).permute(1,2,0,4,3).flatten(2)
-    change = torch.cat((quadratures[:,:,:6*pivot],quadratures[:,:,6*pivot+3:]),-1)
-    _spatial_codes(shape,"I",appearance,fields)
-    _spatial_codes(shape,"M",change,fields)
-    return cover
+    p = 2*lanes*pivot
+    return appearance,torch.cat((quadratures[:,:,:p],quadratures[:,:,p+lanes:]),-1)
+
+
+def motion_spectrum(base, detail, n):
+    """The real pivot of the residual is entailed by the carrier projection."""
+    ny,nx,lanes = base.shape
+    p = 2*lanes*(n//2)
+    pair = torch.cat((detail[:,:,:p],torch.zeros_like(base),detail[:,:,p:]),-1)
+    pair = pair.reshape(ny,nx,n,2,lanes).permute(2,0,1,4,3)
+    return torch.view_as_complex(pair.contiguous())
+
+
+def moving_rows(base, residual):
+    n = residual.shape[0]
+    spectrum = residual+_carrier(n)[:,None,None,None]*base
+    return synthesize_blocks(spectrum.reshape(1,n,-1),*_temporal(n)).reshape(spectrum.shape)
 
 
 def _visual_parts(shape, fields):
@@ -450,19 +470,13 @@ def _visual_parts(shape, fields):
             name = kind+str(d)
             live = {(y.packed[a],x.packed[b],l):v for (a,b,l),v in fields.get(name,{}).items()}
             _place(value,live,shape.quantum(name))
-    p = 6*(n//2)
-    pair = torch.cat((detail[:,:,:p],torch.zeros_like(base),detail[:,:,p:]),-1)
-    pair = pair.reshape(ny,nx,n,2,3).permute(2,0,1,4,3)
-    return cover,base,torch.view_as_complex(pair.contiguous())
+    return cover,base,motion_spectrum(base,detail,n)
 
 
 def visual_leaves(shape, fields):
     """Inverse of the finite representation, independent of the program."""
-    n = shape.samples
     cover,base,detail = _visual_parts(shape,fields)
-    spectrum = detail+_carrier(n)[:,None,None,None]*base
-    spatial = synthesize_blocks(spectrum.reshape(1,n,-1),*_temporal(n)).reshape(spectrum.shape)
-    return cover.inverse(spatial)
+    return cover.inverse(moving_rows(base,detail))
 
 
 def synthesize_visual(shape, fields):

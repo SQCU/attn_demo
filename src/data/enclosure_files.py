@@ -4,11 +4,11 @@ from __future__ import annotations
 from array import array
 from typing import NamedTuple
 
-from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, native
+from .enclosure import Ask, Metadata, Sections, Literal, EnclosureReader, instructions, native
 from .enclosure_media import DCT, ORDER, jpeg_defaults, signed_bytes, restore_bytes
 from .enclosure_pcm import PCM, raw_pcm, wave_parts, wave_bytes
+from .enclosure_video import Video, video_parts
 from .live_program import LIVE_BOS
-from .enclosure import instructions
 from .live_guest.wire import MAX_DEPTH, Program, parse, explicit_layout
 
 
@@ -68,6 +68,8 @@ def defaults(kind):
             return (ORDER,)
         case "pcm" | "wav":
             return PCM(0).layout()
+        case "video":
+            return Video().layout()
         case "text" | "bytes":
             return (bytes(8),)
         case "stack":
@@ -105,6 +107,11 @@ def file_grammar():
                 fields = yield Metadata((2,),info.defaults(),
                                         (0,VARIABLE,VARIABLE,VARIABLE,0,VARIABLE))
             shape = info.shape
+        case "video":
+            info = Video.read(layout)
+            if info.audio_frames:
+                fields = yield Metadata((2,),PCM(0).layout()[1:])
+            shape = tuple(shape for _,_,shape in info.schedule(info.audio(fields)))
         case "text":
             yield "header"
             text = yield Literal((3,),integer(layout[0]))
@@ -121,7 +128,8 @@ def file_reader():
     return EnclosureReader(file_grammar())
 
 
-def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100):
+def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
+                 height=0,width=0,lanes=3,frames=0,fps=50):
     match kind:
         case "in01" | "ex01":
             if data[:4] != kind.upper().encode():
@@ -143,6 +151,9 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100):
             else:
                 info,fields,samples = raw_pcm(data,channels,bits,rate),(),data
             return Description(kind,info.layout(),fields,info.analyze(samples))
+        case "video":
+            info,fields,payload = video_parts(data,height,width,lanes,frames,fps,channels,bits,rate)
+            return Description(kind,info.layout(),fields,payload)
         case "text":
             if isinstance(data,str):
                 data = data.encode("utf-8")
@@ -172,6 +183,8 @@ def synthesize_file(doc):
         case "pcm" | "wav":
             samples = PCM.read(doc.layout).synthesize(doc.payload)
             return samples if doc.kind == "pcm" else wave_bytes(doc.fields,samples)
+        case "video":
+            return b"".join(video_fields(doc))
         case "text":
             return doc.payload
         case "bytes" | "stack":
@@ -179,6 +192,12 @@ def synthesize_file(doc):
             return restore_bytes(doc.payload,integer(doc.layout[0]),stride)
         case _:
             raise ValueError(doc.kind)
+
+
+def video_fields(doc,positions=None):
+    """Return full-frame bytes and PCM separately, with optional real image times."""
+    info = Video.read(doc.layout)
+    return info.synthesize(doc.payload,info.audio(doc.fields),positions)
 
 
 def tokenize(data, kind, **parameters):

@@ -32,6 +32,23 @@ def summary(doc, encoded):
         print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
 
 
+def source_options(p):
+    p.add_argument("--stride",type=int,default=1)
+    p.add_argument("--channels",type=int,default=1)
+    p.add_argument("--bits",type=int,default=16)
+    p.add_argument("--rate",type=int,default=44100)
+    p.add_argument("--height",type=int,default=0)
+    p.add_argument("--width",type=int,default=0)
+    p.add_argument("--lanes",type=int,default=3)
+    p.add_argument("--frames",type=int,default=0)
+    p.add_argument("--fps",default="50")
+
+
+def parameters(args):
+    return {k:getattr(args,k) for k in (
+        "stride","channels","bits","rate","height","width","lanes","frames","fps")}
+
+
 def main():
     cli = ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(required=True,dest="action")
@@ -40,10 +57,7 @@ def main():
     enc.add_argument("source")
     enc.add_argument("output")
     enc.add_argument("--wire")
-    enc.add_argument("--stride",type=int,default=1)
-    enc.add_argument("--channels",type=int,default=1)
-    enc.add_argument("--bits",type=int,default=16)
-    enc.add_argument("--rate",type=int,default=44100)
+    source_options(enc)
     for action in ("decode","inspect"):
         p = cmd.add_parser(action)
         p.add_argument("source")
@@ -53,8 +67,7 @@ def main():
     args = cli.parse_args()
     data = load(args.source)
     if args.action == "encode":
-        doc = analyze_file(data,args.kind,stride=args.stride,channels=args.channels,
-                           bits=args.bits,rate=args.rate)
+        doc = analyze_file(data,args.kind,**parameters(args))
         encoded = doc.encode()
         summary(doc,encoded)
         save(args.output,encoded.tokens.tobytes())
