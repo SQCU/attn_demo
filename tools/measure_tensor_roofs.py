@@ -1,0 +1,114 @@
+"""Simultaneous empirical roofs for the tensor grid, using its own MLX backend."""
+from __future__ import annotations
+
+import argparse
+import math
+from pathlib import Path
+import resource
+import subprocess
+from statistics import median
+import time
+
+import mlx.core as mx
+
+from codec.sit_configuration_io import load_configuration
+from src.artifact_publication import write_json_atomic
+from src.dnn.modules.tensor_fabric import Fabric
+
+
+def inventory():
+    keys = ["hw.physicalcpu","hw.logicalcpu","hw.memsize","machdep.cpu.brand_string"]
+    keys.extend(f"hw.perflevel{i}.{field}" for i in range(3) for field in ("name","physicalcpu"))
+    lines = subprocess.check_output(["sysctl","-n",*keys],text=True).splitlines()
+    links = subprocess.check_output(["system_profiler","SPThunderboltDataType"],text=True)
+    return dict(sysctl=dict(zip(keys,lines)),device=mx.device_info(),
+                speed=[line.split(":")[-1].strip() for line in links.splitlines() if "Speed:" in line])
+
+
+def frontier(fabric):
+    return float(fabric.combine(mx.array([fabric.rank+1.],dtype=mx.float32)).item())
+
+
+def measure(fabric, spec, op, repeats, work, key):
+    for _ in range(spec["warm"]):
+        mx.eval(op())
+    rows = []
+    for _ in range(spec["samples"]):
+        frontier(fabric)
+        start = time.perf_counter_ns()
+        for _ in range(repeats):
+            y = op()
+            mx.eval(y)
+        dt = time.perf_counter_ns()-start
+        frontier(fabric)
+        rows.append(dt*1e-9/repeats)
+    # Exchange only the small timing records. Each trial has one common
+    # throughput, the sum of simultaneous work over the slowest rank time.
+    timings = []
+    for j in range(fabric.size):
+        timings.append(fabric.combine(mx.array(rows)*int(j==fabric.rank)).tolist())
+    span = list(map(max,zip(*timings)))
+    result = dict(work=work,iterations=repeats,seconds=rows,slowest=span,
+                  per_rank_per_second=work/median(rows),
+                  aggregate_per_second=work*fabric.size/median(span),
+                  best_aggregate_per_second=work*fabric.size/min(span))
+    if not fabric.rank:
+        print(key,round(result["aggregate_per_second"]*1e-9,3),
+              "G/s",round(median(span)*1e3,4),"ms",flush=True)
+    return result
+
+
+def execute(fabric, spec):
+    data = {}
+    mx.random.seed(1709+fabric.rank)
+    for device,kind in [(mx.gpu,mx.float32),(mx.gpu,mx.float16),(mx.gpu,mx.bfloat16),(mx.cpu,mx.float32)]:
+        for n in spec["product_sizes"]:
+            key = ("gpu" if device == mx.gpu else "cpu")+"_"+str(kind).split(".")[-1]+"_"+str(n)
+            a,b = (mx.random.uniform(-0.25,0.25,(n,n),dtype=kind) for _ in range(2))
+            mx.eval(a,b)
+            work = 2*n**3
+            data[key] = measure(fabric,spec,lambda:mx.matmul(a,b,stream=device),
+                                math.ceil(spec["compute_work"]/work),work,key)
+            del a,b
+    n = spec["stream_elements"]
+    x = mx.random.uniform(shape=(n,))
+    y = mx.random.uniform(shape=(n,))
+    mx.eval(x,y)
+    for key,device in (("gpu_stream",mx.gpu),("cpu_stream",mx.cpu)):
+        data[key] = measure(fabric,spec,lambda:mx.add(x,y,stream=device),spec["stream_repeats"],12*n,key)
+    del x,y
+    for size in spec["activation_bytes"]:
+        key = "sum_"+str(size)
+        x = mx.random.uniform(shape=(size//4,))
+        mx.eval(x)
+        data[key] = measure(fabric,spec,lambda:fabric.combine(x),
+                            max(2,min(128,math.ceil(spec["link_work"]/size))),size,key)
+        data[key]["aggregate_sent_Bps"] = data[key]["aggregate_per_second"]*2*(fabric.size-1)/fabric.size
+        del x
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config",type=Path)
+    parser.add_argument("links",type=Path)
+    parser.add_argument("rank",type=int)
+    parser.add_argument("out",type=Path)
+    args = parser.parse_args()
+    conf = load_configuration(args.config).values
+    setup = conf["fabric"]
+    mx.set_memory_limit(setup["memory_mib"]<<20)
+    mx.set_cache_limit(setup["cache_mib"]<<20)
+    host = inventory()
+    fabric = Fabric(args.links,setup["port"],args.rank)
+    print("rank",args.rank,"rank sum",frontier(fabric),flush=True)
+    timings = execute(fabric,conf["calibration"])
+    receipt = dict(config=conf,rank=args.rank,code=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
+                   host=host,measurements=timings,counters=fabric.counters(),
+                   process_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                   active_peak=mx.get_peak_memory(),cache=mx.get_cache_memory())
+    write_json_atomic(args.out/f"roof-{args.rank}.json",receipt)
+
+
+if __name__ == "__main__":
+    main()

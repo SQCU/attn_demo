@@ -1,0 +1,10 @@
+{
+  "fabric": {"size":12, "port":49637, "memory_mib":2560, "cache_mib":128},
+  "calibration": {
+    "product_sizes":[1024,2048,3072,4096],
+    "activation_bytes":[4,384,49152,393216,1572864,6291456,25165824,100663296],
+    "stream_elements":33554432,
+    "samples":5, "warm":2, "stream_repeats":8,
+    "compute_work":275000000000, "link_work":50331648
+  }
+}
