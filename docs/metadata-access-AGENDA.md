@@ -10,14 +10,23 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q23](metadata-access-SPEC.md#q23--the-byte-contract) sets the current
+serialization contract. Start with [the literal CL2 grammar](metadata-file-tokenizer.md)
+and [measured publications](../reports/2026-12-21-closure-bytes.md).
+[Move the byte boundary](../cmux-assets/main/closure-atlas/bytes/index.html)
+to inspect support before values, then compare the same observation
+published as one object and as successive resolution intervals.
+Older notes below explain the derivation. Their token IDs, cost examples,
+joint gap/value choices and Morton order are historical.
+
 Start with the [review checklist for canonical streams](metadata-canonicalization-checklist.md)
 for [Q21](metadata-access-SPEC.md#q21--one-processing-module) and
 [Q22](metadata-access-SPEC.md#q22--canonicalization-given-arrival-order).
 It separates literal inverses, legal permutations, whole-buffer omission
 and the unique continuation for a given time and resolution history.
 
-The [joint refinement implementation and measurements](../reports/2026-12-21-canonical-frontiers.md)
-apply the [file grammar](metadata-file-tokenizer.md) to image, motion, sound,
+The earlier [joint refinement implementation and measurements](../reports/2026-12-21-canonical-frontiers.md)
+apply the [historical file grammar](metadata-file-tokenizer-history.md) to image, motion, sound,
 program and parameter supports. The [viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
 shows the same film at every complete stage and the Engram keys in both
 neighborhoods after an edit.
@@ -31,7 +40,7 @@ Start with [receiver equivalence](metadata-access-relations.md#the-receivers-equ
 and the [single interpreter](metadata-bidirectional-ocaml.md#one-interpreter).
 Trace `41 e0` for a metadata change and `94 3d` for a sparse beam.
 Then apply [the same rule to the next exceptional site and its value](metadata-live-demonstration.md#one-sparse-operation-for-both-passes).
-The [file implementation](metadata-file-tokenizer.md) follows these
+The [historical file implementation](metadata-file-tokenizer-history.md) follows these
 questions through JPEG, PCM, text, state, programs and audiovisual releases.
 The [independent file observations](../reports/2026-12-21-enclosure-files.md)
 answer [Q20](metadata-access-SPEC.md#q20--concrete-tokenization). The user

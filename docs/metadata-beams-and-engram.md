@@ -1,7 +1,7 @@
 # Selective detail across images, audio, motion and bytecode
 
 For the current implementation see [the shared traversal](metadata-file-tokenizer.md)
-and [measurements of projected fields and programs](../reports/2026-12-21-canonical-frontiers.md).
+and [measurements of projected fields and programs](../reports/2026-12-21-closure-bytes.md).
 The earlier implementation references here describe the work through `f5266903`.
 
 [Q14 in the transcript](metadata-access-SPEC.md#q14--one-representation-for-selective-detail-and-engram) · [Earlier methods and measurements](metadata-access-RECORD.md#selective-detail-and-engram) · [Research map](metadata-access-AGENDA.md)

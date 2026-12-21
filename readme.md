@@ -51,11 +51,13 @@ traces two requests through sparse placement, typed values and Engram
 addresses for images, audio, motion and bytecode.
 The [OCaml pseudocode](docs/metadata-bidirectional-ocaml.md)
 expresses reading and writing with one typed program.
-The [file tokenizer and inverse](docs/metadata-file-tokenizer.md) implement
-the shared traversal for JPEG, PCM, image and motion coefficients, sparse
-pairs, text, bytecode and snapshot histories. The [M6 observations](reports/2026-12-21-enclosure-files.md)
-include exact round trips, selected regions and changing release schedules.
-The [closure atlas](cmux-assets/main/closure-atlas/index.html) shows ten
+The [canonical byte reader and writer](docs/metadata-file-tokenizer.md) accept
+a sequence of explicitly declared closures. Each record gives metadata
+support, metadata edits, body support and then values. [Inspect a real
+wire](cmux-assets/main/closure-atlas/bytes/index.html) or [reproduce
+the M6 results](reports/2026-12-21-closure-bytes.md) on JPEG, sound,
+video, text, LLVM IR and runtime histories.
+The earlier [closure atlas](cmux-assets/main/closure-atlas/index.html) shows ten
 JPEGs and ten films with stereo audio alongside two selections per scene.
 The [28.8-second reel](cmux-assets/main/closure-atlas/closures.mp4) and
 [measurements](reports/2026-12-21-closure-atlas.md) cover the same sources.

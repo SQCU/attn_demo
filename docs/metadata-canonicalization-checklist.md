@@ -1,6 +1,6 @@
 # Review checklist for canonical streams
 
-21 December 2026 · [Request and clarification](metadata-access-SPEC.md#q22--canonicalization-given-arrival-order) · [Current implementation](metadata-file-tokenizer.md) · [Measured examples](../reports/2026-12-21-canonical-frontiers.md) · [Viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
+21 December 2026 · [Byte contract](metadata-access-SPEC.md#q23--the-byte-contract) · [Wire](metadata-file-tokenizer.md) · [Measurements](../reports/2026-12-21-closure-bytes.md) · [Viewer](../cmux-assets/main/closure-atlas/bytes/index.html)
 
 **For a given medium, observation and ordered history of availability,
 there should be one representation.** For the chosen vocabulary there
@@ -8,11 +8,13 @@ should then be one token sequence, with an exact causal inverse at every
 promised cut. The same movie made available differently can have a
 different basis, order, length and likelihood.
 
-The main outstanding case is a release carrying **more resolution for a
-previously published region**. Reading more of an existing tape works
-today. Sending a newly acquired band for an earlier interval and joining
-it into that interval's still-open coefficient description needs an
-explicit rule for identity, ownership, inheritance and completion.
+**A review starts at bytes.** Require the parser to hand over the closure,
+including any dependencies, tie order, labels and observable permutation.
+An independent receiver must recover header edit support before header
+edits and complete body support before any body values. Use exactly the
+received declaration to place them. A named observation may remain open
+while another advances. An interval commits a consecutive part of its
+ordered sections. No reader can infer unseen bands by inspecting a value.
 
 ## What to put on a review
 
@@ -20,7 +22,7 @@ explicit rule for identity, ownership, inheritance and completion.
   disappear and which survive. Give each surviving fact a stable address
   and a deterministic way to normalize equivalent inputs.
 - [ ] **2 · Serialize.** Recover that observation and its future obligations
-  from actual bytes and, separately, from actual IDs. Name the shared prior.
+  from the actual bytes. Each byte is one token. Name the shared prior.
   A tensor layout, an address order or a rendered preview alone cannot do this.
 - [ ] **3 · Rearrange.** Specify which header facts and contents can trade
   places. Give the dependencies and one deterministic choice among legal
@@ -43,18 +45,19 @@ A demonstrated spelling does not certify minimum bit length.
 
 | Medium or operand | 1 · Canonical identity | 2 · Literal inverse today | 3a · What can move or disappear together | 3b · Live coverage and open work |
 |---|---|---|---|---|
-| Sparse metadata, support and signed values | Schema, inherited environment, legal sites and ordered exceptions | `coefficients` restores sorted site/value pairs. Header changes use the same sparse operation | A value can imply its gap and address. A seal can settle an entire remaining domain | The reader continues partial choices. Open for arbitrary sparse inputs arriving out of site order and for independently observed zero versus absence |
-| Uncompressed still | Extents, lanes and the actual pixel bytes, with no clock | `image` restores the sampled field | Folded y/x refinement, all coarse rows then selected rectangles. Unneeded detail has no occurrence | One complete image or successive cuts work. Open for independently arriving tiles or higher bands of an existing still |
-| JPEG as a file | Component blocks, quantized DCT, tables, markers, scan and reconstruction details | `jpeg` restores accepted file bytes | Transmit marker exceptions, then nested DCT squares across all blocks. Preserve material required to reconstruct the original scan | An existing file can be read progressively. Open for mapping arbitrary arriving scans to newly committed refinements |
-| Sound and sampled time series | Sample type, rate, channels, actual temporal extent, optional container details | `pcm` and integer `wav` restore samples and, for WAVE, ancillary bytes | Window and signed frequency refine jointly. Silence and unused supports cost no per-site event | Independent ragged PCM intervals work. Open for adding newly supplied subbands to a prior interval, and for arbitrary non-PCM numeric series |
-| Image motion | The trajectory of each spatial coefficient, including the clock, temporal support, frequency, quadrature and lane | `M` in `video`. Its projection retains the original geometry. Store the appearance once for visible reconstruction | Folded time, signed bin, y and x are support axes. A held field requires no motion values | Joint cuts and fresh time spans work. Open for an independent feed of sparse motion refinements bound to a previous appearance |
-| Video with sound | Full image samples at their stated times, plus the associated PCM and clocks | `video` restores RGB or other declared byte lanes and PCM. MPEG comparisons start at decoded fields | Appearance, motion and audio share one stage across all available roots. Any field can be selected without renumbering the others | Whole and ragged AV releases work. Open for asynchronous tracks or bands of one persistent scene. Exact MPEG container and coded picture syntax would be a separate file observer |
-| Fitted chirplet parameters | Fixed chart bounds, slot identity, parameter values and precision | `chp` restores supported eight-bit CHP1 charts | High nibbles for every slot first. Low-only changes survive an omitted high nibble | A cut of a fixed table and successive tables work. Open for later precision changes on persistent slots and any rule identifying atoms across refits |
-| Loaded instructions and ports | Entry point, reachable operations, ordered ports, immediates and any observable layout | `in01`, `ex01` recover guest bytes, including shuffled explicit PCs | An opcode licenses successors. The original table permutation can come last | Outstanding ports are visible. Open for versioned loads, relocations and general LLVM graphs. The current LLVM demonstration transports the guest |
+| Sparse metadata, support and signed values | Schema, inherited environment, legal sites and ordered exceptions | `coefficients` restores sorted site/value pairs. Header changes use the same sparse operation | Maximal runs and the declared bounds can settle an entire field with no value bytes | Unordered sparse pairs normalize. An indexed header stays sparse. `observed` distinguishes zero from absence |
+| Uncompressed still | Extents, lanes and the actual pixel bytes, with no clock | `image` restores the sampled field | Folded y/x refinement, all coarse rows then selected rectangles. Unneeded detail has no occurrence | Named intervals can add bands. Independently overlapping tiles need declared ownership |
+| JPEG as a file | Component blocks, quantized DCT, tables, markers, scan and reconstruction details | `jpeg` restores accepted file bytes | Transmit marker exceptions, then nested DCT squares across all blocks. Preserve material required to reconstruct the original scan | Whole and level releases measured on ten JPEGs. An arbitrary arriving entropy scan still needs a source mapping |
+| Sound and sampled time series | Sample type, rate, channels, actual temporal extent, optional container details | `pcm` and integer `wav` restore samples and, for WAVE, ancillary bytes | Window and signed frequency refine jointly. Silence and unused supports cost no per-site event | Ragged PCM releases and later sections of a declared lattice work. Refits across windows remain distinct |
+| Image motion | The trajectory of each spatial coefficient, including the clock, temporal support, frequency, quadrature and lane | `M` in `video`. Its projection retains the original geometry. Store the appearance once for visible reconstruction | Folded time, signed bin, y and x are support axes. A held field requires no motion values | A held field, a motion projection and later joint levels work. Unordered independent tracks need an explicit declaration |
+| Video with sound | Full image samples at their stated times, plus the associated PCM and clocks | `video` restores RGB or other declared byte lanes and PCM. MPEG comparisons start at decoded fields | Appearance, motion and audio share one stage across all available roots. Any field can be selected without renumbering the others | Whole, level and ragged releases work. Exact MPEG container and coded picture syntax would be a separate file observer |
+| Fitted chirplet parameters | Fixed chart bounds, slot identity, parameter values and precision | `chp` restores supported eight-bit CHP1 charts | High nibbles for every slot first. Low-only changes survive an omitted high nibble | Fixed-table cuts and successive charts work. Atom identity across refits needs a source convention |
+| Loaded instructions and ports | Entry point, reachable operations, ordered ports, immediates and any observable layout | `in01`, `ex01` recover guest bytes, including shuffled explicit PCs | Child membership determines outgoing ports. The physical PC permutation is metadata | Open version changes and relocation rules need explicit identities |
+| LLVM assembly dump | Exact text, labeled byte ranges and declared prerequisites | `parse_spans` and `restore_spans` reproduce the dump, including physical order | Independent instruction spans can follow their container and non-PHI definitions. PHI inputs survive as references | Whole and level publications measured. The source owns loop and effect semantics |
 | Timed machine commands | Guest, duration, tick, operand identity and command | `pc01` restores the journal. Its execution yields register and device observations | Independent commands can be grouped by operand prerequisites before physical replay in tick order | Whole and ragged journals work. Open for a change of loaded code version within a persistent execution |
 | Runtime stack, register and debugger bytes | Snapshot, lane, width, stride, state version and partial final row | `stack` restores bytes with a declared stride | Keep only XOR transitions in each lane. Preserve transitions needed by a requested observation | Ragged histories work, with a fresh baseline per release. Carrying predecessor bytes between releases and changing the schema in place remain open |
-| Arbitrary text and binary | Exact bytes, including NUL. UTF-8 spelling is significant | `text` uses literal bytes. `bytes` uses a zero prior | Omit inherited length and byte information where applicable. Character sequence remains observable | Successive byte records work. Open for canonical cross-release BPE fusions or a text address hierarchy beyond literal order |
-| Mixed sequence | Ordered releases, their kinds, prior scope, clocks, identities and stop | The same release reader accepts heterogeneous records | Stable types and inherited metadata allow interleaving without a dense side map | A [15-record stream](../cmux-assets/main/closure-atlas/frontiers/operands/mixed.wire) works. Open for shared ownership across independently arriving, overlapping records |
+| Arbitrary text and binary | Exact bytes, including NUL. UTF-8 spelling is significant | `text` and `bytes` both omit nulls and retain the remaining literal octets | Omit inherited length and byte information where applicable. Character sequence remains observable | Successive byte records work. Open for canonical cross-release BPE fusions or a text address hierarchy beyond literal order |
+| Mixed sequence | Ordered releases, their kinds, prior scope, clocks, identities and stop | The same release reader accepts heterogeneous records | Stable types and inherited metadata allow interleaving without a dense side map | The [mixed stream](../cmux-assets/main/closure-atlas/bytes/records/mixed.cl) and interleaved named intervals work. Conflicting edits require a declared version policy |
 
 The [pulse-echo source](joint-source-acceptance-revision-plan.md) is a useful
 extension of the same support question. Its production coefficient
@@ -91,7 +94,7 @@ The state needed for subsequent public decisions must be recoverable
 from the prefix and shared conventions. Any two inputs with the same
 admitted history through $i$ have the same $P_i$, whatever happens next.
 A final close is a separate decision. Published bytes end at aligned
-cuts. A partial digit stays in the continuation.
+cuts. A partial integer stays in the continuation.
 
 - [ ] Distinguish **acquisition** of new facts, **publication** of a view,
   **polling** the inverse at a requested time and **fragmentation** of a
@@ -110,7 +113,7 @@ cuts. A partial digit stays in the continuation.
 
 ### An example with both time and resolution
 
-[Move the cut across these three histories in the viewer](../cmux-assets/main/closure-atlas/frontiers/index.html#arrivals).
+The three histories below are a specification example. [Recorded intervals](../cmux-assets/main/closure-atlas/bytes/index.html) use much larger observations.
 
 Use two disjoint spans $L=[0,4)$ and $R=[4,11)$ in one declared chart.
 Write $L_0,L_1$ for two successive bands of the first span and similarly
@@ -125,9 +128,8 @@ Each cell can contain a different number of nondefault facts.
 | Same bytes as the first case delivered one byte at a time | $L_0,R_0,L_1,R_1$ | Exactly the first case |
 
 The table lists logical cells using L before R for simultaneous peers.
-It gives no cell a mandatory token. The third row needs late refinement
-of a known scope. The existing stream of complete releases alone cannot
-express that obligation. A transform over all eleven instants could also
+It gives no cell a mandatory token. The third row can use two named observations L and R with successive
+intervals on each. A transform over all eleven instants could also
 choose a different chart entirely. Holding the chart fixed here isolates
 the effect of order.
 
@@ -141,19 +143,18 @@ can change the meaning of everything that follows.
   refinement coordinate, interpretation and prerequisites. A channel or
   real/imaginary part cannot hide a refinable axis.
 - [ ] Supply the minimal interpreting information before first use, or
-  settle it in the same unambiguous choice. Examples include geometry,
-  channel interpretation, a parameter bound, opcode arity and address space.
-- [ ] Permit an observable layout difference to follow the content when
-  the decoder can already interpret the content. In EX01 the fork opens
-  ports before its children, while the original physical table order
-  follows the instructions.
+  separate a later rendering obligation explicitly. Give placement before
+  payload, even when only one value can occupy a given address.
+- [ ] Preserve any observable ordering in the source declaration. For EX01
+  the physical table permutation is a metadata exception. The support
+  alone names the children before any opcodes arrive.
 - [ ] Swap two ready facts on paper. Do the same labeled observations,
   public state and legal continuations result? If a use, write, side
   effect, branch choice or inherited binding changes, record that dependency.
   Choose one order for the commuting alternatives.
 - [ ] Within one availability class, visit joint stage, stable root,
-  generalized Morton position, then explicit component and channel.
-  Dynamic program ports use their opening depth and actual port labels.
+  declared axis tuple, component and channel. Dependencies can delay
+  a root. Program paths use opening depth and actual port labels.
   A sibling's rank among survivors is never its identity.
 - [ ] For overlapping slices, identify the same fact by the same address,
   precision and version. Emit it once under a deterministic ownership
@@ -184,7 +185,7 @@ At a decision, two possible states are interchangeable only if they give
 the same promised observations and admit equivalent future continuations.
 An inherited fact can act at many sites without an occurrence at any one
 of them. A necessary distinction can be carried by a subsequent gap,
-a value-bearing choice or a seal. A temporary pause carries no such answer.
+a declared extent or a forced suffix. A temporary pause carries no such answer.
 
 - [ ] State the inherited environment separately for metadata and values.
   Remove unchanged fields, implied placements, untouched subtrees and
@@ -218,10 +219,8 @@ argument. For an online policy the comparison must also respect shared
 prefixes. If the first release must choose a default for the next one,
 two possible futures can favor opposite defaults. No single decision
 can attain both hindsight optima. A fixed causal policy can still be
-canonical. The [measurements](../cmux-assets/main/closure-atlas/frontiers/operands/formats.txt) include
-1,000,003 silent PCM samples in nine bytes with no coefficient occurrences,
-and 26,448 source bytes of text costing 26,454 bytes literally versus
-52,900 under a sparse zero prior.
+canonical. [The byte receipts](../cmux-assets/main/closure-atlas/bytes/records/records.tsv)
+separate each sparse support from the corresponding values.
 
 ## What an ordinary causal GPT can rely on
 
@@ -252,13 +251,13 @@ and 26,448 source bytes of text costing 26,454 bytes literally versus
 
 | Concrete observation | Serial trigram | Enclosure key | What a lookup can distinguish |
 |---|---|---|---|
-| [Still row 39 and movie row 187](../cmux-assets/main/closure-atlas/frontiers/operands/observed.tsv) | Both `782 774 787` | Different | Both end in +49. One refines y=160, x=0 in the still. The other refines time=1, bin=0, y=5, x=0 in motion |
-| [JPEG section 3, site 45](../cmux-assets/main/closure-atlas/frontiers/01/key-examples.tsv) | `770 770 770` and `772 782 770` | Same | Both commit −1 at the same role. The serial history reveals a changed preceding gap |
+| [JPEG rows 50 and 51](../cmux-assets/main/closure-atlas/bytes/operands/observed.tsv) | Both `0 0 0` | Different | Both commit +1. One belongs to frequency (3,2), the other to (6,2) in another component |
+| [JPEG section 0, site 0](../cmux-assets/main/closure-atlas/bytes/01/key-examples.tsv) | `7 219 3` and `1 219 3` | Same | Both commit −238. The preceding support differs |
 
-The [live trace](../cmux-assets/main/closure-atlas/frontiers/operands/live.tsv) compares each fixed history under
-two transport fragmentations. It includes 55,296 timed instruction
-commitments across 36 streams plus 319 sampled events in a mixed stream.
-Matching keys establish addressability. Whether one key predicts the
+The [timed journal](../cmux-assets/main/closure-atlas/bytes/journals/live.tsv)
+has 1,465 byte-bearing values in each of three histories, each read at
+two fragment widths. A [mixed trace](../cmux-assets/main/closure-atlas/bytes/operands/live.tsv)
+adds 160 sampled events. Matching keys establish addressability. Whether one key predicts the
 next decision better, conditional on the other, is a separate learned
 or statistical question. For a common population of scored commitments
 with next digit $Y$ and shared conditioning $C$, the two ideal quantities
@@ -274,12 +273,13 @@ history, or the gain for a fixed capacity predictor, accordingly.
 omission, joint cuts, selected projections, ragged complete releases,
 incremental key extraction and canonical replay on the cited inputs.
 
-**Open** · The same persistent object receiving independently arriving
-time and resolution slices, including overlaps and later detail, with
-one reproducible ownership rule. A useful next evidence set is the
-four-cell example above under all three histories, plus an empty slice,
-a crossing support and two equivalent orders of acquiring siblings.
-Report each history's tokens and wire bytes, the recovered commitments
-after each group, and the two kinds of key agreement separately.
+**Demonstrated for declared continuations** · Named level intervals,
+interleaved open charts, all-default observations, canonical unordered
+sparse pairs and independent fragmentations. A later publication can
+extend a known observation without changing its previous bytes.
+
+**Open** · Ownership of conflicting overlapping revisions, unannounced
+geometry changes, arbitrary refits across a support crossing the arrival
+boundary, and any claim of a globally shortest encoding or learned gain.
 
 [Original omission argument](metadata-access-relations.md#6-what-the-sparse-form-must-preserve) · [Which cuts can coexist](metadata-streaming-and-bytecode.md#which-cuts-can-coexist) · [Prefix stability](metadata-streaming-tokenization.md#what-must-be-stable-under-generation) · [Engram neighborhoods](metadata-engram-neighborhoods.md) · [Research index](metadata-access-AGENDA.md)

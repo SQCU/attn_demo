@@ -157,7 +157,18 @@ stateful storage is owned by its constructing module or allocator. Do not add
 `dataclasses.dataclass`, `dataclasses.replace`, or generated dataclass
 serialization.
 
-## Representation and sequence invariants
+## Canonical bytes and declared closures
+
+[Q23](docs/metadata-access-SPEC.md#q23--the-byte-contract) supersedes the
+earlier Morton sequence for canonical byte serialization, ordering research,
+and performance work on that wire. The source parser must supply a closure
+explicitly. Use the [byte contract](docs/metadata-file-tokenizer.md) through
+`src.data.header`. Emit the support of each sparse scope before its values.
+The byte reader and writer work without a source parser or any model.
+The separate continuous model and historical archives retain their own
+tensor and on-disk contracts. They cannot define this wire.
+
+## Continuous model representation and sequence invariants
 
 > "there is no specification which ever asked for 'single coefficient per projection' inputs. use a standard config which is similar to the jpeg 8x8 dct or whatever (8 coefficients per patch) as an a priori configuration."
 >
