@@ -61,7 +61,7 @@ h2{font-size:19px;margin:0;letter-spacing:-.02em}.muted,.legend,small,footer{fon
 </section>
 <section>
 <div class="line"><h2>Byte-by-byte replay</h2><span id="status" aria-live="polite"></span></div>
-<p class="caption">Move the cut or select a byte. Orange marks the selected ID. Faded bars are beyond the last complete ID.</p>
+<p class="caption">Move the cut or select a byte. Orange marks the selection. Faded bars show later draws for reference. The reader only sees released bits.</p>
 <div class="line"><label for="cut">Available bytes</label><input id="cut" type="range" min="0"><output id="count" for="cut"></output></div>
 <div id="wire" aria-label="Hexadecimal bytes"></div>
 <div class="line"><span id="fragment"></span><span class="muted" id="agreement"></span></div>
@@ -117,28 +117,35 @@ function setCut(n){
 }
 function update(){
  const n=Number(el('cut').value),ev=example.events
- const [complete,partial,choices]=n ? example.fragments[n-1] : [0,0,ev[0].choices]
+ const [complete,partial,first,choices]=n ? example.fragments[n-1] : [0,0,ev[0].legal_first,ev[0].choices]
  const cost=el('legal').checked?'conditional_bits':'raw_bits'
  ceiling=Math.ceil(Math.max(...ev.map(e=>e[cost])))
  for(const [i,b] of Array.from(el('bars').children).entries()){
    b.style.setProperty('--v',Math.max(1,ev[i][cost]*100/ceiling)+'%')
    b.style.setProperty('--hue',ev[i].value?'var(--blue)':'var(--sea)')
    b.classList.toggle('future',i>=complete)
+   const description=i<complete?'Draw '+(i+1)+' · ID '+ev[i].token+' · '+ev[i].label:'Pending draw '+(i+1)
+   b.title=description
+   b.setAttribute('aria-label',description)
    b.setAttribute('aria-current',String(i===selected))
  }
  text('scale','0–'+ceiling+' bits per selected ID   ·   '+(cost==='raw_bits'?'full vocabulary':'legal interval'))
  const e=ev[selected]
- text('ordinal','Draw '+(selected+1)+'  /  '+ev.length+'   ·   '+e.section)
- text('token','ID '+e.token+'  ·  '+(e.value?'value':'support'))
- text('domain','legal '+e.legal_first+'–'+(e.legal_first+e.choices-1))
- text('cost',e.raw_bits.toFixed(3)+' bits')
- text('legalCost',e.conditional_bits.toFixed(3)+' within interval')
- text('value',e.coordinate?'Integer '+(e.integer>0?'+':'')+e.integer:'Support digit')
- text('where',e.coordinate?'('+e.coordinate.join(', ')+')':'Rank '+(e.token-e.legal_first))
- text('bits',binary.slice(e.first_bit,e.end_bit))
- text('binding','parent '+e.parent+' · role '+e.role)
+ const known=selected<complete,here=selected===complete
+ text('ordinal','Draw '+(selected+1)+'  /  '+ev.length+(known||here?'   ·   '+e.section:''))
+ const interval=(a,k)=>'legal '+a+'–'+(a+k-1)
+ text('token',known?'ID '+e.token+'  ·  '+(e.value?'value':'support'):here?'Pending':'Unreleased')
+ text('domain',known?interval(e.legal_first,e.choices):here?interval(first,choices):'')
+ text('cost',known?e.raw_bits.toFixed(3)+' bits':'—')
+ text('legalCost',known?e.conditional_bits.toFixed(3)+' within interval':'')
+ text('value',known?(e.coordinate?'Integer '+(e.integer>0?'+':'')+e.integer:'Support digit'):'—')
+ text('where',known?(e.coordinate?'('+e.coordinate.join(', ')+')':'Rank '+(e.token-e.legal_first)):'')
+ const visible=known?e.end_bit:here?e.first_bit+partial:e.first_bit
+ text('bits',known||here?binary.slice(e.first_bit,visible).padEnd(e.end_bit-e.first_bit,'·'):'—')
+ text('binding',known||here?'parent '+e.parent+' · role '+e.role:'')
  for(const [i,b] of Array.from(el('wire').children).entries()){
-   b.classList.toggle('selected',i*8<e.end_bit&&(i+1)*8>e.first_bit)
+   b.textContent=i<n?bytes[i].toUpperCase():'··'
+   b.classList.toggle('selected',(known||here)&&i*8<visible&&(i+1)*8>e.first_bit)
    b.classList.toggle('frontier',i+1===n)
    b.classList.toggle('unread',i>=n)
  }

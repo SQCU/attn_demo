@@ -84,11 +84,12 @@ def sample(runtime, document, section, boundary, length, seed):
         first = len(replay.tokens)
         replay.read((octet,))
         stop = len(replay.tokens)
+        legal = replay.legal()
         disagreements += int(replay.tokens[first:stop]!=reader.tokens[first:stop])
         if replay.available:
             partial += 1
-            disagreements += int(reader.tokens[stop] not in replay.legal())
-        fragments.append([stop-1-inherited,replay.available,len(replay.legal())])
+            disagreements += int(reader.tokens[stop] not in legal)
+        fragments.append([stop-1-inherited,replay.available,legal.start,len(legal)])
     complete = len(replay.tokens)-1
     replay.consume(reader.tokens[len(replay.tokens):])
     return dict(episode=document.episode,section=section,boundary=boundary,seed=seed,
