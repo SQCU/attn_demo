@@ -116,6 +116,14 @@ struct FrequencyReader:FrequencyMap {
       else consume(*head.entries);
     }
   }
+  // Interleaved vertical subsampling exposes several increasing rows
+  // concurrently. A cursor for one row can jump over the others.
+  void advance(U index) {
+    for (unsigned j=0;j<bands;++j) {
+      auto& lane=lanes[j];
+      lane.at=lane.entries->seek(lane.at,index*width[j]);
+    }
+  }
   bool done() const {
     for (auto& h:lanes) if (h.at<h.size) return false;
     return true;

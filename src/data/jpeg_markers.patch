@@ -1,22 +1,67 @@
---- a/jpeg_data_reader.cc
-+++ b/jpeg_data_reader.cc
-@@ -1019,4 +1019,5 @@
+--- a/include/brunsli/jpeg_data.h
++++ b/include/brunsli/jpeg_data.h
+@@ -216,0 +217,6 @@
++  // Host ownership of a sequential scan. A progressive refinement
++  // still has a live dependency on values from earlier scans.
++  bool direct_blocks = false;
++  void* block_host = nullptr;
++  void (*put_block)(void*, int, int, int, int, const coeff_t*, uint64_t) = nullptr;
++  uint64_t (*get_block)(void*, int, int, int, int, coeff_t*) = nullptr;
+--- a/enc/jpeg_data_reader.cc
++++ b/enc/jpeg_data_reader.cc
+@@ -11,0 +12,2 @@
++#include <bit>
++#include <cstring>
+@@ -143,1 +145,1 @@
+-    if (mode == JPEG_READ_ALL) {
++    if (mode == JPEG_READ_ALL && !jpg->direct_blocks) {
+@@ -456,0 +459,15 @@
++      // Plain bytes can enter as one unaligned word. A stuffed byte
++      // or a possible marker retains the original escape handling.
++      if (pos_ <= next_marker_pos_ && next_marker_pos_ - pos_ >= 8) {
++        uint64_t v;
++        std::memcpy(&v, data_ + pos_, 8);
++        const uint64_t flag = (~v - 0x0101010101010101ULL) & v & 0x8080808080808080ULL;
++        if (!flag) {
++          if constexpr (std::endian::native == std::endian::little) v = __builtin_bswap64(v);
++          const unsigned bits = (64 - bits_left_) & ~7u;
++          val_ = bits == 64 ? v : (val_ << bits) | (v >> (64 - bits));
++          pos_ += bits / 8;
++          bits_left_ += bits;
++          return;
++        }
++      }
+@@ -588,1 +605,1 @@
+-                    coeff_t* coeffs) {
++                    coeff_t* coeffs, uint64_t* occupied) {
+@@ -607,0 +625,1 @@
++    *occupied = uint64_t(dc_coeff != 0);
+@@ -652,0 +671,1 @@
++      *occupied |= uint64_t(1) << kJPEGNaturalOrder[k];
+@@ -932,1 +951,3 @@
+-            coeff_t* coeffs = &c->coeffs[block_idx * kDCTBlockSize];
++            coeff_t local[kDCTBlockSize];
++            uint64_t occupied = 0;
++            coeff_t* coeffs = jpg->direct_blocks ? local : &c->coeffs[block_idx * kDCTBlockSize];
+@@ -936,1 +957,1 @@
+-                                  &last_dc_coeff[si->comp_idx], coeffs)) {
++                                  &last_dc_coeff[si->comp_idx], coeffs, &occupied)) {
+@@ -938,0 +960,4 @@
++              if (jpg->direct_blocks) {
++                jpg->put_block(jpg->block_host, si->comp_idx, block_idx, iy,
++                               c->width_in_blocks, coeffs, occupied);
++              }
+@@ -1019,2 +1044,3 @@
 -bool ReadJpeg(const uint8_t* data, const size_t len, JpegReadMode mode,
 -              JPEGData* jpg) {
 +bool ReadFields(const uint8_t* data, const size_t len, JpegReadMode mode,
 +                JPEGData* jpg,
 +                std::vector<std::pair<size_t, size_t>>* metadata) {
-   size_t pos = 0;
-   // Check SOI marker.
-@@ -1052,4 +1053,5 @@
-     marker = data[pos + 1];
-     pos += 2;
+@@ -1053,0 +1080,1 @@
 +    const size_t begin = pos;
-     bool ok = true;
-     switch (marker) {
-@@ -1079,6 +1081,10 @@
-       case 0xda:
-         if (mode == JPEG_READ_ALL) {
+@@ -1059,0 +1087,1 @@
++        jpg->direct_blocks = !is_progressive;
+@@ -1081,2 +1109,6 @@
 -          ok = ProcessScan(data, len, dc_huff_lut, ac_huff_lut,
 -                           scan_progression, is_progressive, &pos, jpg);
 +          if (metadata) {
@@ -25,19 +70,69 @@
 +          } else {
 +            ok = ProcessSOS(data, len, &pos, jpg);
 +          }
-         }
-         break;
-@@ -1123,5 +1129,13 @@
-     if (!ok) {
-       return false;
-     }
+@@ -1125,0 +1158,5 @@
 +    if (metadata) {
-+      // Only the SOS header. ProcessScan has already consumed the entropy.
 +      size_t end = pos;
-+      if (marker == 0xda) {
-+        end = begin + (size_t(data[begin]) << 8) + data[begin+1];
-+      }
++      if (marker == 0xda) end = begin + (size_t(data[begin]) << 8) + data[begin+1];
 +      metadata->emplace_back(begin, end);
 +    }
-     jpg->marker_order.push_back(marker);
-     if (mode == JPEG_READ_HEADER && found_sof) {
+--- a/dec/jpeg_data_writer.cc
++++ b/dec/jpeg_data_writer.cc
+@@ -7,0 +8,1 @@
++#include <bit>
+@@ -508,1 +509,1 @@
+-bool EncodeDCTBlockSequential(const coeff_t* coeffs,
++bool EncodeDCTBlockSequential(const coeff_t* coeffs, uint64_t occupied,
+@@ -527,11 +528,18 @@
+-  WriteBits(bw, dc_huff.depth[dc_nbits], dc_huff.code[dc_nbits]);
+-  if (dc_nbits > 0) {
+-    WriteBits(bw, dc_nbits, temp2 & ((1u << dc_nbits) - 1));
+-  }
+-  int r = 0;
+-  for (int k = 1; k < 64; ++k) {
+-    temp = coeffs[kJPEGNaturalOrder[k]];
+-    if (temp == 0) {
+-      r++;
+-      continue;
+-    }
++  auto emit = [bw](const HuffmanCodeTable& tab, int code, unsigned bits, int raw) {
++    const unsigned prefix = tab.depth[code];
++    const unsigned head = tab.code[code];
++    const unsigned low = unsigned(raw) & ((1u << bits) - 1);
++    if (prefix && prefix + bits <= unsigned(bw->put_bits)) {
++      WriteBits(bw, prefix + bits, (uint64_t(head) << bits) | low);
++    } else {
++      WriteBits(bw, prefix, head);
++      if (bits) WriteBits(bw, bits, low);
++    }
++  };
++  emit(dc_huff, dc_nbits, dc_nbits, temp2);
++  int next = 1;
++  for (occupied &= ~uint64_t(1); occupied; occupied &= occupied - 1) {
++    int k = std::countr_zero(occupied);
++    int r = k - next;
++    next = k + 1;
++    temp = coeffs[kJPEGNaturalOrder[k]];
+@@ -551,3 +559,1 @@
+-    WriteBits(bw, ac_huff.depth[symbol], ac_huff.code[symbol]);
+-    WriteBits(bw, ac_nbits, temp2 & ((1 << ac_nbits) - 1));
+-    r = 0;
++    emit(ac_huff, symbol, ac_nbits, temp2);
+@@ -554,0 +561,1 @@
++  int r = 64 - next;
+@@ -829,1 +836,2 @@
+-            const coeff_t* coeffs = &c.coeffs[block_idx << 6];
++            coeff_t local[kDCTBlockSize];
++            const coeff_t* coeffs = jpg.direct_blocks ? local : &c.coeffs[block_idx << 6];
+@@ -832,1 +840,10 @@
+-              ok = EncodeDCTBlockSequential(coeffs, dc_huff, ac_huff,
++              uint64_t occupied = 0;
++              if (jpg.direct_blocks) {
++                local[0] = 0;
++                occupied = jpg.get_block(jpg.block_host, si.comp_idx, block_idx,
++                                         iy, c.width_in_blocks, local);
++              } else {
++                for (int k = 1; k < 64; ++k)
++                  if (coeffs[kJPEGNaturalOrder[k]]) occupied |= uint64_t(1) << k;
++              }
++              ok = EncodeDCTBlockSequential(coeffs, occupied, dc_huff, ac_huff,

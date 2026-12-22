@@ -67,7 +67,7 @@ source_archive brunsli "$pin" dfc22b0090ea90767879507bc8aaa90991a268554c4adf37c7
 source_archive brotli v1.2.0 816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec
 br="$build/brunsli-$pin/c"
 bt="$build/brotli-1.2.0/c"
-(cd "$br/enc" && git apply --unidiff-zero "$root/src/data/jpeg_markers.patch")
+(cd "$br" && git apply --unidiff-zero "$root/src/data/jpeg_markers.patch")
 cd "$build"
 ${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c
 ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
