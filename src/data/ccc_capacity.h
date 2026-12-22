@@ -51,6 +51,19 @@ inline Rate evaluate(const Model& model,const Supply& source,double flops_per_we
             engines,1/engines,model.peak_tflops/engines};
 }
 
+// Weights are fractions of useful training targets. A shared processor
+// pays the sum of its time shares. Independent processors pay their own.
+struct Mixture {
+    double weight=0,bytes=0,seconds=0;
+    void add(const Supply& source,double targets) {
+        weight+=targets;
+        bytes+=targets*source.bytes_per_target();
+        seconds+=targets/source.targets_s();
+    }
+    double bytes_s(double rate) const {return rate*bytes/weight;}
+    double engines(double rate) const {return rate*seconds/weight;}
+};
+
 // Each source tape preserves its own order. A document becomes available
 // after all earlier documents in the declared order have been released.
 // The parallel producers can finish in any order.
@@ -67,6 +80,27 @@ struct Trace {
         prefix.push_back({last.targets+targets,last.bytes+bytes,std::max(last.seconds,ready)});
     }
     Supply service() const {return {prefix.back().bytes,prefix.back().targets,duration};}
+    uint64_t available(uint64_t per_document) const {
+        uint64_t count=0,last=0;
+        for (auto& a:prefix) {
+            count+=std::min(a.targets-last,per_document);
+            last=a.targets;
+        }
+        return count;
+    }
+    // Conservative reuse estimate. Charge even the work of draining every
+    // target. A zero result means that even a full pass cannot keep up.
+    uint64_t windows_for(double demand,uint64_t length) const {
+        if (demand>prefix.back().targets) return 0;
+        uint64_t lo=1,hi=1;
+        while (available(hi*length)<demand) hi*=2;
+        while (lo<hi) {
+            auto mid=lo+(hi-lo)/2;
+            if (available(mid*length)<demand) lo=mid+1;
+            else hi=mid;
+        }
+        return lo;
+    }
     // Above one observed pass, repeat its cadence. Charge a whole final
     // document, including when the request terminates inside a tape.
     Arrival before(uint64_t targets) const {
