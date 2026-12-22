@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -73,6 +75,8 @@ struct Trie {
     }
 };
 
+#include "piece_frontier.h"
+
 struct Cost {
     size_t count=0;
     // Use the precision of the serialized scores on every target.
@@ -84,6 +88,9 @@ class Pieces {
     vector<double> scores;
     bool last;
     Trie trie;
+    vector<Id> length;
+    mutable std::once_flag built;
+    mutable std::unique_ptr<LastMachine> machine;
 public:
     Pieces(vector<std::string> w,vector<double> s,bool pathpiece)
         : words(std::move(w)), scores(std::move(s)), last(pathpiece), trie(words,last) {
@@ -94,23 +101,42 @@ public:
                 throw invalid_argument("the first 256 pieces must be literal bytes");
         for (double x:scores) if (!std::isfinite(x))
             throw invalid_argument("nonfinite token score");
+        for (const auto& s : words) length.push_back(s.size());
     }
 
-    // PathPiece builds paths to byte ends. MinGram builds paths from starts.
-    // In each scan a longer local piece wins an exact tie. Count is primary,
-    // so even an arbitrarily large score never buys one more token.
-    template<bool reverse>
-    vector<Id> path(Bytes s, bool digit_ties=false) const {
+    const LastMachine& frontier() const {
+        if (!last) throw invalid_argument("longest-last order required");
+        std::call_once(built,[&]{ machine=std::make_unique<LastMachine>(words); });
+        return *machine;
+    }
+
+    // Trace in place toward the right end of the buffer. No earlier choice
+    // can be overwritten because a piece consumes at least one byte.
+    vector<Id> path_last(Bytes s) const {
+        auto choices=std::make_unique_for_overwrite<Id[]>(s.size());
+        frontier().winners(s,choices.get());
+        size_t pos=s.size();
+        for (size_t end=pos; end;) {
+            Id k=choices[end-1];
+            end-=length[k];
+            choices[--pos]=k;
+        }
+        return {choices.get()+pos,choices.get()+s.size()};
+    }
+
+    // MinGram visits starts in decreasing order. Count is primary, so
+    // even an arbitrarily large score never buys one more token.
+    vector<Id> path_first(Bytes s, bool digit_ties=false) const {
         const size_t n=s.size(), slots=std::min(n,trie.limit)+1;
         vector<Cost> ring(slots);
         vector<Id> choice(n);
         for (size_t i=1;i<=n;++i) {
-            const size_t b=reverse ? i : n-i;
+            const size_t b=n-i;
             Cost best{i+1,0};
-            trie.visit<reverse>(s,b,[&](Id k,size_t w){
+            trie.visit<false>(s,b,[&](Id k,size_t w){
                 Cost c=ring[(i-w)%slots];
                 ++c.count;
-                if (!reverse) c.score+=scores[k];
+                c.score+=scores[k];
                 // ctok visits longest first and replaces a tied all-digit
                 // winner with the next shorter candidate. We visit shortest
                 // first. Ignore a longer digit string on such a tie.
@@ -131,13 +157,12 @@ public:
             out.push_back(k);
             i-=words[k].size();
         }
-        if (reverse) std::reverse(out.begin(),out.end());
         return out;
     }
 
     size_t size() const {return words.size();}
     vector<Id> encode(Bytes s, bool digit_ties=false) const {
-        return last ? path<true>(s) : path<false>(s,digit_ties);
+        return last ? path_last(s) : path_first(s,digit_ties);
     }
 
     std::string decode(Bytes packed) const {
@@ -242,6 +267,11 @@ PYBIND11_MODULE(_reference_pieces,m) {
         });
     py::class_<Pieces>(m,"Pieces")
         .def(py::init<vector<std::string>,vector<double>,bool>())
+        .def("compile_last",[](const Pieces& p){
+            py::gil_scoped_release unlock;
+            const auto& a=p.frontier();
+            return std::make_pair(a.table.size(),a.uncached);
+        })
         .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties) {
             auto s=bytes(x);
             vector<Id> ids;
