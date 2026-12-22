@@ -65,6 +65,13 @@ public:
     bool at_layer() const;
     U layers() const;
     U completed() const {return layers()?io.stages[layers()-1][1]:0;}
+    // A borrowed observation of received facts. It includes no unfilled
+    // relation. Canonical spelling is certified by view() or finish().
+    const Parsed& declaration() const {return doc.value();}
+    std::span<const enclosure::Rows> visible() const {
+        if (released) throw std::invalid_argument("closed receiver");
+        return std::span(io.rows).first(completed());
+    }
     // Strict close verifies the actual ID path against the parsed product.
     Parsed finish(Accounting* account=nullptr,Tape* canonical=nullptr);
 };

@@ -92,18 +92,17 @@ struct Field {
 struct Prefix {
     U stop,sections,rows,depth,appearance=0,motion=0,audio=0;
     Field::Error e;
-    Prefix(U end,const Parsed& doc,size_t first,size_t last,View reference)
-        :stop(end),sections(last),rows(0),depth(last?doc.chart.sections[last-1].depth:0) {
-        for (U j=first;j<last;++j) {
-            auto n=doc.body[j]->entries.size();
-            auto& p=doc.chart.roots[doc.chart.sections[j].root];
+    Prefix(U end,const Parsed& doc,size_t first,std::span<const enclosure::Rows> visible)
+        :stop(end),sections(visible.size()),rows(0),depth(sections?doc.section(sections-1).depth:0) {
+        for (U j=first;j<sections;++j) {
+            auto n=visible[j]->entries.size();
+            auto& p=doc.chart.roots[doc.section(j).root];
             rows+=n;
             if (p.family=="I") appearance+=n;
             if (p.family=="M") motion+=n;
             if (p.family=="A") audio+=n;
         }
-        Field geometry(doc);
-        if (geometry.frames) e=geometry.error(reference,enclosure::restore_source(doc));
+
     }
 };
 
@@ -116,11 +115,14 @@ void inspect(const Codec& codec,U index,Ids ids,View reference,Ids motion,U seed
         roles.mark(++n,cursor.scope());
         cursor.push(id);
         if (cursor.at_layer() && !cursor.done()) {
-            auto partial=cursor.view();
+            const auto& header=cursor.declaration();
             // Endpoints are discovered by the receiver itself. Multiple
             // forced layers at one ID cut form a single observation.
             const auto first=cuts.empty()?0:cuts.back().sections;
-            cuts.emplace_back(n,partial,first,cursor.completed(),reference);
+            cuts.emplace_back(n,header,first,cursor.visible());
+            Field field(header);
+            if (field.frames)
+                cuts.back().e=field.error(reference,enclosure::restore_source(cursor.view()));
         }
     }
     Accounting info;
@@ -131,8 +133,19 @@ void inspect(const Codec& codec,U index,Ids ids,View reference,Ids motion,U seed
     bool same=declared.runs.size()==roles.runs.size() &&
         std::equal(roles.runs.begin(),roles.runs.end(),declared.runs.begin(),
                    [](auto u,auto v){return u.scope==v.scope && u.stop==v.stop;});
-    cuts.emplace_back(n,doc,cuts.empty()?0:cuts.back().sections,doc.body.size(),reference);
+    cuts.emplace_back(n,doc,cuts.empty()?0:cuts.back().sections,doc.body);
     Field geometry(doc);
+    if (geometry.frames) cuts.back().e=geometry.error(reference,enclosure::restore_source(doc));
+    // One strict close certifies all its ID prefixes. In particular a
+    // long prerequisite chain requires no quadratic re-spelling of the
+    // received prefix just to report the newly arrived sparse rows.
+    auto stage=info.layers.begin();
+    for (auto& r:cuts) {
+        while (stage!=info.layers.end() && stage->stop<r.sections) ++stage;
+        if (stage==info.layers.end() || stage->stop!=r.sections || stage->end!=r.stop)
+            throw std::invalid_argument("inconsistent canonical cut");
+        ++stage;
+    }
     for (auto& r:cuts) {
         auto& e=r.e;
         out<<"prefix\t"<<index<<'\t'<<doc.kind()<<'\t'<<r.depth<<'\t'<<r.stop<<'\t'<<r.sections
