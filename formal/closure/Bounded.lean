@@ -24,10 +24,10 @@ theorem branching_iff {lo hi b : Nat} {t : Tape} (legal : word lo hi (b::t)) :
   constructor
   · rintro ⟨c,u,ne,k,a,d,e⟩
     obtain ⟨j,p,q,f⟩ := legal
-    by_contra h
-    have eq : k = j := by omega
-    rw [eq,← f] at e
-    exact ne (List.cons.inj e).1
+    by_cases eq : k = j
+    · rw [eq,← f] at e
+      exact False.elim (ne (List.cons.inj e).1)
+    omega
   · intro h
     obtain ⟨c,u,ec,mc⟩ := low_digit lo
     obtain ⟨d,v,ed,md⟩ := low_digit (lo+1)
@@ -41,7 +41,6 @@ theorem sole_word {r : Language} {w : Tape} (ok : r w) (only : ∀ y, r y → y 
   | nil => rfl
   | cons b t =>
     obtain ⟨c,u,ne,y,hy,ey⟩ := branches r [] b t ⟨w,ok,e⟩
-    subst_vars
     rw [only y hy] at ey
     exact False.elim (ne (List.cons.inj (ey.symm.trans e)).1)
 
@@ -60,7 +59,8 @@ theorem bounded_eq {lo hi : Nat} {w : Tape} (h : word lo hi w) :
         rintro y ⟨k,a,d,rfl⟩
         obtain ⟨n,p,q,e⟩ := h
         rw [show k=n by omega,← e]
-      rw [sole_word h only,bounded,if_pos eq]
+      rw [sole_word h only]
+      simp only [bounded,eq,↓reduceIte]
     have alt : other (word lo hi) b := by
       apply (branching_iff h).mpr
       obtain ⟨_,_,_,_⟩ := h
