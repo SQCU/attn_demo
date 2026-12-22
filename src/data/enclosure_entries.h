@@ -91,7 +91,7 @@ public:
       }
       return *this;
     }
-    Cursor operator++(int) {auto v=*this;++index;return v;}
+    Cursor operator++(int) {auto v=*this; ++*this; return v;}
     Entry operator*() const {
       if (auto* col=owner->octets()) {
         auto [site,at]=col->slices[slice];
