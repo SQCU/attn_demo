@@ -2,6 +2,8 @@
 # Publish an offline view of the seven-poll video at ordinal zero.
 # Input is the standalone u16 publication from ccc_releases extract.
 set -eu
+aten=${ATEN_ROOT:-"$HOME/.venv-mesh-uv/lib/python3.12/site-packages/torch"}
+export DYLD_LIBRARY_PATH="$aten/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 b=$1
 dict=$2
 tape=$3
