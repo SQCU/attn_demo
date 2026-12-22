@@ -252,6 +252,8 @@ PYBIND11_MODULE(_enclosure_ingress,m) {
         .def("connect",&Fabric::connect)
         .def("ready",&Fabric::ready,py::call_guard<Unlock>())
         .def("pump",&Fabric::pump,py::call_guard<Unlock>())
+        .def("publish",&Fabric::publish,py::arg("buffers"),
+             "Send resident contiguous byte spans. Keep contents stable through return. Returns copy ns.")
         .def("take",&Fabric::take,py::call_guard<Unlock>())
         .def("counters",&Fabric::counters);
 #endif

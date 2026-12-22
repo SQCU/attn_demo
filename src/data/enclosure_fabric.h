@@ -157,47 +157,81 @@ struct Fabric {
         pages+=n;
     }
 
-    // Prepost independent IO straight into contiguous Mesh pages. Reuse
-    // one slot only after the receiver has returned that slot's credit.
+    // Reclaim only after credit, for both file and resident producers.
+    // Async file loads use the slots beyond the outstanding send window.
+    template<class Issue,class Fill>
+    void flight(unsigned n,unsigned ahead,Issue issue,Fill fill) {
+        for (unsigned i=0;i<std::min(n,depth);++i) issue(i);
+        for (unsigned i=0;i<n;++i) {
+            finish(sequence+i,fill(i));
+            if (i+1>=ahead) {
+                auto oldest=i+1-ahead;
+                ack(sequence+oldest);
+                if (oldest+depth<n) issue(oldest+depth);
+            }
+        }
+        for (unsigned i=n>=ahead ? n+1-ahead : 0;i<n;++i) ack(sequence+i);
+        sequence+=n;
+    }
+    void check_size(U len) const {
+        if (!len || len>U(capacity)*page) throw std::invalid_argument("bad Mesh batch");
+    }
+    char* destination(unsigned i,U len) {
+        auto buf=static_cast<char*>(outgoing[(sequence+i)%depth].base);
+        // Keep page padding clear even after a longer packet used this slot.
+        if (auto tail=len%page) std::memset(buf+len,0,page-tail);
+        return buf;
+    }
+
+    // Keep the exporters pinned through the final acknowledgement. Copy
+    // the occupied extents once, directly to the registered send ring.
+    U publish(const std::vector<py::buffer>& sources) {
+        if (!sender || !peer) throw std::invalid_argument("Mesh producer needs a peer");
+        std::vector<py::buffer_info> views;
+        views.reserve(sources.size());
+        for (auto& src:sources) {
+            auto& v=views.emplace_back(src.request());
+            if (v.ndim!=1 || v.itemsize!=1 || v.strides[0]!=1)
+                throw std::invalid_argument("expected contiguous bytes");
+            check_size(v.size);
+        }
+        Unlock unlock;
+        U copying=0;
+        flight(unsigned(views.size()),depth,[](unsigned){},[&](unsigned i) {
+            auto t=Clock::now();
+            auto& v=views[i];
+            std::memcpy(destination(i,v.size),v.ptr,v.size);
+            copying+=ns(t);
+            return v.size;
+        });
+        return copying;
+    }
+
+    // Prepost independent IO straight into contiguous Mesh pages.
     void pump(const FileInput& input,const std::vector<std::pair<U,U>>& batches) {
         if (!sender || !peer) throw std::invalid_argument("Mesh producer needs a peer");
-        for (auto [offset,len]:batches)
-            if (!len || len>U(capacity)*page) throw std::invalid_argument("bad Mesh batch");
+        for (auto [offset,len]:batches) check_size(len);
         @autoreleasepool {
             std::vector<id<MTLIOCommandBuffer>> issued(depth);
-            const unsigned n=unsigned(batches.size());
-            const unsigned ahead=(depth+1)/2;
             auto issue=[&](unsigned i) {
                 auto cmd=[input.queue commandBuffer];
                 const auto [offset,len]=batches[i];
-                auto buf=static_cast<char*>(outgoing[(sequence+i)%depth].base);
-                // Only len bytes are valid. Keep any hardware page padding
-                // clear on reuse, including the tail after a longer packet.
-                if (auto tail=len%page) std::memset(buf+len,0,page-tail);
+                auto buf=destination(i,len);
                 [cmd loadBytes:buf size:len sourceHandle:input.file sourceHandleOffset:offset];
                 issued[i%depth]=cmd;
                 [cmd commit];
             };
             try {
-                for (unsigned i=0;i<std::min(n,depth);++i) issue(i);
-                for (unsigned i=0;i<n;++i) {
+                flight(unsigned(batches.size()),(depth+1)/2,issue,[&](unsigned i) {
                     auto cmd=issued[i%depth];
                     auto t=Clock::now();
                     [cmd waitUntilCompleted];
                     if (cmd.status!=MTLIOStatusComplete)
                         throw std::runtime_error("Mesh source IO failed");
                     acquire_ns+=ns(t);
-                    finish(sequence+i,batches[i].second);
                     issued[i%depth]=nil;
-                    // Some slots are loading while others are in flight.
-                    if (i+1>=ahead) {
-                        auto oldest=i+1-ahead;
-                        ack(sequence+oldest);
-                        if (oldest+depth<n) issue(oldest+depth);
-                    }
-                }
-                for (unsigned i=n>=ahead ? n+1-ahead : 0;i<n;++i) ack(sequence+i);
-                sequence+=n;
+                    return batches[i].second;
+                });
             } catch (...) {
                 for (auto cmd:issued) if (cmd) [cmd waitUntilCompleted];
                 throw;

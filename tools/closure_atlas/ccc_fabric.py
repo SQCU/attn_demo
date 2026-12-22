@@ -13,7 +13,7 @@ from time import monotonic, perf_counter_ns as now, process_time_ns, sleep
 import sys
 
 from src.data.header import CCC, FabricInput, FileInput, LeafTokenizer, same_bytes
-from .ccc_ingress import arrivals, extents, members, windows
+from .ccc_ingress import arrivals, extents, loads, members, windows
 from .ccc_queue import Delivery, deliver
 from .ccc_stream import observe, phase_fields, receipt_fields
 
@@ -43,6 +43,19 @@ def row(table,endpoint,key,before,wall,cpu,first,done):
     sys.stdout.flush()
 
 
+def preload(file,parts,depth):
+    """Acquire each requested extent once before connecting the measured feed."""
+    regions = [r for _,_,group in parts for r in group]
+    pages = [None]*len(regions)
+    cpu,zero = process_time_ns(),now()
+    for i,page in loads(file,regions,depth):
+        pages[i] = page
+    elapsed,used = now()-zero,process_time_ns()-cpu
+    stats = [("load",-1,-1,len(regions),sum(map(len,pages)),elapsed,used)]
+    ordered = iter(pages)
+    return [[next(ordered) for _ in group] for _,_,group in parts],stats
+
+
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder",type=Path)
@@ -54,6 +67,8 @@ def main():
     cli.add_argument("--library",type=Path)
     cli.add_argument("--exchange",type=Path,required=True)
     cli.add_argument("--send",action="store_true")
+    cli.add_argument("--resident",type=Path,metavar="TIMES",
+                     help="start from sender memory, write the prior load and send-copy times separately")
     cli.add_argument("--extent",type=int,default=2)
     cli.add_argument("--depth",type=int,default=6)
     cli.add_argument("--repeat",type=int,default=1)
@@ -98,21 +113,34 @@ def main():
         fields = "trial file size count source_sha256 tape_sha256 source tape inverse prefix".split()
     if args.id_bytes==2 and plan!="transport":
         plan += "-u16"
+    if args.resident:
+        plan = "resident-"+plan
     key = (args.kind,role,plan,args.extent,args.depth)
     if args.send:
         file = FileInput(str(args.source))
+        if args.resident:
+            pages,stats = preload(file,parts,args.depth)
         stream = start(args,all_regions)
-        def send(regions):
-            stream.ready()
-            cpu,zero = process_time_ns(),now()
-            stream.pump(file,[(offset,size) for offset,size,_,_ in regions])
-            return now()-zero,process_time_ns()-cpu
-        send(prelude)
+        stream.ready()
+        stream.pump(file,[(offset,size) for offset,size,_,_ in prelude])
         for trial in range(args.repeat):
             for part,(_,_,regions) in enumerate(parts):
                 before = stream.counters()
-                wall,cpu = send(regions)
-                row(table,stream,(*key,trial,part),before,wall,cpu,0,0)
+                stream.ready()
+                cpu,zero = process_time_ns(),now()
+                if args.resident:
+                    copied = stream.publish(pages[part])
+                else:
+                    stream.pump(file,[(offset,size) for offset,size,_,_ in regions])
+                wall,used = now()-zero,process_time_ns()-cpu
+                row(table,stream,(*key,trial,part),before,wall,used,0,0)
+                if args.resident:
+                    stats.append(("copy",trial,part,len(regions),sum(map(len,pages[part])),copied,"na"))
+        if args.resident:
+            with args.resident.open("w") as f:
+                times = writer(f,delimiter="\t",lineterminator="\n")
+                times.writerow("phase trial window chunks bytes wall_ns cpu_ns".split())
+                times.writerows(stats)
         return
 
     with args.dictionary.open("rb") as f:
