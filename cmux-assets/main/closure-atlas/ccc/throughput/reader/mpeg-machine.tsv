@@ -1,0 +1,18 @@
+measure	value
+source	mpeg
+machine	m6v11
+chip	Apple M6
+logical	12
+memory	17179869184
+os	27.2.1
+dict_sha256	79b8ae72c208e6f90e9d868030ffd847c04c4b0e39c43d789f3075a03773355f
+measured_build	8fe113cd72f8e5518c640183b5a1c9eefcd994a675cca1721042e2666e633d3b
+fresh_build	107418ec3e56c9bca9a45fae0aac3ed6e7e809a5f839e3bd6ea104635e3e56cb
+manifest_bytes	121896
+build_python_imports	0
+final_python_imports	0
+image	ccc_service
+image	dyld
+image	libc10.dylib
+image	libomp.dylib
+image	libtorch_cpu.dylib
