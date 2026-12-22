@@ -8,7 +8,7 @@ Only the two innermost dimensions (orientation and channel) are value lanes.
 from __future__ import annotations
 
 from bisect import bisect_right
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import NamedTuple
 
 def native():
@@ -387,10 +387,23 @@ class Transfer:
     def __init__(self,plan,rows=None):
         self.plan = plan
         self.reading = rows is not None
-        self.rows = rows if self.reading else tuple(native().Collector() for _ in plan.sections)
-        self.parts = {p:[] for p in plan.roots}
-        for section,r in zip(plan.sections,self.rows,strict=True):
-            self.parts[section.product].append((section,r))
+        if self.reading:
+            self.rows = tuple(rows)
+            if len(self.rows)!=len(plan.sections):
+                raise ValueError("source section count")
+
+    @cached_property
+    def rows(self):
+        # A sparse source already supplies relations. Only acquisition
+        # from strips needs mutable collectors at the section frontiers.
+        return tuple(native().Collector() for _ in self.plan.sections)
+
+    @cached_property
+    def parts(self):
+        parts = {p:[] for p in self.plan.roots}
+        for section,r in zip(self.plan.sections,self.rows,strict=True):
+            parts[section.product].append((section,r))
+        return parts
 
     def finish(self):
         return tuple(r.finish() for r in self.rows)
