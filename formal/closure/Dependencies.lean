@@ -130,6 +130,9 @@ open Closure
 #print axioms Dictionary.separation
 #print axioms Dictionary.family_exists
 #print axioms Dictionary.aligned
+#print axioms Dictionary.last_stable
+#print axioms Dictionary.disjoint_actions
+#print axioms Dictionary.productive_iff
 #print axioms Dictionary.last_edge
 #print axioms Dictionary.cut_cost
 #print axioms Dictionary.pending_offset

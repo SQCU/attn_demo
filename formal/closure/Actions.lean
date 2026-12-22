@@ -16,6 +16,51 @@ structure Spelling (word : I → Tape) (spell : Tape → List I)
 
 variable {word : I → Tape} {spell : Tape → List I} {wins : List I → List I → Prop}
 
+def lastWins (w : I → Tape) (p q : List I) :=
+  p.length < q.length ∨ (p.length = q.length ∧
+    List.Lex (fun i j => (w i).length > (w j).length) p.reverse q.reverse)
+
+/-- PathPiece-L supplies exactly the common-suffix law used in aligned. -/
+theorem last_stable {p q : List I} (r : List I) (beats : lastWins word p q) :
+    lastWins word (p ++ r) (q ++ r) := by
+  simp only [lastWins, List.length_append, List.reverse_append]
+  rcases beats with h | ⟨h,lex⟩
+  · exact Or.inl (Nat.add_lt_add_right h _)
+  · refine Or.inr ⟨by rw [h], ?_⟩
+    generalize r.reverse = s
+    induction s with
+    | nil => exact lex
+    | cons _ _ ih => exact .cons ih
+
+/-- No two different actions at the same prefix can claim one answer. -/
+theorem disjoint_actions {p : List I} {a b : I} {x : Tape}
+    (ha : p ++ [a] <+: spell x) (hb : p ++ [b] <+: spell x) : a = b := by
+  have h : p ++ [a] = p ++ [b] := by
+    rcases List.prefix_or_prefix_of_prefix ha hb with h | h
+    · exact h.eq_of_length (by simp)
+    · exact (h.eq_of_length (by simp)).symm
+  simpa using h
+
+/-- Any recognizer for *complete* canonical answers yields the specified
+live rows by retaining exactly the states admitting a finite continuation. -/
+theorem productive_iff {S : Type} (s : S) (step : S → I → S) (final : S → Prop)
+    (ok : Tape → Prop)
+    (recognizes : ∀ p, final (p.foldl step s) ↔ ∃ x, ok x ∧ spell x = p)
+    (p : List I) (a : I) :
+    (∃ z : List I, final (z.foldl step (step (p.foldl step s) a))) ↔
+    ∃ x, ok x ∧ p ++ [a] <+: spell x := by
+  have join (z : List I) :
+      (p ++ [a] ++ z).foldl step s = z.foldl step (step (p.foldl step s) a) := by
+    rw [List.foldl_append, List.foldl_append]
+    rfl
+  constructor
+  · rintro ⟨z,h⟩
+    rw [← join, recognizes] at h
+    obtain ⟨x,good,e⟩ := h
+    exact ⟨x,good,z,e.symm⟩
+  · rintro ⟨x,good,z,e⟩
+    exact ⟨z,by rw [← join, recognizes]; exact ⟨x,good,e.symm⟩⟩
+
 /-- The common-suffix hypothesis applies at a *token* cut. -/
 theorem aligned (law : Spelling word spell wins) {p q : List I} {x : Tape}
     (chooses : spell x = p ++ q) : spell (expandTape word p) = p := by
