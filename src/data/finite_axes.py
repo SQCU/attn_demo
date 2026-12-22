@@ -79,28 +79,7 @@ def _one_window(n,rate,dtype,device,sign):
     return _modulation(1,torch.tensor([n]),torch.tensor([[rate]],device=device),dtype,device,sign)
 
 
-def _pair(a,b,axis,length,span,balanced,inverse=False):
-    """For a partial final pair, align its smooth vector with a constant.
-
-    Complete pairs use the ordinary butterfly. The last short subtree
-    carries the square root of its actual number of leaves. The two by
-    two orthogonal matrix is its own inverse.
-    """
-    import torch
-    operation = butterfly_unfold if inverse else butterfly_fold
-    if not balanced or not 0 < length%(2*span)-span < span:
-        return operation(a,b)
-    tail = length%(2*span)-span
-    left = math.sqrt(span/(span+tail))
-    right = math.sqrt(tail/(span+tail))
-    n = a.size(axis)-1
-    first,second = operation(a.narrow(axis,0,n),b.narrow(axis,0,n))
-    u,v = a.narrow(axis,n,1),b.narrow(axis,n,1)
-    return (torch.cat((first,left*u+right*v),axis),
-            torch.cat((second,right*u-left*v),axis))
-
-
-def _axis_haar_forward(tensor: torch.Tensor, axis: int, balanced=False) -> torch.Tensor:
+def _axis_haar_forward(tensor: torch.Tensor, axis: int) -> torch.Tensor:
     """Full-depth bounded orthonormal Haar along one axis, Mallat-packed.
 
     Detail bands of each fold level are appended after the smooth prefix,
@@ -109,15 +88,13 @@ def _axis_haar_forward(tensor: torch.Tensor, axis: int, balanced=False) -> torch
     """
 
     import torch
-    length = tensor.shape[axis]
     parts: list[torch.Tensor] = []
     current = tensor
     while current.shape[axis] > 1:
         even = current[(slice(None),) * axis + (slice(0, None, 2),)]
         odd = current[(slice(None),) * axis + (slice(1, None, 2),)]
         pairs = odd.shape[axis]
-        smooth_pairs, detail = _pair(even.narrow(axis,0,pairs),odd,axis,length,
-                                     1<<len(parts),balanced)
+        smooth_pairs, detail = butterfly_fold(even.narrow(axis,0,pairs),odd)
         smooth = torch.cat(
             (
                 smooth_pairs,
@@ -130,7 +107,7 @@ def _axis_haar_forward(tensor: torch.Tensor, axis: int, balanced=False) -> torch
     return torch.cat([current] + list(reversed(parts)), dim=axis)
 
 
-def _axis_haar_inverse(tensor: torch.Tensor, axis: int, balanced=False) -> torch.Tensor:
+def _axis_haar_inverse(tensor: torch.Tensor, axis: int) -> torch.Tensor:
     import torch
     length = tensor.shape[axis]
     fold_pairs: list[int] = []
@@ -142,12 +119,12 @@ def _axis_haar_inverse(tensor: torch.Tensor, axis: int, balanced=False) -> torch
     cursor = current_length
     # Details were packed smooth-first then coarsest fold to finest fold;
     # reconstruction consumes them in that same order.
-    for d,pairs in reversed(list(enumerate(fold_pairs))):
+    for pairs in reversed(fold_pairs):
         detail = tensor.narrow(axis, cursor, pairs)
         cursor += pairs
         smooth_pairs = current.narrow(axis, 0, pairs)
         tail = current.narrow(axis, pairs, current.shape[axis] - pairs)
-        even, odd = _pair(smooth_pairs,detail,axis,length,1<<d,balanced,inverse=True)
+        even, odd = butterfly_unfold(smooth_pairs,detail)
         child_shape = list(even.shape)
         child_shape[axis] = pairs * 2
         interleaved = torch.stack((even, odd), dim=axis + 1).reshape(
@@ -168,15 +145,6 @@ def synthesize_spatial_axes(blocks: torch.Tensor, axes: range) -> torch.Tensor:
     for axis in reversed(axes):
         blocks = _axis_haar_inverse(blocks,axis)
     return blocks
-
-
-def fold_windows(coefficients):
-    """Across-window per-bin unitary folds, with a balanced odd tail."""
-    return _axis_haar_forward(coefficients,0,balanced=True)
-
-
-def unfold_windows(coefficients):
-    return _axis_haar_inverse(coefficients,0,balanced=True)
 
 
 def analyze_blocks(

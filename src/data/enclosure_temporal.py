@@ -7,12 +7,12 @@ it actually has. No ordering or rank arithmetic is done by the transform.
 from __future__ import annotations
 
 from functools import lru_cache
-from math import isqrt, sqrt
+from math import isqrt, prod, sqrt
 from typing import NamedTuple
 
 from .finite_axes import (CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks,
-                          synthesize_time_at, fold_windows, unfold_windows)
-from .enclosure_order import Axis, Product, signed_bin
+                          synthesize_time_at, INVERSE_SQRT2)
+from .enclosure_order import Axis, Product, signed_bin, native
 
 MOTION_RATE = CHIRP_RATE_Q16_DENOMINATOR
 AUDIO_RATE = CHIRP_RATE_Q16_DENOMINATOR//2
@@ -36,6 +36,11 @@ def _carrier(n,rate):
     import torch
     ones = torch.ones((1,n,1),dtype=torch.float64)
     return analyze_blocks(ones,*_options(n,rate),centered=False)[0,:,0]
+
+
+@lru_cache(maxsize=128)
+def _band(count,lo,hi,shape):
+    return native().WindowBand(count,lo,hi,prod(shape),shape[-1],INVERSE_SQRT2)
 
 
 class Lattice(NamedTuple):
@@ -89,7 +94,7 @@ class Lattice(NamedTuple):
                 yield Product(family,(t,f._replace(first=lo,stop=hi),*space),
                               channels,("real","imag"),bounds,1)
 
-    def analyze(self,x,carrier):
+    def spectra(self,x,carrier):
         # Transform strips have shape (time, *support, channel). The local
         # dense FFT is bounded by the analysis strip, never a mask of sites.
         import torch
@@ -103,51 +108,43 @@ class Lattice(NamedTuple):
                 spectrum -= g[None,:,None]*a[:,None,:]
                 spectrum[:,0].real.copy_(a)
             pieces.append(spectrum.index_select(1,_bins(n)))
-        for count,lo,hi in self.bands():
-            local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
-            z = fold_windows(local[0] if len(local)==1 else torch.cat(local))
-            q = torch.view_as_real(z.reshape(count,hi-lo,*x.shape[1:])).transpose(-1,-2)
-            yield lo,q
+        return pieces
 
     def write(self,transfer,products,start,samples,scale,appearance=None):
-        for lo,q in self.analyze(samples,appearance is not None):
+        import torch
+        from .dataset_service import cpu_tensor_byte_view
+        pieces = self.spectra(samples,appearance is not None)
+        shape = samples.shape[1:]
+        for count,lo,hi in self.bands():
+            local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
+            z = local[0].contiguous() if len(local)==1 else torch.cat(local)
+            view = cpu_tensor_byte_view(z)
+            band = _band(count,lo,hi,shape)
+            band.rotate(view.view,False)
             if appearance is not None and not lo:
-                # Normalize the smooth pivot back into the units of a still
-                # image, so repeating it for any duration keeps that field.
+                # Row zero is the smooth pivot in both physical and logical order.
                 image,unit = appearance
-                store(transfer,image,start,q[0,0,...,:1,:]/sqrt(self.windows),unit)
+                base = z[0,0].real.reshape(shape).unsqueeze(-2)
+                store(transfer,image,start,base/sqrt(self.windows),unit)
             for p in products:
-                t,f = p.axes[:2]
-                if not lo<=f.first<lo+q.size(1):
-                    continue
-                v = q[t.first:,f.first-lo:f.last-lo]
-                if len(p.components)==1:
-                    i = int(p.components[0]=="imag")
-                    v = v[...,i:i+1,:]
-                store(transfer,p,(t.first,f.first,*start),v,scale)
+                if lo<=p.axes[1].first<hi:
+                    transfer.window(band,p,start,shape,view.view,scale)
 
     def read(self,transfer,products,start,shape,scale,base=None,positions=None):
         import torch
+        from .dataset_service import cpu_tensor_byte_view
         pieces = []
         for count,lo,hi in self.bands():
-            strip = torch.zeros((count,hi-lo,*shape[:-1],2,shape[-1]),dtype=torch.int64)
+            z = torch.zeros((count,hi-lo,prod(shape)),dtype=torch.complex128)
+            view = cpu_tensor_byte_view(z)
+            band = _band(count,lo,hi,shape)
             for p in products:
-                t,f = p.axes[:2]
-                if not lo<=f.first<hi or not transfer.occupied(p):
-                    continue
-                target = strip[t.first:,f.first-lo:f.last-lo]
-                if len(p.components)==1:
-                    i = int(p.components[0]=="imag")
-                    target = target[...,i:i+1,:]
-                data = target if target.is_contiguous() else torch.zeros_like(target,memory_format=torch.contiguous_format)
-                transfer.strip(p,(t.first,f.first,*start),data)
-                if data is not target:
-                    target.copy_(data)
-            values = strip.double()/scale
+                if lo<=p.axes[1].first<hi and transfer.occupied(p):
+                    transfer.window(band,p,start,shape,view.view,scale)
             if base is not None and lo==0:
-                values[0,0,...,0,:] = base*sqrt(self.windows)
-            z = torch.complex(values[...,0,:],values[...,1,:])
-            pieces.append(unfold_windows(z.reshape(count,hi-lo,-1)))
+                z[0,0].real.copy_(base.reshape(-1)*sqrt(self.windows))
+            band.rotate(view.view,True)
+            pieces.append(z)
         result = torch.empty((self.length if positions is None else len(positions),*shape),
                              dtype=torch.float64)
         for first,count,n in self.groups():

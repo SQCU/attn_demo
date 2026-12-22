@@ -5,6 +5,7 @@
 #include <cstring>
 #include "enclosure_plane.h"
 #include "enclosure_neighborhoods.h"
+#include "enclosure_windows.h"
 
 namespace py = pybind11;
 using namespace enclosure;
@@ -35,6 +36,13 @@ std::span<const T> view(const py::buffer_info& b) {
       (b.size && b.strides[0] != sizeof(T)))
     throw invalid_argument("expected a contiguous vector");
   return {static_cast<const T*>(b.ptr),size_t(b.size)};
+}
+
+std::span<double> band_view(py::buffer_info& b) {
+  auto bytes=view<uint8_t>(b);
+  if (bytes.size()%sizeof(double) || reinterpret_cast<uintptr_t>(b.ptr)%alignof(double))
+    throw invalid_argument("expected an aligned double strip");
+  return {static_cast<double*>(b.ptr),bytes.size()/sizeof(double)};
 }
 
 Rows relation(py::buffer data) {
@@ -234,6 +242,21 @@ PYBIND11_MODULE(_enclosure, m) {
         Frontier::Scatter visitor{{from->entries},strip,data};
         f.run(visitor);
       }
+    });
+
+  py::class_<WindowBand>(m,"WindowBand")
+    .def(py::init<U,U,U,U,U,double>())
+    .def("rotate",[](const WindowBand& band,py::buffer buffer,bool inverse) {
+      auto b=buffer.request(true);
+      Unlock unlock;
+      band.rotate(band_view(b),inverse);
+    })
+    .def("transfer",[](const WindowBand& band,const Frontier& f,const Index& origin,
+                       const Index& shape,py::buffer buffer,Collector* to,const Relation* from,
+                       unsigned part,double scale) {
+      auto b=buffer.request(from!=nullptr);
+      Unlock unlock;
+      band.transfer(f,origin,shape,band_view(b),to,from,part,scale);
     });
 
   py::class_<Plane>(m,"Plane")

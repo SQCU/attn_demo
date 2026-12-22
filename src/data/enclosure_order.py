@@ -384,6 +384,23 @@ class Transfer:
     def occupied(self,product):
         return any(len(r) for _,r in self.parts[product])
 
+    def _strips(self,product,origin,shape):
+        for section,r in self.parts[product]:
+            if self.reading and not r:
+                continue
+            if any(lo>=x+n or hi<=x for lo,hi,x,n in zip(section.first,section.end,origin,shape)):
+                continue
+            yield section.frontier,None if self.reading else r,r if self.reading else None
+
+    def window(self,band,product,start,shape,values,scale):
+        """Visit the exposed part of a folded band with the ordinary frontier."""
+        t,f = product.axes[:2]
+        origin = t.first,f.first,*start
+        sizes = t.last-t.first,f.last-f.first,*shape[:-1]
+        part = int(product.components==("imag",))
+        for section,to,source in self._strips(product,origin,sizes):
+            band.transfer(section,origin,sizes,values,to,source,part,scale)
+
     def strip(self,product,origin,values):
         """The last dimensions must be exactly (orientation, channel)."""
         import torch
@@ -394,13 +411,8 @@ class Transfer:
                 x<a.first or x+n>a.last for x,n,a in zip(origin,shape[:-2],product.axes,strict=True))):
             raise ValueError("coefficient strip does not have its declared support and lanes")
         view = cpu_tensor_byte_view(values).view
-        for section,r in self.parts[product]:
-            if self.reading and not r:
-                continue
-            if any(lo>=x+n or hi<=x for lo,hi,x,n in zip(section.first,section.end,origin,shape)):
-                continue
-            section.frontier.transfer(origin,shape[:-2],view,None if self.reading else r,
-                                      r if self.reading else None,product.encoding=="observed")
+        for section,to,source in self._strips(product,origin,shape):
+            section.transfer(origin,shape[:-2],view,to,source,product.encoding=="observed")
 
     def from_sparse(self,planes):
         rows = [None]*len(self.plan.sections)

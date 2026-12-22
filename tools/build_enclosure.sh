@@ -46,7 +46,7 @@ if [ "${2:-}" = --references ] || [ "${2:-}" = --mesh ]; then
     mv "$build/_reference_pieces$suffix" "$out/_reference_pieces$suffix"
     exit 0
 fi
-${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -ffp-contract=off -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" -o "$build/_enclosure$suffix"
 mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
 if [ "${2:-}" = --core ]; then exit 0; fi
