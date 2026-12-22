@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCC · Time to restored bytes</title>
+<link rel="stylesheet" href="../../cl3/read.css">
+<link rel="stylesheet" href="../pieces.css">
+<link rel="stylesheet" href="queue.css">
+</head>
+<body>
+<header><strong>Closure atlas <small>CCC</small></strong>
+<nav><a href="../index.html">Compare spellings</a><a href="#choices">Live IDs</a>
+<a href="documents/summary.tsv">Measurements ↗</a></nav></header>
+<main>
+<h1>How soon are the bytes back?</h1>
+<p>Each queue takes 1,024 distinct documents through PathPiece-L and back to the original file bytes. Select a schedule to inspect the handoffs.</p>
+<div class="pick">
+<label>Physical source
+<select id="source">
+<option value="mpeg">MPEG-2 video with MP2 audio</option>
+<option value="jpeg">JPEG contact sheets</option>
+<option value="wav">WAV · stereo PCM</option>
+<option value="text">UTF-8 source bundles</option>
+</select></label>
+<label>Compare by
+<select id="metric">
+<option value="seconds">Time to drain the queue</option>
+<option value="first_ms">First declaration</option>
+<option value="tape_mib_ms">First MiB of IDs</option>
+<option value="first_done_ms">First restored document</option>
+<option value="forward_p50_ms">Median encode</option>
+<option value="forward_p95_ms">95th percentile encode</option>
+<option value="inverse_p50_ms">Median decode</option>
+<option value="inverse_p95_ms">95th percentile decode</option>
+<option value="inverse_p99_ms">99th percentile decode</option>
+</select></label>
+</div>
+<div id="corpus"></div>
+<div class="grid headings"><span>Requests × workers</span><span id="primary"></span><span>CPU cores used</span></div>
+<div id="routes" aria-label="Choose a measured schedule"></div>
+<p class="key">Workers are the inner limit per spelling or expansion. CPU use is process CPU time divided by elapsed time. Each row summarizes nine complete queues on three M6 Macs. Times include concurrent work in the other direction.</p>
+<div id="detail" aria-live="polite"></div>
+<div class="cols">
+  <section><h2>From queue start</h2><dl id="delivery"></dl></section>
+  <section><h2>Within one request</h2>
+    <table><thead><tr><th>Service</th><th>p50</th><th>p95</th><th>p99</th></tr></thead>
+      <tbody id="times"></tbody></table>
+    <p class="unit">Milliseconds from the availability of each input</p>
+  </section>
+</div>
+<section>
+  <h2>First twelve requests to start</h2>
+  <div class="keylines"><span>Encode</span><span>Decode</span><span>First IDs</span></div>
+  <div id="trace"></div>
+  <div class="ends"><span>0 ms</span><span id="right"></span></div>
+  <p class="key" id="example"></p>
+</section>
+<details><summary>How to read the comparison</summary>
+<p>All requests can start as their own channel becomes free. Each channel sends the early prefix, completes the ID tape and immediately runs the strict inverse. Output is verified against its source and then released. The timer covers file access, dispatch, byte comparison and completion. Imports, dictionary setup and warmup are excluded.</p>
+<p>Encoding and decoding overlap across documents. Times start at source availability for encoding and at the complete ID tape for decoding. Each percentile comes from one full run. We take medians over repetitions and then machines. The first declaration contains real metadata. Values are delivered with the rest of the tape. The first MiB counts actual ID buffer bytes across all documents, counting the early prefix once.</p>
+<p>GPU channels pack eligible leaves with Mesh AIR. A mixed channel also routes blocks of ID expansion to the GPU and the ANE. The rest of the channels run on CPU. Requests and workers are scheduling choices. They never change a release or a token boundary.</p>
+</details>
+<section id="choices">
+<h2>Which ID can go first?</h2>
+<p>A separate example places signs at sparse sites in a domain of 2<sup>48</sup> locations. The header and occupied sites have arrived. The dictionary includes both literal signs and every pair.</p>
+<div class="pick">
+<label>Occupied sites<select id="count"></select></label>
+<label>First live choice<select id="first"></select></label>
+</div>
+<div id="signs" aria-live="polite"></div>
+<p class="key">Rank 00 means +1 and 01 means −1. The shortest spelling wins, with the longest final piece breaking ties. The completion shown takes the positive sign for every remaining site. Omitted sites never enter this string.</p>
+</section>
+<nav><a href="signs2.tsv">Recorded decisions ↗</a><a href="documents/ffmpeg.tsv">Media reads ↗</a>
+<a href="documents/bulk4.tsv">CPU and GPU ↗</a><a href="documents/bulk5.tsv">Mixed channels ↗</a></nav>
+</main>
+<script src="data.js"></script>
+<script src="queue.js"></script>
+</body>
+</html>
