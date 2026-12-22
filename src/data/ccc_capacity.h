@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace ccc::capacity {
 // A speedrun-sized update is a workload assumption. Nothing here calls a
@@ -48,4 +50,87 @@ inline Rate evaluate(const Model& model,const Supply& source,double flops_per_we
     return {r,input,model.batch()*source.bytes_per_target(),model.batch()/r,
             engines,1/engines,model.peak_tflops/engines};
 }
+
+// Each source tape preserves its own order. A document becomes available
+// after all earlier documents in the declared order have been released.
+// The parallel producers can finish in any order.
+struct Arrival {
+    uint64_t targets;
+    uint64_t bytes;
+    double seconds;
+};
+struct Trace {
+    std::vector<Arrival> prefix;
+    double duration=0;
+    void append(uint64_t targets,uint64_t bytes,double ready) {
+        auto last=prefix.empty()?Arrival{}:prefix.back();
+        prefix.push_back({last.targets+targets,last.bytes+bytes,std::max(last.seconds,ready)});
+    }
+    Supply service() const {return {prefix.back().bytes,prefix.back().targets,duration};}
+    // Above one observed pass, repeat its cadence. Charge a whole final
+    // document, including when the request terminates inside a tape.
+    Arrival before(uint64_t targets) const {
+        auto s=service();
+        auto whole=(targets-1)/s.targets;
+        auto rest=targets-whole*s.targets;
+        auto it=std::lower_bound(prefix.begin(),prefix.end(),rest,
+            [](const Arrival& x,uint64_t n){return x.targets<n;});
+        return {whole*s.targets+it->targets,whole*s.bytes+it->bytes,whole*duration+it->seconds};
+    }
+};
+struct Reserve {
+    double lead,first,last,one_slot_delay;
+    uint64_t slots,groups,late_one_slot,lead_index,passes;
+};
+struct Schedule {
+    struct Group {double due,ready;};
+    std::vector<Group> groups;
+    uint64_t passes;
+    double lead=0;
+    size_t limiting=0;
+    Schedule(const Model& model,const Trace& trace,double cost,uint64_t chunk) {
+        uint64_t unit=(chunk?std::min(chunk,model.contexts()):model.contexts())*model.length;
+        uint64_t total=model.batch()*model.iterations;
+        double rate=model.targets_s(cost);
+        passes=1+(total-1)/trace.service().targets;
+        groups.reserve(model.iterations*(1+(model.batch()-1)/unit));
+        uint64_t seen=0;
+        while (seen<total) {
+            auto next=seen+std::min(unit,model.batch()-seen%model.batch());
+            Group g{seen/rate,trace.before(next).seconds};
+            if (g.ready-g.due>lead) {lead=g.ready-g.due;limiting=groups.size();}
+            groups.push_back(g);
+            seen=next;
+        }
+    }
+    // Start producer "lead" seconds early. Slot k can be reserved only
+    // after the consumer takes the preceding group that occupied it.
+    // Return the count and maximum lateness relative to ideal deadlines.
+    std::pair<uint64_t,double> miss(size_t slots,bool stop=false) const {
+        double offset=-lead,delay=0;
+        uint64_t late=0;
+        for (size_t i=0;i<groups.size();++i) {
+            auto [due,ready]=groups[i];
+            if (i>=slots) offset=std::max(offset,groups[i-slots].due-groups[i-1].ready);
+            if (offset+ready-due>1e-9) {
+                ++late;
+                delay=std::max(delay,offset+ready-due);
+                if (stop) break;
+            }
+        }
+        return {late,delay};
+    }
+    Reserve reserve() const {
+        auto [missed,delay]=miss(1);
+        size_t low=1,high=missed?groups.size():1;
+        while (low<high) {
+            auto k=low+(high-low)/2;
+            if (miss(k,true).first) low=k+1;
+            else high=k;
+        }
+        return {lead,groups.front().ready,groups.back().ready,delay,
+                low,groups.size(),missed,limiting,passes};
+    }
+};
+
 } // namespace ccc::capacity

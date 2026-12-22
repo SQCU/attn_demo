@@ -9,11 +9,11 @@
 #include <iostream>
 #include <map>
 #include <numeric>
-#include <random>
 #include <set>
 #include <sstream>
 #include <vector>
 #include "ccc_training.h"
+#include "ccc_capacity.h"
 
 namespace {
 using namespace std;
@@ -187,15 +187,174 @@ void supply() {
         }
     }
 }
+using namespace ccc::capacity;
+using Curves=map<pair<string,string>,vector<Trace>>;
+struct Scenario {
+    string name;
+    Model model;
+    bool replay;
+};
+vector<Scenario> scenarios(const path& file) {
+    vector<Scenario> result;
+    rows(file,[&](Row& r) {
+        Model m{val(r,"parameters"),val(r,"active"),val(r,"peak_tflops"),val(r,"utilization"),
+                stoull(r.at("length")),stoull(r.at("iterations")),val(r,"batch_scale")};
+        result.push_back({r.at("name"),m,stoi(r.at("deadlines"))!=0});
+    });
+    return result;
+}
+struct Clocks {
+    uint64_t documents=0,targets=0,checksums=0,peak=0;
+    int lanes=0;
+    double cores=0;
+    bool match=false;
+};
+Curves traces() {
+    Curves curves;
+    auto out=output("service","kind\troute\ttrial\tdocs\tbytes\ttargets\tseconds\tMB_s\tMtargets_s"
+        "\tbytes_per_target\tthreads\tcpu_seconds_per_s\tpeak_bytes\tmatched_windows\tmatched_crc"
+        "\tmatched_targets\tfirst_ms\tmax_gap_ms");
+    auto lineage=output("reproduction","kind\tdocs\tdeclared\tmatched_packs\tmatched_chart_hashes"
+        "\tmatched_source_hashes\tmatched_canonical_tapes\tmatched_windows\tmin_bytes");
+    for (auto& k:media) {
+        string root="arrivals/"+k;
+        map<string,Row> reference,publication;
+        rows("native/"+k+"-native.tsv.gz",[&](Row& r){reference[r.at("file")]=r;});
+        rows("publications/"+(k=="motion"?"video":k)+".tsv.gz",[&](Row& r){publication[r.at("file")]=r;});
+        int docs=0,packs=0,original=0,ids=0,selected=0,charts=0;
+        uint64_t smallest=UINT64_MAX;
+        rows(root+"-native.tsv.gz",[&](Row& r) {
+            auto& expected=reference.at(r.at("file"));
+            auto& pub=publication.at(r.at("file"));
+            ++docs;
+            smallest=min(smallest,uint64_t(stoull(r.at("bytes"))));
+            bool same=pub.at("source_sha256")==r.at("source_sha256") && pub.at("equal")=="1";
+            packs+=same;
+            charts+=same && !pub.at("chart_sha256").empty();
+            original+=r.at("source")=="1" && expected.at("source_sha256")==r.at("source_sha256");
+            ids+=expected.at("tape_sha256")==r.at("tape_sha256") && expected.at("ids")==r.at("ids");
+            selected+=expected.at("window_sha256")==r.at("window_sha256");
+        });
+        lineage<<k<<'\t'<<docs<<'\t'<<reference.size()<<'\t'<<packs<<'\t'<<charts<<'\t'
+               <<original<<'\t'<<ids<<'\t'<<selected<<'\t'<<smallest<<'\n';
+        auto windows=read("native/"+k+".windows.gz");
+        string expected=ccc::digest(windows.data(),windows.size());
+        map<pair<string,size_t>,Clocks> clocks;
+        rows(root+"-service.tsv.gz",[&](Row& r){
+            auto key=make_pair(r.at("route"),size_t(stoull(r.at("trial"))));
+            auto& runs=curves[{k,key.first}];
+            if (runs.size()<=key.second) runs.resize(key.second+1);
+            runs[key.second].duration=val(r,"wall_ns")*1e-9;
+            clocks[key]={stoull(r.at("docs")),stoull(r.at("targets")),stoull(r.at("crc_match")),
+                stoull(r.at("peak_bytes")),stoi(r.at("lanes")),val(r,"cpu_ns")/val(r,"wall_ns"),
+                r.at("batch_sha256")==expected};
+        });
+        rows(root+"-arrivals.tsv.gz",[&](Row& r){
+            auto& t=curves.at({k,r.at("route")}).at(stoull(r.at("trial")));
+            t.append(stoull(r.at("targets")),stoull(r.at("bytes")),val(r,"ready_ns")*1e-9);
+        });
+        for (auto& [key,c]:clocks) {
+            auto& [mode,i]=key;
+            auto& t=curves.at({k,mode}).at(i);
+            double prev=0,gap=0;
+            for (auto& p:t.prefix) {
+                if (prev) gap=max(gap,p.seconds-prev);
+                prev=p.seconds;
+            }
+            auto s=t.service();
+            out<<k<<'\t'<<mode<<'\t'<<i<<'\t'<<t.prefix.size()<<'\t'<<s.bytes<<'\t'<<s.targets
+               <<'\t'<<s.seconds<<'\t'<<s.bytes_s()*1e-6<<'\t'<<s.targets_s()*1e-6
+               <<'\t'<<s.bytes_per_target()<<'\t'<<c.lanes<<'\t'<<c.cores<<'\t'<<c.peak
+               <<'\t'<<c.match<<'\t'<<c.checksums<<'\t'<<(c.targets==s.targets && c.documents==t.prefix.size())
+               <<'\t'<<t.prefix.front().seconds*1000<<'\t'<<gap*1000<<'\n';
+        }
+    }
+    return curves;
+}
 
-
+void predict(const vector<Scenario>& jobs,const Curves& curves) {
+    auto cap=output("capacity","name\tkind\troute\tphase\tparameters\tactive\tpeak_tflops\tutilization"
+        "\tlength\tbatch_scale\tcontexts\ttargets_update\tseconds_update\ttargets_s\tbytes_target"
+        "\tsource_bytes_update\tsource_bytes_s\tsupply_bytes_s\tmin_supply_bytes_s\theadroom"
+        "\tmin_headroom\tengines_parity\tpeak_tflops_parity\tmax_input_B_target\ttoken_bytes_s"
+        "\tids_and_scopes_bytes_s\tpasses_horizon");
+    auto clock=output("deadlines","name\tkind\troute\tphase\ttrial\tcontexts_per_request\titerations"
+        "\tgroups\tstarter_ms\tmin_lead_ms\tlead_group\tmin_slots\tone_slot_late\tone_slot_worst_ms"
+        "\ttrace_passes\tfinite_horizon_bytes\tmin_slots_late\tless_one_late\tsteady"
+        "\tinitial_source_bytes\tmax_ring_bytes");
+    auto reuse=output("reuse","name\tkind\tphase\twindows_per_doc\tbytes_target\tbytes_s\tservice_seconds"
+        "\tmean_headroom\tmin_headroom");
+    for (auto& [key,trial]:curves) {
+        auto& [k,mode]=key;
+        auto service=trial.front().service();
+        Series elapsed;
+        for (auto& t:trial) elapsed.push_back(t.duration);
+        service.seconds=mean(elapsed);
+        Supply slow=service;
+        slow.seconds=*max_element(elapsed.begin(),elapsed.end());
+        for (auto& job:jobs) {
+            auto& m=job.model;
+            for (auto [phase,cost]:vector<pair<string,double>>{{"train",6.},{"prefill",2.},{"backward",4.}}) {
+                auto avg=evaluate(m,service,cost),worst=evaluate(m,slow,cost);
+                auto all=m.batch()*m.iterations;
+                cap<<job.name<<'\t'<<k<<'\t'<<mode<<'\t'<<phase<<'\t'<<m.parameters<<'\t'
+                   <<m.active<<'\t'<<m.peak_tflops<<'\t'<<m.utilization<<'\t'<<m.length<<'\t'
+                   <<m.batch_scale<<'\t'<<m.contexts()<<'\t'<<m.batch()<<'\t'<<avg.seconds_per_update
+                   <<'\t'<<avg.targets_s<<'\t'<<service.bytes_per_target()<<'\t'<<avg.bytes_per_update
+                   <<'\t'<<avg.bytes_s<<'\t'<<service.bytes_s()<<'\t'<<slow.bytes_s()<<'\t'<<avg.headroom
+                   <<'\t'<<worst.headroom<<'\t'<<avg.source_engines<<'\t'<<avg.parity_tflops
+                   <<'\t'<<service.bytes_s()/avg.targets_s<<'\t'<<2*avg.targets_s
+                   <<'\t'<<double(sizeof(Word)*stride(m.length))*avg.targets_s/m.length
+                   <<'\t'<<double(all)/service.targets<<'\n';
+                if (mode=="drain" && phase!="backward") {
+                    // Bound partial reuse with the measured cost of actually
+                    // consuming the entire tape, including the final residue.
+                    for (uint64_t w:{1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192}) {
+                        uint64_t count=0,last=0;
+                        for (auto& a:trial.front().prefix) {
+                            count+=min(a.targets-last,w*m.length);
+                            last=a.targets;
+                        }
+                        Supply limited{service.bytes,count,service.seconds};
+                        auto r=evaluate(m,limited,cost);
+                        reuse<<job.name<<'\t'<<k<<'\t'<<phase<<'\t'<<w<<'\t'<<limited.bytes_per_target()
+                             <<'\t'<<r.bytes_s<<'\t'<<service.seconds<<'\t'<<r.headroom
+                             <<'\t'<<r.headroom*service.seconds/slow.seconds<<'\n';
+                        if (count==service.targets) break;
+                    }
+                }
+                if (!job.replay || phase=="backward") continue;
+                for (size_t i=0;i<trial.size();++i) {
+                    auto& t=trial[i];
+                    for (auto q:vector<uint64_t>{1,64,m.contexts()}) {
+                        if (q>m.contexts()) continue;
+                        Schedule run(m,t,cost,q);
+                        auto r=run.reserve();
+                        auto bytes=t.before(all).bytes;
+                        auto first=t.before(q*m.length).bytes;
+                        clock<<job.name<<'\t'<<k<<'\t'<<mode<<'\t'<<phase<<'\t'<<i<<'\t'<<q
+                             <<'\t'<<m.iterations<<'\t'<<r.groups<<'\t'<<r.first*1e3<<'\t'
+                             <<r.lead*1e3<<'\t'<<r.lead_index<<'\t'<<r.slots<<'\t'<<r.late_one_slot
+                             <<'\t'<<r.one_slot_delay*1e3<<'\t'<<r.passes<<'\t'<<bytes
+                             <<'\t'<<run.miss(r.slots).first<<'\t'
+                             <<(r.slots>1?run.miss(r.slots-1).first:0)<<'\t'
+                             <<(t.service().targets_s()>=avg.targets_s)<<'\t'<<first
+                             <<'\t'<<r.slots*q*stride(m.length)*sizeof(Word)<<'\n';
+                    }
+                }
+            }
+        }
+    }
+}
 
 }
 int main(int argc,char** argv) try {
-    if (argc!=2) throw invalid_argument("ccc_metrics throughput-folder");
+    if (argc!=3) throw invalid_argument("ccc_metrics throughput-folder scenarios.tsv");
+    auto jobs=scenarios(argv[2]);
     current_path(argv[1]);
     create_directories("summary");
     supply();
+    predict(jobs,traces());
 } catch (const exception& e) {
     cerr<<e.what()<<'\n';
     return 1;
