@@ -5,7 +5,7 @@
 // removed, bit for bit, from the retained systems and slice syntax.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
-#include "enclosure_order.h"
+#include "enclosure_frequency.h"
 #include "enclosure_block.h"
 #include <cstring>
 #include <limits>
@@ -54,6 +54,14 @@ struct Bits {
     void copy(View s,U first,U stop) {
         if (first>stop || stop>s.size()*8)
             throw invalid_argument("MPEG syntax span outside input");
+        if (first==stop) return;
+        if (stop-first<=25 && (first>>3)+4<=s.size()) {
+            uint32_t word;
+            std::memcpy(&word,s.data()+(first>>3),4);
+            if constexpr (std::endian::native==std::endian::little) word=__builtin_bswap32(word);
+            put(unsigned(stop-first),word>>(32-(first&7)-unsigned(stop-first)));
+            return;
+        }
         while (stop-first>=32) {
             uint32_t word;
             std::memcpy(&word,s.data()+(first>>3),4);
@@ -145,6 +153,26 @@ const auto& inverse_scan(int mode) {
     return lut[(mode&4)!=0];
 }
 
+// Push the scan predicate through a fixed permutation. A zero byte
+// contributes no positions. Only occupied levels are read afterwards.
+U physical_support(int mode,U scan_mask) {
+    static const auto lift=[] {
+        std::array<std::array<std::array<U,256>,8>,2> table{};
+        for (unsigned a=0;a<2;++a) {
+            const auto* scan=a ? ff_alternate_vertical_scan : ff_zigzag_direct;
+            for (unsigned group=0;group<8;++group)
+                for (unsigned b=1;b<256;++b)
+                    table[a][group][b]=table[a][group][b&(b-1)] |
+                        (U(1)<<scan[group*8+std::countr_zero(b)]);
+        }
+        return table;
+    }();
+    const auto& t=lift[(mode&4)!=0];
+    U out=0;
+    for (unsigned j=0;j<8;++j) out|=t[j][uint8_t(scan_mask>>(8*j))];
+    return out;
+}
+
 struct Syntax {
     U pictures=0,width=0,height=0,offset=0,last=0,slot=0,macroblock=UINT64_MAX;
     unsigned version=0;
@@ -152,7 +180,9 @@ struct Syntax {
     U packet_size=0;
     View es;
     Bits syntax;
-    Collector layout,dct,motion,unusual;
+    Collector layout,motion,unusual;
+    FrequencyWriter dct;
+    explicit Syntax(const Plane& suffix):dct(suffix) {}
     std::exception_ptr error;
 
     void event(const uint8_t *buf,int first,int stop,int x,int y,int w,int h,
@@ -193,21 +223,20 @@ struct Syntax {
         const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
         const auto& inverse=inverse_scan(mode);
         const U occupied=block_support(levels);
-        U physical=0;
-        for (U m=occupied;m;m&=m-1) physical|=U(1)<<scan[std::countr_zero(m)];
-        // The parser has already ordered the blocks. Reorder only these 64
-        // local slots so the output relation requires no clip-wide sort.
-        for (;physical;physical&=physical-1) {
-            unsigned local=std::countr_zero(physical),i=inverse[local];
-            U where=(mb*blocks+n)*64+local;
-            dct.entries.push_back({where,levels[i]});
-            if ((escapes>>i)&1) {
-                auto before=occupied&((U(1)<<i)-1);
-                unsigned start=std::max<unsigned>((mode&3)!=1,std::bit_width(before));
-                if (i>=start && symbol(i-start,std::abs(levels[i]))>=0)
-                    unusual.entries.push_back({where,1});
-            }
+        U block=mb*blocks+n;
+        dct.put(block,physical_support(mode,occupied),[&](unsigned x){return levels[inverse[x]];});
+        // Escape overrides are exceptionally rare. They do not belong
+        // on the critical path of every ordinary level.
+        U explicit_sites=0;
+        for (U m=escapes&occupied;m;m&=m-1) {
+            unsigned i=std::countr_zero(m);
+            auto before=occupied&((U(1)<<i)-1);
+            unsigned start=std::max<unsigned>((mode&3)!=1,std::bit_width(before));
+            if (i>=start && symbol(i-start,std::abs(levels[i]))>=0)
+                explicit_sites|=U(1)<<scan[i];
         }
+        for (U m=explicit_sites;m;m&=m-1)
+            unusual.entries.emplace_back(block*64+std::countr_zero(m),1);
     }
 };
 
@@ -292,11 +321,8 @@ void write_motion(Bits& bits,unsigned f,int val) {
     unsigned code=magnitude ? 1+((magnitude-1)>>shift) : 0;
     if (code>16) throw invalid_argument("MPEG motion differential outside f_code");
     auto p=ff_mpeg12_mbMotionVectorTable[code];
-    bits.put(p[1],p[0]);
-    if (code) {
-        bits.put(1,val<0);
-        bits.put(shift,magnitude-1);
-    }
+    if (code) bits.put(p[1]+1+shift,((p[0]*2u+(val<0))<<shift)|((magnitude-1)&((1u<<shift)-1)));
+    else bits.put(p[1],p[0]);
 }
 
 void write_block(Bits& bits,int mode,int n,const int *values,U present,U escapes,bool mpeg1) {
@@ -309,9 +335,9 @@ void write_block(Bits& bits,int mode,int n,const int *values,U present,U escapes
         int diff=values[0];
         unsigned k=std::bit_width(unsigned(std::abs(diff)));
         if (k>11) throw invalid_argument("MPEG DC differential out of range");
-        if (n<4) bits.put(ff_mpeg12_vlc_dc_lum_bits[k],ff_mpeg12_vlc_dc_lum_code[k]);
-        else bits.put(ff_mpeg12_vlc_dc_chroma_bits[k],ff_mpeg12_vlc_dc_chroma_code[k]);
-        bits.put(k,diff-(diff<0));
+        auto len=n<4 ? ff_mpeg12_vlc_dc_lum_bits[k] : ff_mpeg12_vlc_dc_chroma_bits[k];
+        auto prefix=n<4 ? ff_mpeg12_vlc_dc_lum_code[k] : ff_mpeg12_vlc_dc_chroma_code[k];
+        bits.put(len+k,(unsigned(prefix)<<k)|((diff-(diff<0))&((1u<<k)-1)));
         previous=0;
     } else if (std::abs(values[0])==1 && !(escapes&1)) {
         bits.put(2,2|(values[0]<0));
@@ -323,16 +349,15 @@ void write_block(Bits& bits,int mode,int n,const int *values,U present,U escapes
         int run=i-previous-1;
         int code=symbol(run,std::abs(v));
         if (code>=0 && !((escapes>>i)&1)) {
-            vlc(code);
-            bits.put(1,v<0);
+            bits.put(codes[code][1]+1,2*codes[code][0]+(v<0));
         } else {
-            vlc(111);
-            bits.put(6,run);
+            unsigned escape=(unsigned(codes[111][0])<<6)|run;
             if (mpeg1) {
+                bits.put(codes[111][1]+6,escape);
                 if (std::abs(v)>255) throw invalid_argument("invalid MPEG-1 escape level");
                 if (std::abs(v)>=128) bits.put(8,v<0 ? 128 : 0);
                 bits.put(8,v);
-            } else bits.put(12,v);
+            } else bits.put(codes[111][1]+18,(escape<<12)|(v&4095));
         }
         previous=i;
     }
@@ -356,34 +381,40 @@ using Layout=std::array<U,8>;
 struct Film {
     Layout shape;
     Bytes mux,audio,syntax;
-    Sections rows;
+    Rows action,motion;
+    Sections dct;
+    Rows overrides;
 };
 
-Film parse(const Bytes& input) {
+Film parse(const Bytes& input,const Plane& suffix) {
     Streams s;
     if (input.starts_with(View("\0\0\1\xba",4))) s.packets(input,false);
     else s.video=input;
-    Syntax t;
-    // The compressed payload bounds the number of coded AC symbols by
-    // its bit count. Reserve by actual input bytes, never by frame volume.
-    t.dct.entries.reserve(s.video.size());
+    Syntax t(suffix);
+    // Reserve against actual compressed bytes. The vectors can grow
+    // independently on particularly rich or skewed inputs.
+    for (unsigned j=0;j<FrequencyMap::bands;++j)
+        t.dct.columns[j]->entries.reserve(s.video.size()*(t.dct.width[j]+8)/80);
+    t.layout.entries.reserve(s.video.size()/6);
     Parser parser;
     parser.walk(t,s.video);
     t.syntax.finish();
     Layout h{t.pictures,t.height,t.width,t.syntax.used,s.mux.size(),s.audio.size(),t.offset,t.version};
     return {h,std::move(s.mux),std::move(s.audio),std::move(t.syntax.data),
-            {t.layout.finish(),t.motion.finish(),t.dct.finish(),t.unusual.finish()}};
+            t.layout.finish(),t.motion.finish(),std::move(t.dct.columns),t.unusual.finish()};
 }
 
-Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Sections& rows) {
-    if (rows.size()!=4 || mux.size()!=h[4] || audio.size()!=h[5] ||
+Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Rows& action,
+              const Rows& motion,const Sections& columns,const Rows& overrides,const Plane& suffix) {
+    if (mux.size()!=h[4] || audio.size()!=h[5] ||
         (h[7]!=1 && h[7]!=2) || h[3]/8+bool(h[3]%8)!=syntax.size())
         throw invalid_argument("inconsistent MPEG description");
-    Sparse mv{rows[1]->entries},dct{rows[2]->entries},extra{rows[3]->entries};
+    Sparse mv{motion->entries},extra{overrides->entries};
+    FrequencyReader dct(suffix,columns);
     Bits video;
-    video.data.reserve(mux.size()+syntax.size()+dct.rows.size());
+    video.data.reserve(mux.size()+syntax.size()+dct.count);
     U used=0;
-    for (auto [site,value]:rows[0]->entries) {
+    for (auto [site,value]:action->entries) {
         if (value<=0 || !(value&15)) throw invalid_argument("invalid syntax action");
         U mb=site/slots,slot=site%slots;
         if (mb>=h[0]*h[1]*h[2]) throw invalid_argument("invalid macroblock");
@@ -401,13 +432,17 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Se
             int values[64];
             values[0]=0;
             U present=0,escapes=0;
-            while (!dct.done() && dct.rows[dct.next].site<start+64) {
-                U coord=dct.rows[dct.next].site;
-                if (coord<start) throw invalid_argument("unplaced transform coefficient");
-                unsigned i=inverse[coord-start];
-                values[i]=dct.read(coord,-2048,2047);
-                if (values[i]) present|=U(1)<<i;
-                if (extra.read(coord,1,1)) escapes|=U(1)<<i;
+            dct.block(start/64,[&](unsigned x,I v) {
+                if (v< -2048 || v>2047) throw invalid_argument("invalid syntax operand");
+                unsigned i=inverse[x];
+                values[i]=int(v);
+                if (v) present|=U(1)<<i;
+            });
+            while (!extra.done() && extra.rows[extra.next].site<start+64) {
+                U coord=extra.rows[extra.next].site;
+                if (coord<start || !((present>>inverse[coord-start])&1))
+                    throw invalid_argument("unplaced MPEG escape");
+                if (extra.read(coord,1,1)) escapes|=U(1)<<inverse[coord-start];
             }
             write_block(video,mode,block,values,present,escapes,h[7]==1);
         }
@@ -429,16 +464,22 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Se
 PYBIND11_MODULE(_mpeg_syntax,m) {
     py::module_::import("_enclosure");
     bind_layer2(m);
-    m.def("fields",[](const Bytes& s) {
+    m.def("fields",[](const Bytes& s,const Plane& suffix) {
         Film r;
-        {py::gil_scoped_release unlock; r=parse(s);}
+        {py::gil_scoped_release unlock; r=parse(s,suffix);}
+        py::list rows;
+        rows.append(r.action);
+        rows.append(r.motion);
+        rows.append(r.dct);
+        rows.append(r.overrides);
         return py::make_tuple(r.shape,py::bytes(r.mux),py::bytes(r.audio),
-                              py::bytes(r.syntax),r.rows);
+                              py::bytes(r.syntax),rows);
     });
     m.def("restore",[](const Layout& h,const Bytes& mux,const Bytes& audio,
-                       const Bytes& syntax,const Sections& rows) {
+                       const Bytes& syntax,const Rows& action,const Rows& motion,
+                       const Sections& dct,const Rows& overrides,const Plane& suffix) {
         Bytes out;
-        {py::gil_scoped_release unlock; out=restore(h,mux,audio,syntax,rows);}
+        {py::gil_scoped_release unlock; out=restore(h,mux,audio,syntax,action,motion,dct,overrides,suffix);}
         return py::bytes(out);
     });
 }

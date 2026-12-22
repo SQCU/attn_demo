@@ -4,7 +4,7 @@
 #include <pybind11/stl.h>
 #include <brunsli/jpeg_data_reader.h>
 #include <brunsli/jpeg_data_writer.h>
-#include "enclosure_fields.h"
+#include "enclosure_frequency.h"
 #include "enclosure_block.h"
 
 namespace py = pybind11;
@@ -51,10 +51,10 @@ unsigned get(const Bytes& field, size_t pos) {
 struct Image {
   Bytes order;
   Headers fields;
-  Sections rows;
+  std::vector<Sections> rows;
 };
 
-Image unpack(const Bytes& data) {
+Image unpack(const Bytes& data,const Plane& suffix) {
   Ranges markers;
   const JPEGData jpg = parse(data,JPEG_READ_ALL,&markers);
   Image img{octets(jpg.marker_order),{},{}};
@@ -88,18 +88,19 @@ Image unpack(const Bytes& data) {
     img.fields.push_back(std::move(runs));
   }
   for (const auto& c : jpg.components) {
-    auto plane = std::make_shared<Relation>();
-    size_t occupied=0;
-    for (size_t base=0;base<c.coeffs.size();base+=64)
-      occupied+=std::popcount(block_support(c.coeffs.data()+base));
-    plane->entries.reserve(occupied);
+    FrequencyWriter dst(suffix);
+    std::array<size_t,FrequencyMap::bands> counts{};
     for (size_t base=0;base<c.coeffs.size();base+=64) {
-      for (auto present=block_support(c.coeffs.data()+base);present;present&=present-1) {
-        size_t i=base+std::countr_zero(present);
-        plane->entries.push_back({i,c.coeffs[i]});
-      }
+      U bits=block_support(c.coeffs.data()+base);
+      for (unsigned j=0;j<counts.size();++j)
+        counts[j]+=std::popcount(bits&dst.mask[j]);
     }
-    img.rows.push_back(std::move(plane));
+    for (unsigned j=0;j<counts.size();++j) dst.columns[j]->entries.reserve(counts[j]);
+    for (size_t base=0;base<c.coeffs.size();base+=64) {
+      const auto* values=c.coeffs.data()+base;
+      dst.put(base/64,block_support(values),[&](unsigned i){return values[i];});
+    }
+    img.rows.push_back(std::move(dst.columns));
   }
   return img;
 }
@@ -129,7 +130,7 @@ size_t collect(void* ptr, const uint8_t* data, size_t size) {
   return size;
 }
 
-Bytes pack(const Bytes& order, const Headers& fields, const Sections& coefficients) {
+Bytes pack(const Bytes& order, const Headers& fields, const std::vector<Sections>& coefficients,const Plane& suffix) {
   // Fresh JPEGData with zero coefficient arrays and no original_jpg.
   JPEGData jpg = parse(markers(order,fields),JPEG_READ_ALL,nullptr);
   size_t k = order.size();
@@ -147,7 +148,8 @@ Bytes pack(const Bytes& order, const Headers& fields, const Sections& coefficien
     throw invalid_argument("JPEG fields contradict the frame header");
   for (size_t c = 0; c < coefficients.size(); ++c) {
     auto& lane = jpg.components[c].coeffs;
-    for (auto [j,v] : coefficients[c]->entries) lane.at(j) = coeff_t(v);
+    FrequencyReader src(suffix,coefficients[c]);
+    src.each(lane.size()/64,[&](U block,unsigned x,I v){lane[block*64+x]=coeff_t(v);});
   }
   Bytes out;
   if (!WriteJpeg(jpg,JPEGOutput(collect,&out)))
@@ -159,9 +161,9 @@ Bytes pack(const Bytes& order, const Headers& fields, const Sections& coefficien
 PYBIND11_MODULE(_enclosure_jpeg, m) {
   // Register the core's shared Relation holder before returning any rows.
   py::module_::import("_enclosure");
-  m.def("jpeg_fields",[](const Bytes& data){
+  m.def("jpeg_fields",[](const Bytes& data,const Plane& suffix){
     Image img;
-    { py::gil_scoped_release unlock; img = unpack(data); }
+    { py::gil_scoped_release unlock; img = unpack(data,suffix); }
     py::list fields;
     for (const auto& body : img.fields) fields.append(py::bytes(body));
     return py::make_tuple(py::bytes(img.order),fields,img.rows);
@@ -170,9 +172,9 @@ PYBIND11_MODULE(_enclosure_jpeg, m) {
     const auto jpg = parse(markers(order,fields),JPEG_READ_HEADER,nullptr);
     return std::make_tuple(jpg.height,jpg.width,geometry(jpg));
   },py::call_guard<py::gil_scoped_release>());
-  m.def("jpeg_pack",[](const Bytes& order, const Headers& fields, const Sections& rows){
+  m.def("jpeg_pack",[](const Bytes& order, const Headers& fields, const std::vector<Sections>& rows,const Plane& suffix){
     Bytes data;
-    { py::gil_scoped_release unlock; data = pack(order,fields,rows); }
+    { py::gil_scoped_release unlock; data = pack(order,fields,rows,suffix); }
     return py::bytes(data);
   });
 }

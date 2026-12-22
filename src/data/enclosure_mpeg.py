@@ -2,6 +2,7 @@
 from struct import Struct
 
 from .enclosure_order import Axis, Product, Transfer, native, order
+from .enclosure_media import FREQUENCIES, frequency_plane
 
 _LAYOUT = Struct("<8Q")
 _AUDIO = Struct("<QQ")  # coded frame count, number of complementary bits
@@ -16,7 +17,7 @@ def _video(h):
     if version not in (1,2):
         raise ValueError("unknown MPEG video version")
     grid = Axis.fixed("picture",pictures),Axis.fixed("mb_y",y),Axis.fixed("mb_x",x)
-    spectral = (*grid,Axis.fixed("block",6),Axis.spectral("v",8),Axis.spectral("u",8))
+    spectral = (*grid,Axis.fixed("block",6),*FREQUENCIES)
     # Slots 0..7 follow motion syntax order. Slots 8..13 name DCT blocks.
     # A value gives the preceding complement bit count and VLC selector.
     yield Product("H262" if version==2 else "MPEG1",(*grid,Axis.fixed("slot",14)),
@@ -69,7 +70,7 @@ def mpeg_fields(data,kind,declare):
     if kind=="mp2":
         audio,rows,video,first = data,[],(),len(data).to_bytes(8,"little")
     else:
-        h,mux,audio,syntax,rows = fields(data)
+        h,mux,audio,syntax,rows = fields(data,frequency_plane())
         first = _LAYOUT.pack(*h)
         video = tuple(_video(h))
         rows.extend(native().byte_changes(s,0) for s in (mux,syntax) if s)
@@ -94,11 +95,11 @@ def mpeg_bytes(doc):
         size,video = h[5],tuple(_video(h))
     if doc.roots!=(*video,*_sound(size,layout,len(video))) or doc.part is not None:
         raise ValueError("inconsistent MPEG declaration")
-    data = Transfer(doc.plan,doc.payload).to_sparse()
+    data = Transfer(doc.plan,doc.payload).to_sparse((2,) if video else ())
     def octets(n):
         return native().restore_bytes(next(data),n,0) if n else b""
     if video:
-        rows = [next(data) for _ in range(4)]
+        action,motion,dct,exceptions = (next(data) for _ in range(4))
         mux,syntax = octets(h[4]),octets((h[3]+7)//8)
     if layout:
         frames,bits = _AUDIO.unpack(*layout)
@@ -106,4 +107,4 @@ def mpeg_bytes(doc):
         audio = layer2_restore(size,frames,bits,other,list(data))
     else:
         audio = octets(size)
-    return restore(h,mux,audio,syntax,rows) if video else audio
+    return restore(h,mux,audio,syntax,action,motion,dct,exceptions,frequency_plane()) if video else audio

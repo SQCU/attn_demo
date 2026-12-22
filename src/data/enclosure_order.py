@@ -405,10 +405,15 @@ class Transfer:
     def from_sparse(self,planes):
         rows = [None]*len(self.plan.sections)
         for (plane,indices),source in zip(_sparse_planes(self.plan),planes,strict=True):
-            for index,row in zip(indices,plane.gather(source),strict=True):
+            # A parser can emit the declared sections at acquisition time.
+            # Their order here is local to a plane. The plan still places
+            # them at the same global depths as any physical relation.
+            parts = source if isinstance(source,(tuple,list)) else plane.gather(source)
+            for index,row in zip(indices,parts,strict=True):
                 rows[index] = row
         return tuple(rows)
 
-    def to_sparse(self):
-        for plane,indices in _sparse_planes(self.plan):
-            yield plane.scatter(tuple(self.rows[j] for j in indices))
+    def to_sparse(self,partitioned=()):
+        for i,(plane,indices) in enumerate(_sparse_planes(self.plan)):
+            parts = tuple(self.rows[j] for j in indices)
+            yield parts if i in partitioned else plane.scatter(parts)

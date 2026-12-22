@@ -1,9 +1,10 @@
 """Interpret already quantized DCT blocks and finite chirplet parameter tables."""
 from __future__ import annotations
+from functools import lru_cache
 from math import prod
 from typing import NamedTuple
 
-from .enclosure_order import Axis, Product
+from .enclosure_order import Axis, Product, _sparse_planes, order
 from .jpeg_defaults import BODIES
 
 
@@ -31,6 +32,17 @@ def display_scan(markers,fields):
     return bytes(tags),(*segments,frame,*BODIES[4:8],scan,b"",b"",b"",b"")
 
 
+FREQUENCIES = Axis.spectral("v",8),Axis.spectral("u",8)
+
+
+@lru_cache(maxsize=1)
+def frequency_plane():
+    """The repeated suffix of the JPEG and MPEG acquisition charts."""
+    cell = Product("DCT",FREQUENCIES,1,("level",),(32767,32768))
+    (plane,_), = _sparse_planes(order((cell,)))
+    return plane
+
+
 class DCT(NamedTuple):
     height: int
     width: int
@@ -44,8 +56,7 @@ class DCT(NamedTuple):
 
     def products(self):
         for i,(h,w) in enumerate(self.planes):
-            axes = (Axis.fixed("block_y",h),Axis.fixed("block_x",w),
-                    Axis.spectral("v",8),Axis.spectral("u",8))
+            axes = (Axis.fixed("block_y",h),Axis.fixed("block_x",w),*FREQUENCIES)
             yield Product("DCT",axes,1,("real",),(32767,32768),instance=i)
 
 

@@ -134,8 +134,8 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             return mpeg_fields(data,kind,declare)
         case "jpeg":
             from _enclosure_jpeg import jpeg_fields
-            from .enclosure_media import DCT
-            markers,fields,coefficients = jpeg_fields(data)
+            from .enclosure_media import DCT, frequency_plane
+            markers,fields,coefficients = jpeg_fields(data,frequency_plane())
             roots = tuple(DCT.layout(markers,fields).products())
             doc = declare((markers,),tuple(fields),roots)
             body = Transfer(order(roots)).from_sparse(coefficients)
@@ -196,8 +196,9 @@ def synthesize_file(doc):
             return mpeg_bytes(doc)
         case "jpeg":
             from _enclosure_jpeg import jpeg_pack
-            rows = Transfer(doc.plan,doc.payload).to_sparse()
-            return jpeg_pack(*doc.layout,doc.fields,list(rows))
+            from .enclosure_media import frequency_plane
+            rows = Transfer(doc.plan,doc.payload).to_sparse(range(len(doc.roots)))
+            return jpeg_pack(*doc.layout,doc.fields,list(rows),frequency_plane())
         case "pcm" | "wav":
             from .enclosure_pcm import PCM, wave_bytes
             samples = PCM.read(doc.layout).synthesize(Transfer(doc.plan,doc.payload))
@@ -221,8 +222,9 @@ def jpeg_preview(doc):
     from .enclosure_media import display_scan
     if doc.kind!="jpeg":
         raise ValueError("expected JPEG coefficients")
-    rows = Transfer(doc.plan,doc.payload).to_sparse()
-    return jpeg_pack(*display_scan(*doc.layout,doc.fields),list(rows))
+    from .enclosure_media import frequency_plane
+    rows = Transfer(doc.plan,doc.payload).to_sparse(range(len(doc.roots)))
+    return jpeg_pack(*display_scan(*doc.layout,doc.fields),list(rows),frequency_plane())
 
 
 def video_fields(doc,positions=None):
