@@ -289,9 +289,10 @@ struct Actions {
 
     // Replay an ID fragment without allocating a tokens-by-vocabulary mask.
     // With a visitor, the actual outgoing set is evaluated before each ID.
-    template<class F> void read(Bytes ids,F visit) {
+    template<class F> size_t read(Bytes ids,F visit,bool until_end=false) {
         if (ids.size()%sizeof(Id)) throw invalid_argument("partial ID");
         for (size_t p=0;p<ids.size();p+=sizeof(Id)) {
+            if (until_end && !remaining) return p/sizeof(Id);
             Id k=read_id(ids.data()+p);
             if constexpr (std::is_same_v<F,std::nullptr_t>) take(k);
             else {
@@ -300,5 +301,6 @@ struct Actions {
                 take(k,&live);
             }
         }
+        return ids.size()/sizeof(Id);
     }
 };

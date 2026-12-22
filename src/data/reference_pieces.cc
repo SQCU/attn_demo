@@ -297,20 +297,21 @@ PYBIND11_MODULE(_reference_pieces,m) {
             py::gil_scoped_release unlock;
             a.read(data,nullptr);
         })
-        .def("profile",[](Actions& a,py::buffer ids) {
+        .def("profile",[](Actions& a,py::buffer ids,bool full) {
             auto buffer=ids.request();
             auto data=id_view(buffer);
             py::gil_scoped_release unlock;
             U forced=0,alternatives=0,peak=0;
             double bits=0;
-            a.read(data,[&](Id,const LiveRow& row){
+            auto visit=[&](Id,const LiveRow& row){
                 forced+=row.count==1;
                 alternatives+=row.count;
                 peak=std::max<U>(peak,row.count);
                 bits+=std::log2(double(row.count));
-            });
-            return std::make_tuple(data.size()/sizeof(Id),forced,alternatives,peak,bits);
-        });
+            };
+            size_t n=full ? a.read(data,visit,true) : a.read(data,nullptr,true);
+            return std::make_tuple(n,forced,alternatives,peak,bits);
+        },py::arg("ids"),py::arg("full")=true);
     m.def("literals",[](py::bytes x){
         auto s=bytes(x);
         vector<Id> ids(s.size());
