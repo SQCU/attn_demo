@@ -109,10 +109,10 @@ struct Decoder {
     }
     Array core(const Batch& batch,const Arrays& p,Arrays* cache) const {
         int b=batch.count,t=batch.length,h=d.width,n=h/(grid.shards()*d.dim);
-        auto x=embed(batch,p);
-        for (int l=0;l<d.depth;++l) {
-            int i=5+4*l;
-            auto projected=gemm({grid.split(rms(x)),p[i]})[0];
+        // Local rematerialization. Keep both collective boundaries
+        // outside the checkpoint, including their duals in the VJP.
+        Fn attention=[this,b,t,h,n,cache](const Arrays& in) {
+            auto projected=gemm({rms(in[0]),in[1]})[0];
             auto qkv=mx::split(projected,3,-1);
             auto heads=[&](const Array& a) {
                 return mx::transpose(mx::reshape(a,{b,t,n,d.dim}),{0,2,1,3});
@@ -130,11 +130,23 @@ struct Decoder {
             auto a=mx::fast::scaled_dot_product_attention(
                 q,k,v,1.f/std::sqrt(float(d.dim)),-1,"causal",{}, {},true);
             auto joined=mx::reshape(mx::transpose(a,{0,2,1,3}),{b*t,h/grid.shards()});
-            x=x+grid.combine(gemm({joined,p[i+1]})[0]);
-            auto expand=gemm({grid.split(rms(x)),p[i+2]})[0];
+            return gemm({joined,in[2]});
+        };
+        Fn feed=[this](const Arrays& in) {
+            auto expand=gemm({rms(in[0]),in[1]})[0];
             auto parts=mx::split(expand,2,-1);
             auto hidden=mx::sigmoid(parts[0])*parts[0]*parts[1];
-            x=x+grid.combine(gemm({hidden,p[i+3]})[0]);
+            return gemm({hidden,in[2]});
+        };
+        if (!cache) {
+            attention=mx::checkpoint(attention);
+            feed=mx::checkpoint(feed);
+        }
+        auto x=embed(batch,p);
+        for (int l=0;l<d.depth;++l) {
+            int i=5+4*l;
+            x=x+grid.combine(attention({grid.split(x),p[i],p[i+1]})[0]);
+            x=x+grid.combine(feed({grid.split(x),p[i+2],p[i+3]})[0]);
         }
         return x;
     }
