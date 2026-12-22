@@ -94,10 +94,10 @@ template<class Word> inline void require_width(const Pieces& p) {
 }
 
 template<class Word>
-py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
-                    const vector<size_t>& text,bool caps,size_t workers,size_t first) {
+py::bytes spell_tape(const Pieces& p,const enclosure::Session& record,
+                     const vector<size_t>& text,bool caps,size_t workers,size_t first,
+                     Spelling& result) {
     require_width<Word>(p);
-    Spelling result;
     {
         py::gil_scoped_release unlock;
         result.prepare<Word>(p,record,text,caps,workers,first,record.wire);
@@ -109,6 +109,39 @@ py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
         distribute(result.jobs.size(),result.lanes,[&](size_t j){ result.jobs[j].write<Word>(data); });
     }
     return b;
+}
+
+template<class Word>
+py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
+                    const vector<size_t>& text,bool caps,size_t workers,size_t first) {
+    Spelling result;
+    return spell_tape<Word>(p,record,text,caps,workers,first,result);
+}
+
+// One ID count per nonempty value span. The writer can cut a large
+// span into independent jobs. Fold those jobs back onto its own cuts
+// while they are still available, with no expansion or second tiling.
+template<class Word>
+py::tuple pack_indexed(const Pieces& p,const enclosure::Session& record,
+                       const vector<size_t>& text,bool caps,size_t workers) {
+    Spelling result;
+    auto ids=spell_tape<Word>(p,record,text,caps,workers,0,result);
+    vector<size_t> counts;
+    auto job=result.jobs.begin();
+    record.value_spans([&](size_t,size_t a,size_t b) {
+        if (a==b) return;
+        while (job!=result.jobs.end() && job->controls) ++job;
+        size_t n=0;
+        while (a<b) {
+            if (job==result.jobs.end() || job->controls || job->input.size()>b-a)
+                throw invalid_argument("CCC spelling lost a value boundary");
+            a+=job->input.size();
+            n+=job->size();
+            ++job;
+        }
+        counts.push_back(n);
+    });
+    return py::make_tuple(std::move(ids),std::move(counts));
 }
 
 // The expander knows the exact byte offset at the start of every group.

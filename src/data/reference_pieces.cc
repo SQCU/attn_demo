@@ -686,6 +686,8 @@ PYBIND11_MODULE(_reference_pieces,m) {
         .def("decode",&expand_tape,py::arg("ids"),py::arg("workers")=0,py::arg("indexed")=false)
         .def("pack",&pack_tape<Id>)
         .def("pack16",&pack_tape<uint16_t>)
+        .def("pack_indexed",&pack_indexed<Id>)
+        .def("pack_indexed16",&pack_indexed<uint16_t>)
         .def("verify",&verify_tape);
     py::class_<Census>(m,"Census")
         .def(py::init<const Pieces&>(),py::keep_alive<1,2>())
