@@ -370,8 +370,8 @@ class ReleaseWriter:
 
 class ReleaseReader:
     """Feed arbitrary transport fragments. Yield each newly committed record."""
-    def __init__(self,*,trace=0,trace_last=False):
-        self.observation = dict(retain=False,trace=trace,trace_last=trace_last)
+    def __init__(self,*,trace=0,trace_last=False,retain=False):
+        self.observation = dict(retain=retain,trace=trace,trace_last=trace_last)
         self.current = file_reader(**self.observation)
         self.active = {}
 

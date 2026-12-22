@@ -2,7 +2,6 @@
 from struct import pack
 from src.data.header import analyze_file, decode_tokens, file_reader
 from src.data.live_guest.wire import Op, Step, Program
-from tools.enclosure_observe import observe
 
 
 def example():
@@ -12,6 +11,7 @@ def example():
 
 
 def main():
+    from tools.enclosure_observe import observe
     guest = example()
     observe(guest.implicit(),"in01")
     observe(guest.explicit(),"ex01")

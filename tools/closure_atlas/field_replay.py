@@ -10,6 +10,7 @@ from src.data.header import (
     Span, decode_tokens, detokenize, file_reader, serialize, tokenize,
 )
 from tools.enclosure_releases import groups, present
+from tools.enclosure_walk import example
 from .equivalence import table
 from .subjects import WIDTH, HEIGHT, FRAMES, HZ, FPS
 
@@ -91,6 +92,7 @@ def sources(folder,out):
             (short/"source.txt","text",{}),
             (short/"image.rgb","image",image),
             (short/"short.pcm","pcm",audio),
+            (folder/"01/full.wav","wav",{}),
             (short/"short.av","video",dict(**image,**audio,frames=5,fps=FPS)),
             (llvm/"score.bin","pc01",{}),
             # LLVM trace record from perform_score_module, six i32s and sixteen i8s.
@@ -98,6 +100,11 @@ def sources(folder,out):
         ):
             data = name.read_bytes()
             observe(ledger,name.name,kind,data,tokenize(data,kind,**options))
+        guest = example()
+        for key,kind,raw in (("implicit","in01",guest.implicit()),("shuffled","ex01",guest.explicit()),
+                             ("octets","bytes",bytes(range(256))),("empty","bytes",b""),
+                             ("literal","text","λ\0人🌐e\u0301".encode())):
+            observe(ledger,key,kind,raw,tokenize(raw,kind))
         observe(ledger,"score.ll","llvm-ir",*span_source(llvm/"score.ll",llvm/"spans.tsv","llvm-ir"),
                 spans=True)
 

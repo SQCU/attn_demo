@@ -70,7 +70,7 @@ def poll(root,scene):
     original = video(rgb,n)
     tape = original.encode()
     source = decode_tokens(tape.wire)
-    body = memoryview(tape.wire)[tape.cuts[0].octets:]
+    body = memoryview(tape.wire)[tape.header_end:]
     # Column "sameGrid" only compares times that coincide with a source sample.
     with ExitStack() as stack:
         ledger = table(stack,root/"poll.tsv",
@@ -78,7 +78,7 @@ def poll(root,scene):
         def record(mode,hz,doc,samples,same):
             io = doc.encode()
             c = cost(doc)
-            h = io.cuts[0].octets
+            h = io.header_end
             ledger.writerow((scene,mode,hz,Video.read(doc.layout).frames,samples,int(same),
                              h,io.position-h,c["MSites"],c["MIDs"],int(memoryview(io.wire)[h:]==body)))
         for hz in (25,50,100):

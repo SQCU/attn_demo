@@ -13,7 +13,7 @@ from pathlib import Path
 from time import perf_counter
 
 from src.data.header import (
-    ReleaseReader, ReleaseWriter, Video, coefficient_events, decode_tokens,
+    ReleaseReader, ReleaseWriter, Video, coefficient_events,
     file_prefix, file_reader, video_fields, jpeg_preview,
 )
 
@@ -32,11 +32,11 @@ def event_rows(doc,read,ids,offset=0):
 
 def still(src,dest):
     ids = src.read_bytes()
-    doc = decode_tokens(ids)
+    received = file_reader(trace=1,trace_last=True,retain=False).read(ids)
+    doc = received.complete()
     decoded = doc.render() if dest.name=="full" else jpeg_preview(doc)
     dest.with_suffix(".jpg").write_bytes(decoded)
-    written = doc.encode(trace=1,trace_last=True)
-    header = written.cuts[0]
+    header = received.cuts[0]
     levels = ["dc","two","four"]
     with dest.with_suffix(".jpeg.tsv").open("w") as f:
         out = table(f)
@@ -44,30 +44,33 @@ def still(src,dest):
         out.writerow(("metadata and first support",header.octets,header.octets,0,header.octets))
         # A cut is over the complete stage across all component roots.
         previous = header.octets
-        for depth,cut in doc.plan.cuts(doc.payload,written.cuts):
+        for depth,cut in doc.plan.cuts(doc.payload,received.cuts):
             n = sum(len(r) for s,r in zip(doc.plan.sections,doc.payload,strict=True) if s.depth==depth)
             size = 1<<depth
             out.writerow((f"DCT through {size}×{size}",cut.octets,cut.octets,n,cut.octets-previous))
             previous = cut.octets
             if depth<3 and dest.name=="full":
                 receiver = file_reader(retain=False).read(memoryview(ids)[:cut.octets])
-                coarse = file_prefix(receiver).baseline()
+                coarse = file_prefix(receiver).baseline().select(through=depth)
                 (dest.parent/(levels[depth]+".jpg")).write_bytes(jpeg_preview(coarse))
-        end = written.cuts[-1]
+        end = received.cuts[-1]
         out.writerow(("end",end.octets,end.octets,0,end.octets-cut.octets))
     with dest.with_suffix(".dct.tsv").open("w") as f:
         out = table(f)
         out.writerow(("section","start","stop","site","value","IDs","address"))
-        out.writerows(event_rows(doc,written,ids))
-    counts = written.header_counts
-    print(f"JPEG {dest.name} ids={len(ids)} wire={written.position} "
-          f"header={header.octets} changed={counts.changed}/{counts.fields} "
-          f"edits={counts.edits}/{counts.octets} canonical={ids==written.wire} "
+        out.writerows(event_rows(doc,received,ids))
+    counts = received.header_counts
+    canonical = ids==doc.encode().wire if received.version==3 else "CL2-import"
+    print(f"JPEG {dest.name} ids={len(ids)} wire={received.position} "
+          f"first_support_end={header.octets} changed={counts.changed}/{counts.fields} "
+          f"edits={counts.edits}/{counts.octets} canonical={canonical} "
           f"sha256={sha256(decoded).hexdigest()}",flush=True)
 
 
 def movie(src,dest):
-    rx,tx = ReleaseReader(trace=1,trace_last=True),ReleaseWriter()
+    # Keep only the current publication for byte-attributed observations.
+    # A migrated CL2 record and its CL3 spelling can have different offsets.
+    rx,tx = ReleaseReader(trace=1,trace_last=True,retain=True),ReleaseWriter()
     raw,again = sha256(),sha256()
     rgb_hash,pcm_hash = sha256(),sha256()
     count = instants = ids = wire = header_digits = 0
@@ -76,7 +79,7 @@ def movie(src,dest):
           dest.with_suffix(".s16").open("wb") as sound, dest.with_suffix(".tsv").open("w") as ledger,
           dest.with_suffix(".events.tsv").open("w") as traces):
         stats,events = table(ledger),table(traces)
-        stats.writerow(("start","frames","samples","startID","endID","header","wireBytes",
+        stats.writerow(("start","frames","samples","startID","endID","firstSupportEnd","wireBytes",
                         "fields","changes","octets","edits","image","motion","sound"))
         events.writerow(("startFrame","section","start","stop","site","value","IDs","address"))
         while block := incoming.read(1<<20):
@@ -97,14 +100,14 @@ def movie(src,dest):
                 for r,section in zip(doc.payload,doc.plan.sections,strict=True):
                     sites[section.family] += len(r)
                 h = cursor.header_counts
-                end = ids+len(p.wire)
+                end = ids+cursor.position
                 stats.writerow((instants,info.frames,info.audio_frames,ids,end,
-                                p.support_end,len(p.wire),h.fields,h.changed,h.octets,h.edits,
+                                cursor.support_end,cursor.position,h.fields,h.changed,h.octets,h.edits,
                                 sites["I"],sites["M"],sites["A"]))
-                events.writerows((instants,*row) for row in event_rows(doc,cursor,p.wire,ids))
+                events.writerows((instants,*row) for row in event_rows(doc,cursor,cursor.wire,ids))
                 ids = end
-                header_digits += p.header_end+sum(s.support_end-s.start for s in p.stages)
-                wire += len(p.wire)
+                header_digits += cursor.header_end+sum(s.support_end-s.start for s in cursor.stages)
+                wire += cursor.position
                 count += 1
                 instants += info.frames
                 cursor = rx.current
@@ -113,10 +116,11 @@ def movie(src,dest):
             raise EOFError("stream ended before the horizon seal")
         seal = tx.finish()
         again.update(memoryview(seal.wire).cast("B"))
-        ids += len(seal.wire)
-        wire += len(seal.wire)
+        ids += cursor.position
+        wire += cursor.position
+    canonical = raw.digest()==again.digest() if cursor.version==3 else "CL2-import"
     print(f"video {dest.name} frames={instants} releases={count} ids={ids} wire={wire} "
-          f"header={header_digits} closed={rx.closed} canonical={raw.digest()==again.digest()}")
+          f"header={header_digits} closed={rx.closed} canonical={canonical}")
     print("tokens",raw.hexdigest(),"replay",again.hexdigest())
     print("rgb",rgb_hash.hexdigest(),"pcm",pcm_hash.hexdigest(),flush=True)
 
