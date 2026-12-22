@@ -64,20 +64,30 @@
     ]],
     ['Two Macs over direct Mesh', [
       ['mesh:ingress','Receive source bytes'],
-      ['mesh:forward','Remote reads → IDs'],
+      ['mesh:forward','Remote → retained IDs'],
+      ['mesh:released','Remote → released IDs'],
       ['mesh:round','Through inverse on receiver']
     ]]
   ]
   function phases(source) {
     const local = new Map(timings.filter(t => t.kind === source.kind && t.id_bytes === source.width)
       .map(t => [t.experiment + ':' + t.phase, t]))
+    const groups = sections.slice()
+    const direction = local.get('mesh:released').direction
+    groups[2] = [sections[2][0] + ' · ' + direction, sections[2][1]]
+    if (local.has('mesh:parse')) groups.push(['Separate operations on received bytes', [
+      ['mesh:parse','Parse source'],
+      ['mesh:canonical','Write canonical bytes'],
+      ['mesh:spell','Spell dictionary IDs'],
+      ['mesh:inverse','IDs → source bytes']
+    ]])
     const unit = find('unit').value
     const value = t => unit === 'rate' ? source.physical / (t.ms * 1e6) : t[unit]
     const display = t => unit === 'ms' ? ms(t.ms) + ' ms'
       : unit === 'cpu' ? num(t.cpu, 2) + ' cores' : num(value(t), 3) + ' GB/s'
-    const max = unit === 'cpu' ? 12 : Math.max(...sections.flatMap(([,group]) =>
+    const max = unit === 'cpu' ? 12 : Math.max(...groups.flatMap(([,group]) =>
       group.map(([key]) => value(local.get(key)))))
-    find('clocks').innerHTML = sections.map(([title,group]) => {
+    find('clocks').innerHTML = groups.map(([title,group]) => {
       const bars = group.map(([key,label]) => {
         const t = local.get(key)
         return `<div class="clock"><a href="documents/${t.run}.tsv">${label}</a>`
@@ -89,9 +99,10 @@
     const r = local.get('ready:forward')
     const s = local.get('delivery:delivery')
     const f = local.get('mesh:forward')
+    const h = local.get('mesh:released')
     const rate = t => num(source.ids / (1e6 * t.ms), 2)
     const plan = t => t.plan.split('x')[0]
-    find('phaseNote').textContent = `From memory, ${plan(r)} channels produced ${rate(r)} billion IDs/s. With continuous file reads, ${plan(s)} channels delivered ${rate(s)} billion IDs/s. The first prefix arrived at ${ms(s.first)} ms and the first complete tape at ${ms(s.ready)} ms. The ${source.width * 8}-bit remote forward used ${plan(f)} channels and ${f.windows} window${f.windows === 1 ? '' : 's'}. Each bar links to the individual runs.`
+    find('phaseNote').textContent = `From memory, ${plan(r)} channels produced ${rate(r)} billion IDs/s. With continuous file reads, ${plan(s)} channels delivered ${rate(s)} billion IDs/s. The first prefix arrived at ${ms(s.first)} ms and the first complete tape at ${ms(s.ready)} ms. Over Mesh, ${plan(f)} channels delivered ${rate(h)} billion IDs/s in one pass. The first complete tape arrived at ${ms(h.ready)} ms. The separate retained run used ${f.windows} window${f.windows === 1 ? '' : 's'}. Each bar links to the individual runs.`
   }
 
   function show() {
