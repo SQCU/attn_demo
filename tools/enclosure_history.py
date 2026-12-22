@@ -1,33 +1,9 @@
 """Capture both native dispatch orders after decoding the actual guest program."""
-import ctypes as ct
-from pathlib import Path
-from struct import Struct
-from subprocess import run
-from tempfile import TemporaryDirectory
-
 from src.data.header import ReleaseReader, ReleaseWriter, analyze_file
+from src.data.live_guest.history import FRAME, STATE, capture
 from src.data.live_guest.wire import Op, Program, Step
 from tools.enclosure_observe import observe
 from tools.enclosure_releases import groups, receive
-
-SOURCE = Path(__file__).resolve().parents[1]/"src/data/live_guest/interpreter.c"
-FRAME = Struct("<QIIiiiBB")  # path, PC, parent, input, two outlets, op, ready
-STATE = Struct("<i")
-
-
-def capture(kind, code, size):
-    explicit = kind == "ex01"
-    with TemporaryDirectory() as folder:
-        path = Path(folder)/"interpreter.so"
-        run(["cc","-std=c11","-O3","-fPIC","-shared","-DSTACK_HISTORY",
-             f"-DEXPLICIT={int(explicit)}",str(SOURCE),"-o",str(path)],check=True)
-        lib = ct.CDLL(str(path))
-        dispatch = lib.interpret_explicit if explicit else lib.interpret_implicit
-        dispatch.argtypes = ct.c_char_p,ct.c_uint64,ct.c_void_p,ct.c_size_t
-        snapshots = ct.create_string_buffer(size)
-        if dispatch(code,len(code),snapshots,size):
-            raise ValueError("interpreter did not complete")
-        return snapshots.raw
 
 
 def record(program, kind, code):

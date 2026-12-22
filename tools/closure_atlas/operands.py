@@ -12,7 +12,7 @@ from pathlib import Path
 from src.data.header import (Beam, ReleaseReader, ReleaseWriter, restrict_file,
                              analyze_file, decode_tokens, engram_keys, file_prefix, file_reader)
 from src.data.live_guest.score import Score, av
-from tools.enclosure_history import FRAME, STATE, capture
+from src.data.live_guest.history import FRAME, STATE, capture
 from tools.enclosure_walk import example
 from .neighborhoods import table
 from .subjects import WIDTH, HEIGHT, HZ, RGB, PCM
