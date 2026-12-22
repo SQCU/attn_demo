@@ -8,13 +8,14 @@
 </head>
 <body>
 <header><strong>Closure atlas <small>CL3</small></strong><nav>
+  <a href="#playback">Movie &amp; sound</a>
   <a href="witnesses.tsv">Byte ledger ↗</a>
   <a href="../bytes/index.html">CL2 archive ↗</a>
 </nav></header>
 <main>
   <h1>One byte at a time</h1>
-  <p>Seven ports, three levels. The left reader receives placement and values at each level.
-  The right reader receives all placements before any values. Move both readers by the same number of body bytes.</p>
+  <p>Seven ports, three levels. One reader receives placement and values at each level.
+  The other receives all placements before any values. Move both readers by the same number of body bytes.</p>
   <div class="controls">
     <div class="between">
       <label for="record">Observation</label>
@@ -69,6 +70,52 @@
     <a href="metadata.tsv">Header edits ↗</a><a href="locality.tsv">Locality ↗</a>
     <a href="../../../../reports/2026-12-21-cl3.md">Validation report ↗</a>
   </nav>
+  <section id="playback">
+    <h2>One movie, eleven cuts</h2>
+    <p>Each prefix of the Aphelion recording spans all 144 frames and their soundtrack.
+    Select a level, then press play. The decoder applies the declared defaults to detail still outside that view.</p>
+    <div class="media">
+      <video controls playsinline loop preload="auto" width="512" height="320" aria-label="Aphelion with stereo soundtrack" src="movie/cut7.mp4"></video>
+      <div>
+        <label for="movie">Joint refinement</label>
+        <select id="movie">
+        <option value="cut0" data-image="3" data-motion="3" data-audio="4" data-bytes="359">Level 0</option>
+        <option value="cut1" data-image="12" data-motion="132" data-audio="24" data-bytes="765">Level 1</option>
+        <option value="cut2" data-image="36" data-motion="1476" data-audio="84" data-bytes="4148">Level 2</option>
+        <option value="cut3" data-image="120" data-motion="17863" data-audio="300" data-bytes="40945">Level 3</option>
+        <option value="cut4" data-image="480" data-motion="134816" data-audio="1116" data-bytes="282123">Level 4</option>
+        <option value="cut5" data-image="1878" data-motion="511236" data-audio="4284" data-bytes="1012338">Level 5</option>
+        <option value="cut6" data-image="7330" data-motion="1692389" data-audio="17272" data-bytes="3325900">Level 6</option>
+        <option value="cut7" selected data-image="28297" data-motion="4931525" data-audio="69360" data-bytes="9868284">Level 7</option>
+        <option value="cut8" data-image="105898" data-motion="13889769" data-audio="138239" data-bytes="27832857">Level 8</option>
+        <option value="cut9" data-image="385463" data-motion="41493729" data-audio="276477" data-bytes="81967071">Level 9</option>
+        <option value="cut10" data-image="385463" data-motion="41493729" data-audio="552954" data-bytes="82775011">Level 10</option>
+          <option value="time">Preserve frames 53–90</option>
+        </select>
+        <div id="facts" aria-live="polite"></div>
+        <a id="saveMovie" download href="movie/cut7.mp4">Save preview ↓</a>
+      </div>
+    </div>
+    <p class="fine">At level 9 every RGB pixel is exact. The last pass refines only audio.
+    The interval option is a separate edit. It preserves the requested frames and the entire soundtrack.
+    Equality was measured on RGB and PCM before encoding these H.264 and AAC previews.</p>
+    <nav>
+      <a href="movie/stages.tsv">All level cuts ↗</a><a href="movie/time.tsv">Interval edit ↗</a>
+      <a href="movie/common.tsv">Shared addresses ↗</a><a href="movie/prefix-5.cl" download>Level 5 prefix ↓</a>
+      <a href="physical/short.cl" download>Complete five-frame record ↓</a>
+    </nav>
+    <h2>Four cuts through one JPEG</h2>
+    <p>The placement of each DCT square is available before its values. All components advance together.
+    Each caption gives the exclusive byte offset of a complete level.</p>
+    <div class="gallery">
+      <a href="physical/dc.jpg"><img src="physical/dc.jpg" alt="DC terms of the planet and satellite">1 × 1 · 12,857</a>
+      <a href="physical/two.jpg"><img src="physical/two.jpg" alt="Planet and satellite through the second DCT square">2 × 2 · 32,053</a>
+      <a href="physical/four.jpg"><img src="physical/four.jpg" alt="Planet and satellite through the third DCT square">4 × 4 · 71,848</a>
+      <a href="physical/full.jpg"><img src="physical/full.jpg" alt="Recovered JPEG of the planet and satellite">8 × 8 · 136,577</a>
+    </div>
+    <nav><a href="physical/01.cl" download>Save JPEG record ↓</a><a href="physical/cl3.tsv">Placement and values ↗</a>
+    <a href="physical/previews.sha256">Reconstruction hashes ↗</a><a href="files.tsv">All ten scenes ↗</a></nav>
+  </section>
 </main>
 <template id="pane">
   <article>

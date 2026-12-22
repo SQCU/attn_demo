@@ -99,3 +99,37 @@ pos.oninput = render
 element("back").onclick = () => jump(Number(pos.value)-1)
 element("advance").onclick = () => jump(Number(pos.value)+1)
 load()
+
+const movie = element("movie"), player = document.querySelector("video")
+const format = x => Number(x).toLocaleString("en-US")
+function movieFacts() {
+  const row = movie.selectedOptions[0].dataset
+  const facts = element("facts")
+  facts.replaceChildren()
+  if (movie.value === "time") {
+    facts.textContent = "The edited wire shares 40,948 initial bytes with the full one. All pixels match inside the interval. There are 1,681,514 changed pixel positions elsewhere across the movie."
+  } else {
+    const title = document.createElement("strong")
+    title.textContent = format(row.bytes)+" bytes received"
+    const counts = document.createElement("dl")
+    for (const [k,v] of [["Image values",row.image],["Motion values",row.motion],["Audio values",row.audio]]) {
+      const key = document.createElement("dt"), value = document.createElement("dd")
+      key.textContent = k
+      value.textContent = format(v)
+      counts.append(key,value)
+    }
+    facts.append(title,counts)
+  }
+  element("saveMovie").href = "movie/"+movie.value+".mp4"
+}
+movie.onchange = () => {
+  const t = player.currentTime
+  const playing = !player.paused
+  movieFacts()
+  player.onloadedmetadata = () => {
+    player.currentTime = Math.min(t,player.duration)
+    if (playing) player.play().catch(() => player.pause())
+  }
+  player.src = element("saveMovie").href
+}
+movieFacts()

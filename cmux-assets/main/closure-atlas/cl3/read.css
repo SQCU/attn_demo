@@ -64,9 +64,20 @@ th,td{text-align:right;padding:8px;font:14px var(--mono);border-bottom:1px solid
 th{font:600 13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 th:first-child{text-align:left}
 td:nth-child(3){font-weight:bold;color:var(--green)}
+#playback{border-top:1px solid var(--line);margin-top:28px}
+.media{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,35%);gap:18px;align-items:center;margin-bottom:12px}
+video{display:block;width:100%;height:auto;aspect-ratio:8/5;border-radius:9px;background:var(--ink)}
+.media select{display:block;width:100%;margin:7px 0}
+#facts{font-size:13px;margin:12px 0}
+#facts strong{font-size:15px}
+#facts dl{margin-top:10px}
+.fine{font-size:14px;color:var(--muted)}
+.gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.gallery img{width:100%;aspect-ratio:8/5;display:block;border-radius:6px;margin-bottom:6px}
 @media(max-width:635px){
  main,header{width:calc(100% - 28px)}
- #compare{grid-template-columns:1fr}
+ #compare,.media{grid-template-columns:1fr}
+ .gallery{grid-template-columns:1fr 1fr}
  .caption,.legend{font-size:12px}
  th,td{padding:6px 4px}
  nav{gap:9px}
