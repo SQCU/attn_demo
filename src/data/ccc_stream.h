@@ -28,7 +28,7 @@ class Stream {
         auto [s,d]=order[i];
         auto j=i%pages.size();
         auto& p=pages[j];
-        service.submit(base+j,{s,d,0,{},log.empty()?nullptr:&log[i],0,&p.tape},Route::stream);
+        service.submit(base+j,{s,d,{},log.empty()?nullptr:&log[i],&p.tape},Route::stream);
         p.pending=true;
     }
     bool acquire(unsigned j) {

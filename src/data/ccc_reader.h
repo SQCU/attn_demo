@@ -14,6 +14,18 @@ Count clock_ns();
 std::string digest(const void* p,size_t n);
 constexpr size_t stride(size_t predictions) {return 2*predictions+1;}
 
+// A counter word has no mutable generator state. Adjacent counters separately
+// select a document and a position on its sealed tape.
+inline Count random_word(Count x) {
+    x+=0x9e3779b97f4a7c15ULL;
+    x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
+    x=(x^(x>>27))*0x94d049bb133111ebULL;
+    return x^(x>>31);
+}
+inline size_t choose(Count counter,size_t extent) {
+    return size_t((__uint128_t(random_word(counter))*extent)>>64);
+}
+
 struct Receipt {
     Count offered=0,loaded=0,started=0,parsed=0,canonical=0,spelled=0,selected=0,finished=0;
     Count bytes=0,wire=0,ids=0,controls=0,motion=0,motion_targets=0,first=0,targets=0;
@@ -31,13 +43,20 @@ struct Tape {
     size_t describe(size_t start,std::span<Word> window) const;
     size_t read(size_t start,std::span<Word> window) const;
 };
-struct Request {
-    size_t source,document;
+struct Window {
     Count seed;
     std::span<Word> window;
-    Receipt* receipt=nullptr;
     // One-based explicit start, or zero for a seeded draw.
     Count begin=0;
+    // All selected intervals refer to this same immutable publication.
+    // Keep the chain and output storage stable through take().
+    const Window* next=nullptr;
+    size_t offset(size_t length) const;
+};
+struct Request {
+    size_t source,document;
+    Window draw;
+    Receipt* receipt=nullptr;
     // With an empty window the caller takes the complete tape only.
     // Its storage stays with the slot until take() returns true.
     Tape* keep=nullptr;

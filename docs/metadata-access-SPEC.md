@@ -320,3 +320,9 @@ measurements and conditional results independently.
 > batch estimation here is about establishing an order of magnitude of how many tokens at some normalized context length are expected per training iteration, then using induction to determine the rate at which bytes must be tokenized to turn a dataset into training batches without pipeline bubbles in the counterfactual training process
 
 > running training isn ot required or part of this, as writing an inefficient trainer would mismeasure what is being described here
+
+## Q37 · Replayable prefetch and buffering depth
+
+22 December 2026, Pacific time · [Source and deadline calculation](../reports/2026-12-22-ccc-throughput.md)
+
+> "Reading an entire fresh MPEG document for every context changes the result substantially." double buffering? k-deep buffering? explicit prng replayable ergo non-synchronous k-deep prefetching and buffering? tokenizer-performance-regulated variable k-deep prefetching and buffering?

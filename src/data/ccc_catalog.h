@@ -126,12 +126,4 @@ struct Catalog {
     }
 };
 
-// A deterministic counter per observation. Sampling does not consume a
-// shared RNG, so completion order has no bearing on the requested window.
-inline U random_word(U x) {
-    x+=0x9e3779b97f4a7c15ULL;
-    x=(x^(x>>30))*0xbf58476d1ce4e5b9ULL;
-    x=(x^(x>>27))*0x94d049bb133111ebULL;
-    return x^(x>>31);
-}
 } // namespace ccc

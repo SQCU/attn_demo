@@ -10,6 +10,14 @@ Count clock_ns() {
     using namespace std::chrono;
     return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
+size_t Window::offset(size_t length) const {
+    const auto n=window.size()/2;
+    if (n>=length || stride(n)!=window.size())
+        throw std::invalid_argument("need a complete shifted window of short IDs");
+    const size_t first=begin ? begin-1 : choose(seed,length-n);
+    if (first>=length-n) throw std::invalid_argument("window outside publication");
+    return first;
+}
 void Tape::mark(size_t stop,Word scope,bool motion) {
     if (stop==(runs.empty()?0:runs.back().stop)) return;
     if (!runs.empty() && runs.back().scope==scope && runs.back().motion==motion)
@@ -97,6 +105,25 @@ struct alignas(128) Slot {
 struct Worker {
     Tape scratch;
     std::vector<uint32_t> wide;
+    // The offsets of sealed fragments address the complete ID tape. Copy
+    // just the fragments overlapping a draw, even for many disjoint draws.
+    static void gather(const Spelling& spelling,size_t first,std::span<Word> window) {
+        const auto stop=first+window.size()/2+1;
+        auto& jobs=spelling.jobs;
+        auto it=std::lower_bound(jobs.begin(),jobs.end(),first+1,[](auto& job,size_t at) {
+            return job.offset/sizeof(Word)+job.size()<at;
+        });
+        for (;it!=jobs.end();++it) {
+            auto at=it->offset/sizeof(Word);
+            if (at>=stop) break;
+            auto a=std::max(first,at),b=std::min(stop,at+it->size());
+            if (a==b) continue;
+            auto* dst=window.data()+(a-first);
+            if (it->controls)
+                widen<Word>(reinterpret_cast<char*>(dst),it->input.substr(a-at,b-a));
+            else std::copy_n(it->ids.data()+(a-at),b-a,dst);
+        }
+    }
     void process(Slot& slot,const Pieces& model) {
         auto& r=slot.req;
         auto& member=slot.member();
@@ -113,13 +140,8 @@ struct Worker {
         jobs.prepare<Word>(model,stream,{},false,1,0,stream.wire);
         auto& tape=r.keep?*r.keep:scratch;
         const auto length=jobs.total/sizeof(Word);
-        const auto n=r.window.size()/2;
-        const bool whole=r.keep && r.window.empty();
-        if (n>=length || (!whole && stride(n)!=r.window.size()))
-            throw std::invalid_argument("need a complete shifted window of short IDs");
-        const size_t first=whole ? 0 : r.begin ? r.begin-1 :
-            size_t((__uint128_t(random_word(r.seed))*(length-n))>>64);
-        if (first>=length-n) throw std::invalid_argument("window outside publication");
+        const auto n=r.draw.window.size()/2;
+        const bool whole=r.keep && r.draw.window.empty();
 
         // Only audits and consumers of successive windows need all IDs.
         // The random-window route writes the intersection after the sealed
@@ -131,15 +153,6 @@ struct Worker {
         for (auto& job:jobs.jobs) {
             const auto stop=at+job.size();
             if (keep) job.write<Word>(reinterpret_cast<char*>(tape.ids.data()));
-            else {
-                auto a=std::max(first,at),b=std::min(first+n+1,stop);
-                if (a<b) {
-                    auto* dst=r.window.data()+(a-first);
-                    if (job.controls)
-                        widen<Word>(reinterpret_cast<char*>(dst),job.input.substr(a-at,b-a));
-                    else std::copy_n(job.ids.data()+(a-at),b-a,dst);
-                }
-            }
             if (job.controls) {
                 controls+=stop-at;
                 auto mid=std::clamp<size_t>(stream.meta_end,at,stop);
@@ -166,15 +179,21 @@ struct Worker {
             obs->ids_crc=crc(0,tape.ids.data(),1);
             for (size_t i=0;i<length-1;i+=n) {
                 auto width=std::min(n,length-i-1);
-                auto slice=r.window.first(stride(width));
+                auto slice=r.draw.window.first(stride(width));
                 tape.read(i,slice);
                 obs->ids_crc=crc(obs->ids_crc,slice.data()+1,width);
                 obs->scope_crc=crc(obs->scope_crc,slice.data()+width+1,width);
                 obs->recovered+=width;
             }
         }
-        auto selected=whole ? 0 : tape.describe(first,r.window);
-        if (keep && !whole) std::copy_n(tape.ids.data()+first,n+1,r.window.data());
+        size_t first=0,targets=0,selected=0;
+        if (!whole) for (const Window* draw=&r.draw;draw;draw=draw->next) {
+            auto start=draw->offset(length);
+            if (!targets) first=start;
+            if (!keep) gather(jobs,start,draw->window);
+            selected+=keep ? tape.read(start,draw->window) : tape.describe(start,draw->window);
+            targets+=draw->window.size()/2;
+        }
         if (obs) {
             obs->selected=clock_ns();
             obs->wire=stream.octets;
@@ -183,7 +202,7 @@ struct Worker {
             obs->motion=motion;
             obs->motion_targets=selected;
             obs->first=first;
-            obs->targets=n;
+            obs->targets=targets;
             if (slot.route==Route::audit) {
                 // Widen only in the separate audit for comparison to
                 // the conventional immutable 32-bit receipts.

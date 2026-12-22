@@ -52,7 +52,7 @@ struct Series {
                 auto slot=std::countr_zero(free);
                 free&=free-1;
                 bool header=index==0 || (index>=warm && (index-warm)%batch==0);
-                service.submit(slot,{0,index,20261222+index,slice(index),&rows[index],header?1u:0u},route);
+                service.submit(slot,{0,index,{20261222+index,slice(index),header?1u:0u},&rows[index]},route);
             }
             Count work=(size==64?~Count(0):(Count(1)<<size)-1)&~free;
             bool any=false;
