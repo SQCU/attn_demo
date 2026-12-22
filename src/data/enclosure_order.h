@@ -65,24 +65,29 @@ struct Frontier {
     return j;
   }
 
-  std::pair<Index,U> address(U ordinal) const {
+  template<class Visit> U coordinates(U ordinal,Visit visit) const {
     if (ordinal>=size) throw invalid_argument("site outside frontier");
-    Index x(end.size());
     bool overlap=true;
     for (size_t a=0;a<end.size();++a) {
       const U stride=outer[a]-inner[a];
       const U n=overlap ? (prev[a]-origin[a])*stride : 0;
       if (ordinal<n) {
-        x[a]=origin[a]+ordinal/stride;
+        visit(a,origin[a]+ordinal/stride);
         ordinal%=stride;
       } else {
         ordinal-=n;
-        x[a]=(overlap ? prev[a] : origin[a])+ordinal/outer[a];
+        visit(a,(overlap ? prev[a] : origin[a])+ordinal/outer[a]);
         ordinal%=outer[a];
         overlap=false;
       }
     }
-    return {std::move(x),ordinal};
+    return ordinal;
+  }
+
+  std::pair<Index,U> address(U ordinal) const {
+    Index x(end.size());
+    U lane=coordinates(ordinal,[&](size_t i,U a){x[i]=a;});
+    return {std::move(x),lane};
   }
 
   // There are at most two spans of equally sized child blocks per axis.

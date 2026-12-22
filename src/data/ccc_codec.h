@@ -57,6 +57,16 @@ public:
     bool closed() const {return io.closed && done();}
     U bytes() const {return io.octets;}
     Word scope() const;
+    // First unresolved value digit at the start of an ID expansion.
+    // The addressed site comes from placement, including omitted gaps.
+    struct Anchor {
+        U section,site,digit;
+        auto operator<=>(const Anchor&) const=default;
+    };
+    std::optional<Anchor> anchor() const {
+        if (!doc || done() || View(io.scope)!="value") return {};
+        return Anchor{doc->first+io.owner,io.anchor,io.shift/7};
+    }
     void push(Word id);
     void feed(Ids ids);
     // A numerical view of completed layers. Unread sections have their

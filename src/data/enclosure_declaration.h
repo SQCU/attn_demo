@@ -48,6 +48,38 @@ struct Axis {
     bool operator==(const Axis&) const = default;
     U last() const {return stop ? stop : ends.back();}
     U end(size_t d) const {return std::clamp(ends[std::min(d,ends.size()-1)],first,last());}
+    struct Branch {
+        U depth,parent;
+        enum Step : uint8_t {unchanged,next,child} step;
+        U digit;
+    };
+    // Coordinates follow Section.context. Signed bins use their integer
+    // rank until display. An unpaired tail skips the missing contrast.
+    Branch context(U local,U x) const {
+        U d=std::upper_bound(ends.begin(),ends.end(),x)-ends.begin();
+        if (law=="chain" && x) return {d,x-1,Branch::next,0};
+        if (!d || d!=local) return {d,x,Branch::unchanged,0};
+        if (law=="tree") return {d,(x-1)/2,Branch::child,(x+1)&1};
+        if (law=="band") return {d,x/2,Branch::child,x&1};
+        if (law=="linked") {
+            U prev=links.at(x);
+            if (!prev || prev>x) throw invalid_argument("invalid linked predecessor");
+            return {d,prev-1,Branch::child,x};
+        }
+        if (law=="signed") {
+            U negative=x&1,magnitude=x/2+negative,q=magnitude/2;
+            return {d,2*q-(q?negative:0),Branch::child,
+                    negative?U(0)-(magnitude&1):(magnitude&1)};
+        }
+        if (law!="fold") throw invalid_argument("unknown axis law");
+        U index=x-ends[d-1],digit=index&1;
+        for (U k=d-1;k>0;--k) {
+            index/=2;
+            U parent=ends[k-1]+index;
+            if (parent<ends[k]) return {d,parent,Branch::child,digit};
+        }
+        return {d,0,Branch::child,digit};
+    }
     // Product intervals whose synthesis reaches any requested leaf.
     // Odd folded tails follow the carried node at its actual level.
     Intervals intersecting(U lo,U hi) const {
@@ -392,6 +424,26 @@ struct Parsed {
         auto& ids=chart.slots.at(root);
         if (ids.size()!=rows.size()) throw invalid_argument("incomplete spectral rows");
         for (size_t i=0;i<ids.size();++i) body[ids[i]]=std::move(rows[i]);
+    }
+    // Same addressed facts with a one-element occupied alphabet.
+    // Projection forgets amplitudes. It names a relation in its own
+    // right and cannot be substituted for the original source.
+    Parsed presence() const {
+        if (partial()) throw invalid_argument("assemble before projecting");
+        auto flags=chart.roots;
+        for (auto& p:flags) {
+            p.encoding="signed";
+            p.positive=1;
+            p.negative=0;
+        }
+        Parsed out("presence",{},std::move(flags));
+        for (size_t j=0;j<body.size();++j) {
+            auto r=std::make_shared<Relation>();
+            r->entries.reserve(body[j]->entries.size());
+            for (auto e:body[j]->entries) r->entries.emplace_back(e.site,1);
+            out.body[j]=std::move(r);
+        }
+        return out;
     }
     void encode(Session& stream) {
         stream.fields=std::move(fields);

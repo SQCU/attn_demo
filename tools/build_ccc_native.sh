@@ -31,6 +31,7 @@ link_reader ccc_codec "$out/ccc_codec.o"
 link_reader ccc_volume "$out/ccc_codec.o"
 link_reader ccc_views "$out/ccc_codec.o"
 link_reader ccc_releases "$out/ccc_codec.o"
+link_reader ccc_locality "$out/ccc_codec.o"
 link_reader ccc_rules
 "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
     "$root/tools/closure_atlas/ccc_receipts.cc" -lz -o "$out/ccc_receipts"
