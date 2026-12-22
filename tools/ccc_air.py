@@ -85,14 +85,15 @@ def scan(b,count,offset,steps):
     return offset,count
 
 
-def pack():
+def pack(inline_width=False):
     """A 32-lane group takes one certified outer interval of up to 512 bytes.
 
     A lane may certify an interior cut anywhere in its sixteen-byte cell.
     A failed proof contributes no boundary. A suffix minimum transfers
     its interval to the preceding owner before any trace is written.
     """
-    b = _SSABuilder("ccc_pack_spans",[
+    name = "ccc_pack_step" if inline_width else "ccc_pack_spans"
+    b = _SSABuilder(name,[
         ("data",byte,R),("edges",word,R),("interior",word,R),("length",word,R),
         ("widths",byte,R),("counts",word,W),("tokens",half,W)],1,128,need_tg=True)
     data,edges,pairs,length,widths,counts,tokens = (p.value for p in b.params)
@@ -147,7 +148,13 @@ def pack():
         key = b.ptr_load(trace,b.iadd(scratch,sub(j,u(1))))
         dest = sub(acc[0],u(1))
         b.ptr_store(trace,b.iadd(scratch,dest),key)
-        return sub(j,z(b.ptr_load(widths,z(key)))),(dest,)
+        if inline_width:
+            # Widths 1..16 take four bits. The transition table provides
+            # these with the winner, removing a dependent device load.
+            width = b.iadd(b.emit(Op.LSHR,word,z(key),u(12)),u(1))
+        else:
+            width = z(b.ptr_load(widths,z(key)))
+        return sub(j,width),(dest,)
 
     # An empty lane contributes the identity at the group scan and
     # never enters a post-tested loop over the trace.
@@ -169,6 +176,8 @@ def pack():
 
     def write(j,acc):
         key = b.ptr_load(trace,b.iadd(scratch,j))
+        if inline_width:
+            key = b.emit(Op.TRUNC,half,mask(z(key),4095))
         b.ptr_store(tokens,b.iadd(output,sub(j,first)),key)
         return b.iadd(j,u(1)),()
 
@@ -309,7 +318,7 @@ def main():
     caps = load_air_caps(silicon_key=args.silicon)
     if caps["apple_silicon_capability"]!=args.silicon:
         raise ValueError(f"Mesh has no AIR capability for {args.silicon}")
-    program = SSAModule((choices(),expand(),pack(),project()))
+    program = SSAModule((choices(),expand(),pack(),pack(True),project()))
     args.output.write_bytes(emit_air_metallib(program,caps,cache_dir=None))
 
 
