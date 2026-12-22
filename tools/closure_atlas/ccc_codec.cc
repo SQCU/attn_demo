@@ -3,6 +3,7 @@
 #include "ccc_catalog.h"
 #include "ccc_codec.h"
 #include "enclosure_restore.h"
+#include "enclosure_region.h"
 #include <iostream>
 
 namespace {
@@ -33,8 +34,9 @@ void report(const Accounting& info) {
 int main(int argc,char** argv) try {
     using namespace ccc;
     if (argc<5) throw std::invalid_argument(
-        "ccc_codec flat|unflat|encode|decode|live|prefix DICT|- INPUT OUTPUT [KIND [parameters]]\n"
+        "ccc_codec flat|unflat|encode|decode|live|prefix|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
         "Little-endian uint32 IDs. Use - for the input of live or prefix to read stdin.\n"
+        "beam takes an ID input and writes IDs. Append BASE Y0 X0 Y1 X1 [LOW_BITS_TO_DROP].\n"
         "Encoder parameters: stack STRIDE, llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ,\n"
         "pcm CHANNELS BITS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
     View op=argv[1];
@@ -68,7 +70,9 @@ int main(int argc,char** argv) try {
         std::vector<uint32_t> words(ids.begin(),ids.end());
         write(argv[4],words.data(),words.size()*sizeof(uint32_t));
     } else {
-        if (argc!=5) throw std::invalid_argument("decoder takes only dictionary and ID file");
+        const bool beam=op=="beam";
+        if (beam && argc!=10 && argc!=11) throw std::invalid_argument("beam needs a base and a rectangle");
+        if (!beam && argc!=5) throw std::invalid_argument("decoder takes only dictionary and ID file");
         std::ifstream file;
         if (View(argv[3])!="-") {
             file.open(argv[3],std::ios::binary);
@@ -86,6 +90,18 @@ int main(int argc,char** argv) try {
         }
         if (!input.eof() || input.gcount()) throw std::invalid_argument("partial ID");
         Bytes data;
+        if (beam) {
+            auto doc=codec.decode(ids);
+            auto take=[&](int i){return natural(argv[i]);};
+            std::optional<unsigned> drop;
+            if (argc==11) drop=unsigned(std::min<U>(64,take(10)));
+            enclosure::retain_region(doc,take(5),{take(6),take(7),take(8),take(9)},drop);
+            auto result=codec.encode(std::move(doc),&accounting);
+            std::vector<uint32_t> words(result.ids.begin(),result.ids.end());
+            write(argv[4],words.data(),words.size()*sizeof(uint32_t));
+            report(accounting);
+            return 0;
+        }
         if (op=="unflat") {
             data=codec.expand(ids);
             if (codec.flat(data)!=ids) throw std::invalid_argument("noncanonical flat spelling");

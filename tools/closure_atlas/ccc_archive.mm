@@ -1,43 +1,14 @@
 // Cold publication from verified v3 raster ranges or archived CHP1 and
 // window acquisitions. No catalog parser or image library in the ID reader.
 #import <Foundation/Foundation.h>
-#include "ccc_catalog.h"
+#include "ccc_files.h"
 #include <png.h>
-#include <atomic>
-#include <fcntl.h>
 #include <iostream>
-#include <sstream>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <thread>
-#include <unistd.h>
 
 namespace fs=std::filesystem;
 using namespace ccc;
 namespace {
-struct Map {
-    size_t size;
-    char* p;
-    explicit Map(const fs::path& file,size_t create=0) {
-        int fd=::open(file.c_str(),create?(O_CREAT|O_RDWR|O_EXCL):O_RDONLY,0600);
-        if (fd<0) throw std::runtime_error("cannot open "+file.string());
-        if (create && ftruncate(fd,off_t(create))) {
-            ::close(fd);
-            throw std::runtime_error("cannot size output");
-        }
-        size=create?create:fs::file_size(file);
-        p=static_cast<char*>(mmap(nullptr,size,create?(PROT_READ|PROT_WRITE):PROT_READ,
-                                  create?MAP_SHARED:MAP_PRIVATE,fd,0));
-        ::close(fd);
-        if (p==MAP_FAILED) throw std::runtime_error("cannot map "+file.string());
-    }
-    Map(Map&&)=delete;
-    ~Map() {munmap(p,size);}
-    View part(size_t start,size_t n) const {
-        if (start>size || n>size-start) throw std::invalid_argument("incomplete archive");
-        return {p+start,n};
-    }
-};
+using files::Map;
 NSDictionary* metadata(const fs::path& path) {
     NSData* b=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path.c_str()]];
     if (!b) throw std::runtime_error("missing "+path.string());
@@ -141,7 +112,7 @@ void raster(const fs::path& source,const fs::path& out,U jobs) {
         NSDictionary* e=data[@"encodings"][number(member[@"encoding_ordinal"])];
         if (text(e[@"image_format"])!="PNG" || text(e[@"image_mode"])!="RGB" ||
             number(e[@"runtime_scalar_count"])!=3 || number(member[@"ordinal"])!=items.size())
-            throw std::invalid_argument("need native RGB8 members in ordinal order");
+            throw std::invalid_argument("need RGB members in ordinal order");
         Block b{items.size(),number(member[@"byte_offset"]),number(member[@"byte_length"]),
                 number(member[@"height"]),number(member[@"width"]),total,text(member[@"sha256"])};
         b.bits=uint8_t(input.part(b.offset,25)[24]);
@@ -154,33 +125,20 @@ void raster(const fs::path& source,const fs::path& out,U jobs) {
     Map pixels(out/"image.bin",total);
     std::optional<Map> native;
     if (full) native.emplace(out/"full.bin",full);
-    std::atomic<size_t> next=0;
-    std::vector<std::exception_ptr> errors(jobs);
-    {
-        std::vector<std::thread> pool;
-        for (U i=0;i<jobs;++i) pool.emplace_back([&,i] {
-            try {
-                for (;;) {
-                    auto j=next.fetch_add(1,std::memory_order_relaxed);
-                    if (j>=items.size()) return;
-                    auto& b=items[j];
-                    auto file=input.part(b.offset,b.bytes);
-                    if (digest(file.data(),file.size())!=b.hash) throw std::invalid_argument("source hash");
-                    if (b.bits==16) {
-                        auto* destination=native->p+b.native;
-                        image(b,file,destination);
-                        b.full_hash=digest(destination,6*b.width*b.height);
-                        // Retain the historical uint8 presentation independently.
-                        for (U k=0;k<3*b.width*b.height;++k) pixels.p[b.raw+k]=destination[2*k];
-                    } else image(b,file,pixels.p+b.raw);
-                    b.decoded=digest(pixels.p+b.raw,3*b.width*b.height);
-                    png_spans(out/"spans"/(std::to_string(j)+".tsv"),file);
-                }
-            } catch (...) {errors[i]=std::current_exception();}
-        });
-        for (auto& thread:pool) thread.join();
-    }
-    for (auto e:errors) if (e) std::rethrow_exception(e);
+    files::visit(jobs,items.size(),[&](size_t j) {
+        auto& b=items[j];
+        auto file=input.part(b.offset,b.bytes);
+        if (digest(file.data(),file.size())!=b.hash) throw std::invalid_argument("source hash");
+        if (b.bits==16) {
+            auto* destination=native->p+b.native;
+            image(b,file,destination);
+            b.full_hash=digest(destination,6*b.width*b.height);
+            // Retain the historical uint8 presentation independently.
+            for (U k=0;k<3*b.width*b.height;++k) pixels.p[b.raw+k]=destination[2*k];
+        } else image(b,file,pixels.p+b.raw);
+        b.decoded=digest(pixels.p+b.raw,3*b.width*b.height);
+        png_spans(out/"spans"/(std::to_string(j)+".tsv"),file);
+    });
     std::ofstream png(out/"png.tsv"),rgb(out/"image.tsv");
     png<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tchart\n";
     rgb<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\twidth\theight\n";

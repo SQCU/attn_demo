@@ -1,0 +1,10 @@
+flat-pack image documents 1152 IDs 5255980097 seconds 5.54477
+flat-unpack - documents 1152 IDs 5255980097 seconds 5.56997
+pack image documents 1152 IDs 3858257422 seconds 12.2302
+unpack - documents 1152 IDs 3858257422 seconds 11.5202
+live - documents 1152 IDs 3858257422 seconds 25.7901
+flat-write image documents 1152 IDs 5255980097 seconds 2.22678
+flat-read - documents 1152 IDs 5255980097 seconds 3.12756
+write image documents 1152 IDs 3858257422 seconds 9.75237
+read - documents 1152 IDs 3858257422 seconds 10.2238
+live - documents 2048 IDs 6920510946 seconds 45.2256

@@ -48,6 +48,22 @@ struct Axis {
     bool operator==(const Axis&) const = default;
     U last() const {return stop ? stop : ends.back();}
     U end(size_t d) const {return std::clamp(ends[std::min(d,ends.size()-1)],first,last());}
+    // Product intervals whose synthesis reaches any requested leaf.
+    // Odd folded tails follow the carried node at its actual level.
+    Intervals intersecting(U lo,U hi) const {
+        hi=std::min(hi,last());
+        if (lo>=hi) return {};
+        if (law!="fold") return {{lo,hi}};
+        Intervals result{{0,1}};
+        for (size_t d=1;d<ends.size();++d) {
+            auto shift=ends.size()-d;
+            U a=ends[d-1]+(shift>=64?0:lo>>shift);
+            U b=ends[d-1]+(shift>=64?0:(hi-1)>>shift)+1;
+            b=std::min(b,ends[d]);
+            if (a<b) result.emplace_back(a,b);
+        }
+        return result;
+    }
     static Axis fixed(Bytes name,U n) {return {std::move(name),{n},"fixed"};}
     static Axis folded(Bytes name,U n) {
         Index widths{n};

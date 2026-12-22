@@ -1,0 +1,6 @@
+flat-pack declared documents 96 IDs 3100708 seconds 0.00260279
+flat-unpack - documents 96 IDs 3100708 seconds 0.002662
+pack declared documents 96 IDs 6154377 seconds 0.020196
+unpack - documents 96 IDs 6154377 seconds 0.0174434
+live - documents 96 IDs 6154377 seconds 0.0472481
+live - documents 128 IDs 8462777 seconds 0.0654533

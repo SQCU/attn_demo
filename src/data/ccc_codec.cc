@@ -117,9 +117,17 @@ Parsed Receiver::view() const {
     auto stop=io.stages[layers()-1][1];
     projection.body.assign(io.rows.begin(),io.rows.begin()+stop);
     projection.body.resize(io.shape.size(),std::make_shared<enclosure::Relation>());
+    // A byte prefix can have several ID spellings. A submitted cut must
+    // agree with the actual canonical spelling up to this very layer.
+    Accounting a;
+    auto proof=codec.encode(projection,&a,io.staged);
+    auto end=a.layers.at(layers()-1).end;
+    if (end!=history.size() || end>proof.ids.size() ||
+        !std::equal(history.begin(),history.end(),proof.ids.begin()))
+        throw std::invalid_argument("noncanonical CCC prefix");
     return projection;
 }
-Parsed Receiver::finish(Accounting* account) {
+Parsed Receiver::finish(Accounting* account,Tape* canonical) {
     if (released || !done()) throw std::invalid_argument("need a complete publication");
     released=true;
     doc->body=std::move(io.rows);
@@ -127,6 +135,7 @@ Parsed Receiver::finish(Accounting* account) {
     // Never substitute the canonical IDs for the sampled sequence.
     auto proof=codec.encode(*doc,account,io.staged);
     if (proof.ids!=history) throw std::invalid_argument("noncanonical CCC spelling");
+    if (canonical) *canonical=std::move(proof);
     return std::move(*doc);
 }
 } // namespace ccc

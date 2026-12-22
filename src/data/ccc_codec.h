@@ -60,7 +60,8 @@ public:
     Parsed view() const;
     bool at_layer() const;
     U layers() const;
+    U completed() const {return layers()?io.stages[layers()-1][1]:0;}
     // Strict close verifies the actual ID path against the parsed product.
-    Parsed finish(Accounting* account=nullptr);
+    Parsed finish(Accounting* account=nullptr,Tape* canonical=nullptr);
 };
 } // namespace ccc
