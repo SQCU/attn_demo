@@ -123,13 +123,14 @@ def main():
     timing.add_argument("--overlap",action="store_true")
     cli.add_argument("--extent",type=int,default=8,help="target I/O extent in MiB")
     cli.add_argument("--depth",type=int,default=12)
+    cli.add_argument("--reuse",type=int,default=128,help="idle MiB retained across overlapping windows")
     cli.add_argument("--budget",type=int,default=6144,help="resident input, output and ID window in MiB")
     args = cli.parse_args()
     items = list(members(args.folder,args.tapes))
     extent = args.extent<<20
     with args.dictionary.open("rb") as f:
         leaf = LeafTokenizer.load(f)
-    file = FileInput(str(args.source))
+    file = FileInput(str(args.source),(args.reuse<<20) if args.overlap else 0)
     key = "kind method plan expand trial".split()
     table = writer(sys.stdout,delimiter="\t",lineterminator="\n")
     table.writerow(key+"phase batches docs bytes ids wall_ns cpu_ns first_ns first_done_ns peak_bytes faults".split())
@@ -160,11 +161,13 @@ def main():
                 if args.ane is not None:
                     expansion = "gpu+"+str(args.ane)
             def warm(c,i):
-                data = (args.folder/items[i].file).read_bytes() if source else views[i]
-                ids = c.tokenize(data,args.kind,**items[i].options)
+                ids = c.tokenize(prelude[i],args.kind,**items[i].options)
                 c.detokenize(ids)
             with codec.pool(lanes,device_requests=int(device or 0)) as pool:
-                pool.consume(warm,range(2*lanes),lambda i,r:None)
+                group = items[:2*lanes]
+                prelude = receive(file,group,list(extents(group,extent)),args.depth) if source else views
+                pool.consume(warm,range(len(group)),lambda i,r:None)
+                del prelude
                 for trial in range(args.repeat):
                     tag = args.kind,leaf.method,plan,expansion,trial
                     observe(pool,views,items,args.kind,tag,args.budget<<20,args.split,table,receipts,source)

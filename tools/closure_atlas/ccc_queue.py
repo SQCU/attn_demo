@@ -1,6 +1,5 @@
 """One continuously replenished queue, from conventional source to IDs and back."""
 from argparse import ArgumentParser
-from concurrent.futures import as_completed
 from csv import DictReader, writer
 from math import ceil
 from pathlib import Path
@@ -180,9 +179,14 @@ def main():
             with codec.pool(requests,device_requests=devices) as pool:
                 # Bring up the real parser, transform, channels and inverse.
                 # Warm work contributes no samples or counts to the clock.
-                warm = [pool.submit(deliver,p,args.kind) for p in paths[:2*requests]]
-                for future in as_completed(warm):
-                    future.result()
+                group = paths[:2*requests]
+                def warm(c,item):
+                    deliver(c,item,args.kind,stream.equal if stream else None)
+                if stream:
+                    stream.start(group)
+                    pool.feed(warm,stream.releases(group),lambda i,r:None,pending=2*requests)
+                else:
+                    pool.consume(warm,group,lambda i,r:None)
                 for trial in range(args.repeat):
                     pos = (args.rotate+trial*257)%len(paths)
                     key = (args.kind,leaf.method,plan,expand,trial)
