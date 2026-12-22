@@ -513,7 +513,14 @@ Parsed enclosure::mpeg_publication(View input) {
     doc.assign(0,film.action);
     doc.assign(1,film.motion);
     doc.assign(2,std::move(film.dct));
-    doc.assign(3,film.overrides);
+    // Explicit VLC escapes arrive as physical coefficient ordinals.
+    // The parser has already partitioned the DCT values themselves.
+    Index dims;
+    for (auto& a:spectral) dims.push_back(a.last());
+    std::vector<Frontier> parts;
+    for (auto j:doc.chart.slots[3]) parts.push_back(doc.chart.sections[j].frontier);
+    Plane overrides(std::move(dims),std::move(parts));
+    doc.assign(3,overrides.gather(film.overrides));
     for (size_t i=0;i<rows.size();++i) doc.assign(i+4,rows[i]);
     return doc;
 }
