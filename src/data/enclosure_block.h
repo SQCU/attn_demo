@@ -88,6 +88,16 @@ inline size_t changed_runs(const uint8_t* v,size_t n,const uint8_t* prior,
   size_t total=0,first=0;
   bool open=false;
   auto consume=[&](size_t at,Witness w,unsigned width) {
+    // If no two witnesses touch and neither edge can be open, each
+    // witness is already both ends of one complete changed interval.
+    // Its width is a constant even when one of its neighbours is a
+    // register boundary. A tail bit still needs the next word.
+    if (!open && !(w.bits&((w.bits<<1)|(uint64_t(1)<<(width-1))))) {
+      for (auto bits=w.bits;bits;bits&=bits-1)
+        emit(at+std::countr_zero(bits),size_t(1));
+      total+=w.count;
+      return;
+    }
     uint64_t edges=w.bits^((w.bits<<1)|uint64_t(open));
     if (width<64) edges&=(uint64_t(1)<<width)-1;
     while (edges) {
