@@ -16,6 +16,13 @@ theorem nested {X A B C D : Type} {u : X → A} {v : X → B} {p : X → C} {q :
     ∀ x y, v x = v y → u x = u y :=
   fun x y eq => (first x y).mp (recognize x y ((later x y).mpr eq))
 
+/-- Even one observable bit of future support is enough to refute an
+exact cut when the current observation leaves that bit unresolved. -/
+theorem premature {X A B C : Type} {u : X → A} {p : X → B} {future : X → C}
+    (readable : ∀ x y, p x = p y → future x = future y) {x y : X}
+    (same : u x = u y) (different : future x ≠ future y) : ¬ExactView u p :=
+  fun exactAtCut => different (readable x y ((exactAtCut x y).mpr same))
+
 /-- The ordered list of stage identities and domains is public.
 No future support is transmitted in the declaration. -/
 def legalStages (c : Chart) (i : Nat) : List Rows → Prop
@@ -76,6 +83,10 @@ def presence := rows.map (fun xs => xs.map (fun x => (x.1,Coeff.pos 0)))
 theorem admitted_flags : legalStages flags 0 presence := by
   simp [flags,ports,presence,rows,instructions,legalStages,ready,Inside,allowed,legal]
 
+theorem admitted_instructions : legalStages ports 0 rows := by
+  simp [ports,rows,instructions,legalStages,ready,Inside,allowed,legal]
+  constructor <;> rintro a b (⟨_,rfl⟩|⟨_,rfl⟩) <;> decide
+
 private theorem small {n : Nat} (h : n < 128) : digits n = [n] := by
   rw [digits]
   simp [h]
@@ -93,5 +104,17 @@ theorem instruction_cuts :
     stages ports 0 rows = [1,8,2,6,16,2,0,1,48,34] := by
   simp [stages,rows,instructions,ports,sectionBytes,placement,countBytes,
     gaps,coalesce,prepend,runs,values,emit,width,rank,Bool.toNat,send,small]
+
+theorem presence_fiber {xs : List Rows} {u v : Tape}
+    (typed : legalStages flags 0 xs) (schedule : xs.length = 3) :
+    stages flags 0 xs ++ u = [1,2,2,0,1] ++ v ↔ xs = presence ∧ u = v := by
+  rw [← presence_cuts.2.2]
+  exact ⟨split_stages typed admitted_flags schedule,by rintro ⟨rfl,rfl⟩; rfl⟩
+
+theorem staged_program {xs : List Rows} {u v : Tape}
+    (typed : legalStages ports 0 xs) (schedule : xs.length = 3) :
+    stages ports 0 xs ++ u = [1,8,2,6,16,2,0,1,48,34] ++ v ↔ xs = rows ∧ u = v := by
+  rw [← instruction_cuts.2.2]
+  exact ⟨split_stages typed admitted_instructions schedule,by rintro ⟨rfl,rfl⟩; rfl⟩
 
 end Closure.Normal
