@@ -240,3 +240,13 @@ measurements and conditional results independently.
 21 December 2026 · [Spelling, viability, policy and implementation](metadata-dictionary-actions.md)
 
 > ok so lets grind out the corresponding analysis which allows us to preserve these properties in dictionary tokens, then determine how to implement the corresponding tokenizer and detokenizer at the absolute fastest latency, bandwidth, and parallelization possible
+
+## Q30 · Residency and concurrent execution
+
+21 December 2026, Pacific time · [Cost and placement](metadata-dictionary-actions.md#7-placing-the-same-transition)
+
+> that many ms for how many cores saturated concurrently with the tokenization work?
+
+> consider how to maximize lut residency of algorithms and minimization of heap and stack automata where code can be implemented entirely in register before focusing too hard on increasing corecount naively
+
+> something approximately 10mib sounds liek exactly the right size for cooperative warpgroups/ cooperative command buffers. or like use the direct AIR emitter path from ~/mesh instead of metal i suppose and schedule across all 3 of cpu simd, mps, ANE concurrently

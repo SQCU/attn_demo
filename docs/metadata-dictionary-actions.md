@@ -438,3 +438,106 @@ are useful precedents. The offset recurrence, its splice argument,
 the CL3 product and the measurement scope above concern this particular
 dictionary objective. No absolute fastest hardware claim follows
 from these bounds.
+
+## 7. Placing the same transition
+
+[Q30](metadata-access-SPEC.md#q30--residency-and-concurrent-execution)
+asks what should stay in registers, what can live in a shared lookup
+table and how to separate useful concurrency from a high thread count.
+
+### Sealed input
+
+For the count-only recurrence with widths at most 16, set $S_i=i-D_i$.
+An atom keeps $S$ constant. A match of width $w$ offers
+$S_{i-w}+w-1$. Thus $S$ never falls. For $0\le j\le15$ the earlier
+cut argument gives
+
+$$
+  0\le S_i-S_{i-j}\le j+15\le30 .
+$$
+
+Sixteen low bytes suffice to recover every difference by unsigned
+subtraction modulo 256. This costs 128 bits and the absolute count,
+independent of the length of the leaf. A tie still has to record the
+longer edge even when the saving is zero. This history settles the
+**next winner**. It cannot replace the traceback or eliminate the
+parity obstruction in section 2. An optional traceback stores only
+non-atom winners and widens literal runs directly between them.
+A second-byte presence map needs $256^2$ bits. An absent pair can end
+the match search even if the actual node IDs would occupy far more
+than the L1 data cache. None of these reductions authorizes rounding
+a scored objective.
+
+### Live choice
+
+For a closed set of compiled states $Q$, an alternative realization of
+the same recurrence is
+
+$$
+ J[q,v]=
+ \begin{cases}
+ q' & \operatorname{run}(q,e(v))=(q',v),\\
+ \bot & \text{otherwise}.
+ \end{cases}
+$$
+
+Only edges out of already canonical prefixes use this table. Its
+nonempty columns give the lexical bit mask. The candidate still owes
+a valid and productive CL3 transition. On a 1,024-piece dictionary
+with 5,109 states, $5109\cdot256\cdot8=5109\cdot1024\cdot2$
+bytes. Changing the unit of access from one byte to **one ID** keeps
+that particular budget. The word table can use a 16-bit destination
+and a reserved impossible state. It is constant across every source
+and rollout using the same spelling law. A dense table over observations
+would have a different size and lifetime. The conditions change with
+a larger dictionary or an uncompiled fringe.
+
+There is a second exact saving. If the first-byte edge of $q$ agrees
+with the first-byte edge at the empty state, every longer word with
+that first byte also agrees. The empty state admits every single
+dictionary word. A sparse representation can inherit this whole set and
+store overrides, exactly as in the wire grammar. For one known action a
+packed destination lookup suffices. For a normalization use the bitset,
+intersect with the current scalar fit and settle the residual horizon
+exceptions. Equal predicates can share memory without sharing logits.
+
+A GPU can compile these rows cooperatively, one lane per ID. Only the
+current state and winner of the short walk are needed by each lane.
+The device table is shared across dispatches. Its size says nothing
+about the [threadgroup-local memory limit](https://developer.apple.com/documentation/metal/mtldevice/maxthreadgroupmemorylength).
+Measure the [execution width](https://developer.apple.com/documentation/metal/mtlcomputepipelinestate/threadexecutionwidth)
+on the loaded pipeline. Direct AIR generation removes a shader-source
+translation step. It still uses the Metal runtime to submit work.
+[MPS](https://developer.apple.com/documentation/metalperformanceshaders)
+and a directly emitted GPU program use the same GPU resource here.
+
+### Plain expansion
+
+For blocks of 16 IDs write $d_j=|e(v_j)|-1$. If every ID is an atom,
+the four byte planes of the uint32 IDs give both the certificate and
+the literal output in one SIMD deinterleave. In a mixed block the
+$j$th output begins at
+
+$$
+ o_j=o_0+j+\sum_{k<j}d_k .
+$$
+
+The block total is enough for outer allocation. Its interior offsets
+can be recovered by four shuffle exchanges on the GPU or a triangular
+product on the ANE. With widths 1 through 16 and binary triangular
+weights, inputs, products and all partial sums are integers in
+$[0,240]$. These are representable in both binary16 and bfloat16.
+This argument relies on using the unscaled operation. It does not
+apply to arbitrary learned logits. A scratch tile boundary changes
+no decision. Even a completely empty scratch lane is unrelated to
+the policy's treatment of a real zero.
+
+Distribute distinct work to the three devices. Charge gathering, launch,
+completion, merging and all preparation against the same resident CPU
+implementation. If the serial prefix and join cost $P$ and $F$ and
+the disjoint bodies cost $C,G,A$, even perfect overlap takes at least
+$P+\max(C,G,A)+F$. Include contention in measurements. A submitted
+command and an outstanding ANE call establish scheduling. Only timestamps
+on the same clock can support claims of overlapping intervals. A host
+call around an ANE evaluation includes its input and output conversion.
+There is no inference of engine occupancy from a host thread count.
