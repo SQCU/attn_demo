@@ -272,3 +272,19 @@ measurements and conditional results independently.
 > hmmm that sounds suspiciously slow, is something serializing insetad of using the equivalent of cooperative warpgroups or similar?
 
 > lets just get the performance maximization over with so we can use this in data loaders without pooping our pants, metaphorically, and becoming unable to saturate a training process on even a mac mini node or cluster with image or audio or motion bytes or tokens
+
+> really this means removing all serialization and making persistent commadn buffers that are equivalent to cuda megakernels and simply maximizing throughput and minimizing latency per document at large scales of inputs
+
+> fast is precondition for data loader, not other way around
+
+## Q34 · Deletion before allocation
+
+22 December 2026, Pacific time · [Virtual insertion and streaming](metadata-virtual-insertion.md) · [Measured service](../reports/2026-12-22-ccc-actions.md)
+
+> ", the direct support writer cut the MPEG closure-writing share from about 40 to 26 summed request-seconds per 1,024 files. JPEG went from about 28 to 18" this doesn't sound like full tops saturation or full memory bandwidth saturation at all...?
+
+> whats the conceptual limit getting in the way of literally ridgeline flops/tops, literally maximum bandwidth ingress of data, and a substantially faster processing than the current approach? say, by an order of magnitude or more?
+
+> it sounds like you're still using os syscalls or python gil, arne't looking at strategies to literally accelerate the indexing and retrieval of data by spending more flops earlier in computing sparsity or absent components which won't be serialized, densely materializing contenst that don't need to be densely materialized, etc. flops/tops cna be used for int8@int8 bit vector combinations, can be used for galois fields, and so on, allowing the implementation of a lot of scatter gather and sparse logical machinery over e.g. bit vectors through linear algebraic tileable and concurrent data flows
+
+> review the unary logic source material and fundamntal underlying algebras of `void` operations in brickenware to get an idea of how to approach streaming sparsity for literal coefficeints or literal llvm bytecode closrues or literal stack machine debug dumps

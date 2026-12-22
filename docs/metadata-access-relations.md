@@ -38,6 +38,9 @@ give a binary alphabet even when the semantic events have varying arity.
 
 ## 1. Which occurrences can disappear?
 
+For the distinction between deletion, a surviving empty mark and an
+unbound input in a running machine, see [virtual insertion](metadata-virtual-insertion.md).
+
 Use the four pages supplied from William Bricken's *Distinction*, pp. 68–71,
 as a guide to the following interpretation.
 

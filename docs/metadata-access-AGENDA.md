@@ -10,6 +10,11 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q34 · Deletion before allocation](metadata-virtual-insertion.md) connects the
+rules of unary logic to a streaming implementation. It follows a literal
+LLVM block, an activation, a changed register and a spectral coefficient
+through the same local question about support.
+
 Start at [Q25 and CCC](ccc-tokenizer.md). The [actual file and stream
 observations](../reports/2026-12-21-ccc.md) and [interactive comparison](../cmux-assets/main/closure-atlas/ccc/index.html)
 locate the boundary between support and each replaceable value string.
