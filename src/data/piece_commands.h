@@ -7,7 +7,7 @@ struct Packet {
     id<MTL4CommandAllocator> arena=nil;
     id<MTL4ArgumentTable> table=nil;
     id<MTLResidencySet> residents=nil;
-    MTL4CommitOptions* options=nil;
+    MTL4CommitFeedbackHandler signal=nil;
     dispatch_semaphore_t ready=nullptr;
     std::array<Buffer,8> bound{};
     size_t submitted=0,rebounds=0;
@@ -30,14 +30,13 @@ struct Packet {
         if (!residents) throw std::runtime_error(err.localizedDescription.UTF8String);
         if (!command || !arena) throw std::runtime_error("cannot allocate Metal 4 command storage");
         ready=dispatch_semaphore_create(0);
-        options=[MTL4CommitOptions new];
         Packet* owner=this;
-        [options addFeedbackHandler:^(id<MTL4CommitFeedback> result) {
+        signal=^(id<MTL4CommitFeedback> result) {
             owner->begin=Clock(1e9*result.GPUStartTime);
             owner->end=Clock(1e9*result.GPUEndTime);
             owner->error=result.error;
             dispatch_semaphore_signal(owner->ready);
-        }];
+        };
     }
 
     void bind(std::initializer_list<Buffer> inputs) {
@@ -76,6 +75,10 @@ struct Packet {
         ++submitted;
         pending=true;
         id<MTL4CommandBuffer> list[]={command};
+        // The notification must be armed on every commit. Its handler
+        // and semaphore live as long as the packet.
+        auto options=[MTL4CommitOptions new];
+        [options addFeedbackHandler:signal];
         [queue commit:list count:1 options:options];
         return this;
     }
