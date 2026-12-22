@@ -192,3 +192,39 @@ Selected passages from the accompanying material, supplied for analysis.
 
 > The smaller vocabulary enforces parameter sharing across the equivalent local prediction problems.
 > The research opportunity is to design a tokenizer that makes those prediction problems equivalent in the first place.
+
+## Q25 · What the leaf receives
+
+21 December 2026 · [Closure collapsing codec](ccc-tokenizer.md) · [Observed inverses](../reports/2026-12-21-ccc.md)
+
+> the metadata tokens should be uniform ofr things that have he same graph shape but different sematnics.
+
+> a tokenizer which can tokenize jpegs and mpegs, not because it re-rasterizes decodings of structures like jpegs and mpegs, but because it *literally tokenizes* the contents of a mpeg or a jpeg the same way it can literally tokenize a call stack machine which has closure annotation by wit of being run in an interpreter, or the same way we can tokenize arbitrary llvm bytes runnable by a backend to the extent that the backend gives us a closure convention of how those bytes are loaded and contained and so on?
+
+> if there's three candidate 'inner tokenizers' or 'value tokenizers' suggested we can implement three stringtokenizers as a leaf tokenizer within the metatokenizer implied by the posthegelian tokenizer (we can call it a closure collapsing codec or ccc-tokenizer for an abbreviatable form less ambiguous than 'posthegelian')
+
+## Q26 · Inherited context and residual spellings
+
+21 December 2026 · [Report I as supplied](metadata-reports/pervasive-residual-mingram.txt) · [Analysis and agenda](metadata-pervasive-residual.md)
+
+> two new reports have appeared that need their own canonization, both setting near future agendas
+
+Passage from the first supplied report.
+
+> **Upgrade `MinGram`’s Tie-Breaker from Unigram to Directed Enclosure Bigrams:**
+
+## Q27 · Learning the enclosure itself
+
+21 December 2026 · [Report II as supplied](metadata-reports/inducing-enclosures.txt) · [Analysis and agenda](metadata-induced-enclosures.md)
+
+Passages from the second supplied report.
+
+> BPE searches for equality of adjacent occurrences across a corpus.
+> The enclosure learner searches for equality of relations among positions across a corpus.
+
+> We recovered the bindings and achieved the same compression. We did not recover the original ordering of the independently random alpha values.
+
+The two supplied texts are separated at “No. In fact” in the message.
+Only trailing whitespace has been trimmed. Their first-person reports
+describe the supplied material. The linked analyses identify the local
+measurements and conditional results independently.

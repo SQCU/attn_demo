@@ -3,11 +3,14 @@
 Research modules for spectral embeddings, coefficient-native autoencoders, and
 the data-preparation pipelines that feed them.
 
-For **canonical byte serialization**, start with the [CL2 grammar](docs/metadata-file-tokenizer.md),
-[physical byte examples](cmux-assets/main/closure-atlas/bytes/index.html)
-and [measurements](reports/2026-12-21-closure-bytes.md). This is the
-current ordering for sparse header and body representations. The older
-Morton work concerns the continuous model and historical archives.
+For **canonical byte serialization**, start with the [closure collapsing
+codec](docs/ccc-tokenizer.md), its [CL3 grammar](docs/metadata-file-tokenizer.md)
+and the [interactive comparison](cmux-assets/main/closure-atlas/ccc/index.html).
+[Physical file recoveries](reports/2026-12-21-ccc.md) cover coded media,
+runtime histories and LLVM. The two next investigations concern
+[conditional residual spellings](docs/metadata-pervasive-residual.md) and
+[inducing enclosures from bytes](docs/metadata-induced-enclosures.md).
+The [CL2 measurements](reports/2026-12-21-closure-bytes.md) are archival.
 
 The repository boundary is spectral embeddings, coefficient-native
 autoencoders, and their data preparation and evaluation pipelines.  Sparse H3

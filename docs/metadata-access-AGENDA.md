@@ -10,6 +10,21 @@ or schedule implementation work.
 
 ## Where to resume
 
+Start at [Q25 and CCC](ccc-tokenizer.md). The [actual file and stream
+observations](../reports/2026-12-21-ccc.md) and [interactive comparison](../cmux-assets/main/closure-atlas/ccc/index.html)
+locate the boundary between support and each replaceable value string.
+The two reports supplied on 21 December set separate near-term agendas.
+
+| Work | Keep fixed | Next distinction to isolate |
+|---|---|---|
+| [Q26 · Pervasive residual MinGram](metadata-pervasive-residual.md) | Parsed source, disclosure and first the dictionary | Among shortest paths, does a causal enclosing key improve held-out prediction over a serial key? Then allow refitting. |
+| [Q27 · Learning the enclosure](metadata-induced-enclosures.md) | Physical inverse and learner-visible fit prefix | Which equality classes and record widths can be recovered, at what total cost, and which orders remain unidentifiable? |
+
+The [first supplied text](metadata-reports/pervasive-residual-mingram.txt)
+and [second supplied text](metadata-reports/inducing-enclosures.txt)
+are archived in their own words. The analyses state the hypotheses
+behind each bound and keep reported measurements separate from local runs.
+
 [Q24](metadata-access-SPEC.md#q24--what-the-serialization-is-for) identifies
 the research question. **Which legitimate choices of order and local names
 make useful predictions recur?** Begin with the [eight-byte example](metadata-query-evidence.md#a-one-bit-distinction-in-eight-bytes).
@@ -22,6 +37,11 @@ The supervised gradients can differ even with the same source facts,
 alphabet, frequency curve and number of decisions.
 
 ### Existing implementation and evidence
+
+[CCC](../src/data/ccc.py) applies [one of three string algorithms](../src/data/reference_tokenizers.py)
+or the literal identity to completed value sections. The source parser
+alone supplies a chart. A future learned parser would have to publish a
+frozen declaration on this same interface.
 
 [Q23](metadata-access-SPEC.md#q23--the-byte-contract) sets the current
 serialization contract. Start with [the CL3 byte grammar](metadata-file-tokenizer.md)

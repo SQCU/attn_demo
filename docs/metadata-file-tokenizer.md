@@ -2,6 +2,9 @@
 
 [Q23, verbatim](metadata-access-SPEC.md#q23--the-byte-contract) · [Review checklist](metadata-canonicalization-checklist.md) · [Validation](../reports/2026-12-21-cl3.md) · [Move the cut](../cmux-assets/main/closure-atlas/cl3/index.html)
 
+[CCC and its optional leaf tokenizers](ccc-tokenizer.md) use the cuts in
+this grammar. The literal mode gives exactly the following bytes.
+
 **A receiver first learns which facts occur in a scope. It then learns
 their values.** Publish the locations of metadata edits before their XOR
 octets. Decode the resulting declaration. For each promised body view,
@@ -453,7 +456,7 @@ original = detokenize(wire)
 pcm_wire = tokenize(raw_pcm, "pcm", bits=16, channels=2, rate=48000)
 restored_pcm = detokenize(pcm_wire)
 ir_wire = tokenize(assembly_dump, "llvm-ir", spans=declared_spans)
-same_dump = detokenize(ir_wire, spans=True)
+same_dump = detokenize(ir_wire)
 
 doc = analyze_file(jpeg_bytes, "jpeg")
 tx = doc.encode()
@@ -471,7 +474,8 @@ replayed = serialize(recovered)
 re-encodes that description. Rendering a projection and independently
 analyzing its samples can yield new coefficients. A span source supplies
 its ordered semantic partitions at parse time. `--spans FILE` on encode
-and `--spans` on decode select the physical permutation inverse. See the
+selects a tagged physical permutation inverse. The receiver needs no
+range table. Use `--spans` on decode for older untagged records. See the
 [MP4 sample ranges](../cmux-assets/main/closure-atlas/bytes/01/track/spans.tsv)
 and [LLVM ranges](../cmux-assets/main/closure-atlas/bytes/llvm/spans.tsv).
 
