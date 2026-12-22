@@ -1,0 +1,2 @@
+operation	input	lanes	seed	documents	source_bytes	ids	wall_ns	lane_ns	cpu_s	peak_bytes	core_average	MB_per_s	MIDs_per_s	crc_sum
+flat-write	mpeg	12	20261223005	1024	2922739712	2870106223	885287125	9727092584	9.47205	836812800	10.6994	3301.46	3242.01	2183594161856

@@ -1,0 +1,5 @@
+pack motion documents 1024 IDs 2015001203 seconds 5.11821
+unpack - documents 1024 IDs 2015001203 seconds 5.10825
+live - documents 1024 IDs 2015001203 seconds 10.1934
+write motion documents 1024 IDs 2015001203 seconds 4.15795
+read - documents 1024 IDs 2015001203 seconds 4.60172

@@ -1,0 +1,2 @@
+operation	input	lanes	seed	documents	source_bytes	ids	wall_ns	lane_ns	cpu_s	peak_bytes	core_average	MB_per_s	MIDs_per_s	crc_sum
+write	motion	8	20261223003	1024	2525840640	2015001203	4157951500	32927050290	37.4686	1154203648	9.01132	607.472	484.614	2180966247831

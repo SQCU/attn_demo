@@ -1,0 +1,9 @@
+flat-pack wav documents 1024 IDs 1090424522 seconds 0.611883
+flat-unpack - documents 1024 IDs 1090424522 seconds 0.673604
+pack wav documents 1024 IDs 2991132596 seconds 3.97571
+unpack - documents 1024 IDs 2991132596 seconds 3.9949
+live - documents 1024 IDs 2991132596 seconds 10.1544
+flat-write wav documents 1024 IDs 1090424522 seconds 0.342396
+flat-read - documents 1024 IDs 1090424522 seconds 0.452863
+write wav documents 1024 IDs 2991132596 seconds 3.11296
+read - documents 1024 IDs 2991132596 seconds 3.63104

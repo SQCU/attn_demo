@@ -1,0 +1,2 @@
+operation	input	lanes	seed	documents	source_bytes	ids	wall_ns	lane_ns	cpu_s	peak_bytes	core_average	MB_per_s	MIDs_per_s	crc_sum
+flat-write	jpeg	12	20261223005	1024	2715613859	2702735678	817492375	8347935497	8.69579	793034752	10.6371	3321.88	3306.13	2233800035242

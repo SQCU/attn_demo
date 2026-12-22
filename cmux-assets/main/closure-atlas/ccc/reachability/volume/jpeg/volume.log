@@ -1,0 +1,9 @@
+flat-pack jpeg documents 1024 IDs 2702735678 seconds 2.58779
+flat-unpack - documents 1024 IDs 2702735678 seconds 1.50262
+pack jpeg documents 1024 IDs 4853102059 seconds 7.06825
+unpack - documents 1024 IDs 4853102059 seconds 6.91199
+live - documents 1024 IDs 4853102059 seconds 17.682
+flat-write jpeg documents 1024 IDs 2702735678 seconds 0.817492
+flat-read - documents 1024 IDs 2702735678 seconds 1.64464
+write jpeg documents 1024 IDs 4853102059 seconds 5.54574
+read - documents 1024 IDs 4853102059 seconds 6.42743

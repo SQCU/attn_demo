@@ -1,0 +1,9 @@
+flat-pack llvm-bc documents 1024 IDs 1484136485 seconds 0.966496
+flat-unpack - documents 1024 IDs 1484136485 seconds 0.767592
+pack llvm-bc documents 1024 IDs 1694699047 seconds 1.44103
+unpack - documents 1024 IDs 1694699047 seconds 1.03608
+live - documents 1024 IDs 1694699047 seconds 5.21319
+flat-write llvm-bc documents 1024 IDs 1484136485 seconds 0.525369
+flat-read - documents 1024 IDs 1484136485 seconds 0.664474
+write llvm-bc documents 1024 IDs 1694699047 seconds 0.675333
+read - documents 1024 IDs 1694699047 seconds 0.819392

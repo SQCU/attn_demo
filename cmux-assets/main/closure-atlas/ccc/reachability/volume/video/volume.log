@@ -1,0 +1,9 @@
+flat-pack video documents 1024 IDs 2520610472 seconds 2.40966
+flat-unpack - documents 1024 IDs 2520610472 seconds 1.41021
+pack video documents 1024 IDs 2539278920 seconds 5.66679
+unpack - documents 1024 IDs 2539278920 seconds 5.68412
+live - documents 1024 IDs 2539278920 seconds 11.7101
+flat-write video documents 1024 IDs 2520610472 seconds 0.716652
+flat-read - documents 1024 IDs 2520610472 seconds 1.51997
+write video documents 1024 IDs 2539278920 seconds 4.91963
+read - documents 1024 IDs 2539278920 seconds 5.49056

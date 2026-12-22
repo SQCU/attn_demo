@@ -1,0 +1,2 @@
+operation	input	lanes	seed	documents	source_bytes	ids	wall_ns	lane_ns	cpu_s	peak_bytes	core_average	MB_per_s	MIDs_per_s	crc_sum
+flat-pack	llvm-bc	12	20261223000	1024	1513613824	1484136485	966496041	3454193990	7.72116	317915136	7.98882	1566.08	1535.58	0

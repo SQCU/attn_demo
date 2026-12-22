@@ -1,0 +1,9 @@
+flat-pack mpeg documents 1024 IDs 2870106223 seconds 2.79371
+flat-unpack - documents 1024 IDs 2870106223 seconds 1.66694
+pack mpeg documents 1024 IDs 6968007289 seconds 9.42692
+unpack - documents 1024 IDs 6968007289 seconds 8.99092
+live - documents 1024 IDs 6968007289 seconds 26.2782
+flat-write mpeg documents 1024 IDs 2870106223 seconds 0.885287
+flat-read - documents 1024 IDs 2870106223 seconds 1.65515
+write mpeg documents 1024 IDs 6968007289 seconds 7.53556
+read - documents 1024 IDs 6968007289 seconds 8.18505
