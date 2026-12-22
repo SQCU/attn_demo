@@ -105,10 +105,10 @@ def main():
         stream = start(args,all_regions)
         raw = [None]*len(items)
         def receive(regions,stamp):
-            for _,size,_,_ in regions:
+            for j,(_,size,_,_) in enumerate(regions):
                 buf = memoryview(stream.take(size))
                 stamp.append(now())
-                yield buf
+                yield j,buf
 
         # Warm all channels from the transport itself. The receiver needs
         # no local copy of any source document, even for the first trial.

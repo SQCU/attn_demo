@@ -6,6 +6,7 @@
 #include <pybind11/stl.h>
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -80,7 +81,7 @@ struct Slab : enclosure::ImmutableSource {
     }
     void wait() const {
         @autoreleasepool {
-            if (!pending) return;
+            if (!pending || pending.status==MTLIOStatusComplete) return;
             [pending waitUntilCompleted];
             if (pending.status!=MTLIOStatusComplete) {
                 auto error=pending.error;
@@ -117,15 +118,85 @@ struct FileInput {
         }
     }
 
-    Source submit(U start,U size) const {
+    Source submit(U start,U size,MTLIOCommandBufferHandler notify=nil) const {
         @autoreleasepool {
             auto output=std::make_shared<Slab>(device,size,pages);
             auto cmd=[queue commandBuffer];
             [cmd loadBuffer:output->memory offset:0 size:size sourceHandle:file sourceHandleOffset:start];
             output->pending=cmd;
+            if (notify) [cmd addCompletedHandler:notify];
             [cmd commit];
             return output;
         }
+    }
+};
+
+// Each range is independently consumable. The callback holds neither the
+// file, nor a view, nor any Python object. In particular closing the iterator
+// early leaves the in-flight Metal commands free to finish.
+struct ReadWindow {
+    using Region=std::pair<U,U>;
+    using Clock=std::chrono::steady_clock;
+    struct Ready {
+        std::mutex mutex;
+        std::condition_variable available;
+        std::vector<size_t> slots;
+        size_t head=0,tail=0;
+        explicit Ready(size_t n):slots(n) {}
+        void put(size_t slot) {
+            {
+                std::lock_guard lock(mutex);
+                slots[tail++%slots.size()]=slot;
+            }
+            available.notify_one();
+        }
+        size_t get() {
+            std::unique_lock lock(mutex);
+            available.wait(lock,[&]{return head!=tail;});
+            return slots[head++%slots.size()];
+        }
+    };
+    struct Job {
+        size_t index;
+        Clock::time_point start;
+        Source data;
+    };
+    std::mutex consumer;
+    FileInput file;
+    std::vector<Region> regions;
+    std::vector<Job> jobs;
+    std::shared_ptr<Ready> ready;
+    size_t issued=0,consumed=0;
+
+    ReadWindow(const FileInput& f,std::vector<Region> ranges,size_t depth)
+      :file(f),regions(std::move(ranges)),jobs(std::min(depth,regions.size())),
+       ready(std::make_shared<Ready>(jobs.size())) {
+        if (!depth) throw std::invalid_argument("empty IO window");
+        for (size_t i=0;i<jobs.size();++i) issue(i);
+    }
+    void issue(size_t slot) {
+        const auto [offset,n]=regions[issued];
+        auto target=ready;
+        auto& j=jobs[slot];
+        j.index=issued++;
+        j.start=Clock::now();
+        j.data=file.submit(offset,n,^(id<MTLIOCommandBuffer>){target->put(slot);});
+    }
+    std::tuple<size_t,Source,U> take() {
+        std::lock_guard lock(consumer);
+        if (consumed==regions.size()) throw py::stop_iteration();
+        const size_t slot=ready->get();
+        auto job=std::move(jobs[slot]);
+        ++consumed;
+        try {
+            if (issued<regions.size()) issue(slot);
+            job.data->wait();
+        } catch (...) {
+            consumed=regions.size();
+            throw;
+        }
+        const auto age=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-job.start);
+        return {job.index,std::move(job.data),U(age.count())};
     }
 };
 #ifdef CCC_FABRIC
@@ -138,6 +209,9 @@ PYBIND11_MODULE(_enclosure_ingress,m) {
     py::class_<Slab,Source,enclosure::ImmutableSource>(m,"Slab",py::buffer_protocol())
         .def_buffer(&Slab::view)
         .def("wait",&Slab::wait,py::call_guard<Unlock>());
+    py::class_<ReadWindow>(m,"ReadWindow")
+        .def("__iter__",[](ReadWindow& x)->ReadWindow& {return x;},py::return_value_policy::reference)
+        .def("__next__",&ReadWindow::take,py::call_guard<Unlock>());
     py::class_<FileInput>(m,"FileInput")
         .def(py::init<const std::string&,U>(),py::arg("path"),py::arg("cache_bytes")=0,
              py::call_guard<Unlock>())
@@ -145,7 +219,12 @@ PYBIND11_MODULE(_enclosure_ingress,m) {
             std::lock_guard lock(f.pages->mutex);
             return std::make_tuple(f.pages->fresh,f.pages->reused,f.pages->bytes);
         })
-        .def("submit",&FileInput::submit,py::call_guard<Unlock>());
+        .def("submit",[](const FileInput& file,U offset,U size){return file.submit(offset,size);},
+             py::call_guard<Unlock>())
+        .def("read",[](const FileInput& file,std::vector<ReadWindow::Region> regions,size_t depth) {
+            return std::make_unique<ReadWindow>(file,std::move(regions),depth);
+        },py::arg("regions"),py::arg("depth"),py::call_guard<Unlock>(),
+          "Yield (index, read-only slab, age in ns) in completion order for independent extents.");
     m.def("same_bytes",[](py::buffer a,py::buffer b) {
         auto x=a.request(),y=b.request();
         for (auto p:{&x,&y})

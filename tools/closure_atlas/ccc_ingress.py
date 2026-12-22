@@ -69,27 +69,15 @@ def windows(items,budget):
     yield first,len(items)
 
 
-def loads(file,regions,depth,issued=None):
-    # All submissions for one file use the same handle and concurrent
-    # Metal queue. Completion is demanded only when a view is consumed.
-    reads = [None]*depth
-    def issue(j):
-        offset,size,_,_ = regions[j]
-        if issued is not None:
-            issued[j] = now()
-        reads[j%depth] = file.submit(offset,size)
-    for j in range(min(depth,len(regions))):
-        issue(j)
-    for j in range(len(regions)):
-        buf = memoryview(reads[j%depth])
-        if j+depth<len(regions):
-            issue(j+depth)
-        yield buf
+def loads(file,regions,depth):
+    for j,page,_ in file.read([(offset,n) for offset,n,_,_ in regions],depth):
+        yield j,memoryview(page)
 
 
 def arrivals(items,regions,pages,views,base=0):
     """Expose the same immutable byte slices for local IO and remote pages."""
-    for (offset,size,first,stop),buf in zip(regions,pages,strict=True):
+    for j,buf in pages:
+        offset,_,first,stop = regions[j]
         for k in range(first,stop):
             item = items[base+k]
             pos = item.offset-offset
@@ -125,20 +113,22 @@ class Stream:
         self.before = self.file.allocations
 
     def releases(self,files):
-        issued = [0]*len(self.regions)
-        pages = loads(self.file,self.regions,self.depth,issued)
-        self.wait = 0
-        for j,(offset,_,first,stop) in enumerate(self.regions):
-            stamp = now()
-            page = next(pages)
+        stamp = now()
+        pages = self.file.read([(offset,n) for offset,n,_,_ in self.regions],self.depth)
+        self.wait = self.moved = 0
+        for k,(j,slab,age) in enumerate(pages):
+            page = memoryview(slab)
             self.last = now()
             self.wait += self.last-stamp
+            self.moved += (j!=k)
+            offset,_,first,stop = self.regions[j]
             for i in range(first,stop):
                 item = self.items[i]
                 start = item.offset-offset
-                yield i,(files[i],page[start:start+item.size],issued[j])
+                yield i,(files[i],page[start:start+item.size],self.last-age)
+            stamp = now()
 
     def summary(self,start):
         fresh,reused,idle = self.file.allocations
         return (len(self.regions),fresh-self.before[0],reused-self.before[1],
-                idle,self.wait,self.last-start)
+                idle,self.wait,self.last-start,self.moved)

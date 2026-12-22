@@ -149,7 +149,7 @@ def main():
         source = list(DictReader(f,delimiter="\t"))
     paths = [bind(args.corpus,r) for r in source]
     stream = Stream(args.stream,source,args.extent<<20,args.depth,args.reuse<<20) if args.stream else None
-    fields = "extents allocated reused idle_bytes read_wait_ns last_arrival_ns".split() if stream else []
+    fields = "extents allocated reused idle_bytes read_wait_ns last_arrival_ns moved".split() if stream else []
     distinct = len(set(r["source_sha256"] for r in source))
     minimum = min(int(r["physical_bytes"]) for r in source)
     leaf = LeafTokenizer()
