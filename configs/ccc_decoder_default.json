@@ -1,0 +1,15 @@
+{
+  "decoder": {
+    "width": 4096,
+    "head_dim": 128,
+    "layers": 4,
+    "intermediate": 16384,
+    "vocabulary": 1024,
+    "memory_rows": 16384,
+    "memory_width": 256,
+    "rotary_base": 10000,
+    "gradient_gain": 32768,
+    "seed": 20261222
+  },
+  "optimizer": {"learning_rate": 0.06, "accumulate": 1}
+}
