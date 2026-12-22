@@ -16,6 +16,10 @@ struct Fabric {
     static void require(int rc,const char* what) {
         if (rc) throw std::system_error(std::abs(rc),std::generic_category(),what);
     }
+    struct Window {
+        void* base=nullptr;
+        uint32_t first=0;
+    };
     struct Region {
         mesh_ctx ctx{};
         std::vector<uint32_t> reserved,slots;
@@ -25,24 +29,28 @@ struct Fabric {
             if (!slots.empty()) mesh_free_indices(&ctx,slots.data(),uint32_t(slots.size()));
             mesh_detach(&ctx);
         }
-        uint32_t allocate(unsigned inputs,unsigned outputs,void** start) {
+        void inputs(unsigned inputs) {
             std::vector<uint32_t> tmp(inputs);
             require(mesh_alloc(&ctx,inputs,0,tmp.data(),nullptr),"Mesh receive indices");
             slots.swap(tmp);
-            tmp.resize(outputs);
-            require(mesh_alloc_contiguous(&ctx,outputs,tmp.data(),start),"Mesh send window");
-            reserved.swap(tmp);
+        }
+        Window allocate(unsigned outputs) {
+            void* start=nullptr;
+            std::vector<uint32_t> tmp(outputs);
+            require(mesh_alloc_contiguous(&ctx,outputs,tmp.data(),&start),"Mesh send window");
+            reserved.insert(reserved.end(),tmp.begin(),tmp.end());
             mesh_entry_info e;
-            require(mesh_entry(&ctx,reserved[0],&e),"first contiguous page");
-            if (!e.data || e.data!=*start) throw std::runtime_error("invalid Mesh window");
-            return e.page;
+            require(mesh_entry(&ctx,tmp.front(),&e),"first contiguous page");
+            if (!e.data || e.data!=start) throw std::runtime_error("invalid Mesh window");
+            return {start,e.page};
         }
     };
     Region local;
-    uint32_t self=0,peer=0,depth,capacity,first;
+    uint32_t self=0,peer=0,depth,capacity;
     bool sender;
     unsigned sequence=0;
-    void* base=nullptr;
+    std::vector<Window> outgoing;
+    Window credits;
     std::vector<uint32_t> remote;
     std::vector<mesh_xfer> packet;
     id<MTLDevice> device=nil;
@@ -54,9 +62,16 @@ struct Fabric {
         if (!depth || !capacity || U(depth)*capacity>=MESH_TABLE)
             throw std::invalid_argument("invalid Mesh transfer window");
         require(std::min(mesh_reached(nullptr,0,&self),0),"Mesh identity");
-        first=local.allocate(sender?depth+1:depth*capacity,sender?depth*capacity:depth+1,&base);
-        if (!sender) {
-            std::memset(base,0,U(depth+1)*page);
+        local.inputs(sender?depth+1:depth*capacity);
+        local.reserved.reserve(sender?depth*capacity:depth+1);
+        if (sender) {
+            // Only bytes named by a single loadBytes call are adjacent.
+            // Neither the NIC page list nor another slot needs that fact.
+            outgoing.reserve(depth);
+            for (unsigned i=0;i<depth;++i) outgoing.push_back(local.allocate(capacity));
+        } else {
+            credits=local.allocate(depth+1);
+            std::memset(credits.base,0,U(depth+1)*page);
             @autoreleasepool { device=MTLCreateSystemDefaultDevice(); }
             if (!device) throw std::runtime_error("Metal device unavailable");
             receive_pool=std::make_shared<Pages>(128u<<20);
@@ -123,8 +138,8 @@ struct Fabric {
             land(*slot,4,Clock::now()+std::chrono::seconds(20));
             mesh_clear_indices(&local.ctx,slot,1);
         } else {
-            std::memcpy(static_cast<char*>(base)+depth*page,&sequence,4);
-            mesh_xfer start{first+depth,4,peer,remote[depth]};
+            std::memcpy(static_cast<char*>(credits.base)+depth*page,&sequence,4);
+            mesh_xfer start{credits.first+depth,4,peer,remote[depth]};
             require(mesh_write(&local.ctx,&start,1),"Mesh ready");
         }
     }
@@ -134,7 +149,7 @@ struct Fabric {
         auto n=uint32_t((size+page-1)/page);
         for (unsigned i=0;i<n;++i) {
             auto len=uint32_t(std::min<size_t>(page,size-page*i));
-            packet[i]={first+offset+i,len,peer,remote[offset+i]};
+            packet[i]={outgoing[sent%depth].first+i,len,peer,remote[offset+i]};
         }
         require(mesh_write(&local.ctx,packet.data(),n),"Mesh payload");
         submit_ns+=ns(start);
@@ -155,7 +170,7 @@ struct Fabric {
             auto issue=[&](unsigned i) {
                 auto cmd=[input.queue commandBuffer];
                 const auto [offset,len]=batches[i];
-                auto buf=static_cast<char*>(base)+U((sequence+i)%depth)*capacity*page;
+                auto buf=static_cast<char*>(outgoing[(sequence+i)%depth].base);
                 // Only len bytes are valid. Keep any hardware page padding
                 // clear on reuse, including the tail after a longer packet.
                 if (auto tail=len%page) std::memset(buf+len,0,page-tail);
@@ -207,8 +222,8 @@ struct Fabric {
                 std::memcpy(data+page*i,e.data,len);
             }
             mesh_clear_indices(&local.ctx,index,n);
-            std::memcpy(static_cast<char*>(base)+slot*page,&sequence,4);
-            mesh_xfer credit{first+slot,4,peer,remote[slot]};
+            std::memcpy(static_cast<char*>(credits.base)+slot*page,&sequence,4);
+            mesh_xfer credit{credits.first+slot,4,peer,remote[slot]};
             require(mesh_write(&local.ctx,&credit,1),"Mesh window credit");
             ++sequence;
             receive_ns+=ns(start);
