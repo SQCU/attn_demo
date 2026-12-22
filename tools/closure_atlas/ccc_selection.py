@@ -46,8 +46,8 @@ def select(folder,output,kinds):
         refs.update((r["file"],r) for r in tapes)
     releases = [r for group in zip_longest(*streams) for r in group if r is not None]
     output.mkdir(exist_ok=True)
-    fields = ("file physical_offset physical_bytes source_sha256 source_kind "
-              "chart chart_sha256 stride width height fps rate frames").split()
+    fields = ("file physical_offset physical_bytes source_sha256 "
+              "chart chart_sha256 stride width height fps rate frames source_kind").split()
     write(output/"sources.tsv",fields,releases)
     write(output/"layout.tsv",layout[0].keys(),layout)
     write(output/"tapes.tsv",tapes[0].keys(),(refs[r["file"]] for r in releases))
