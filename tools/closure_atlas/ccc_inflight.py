@@ -22,10 +22,10 @@ class Publication(NamedTuple):
     ids: memoryview
 
 
-def items(atlas, kind, count):
+def items(atlas, kind, count, rotate=0):
     names = {"mpeg":("a.mpg","b.mpg","full.mpg"),
-             "jpeg":("input.jpg","a.jpg","b.jpg"),"wav":("full.wav",)}
-    return [atlas/f"{j:02}"/name for name in names[kind] for j in range(1,11)][:count]
+             "jpeg":("input.jpg","a.jpg","b.jpg"),"wav":("full.wav","a.wav","b.wav")}
+    return [atlas/f"{1+(j+rotate)%10:02}"/name for name in names[kind] for j in range(10)][:count]
 
 
 def ready(codec, kind, path):
@@ -102,26 +102,28 @@ def sweep(out,args,channels,stream,profile,ready_ns):
     def recover_one(item):
         return recover(slots.codec,item,"tokenize" in args.stages)
 
-    workload = stream*args.passes
     with ThreadPoolExecutor(max_workers=len(channels),initializer=acquire) as pool:
-        evidence = tuple(pool.map(recover_one,stream))
-        def batch(column):
-            return digest("".join(x[column] for x in evidence).encode())
-        facts = (gethostname(),args.kind,profile,len(channels),channels[0].workers,
-                 len(set(x[0] for x in evidence)),len(stream),args.passes,
-                 *(sum(f(i) for i in workload) for f in
-                   (lambda x:len(x.source),lambda x:x.record.position,lambda x:len(x.ids))),
-                 ready_ns,*(batch(j) for j in range(4)),sum(not x[5] for x in evidence),
-                 sum(x[4] for x in evidence)*args.passes)
-        work = tuple(sum(x[j] for x in evidence) for j in range(6,12))
+        capture = tuple(pool.map(recover_one,stream))
         for name in args.stages:
             def visit(item,stage=name):
                 return run(slots.codec,item,stage)
             observe(pool,stream,visit)
-            for i in range(args.repeat):
-                view = observe(pool,workload,visit)
-                out.writerow((*facts,name,i,*view,getrusage(RUSAGE_SELF).ru_maxrss,*work))
-                sys.stdout.flush()
+            for count in args.sizes or (len(stream),):
+                evidence = capture[:count]
+                workload = stream[:count]*args.passes
+                def batch(column):
+                    return digest("".join(x[column] for x in evidence).encode())
+                facts = (gethostname(),args.kind,profile,len(channels),channels[0].workers,
+                         len(set(x[0] for x in evidence)),len(evidence),args.passes,
+                         *(sum(f(i) for i in workload) for f in
+                           (lambda x:len(x.source),lambda x:x.record.position,lambda x:len(x.ids))),
+                         ready_ns,*(batch(j) for j in range(4)),sum(not x[5] for x in evidence),
+                         sum(x[4] for x in evidence)*args.passes)
+                work = tuple(sum(x[j] for x in evidence) for j in range(6,12))
+                for i in range(args.repeat):
+                    view = observe(pool,workload,visit)
+                    out.writerow((*facts,name,i,*view,getrusage(RUSAGE_SELF).ru_maxrss,*work))
+                    sys.stdout.flush()
 
 
 def main():
@@ -129,6 +131,8 @@ def main():
     cli.add_argument("atlas",type=Path)
     cli.add_argument("kind",choices=("jpeg","mpeg","wav"))
     cli.add_argument("--limit",type=int,default=10)
+    cli.add_argument("--rotate",type=int,default=0,help="cycle through the ten scenes within each variant")
+    cli.add_argument("--sizes",nargs="+",type=int,help="expose only the first n items to the queue")
     cli.add_argument("--lanes",nargs="+",default=("1x12","4x3","6x2","12x1"),
                      help="requests x inner workers, optional @number of AIR channels")
     cli.add_argument("--stages",nargs="+",choices=("pack","tokenize","expand","unpack","detokenize"),
@@ -140,7 +144,7 @@ def main():
     args = cli.parse_args()
     with (args.atlas/"ccc/pathpiece.ccv").open("rb") as f:
         leaf = LeafTokenizer.load(f)
-    paths = items(args.atlas,args.kind,args.limit)
+    paths = items(args.atlas,args.kind,args.limit,args.rotate)
     cpu = CCC(leaf,workers=1)
     with ThreadPoolExecutor(max_workers=min(len(paths),8)) as pool:
         stream = tuple(pool.map(lambda p:ready(cpu,args.kind,p),paths))
