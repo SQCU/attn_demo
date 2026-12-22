@@ -547,7 +547,8 @@ void prefetch(const vector<Scenario>& jobs,const map<string,Row>& plans) {
     auto summary=output("runs","series\thost\tname\tcontexts\ttargets\tpages\treads\tbytes"
         "\tbytes_per_target\tcontexts_per_read\tdiscarded_reads\tfirst_ms\tstart_ms\thold_s\tlate"
         "\tlast_late_page\twait_s\tmax_wait_ms\twall_s\telapsed_targets_s\tmin_depth\tmax_depth"
-        "\tfinal_depth\tring_bytes\tmin_slack_ms\tmax_poll_lag_ms\tclock_residual_ms\tpeak_bytes");
+        "\tfinal_depth\tring_bytes\tmin_slack_ms\tmax_poll_lag_ms\tclock_residual_ms\tpeak_bytes"
+        "\tinitial_ready_pages");
     auto phases=output("phases","series\thost\tname\tbegin_page\tend_page\ttargets_s\tstart_k"
         "\tmin_k\tmax_k\tend_k\tlate\twait_ms\tfirst_ordinal");
     auto identities=output("identity","order\tfirst\tstep\tcontexts\ttargets\tseed\tobservations"
@@ -570,6 +571,7 @@ void prefetch(const vector<Scenario>& jobs,const map<string,Row>& plans) {
         auto series=dir.parent_path().filename().string(),host=dir.filename().string();
         auto name=run.at("name"),key=series+"\t"+host+"\t"+name;
         auto& plan=plans.at(name);
+        auto cycle=stoi(plan.at("burst_pages"));
         bool lane=plan.at("lane")!="all";
         auto m=stoull(plan.at("parts"));
         observe(plan,run,lane?stoull(plan.at("lane")):0,lane?m:1);
@@ -579,9 +581,10 @@ void prefetch(const vector<Scenario>& jobs,const map<string,Row>& plans) {
         bool graph=series=="paced" && (name=="vary" || name=="lead" || name=="sixteen" ||
             name=="thirtytwo" || name=="sixtyfour" || name=="deep" ||
             (name=="double" && host=="m6v1") || name=="continuous");
+        graph|=series=="burst" && host=="m6v7" && (name=="burst" || name=="shallow");
         double first=0,slack=INFINITY,lag=0,worst=0,total=0,depth=0;
         double low=INFINITY,high=0,rate=0,lo=0,hi=0,k0=0,wait=0,ordinal=0;
-        int page=0,last=-1,begin=0,late=0;
+        int page=0,last=-1,begin=0,late=0,initial=0;
         auto write_phase=[&] {
             phases<<key<<'\t'<<begin<<'\t'<<page<<'\t'<<rate<<'\t'<<k0<<'\t'<<lo<<'\t'
                   <<hi<<'\t'<<depth<<'\t'<<late<<'\t'<<wait*1.e-6<<'\t'<<ordinal<<'\n';
@@ -594,7 +597,8 @@ void prefetch(const vector<Scenario>& jobs,const map<string,Row>& plans) {
                 if (graph) chart<<name<<":{host:"<<quoted(host)<<",start:"<<first*1.e-9
                                 <<",reads:"<<run.at("reads")<<",pages:[\n";
             }
-            if (!page || r!=rate) {
+            if (initial==page && ready<=first) ++initial;
+            if (!page || r!=rate || (cycle && !(page%cycle))) {
                 if (page) write_phase();
                 begin=page;rate=r;k0=lo=hi=k;wait=late=0;ordinal=val(p,"first");
             }
@@ -624,7 +628,7 @@ void prefetch(const vector<Scenario>& jobs,const map<string,Row>& plans) {
                <<run.at("ring_bytes")<<'\t';
         if (hold) summary<<slack*1.e-6<<'\t'<<lag*1.e-6<<'\t'<<(wall-first-hold-total)*1.e-6;
         else summary<<"NA\tNA\tNA";
-        summary<<'\t'<<run.at("peak_bytes")<<'\n';
+        summary<<'\t'<<run.at("peak_bytes")<<'\t'<<initial<<'\n';
     });
     chart<<"};\n";
     for (auto& [k,v]:match) identities<<k<<'\t'<<v.n<<'\t'<<v.draws.size()<<'\t'

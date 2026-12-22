@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCC MinGram · Replayable prefetch</title>
+<link rel="stylesheet" href="../../cl3/read.css">
+<link rel="stylesheet" href="../pieces.css">
+<link rel="stylesheet" href="../throughput/rates.css">
+<link rel="stylesheet" href="prefetch.css">
+<script defer src="summary/traces.js"></script>
+<script defer src="prefetch.js"></script>
+</head>
+<body onload="showPrefetch()">
+<header><strong>Closure atlas <small>CCC</small></strong>
+<nav><a href="../throughput/index.html">Capacity</a><a href="summary/runs.tsv">Timings</a>
+<a href="summary/identity.tsv">Replay identities</a><a href="summary/horizons.tsv">Population estimates</a></nav></header>
+<main>
+<h1>When does prefetch prevent a wait?</h1>
+<p>Each comparison replays the same MPEG windows on one M6. A clock asks for the next page of IDs and scopes. A wait starts when the page misses that deadline. Initial fill is counted separately.</p>
+<label class="choice">Compare runs
+<select id="experiment">
+<option value="change">Advance notice of a faster consumer</option>
+<option value="depth">16, 32 or 64 pages with shared reads</option>
+<option value="plain">Double or deep buffering with separate reads</option>
+<option value="burst">Forward bursts with separate reads</option>
+<option value="long">100 updates with adaptive prefetch</option>
+</select></label>
+<p id="conclusion" aria-live="polite"></p>
+<figure>
+<div class="legend" id="series"></div>
+<div id="plot"></div>
+<div class="seek"><label for="page">Page</label><input type="range" min="0" step="1" id="page"><output for="page" id="number"></output></div>
+<figcaption id="caption"></figcaption>
+</figure>
+<div class="scroll">
+<table>
+<thead><tr><th scope="col">Run</th><th scope="col">Initial fill</th><th scope="col">Depth</th>
+<th scope="col">Ready margin</th><th scope="col">Wait so far</th><th scope="col">All reads</th></tr></thead>
+<tbody id="values" aria-live="polite"></tbody>
+</table>
+</div>
+<p class="key">Depth is the active limit when the reader planned this page, including a page in use. A positive margin means the input arrived early. Wait so far sums input delays after startup. Select a run name for its page receipts.</p>
+<section>
+<h2>What stays fixed</h2>
+<p>Each draw gets its document and offset from the seed and its position. Changing the queue or joining reads for the same document preserves the exact sequence of shifted IDs and inherited scope addresses. Each context supplies 1,024 predictions.</p>
+<p>The measurements include local Metal I/O, native parsing, CCC serialization, MinGram spelling and window delivery. The compute intervals are projected. No training process ran.</p>
+</section>
+</main>
+</body>
+</html>
