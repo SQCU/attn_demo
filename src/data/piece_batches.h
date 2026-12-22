@@ -37,8 +37,8 @@ struct Spelling {
     size_t total=0;
     size_t lanes=1;
 
-    void prepare(const Pieces& p, const enclosure::Session& record,
-                 const vector<size_t>& text, bool caps, size_t workers) {
+    void divide(const Pieces& p, const enclosure::Session& record,
+                const vector<size_t>& text, size_t workers, size_t first) {
         if (!record.ready() || !record.retain || record.wire.size()!=record.octets)
             throw invalid_argument("need a complete retained publication");
         const Bytes wire=record.wire;
@@ -61,29 +61,37 @@ struct Spelling {
             }
             jobs.emplace_back(s.substr(at),control,marked);
         };
-        size_t cursor=0;
+        size_t cursor=first;
         record.value_spans([&](size_t j,size_t a,size_t b) {
             if (a==b) return;
+            if (cursor>a) throw invalid_argument("prefix includes a body value");
             cut(wire.substr(cursor,a-cursor),true);
             cut(wire.substr(a,b-a),false,std::binary_search(text.begin(),text.end(),j));
             cursor=b;
         });
         cut(wire.substr(cursor),true);
+    }
 
-        distribute(jobs.size(),lanes,[&](size_t j){ jobs[j].encode(p,caps); });
+    void place() {
         for (auto& job : jobs) {
             job.offset=total;
             total+=job.size()*sizeof(Id);
         }
     }
+    void prepare(const Pieces& p,const enclosure::Session& record,
+                 const vector<size_t>& text,bool caps,size_t workers,size_t first=0) {
+        divide(p,record,text,workers,first);
+        distribute(jobs.size(),lanes,[&](size_t j){ jobs[j].encode(p,caps); });
+        place();
+    }
 };
 
 py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
-                    const vector<size_t>& text,bool caps,size_t workers) {
+                    const vector<size_t>& text,bool caps,size_t workers,size_t first) {
     Spelling result;
     {
         py::gil_scoped_release unlock;
-        result.prepare(p,record,text,caps,workers);
+        result.prepare(p,record,text,caps,workers,first);
     }
     auto b=allocate_result(result.total);
     auto* data=PyBytes_AS_STRING(b.ptr());

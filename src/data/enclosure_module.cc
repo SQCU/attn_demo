@@ -243,6 +243,10 @@ PYBIND11_MODULE(_enclosure, m) {
       if (!io.retain) throw invalid_argument("reader did not retain the spelling");
       return py::bytes(io.wire);
     })
+    .def("fragment",[](const Session& io,size_t first,size_t stop){
+      if (first>stop || stop>io.wire.size()) throw invalid_argument("outside retained spelling");
+      return py::bytes(io.wire.data()+first,stop-first);
+    })
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
     .def("value_spans",[](const Session& io){

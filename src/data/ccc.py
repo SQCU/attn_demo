@@ -130,14 +130,12 @@ class CCC:
         """Emit the controls and individual sealed leaves in publication order."""
         wire = _wire(record)
         literal = self.leaf.method=="literal"
-        if not literal:
-            from _reference_pieces import literals
         sections = record.header.sections if record.header else ()
         for role,j,a,b in _schedule(record):
             if literal:
                 ids = memoryview(wire)[a:b]
             elif j is None:
-                ids = memoryview(literals(wire[a:b])).cast("I")
+                ids = self._controls(wire[a:b])
             else:
                 encode = self.leaf.encode_text if _text(sections[j]) else self.leaf.encode
                 ids = encode(wire[a:b])
@@ -145,9 +143,43 @@ class CCC:
 
     def pack(self,record):
         """Accept the committed native writer or a retaining reader."""
+        return self._pack_from(record,0)
+
+    def _pack_from(self,record,first):
         if self.leaf.method=="literal":
-            return _wire(record)
-        return memoryview(self.leaf._engine.pack(*self._jobs(record))).cast("I")
+            return record._io.fragment(first,record.position) if first else _wire(record)
+        return memoryview(self.leaf._engine.pack(*self._jobs(record),first)).cast("I")
+
+    def _controls(self,raw):
+        if self.leaf.method=="literal":
+            return raw
+        from _reference_pieces import literals
+        return memoryview(literals(raw)).cast("I")
+
+    def _body_into(self,record,emit):
+        if record.position>record.header_end:
+            emit(self._pack_from(record,record.header_end))
+
+    def pack_into(self,record,emit):
+        """Deliver the retained declaration immediately, then the rest of the tape."""
+        if record._io is None or not record._io.ready:
+            raise ValueError("need a complete retained publication")
+        if record.header is None:
+            emit(self.pack(record))
+            return
+        emit(self._controls(record._io.fragment(0,record.header_end)))
+        self._body_into(record,emit)
+
+    def encode_into(self,doc,emit,*,prior=None):
+        """The first call to emit precedes any CL3 body traversal."""
+        record = file_reader(prior).write(doc,on_header=lambda b:emit(self._controls(b)))
+        self._body_into(record,emit)
+
+    def tokenize_into(self,data,kind,emit,*,disclosure="staged",**options):
+        """Send ready ID fragments to emit. Concatenation equals tokenize(data,kind)."""
+        from .enclosure_files import analyze_file
+        doc = analyze_file(data,kind,**options)
+        self.encode_into(doc._replace(disclosure=disclosure),emit)
 
     def expand(self,ids):
         """Literal piece expansion before marker inversion and CL verification."""
@@ -198,11 +230,7 @@ class CCC:
         for doc in records:
             yield self.pack(tx.write(doc))
         end = tx.finish().wire
-        if self.leaf.method=="literal":
-            yield end
-        else:
-            from _reference_pieces import literals
-            yield memoryview(literals(end)).cast("I")
+        yield self._controls(end)
 
     def decode_many(self,fragments):
         """Consume arbitrary ID fragments. No extra offsets or length prefix.

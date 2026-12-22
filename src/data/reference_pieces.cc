@@ -475,12 +475,11 @@ PYBIND11_MODULE(_reference_pieces,m) {
         },py::arg("ids"),py::arg("full")=true,py::arg("overlap")=false);
     m.def("literals",[](py::bytes x){
         auto s=bytes(x);
-        vector<Id> ids(s.size());
-        {
-            py::gil_scoped_release release;
-            for(size_t i=0;i<s.size();++i) ids[i]=uint8_t(s[i]);
-        }
-        return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
+        auto ids=allocate_result(s.size()*sizeof(Id));
+        char* dest=PyBytes_AS_STRING(ids.ptr());
+        if (s.size()<16384) widen(dest,s);
+        else { py::gil_scoped_release release; widen(dest,s); }
+        return ids;
     });
     m.def("mark",[](py::bytes x,bool caps){
         auto s=bytes(x);

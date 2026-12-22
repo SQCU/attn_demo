@@ -142,7 +142,7 @@ class Reader:
         self._can_close = can_close
         self._io = self.header = self.header_end = None
 
-    def _begin(self,doc=None,*,closing=False):
+    def _begin(self,doc=None,*,closing=False,on_header=None):
         writing = doc is not None or closing
         self._io = io = native().Session(writing,self.retain)
         io.trace_limit,io.trace_last,io.recent = self.trace,self.trace_last,self.recent
@@ -151,6 +151,8 @@ class Reader:
                     3 if writing else self._version,doc is None or doc.staged,
                     self._can_close)
         if io.ready and not io.closed:
+            if on_header is not None:
+                on_header(io.wire)
             self._body(doc)
 
     def _body(self,doc=None):
@@ -165,10 +167,11 @@ class Reader:
                       for s in self.header.sections)
         io.sections(shape,doc.payload if doc is not None else ())
 
-    def write(self,doc):
+    def write(self,doc,*,on_header=None):
+        """Optionally deliver the committed declaration before encoding the body."""
         if self._io is not None:
             raise ValueError("publication already started")
-        self._begin(doc)
+        self._begin(doc,on_header=on_header)
         return self
 
     def take(self,data,start,*,stop_before=None):
