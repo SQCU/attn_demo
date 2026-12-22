@@ -121,11 +121,17 @@ def main():
     timing = cli.add_mutually_exclusive_group()
     timing.add_argument("--split",action="store_true")
     timing.add_argument("--overlap",action="store_true")
-    cli.add_argument("--extent",type=int,default=8,help="target I/O extent in MiB")
-    cli.add_argument("--depth",type=int,default=12)
-    cli.add_argument("--reuse",type=int,default=128,help="idle MiB retained across overlapping windows")
-    cli.add_argument("--budget",type=int,default=6144,help="resident input, output and ID window in MiB")
+    cli.add_argument("--extent",type=int,help="target I/O MiB, 2 with overlap and 8 for resident input")
+    cli.add_argument("--depth",type=int,help="in-flight extents, 6 with overlap and 12 for resident input")
+    cli.add_argument("--reuse",type=int,default=384,help="idle MiB retained across overlapping windows")
+    cli.add_argument("--budget",type=int,help="MiB held for inverse, 1536 with overlap and 6144 for resident input")
     args = cli.parse_args()
+    if args.extent is None:
+        args.extent = 2 if args.overlap else 8
+    if args.depth is None:
+        args.depth = 6 if args.overlap else 12
+    if args.budget is None:
+        args.budget = 1536 if args.overlap else 6144
     items = list(members(args.folder,args.tapes))
     extent = args.extent<<20
     with args.dictionary.open("rb") as f:
