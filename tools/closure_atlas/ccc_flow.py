@@ -90,7 +90,7 @@ def install():
             "gpu_groups","recuts","gpu_pack_ns","gpu_blocks","ane_blocks")}
         totals.update(wall_ns=wall,cpu_ns=cpu,service_ns=sum(r.done-r.start for r in rows))
         for k in ("commands","index_ns","cpu_ns","join_ns","gpu_ns","ane_ns","overlap_ns"):
-            totals["expand_"+k] = hardware[k]
+            totals["device_"+k] = hardware[k]
         for k in methods.values():
             totals[k+"_wall_ns"] = phases[k]
             totals[k+"_cpu_ns"] = phases[k+"_cpu"]
