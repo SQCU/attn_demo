@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// Bind FFmpeg's MPEG-2 Video syntax reader to sparse CCC relations. No
+// Bind FFmpeg's MPEG-1/2 Video syntax reader to sparse CCC relations. No
 // sample or decoded frame is ever an input to the relation. The inverse
 // uses FFmpeg's own H.262 code tables. Coded blocks and motion codes are
 // removed, bit for bit, from the retained systems and slice syntax.
@@ -12,6 +12,9 @@
 extern "C" {
 #include "libavcodec/avcodec.h"
 #include "libavcodec/mpeg12data.h"
+#include "libavcodec/mpegaudiodecheader.h"
+#include "libavcodec/mpegaudiodata.h"
+int ff_mpa_l2_select_table(int,int,int,int);
 extern const uint8_t ff_zigzag_direct[64], ff_alternate_vertical_scan[64];
 extern const uint16_t ff_mpeg1_vlc_table[113][2], ff_mpeg2_vlc_table[113][2];
 extern const int8_t ff_mpeg12_level[111], ff_mpeg12_run[111];
@@ -113,6 +116,7 @@ int symbol(unsigned run,unsigned magnitude) {
 
 struct Syntax {
     U pictures=0,width=0,height=0,offset=0,last=0,slot=0,macroblock=UINT64_MAX;
+    unsigned version=0;
     const uint8_t *packet=nullptr;
     U packet_size=0;
     View es;
@@ -124,7 +128,13 @@ struct Syntax {
                int chroma,int picture,int n,int mode,const int16_t *levels,
                uint64_t escapes,int mv) {
         if (picture!=3 || chroma!=1 || x<0 || x>=w || y<0 || y>=h)
-            throw invalid_argument("expected MPEG-2 4:2:0 frame pictures");
+            throw invalid_argument("expected MPEG-1/2 4:2:0 frame pictures");
+        if (n>=0) {
+            unsigned v=mode&8 ? 1 : 2;
+            if (version && version!=v) throw invalid_argument("changed MPEG syntax");
+            version=v;
+            mode&=7;
+        }
         if (!width) {width=w; height=h;}
         if (width!=U(w) || height!=U(h))
             throw invalid_argument("MPEG picture geometry changed during publication");
@@ -165,7 +175,7 @@ void av_result(int err) {
     if (err<0) {
         char s[AV_ERROR_MAX_STRING_SIZE]{};
         av_strerror(err,s,sizeof(s));
-        throw invalid_argument(Bytes("MPEG-2 parser: ")+s);
+        throw invalid_argument(Bytes("MPEG video parser: ")+s);
     }
 }
 
@@ -215,8 +225,8 @@ struct Parser {
                 ++data.pictures;
             } else if (!advanced) break;
         }
-        if (data.offset!=length || !data.width || data.layout.entries.empty())
-            throw invalid_argument("expected a complete MPEG-2 video stream");
+        if (data.offset!=length || !data.width || !data.version)
+            throw invalid_argument("expected a complete MPEG-1/2 video stream");
         data.syntax.copy(data.es,data.last,length*8);
     }
 };
@@ -249,10 +259,10 @@ void write_motion(Bits& bits,unsigned f,int val) {
     }
 }
 
-void write_block(Bits& bits,int mode,int n,const int *values,U escapes) {
+void write_block(Bits& bits,int mode,int n,const int *values,U escapes,bool mpeg1) {
     const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
     int selector=mode&3;
-    if (!selector || mode>7) throw invalid_argument("MPEG transform mode");
+    if (!selector || mode>7 || (mpeg1 && mode>2)) throw invalid_argument("MPEG transform mode");
     const auto *codes=selector==3 ? ff_mpeg2_vlc_table : ff_mpeg1_vlc_table;
     auto vlc=[&](int j) {bits.put(codes[j][1],codes[j][0]);};
     int previous=-1;
@@ -277,7 +287,11 @@ void write_block(Bits& bits,int mode,int n,const int *values,U escapes) {
         } else {
             vlc(111);
             bits.put(6,run);
-            bits.put(12,v);
+            if (mpeg1) {
+                if (std::abs(v)>255) throw invalid_argument("invalid MPEG-1 escape level");
+                if (std::abs(v)>=128) bits.put(8,v<0 ? 128 : 0);
+                bits.put(8,v);
+            } else bits.put(12,v);
         }
         previous=i;
     }
@@ -297,7 +311,7 @@ struct Sparse {
     bool done() const {return next==rows.size();}
 };
 
-using Layout=std::array<U,7>;
+using Layout=std::array<U,8>;
 struct Film {
     Layout shape;
     Bytes mux,audio,syntax;
@@ -311,14 +325,14 @@ Film parse(const Bytes& input) {
     Syntax t;
     Parser parser;
     parser.walk(t,s.video);
-    Layout h{t.pictures,t.height,t.width,t.syntax.used,s.mux.size(),s.audio.size(),t.offset};
+    Layout h{t.pictures,t.height,t.width,t.syntax.used,s.mux.size(),s.audio.size(),t.offset,t.version};
     return {h,std::move(s.mux),std::move(s.audio),std::move(t.syntax.data),
             {t.layout.finish(),t.motion.finish(),t.dct.finish(),t.unusual.finish()}};
 }
 
 Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Sections& rows) {
     if (rows.size()!=4 || mux.size()!=h[4] || audio.size()!=h[5] ||
-        (h[3]+7)/8!=syntax.size())
+        (h[7]!=1 && h[7]!=2) || h[3]/8+bool(h[3]%8)!=syntax.size())
         throw invalid_argument("inconsistent MPEG description");
     Sparse mv{rows[1]->entries},dct{rows[2]->entries},extra{rows[3]->entries};
     Bits video;
@@ -345,7 +359,7 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Se
                 values[coord-start]=dct.read(coord,-2048,2047);
                 if (extra.read(coord,1,1)) escapes|=U(1)<<(coord-start);
             }
-            write_block(video,mode,block,values,escapes);
+            write_block(video,mode,block,values,escapes,h[7]==1);
         }
     }
     if (!mv.done() || !dct.done() || !extra.done()) throw invalid_argument("unused MPEG operands");
@@ -359,8 +373,11 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Se
 }
 } // namespace
 
+#include "mpeg_layer2.h"
+
 PYBIND11_MODULE(_mpeg_syntax,m) {
     py::module_::import("_enclosure");
+    bind_layer2(m);
     m.def("fields",[](const Bytes& s) {
         Film r;
         {py::gil_scoped_release unlock; r=parse(s);}
