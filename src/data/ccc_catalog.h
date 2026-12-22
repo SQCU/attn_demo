@@ -1,5 +1,5 @@
 #pragma once
-#include "enclosure_declaration.h"
+#include "enclosure_atoms.h"
 #include "ccc_reader.h"
 #include <filesystem>
 #include <fstream>
@@ -35,8 +35,8 @@ struct Span {
     Index parents;
 };
 struct Member {
-    Bytes name,hash;
-    U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0,stride=0,channels=0,bits=0;
+    Bytes name,hash,source_kind;
+    U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0,stride=0,channels=0,bits=0,temporal=0,law=0;
     std::vector<Span> spans;
     Bytes permutation;
 
@@ -69,6 +69,7 @@ struct Member {
     }
     Parsed parse(View kind,View src,const Storage& pin) const {
         using namespace enclosure;
+        if (kind=="declared") kind=source_kind;
         if (size!=src.size()) throw invalid_argument("source extent");
         if (kind=="text" || kind=="bytes") {
             if (!size) return Parsed(kind,{le(0,8)},{});
@@ -106,6 +107,7 @@ struct Member {
             }
             return doc;
         }
+        if (kind=="chp") return chp_publication(src,temporal,law);
         if (kind=="jpeg") return jpeg_publication(src);
         if (kind=="mpeg") return mpeg_publication(src);
         if (kind=="pcm") return pcm_publication(src,channels,bits,rate);
@@ -143,6 +145,7 @@ struct Catalog {
             auto number=[&](View key) {auto s=get(key);return s.empty()?U(0):natural(s);};
             Member item;
             item.name=get("file");
+            item.source_kind=get("kind");
             item.hash=get("source_sha256");
             item.offset=get("physical_offset").empty()?offset:number("physical_offset");
             item.size=number("physical_bytes");
@@ -151,6 +154,8 @@ struct Catalog {
             item.frames=number("frames");
             item.fps=number("fps");
             item.rate=number("rate");
+            item.temporal=number("temporal_rank");
+            item.law=number("presentation_law");
             item.stride=number("stride");
             item.bits=number("bits");
             item.channels=number("channels");

@@ -1,5 +1,5 @@
 #pragma once
-#include "enclosure_declaration.h"
+#include "enclosure_atoms.h"
 
 namespace enclosure {
 // This boundary runs after the generic receiver has finished. The inverse
@@ -36,6 +36,7 @@ inline Bytes restore_source(const Parsed& doc) {
         return result;
     }
     auto kind=doc.kind();
+    if (kind=="chp") return chp_source(doc);
     if (kind=="jpeg") return jpeg_source(doc);
     if (kind=="mpeg") return mpeg_source(doc);
     if (kind=="image" || kind=="video" || kind=="wav" || kind=="pcm")

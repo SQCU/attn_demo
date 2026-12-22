@@ -36,7 +36,7 @@ int main(int argc,char** argv) try {
         "ccc_codec flat|unflat|encode|decode|live|prefix DICT|- INPUT OUTPUT [KIND [parameters]]\n"
         "Little-endian uint32 IDs. Use - for the input of live or prefix to read stdin.\n"
         "Encoder parameters: stack STRIDE, llvm-bc CHART, image W H, video W H FRAMES FPS HZ,\n"
-        "pcm CHANNELS BITS HZ, or any custom span label followed by a partition TSV.");
+        "pcm CHANNELS BITS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
     View op=argv[1];
     Codec codec(argv[2]);
     enclosure::configure_spectral_workers();
@@ -54,7 +54,8 @@ int main(int argc,char** argv) try {
                 if (argc<=i) throw std::invalid_argument("missing source parameter");
                 return natural(argv[i]);
             };
-            if (kind=="stack") m.stride=take(6);
+            if (kind=="chp") {m.temporal=take(6);m.law=take(7);}
+            else if (kind=="stack") m.stride=take(6);
             else if (kind=="image" || kind=="video" || kind=="motion") {
                 m.width=take(6);m.height=take(7);
                 if (kind!="image") {m.frames=take(8);m.fps=take(9);m.rate=take(10);}
