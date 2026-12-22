@@ -1,0 +1,249 @@
+// Compile the parser's explicit products to the native CL3 envelope and
+// product-minus-predecessor frontiers. No inference from storage order.
+#pragma once
+#include "enclosure_plane.h"
+#include "enclosure_octets.h"
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <zlib.h>
+
+namespace enclosure {
+using View = std::string_view;
+using OctetView = std::span<const uint8_t>;
+
+inline OctetView octet_view(View src) {
+    return {reinterpret_cast<const uint8_t*>(src.data()),src.size()};
+}
+inline Bytes le(U x,unsigned n) {
+    Bytes s(n,0);
+    for (unsigned i=0;i<n;++i) s[i]=char(x>>(8*i));
+    return s;
+}
+inline U word(View src,size_t at,unsigned n) {
+    if (at>src.size() || n>src.size()-at || n>8) throw invalid_argument("short field");
+    U value=0;
+    for (unsigned i=0;i<n;++i) value|=U(uint8_t(src[at+i]))<<(8*i);
+    return value;
+}
+inline void varint(Bytes& s,U n) {
+    while (n>=128) {s.push_back(char(n|128));n>>=7;}
+    s.push_back(char(n));
+}
+inline void blob(Bytes& s,View text) {
+    varint(s,text.size());
+    s.append(text);
+}
+inline void series(Bytes& s,const Index& values) {
+    varint(s,values.size());
+    for (auto v:values) varint(s,v);
+}
+
+struct Axis {
+    Bytes name;
+    Index ends;
+    Bytes law;
+    U first=0,stop=0;
+    Index links; // predecessor plus one
+    bool operator==(const Axis&) const = default;
+    U last() const {return stop ? stop : ends.back();}
+    U end(size_t d) const {return std::clamp(ends[std::min(d,ends.size()-1)],first,last());}
+    static Axis fixed(Bytes name,U n) {return {std::move(name),{n},"fixed"};}
+    static Axis folded(Bytes name,U n) {
+        Index widths{n};
+        while (n>1) { n-=n/2; widths.push_back(n); }
+        std::reverse(widths.begin(),widths.end());
+        return {std::move(name),std::move(widths),"fold"};
+    }
+    static Axis centered(U n) {
+        Index sizes;
+        for (U v=1;v<n;v=v*2+1) sizes.push_back(v);
+        sizes.push_back(n);
+        return {"bin",std::move(sizes),"signed"};
+    }
+    void emit(Bytes& out,const Axis& q,bool last) const {
+        unsigned mask=(name!=q.name)|((law!=q.law)<<1)|((first!=q.first)<<2)|
+            ((stop!=q.stop)<<3)|((ends!=q.ends)<<4)|((links!=q.links)<<5)|
+            (last<<6)|((ends!=q.ends && ends.size()!=1)<<7);
+        out.push_back(char(mask));
+        if (mask&1) blob(out,name);
+        if (mask&2) blob(out,law);
+        if (mask&4) varint(out,first);
+        if (mask&8) varint(out,stop);
+        if (mask&16) {
+            if (mask&128) series(out,ends);
+            else varint(out,ends[0]);
+        }
+        if (mask&32) series(out,links);
+    }
+};
+
+using Axes=std::vector<Axis>;
+struct Product {
+    Bytes family;
+    Axes axes;
+    U channels=1;
+    Headers components;
+    U positive=0,negative=0,temporal=0,instance=0;
+    Index parents;
+    Bytes encoding="signed";
+    static Product octets(Bytes role,U n,U ordinal=0,Index needs={},Bytes name="byte") {
+        return {std::move(role),{Axis::fixed(std::move(name),n)},1,{"value"},127,128,0,
+                ordinal,std::move(needs),"octet"};
+    }
+    unsigned scalar() const {
+        if (encoding=="signed") return 0;
+        if (encoding=="observed") return 1;
+        if (encoding=="octet") return 2;
+        throw invalid_argument("unknown value representation");
+    }
+    unsigned emit(Bytes& out,U i,const Product& q) const {
+        unsigned mask=(family!=q.family)|((instance!=i)<<1)|((parents!=q.parents)<<2)|
+            ((encoding!=q.encoding || positive!=q.positive || negative!=q.negative)<<3)|
+            ((channels!=q.channels)<<4)|((components!=q.components)<<5)|
+            ((temporal!=q.temporal)<<6)|((axes!=q.axes)<<7);
+        if (mask&1) blob(out,family);
+        if (mask&2) varint(out,instance);
+        if (mask&4) {
+            varint(out,parents.size());
+            for (auto j:parents) varint(out,i-j);
+        }
+        if (mask&8) {blob(out,encoding);varint(out,positive);varint(out,negative);}
+        if (mask&16) varint(out,channels);
+        if (mask&32) {
+            varint(out,components.size());
+            for (auto& s:components) blob(out,s);
+        }
+        if (mask&64) varint(out,temporal);
+        if (mask&128) {
+            for (size_t j=0;j<axes.size();++j)
+                axes[j].emit(out,j<q.axes.size()?q.axes[j]:Axis{},j+1==axes.size());
+        }
+        return mask;
+    }
+    // The key identifies the enclosing product and the role at this depth.
+    // No input ordinal among retained siblings, payload or tape length.
+    uint16_t scope(U depth,U local) const {
+        Bytes tag;
+        blob(tag,family);
+        varint(tag,axes.size());
+        for (const auto& a:axes) {blob(tag,a.name);blob(tag,a.law);}
+        varint(tag,components.size());
+        for (auto& c:components) blob(tag,c);
+        blob(tag,encoding);
+        varint(tag,depth);
+        varint(tag,local);
+        return uint16_t(4+crc32(0,octet_view(tag).data(),uInt(tag.size()))%65532);
+    }
+};
+
+struct Shell {
+    U depth,root,local;
+    Frontier frontier;
+    uint16_t scope;
+};
+
+struct Declaration {
+    std::vector<Product> roots;
+    std::vector<Shell> sections;
+    std::vector<Index> slots;
+    Shape shape;
+    Bytes field;
+    explicit Declaration(std::vector<Product> products):roots(std::move(products)),slots(roots.size()) {
+        varint(field,roots.size());
+        auto offset=field.size();
+        field.resize(offset+roots.size());
+        Index levels;
+        Product empty;
+        for (size_t j=0;j<roots.size();++j) {
+            const auto& p=roots[j];
+            U base=0,limit=0;
+            for (auto parent:p.parents) base=std::max(base,levels.at(parent)+1);
+            field[offset+j]=char(p.emit(field,j,j?roots[j-1]:empty));
+            Index first,end;
+            for (auto& a:p.axes) {
+                if (a.ends.empty() || a.first>=a.last() || a.last()>a.ends.back())
+                    throw invalid_argument("empty source axis");
+                first.push_back(a.first);
+                limit=std::max<U>(limit,a.ends.size());
+            }
+            Index previous=first;
+            for (U d=0;d<limit;++d) {
+                end.clear();
+                bool live=true;
+                for (auto& a:p.axes) {
+                    end.push_back(a.end(d));
+                    live&=a.first<end.back();
+                }
+                if (live && end!=previous)
+                    sections.push_back({base+d,j,d,Frontier(first,end,previous,
+                        p.channels*p.components.size()),p.scope(base+d,d)});
+                std::swap(end,previous);
+            }
+            if (sections.empty() || sections.back().root!=j) throw invalid_argument("empty product");
+            levels.push_back(sections.back().depth);
+        }
+        std::stable_sort(sections.begin(),sections.end(),[](auto& a,auto& b){return a.depth<b.depth;});
+        for (size_t i=0;i<sections.size();++i) {
+            const auto& s=sections[i];
+            slots[s.root].push_back(i);
+            const auto& p=roots[s.root];
+            shape.emplace_back(s.frontier.size,p.positive,p.negative,p.scalar(),s.depth);
+        }
+    }
+};
+
+struct Parsed {
+    Declaration chart;
+    Fields fields;
+    Sections body;
+    Parsed(View kind,Headers layout,std::vector<Product> roots,Headers metadata={})
+        :chart(std::move(roots)),body(chart.sections.size()) {
+        Bytes count;
+        varint(count,layout.size());
+        fields.reserve(4+layout.size()+metadata.size());
+        fields.emplace_back(Bytes(kind));
+        fields.emplace_back(std::move(chart.field));
+        fields.emplace_back(std::move(count));
+        fields.emplace_back(Bytes());
+        for (auto& s:layout) fields.emplace_back(std::move(s));
+        for (auto& s:metadata) fields.emplace_back(std::move(s));
+    }
+    void assign(U root,Rows rows) {
+        auto& ids=chart.slots.at(root);
+        if (ids.size()!=1) throw invalid_argument("unpartitioned spectral rows");
+        body[ids.front()]=std::move(rows);
+    }
+    void assign(U root,Sections rows) {
+        auto& ids=chart.slots.at(root);
+        if (ids.size()!=rows.size()) throw invalid_argument("incomplete spectral rows");
+        for (size_t i=0;i<ids.size();++i) body[ids[i]]=std::move(rows[i]);
+    }
+    void encode(Session& stream) {
+        stream.fields=std::move(fields);
+        stream.run(stream.envelope(true,false));
+        stream.shape=std::move(chart.shape);
+        stream.rows=std::move(body);
+        stream.run(stream.body());
+    }
+};
+
+inline Axes frequencies() {
+    return {{"v",{1,2,4,8},"band"},{"u",{1,2,4,8},"band"}};
+}
+inline const Plane& frequency_plane() {
+    static const Plane plane=[] {
+        Declaration d({Product{"DCT",frequencies(),1,{"level"},32767,32768}});
+        std::vector<Frontier> parts;
+        for (auto& s:d.sections) parts.push_back(std::move(s.frontier));
+        return Plane({8,8},std::move(parts));
+    }();
+    return plane;
+}
+
+Parsed jpeg_publication(View bytes);
+Parsed mpeg_publication(View bytes);
+Parsed wave_publication(View bytes);
+Parsed video_publication(View bytes,U width,U height,U frames,U rate,U fps,bool motion);
+void configure_spectral_workers();
+} // namespace enclosure

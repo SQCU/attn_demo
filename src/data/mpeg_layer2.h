@@ -136,6 +136,7 @@ struct Layer2 {
     }
 };
 
+#ifndef CCC_NATIVE
 void bind_layer2(py::module_& m) {
     m.def("layer2_fields",[](const Bytes& data)->py::object {
         const Sections empty;
@@ -160,4 +161,5 @@ void bind_layer2(py::module_& m) {
         return py::bytes(writer.output.data);
     });
 }
+#endif
 } // namespace

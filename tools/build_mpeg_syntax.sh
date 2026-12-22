@@ -43,6 +43,12 @@ if [ ! -f "$ff/complete" ]; then
     cd "$root"
 fi
 if [ "${2:-}" = --library ]; then exit 0; fi
+if [ "${2:-}" = --native ]; then
+    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -DCCC_NATIVE -iquote "$ff" \
+        -c "$root/src/data/mpeg_syntax.cc" -o "$out/mpeg.o"
+    libtool -static -o "$out/mpeg.a" "$out/mpeg.o" "$ff/libavcodec/libavcodec.a" "$ff/libavutil/libavutil.a"
+    exit 0
+fi
 py=${PY:-python3}
 includes=$("$py" -c 'import sysconfig; print(sysconfig.get_path("include"))')
 binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.find_spec("pybind11") or u.find_spec("torch")).origin).parent / "include")')

@@ -1,13 +1,17 @@
 // Only the JPEG reader and writer in Google Brunsli are used. The patch
 // exposes marker payload ranges and one live block of sequential entropy.
+#ifdef CCC_NATIVE
+#include "enclosure_declaration.h"
+#else
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+namespace py = pybind11;
+#endif
 #include <brunsli/jpeg_data_reader.h>
 #include <brunsli/jpeg_data_writer.h>
 #include "enclosure_frequency.h"
 #include "enclosure_block.h"
 
-namespace py = pybind11;
 using namespace enclosure;
 using Ranges = std::vector<std::pair<size_t,size_t>>;
 
@@ -139,10 +143,11 @@ struct Image {
   std::vector<Sections> rows;
 };
 
-Image unpack(std::string_view data,const Plane& suffix) {
+Image unpack(std::string_view data,const Plane& suffix,Geometry* layout=nullptr) {
   Ranges markers;
   InputBlocks input{suffix,data.size(),{}};
   const JPEGData jpg = parse(data,JPEG_READ_ALL,&markers,&input);
+  if (layout) *layout=geometry(jpg);
   Image img{octets(jpg.marker_order),{},{}};
   size_t m = 0, extra = 0;
   for (const uint8_t tag : jpg.marker_order) {
@@ -260,6 +265,21 @@ Bytes pack(const Bytes& order, const Headers& fields, const std::vector<Sections
 }
 }  // namespace
 
+#ifdef CCC_NATIVE
+Parsed enclosure::jpeg_publication(View bytes) {
+    Geometry layout;
+    auto img=unpack(bytes,frequency_plane(),&layout);
+    std::vector<Product> roots;
+    for (auto [y,x]:layout) {
+        Axes axes{Axis::fixed("block_y",y),Axis::fixed("block_x",x)};
+        for (auto f:frequencies()) axes.push_back(f);
+        roots.push_back({"DCT",std::move(axes),1,{"real"},32767,32768,0,roots.size()});
+    }
+    Parsed doc("jpeg",{img.order},std::move(roots),std::move(img.fields));
+    for (size_t j=0;j<img.rows.size();++j) doc.assign(j,std::move(img.rows[j]));
+    return doc;
+}
+#else
 PYBIND11_MODULE(_enclosure_jpeg, m) {
   // Register the core's shared Relation holder before returning any rows.
   py::module_::import("_enclosure");
@@ -284,3 +304,5 @@ PYBIND11_MODULE(_enclosure_jpeg, m) {
     return py::bytes(data);
   });
 }
+
+#endif

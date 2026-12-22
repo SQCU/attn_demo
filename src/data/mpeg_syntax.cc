@@ -3,8 +3,13 @@
 // sample or decoded frame is ever an input to the relation. The inverse
 // uses FFmpeg's own H.262 code tables. Coded blocks and motion codes are
 // removed, bit for bit, from the retained systems and slice syntax.
+#ifdef CCC_NATIVE
+#include "enclosure_declaration.h"
+#else
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
+namespace py=pybind11;
+#endif
 #include "enclosure_frequency.h"
 #include "enclosure_block.h"
 #include <cstring>
@@ -21,7 +26,6 @@ extern const uint16_t ff_mpeg1_vlc_table[113][2], ff_mpeg2_vlc_table[113][2];
 extern const int8_t ff_mpeg12_level[111], ff_mpeg12_run[111];
 }
 
-namespace py=pybind11;
 using namespace enclosure;
 namespace {
 using View=std::string_view;
@@ -462,6 +466,58 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Ro
 
 #include "mpeg_layer2.h"
 
+#ifdef CCC_NATIVE
+Parsed enclosure::mpeg_publication(View input) {
+    auto film=parse(input,frequency_plane());
+    auto [n,y,x,bits,pack,sound,extent,version]=film.shape;
+    Axes grid{Axis::fixed("picture",n),Axis::fixed("mb_y",y),Axis::fixed("mb_x",x)};
+    auto extend=[](Axes a,Axis b) {a.push_back(std::move(b));return a;};
+    Axes spectral=extend(grid,Axis::fixed("block",6));
+    for (auto a:frequencies()) spectral.push_back(a);
+    std::vector<Product> roots{
+        {version==2?"H262":"MPEG1",extend(grid,Axis::fixed("slot",14)),1,{"syntax"},INT64_MAX,0,1},
+        {"MV",extend(grid,Axis::fixed("slot",8)),1,{"difference"},262144,262144,1,0,{0}},
+        {"DCT",spectral,1,{"level"},2047,2048,1,0,{0}},
+        {"escape",spectral,1,{"explicit"},1,0,1,0,{0}}};
+    Bytes header;
+    for (auto value:film.shape) header+=le(value,8);
+    Headers layout{std::move(header)};
+    Sections rows;
+    auto octets=[&](Bytes name,const Bytes& b) {
+        if (b.empty()) return;
+        roots.push_back(Product::octets(std::move(name),b.size()));
+        rows.push_back(byte_source(octet_view(b),0,{}));
+    };
+    octets("pack",film.mux);
+    octets("syntax",film.syntax);
+    const Sections empty;
+    Layer2 audio(film.audio,empty,false);
+    MPADecodeHeader h{};
+    if (sound>=4 && layer2_header(h,audio.read(32))) {
+        audio.pos=0;
+        audio.transfer(sound);
+        layout.push_back(le(audio.frames,8)+le(audio.output.used,8));
+        auto time=Axis::fixed("audio_frame",audio.frames);
+        auto band=Axis::fixed("subband",32),lane=Axis::fixed("lane",2);
+        Axes axes{time,band,lane};
+        U first=roots.size();
+        octets("audio-syntax",audio.output.data);
+        roots.push_back({"allocation",axes,1,{"code"},15,0,1,0,{first}});
+        roots.push_back({"reuse",axes,1,{"code"},3,0,1,0,{first+1}});
+        roots.push_back({"scale",extend(axes,Axis::fixed("part",3)),1,{"index"},63,0,1,0,{first+2}});
+        Axes triples{time,Axis::fixed("group",12),band,lane,Axis::fixed("digit",3)};
+        roots.push_back({"MP2",triples,1,{"centered"},32768,32767,1,0,{first+3}});
+        for (auto& field:audio.values) rows.push_back(field.finish());
+    } else octets("audio-pes",film.audio);
+    Parsed doc("mpeg",std::move(layout),std::move(roots));
+    doc.assign(0,film.action);
+    doc.assign(1,film.motion);
+    doc.assign(2,std::move(film.dct));
+    doc.assign(3,film.overrides);
+    for (size_t i=0;i<rows.size();++i) doc.assign(i+4,rows[i]);
+    return doc;
+}
+#else
 PYBIND11_MODULE(_mpeg_syntax,m) {
     py::module_::import("_enclosure");
     bind_layer2(m);
@@ -488,3 +544,5 @@ PYBIND11_MODULE(_mpeg_syntax,m) {
         return py::bytes(out);
     });
 }
+
+#endif
