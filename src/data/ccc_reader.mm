@@ -114,9 +114,10 @@ struct Worker {
         auto& tape=r.keep?*r.keep:scratch;
         const auto length=jobs.total/sizeof(Word);
         const auto n=r.window.size()/2;
-        if (n>=length || stride(n)!=r.window.size())
+        const bool whole=r.keep && r.window.empty();
+        if (n>=length || (!whole && stride(n)!=r.window.size()))
             throw std::invalid_argument("need a complete shifted window of short IDs");
-        const size_t first=r.begin ? r.begin-1 :
+        const size_t first=whole ? 0 : r.begin ? r.begin-1 :
             size_t((__uint128_t(random_word(r.seed))*(length-n))>>64);
         if (first>=length-n) throw std::invalid_argument("window outside publication");
 
@@ -172,8 +173,8 @@ struct Worker {
                 obs->recovered+=width;
             }
         }
-        auto selected=tape.describe(first,r.window);
-        if (keep) std::copy_n(tape.ids.data()+first,n+1,r.window.data());
+        auto selected=whole ? 0 : tape.describe(first,r.window);
+        if (keep && !whole) std::copy_n(tape.ids.data()+first,n+1,r.window.data());
         if (obs) {
             obs->selected=clock_ns();
             obs->wire=stream.octets;

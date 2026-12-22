@@ -38,6 +38,8 @@ struct Request {
     Receipt* receipt=nullptr;
     // One-based explicit start, or zero for a seeded draw.
     Count begin=0;
+    // With an empty window the caller takes the complete tape only.
+    // Its storage stays with the slot until take() returns true.
     Tape* keep=nullptr;
 };
 enum class Route {audit,resident,stream,load,window,drain};

@@ -1,6 +1,7 @@
 // Wall clocks for a persistent training source. An audit pass, one Metal
 // load, repeated sustained supply and closed batches share the same engine.
-#include "ccc_reader.h"
+#include "ccc_stream.h"
+#include <zlib.h>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -131,9 +132,82 @@ struct Series {
         out.write(reinterpret_cast<char*>(windows.data()),windows.size()*sizeof(Word));
         if (!out || !receipts) throw std::runtime_error("could not publish native contexts");
     }
-    void run(unsigned trials,const std::vector<size_t>& widths,bool trace) {
+    // Hand actual shifted contexts to a separate consumer. The consumer
+    // hashes each interval immediately, releasing the output page. Update
+    // boundaries only record clocks and limit the next interval's length.
+    void deliver(unsigned trials,Count budget) {
+        std::ofstream updates(folder+"/"+kind+"-updates.tsv");
+        updates<<"kind\ttrial\tupdate\tbudget\ttargets\twindows\tshort_windows\tready_ns\n";
+        std::ofstream delivered(folder+"/"+kind+"-output.tsv");
+        delivered<<"route\ttrial\tdoc\tbytes\tids\ttargets\toffered_ns\tworker_ns\tready_ns"
+                   "\twall_ns\tcpu_ns\tpeak_bytes\tcrc_match\tscope_crc\n";
+        std::vector<Document> order;
+        Count total=0;
+        for (size_t i=0;i<n;++i) {
+            order.push_back({0,i});
+            total+=rows[i].ids-1;
+        }
+        struct Group {Count targets=0,windows=0,short_windows=0,ready=0;};
+        std::vector<Group> groups((total+budget-1)/budget);
+        auto fold=[](uint32_t prior,const Word* data,size_t width) {
+            return uint32_t(crc32_z(prior,reinterpret_cast<const Bytef*>(data),width*sizeof(Word)));
+        };
+        Words output(stride(targets));
+        Stream reader(service,0,depth);
+        for (unsigned trial=0;trial<trials;++trial) {
+            std::fill(rows.begin(),rows.end(),Receipt{});
+            std::fill(groups.begin(),groups.end(),Group{});
+            size_t index=0;
+            Count processor=cpu(),start=clock_ns();
+            reader.start(order,rows);
+            while (!reader.done()) {
+                auto& g=groups[index];
+                auto width=std::min<Count>(targets,budget-g.targets);
+                auto w=reader.poll(std::span(output).first(stride(width)));
+                if (!w.targets) {
+#if defined(__aarch64__)
+                    __asm__ volatile("yield" ::: "memory");
+#else
+                    std::this_thread::yield();
+#endif
+                    continue;
+                }
+                auto& r=rows[w.occurrence];
+                if (!w.first) r.ids_crc=fold(0,output.data(),1);
+                r.ids_crc=fold(r.ids_crc,output.data()+1,w.targets);
+                r.scope_crc=fold(r.scope_crc,output.data()+w.targets+1,w.targets);
+                r.recovered+=w.targets;
+                if (w.last) r.selected=clock_ns();
+                ++g.windows;
+                g.short_windows+=w.targets<targets;
+                g.targets+=w.targets;
+                if (g.targets==budget || reader.done()) {
+                    g.ready=clock_ns()-start;
+                    ++index;
+                }
+            }
+            Count wall=clock_ns()-start;
+            processor=cpu()-processor;
+            rusage usage{};
+            getrusage(RUSAGE_SELF,&usage);
+            for (size_t i=0;i<index;++i) {
+                auto& g=groups[i];
+                updates<<kind<<'\t'<<trial<<'\t'<<i<<'\t'<<budget<<'\t'<<g.targets<<'\t'
+                       <<g.windows<<'\t'<<g.short_windows<<'\t'<<g.ready<<'\n';
+            }
+            for (size_t i=0;i<n;++i) {
+                auto& r=rows[i];
+                delivered<<"drain\t"<<trial<<'\t'<<i<<'\t'<<r.bytes<<'\t'<<r.ids<<'\t'
+                         <<r.recovered<<'\t'<<r.offered-start<<'\t'<<r.finished-start
+                         <<'\t'<<r.selected-start<<'\t'<<wall<<'\t'<<processor<<'\t'
+                         <<usage.ru_maxrss<<'\t'<<(r.ids_crc==crc[i])<<'\t'<<r.scope_crc<<'\n';
+            }
+        }
+    }
+    void run(unsigned trials,const std::vector<size_t>& widths,bool trace,Count budget) {
         audit();
         if (!trials) return;
+        if (budget) return deliver(trials,budget);
         if (trace) {
             arrivals.open(folder+"/"+kind+"-arrivals.tsv");
             arrivals<<"route\ttrial\tdoc\tbytes\tids\ttargets\toffered_ns\tloaded_ns\tstart_ns"
@@ -170,18 +244,19 @@ struct Series {
 
 int main(int argc,char** argv) try {
     if (argc<12) throw std::invalid_argument(
-        "ccc_service kind manifest source dictionary folder lanes depth targets warm contexts repeats [widths... | --arrivals]");
+        "ccc_service kind manifest source dictionary folder lanes depth targets warm contexts repeats [widths... | --arrivals | --deliver targets_per_update]");
     ccc::FileSet files{argv[1],argv[2],argv[3]};
     unsigned lanes=std::stoul(argv[6]),depth=std::stoul(argv[7]),trials=std::stoul(argv[11]);
     unsigned length=std::stoul(argv[8]),warm=std::stoul(argv[9]),count=std::stoul(argv[10]);
     std::vector<size_t> widths;
     bool trace=argc==13 && std::string_view(argv[12])=="--arrivals";
-    if (!trace) for (int i=12;i<argc;++i) widths.push_back(std::stoul(argv[i]));
+    ccc::Count budget=argc==14 && std::string_view(argv[12])=="--deliver" ? std::stoull(argv[13]) : 0;
+    if (!trace && !budget) for (int i=12;i<argc;++i) widths.push_back(std::stoul(argv[i]));
     auto begin=ccc::clock_ns();
-    ccc::Service pool({files},argv[4],lanes,depth,trials>0 && !trace);
+    ccc::Service pool({files},argv[4],lanes,depth,trials>0 && !trace && !budget);
     std::cout<<files.kind<<" start_ns "<<ccc::clock_ns()-begin<<" vocabulary "<<pool.vocabulary()<<std::endl;
     Series s(files.kind,argv[5],pool,lanes,depth,length,warm,count);
-    s.run(trials,widths,trace);
+    s.run(trials,widths,trace,budget);
     std::cout<<files.kind<<" done "<<s.n<<std::endl;
     return 0;
 } catch (const std::exception& e) {
