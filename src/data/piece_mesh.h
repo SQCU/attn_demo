@@ -3,15 +3,12 @@
 // All GPU functions come from Mesh AIR. No runtime source compilation.
 using Buffer=id<MTLBuffer>;
 using Pipeline=id<MTLComputePipelineState>;
-using Command=id<MTLCommandBuffer>;
+
 using Clock=uint64_t;
 
 inline Clock uptime() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
-inline void completed(Command cmd) {
-    [cmd waitUntilCompleted];
-    if (cmd.error) throw std::runtime_error(cmd.error.localizedDescription.UTF8String);
-}
+#include "piece_commands.h"
 
 struct Placement {
     // One row for each mixed block. Atom-only blocks need no descriptor.
@@ -58,7 +55,8 @@ struct PackTimes {
 struct Mesh {
     const Pieces& model;
     id<MTLDevice> device;
-    id<MTLCommandQueue> queue;
+    id<MTL4CommandQueue> queue;
+    Packet spelling,unpack;
     Pipeline choices,expansion,tiling;
     Buffer words,pitch,targets,masks,edges,pairs;
     WordRows rows;
@@ -92,17 +90,10 @@ struct Mesh {
             throw std::runtime_error("CCC AIR requires 32-lane shuffle groups");
         return p;
     }
-    Command submit(Pipeline p,std::initializer_list<Buffer> args,size_t n,size_t width=256) const {
-        Command cmd=[queue commandBuffer];
-        auto enc=[cmd computeCommandEncoder];
-        [enc setComputePipelineState:p];
-        size_t slot=0;
-        for (auto arg:args) [enc setBuffer:arg offset:0 atIndex:slot++];
-        [enc dispatchThreads:MTLSizeMake(n,1,1)
-            threadsPerThreadgroup:MTLSizeMake(std::min(width,p.maxTotalThreadsPerThreadgroup),1,1)];
-        [enc endEncoding];
-        [cmd commit];
-        return cmd;
+    // A channel is the unit of independence. Each resident packet has a
+    // fixed binding schema and lives across requests of varying sizes.
+    Command submit(Pipeline p,std::initializer_list<Buffer> args,size_t n,size_t width=256) {
+        return (p==expansion ? unpack : spelling).issue(queue,p,args,n,width);
     }
 
     Mesh(const Pieces& p,Bytes library,size_t m) : model(p),scan_rows(m) {
@@ -111,7 +102,7 @@ struct Mesh {
             if (machine.uncached || p.size()>UINT16_MAX)
                 throw invalid_argument("whole-ID AIR needs a closed table and 16-bit IDs");
             device=MTLCreateSystemDefaultDevice();
-            queue=[device newCommandQueue];
+            queue=[device newMTL4CommandQueue];
             if (!queue) throw std::runtime_error("cannot make GPU queue");
             auto data=dispatch_data_create(library.data(),library.size(),nullptr,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
             NSError* err=nil;
@@ -152,9 +143,10 @@ struct Mesh {
             }
             targets=buffer(state_count*stride*2);
             masks=buffer(state_count*stride/8);
-            auto cmd=submit(choices,{edges,words,pitch,targets,masks},state_count*stride);
+            Packet compiler;
+            auto cmd=compiler.issue(queue,choices,{edges,words,pitch,targets,masks},state_count*stride);
             completed(cmd);
-            build_gpu=Clock(1e9*(cmd.GPUEndTime-cmd.GPUStartTime));
+            build_gpu=cmd->end-cmd->begin;
             rows={stride,static_cast<const uint16_t*>(targets.contents),
                          static_cast<const U*>(masks.contents)};
             prepare_scan();
@@ -162,7 +154,7 @@ struct Mesh {
     }
     // Channels share immutable transitions, vocabulary and pipelines. A
     // caller can use its own queue and mutable work buffers independently.
-    Mesh(const Mesh& m) : model(m.model), device(m.device), queue([device newCommandQueue]),
+    Mesh(const Mesh& m) : model(m.model), device(m.device), queue([device newMTL4CommandQueue]),
         choices(m.choices),expansion(m.expansion),tiling(m.tiling),words(m.words),
         pitch(m.pitch),targets(m.targets),masks(m.masks),edges(m.edges),pairs(m.pairs),
         rows(m.rows),state_count(m.state_count),scan_rows(m.scan_rows) {
@@ -232,7 +224,7 @@ struct Mesh {
                 const size_t g=(stop-first-a)&~size_t(1);
                 size_t length=0;
                 for (size_t j=first;j<first+g;++j) length+=end(j)-start(j);
-                Command cmd=nil;
+                Command cmd=nullptr;
                 if (g) {
                     reserve(g,length);
                     auto to=static_cast<Id*>(keys.contents);
@@ -286,7 +278,7 @@ struct Mesh {
                 if (rc) throw std::runtime_error("Mesh ANE triangular scan failed");
                 times.ane+=finish-begin;
                 if (cmd) {
-                    auto t0=Clock(1e9*cmd.GPUStartTime),t1=Clock(1e9*cmd.GPUEndTime);
+                    auto t0=cmd->begin,t1=cmd->end;
                     times.gpu+=t1-t0;
                     auto x=std::max({t0,c0,begin}),y=std::min({t1,c1,finish});
                     times.together+=x<y ? y-x : 0;
@@ -340,6 +332,13 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
                 {"byte_edges",x.edges.length},{"interior_bytes",x.pairs.length},
                 {"states",x.state_count},{"gpu_table_ns",x.build_gpu},
                 {"ane_rows",x.scan_rows},{"ane_setup_ns",x.build_ane}};
+        })
+        .def_property_readonly("packets",[](Mesh& x){
+            py::gil_scoped_release unlock;
+            std::lock_guard guard(x.work);
+            return std::map<std::string,size_t>{
+                {"pack",x.spelling.submitted},{"expand",x.unpack.submitted},
+                {"pack_bind",x.spelling.rebounds},{"expand_bind",x.unpack.rebounds}};
         })
         .def_property_readonly("last",[](Mesh& x){
             py::gil_scoped_release unlock;

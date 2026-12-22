@@ -20,7 +20,7 @@ if [ "${2:-}" = --references ] || [ "${2:-}" = --mesh ]; then
         mesh=${MESH_ROOT:-"$HOME/mesh"}
         PYTHONPATH="$mesh/compiler/mesh_compiler${PYTHONPATH:+:$PYTHONPATH}" \
             "$py" "$root/tools/ccc_air.py" "${MESH_SILICON:-apple_m6}" "$build/ccc.metallib"
-        set -- -x objective-c++ -DCCC_MESH -fobjc-arc -I"$mesh/rdma" \
+        set -- -x objective-c++ -DCCC_MESH -fobjc-arc -mmacosx-version-min=26.0 -I"$mesh/rdma" \
             "$mesh/rdma/mesh-as4-ane.mm" -framework Foundation -framework IOSurface -framework Metal
     else
         set --

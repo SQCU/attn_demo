@@ -46,7 +46,7 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
             t.stop=n;
         }
         x.packing.groups=n;
-        Command cmd=nil;
+        Command cmd=nullptr;
         if (n) cmd=x.submit(x.tiling,{x.source,x.edges,x.pairs,x.lengths,x.words,
                                      x.counts,x.ids},n*32,128);
         // The CPU can make progress without any GPU result or prefix sum.
@@ -60,7 +60,7 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
         }
         if (cmd) {
             completed(cmd);
-            x.packing.gpu=Clock(1e9*(cmd.GPUEndTime-cmd.GPUStartTime));
+            x.packing.gpu=cmd->end-cmd->begin;
         }
     }
     auto count=static_cast<Id*>(x.counts.contents);
