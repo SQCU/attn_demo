@@ -59,6 +59,8 @@ def main():
     cli.add_argument("--plan",default="12x1@12")
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--overlap",action="store_true")
+    mode.add_argument("--delivery",action="store_true",
+                      help="hand off complete tapes continuously, without holding them for replay")
     mode.add_argument("--continuous",action="store_true",
                       help="one uninterrupted stream through the inverse, with bounded live outputs")
     cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
@@ -70,15 +72,23 @@ def main():
     def ranges(group):
         return list(extents(group,args.extent<<20))
     prelude = ranges(warm)
-    parts = ([(0,len(items),ranges(items))] if args.continuous else
+    parts = ([(0,len(items),ranges(items))] if args.continuous or args.delivery else
              [(a,b,ranges(items[a:b])) for a,b in windows(items,args.budget<<20)])
     all_regions = prelude+[r for _,_,regions in parts for r in regions]
     table = writer(sys.stdout,delimiter="\t",lineterminator="\n")
     table.writerow(("kind role plan extent depth trial window host peer chunks bytes pages io_wait_ns "
                     "submit_ns credit_ns receive_ns wall_ns cpu_ns first_ns last_ns").split())
     role = "send" if args.send else "receive"
-    plan = "continuous-"+args.plan if args.continuous else args.plan if args.overlap else "transport"
-    if args.id_bytes==2 and (args.overlap or args.continuous):
+    if args.continuous:
+        plan = "continuous-"+args.plan
+        fields = ("trial",*Delivery._fields)
+    elif args.delivery:
+        plan = "delivery-"+args.plan
+        fields = "trial file size count width first_ns tape_ns prefix_equal count_equal".split()
+    else:
+        plan = args.plan if args.overlap else "transport"
+        fields = "trial file size count source_sha256 tape_sha256 source tape inverse prefix".split()
+    if args.id_bytes==2 and plan!="transport":
         plan += "-u16"
     key = (args.kind,role,plan,args.extent,args.depth)
     if args.send:
@@ -103,8 +113,7 @@ def main():
         codec.prepare_mesh(args.library.read_bytes(),pack=True)
     with codec.pool(lanes,device_requests=int(device or 0)) as pool, args.receipts.open("w") as log:
         check = writer(log,delimiter="\t",lineterminator="\n")
-        check.writerow(("trial",*Delivery._fields) if args.continuous else
-                       "trial file size count source_sha256 tape_sha256 source tape inverse prefix".split())
+        check.writerow(fields)
         stream = start(args,all_regions)
         raw = [None]*len(items)
         def receive(regions,stamp):
@@ -153,22 +162,36 @@ def main():
                 def head(fragment):
                     first[i] = now()
                     headers[i] = fragment
-                tapes[i-a] = c.tokenize(raw[i],args.kind,on_header=head,**items[i].options)
+                return c.tokenize(raw[i],args.kind,on_header=head,**items[i].options)
+            def handoff(i,ids):
+                # Same publication boundary as the local delivery clock.
+                # Release the original view and the whole tape on this worker.
+                # Check the independent reference counts after timing.
+                h = headers[i]
+                tapes[i] = (len(raw[i]),len(ids),ids.itemsize,first[i]-zero,
+                            now()-zero,int(h==ids[:len(h)]))
+                raw[i] = headers[i] = None
             stamp = []
             before = stream.counters()
             cpu,zero = process_time_ns(),now()
             stream.ready()
             incoming = arrivals(items,regions,receive(regions,stamp),raw,a)
-            if args.overlap:
-                pool.feed(encode,incoming,lambda i,r:None)
+            if args.delivery:
+                pool.feed(encode,incoming,handoff,pending=2*lanes)
+            elif args.overlap:
+                pool.feed(encode,incoming,tapes.__setitem__)
             else:
                 for _ in incoming:
                     pass
             wall = now()-zero
             row(table,stream,(*key,trial,part),before,wall,process_time_ns()-cpu,
-                (min(first[a:b]) if args.overlap else stamp[0])-zero,stamp[-1]-zero)
+                (min(first[a:b]) if args.overlap or args.delivery else stamp[0])-zero,stamp[-1]-zero)
+            if args.delivery:
+                check.writerows((trial,it.file,*r,int(r[1]==it.count)) for it,r in zip(items,tapes))
+                log.flush()
+                return
             if not args.overlap:
-                pool.consume(encode,range(a,b),lambda i,r:None)
+                pool.consume(encode,range(a,b),tapes.__setitem__)
             def record(c,i):
                 ids = tapes[i-a]
                 decoded = c.detokenize(ids)
