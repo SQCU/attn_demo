@@ -169,6 +169,15 @@ string. The number of possible *states* can still be large. A bound
 on the number of words in a single state cannot bound a transition
 table by $O(|D|)$.
 
+**Dominance.** Tabulate $U_s=\max_{st\in D,\,|t|>0}d(t)$ for
+each proper prefix. Drop a pending $s$ when $a_s\ge U_s$. Every
+future completion $st$ from that old start costs $D_i+a_s+1$.
+Cutting now and spelling $t$ freshly costs at most $D_i+U_s$.
+The former loses strictly. Dropping it can never affect a future
+winner. This also makes the no-continuation certificate below valid
+on the pruned frontier, where a geometrically crossing word may
+exist but can never win.
+
 Let `run(q,v)` advance the transition through $e(v)$ and return the
 final state and last winner. From a canonical actor prefix the new
 path is canonical iff that winner is $v$. Necessity follows from
@@ -308,7 +317,7 @@ grammar does not need an array over sites.
 **A certificate that avoids horizon search.** Suppose a valid next
 byte $z$ cannot continue *any* unfinished match in $q$. Then the
 current spelling is viable. Pick $z$ and any completion of the
-remaining free digits. No dictionary word crosses the cut, so the
+remaining free digits. No winning piece can cross the cut, so the
 canonical tiling on the right appends without changing the left.
 This witness is never emitted, forced or shown to the model. An
 even cheaper sufficient condition is an allowed $z$ absent from

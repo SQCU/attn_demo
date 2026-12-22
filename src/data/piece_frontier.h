@@ -11,6 +11,7 @@ struct LastMachine {
     };
 
     Trie forward;
+    vector<int> tail;
     vector<Row> table;
     vector<Fringe> states;
     std::map<Fringe,Id> index;
@@ -19,7 +20,25 @@ struct LastMachine {
     // Only the amount of precomputation is bounded. The same transition
     // operates on a literal fringe when an entry was not interned.
     static constexpr size_t rows = (16u<<20)/sizeof(Row);
-    explicit LastMachine(const vector<std::string>& words) : forward(words,false) {
+    explicit LastMachine(const vector<std::string>& words) :
+        forward(words,false), tail(forward.nodes.size(),0) {
+        // If the old start would need a larger count than a fresh tiling
+        // on every possible remaining suffix, no extension can use it.
+        vector<int> count(forward.limit+1);
+        for (const auto& w : words) if (w.size()>1) {
+            count[w.size()]=0;
+            for (size_t j=w.size()-1; j; --j) {
+                count[j]=1+count[j+1];
+                forward.visit<false>(w,j,[&](Id,size_t width) {
+                    count[j]=std::min(count[j],1+count[j+width]);
+                });
+            }
+            Id node=uint8_t(w[0]);
+            for (size_t j=1; j<w.size(); ++j) {
+                tail[node]=std::max(tail[node],count[j]);
+                node=forward.child(node,uint8_t(w[j]));
+            }
+        }
         intern({});
         for (Id r=0; r<states.size(); ++r) {
             Row edges;
@@ -68,7 +87,11 @@ struct LastMachine {
             }
             if (!t.next.empty()) out.emplace_back(v,a);
         }
-        for (auto& entry : out) entry.second-=delta;
+        size_t keep=0;
+        for (auto [v,cost] : out) {
+            if (cost-delta<tail[v]) out[keep++]={v,cost-delta};
+        }
+        out.resize(keep);
         return winner;
     }
 
