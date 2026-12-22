@@ -15,8 +15,14 @@ if [ "${2:-}" != --link ]; then
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -ffp-contract=off -DNDEBUG -fPIC \
         -fobjc-arc -c "$root/src/data/ccc_reader.mm" -o "$out/ccc_reader.o"
 fi
-"${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
-    "$root/tools/closure_atlas/ccc_service.cc" "$out/ccc_reader.o" \
-    "$root/src/data/ccc_integrity.cc" "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
-    -L"$torch/lib" -Wl,-rpath,"$torch/lib" -ltorch_cpu -lc10 \
-    -framework Metal -framework Foundation -lz -o "$out/ccc_service"
+link_reader() {
+    program=$1
+    shift
+    "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
+        "$root/tools/closure_atlas/$program.cc" "$@" "$out/ccc_reader.o" \
+        "$root/src/data/ccc_integrity.cc" "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
+        -L"$torch/lib" -Wl,-rpath,"$torch/lib" -ltorch_cpu -lc10 \
+        -framework Metal -framework Foundation -lz -o "$out/$program"
+}
+link_reader ccc_service
+link_reader ccc_prefetch "$root/src/data/ccc_prefetch.cc"

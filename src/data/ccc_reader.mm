@@ -350,6 +350,8 @@ Service::Service(const std::vector<FileSet>& inputs,const std::string& file,
     :engine(std::make_unique<Engine>(inputs,file,lanes,capacity,keep)) {}
 Service::~Service()=default;
 size_t Service::size(size_t s) const {return engine->sources.at(s)->catalog.items.size();}
+unsigned Service::workers() const {return engine->lanes.size();}
+unsigned Service::slots() const {return engine->slots.size();}
 const std::string& Service::name(size_t s,size_t d) const {
     return engine->sources.at(s)->catalog.items.at(d).name;
 }

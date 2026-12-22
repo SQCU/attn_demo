@@ -73,6 +73,8 @@ public:
             unsigned lanes,unsigned capacity,bool keep_resident=false);
     ~Service();
     size_t size(size_t source) const;
+    unsigned workers() const;
+    unsigned slots() const;
     size_t vocabulary() const;
     const std::string& name(size_t source,size_t document) const;
     // Caller owns a slot until it publishes. A successful take returns
