@@ -303,6 +303,7 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
         .def_property_readonly("layout",[](const Mesh& x){
             return std::map<std::string,size_t>{
                 {"threadgroup_limit",x.device.maxThreadgroupMemoryLength},
+                {"pair_bytes",x.model.pair_bytes()},
                 {"simd",x.choices.threadExecutionWidth},{"stride",x.rows.stride},
                 {"next_bytes",x.targets.length},{"mask_bytes",x.masks.length},
                 {"states",x.state_count},{"gpu_compile_ns",x.build_gpu},

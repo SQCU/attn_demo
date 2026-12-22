@@ -60,8 +60,11 @@ struct Trie {
     // Most match walks end after the atom or a pair. Index the second
     // byte directly and keep the less common tails sparse.
     std::array<uint64_t,1024> pairs{};
-    std::array<Id,1024> base{};
-    vector<Id> links;
+    // Displaced rows share storage without a dependent rank lookup.
+    // A row only owns cells with a matching tag.
+    struct Pair {Id owner=none, child=none;};
+    std::array<Id,256> base{};
+    vector<Pair> links;
     size_t limit = 1;
     // Byte i is always node i. Most subsequent nodes have few outgoing edges.
     Trie(const vector<std::string>& words, bool backwards) : nodes(256) {
@@ -84,16 +87,32 @@ struct Trie {
             if (nodes[v].end!=none) throw invalid_argument("duplicate piece");
             nodes[v].end=i;
         }
-        for (Id v=0;v<256;++v) {
-            auto& edges=nodes[v].next;
-            std::sort(edges.begin(),edges.end());
+        std::array<Id,256> order;
+        for (Id v=0;v<256;++v) order[v]=v;
+        std::sort(order.begin(),order.end(),[&](Id a,Id b){
+            return nodes[a].next.size()>nodes[b].next.size();
+        });
+        links.resize(256);
+        size_t first=0;
+        for (Id v:order) {
+            const auto& edges=nodes[v].next;
+            if (edges.empty()) break;
+            while (first<links.size() && links[first].owner!=none) ++first;
+            size_t offset=first>=255 ? first-255 : 0;
+            for (;offset<links.size();++offset) {
+                bool free=true;
+                for (auto [b,u]:edges)
+                    if (offset+b<links.size() && links[offset+b].owner!=none) {free=false;break;}
+                if (free) break;
+            }
+            if (offset+256>links.size()) links.resize(offset+256);
+            base[v]=offset;
             for (auto [b,u] : edges) {
                 pairs[v*4+(b>>6)]|=uint64_t(1)<<(b&63);
-                links.push_back(u);
+                links[offset+b]={v,u};
             }
         }
-        for (size_t i=1;i<pairs.size();++i)
-            base[i]=base[i-1]+std::popcount(pairs[i-1]);
+        links.shrink_to_fit();
     }
 
     Id successor(Id v, uint8_t b) const {
@@ -102,10 +121,8 @@ struct Trie {
     }
     Id child(Id v,uint8_t b) const {
         if (v>=256) return successor(v,b);
-        Id i=(v<<2)+(b>>6);
-        uint64_t word=pairs[i],bit=uint64_t(1)<<(b&63);
-        if (!(word&bit)) return none;
-        return links[base[i]+std::popcount(word&(bit-1))];
+        auto link=links[base[v]+b];
+        return link.owner==v ? link.child : none;
     }
     unsigned possible(Bytes s,size_t end) const {
         unsigned k=(unsigned(uint8_t(s[end-1]))<<8)|uint8_t(s[end-2]);
@@ -271,6 +288,9 @@ public:
     }
 
     bool longest_last() const {return last;}
+    size_t pair_bytes() const {
+        return sizeof(trie.pairs)+sizeof(trie.base)+sizeof(Trie::Pair)*trie.links.size();
+    }
     const vector<Id>& widths() const {return length;}
     Trace trace(Bytes s) const {
         return trie.sparse_trace(s) ? path<true,false,false,true>(s) : path<true,false,false>(s);
