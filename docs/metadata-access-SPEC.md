@@ -288,3 +288,11 @@ measurements and conditional results independently.
 > it sounds like you're still using os syscalls or python gil, arne't looking at strategies to literally accelerate the indexing and retrieval of data by spending more flops earlier in computing sparsity or absent components which won't be serialized, densely materializing contenst that don't need to be densely materialized, etc. flops/tops cna be used for int8@int8 bit vector combinations, can be used for galois fields, and so on, allowing the implementation of a lot of scatter gather and sparse logical machinery over e.g. bit vectors through linear algebraic tileable and concurrent data flows
 
 > review the unary logic source material and fundamntal underlying algebras of `void` operations in brickenware to get an idea of how to approach streaming sparsity for literal coefficeints or literal llvm bytecode closrues or literal stack machine debug dumps
+
+> we should expect sparse reads and a total commitment to rewriting every isngle part of the pipeline to have no delays and no pipeline stalls to be a lot faster than 2x over last reference
+
+## Q35 · Separate ingress from tokenization
+
+22 December 2026, Pacific time · [Resident and remote measurements](../reports/2026-12-22-ccc-actions.md)
+
+> "that includes reading files" then use dma/rdma and explicitly separate streaming loads from parsing the file formats or serializing them into canonical tokens; i expect even faster than this. tokenizing text is typically a while lot faster than what's described here
