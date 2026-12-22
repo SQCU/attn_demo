@@ -29,6 +29,7 @@ struct Support {
   // a terminal pair. In this private cursor it points to one ordinary
   // run, in encounter order. No pointer to borrowed input survives.
   Bytes pairs;
+  bool defer=false;
 
   template<class F> bool visit(F consume) const {
     if (pairs.empty()) {
@@ -39,9 +40,8 @@ struct Support {
     auto long_run=runs.begin();
     auto p=reinterpret_cast<const uint8_t*>(pairs.data());
     const auto end=p+pairs.size();
-    while (p<end) {
-      const auto gap=*p++;
-      const Run r=gap<128 ? Run{next+gap,U(*p++)+1} : *long_run++;
+    for (;p<end;p+=2) {
+      const Run r=p[0]<128 ? Run{next+p[0],U(p[1])+1} : *long_run++;
       if (!consume(r)) return false;
       next=r.stop()+1;
     }
@@ -49,9 +49,10 @@ struct Support {
   }
 
   void expose() {
+    defer=false;
     if (pairs.empty()) return;
     std::vector<Run> ranges;
-    ranges.reserve((pairs.size()+runs.size())/2);
+    ranges.reserve(pairs.size()/2);
     visit([&](Run r){ranges.push_back(r);return true;});
     runs.swap(ranges);
     Bytes().swap(pairs);
@@ -127,11 +128,11 @@ struct Support {
   // Given k remaining sites, if the remaining suffix has length k it is
   // forced. Otherwise give the next gap (excluding the mandatory separator)
   // and the run length less one when a choice of lengths remains.
-  Flow transfer(Cursor& io, U extent, U lower=0, bool defer=false) {
+  Flow transfer(Cursor& io, U extent, U lower=0, bool compact=false) {
     if (io.writing && !runs.empty() && runs.back().stop()>extent)
       throw invalid_argument("occupied site outside declared domain");
     if (extent || lower) size = co_await io.number(size,"count",{lower,extent});
-    defer=defer && !io.writing && size>=4096 && io.available;
+    defer=compact && !io.writing && size>=4096 && io.available;
     if (defer)
       pairs.reserve(std::min({size*2,(extent-size+1)*2,U(io.available)}));
     else if (!io.writing && size>=4096 && io.available)
@@ -197,7 +198,7 @@ struct Support {
         count = extra+1;
       }
       if (!io.writing) {
-        if (defer) pairs.push_back(char(128));
+        if (defer) pairs.append(2,char(128));
         runs.push_back({first,count});
       }
       remaining -= count;

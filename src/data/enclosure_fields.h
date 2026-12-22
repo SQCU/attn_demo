@@ -351,14 +351,36 @@ struct Session : Cursor {
         // magnitude. For a large symmetric alphabet every terminal up
         // through digit four is independent of the quotient upper bound.
         auto& out=list.narrow();
-        out.reserve(mask.size);
+        out.resize(mask.size);
         const bool large=std::min(p,m)>=(1u<<28) && std::endian::native==std::endian::little;
-        auto take=[&]() {
+        auto take=[&]<bool several>() {
+          auto dst=out.data();
+          auto stop=dst+out.size();
           auto pos=incoming;
           const auto* end=pos+available;
           if (!mask.visit([&](Run run) {
             U site=run.first;
-            while (large && site<run.stop() && end-pos>=4) {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+            // Decode four small signed ranks ahead. Only the prefix
+            // belonging to this run commits. A later run overwrites the
+            // speculative lanes, and all four reads belong to this value
+            // section (one or more bytes per remaining site).
+            if constexpr (!several) while (site<run.stop() && stop-dst>=4 && end-pos>=4) {
+              uint32_t word;
+              std::memcpy(&word,pos,4);
+              if (word&0x80808080u) break;
+              const auto x=vmovl_u16(vget_low_u16(vmovl_u8(vcreate_u8(word))));
+              auto v=vaddq_u32(vshrq_n_u32(x,1),vdupq_n_u32(1));
+              auto sign=vsubq_u32(vdupq_n_u32(0),vandq_u32(x,vdupq_n_u32(1)));
+              v=vsubq_u32(veorq_u32(v,sign),sign);
+              constexpr uint32x4_t offsets={0,1,2,3};
+              uint32x4x2_t values{vaddq_u32(vdupq_n_u32(uint32_t(site)),offsets),v};
+              vst2q_u32(reinterpret_cast<uint32_t*>(dst),values);
+              U n=std::min<U>(run.stop()-site,4);
+              dst+=n;pos+=n;site+=n;
+            }
+#endif
+            if constexpr (several) while (site<run.stop() && end-pos>=4) {
               uint32_t word;
               std::memcpy(&word,pos,4);
               const unsigned k=std::countr_zero(~word&0x80808080u)>>3;
@@ -366,7 +388,7 @@ struct Session : Cursor {
               const uint32_t rank=unpack(word,k);
               if (k && rank<(1u<<(7*k))) throw invalid_argument("redundant terminal");
               int v=1+int(rank>>1);
-              out.emplace_back(uint32_t(site++),(rank&1) ? -v : v);
+              *dst++={uint32_t(site++),(rank&1) ? -v : v};
               pos+=k+1;
             }
             for (;site<run.stop();++site) {
@@ -374,7 +396,7 @@ struct Session : Cursor {
               uint32_t b=*pos;
               if (b<128) {
                 int v=1+int(b>>1);
-                out.emplace_back(uint32_t(site),(b&1) ? -v : v);
+                *dst++={uint32_t(site),(b&1) ? -v : v};
                 ++pos;
               } else {
                 U rank;
@@ -382,7 +404,7 @@ struct Session : Cursor {
                 if (!n) return false;
                 I v=alphabet.at(rank);
                 if (v!=int32_t(v)) return false;
-                out.emplace_back(uint32_t(site),int32_t(v));
+                *dst++={uint32_t(site),int32_t(v)};
                 pos+=n;
               }
             }
@@ -391,7 +413,7 @@ struct Session : Cursor {
           advance_terminals(pos);
           return true;
         };
-        if (take()) co_return;
+        if (large ? take.template operator()<true>() : take.template operator()<false>()) co_return;
         out.clear();
       }
     }
