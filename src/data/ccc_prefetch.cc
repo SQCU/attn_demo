@@ -30,20 +30,48 @@ void wait_for_credit(std::atomic<Count>& credit,Count value) {
 #endif
 }
 
-// Estimate saturated useful throughput from worker occupancy and input
-// slot residence, excluding time paused for the consumer. Regulation uses
-// only finished work. No measurement is an operand of the sampling law.
+// Use the lower of measured worker and I/O-slot capacities. Exclude
+// consumer idle time. No measurement is an operand of the sampling law.
 struct Regulator {
     const Lookahead plan;
+    const Replay replay;
     const unsigned workers;
-    const double page_targets;
+    const size_t population;
+    const double log_miss;
     size_t depth;
-    double estimate=0;
+    double estimate=0,reads_s=0;
     std::vector<Count> delays;
     Count busy=0,residence=0,targets=0;
     unsigned surplus=0;
-    Regulator(Lookahead p,unsigned w,size_t n):plan(p),workers(w),
-        page_targets(double(n)*p.contexts),depth(p.minimum) {delays.reserve(4*p.slots);}
+    Regulator(Lookahead p,Replay r,unsigned w,size_t n):plan(p),replay(r),workers(w),
+        population(n),
+        log_miss(n>1 ? std::log1p(-1./n) : 0.),depth(p.minimum) {delays.reserve(4*p.slots);}
+
+    // In H planned draws, a uniform population of N files gives
+    // N(1-(1-1/N)^H) different documents on average. For manifest order
+    // this count is exact. A sliding queue has different edge effects.
+    double distinct(size_t h) const {
+        if (replay.order==Replay::manifest) return std::min(population,h);
+        return population==1 ? 1 : -double(population)*std::expm1(h*log_miss);
+    }
+    size_t desired(Count demand,Count p95) const {
+        auto pending=std::max(double(plan.slots),p95*1.e-9*demand/replay.targets);
+        auto intervals=std::ceil(pending/plan.contexts);
+        if (intervals>=plan.maximum) return plan.maximum;
+        size_t low=std::max(plan.minimum,1+size_t(intervals)),high=plan.maximum;
+        double need=1.1*demand/(reads_s*replay.targets);
+        if (!plan.combine || need<=1 || (replay.order==Replay::manifest && replay.count<=population))
+            return low;
+        // One page in use, Q sealed requests can't acquire new draws.
+        // Estimate the smallest remaining horizon supporting the rate.
+        while (low<high) {
+            auto mid=low+(high-low)/2;
+            auto h=(mid-1)*plan.contexts-plan.slots;
+            if (h && h>=need*distinct(h)) high=mid;
+            else low=mid+1;
+        }
+        return low;
+    }
     void observe(const Receipt& r,Count demand) {
         if (plan.minimum==plan.maximum) return;
         delays.push_back(r.finished-r.offered);
@@ -53,25 +81,18 @@ struct Regulator {
         if (delays.size()<4*plan.slots) return;
         auto p95=delays.begin()+((delays.size()*95+99)/100-1);
         std::nth_element(delays.begin(),p95,delays.end());
-        auto rate=double(targets)*1.e9*std::min(double(workers)/busy,double(plan.slots)/residence);
+        double scale=1.e9*std::min(double(workers)/busy,double(plan.slots)/residence);
+        double rate=targets*scale,capacity=delays.size()*scale;
         estimate=estimate ? (estimate+rate)*.5 : rate;
-        // One live consumer page and enough future work for a p95 service
-        // interval. Ramp up when useful supply is short and shrink slowly.
-        auto floor=std::clamp(1+size_t(std::ceil(*p95*1.e-9*demand/page_targets)),
-                              plan.minimum,plan.maximum);
-        if (estimate<1.1*demand && plan.combine) {
-            auto step=std::min(2.,1.1*demand/estimate);
-            depth=std::clamp(size_t(std::ceil(depth*step)),floor,plan.maximum);
+        reads_s=reads_s ? (reads_s+capacity)*.5 : capacity;
+        auto goal=desired(demand,*p95);
+        if (goal>=depth) {
+            depth=goal;
             surplus=0;
-        } else if (depth<floor) {
-            depth=floor;
+        } else if (++surplus>=3) {
+            depth=std::max(goal,depth-std::max<size_t>(1,depth/4));
             surplus=0;
-        } else if (estimate>1.5*demand) {
-            if (++surplus>=3) {
-                depth=std::max(floor,depth-depth/8-(depth<8));
-                surplus=0;
-            }
-        } else surplus=0;
+        }
         busy=residence=targets=0;
         delays.clear();
     }
@@ -119,7 +140,7 @@ struct Prefetch::Impl {
     Impl(Service& s,Replay r,Lookahead p)
         :service(s),replay(r),plan(p),population(s.size(r.source)),
          pages(r.count/p.contexts+(r.count%p.contexts!=0)),
-         control(p,s.workers(),r.targets),ring(p.maximum),
+         control(p,r,s.workers(),population),ring(p.maximum),
          storage(p.maximum*p.contexts*stride(r.targets)),locations(p.maximum*p.contexts),
          nodes(locations.size()),table(std::bit_ceil(2*nodes.size())),fifo(nodes.size()),
          lanes(p.slots),demand(p.targets_per_second) {
@@ -128,8 +149,9 @@ struct Prefetch::Impl {
     }
     void close() {
         if (issuer.joinable()) {
-            retired.store(cancel,std::memory_order_release);
+            auto cursor=retired.exchange(cancel,std::memory_order_release);
             issuer.join();
+            retired.store(cursor,std::memory_order_relaxed);
         }
     }
     ~Impl() {close();}
@@ -159,7 +181,7 @@ struct Prefetch::Impl {
         // same file can create a new request without racing its predecessor.
         return x;
     }
-    void admit() {
+    void admit(size_t depth) {
         auto slot=admitted%ring.size(),base=slot*plan.contexts;
         auto& page=ring[slot];
         auto first=admitted*plan.contexts;
@@ -167,7 +189,7 @@ struct Prefetch::Impl {
         auto width=stride(replay.targets);
         auto dest=std::span(storage).subspan(base*width,count*width);
         page.value={replay.first+first,dest,std::span(locations).subspan(base,count),
-                    clock_ns(),0,0,0,control.depth,control.estimate};
+                    clock_ns(),0,0,0,depth,control.estimate,control.reads_s};
         page.outstanding=count;
         for (Count i=0;i<count;++i) {
             auto pos=page.value.first+i;
@@ -216,7 +238,8 @@ struct Prefetch::Impl {
                 auto used=retired.load(std::memory_order_acquire);
                 if (used==cancel) break;
                 // When depth contracts, retain every draw already in flight.
-                while (admitted<pages && admitted-used<control.depth) admit();
+                auto depth=used ? control.depth : std::max(control.depth,plan.prime);
+                while (admitted<pages && admitted-used<depth) admit(depth);
                 for (auto free=mask&~active;free && in!=out;free&=free-1)
                     issue(std::countr_zero(free));
                 if (!active) {wait_for_credit(retired,used);continue;}
@@ -240,6 +263,7 @@ struct Prefetch::Impl {
 Prefetch::Prefetch(Service& service,Replay replay,Lookahead plan) {
     if (!plan.slots || plan.base>=service.slots() || plan.slots>service.slots()-plan.base ||
         !plan.minimum || plan.maximum<plan.minimum || !plan.contexts || !replay.targets ||
+        !plan.prime || plan.prime>plan.maximum ||
         replay.first>(Count(1)<<63) || replay.count>(Count(1)<<63)-replay.first ||
         replay.targets>=SIZE_MAX/2 || plan.maximum>SIZE_MAX/plan.contexts/stride(replay.targets)/sizeof(Word))
         throw std::invalid_argument("invalid source interval, context or prefetch depth");
@@ -250,7 +274,9 @@ Reads Prefetch::close() {
     impl->close();
     return impl->reads;
 }
-bool Prefetch::done() const {return impl->retired.load(std::memory_order_relaxed)==impl->pages;}
+bool Prefetch::done() const {
+    return !impl->issuer.joinable() || impl->retired.load(std::memory_order_relaxed)==impl->pages;
+}
 Count Prefetch::cursor() const {
     auto j=impl->retired.load(std::memory_order_relaxed);
     return impl->replay.first+std::min(impl->replay.count,j*impl->plan.contexts);
@@ -259,8 +285,11 @@ void Prefetch::rate(Count rate) {impl->demand.store(rate,std::memory_order_relax
 const Delivery* Prefetch::poll() const {
     if (impl->failed.load(std::memory_order_acquire)) std::rethrow_exception(impl->failure);
     auto j=impl->retired.load(std::memory_order_relaxed);
+    if (j>=impl->pages || !impl->issuer.joinable()) return nullptr;
+    if (!j) for (size_t a=1;a<std::min<Count>(impl->plan.prime,impl->pages);++a)
+        if (!impl->ring[a].published.load(std::memory_order_acquire)) return nullptr;
     auto& p=impl->ring[j%impl->ring.size()];
-    return j<impl->pages && p.published.load(std::memory_order_acquire) ? &p.value : nullptr;
+    return p.published.load(std::memory_order_acquire) ? &p.value : nullptr;
 }
 void Prefetch::release() {
     auto j=impl->retired.load(std::memory_order_relaxed);

@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <mach/mach_time.h>
 #include <sstream>
 #include <sys/resource.h>
 #include <thread>
@@ -22,13 +23,14 @@ struct Case {
     Replay draws{0};
     Lookahead plan{};
     vector<Pace> phases;
-    Count restart;
+    Count restart,notice;
     Case(const string& line,Service& service) {
         std::istringstream in(line);
         string order,schedule;
         plan.slots=service.slots();
         if (!(in>>name>>draws.seed>>order>>draws.first>>draws.count>>draws.targets
-                >>plan.contexts>>plan.minimum>>plan.maximum>>plan.combine>>schedule>>restart) ||
+                >>plan.contexts>>plan.minimum>>plan.maximum>>plan.combine>>schedule>>restart
+                >>plan.prime>>notice) ||
             draws.count==0 || plan.contexts==0) throw std::invalid_argument("invalid prefetch row "+line);
         if (order=="manifest") draws.order=Replay::manifest;
         else if (order!="uniform") throw std::invalid_argument("unknown draw order "+order);
@@ -40,22 +42,30 @@ struct Case {
             phases.push_back({std::stoull(entry.substr(0,j)),std::stoull(entry.substr(j+1))});
         }
         if (phases.empty() || phases.front().page) throw std::invalid_argument("missing initial pace");
-        plan.targets_per_second=phases.front().rate;
+        plan.targets_per_second=forecast(0,0);
+    }
+    Count forecast(size_t page,size_t phase) const {
+        auto result=phases[phase].rate;
+        for (auto i=phase+1;i<phases.size() && phases[i].page-page<=notice;++i)
+            result=std::max(result,phases[i].rate);
+        return result;
     }
 };
 
 struct Page {
     Count first,count,rate,k,requests,bytes,issued,ready,due,taken,hold,wait,released;
-    double estimate;
+    double estimate,reads_s;
+    Count announced;
 };
 void record(const string& folder,const string& name,const vector<Page>& pages) {
     std::ofstream out(folder+"/"+name+".tsv");
     out<<"first\tcontexts\ttargets_s\tdepth\treads\tbytes\tissued_ns\tready_ns"
-       <<"\tdue_ns\ttaken_ns\thold_ns\twait_ns\treleased_ns\testimated_targets_s\n"<<std::setprecision(11);
+       <<"\tdue_ns\ttaken_ns\thold_ns\twait_ns\treleased_ns\testimated_targets_s"
+         "\testimated_reads_s\tannounced_targets_s\n"<<std::setprecision(11);
     for (auto& p:pages)
         out<<p.first<<'\t'<<p.count<<'\t'<<p.rate<<'\t'<<p.k<<'\t'<<p.requests<<'\t'
            <<p.bytes<<'\t'<<p.issued<<'\t'<<p.ready<<'\t'<<p.due<<'\t'<<p.taken<<'\t'
-           <<p.hold<<'\t'<<p.wait<<'\t'<<p.released<<'\t'<<p.estimate<<'\n';
+           <<p.hold<<'\t'<<p.wait<<'\t'<<p.released<<'\t'<<p.estimate<<'\t'<<p.reads_s<<'\t'<<p.announced<<'\n';
     if (!out) throw std::runtime_error("writing page receipts");
 }
 void run(const Case& row,Service& service,const string& folder,std::ofstream& out) {
@@ -67,37 +77,42 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
     Reads io,used;
     Count restart=0,total_wait=0,late=0,holds=0;
     size_t phase=0;
+    mach_timebase_info_data_t scale;
+    mach_timebase_info(&scale);
     const auto start=clock_ns();
     auto due=start;
     while (replay.count) {
         Prefetch queue(service,replay,plan);
         while (!queue.done()) {
             const auto i=pages.size();
-            if (phase+1<row.phases.size() && i==row.phases[phase+1].page) {
-                plan.targets_per_second=row.phases[++phase].rate;
-                queue.rate(plan.targets_per_second);
-            }
+            if (phase+1<row.phases.size() && i==row.phases[phase+1].page) ++phase;
+            plan.targets_per_second=row.forecast(i,phase);
+            queue.rate(plan.targets_per_second);
             const Delivery* p;
             // The external clock can yield while the producer runs. No
             // timer, digest or logging belongs to Prefetch::poll().
             while (!(p=queue.poll())) std::this_thread::sleep_for(std::chrono::microseconds(50));
-            auto taken=clock_ns(),rate=plan.targets_per_second;
+            auto taken=clock_ns(),rate=row.phases[phase].rate;
             Count n=p->locations.size();
             Count hold=rate ? Count((__uint128_t(n)*replay.targets*1000000000+rate-1)/rate) : 0;
-            Count wait=i && rate && p->ready_ns>due ? p->ready_ns-due : 0;
+            // A restarted queue must also prime before the next page.
+            auto ready=i && p->first==replay.first ? taken : p->ready_ns;
+            Count wait=i && rate && ready>due ? ready-due : 0;
             total_wait+=wait;
             late+=wait!=0;
             holds+=hold;
             used.requests+=p->requests;
             used.bytes+=p->source_bytes;
             pages.push_back({p->first,n,rate,p->depth,p->requests,p->source_bytes,
-                p->issued_ns-start,p->ready_ns-start,due-start,taken-start,hold,wait,0,p->estimated_targets_s});
+                p->issued_ns-start,p->ready_ns-start,due-start,taken-start,hold,wait,0,
+                p->estimated_targets_s,p->estimated_reads_s,plan.targets_per_second});
             identities.append(p->locations.data(),p->locations.size_bytes());
             values.append(p->words.data(),p->words.size_bytes());
-            // The consumer owns the page THROUGH the service interval.
-            due=taken+hold;
-            auto now=clock_ns();
-            if (due>now) std::this_thread::sleep_for(std::chrono::nanoseconds(due-now));
+            // Only missing input shifts the deadline. Absolute deadlines
+            // keep timer coalescing from quietly reducing the requested rate.
+            due=(i && rate ? due+wait : taken)+hold;
+            auto tick=mach_absolute_time(),now=clock_ns();
+            if (due>now) mach_wait_until(tick+Count(__uint128_t(due-now)*scale.denom/scale.numer));
             queue.release();
             pages.back().released=clock_ns()-start;
             if (row.restart && pages.size()==row.restart && !queue.done()) {
@@ -121,10 +136,11 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
        <<io.bytes<<'\t'<<io.requests-used.requests<<'\t'<<io.bytes-used.bytes<<'\t'
        <<pages.front().ready<<'\t'<<holds<<'\t'<<late<<'\t'<<total_wait<<'\t'<<wall<<'\t'
        <<scheduled*1.e9/wall<<'\t'<<plan.contexts*plan.maximum*stride(replay.targets)*sizeof(Word)
-       <<'\t'<<usage.ru_maxrss<<'\t'<<restart<<'\t'<<identities.finish()<<'\t'<<values.finish()<<std::endl;
+       <<'\t'<<usage.ru_maxrss<<'\t'<<restart<<'\t'<<identities.finish()<<'\t'<<values.finish()
+       <<'\t'<<pages.front().taken<<std::endl;
     record(folder,row.name,pages);
     if (!out) throw std::runtime_error("writing prefetch summary");
-    std::cout<<row.name<<" reads "<<io.requests<<" startup_ms "<<pages.front().ready*1.e-6
+    std::cout<<row.name<<" reads "<<io.requests<<" startup_ms "<<pages.front().taken*1.e-6
              <<" late "<<late<<" wait_s "<<total_wait*1.e-9<<" wall_s "<<wall*1.e-9<<std::endl;
 }
 } // namespace
@@ -142,7 +158,7 @@ int main(int argc,char** argv) try {
              <<" slots "<<service.slots()<<" vocabulary "<<service.vocabulary()<<std::endl;
     out<<"name\tcontexts\ttargets\tpages\treads\tbytes\tdiscarded_reads\tdiscarded_bytes\tfirst_ns"
          "\thold_ns\tlate\twait_ns\twall_ns\ttargets_s\tring_bytes\tpeak_bytes\trestart_cursor"
-         "\tdraw_sha256\toutput_sha256\n"<<std::setprecision(12);
+         "\tdraw_sha256\toutput_sha256\tstart_ns\n"<<std::setprecision(12);
     vector<Case> rows;
     while (std::getline(table,line)) if (!line.empty()) rows.emplace_back(line,service);
     if (argc==9) for (auto& row:rows) run(row,service,argv[5],out);

@@ -22,6 +22,7 @@ struct Lookahead {
     size_t contexts,minimum,maximum;
     Count targets_per_second;
     bool combine;
+    size_t prime=1; // contiguous pages ready before the first poll succeeds
 };
 struct Location {Count document,first;};
 struct Reads {Count requests=0,bytes=0;};
@@ -32,7 +33,7 @@ struct Delivery {
     Count issued_ns,ready_ns;
     Count requests,source_bytes;          // charged to the earliest user
     Count depth;
-    double estimated_targets_s;
+    double estimated_targets_s,estimated_reads_s;
 };
 
 // One background issuer, independent Metal and tokenization workers, one
