@@ -85,6 +85,9 @@ struct Projection : enclosure::PreparedBody {
     void produce(id<MTLDevice> device,id<MTL4CommandQueue> queue,enclosure::Session& io) {
         bool active=start(device,queue,io);
         try {
+            // Allocate against present entries while the group prefixes run.
+            // This estimate changes neither the output limit nor a field cut.
+            if (active) io.wire.reserve(io.wire.size()+2*occupied);
             io.run(io.body(active ? this : nullptr));
         } catch (...) {
             ready();

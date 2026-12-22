@@ -47,19 +47,31 @@ struct PreparedField {
   void write(Cursor& io,const List& list,U extent) const {
     auto& w=io.wire;
     const auto start=w.size();
-    for (size_t j=0;j*32<list.size();++j) {
+    size_t at=start;
+    const size_t groups=(list.size()+31)/32;
+    for (size_t j=0;j<groups;++j) {
       auto tag=tags[j];
-      if constexpr (values) {
-        w.append(ranks+j*160,(tag>>8)&255);
-      } else {
+      if constexpr (!values) {
         if (tag>>22) throw invalid_argument("invalid occupied site or value");
         if (tag>>16) {
+          if (w.size()-at<32*20) w.resize(at+16384);
           Support::emit_heads(list,extent,j*32,std::min(list.size(),(j+1)*32),io,
-                              [&](uint8_t x){w.push_back(char(x));});
-        } else if (tag&255) w.append(heads+j*64,tag&255);
+                              [&](uint8_t x){w[at++]=char(x);});
+          continue;
+        }
       }
+      // Device rows have a multiple of sixteen bytes of owned storage.
+      // Carry the short final store into scratch space. Only the length
+      // from the prefix sum publishes bytes or advances the cursor.
+      const auto n=(tag>>(values ? 8 : 0))&255;
+      if (!n) continue;
+      constexpr unsigned span=values ? 160 : 64;
+      if (w.size()-at<span) w.resize(at+16384);
+      auto src=(values ? ranks : heads)+j*span;
+      for (unsigned k=0;k<n;k+=16) std::memcpy(w.data()+at+k,src+k,16);
+      at+=n;
     }
-    io.emitted(start,w.size());
+    io.emitted(start,at);
   }
 };
 
