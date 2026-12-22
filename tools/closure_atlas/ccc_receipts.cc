@@ -68,7 +68,7 @@ struct Profile {
 };
 struct Report {
     fs::path root;
-    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection;
+    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection,continuations,reruns;
     std::map<Bytes,capacity::Model> models;
     Report(fs::path origin,const fs::path& dest,const fs::path& config):root(origin),
       totals(dest/"volumes.tsv","set\tdocs\tdistinct_sources\tsource_bytes\tflat_ids\twire_bytes\tccc_ids\tcontrols\tcompounds\tsites\toccupied\tforced\tstages"),
@@ -82,6 +82,8 @@ struct Report {
       beams(dest/"beams.tsv","set\texamples\tbase_prefix_exact\tids\tbeam_ids\tspatial_scalars_kept\tchanged_inside\tchanged_anywhere\texamples_changed\tsound_equal"),
       draws(dest/"redraws.tsv","set\tdraws\tdistinct_ordinals\tsource_ids\tkey_digests\tids"),
       seeds(dest/"windows.tsv","split\tkind\tdocs\tbytes\tids\treplayed\tkeys"),
+      continuations(dest/"continuations.tsv","set\tdocs\tprefill_ids\tcontinuation_ids\tfirst_compound\tfirst_control\tcomplete_ids\tcollected_suffix\troles_exact\tbytes_ids_exact"),
+      reruns(dest/"reordered.tsv","set\tdraws\tdistinct_ordinals\tmatched_source_ids\tmatched_keys"),
       projection(dest/"motion.tsv","set\tdocs\toccupied_M\tprojected_ids\tindependent_ids\texact_streams") {
         lines(config,[&](const Row& r){
             if (r.front()!="name")
@@ -146,6 +148,35 @@ struct Report {
             atoms(name,literal.size(),length,same,k,c);
         }
         const auto obs=root/"measure"/name;
+        auto resumed=records(obs,"resumed");
+        U prefill=0,suffix=0,compound=0,control=0,whole=0,exact_roles=0,remaining=0,correct=0;
+        lines(obs/"continuations.tsv.gz",[&](const Row& r) {
+            if (r[0]=="draw") return;
+            U i=n(r,2);
+            const auto& p=pub.at(i);
+            auto& x=resumed.at(i);
+            prefill+=n(r,3);
+            suffix+=n(r,4);
+            compound+=n(r,6)>=256;
+            control+=n(r,5)<4;
+            whole+=p.ids==n(r,3)+n(r,4) && n(r,3)>0 && n(r,4)>0;
+            remaining+=x.keys==n(r,4);
+            exact_roles+=n(r,7);
+            correct+=p.same(x);
+        });
+        continuations(name,resumed.size(),prefill,suffix,compound,control,whole,remaining,exact_roles,correct);
+        U seen_raw=0,raw_match=0,raw_keys=0;
+        std::set<U> original_ordinals;
+        lines(obs/"reordered.tsv.gz",[&](const Row& r) {
+            if (r[0]=="draw") return;
+            ++seen_raw;
+            U i=n(r,2);
+            original_ordinals.insert(i);
+            Record again(r);
+            raw_match+=pub.at(i).same(again);
+            raw_keys+=pub.at(i).addresses(again);
+        });
+        reruns(name,seen_raw,original_ordinals.size(),raw_match,raw_keys);
         lines(obs/"equality.tsv.gz",[&](const Row& r){
             if (r[0]!="ordinal") {
                 flat_cmp+=n(r,3);ccc_cmp+=n(r,4);
