@@ -47,7 +47,7 @@ def performances(args):
 
 
 def recordings(args):
-    # Contiguous, synchronized releases. The first one is the whole
+    # Contiguous, synchronized releases. Each one contains the whole
     # RGB24 and signed PCM strip for that example, without a file codec.
     files = list(performances(args))
     cuts = [(i,t,n) for i,_,_ in files for n in range(3,8) for t in range(FRAMES-n+1)]
@@ -112,7 +112,9 @@ def sheets(args):
         image = Image.new("RGB",(cols*WIDTH,rows*HEIGHT))
         for j,key in enumerate(slots):
             image.paste(cells[key],(j%cols*WIDTH,j//cols*HEIGHT))
-        image.save(path,format="JPEG",quality=98,subsampling=0)
+        variant = index%4 if args.scan_mix else 0
+        image.save(path,format="JPEG",quality=98,subsampling=(0,2,1,2)[variant],
+                   progressive=variant>=2)
         return slots
     return render
 
@@ -180,6 +182,7 @@ def main():
     cli.add_argument("output",type=Path)
     cli.add_argument("--ffmpeg",type=Path)
     cli.add_argument("--scene",type=Path)
+    cli.add_argument("--scan-mix",action="store_true",help="vary JPEG sampling and progression")
     cli.add_argument("--text",type=Path)
     cli.add_argument("--programs",type=Path,help="directory produced by build_programs.sh")
     cli.add_argument("--count",type=int,default=1024)
