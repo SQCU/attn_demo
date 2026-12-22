@@ -1,0 +1,53 @@
+--- a/libavcodec/mpeg12dec.c
++++ b/libavcodec/mpeg12dec.c
+@@ -95,0 +96,15 @@
++/* CCC only observes syntax. Keep the MPEG reader's bit position and
++ * levels before inverse quantization. No sample reconstruction here. */
++extern void ccc_mpeg_syntax(void *, const uint8_t *, int, int, int, int,
++                            int, int, int, int, int, int, const int16_t *,
++                            uint64_t, int);
++
++static inline void ccc_block(MpegEncContext *s, int start, int n, int intra,
++                             const int16_t *levels, uint64_t escapes, int mv)
++{
++    int mode = n < 0 ? -n : 1 + intra * (1 + s->intra_vlc_format)
++                                     + 4 * !!s->alternate_scan;
++    ccc_mpeg_syntax(s->avctx->opaque, s->gb.buffer, start, get_bits_count(&s->gb),
++                    s->mb_x, s->mb_y, s->mb_width, s->mb_height, s->chroma_format,
++                    s->picture_structure, n, mode, levels, escapes, mv);
++}
+@@ -99,0 +115,1 @@
++    int ccc_start = get_bits_count(&s->gb);
+@@ -101,0 +118,1 @@
++    if (code == 0) ccc_block(s, ccc_start, -fcode, 0, NULL, 0, 0);
+@@ -116,0 +134,1 @@
++    ccc_block(s, ccc_start, -fcode, 0, NULL, 0, val);
+@@ -219,0 +238,3 @@
++    int ccc_start = get_bits_count(&s->gb);
++    int16_t ccc_level[64] = {0};
++    uint64_t ccc_escape = 0;
+@@ -238,0 +260,1 @@
++            ccc_level[0] = (GET_CACHE(re, &s->gb) & 0x40000000) ? -1 : 1;
+@@ -259,0 +282,1 @@
++                ccc_level[i] = SHOW_SBITS(re, &s->gb, 1) ? -level : level;
+@@ -275,0 +299,2 @@
++                ccc_level[i] = level;
++                ccc_escape |= UINT64_C(1) << i;
+@@ -296,0 +322,1 @@
++    ccc_block(s, ccc_start, n, 0, ccc_level, ccc_escape, 0);
+@@ -304,0 +331,3 @@
++    int ccc_start = get_bits_count(&s->gb);
++    int16_t ccc_level[64] = {0};
++    uint64_t ccc_escape = 0;
+@@ -321,0 +351,1 @@
++    ccc_level[0] = diff;
+@@ -348,0 +379,1 @@
++                ccc_level[i] = SHOW_SBITS(re, &s->gb, 1) ? -level : level;
+@@ -362,0 +394,2 @@
++                ccc_level[i] = level;
++                ccc_escape |= UINT64_C(1) << i;
+@@ -378,0 +412,1 @@
++    ccc_block(s, ccc_start, n, 1, ccc_level, ccc_escape, 0);
+@@ -1534,1 +1568,1 @@
+-        ff_mpv_reconstruct_mb(s, s->block);
++        /* Parsing only. Do not run the IDCT or motion compensation. */
