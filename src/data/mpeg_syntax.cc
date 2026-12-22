@@ -32,22 +32,26 @@ constexpr U slots=mv_slots+blocks;
 struct Bits {
     Bytes data;
     U used=0,pending=0;
-    void word(U bits,size_t bytes) {
-        if constexpr (std::endian::native==std::endian::little) bits=__builtin_bswap64(bits);
-        data.append(reinterpret_cast<const char*>(&bits),bytes);
+    [[gnu::noinline]] void extend(size_t at) {
+        data.resize(at+16384);
     }
-    void prefix(unsigned k,U code) {
-        unsigned room=64-(used&63);
-        if (room<=k) word((pending<<room)|(code>>(k-room)),8);
+    // Each syntax word has 1..32 significant bits. Combine it with the
+    // at most seven uncommitted bits, then replace the partial byte and
+    // the following bytes in one store. Only the occupied prefix escapes.
+    [[gnu::always_inline]] void prefix(unsigned k,U code) {
+        size_t at=used>>3;
+        if (at+8>data.size()) extend(at);
         pending=(pending<<k)|code;
+        U bits=pending<<(64-(used&7)-k);
+        if constexpr (std::endian::native==std::endian::little) bits=__builtin_bswap64(bits);
+        std::memcpy(data.data()+at,&bits,8);
         used+=k;
     }
     void put(unsigned k,unsigned code) {
-        prefix(k,code&((U(1)<<k)-1));
+        if (k) prefix(k,code&((U(1)<<k)-1));
     }
     void finish() {
-        unsigned k=used&63;
-        if (k) word(pending<<(64-k),(k+7)/8);
+        data.resize((used+7)>>3);
     }
     void copy(View s,U first,U stop) {
         if (first>stop || stop>s.size()*8)
