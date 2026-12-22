@@ -214,8 +214,10 @@ public:
 #if defined(__aarch64__) && defined(__AARCH64EL__)
         if (trie.limit<=16 && words.size()<=UINT16_MAX) {
             short_words.resize(words.size());
-            for (size_t i=0;i<words.size();++i)
+            for (size_t i=0;i<words.size();++i) {
                 std::memcpy(short_words[i].data(),words[i].data(),length[i]);
+                if (trie.limit<16) short_words[i][15]=uint8_t(length[i]);
+            }
         }
 #endif
     }
@@ -395,12 +397,19 @@ public:
                 if (std::popcount(m)>2) {
                     // This thread owns enough following bytes for overlapping
                     // 16-byte stores. Each next word replaces only padding.
+                    auto emit=[&]<bool embedded>() {
 #pragma clang loop unroll(full)
-                    for (unsigned j=0;j<16;++j) {
-                        Id k=read_id(ids.data()+j*sizeof(Id));
-                        vst1q_u8(out,vld1q_u8(short_words[k].data()));
-                        out+=length[k];
-                    }
+                        for (unsigned j=0;j<16;++j) {
+                            Id k=read_id(ids.data()+j*sizeof(Id));
+                            auto bytes=vld1q_u8(short_words[k].data());
+                            vst1q_u8(out,bytes);
+                            // Below sixteen bytes the last lane is padding.
+                            // Reuse it for the displacement to the next word.
+                            out+=embedded ? vgetq_lane_u8(bytes,15) : length[k];
+                        }
+                    };
+                    if (trie.limit<16) emit.operator()<true>();
+                    else emit.operator()<false>();
                     dst=reinterpret_cast<char*>(out);
                     ids.remove_prefix(16*sizeof(Id));
                     continue;
