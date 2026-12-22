@@ -57,13 +57,17 @@ struct CheckRows {
             if (group==finer) {count=index.size();break;}
             group.swap(finer);
         }
+        // Group by the observed action. A word can locate its column
+        // before its predecessor has supplied a state. Each column ends
+        // in the absorbing rejection cell.
         links.resize((count+1)*stride,State(count));
-        for (size_t k=0;k<stride;++k) links[k]=group[root[k]];
+        for (size_t k=0;k<stride;++k)
+            std::fill_n(links.data()+k*(count+1),count,group[root[k]]);
         State built=0;
         for (size_t r=1;r<group.size();++r) if (group[r]>built) {
-            auto row=links.data()+(++built)*stride;
-            std::copy_n(links.data(),stride,row);
-            for (auto [k,q]:delta[r]) row[k]=q==reject ? State(count) : group[q];
+            ++built;
+            for (auto [k,q]:delta[r])
+                links[k*(count+1)+built]=q==reject ? State(count) : group[q];
         }
     }
 
@@ -74,7 +78,7 @@ struct CheckRows {
             LastMachine::Position q{i,{}};
             bool accepted=m.take(q,p.word(k))==k;
             State target=accepted ? group[q.row] : State(count);
-            changes+=links[group[i]*stride+k]!=target;
+            changes+=links[k*(count+1)+group[i]]!=target;
             legal+=accepted;
             ++edges;
         }
@@ -95,7 +99,7 @@ struct CheckRows {
         start[lanes]=n;
         if (n<256) {
             State q=0;
-            for (size_t i=0;i<n;++i) q=links[q*stride+read_id<Word>(tape+sizeof(Word)*i)];
+            for (size_t i=0;i<n;++i) q=links[read_id<Word>(tape+sizeof(Word)*i)*(count+1)+q];
             return q!=count;
         }
         for (size_t k=1;k<lanes;++k) {
@@ -108,12 +112,12 @@ struct CheckRows {
         for (size_t i=0;i<width;++i) {
             for (size_t k=0;k<lanes;++k) {
                 const Id value=read_id<Word>(tape+sizeof(Word)*(start[k]+i));
-                states[k]=links[states[k]*stride+value];
+                states[k]=links[value*(count+1)+states[k]];
             }
         }
         for (size_t k=0;k<lanes;++k) {
             auto q=states[k];
-            for (size_t i=start[k]+width;i<start[k+1];++i) q=links[q*stride+read_id<Word>(tape+sizeof(Word)*i)];
+            for (size_t i=start[k]+width;i<start[k+1];++i) q=links[read_id<Word>(tape+sizeof(Word)*i)*(count+1)+q];
             if (q==count) return false;
         }
         return true;
