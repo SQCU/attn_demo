@@ -186,6 +186,45 @@ def divergence(src,programs,out):
                                state[2].hex(" "),"80",rejected,int(changed),int(resumed!=head.complete())))
 
 
+def ranks(ref,out):
+    """Translate each formal rank into a source value, observing singleton
+    through 64-bit signed endpoints and every proper prefix of its spelling.
+    """
+    with (out/"ranks.tsv").open("w") as f,(out/"numerals.tsv").open("w") as samples:
+        ledger = table(f,"mode upper ranks completeAlphabet parseErrors spellingErrors inverseErrors "
+                         "suffixErrors replayErrors sourceErrors pendingErrors")
+        show = table(samples,"upper rank value rankBytes choiceCounts")
+        for (name,mode),forms in ref.items():
+            if not name.startswith("rank-"):
+                continue
+            upper = int(name.split("-")[1])
+            bounds = (upper,0) if upper<1<<63 else ((1<<63)-1,1<<63)
+            axis = Product("reading",(Axis.fixed("sample",1),),1,("value",),bounds,encoding="observed")
+            totals = [0]*6
+            pending = 0
+            for i,form in forms.items():
+                value = i
+                if bounds[1]:
+                    value = (i+1)//2 if i%2 else -(i//2)
+                    if i==upper:
+                        value = -(1<<63)
+                source = Description("meter",(),(),(axis,),(sparse_rows(pairs(((0,value),))),),
+                                     disclosure=mode)
+                tx,h,counts = forward(source,form)
+                totals = [a+b for a,b in zip(totals,counts,strict=True)]
+                rx = file_reader().read(h+form[:1])
+                widths = []
+                for pos,b in enumerate(form[1:]):
+                    widths.append(len(rx.next_bytes))
+                    pending += (b not in rx.next_bytes or widths[-1]<2 or rx.question.digit!=pos)
+                    rx.read(bytes((b,)))
+                pending += bool(rx.next_bytes) or rx.complete()!=source
+                if mode=="staged" and i in (0,127,128,129,upper-1,upper):
+                    show.writerow((upper,i,value,tx.wire[tx.support_end:].hex(" "),
+                                   ",".join(map(str,widths))))
+            ledger.writerow((mode,upper,len(forms),int(len(forms)==upper+1),*totals,pending))
+
+
 def publish(src,atlas,out):
     out.mkdir(parents=True,exist_ok=True)
     ref = reference(atlas)
@@ -194,6 +233,7 @@ def publish(src,atlas,out):
     meter = decode_tokens((src/"records"/"meter.cl").read_bytes())
     witnesses(out,programs,meter,ref)
     divergence(src,programs,out)
+    ranks(ref,out)
     with ((out/"inverse.tsv").open("w") as f,(out/"partitions.tsv").open("w") as g,
           (out/"residuals.tsv").open("w") as h):
         observed = table(f,"chart mode observations headers parseErrors spellingErrors inverseErrors "
