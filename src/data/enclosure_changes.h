@@ -55,6 +55,24 @@ struct Support {
     size_t index = 0;
     U next = 0, remaining = size;
     while (remaining) {
+      // Two adjacent terminal digits with both intervals non-singleton.
+      // gap<free is essential. At equality the whole rest is forced and
+      // the next byte can belong to a completely different question.
+      if (!io.writing && io.available>=2 && !io.at_cut()) {
+        const auto* p=io.incoming;
+        const auto* stop=p+io.available;
+        while (remaining>1 && stop-p>=2) {
+          U gap=p[0],extra=p[1];
+          if ((gap|extra)>=128 || gap>=extent-next-remaining || extra>=remaining) break;
+          U first=next+gap,count=extra+1;
+          runs.emplace_back(first,count);
+          next=first+count+1;
+          remaining-=count;
+          p+=2;
+        }
+        io.advance_terminals(p);
+        if (!remaining) break;
+      }
       const Run proposed = io.writing ? runs[index] : Run{};
       const U free = extent-next-remaining;
       const U gap = free ? co_await io.number(proposed.first-next,"gap",{0,free},next) : 0;

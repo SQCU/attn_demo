@@ -122,6 +122,18 @@ struct Cursor {
     observe(b);
     if (retain) wire.push_back(char(b));
   }
+  // A contiguous span of fully determined terminal digits has no
+  // intervening suspension. Only the last three bytes survive observe().
+  void advance_terminals(const uint8_t* end) {
+    size_t n=end-incoming;
+    if (!n) return;
+    available-=n;
+    octets+=n;
+    const auto* tail=end-std::min<size_t>(n,3);
+    while (tail<end) recent=((recent<<8)|*tail++)&0xffffff;
+    partial=end[-1];
+    incoming=end;
+  }
 
   // Advance the very same residual on read and write. A forced tail
   // completes the number without peeking into the following field.

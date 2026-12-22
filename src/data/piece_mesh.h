@@ -306,7 +306,7 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
                 {"pair_bytes",x.model.pair_bytes()},
                 {"simd",x.choices.threadExecutionWidth},{"stride",x.rows.stride},
                 {"next_bytes",x.targets.length},{"mask_bytes",x.masks.length},
-                {"states",x.state_count},{"gpu_compile_ns",x.build_gpu},
+                {"states",x.state_count},{"gpu_table_ns",x.build_gpu},
                 {"ane_rows",x.scan_rows},{"ane_setup_ns",x.build_ane}};
         })
         .def_property_readonly("last",[](Mesh& x){

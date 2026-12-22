@@ -106,15 +106,17 @@ class CCC:
         self.workers = workers
         self.device = None
 
-    def prepare_mesh(self,library,*,ane_rows=0):
+    def prepare_mesh(self,library,*,ane_rows=None):
         """Bind direct AIR word transitions and optionally an ANE scan tile.
 
         The library is the compiled output of tools/ccc_air.py. Feed trusted
-        kernel bytes, never the byte stream being tokenized. A zero tile uses
-        the GPU and CPU only. One device context owns one reusable workspace.
+        kernel bytes, never the byte stream being tokenized. By default only
+        the action table goes to the GPU. Select zero rows to also expand on
+        GPU and CPU, or a positive multiple of 64 to add the ANE scan.
         """
         self.leaf.compile_actions()
-        self.device = self.leaf._engine.cooperate(library,ane_rows)
+        self.device = self.leaf._engine.cooperate(library,0 if ane_rows is None else ane_rows)
+        self._device_expansion = ane_rows is not None
         return self.device.layout
 
     def _jobs(self,record):
@@ -149,7 +151,7 @@ class CCC:
 
     def expand(self,ids):
         """Literal piece expansion before marker inversion and CL verification."""
-        if self.device is not None:
+        if self.device is not None and self._device_expansion:
             return self.device.expand(_ids(ids))
         return self.leaf.decode(ids,workers=self.workers)
 
