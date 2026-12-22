@@ -139,4 +139,53 @@ theorem binding_alphabet {rs : List Row} (h : ∀ r ∈ rs, conforms r) :
     · omega
     · exact pair_alphabet _ (h r mem).2 id e
 
+/-- Read the map from the message itself, expand each row and scatter.
+The comparison concerns only the conforming, flag-zero family. -/
+def scatterRows (m : Tape) : Nat → Tape → Tape
+  | 0, _ => []
+  | n+1, s =>
+      let values := (s.take 67).tail.flatMap expand
+      m.map (lookup values) ++ scatterRows m n (s.drop 67)
+
+theorem scatter_inverse {rs : List Row} (h : ∀ r ∈ rs, conforms r) :
+    scatterRows chart rs.length (rs.flatMap flagAndValues) = (rs.map bytes).flatten := by
+  induction rs with
+  | nil => rfl
+  | cons r rs ih =>
+    have hr := h r (by simp)
+    have tail := ih (fun x hx => h x (List.mem_cons_of_mem r hx))
+    have read : (flagAndValues r).tail.flatMap expand = representatives r :=
+      pair_inverse _ hr.2
+    have copy : chart.map (lookup (representatives r)) = bytes r := by
+      have sc := scatter r
+      rw [hr.1] at sc
+      exact sc
+    simp only [List.length_cons,List.flatMap_cons,scatterRows,
+      List.take_left' (row_cost hr),List.drop_left' (row_cost hr),read,copy,tail,
+      List.map_cons,List.flatten_cons]
+
+def decodeGiB (t : Tape) : Tape :=
+  let s := t.drop 11
+  scatterRows (s.take 512) 2097152 (s.drop 512)
+
+theorem binding_inverse {rs : List Row} (h : ∀ r ∈ rs, conforms r) (size : rs.length=2097152) :
+    decodeGiB (encodeRows rs) = (rs.map bytes).flatten := by
+  have headSize : fixedHeader.length=11 := rfl
+  simp only [decodeGiB,encodeRows,List.drop_left' headSize,List.take_left' chart_size,
+    List.drop_left' chart_size,← size,scatter_inverse h]
+
+/-- One physical inverse and one vocabulary budget. Compare *positions*
+with any tiling under at most 32,512 concatenations. -/
+theorem separation {n : Nat} {d : Tape → Prop} {rs : List Row} {ps : List Tape}
+    (grammar : Merges n d) (rules : n+256 ≤ 32768) (size : rs.length=2097152)
+    (low : ∀ r ∈ rs, conforms r) (unique : (rs.map Prod.fst).Nodup)
+    (legal : ∀ p ∈ ps, d p) (same : ps.flatten=(rs.map bytes).flatten) :
+    decodeGiB (encodeRows rs) = ps.flatten ∧
+    (∀ id ∈ encodeRows rs, id < 16640) ∧
+    (encodeRows rs).length = 140509707 ∧
+    206527*(encodeRows rs).length < 100000*ps.length := by
+  have bound := gibibyte_lower grammar rules size (fun r mem => (low r mem).1) unique legal same
+  have cost := binding_cost low
+  refine ⟨(binding_inverse low size).trans same.symm,binding_alphabet low,?_,?_⟩ <;> omega
+
 end Closure.Dictionary
