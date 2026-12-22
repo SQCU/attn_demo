@@ -1,0 +1,8 @@
+{
+  "batch": {
+    "contexts": 12,
+    "targets": 1024,
+    "warm_sources": 16,
+    "window_seed": 20261222
+  }
+}

@@ -12,6 +12,7 @@ from .enclosure import (
 from .enclosure_schema import Part, SparseBytes
 from .reference_tokenizers import LeafTokenizer, land_leaf, land_message, train_leaf
 from .ccc import CCC, IndexedTape, TokenInterval, leaf_spans
+from .ccc_context import ContextTape
 from .enclosure_frames import Span, frame_parts, parse_frames, parse_spans, read_spans, restore_spans
 from .enclosure_order import Axis, Point, Product, Transfer, order
 from .enclosure_neighborhoods import (
