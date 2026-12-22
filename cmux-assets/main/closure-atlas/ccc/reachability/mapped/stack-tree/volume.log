@@ -1,0 +1,5 @@
+pack stack documents 1024 IDs 334571024 seconds 0.441784
+unpack - documents 1024 IDs 334571024 seconds 0.61659
+live - documents 1024 IDs 334571024 seconds 1.07292
+write stack documents 1024 IDs 334571024 seconds 0.30836
+read - documents 1024 IDs 334571024 seconds 0.451061

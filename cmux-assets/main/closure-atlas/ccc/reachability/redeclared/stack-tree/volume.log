@@ -1,0 +1,9 @@
+flat-pack stack documents 1024 IDs 2624185398 seconds 2.54224
+flat-unpack - documents 1024 IDs 2624185398 seconds 1.39879
+pack stack documents 1024 IDs 334571024 seconds 1.44376
+unpack - documents 1024 IDs 334571024 seconds 3.35526
+live - documents 1024 IDs 334571024 seconds 1.37987
+flat-write stack documents 1024 IDs 2624185398 seconds 0.742931
+flat-read - documents 1024 IDs 2624185398 seconds 1.07844
+write stack documents 1024 IDs 334571024 seconds 1.3132
+read - documents 1024 IDs 334571024 seconds 3.17188

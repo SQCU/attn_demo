@@ -1,0 +1,2 @@
+operation	input	lanes	seed	documents	source_bytes	ids	wall_ns	lane_ns	cpu_s	peak_bytes	core_average	MB_per_s	MIDs_per_s	crc_sum
+read	-	12	20261223008	1024	1513613824	1694708941	819472333	9473297081	8.94337	436273152	10.9136	1847.06	2068.05	2165021895421
