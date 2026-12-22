@@ -1,0 +1,427 @@
+// Offline joins, uncertainty estimates and the supply side of the curve.
+// The processes producing the observations do none of this work.
+#include <CommonCrypto/CommonDigest.h>
+#include <zlib.h>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <map>
+#include <numeric>
+#include <random>
+#include <set>
+#include <sstream>
+#include <vector>
+#include "ccc_training.h"
+
+namespace {
+using namespace std;
+using namespace std::filesystem;
+using ccc::Word;
+using ccc::Words;
+using ccc::stride;
+using Series=vector<double>;
+using Row=map<string,string>;
+constexpr int length=1024,skip=16;
+const vector<string> media{"text","llvm-bc","image","jpeg","wav","motion","video","mpeg"};
+string sha(const Word* w,size_t n) {
+    unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(w,CC_LONG(n*sizeof(Word)),bytes);
+    ostringstream s;
+    for (auto b:bytes) s<<hex<<setw(2)<<setfill('0')<<int(b);
+    return s.str();
+}
+vector<string> split(const string& s) {
+    istringstream in(s);
+    vector<string> v;
+    string a;
+    while (getline(in,a,'\t')) v.push_back(a);
+    return v;
+}
+string read(const path& p) {
+    auto in=gzopen(p.c_str(),"rb");
+    if (!in) throw runtime_error("missing input "+p.string());
+    string s;
+    char buffer[65536];
+    int n;
+    while ((n=gzread(in,buffer,sizeof buffer))>0) s.append(buffer,n);
+    int rc=gzclose(in);
+    if (n<0 || rc!=Z_OK) throw runtime_error("incomplete input "+p.string());
+    return s;
+}
+template<class F> void rows(const path& p,F fn) {
+    istringstream in(read(p));
+    string line;
+    getline(in,line);
+    auto header=split(line);
+    while (getline(in,line)) {
+        Row r;
+        auto fields=split(line);
+        for (size_t i=0;i<fields.size();++i) r[header.at(i)]=fields[i];
+        fn(r);
+    }
+}
+double val(const Row& x,const string& k) {return stod(x.at(k));}
+double mean(const Series& a) {return a.empty()?NAN:accumulate(a.begin(),a.end(),0.)/a.size();}
+double quantile(Series a,double p) {
+    if (a.empty()) return NAN;
+    sort(a.begin(),a.end());
+    double j=p*(a.size()-1);
+    auto i=size_t(j);
+    if (a[i]==a[size_t(ceil(j))] || j==i) return a[i];
+    return a[i]+(j-i)*(a[size_t(ceil(j))]-a[i]);
+}
+ofstream output(string file,string head) {
+    ofstream out("summary/"+file+".tsv");
+    out<<head<<'\n'<<setprecision(11);
+    return out;
+}
+struct Measure {
+    Series service,ready,first;
+};
+struct Tape {
+    Words w;
+    map<pair<int,int>,string> expected;
+    map<int,Measure> ms;
+    vector<Row> audit;
+    double available=0;
+    const Word* doc(int i) const {return w.data()+stride(length)*i;}
+    string signature(int batch,int count,int t) const {
+        Words result;
+        result.reserve(stride(t)*count);
+        for (int j=0;j<count;++j) {
+            auto src=doc(skip+(batch*count+j)%(audit.size()-skip));
+            result.insert(result.end(),src,src+t+1);
+            result.insert(result.end(),src+length+1,src+length+1+t);
+        }
+        return sha(result.data(),result.size());
+    }
+};
+using Archive=map<string,Tape>;
+Archive supply() {
+    Archive archive;
+    auto audit=output("lineage","kind\tdocs\tinput_bytes\tcl3_bytes\tids\tcontrols\tmotion_values\tmotion_targets"
+        "\tmatched_sources\tmatched_tapes\texact_inverse\tmatched_windows\tmatched_batches\tbatch_total");
+    auto out=output("loader","kind\tcontexts\tlanes\tbatches\tmean_ms\tmedian_ms\tp95_ms\tready_ms\tfirst_ms"
+        "\tstream_docs_s\tstream_Mids_s\tresident_docs_s\tingress_ms\tcores\tfull_windows_per_doc\tamortized_ms");
+    for (auto& k:media) {
+        Tape& a=archive[k];
+        auto packed=read("native/"+k+".windows.gz");
+        a.w.resize(packed.size()/sizeof(Word));
+        memcpy(a.w.data(),packed.data(),packed.size());
+        map<string,Row> reference;
+        rows("reference/"+k+"-samples.tsv",[&](Row r){reference[r.at("file")]=r;});
+        int source=0,ids=0,exact=0,selected=0,matched=0,batches=0,lanes=0;
+        double raw=0,wire=0,tokens=0,controls=0,motion=0,targets=0;
+        rows("native/"+k+"-native.tsv.gz",[&](Row r){
+            auto& ref=reference.at(r.at("file"));
+            source+=ref.at("source_sha256")==r.at("source_sha256") && r.at("source")=="1";
+            ids+=ref.at("tape_sha256")==r.at("tape_sha256") && ref.at("ids")==r.at("ids");
+            exact+=ref.at("exact")=="1" && ref.at("source")=="1" && ref.at("same")=="1";
+            selected+=sha(a.doc(a.audit.size()),stride(length))==r.at("window_sha256");
+            raw+=val(r,"bytes");
+            wire+=val(r,"cl3");
+            tokens+=val(r,"ids");
+            controls+=val(r,"controls");
+            motion+=val(r,"motion");
+            targets+=val(r,"motion_targets");
+            a.available+=floor((val(r,"ids")-1)/length);
+            a.audit.push_back(r);
+        });
+        Series stream,hot,ingress,cpu;
+        auto all=sha(a.w.data(),a.w.size());
+        rows("native/"+k+"-service.tsv.gz",[&](Row& r){
+            auto m=r.at("route");
+            int c=val(r,"docs"),index=val(r,"batch");
+            double wall=val(r,"wall_ns")*1e-6;
+            lanes=val(r,"lanes");
+            if (m=="ingress") {ingress.push_back(wall);return;}
+            if (m=="stream" || m=="resident") {
+                (m=="stream"?stream:hot).push_back(wall);
+                if (m=="stream") cpu.push_back(val(r,"cpu_ns")/val(r,"wall_ns"));
+                matched+=all==r.at("batch_sha256");
+            } else {
+                auto& s=a.ms[c];
+                if (m=="fresh") {
+                    s.service.push_back(wall);
+                    s.first.push_back(val(r,"first_ns")*1e-6);
+                } else s.ready.push_back(wall);
+                auto& sig=a.expected[{c,index}];
+                if (sig.empty()) sig=a.signature(index,c,length);
+                matched+=sig==r.at("batch_sha256");
+            }
+            ++batches;
+        });
+        audit<<k<<'\t'<<a.audit.size()<<'\t'<<fixed<<setprecision(0)<<raw<<'\t'<<wire<<'\t'<<tokens
+             <<'\t'<<controls<<'\t'<<motion<<'\t'<<targets<<'\t'<<source<<'\t'<<ids<<'\t'<<exact
+             <<'\t'<<selected<<'\t'<<matched<<'\t'<<batches<<'\n';
+        for (auto& [c,s]:a.ms) {
+            out<<k<<'\t'<<c<<'\t'<<lanes<<'\t'<<s.service.size()<<'\t'<<mean(s.service)<<'\t'
+               <<quantile(s.service,.5)<<'\t'<<quantile(s.service,.95)<<'\t'<<mean(s.ready)<<'\t'
+               <<mean(s.first)<<'\t'<<a.audit.size()*1000./mean(stream)<<'\t'<<tokens*.001/mean(stream)
+               <<'\t'<<a.audit.size()*1000./mean(hot)<<'\t'<<mean(ingress)<<'\t'<<mean(cpu)
+               <<'\t'<<a.available/a.audit.size()<<'\t'<<c*mean(stream)/a.available<<'\n';
+        }
+    }
+    return archive;
+}
+
+
+using Group=vector<Row>;
+double maximum(const Group& g,const string& key) {
+    double v=0;
+    for (auto& r:g) v=max(v,val(r,key));
+    return v;
+}
+double total(const Group& g,const string& key) {
+    double v=0;
+    for (auto& r:g) v+=val(r,key);
+    return v;
+}
+double spread(const Group& g,const string& key) {
+    map<int,Series> by;
+    double d=0;
+    for (auto& r:g) by[val(r,"row")].push_back(val(r,key));
+    for (auto& [_,a]:by) d=max(d,*max_element(a.begin(),a.end())-*min_element(a.begin(),a.end()));
+    return d;
+}
+struct Estimate {
+    double S,G;
+    double ratio() const {return G>0 ? S/G : INFINITY;}
+};
+Estimate noise(const Group& ranks) {
+    auto& sample=ranks.at(0);
+    double B=val(sample,"contexts"),b=B/3;
+    double A=total(ranks,"local2")/3,C=total(ranks,"mean2")/3;
+    return {(A-C)/(1/b-1/B),(B*C-b*A)/(B-b)};
+}
+struct Stat {
+    Series p,f,b,fb,loss,graph,noise;
+    vector<Estimate> pair;
+    double peak=0,delta=0,parameters=0;
+    int same=0,compared=0;
+};
+using Key=tuple<string,int,int,int,string>;
+struct Bootstrap {
+    mt19937_64 rng{20261222};
+    template<class F> Series draw(size_t n,F f) {
+        uniform_int_distribution<size_t> pick(0,n-1);
+        vector<size_t> index(n);
+        Series samples(4096);
+        for (auto& result:samples) {
+            for (auto& j:index) j=pick(rng);
+            result=f(index);
+        }
+        return samples;
+    }
+    Series means(const Series& x) {
+        return draw(x.size(),[&](auto& ix) {
+            double sum=0;
+            for (auto i:ix) sum+=x[i];
+            return sum/ix.size();
+        });
+    }
+    Series ratios(const vector<Estimate>& x) {
+        return draw(x.size(),[&](auto& ix) {
+            Estimate e{};
+            for (auto i:ix) {e.S+=x[i].S;e.G+=x[i].G;}
+            return e.ratio();
+        });
+    }
+};
+void phases(const Archive& a,const vector<path>& runs) {
+    map<Key,Stat> stats;
+    auto samples=output("observations","run\tkind\tsample\tcontexts\tlength\tlayers\tprefill_ms\tgraph_ms"
+        "\tforward_ms\tbackward_ms\tforward_backward_ms\tce\tlocal2\tmean2\tS\tG2\tmax_ce_diff\tmatched\tranks");
+    for (auto& folder:runs) {
+        map<pair<string,int>,Group> batches;
+        for (int i=0;i<12;++i)
+            rows(folder/(to_string(i)+".tsv"),[&](Row r){
+                int j=val(r,"sample");
+                if (j>=0) batches[{r.at("kind"),j}].push_back(r);
+            });
+        for (auto& [key,g]:batches) {
+            auto& x=g.at(0);
+            auto& [k,j]=key;
+            int n=val(x,"contexts"),t=val(x,"length"),depth=val(x,"layers");
+            string mode=x.at("mode");
+            auto& m=stats[{mode,n,t,depth,k}];
+            auto& source=a.at(k);
+            auto sig=mode=="noise" ? x.at("sha256") : source.signature(j,n,t);
+            int agrees=0;
+            double fb=0;
+            for (auto& r:g) {
+                agrees+=sig==r.at("sha256");
+                fb=max(fb,val(r,"forward_ns")+val(r,"backward_ns")+val(r,"graph_ns"));
+            }
+            m.same+=agrees==12;
+            m.compared++;
+            m.parameters=val(x,"parameters");
+            m.peak=max(m.peak,maximum(g,"peak"));
+            m.delta=max(m.delta,spread(g,"ce"));
+            m.p.push_back(maximum(g,"prefill_ns")*1e-6);
+            m.f.push_back(maximum(g,"forward_ns")*1e-6);
+            m.b.push_back(maximum(g,"backward_ns")*1e-6);
+            m.graph.push_back(maximum(g,"graph_ns")*1e-6);
+            m.fb.push_back(fb*1e-6);
+            m.loss.push_back(total(g,"ce")/g.size());
+            auto e=noise(g);
+            if (mode=="noise") {
+                m.pair.push_back(e);
+                m.noise.push_back(maximum(g,"noise_ns")*1e-6);
+            }
+            samples<<folder.filename().string()<<'\t'<<k<<'\t'<<j<<'\t'<<n<<'\t'<<t<<'\t'<<depth<<'\t'
+                <<m.p.back()<<'\t'<<m.graph.back()<<'\t'<<m.f.back()<<'\t'<<m.b.back()<<'\t'
+                <<m.fb.back()<<'\t'<<m.loss.back()<<'\t'<<total(g,"local2")/3<<'\t'<<total(g,"mean2")/3
+                <<'\t'<<e.S<<'\t'<<e.G<<'\t'<<spread(g,"ce")<<'\t'<<agrees<<'\t'<<g.size()<<'\n';
+        }
+    }
+    auto out=output("phases","mode\tcontexts\tlength\tlayers\tparameters\tkind\ttrials\tmatched"
+        "\tprefill_ms\tprefill_low\tprefill_high\tgraph_ms\tforward_ms\tbackward_ms\ttrain_ms"
+        "\ttrain_low\ttrain_high\tce\tmax_ce_diff\tpeak_bytes\tmatched_fresh_ms\twindow_prefill_ratio");
+    auto gns=output("noise","kind\tcontexts\tlength\tlayers\tgroups\tS\tG2\tBsimple"
+        "\tlo\tupper\tpredictions\tlo_predictions\tupper_predictions\tadjoint_reduce_ms\tmean_positive_fraction");
+    Bootstrap b;
+    for (auto& [key,s]:stats) {
+        auto& [mode,n,t,l,k]=key;
+        if (mode=="noise") {
+            Estimate sum{};
+            for (auto e:s.pair) {sum.S+=e.S;sum.G+=e.G;}
+            auto x=b.ratios(s.pair);
+            double low=quantile(x,.025),high=quantile(x,.975);
+            gns<<k<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.pair.size()<<'\t'
+               <<sum.S/s.pair.size()<<'\t'<<sum.G/s.pair.size()<<'\t'<<sum.ratio()<<'\t'
+               <<low<<'\t'<<high<<'\t'<<sum.ratio()*t<<'\t'<<low*t<<'\t'<<high*t<<'\t'
+               <<mean(s.noise)<<'\t'<<double(count_if(x.begin(),x.end(),[](double v){return isfinite(v);}))/x.size()<<'\n';
+        } else {
+            auto u=b.means(s.p),v=b.means(s.fb);
+            auto& m=a.at(k).ms.at(n);
+            size_t per=(a.at(k).audit.size()-skip)/n;
+            Series matched;
+            for (size_t j=0;j<m.service.size();++j)
+                if (j%per<s.p.size()) matched.push_back(m.service[j]);
+            out<<mode<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.parameters<<'\t'<<k<<'\t'
+               <<s.p.size()<<'\t'<<s.same<<'\t'<<mean(s.p)<<'\t'<<quantile(u,.025)<<'\t'<<quantile(u,.975)
+               <<'\t'<<mean(s.graph)<<'\t'<<mean(s.f)<<'\t'<<mean(s.b)<<'\t'<<mean(s.fb)
+               <<'\t'<<quantile(v,.025)<<'\t'<<quantile(v,.975)<<'\t'<<mean(s.loss)<<'\t'<<s.delta
+               <<'\t'<<s.peak<<'\t'<<mean(matched)<<'\t'<<mean(s.p)/mean(matched)<<'\n';
+        }
+    }
+}
+
+
+void streams(const Archive& a,const vector<path>& runs) {
+    auto out=output("streams","run\tsteps\tcontexts\tlength\tupdates\tobservations\tposted\tsource_bytes\tproduced_ids\t"
+       "selected_targets\tmatched_rows\tcompared_rows\twithin_row_ce_diff\tmax_head_delta_diff\t"
+       "initial_delay_ms\tlater_wait_ms\tlate_frames\tmedian_slack_ms\twall_ms\tms_per_step\tpredictions_s\t"
+       "host_submit_pct\tcredit_pct\tfirst_ce\tlast_ce\tfirst_10_mean\tlast_10_mean\tpeak_bytes\t"
+       "max_tp_ms\tmax_dp_ms\tmax_shared_ms\tmin_head_delta2\tmax_head_delta2");
+    auto step=output("steps","run\tstep\tmean_ce\tmax_ce_delta\tmin_head_delta2\tmax_head_delta2\tmax_input_ms"
+        "\tmin_slack_ms\tmax_credit_ms\tmax_encode_ms\tmax_submit_ms\telapsed_ms\tlocal2\tmean2\tS\tG2");
+    for (auto& f:runs) {
+        map<int,Group> batch;
+        map<int,Row> requests;
+        size_t raw=0,ids=0,targets=0,posted=0;
+        for (int i=0;i<12;++i) {
+            rows(f/(to_string(i)+".tsv"),[&](Row r){
+                batch[int(val(r,"iteration"))].push_back(r);
+            });
+            rows(f/(to_string(i)+".inputs.tsv"),[&](Row r){
+                requests[int(val(r,"ordinal"))]=r;
+                raw+=val(r,"bytes");
+                ids+=val(r,"ids");
+                targets+=val(r,"targets");
+                posted+=val(r,"bytes")>0;
+            });
+        }
+        string name=f.filename();
+        auto& z=batch.at(0);
+        auto& x=z.at(0);
+        int width=val(x,"contexts"),t=val(x,"length"),n=width/3;
+        double wall=maximum(z,"wall_ns");
+        int matches=0,compared=0,starved=0;
+        double later=0,delay=0,ce_gap=0,head_gap=0,total_submit=0,total_credit=0,max_h=0,min_h=INFINITY;
+        Series ce,slack;
+        for (auto& [i,g]:batch) {
+            double h=maximum(g,"head_delta2"),lo=h;
+            auto err=spread(g,"ce");
+            double ready=maximum(g,"input_ns"),earliest=INFINITY;
+            for (auto& r:g) {
+                double diff=val(r,"head_delta2");
+                lo=min(lo,diff);
+                total_submit+=val(r,"submit_ns");
+                total_credit+=val(r,"credit_ns");
+                earliest=min(earliest,val(r,"slack_ns"));
+                if (i) {
+                    slack.push_back(val(r,"slack_ns")*1e-6);
+                    starved+=val(r,"input_ns")>0;
+                }
+                if (x.at("mode")=="fresh") {
+                    int j=width*i+int(val(r,"row"))*n;
+                    Words w;
+                    bool same=true;
+                    for (int d=j;d<j+n;++d) {
+                        auto& obs=requests.at(d);
+                        auto& src=a.at(obs.at("kind"));
+                        int idx=val(obs,"doc");
+                        auto p=src.doc(idx);
+                        auto& ref=src.audit.at(idx);
+                        for (auto field:{"start","targets","motion_targets","ids","bytes"})
+                            same&=obs.at(field)==ref.at(field);
+                        w.insert(w.end(),p,p+t+1);
+                        w.insert(w.end(),p+length+1,p+length+1+t);
+                    }
+                    ++compared;
+                    matches+=same && sha(w.data(),w.size())==r.at("sha256");
+                }
+            }
+            if (!i) delay=ready;
+            else later+=ready;
+            ce_gap=max(ce_gap,err);
+            head_gap=max(head_gap,h-lo);
+            ce.push_back(total(g,"ce")/g.size());
+            max_h=max(max_h,h);
+            if (h>0) min_h=min(min_h,lo);
+            auto e=noise(g);
+            step<<name<<'\t'<<i<<'\t'<<ce.back()<<'\t'<<err<<'\t'<<lo<<'\t'<<h<<'\t'
+                <<ready*1e-6<<'\t'<<earliest*1e-6<<'\t'<<maximum(g,"credit_ns")*1e-6<<'\t'
+                <<maximum(g,"encode_ns")*1e-6<<'\t'<<maximum(g,"submit_ns")*1e-6<<'\t'
+                <<maximum(g,"elapsed_ns")*1e-6<<'\t'<<total(g,"local2")/3<<'\t'
+                <<total(g,"mean2")/3<<'\t'<<e.S<<'\t'<<e.G<<'\n';
+        }
+        size_t r=min<size_t>(10,ce.size());
+        auto first=mean(Series(ce.begin(),ce.begin()+r)),last=mean(Series(ce.end()-r,ce.end()));
+        out<<name<<'\t'<<batch.size()<<'\t'<<width<<'\t'<<t<<'\t'<<val(batch.rbegin()->second[0],"update")
+           <<'\t'<<requests.size()<<'\t'<<posted<<'\t'<<raw<<'\t'<<ids<<'\t'<<targets<<'\t'<<matches<<'\t'
+           <<compared<<'\t'<<ce_gap<<'\t'<<head_gap<<'\t'<<delay*1e-6<<'\t'<<later*1e-6<<'\t'<<starved
+           <<'\t'<<quantile(slack,.5)<<'\t'<<wall*1e-6<<'\t'<<wall/batch.size()*1e-6<<'\t'
+           <<targets*1e9/wall<<'\t'<<100*total_submit/total(z,"wall_ns")<<'\t'
+           <<100*total_credit/total(z,"wall_ns")<<'\t'<<ce.front()<<'\t'<<ce.back()<<'\t'<<first<<'\t'
+           <<last<<'\t'<<maximum(z,"peak")<<'\t'<<maximum(z,"tp_ns")*1e-6<<'\t'
+           <<maximum(z,"dp_ns")*1e-6<<'\t'<<(x.count("shared_ns")?maximum(z,"shared_ns")*1e-6:0)
+           <<'\t'<<min_h<<'\t'<<max_h<<'\n';
+    }
+}
+}
+int main(int argc,char** argv) try {
+    if (argc!=2) throw invalid_argument("ccc_metrics throughput-folder");
+    current_path(argv[1]);
+    create_directories("summary");
+    auto archive=supply();
+    vector<path> live,model;
+    for (auto& f:directory_iterator("model")) if (f.is_directory()) {
+        auto k=f.path().filename().string();
+        if (exists(f.path()/"0.inputs.tsv")) live.push_back(f.path());
+        else if (k.starts_with("phase-") || k.starts_with("prefill-") || k.starts_with("noise-"))
+            model.push_back(f.path());
+    }
+    sort(live.begin(),live.end());
+    sort(model.begin(),model.end());
+    phases(archive,model);
+    streams(archive,live);
+} catch (const exception& e) {
+    cerr<<e.what()<<'\n';
+    return 1;
+}
