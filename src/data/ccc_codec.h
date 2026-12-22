@@ -1,0 +1,66 @@
+#pragma once
+#include "ccc_reader.h"
+#include "enclosure_declaration.h"
+
+namespace ccc {
+using Ids=std::span<const Word>;
+using enclosure::Bytes;
+using enclosure::View;
+using enclosure::Parsed;
+using enclosure::Session;
+using enclosure::U;
+
+// All offsets are exclusive token positions. A cut after a layer is a
+// prefix of the original spelling, not a new complete publication.
+struct Layer {
+    U depth,first,stop,start,values,end,sites,occupied,forced;
+};
+struct Accounting {
+    U expanded=0,controls=0,header_support=0,header_values=0,compounds=0;
+    std::vector<Layer> layers;
+};
+
+class Codec {
+    struct Model;
+    std::shared_ptr<const Model> model;
+public:
+    // "-" is the same alphabet restricted to the 256 byte atoms.
+    explicit Codec(const Bytes& ccv);
+    U size() const;
+    View word(Word id) const;
+    Words flat(View raw) const;
+    Bytes expand(Ids ids) const;
+    // Consume the acquisition product, including the header it declares.
+    Tape encode(Parsed doc,Accounting* account=nullptr,bool staged=true) const;
+    Parsed decode(Ids ids) const;
+};
+
+// The unmarked CCV1 receiver. Push needs neither the kind nor a cue
+// announcing a leaf. The only persistent input is the shared dictionary.
+// Object identity matters because the suspended coroutine refers to io.
+class Receiver {
+    const Codec& codec;
+    Session io{false,false};
+    std::optional<Parsed> doc;
+    Words history;
+    bool released=false;
+    void advance(View wire);
+    void start_body();
+public:
+    explicit Receiver(const Codec& model);
+    Receiver(Receiver&&)=delete;
+    Receiver(const Receiver&)=delete;
+    bool done() const {return doc.has_value() && io.ready();}
+    U bytes() const {return io.octets;}
+    Word scope() const;
+    void push(Word id);
+    void feed(Ids ids);
+    // A numerical view of completed layers. Unread sections have their
+    // inherited baseline only in this view. The open receiver stays open.
+    Parsed view() const;
+    bool at_layer() const;
+    U layers() const;
+    // Strict close verifies the actual ID path against the parsed product.
+    Parsed finish(Accounting* account=nullptr);
+};
+} // namespace ccc

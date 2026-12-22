@@ -26,3 +26,4 @@ link_reader() {
 }
 link_reader ccc_service
 link_reader ccc_prefetch "$root/src/data/ccc_prefetch.cc"
+link_reader ccc_codec "$root/src/data/ccc_codec.cc"

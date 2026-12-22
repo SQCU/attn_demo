@@ -1,0 +1,109 @@
+// File boundaries are for the transport. CL3 itself determines the end
+// of the declaration, each sparse layer and the complete publication.
+#include "ccc_catalog.h"
+#include "ccc_codec.h"
+#include "enclosure_restore.h"
+#include <iostream>
+
+namespace {
+using namespace ccc;
+Bytes read(const char* name) {
+    std::ifstream f(name,std::ios::binary|std::ios::ate);
+    if (!f) throw std::invalid_argument("cannot open input");
+    Bytes bytes(f.tellg(),0);
+    f.seekg(0);
+    if (!f.read(bytes.data(),bytes.size())) throw std::runtime_error("short input");
+    return bytes;
+}
+void write(const char* name,const void* p,size_t n) {
+    std::ofstream f(name,std::ios::binary);
+    if (!f.write(static_cast<const char*>(p),n) || !f.flush()) throw std::runtime_error("short output");
+}
+void report(const Accounting& info) {
+    std::cout<<"expanded_bytes\theader_support\theader_values\tcontrols\tcompounds\n"
+             <<info.expanded<<'\t'<<info.header_support<<'\t'<<info.header_values<<'\t'
+             <<info.controls<<'\t'<<info.compounds<<"\n"
+             <<"depth\tsection_start\tsection_stop\tstart\tvalues\tstop\tsites\toccupied\tforced\n";
+    for (auto& l:info.layers)
+        std::cout<<l.depth<<'\t'<<l.first<<'\t'<<l.stop<<'\t'<<l.start<<'\t'<<l.values<<'\t'
+                 <<l.end<<'\t'<<l.sites<<'\t'<<l.occupied<<'\t'<<l.forced<<'\n';
+}
+}
+
+int main(int argc,char** argv) try {
+    using namespace ccc;
+    if (argc<5) throw std::invalid_argument(
+        "ccc_codec flat|unflat|encode|decode|live|prefix DICT|- INPUT OUTPUT [KIND [parameters]]\n"
+        "Little-endian uint32 IDs. Use - for the input of live or prefix to read stdin.\n"
+        "Encoder parameters: stack STRIDE, llvm-bc CHART, image W H, video W H FRAMES FPS HZ,\n"
+        "pcm CHANNELS BITS HZ, or any custom span label followed by a partition TSV.");
+    View op=argv[1];
+    Codec codec(argv[2]);
+    enclosure::configure_spectral_workers();
+    Accounting accounting;
+    if (op=="encode" || op=="flat") {
+        auto src=read(argv[3]);
+        Words ids;
+        if (op=="flat") ids=codec.flat(src);
+        else {
+            if (argc<6) throw std::invalid_argument("declare a source kind");
+            Member m;
+            m.size=src.size();
+            View kind=argv[5];
+            auto take=[&](int i) {
+                if (argc<=i) throw std::invalid_argument("missing source parameter");
+                return natural(argv[i]);
+            };
+            if (kind=="stack") m.stride=take(6);
+            else if (kind=="image" || kind=="video" || kind=="motion") {
+                m.width=take(6);m.height=take(7);
+                if (kind!="image") {m.frames=take(8);m.fps=take(9);m.rate=take(10);}
+            } else if (kind=="pcm") {m.channels=take(6);m.bits=take(7);m.rate=take(8);}
+            else if (argc==7) m.chart(argv[6]);
+            ids=codec.encode(m.parse(kind,src,{}),&accounting).ids;
+            report(accounting);
+        }
+        std::vector<uint32_t> words(ids.begin(),ids.end());
+        write(argv[4],words.data(),words.size()*sizeof(uint32_t));
+    } else {
+        if (argc!=5) throw std::invalid_argument("decoder takes only dictionary and ID file");
+        std::ifstream file;
+        if (View(argv[3])!="-") {
+            file.open(argv[3],std::ios::binary);
+            if (!file) throw std::invalid_argument("cannot open ID input");
+        }
+        auto& input=file.is_open()?static_cast<std::istream&>(file):std::cin;
+        const bool live=op=="live" || op=="prefix";
+        Receiver cursor(codec);
+        Words ids;
+        uint32_t v;
+        while (input.read(reinterpret_cast<char*>(&v),sizeof(v))) {
+            if (v>=codec.size()) throw std::invalid_argument("unknown ID");
+            if (live) cursor.push(Word(v));
+            else ids.push_back(Word(v));
+        }
+        if (!input.eof() || input.gcount()) throw std::invalid_argument("partial ID");
+        Bytes data;
+        if (op=="unflat") {
+            data=codec.expand(ids);
+            if (codec.flat(data)!=ids) throw std::invalid_argument("noncanonical flat spelling");
+        } else {
+            if (op=="decode") cursor.feed(ids);
+            else if (!live) throw std::invalid_argument("unknown command");
+            if (op=="prefix" && !cursor.done()) {
+                auto view=cursor.view();
+                data=enclosure::restore_source(view);
+                std::cout<<"completed_layers\t"<<cursor.layers()<<'\n';
+            } else {
+                auto doc=cursor.finish(&accounting);
+                data=enclosure::restore_source(doc);
+                report(accounting);
+            }
+        }
+        write(argv[4],data.data(),data.size());
+    }
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}

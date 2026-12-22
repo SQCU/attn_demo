@@ -1,0 +1,132 @@
+#include "ccc_codec.h"
+#include "ccc_spelling.h"
+
+namespace ccc {
+struct Codec::Model {
+    std::unique_ptr<Pieces> pieces;
+    explicit Model(const Bytes& file):pieces(dictionary(file)) {}
+};
+Codec::Codec(const Bytes& ccv):model(std::make_shared<Model>(ccv)) {}
+U Codec::size() const {return model->pieces->size();}
+View Codec::word(Word id) const {return model->pieces->word(id);}
+
+Words Codec::flat(View raw) const {
+    auto ids=model->pieces->encode(raw);
+    return {ids.begin(),ids.end()};
+}
+Bytes Codec::expand(Ids ids) const {
+    if (ids.empty()) return {};
+    View src(reinterpret_cast<const char*>(ids.data()),ids.size_bytes());
+    Bytes result(model->pieces->expanded_length<Word>(src),0);
+    model->pieces->expand<Word>(result.data(),src);
+    return result;
+}
+namespace {
+void count_layers(const Parsed& doc,const Session& io,const Spelling& jobs,U controls,Accounting& out) {
+    out={io.octets,controls,io.meta_end,io.stages.front()[2]-io.meta_end};
+    U saved=0;
+    auto next=jobs.jobs.begin();
+    for (auto [a,b,start,values,end]:io.stages) {
+        Layer layer{a<b?doc.chart.sections[a].depth:0,a,b,start-saved,values-saved};
+        for (U j=a;j<b;++j) {
+            auto [n,p,m,kind,depth]=io.shape[j];
+            layer.sites+=n;
+            layer.occupied+=io.masks[j].size;
+            if (!kind && p+m==1) layer.forced+=io.masks[j].size;
+        }
+        for (;next!=jobs.jobs.end();++next) {
+            if (next->controls) continue;
+            if (next->owner>=b) break;
+            saved+=next->input.size()-next->size();
+            for (auto id:next->ids) out.compounds+=id>=256;
+        }
+        layer.end=end-saved;
+        out.layers.push_back(layer);
+    }
+}
+} // namespace
+Tape Codec::encode(Parsed doc,Accounting* account,bool staged) const {
+    Session io(true,true);
+    io.staged=staged;
+    doc.encode(io);
+    Spelling jobs;
+    jobs.prepare<Word>(*model->pieces,io,{},false,1,0,io.wire);
+    Tape result;
+    auto [controls,motion]=place(jobs,io,doc,result,true);
+    if (account) count_layers(doc,io,jobs,controls,*account);
+    return result;
+}
+Parsed Codec::decode(Ids ids) const {
+    Receiver cursor(*this);
+    cursor.feed(ids);
+    return cursor.finish();
+}
+Receiver::Receiver(const Codec& model):codec(model) {
+    io.run(io.envelope(true,false));
+}
+void Receiver::start_body() {
+    if (io.version!=3) throw std::invalid_argument("expected CL3");
+    doc.emplace(std::move(io.fields));
+    io.shape=doc->chart.shape;
+    io.run(io.body());
+}
+Word Receiver::scope() const {
+    if (released || done()) throw std::invalid_argument("no remaining question");
+    View role(io.scope);
+    if (!doc) return role=="header" && io.owner!=Session::none ? 1:0;
+    if (role!="value") return 2;
+    return doc->chart.sections.at(io.owner).scope;
+}
+void Receiver::advance(View bytes) {
+    auto rest=enclosure::octet_view(bytes);
+    if (!doc) {
+        rest=rest.subspan(io.read(rest));
+        if (!io.ready()) return;
+        start_body();
+    }
+    if (io.read(rest)!=rest.size()) throw std::invalid_argument("extra data after publication");
+}
+void Receiver::push(Word id) {
+    if (released || done()) throw std::invalid_argument("ID after publication");
+    auto piece=codec.word(id);
+    if (id<256) advance(piece);
+    else {
+        if (!doc || View(io.scope)!="value") throw std::invalid_argument("compound in control");
+        auto next=io.published.size();
+        advance(piece);
+        if (io.published.size()>next && io.published[next].second!=io.octets)
+            throw std::invalid_argument("compound crossed a section");
+    }
+    history.push_back(id);
+}
+void Receiver::feed(Ids ids) {
+    if (released) throw std::invalid_argument("closed receiver");
+    advance(codec.expand(ids));
+    history.insert(history.end(),ids.begin(),ids.end());
+}
+U Receiver::layers() const {
+    return io.stages.size()-(!io.stages.empty() && !io.stages.back()[4]);
+}
+bool Receiver::at_layer() const {
+    auto n=layers();
+    return !released && n && io.stages[n-1][4]==io.octets;
+}
+Parsed Receiver::view() const {
+    if (!at_layer() || (!io.staged && !done())) throw std::invalid_argument("cut inside a layer");
+    auto projection=*doc;
+    auto stop=io.stages[layers()-1][1];
+    projection.body.assign(io.rows.begin(),io.rows.begin()+stop);
+    projection.body.resize(io.shape.size(),std::make_shared<enclosure::Relation>());
+    return projection;
+}
+Parsed Receiver::finish(Accounting* account) {
+    if (released || !done()) throw std::invalid_argument("need a complete publication");
+    released=true;
+    doc->body=std::move(io.rows);
+    // Compare all controls and all IDs, including the tie-breaking choice.
+    // Never substitute the canonical IDs for the sampled sequence.
+    auto proof=codec.encode(*doc,account,io.staged);
+    if (proof.ids!=history) throw std::invalid_argument("noncanonical CCC spelling");
+    return std::move(*doc);
+}
+} // namespace ccc
