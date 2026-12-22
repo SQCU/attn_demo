@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the pinned FFmpeg H.262 syntax reader, without a CLI, networking,
+# Build the pinned FFmpeg MPEG-1/2 and Layer II tables, without a CLI, networking,
 # input protocols, device drivers, filters or hardware codecs.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,7 +11,7 @@ cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/attn-demo-mpeg
 mkdir -p "$cache"
 tgz="$cache/ffmpeg-$tag.tar.xz"
 hash=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
-key=$(shasum -a 256 "$root/src/data/ffmpeg_syntax.patch" | cut -c1-16)
+key=$(cat "$0" "$root/src/data/ffmpeg_syntax.patch" | shasum -a 256 | cut -c1-16)
 ff="$cache/$tag-$key-$(uname -m)"
 if [ ! -f "$ff/complete" ]; then
     build=$(mktemp -d "$cache/build.XXXXXX")
@@ -27,7 +27,7 @@ if [ ! -f "$ff/complete" ]; then
     ./configure --disable-everything --disable-autodetect --disable-doc --disable-network \
         --disable-programs --disable-avdevice --disable-avformat --disable-avfilter \
         --disable-swscale --disable-swresample --disable-pthreads --disable-debug \
-        --disable-asm --enable-pic --enable-decoder=mpeg2video --enable-parser=mpegvideo
+        --disable-asm --enable-pic --enable-decoder=mpeg1video,mpeg2video,mp2 --enable-parser=mpegvideo
     make -j "${JOBS:-6}" libavcodec/libavcodec.a libavutil/libavutil.a
     touch complete
     cd "$build"
