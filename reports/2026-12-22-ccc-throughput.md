@@ -88,6 +88,11 @@ The output boundary has its own byte rate. At 100,000 targets/s a packed 16-bit 
 
 ### What changes when a document is opened for one draw?
 
+The [replayable prefetch measurements](2026-12-22-ccc-prefetch.md) keep
+the independent draws fixed. They separate a continuous prefill from a
+forward burst followed by backward, and measure how far a reader needs
+to look ahead to reuse physical work when a file recurs.
+
 As a stress case, read and tokenize each source and take exactly one 1,024-target window. Keep the full corpus available. This measures the cost of repeatedly returning to source bytes without reusing the rest of an already prepared tape. The last column shows the smallest number of 1,024-target windows per document that covers the **prefill** rate when charged the slowest measured full-pass service time. For that column solve $\sum_j \min(kT,n_j-1)\ge R_{\rm prefill}\max s_i$ for the smallest integer $k$.
 
 | Source | GB/update | Required MB/s during training | Required MB/s during prefill | One-window supply MB/s | Windows for prefill |
@@ -118,7 +123,7 @@ The entries below are measured targets/s, computed as total delivered targets ov
 
 For MPEG, the source-rate requirement at 300,000 targets/s falls from 836.2 MB/s at one window per read to 418.1 MB/s at two and 278.7 MB/s at three. Observed input throughput was 408.8, 405.7 and 404.2 MB/s respectively. Even the fastest two-window pass missed the target at 297,084 targets/s. The slowest three-window pass supplied 433,671 targets/s. The implied mean service time for 4,244,480 targets with three-window reads is 9.76 s against 14.15 s available.
 
-The additional [interval receipts][spans] match the original inputs and complete tape identities for all 5,120 document and read-size pairs. Each measured output matched its own audited slice, including its scope addresses. This gain requires a sampling policy that can use adjacent windows. If each context must come from an independently chosen file, retain the one-window requirement.
+The additional [interval receipts][spans] match the original inputs and complete tape identities for all 5,120 document and read-size pairs. Each measured output matched its own audited slice, including its scope addresses. This gain requires a sampling policy that can use adjacent windows. With independent draws the one-window price applies when each draw requires a separate parse. Pending draws of different offsets in the same immutable file can also [share a parse](2026-12-22-ccc-prefetch.md#when-a-longer-lookahead-reduces-the-work).
 
 ### Mixtures
 

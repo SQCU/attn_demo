@@ -10,6 +10,11 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q37 · Replayable prefetch](../reports/2026-12-22-ccc-prefetch.md) compares
+double buffering, scheduling a finite forward burst, and sharing one parse
+among independent window draws. The [page clocks](../cmux-assets/main/closure-atlas/ccc/prefetch/index.html)
+show how advance notice changes readiness at a fixed draw sequence.
+
 [Q36 · Batch supply and critical batch size](../reports/2026-12-22-ccc-throughput.md)
 derives the required source bytes per second from a counterfactual compute
 budget, a normalized context and measured CCC MinGram yields. It separates

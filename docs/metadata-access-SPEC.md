@@ -323,6 +323,6 @@ measurements and conditional results independently.
 
 ## Q37 · Replayable prefetch and buffering depth
 
-22 December 2026, Pacific time · [Source and deadline calculation](../reports/2026-12-22-ccc-throughput.md)
+22 December 2026, Pacific time · [Replay, queue depths and measurements](../reports/2026-12-22-ccc-prefetch.md)
 
 > "Reading an entire fresh MPEG document for every context changes the result substantially." double buffering? k-deep buffering? explicit prng replayable ergo non-synchronous k-deep prefetching and buffering? tokenizer-performance-regulated variable k-deep prefetching and buffering?
