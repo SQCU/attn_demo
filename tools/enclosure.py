@@ -4,9 +4,9 @@ from contextlib import nullcontext
 from pathlib import Path
 import sys
 
-from src.data.header import (coefficient_events, deserialize_many, frame_parts,
+from src.data.header import (CCC, LeafTokenizer, coefficient_events, deserialize_many, frame_parts,
                              parse_frames, serialize_many, decode_tokens, engram_keys,
-                             file_prefix, file_reader)
+                             file_prefix, file_reader, land_leaf, leaf_spans, train_leaf)
 
 
 def load(path):
@@ -18,6 +18,33 @@ def save(path, data):
         sys.stdout.buffer.write(data)
     else:
         Path(path).write_bytes(data)
+
+
+class LeafCorpus:
+    """Replay sealed value spans from CL3 records with bounded working space."""
+    def __init__(self,paths):
+        self.paths = paths
+
+    def __iter__(self):
+        for path in self.paths:
+            data = path.read_bytes()
+            reader = file_reader(retain=False).read(data)
+            reader.complete()
+            for _,a,b,_ in leaf_spans(reader):
+                yield data[a:b]
+
+
+def vocabulary(args):
+    if args.method in ("land","land47"):
+        model = land_leaf("3.0" if args.method=="land" else "4.7")
+    else:
+        if not args.records or args.size is None:
+            raise SystemExit("supply --size and training CL3 records")
+        model = train_leaf(args.method,LeafCorpus(args.records),size=args.size,
+                           overshoot=args.overshoot)
+    with args.output.open("wb") as f:
+        model.save(f)
+    print(f"{model.method} {len(model)} symbols, including literal bytes",file=sys.stderr)
 
 
 def summary(doc, encoded):
@@ -118,10 +145,17 @@ def describe_prefix(reader):
 def main():
     cli = ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(required=True,dest="action")
+    vocab = cmd.add_parser("vocabulary",help="train on value sections or import a measured dictionary")
+    vocab.add_argument("method",choices=("mingram","pathpiece","land","land47"))
+    vocab.add_argument("output",type=Path)
+    vocab.add_argument("records",type=Path,nargs="*")
+    vocab.add_argument("--size",type=int)
+    vocab.add_argument("--overshoot",type=float)
     enc = cmd.add_parser("encode")
     enc.add_argument("kind")
     enc.add_argument("source")
     enc.add_argument("output")
+    enc.add_argument("--leaf",type=Path,help="CCC vocabulary, output is packed uint32 IDs")
     enc.add_argument("--disclosure",choices=("staged","whole"),default="staged",
                      help="publish support per joint level or for the whole record")
     for action in ("pack","unpack"):
@@ -133,6 +167,7 @@ def main():
     for action in ("decode","project","inspect"):
         p = cmd.add_parser(action)
         p.add_argument("source")
+        p.add_argument("--leaf",type=Path,help="CCC vocabulary for packed uint32 IDs")
         if action!="inspect":
             p.add_argument("output")
             if action=="decode":
@@ -150,6 +185,12 @@ def main():
     prefix.add_argument("--key",help="read completed intervals for this UTF-8 key from a stream prefix")
     prefix.add_argument("output",nargs="?",help="write the inherited field or display JPEG")
     args = cli.parse_args()
+    if args.action=="vocabulary":
+        return vocabulary(args)
+    ccc = CCC()
+    if getattr(args,"leaf",None):
+        with args.leaf.open("rb") as f:
+            ccc = CCC(LeafTokenizer.load(f))
     if args.action in ("pack","unpack"):
         return transcode(args)
     if args.action=="prefix" and args.key is not None:
@@ -186,7 +227,10 @@ def main():
         doc = doc._replace(disclosure=args.disclosure)
         encoded = doc.encode()
         summary(doc,encoded)
-        save(args.output,encoded.wire)
+        ids = ccc.pack(encoded)
+        if args.leaf:
+            print(f"{len(ids)} CCC IDs",file=sys.stderr)
+        save(args.output,ids)
         return
     if args.action=="prefix":
         reader = file_reader(retain=False).read(data)
@@ -197,6 +241,8 @@ def main():
             doc = view.baseline()
             save(args.output,render(doc,doc.kind=="jpeg"))
         return
+    if args.leaf:
+        data = ccc.unpack(memoryview(data).cast("I")).wire
     if args.action in ("decode","project"):
         doc = decode_tokens(data)
         if beam:=request(args):
@@ -205,7 +251,7 @@ def main():
         if args.through is not None or args.family:
             doc = doc.select(through=args.through,families=args.family)
         if args.action=="project":
-            save(args.output,doc.encode().wire)
+            save(args.output,ccc.encode(doc))
         elif args.spans:
             from src.data.header import restore_spans
             save(args.output,restore_spans(doc))
