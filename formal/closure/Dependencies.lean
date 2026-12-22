@@ -100,3 +100,5 @@ open Closure
 #print axioms Normal.local_global
 #print axioms Normal.reversal
 #print axioms Normal.reemit
+#print axioms Normal.real_choice
+#print axioms Normal.local_prefix

@@ -77,14 +77,14 @@ theorem field_spell (m : Format) {n : Nat} (i : Fin n) :
     exact (bounded_eq ⟨lo+i.val,by omega,by omega,rfl⟩).symm
   | rank lo =>
     by_cases one : n=1
-    · rw [put,send,if_pos one,show lo+n-1=lo by omega]
+    · rw [put,send,ite_eq_left one,show lo+n-1=lo by omega]
       cases digits (lo+i.val) <;> simp [bounded,spell]
     · rw [naturals (lo:=lo) pos (fun _ => by simp [send,one])]
       simp only [put,send,one,↓reduceIte]
       exact (bounded_eq ⟨lo+i.val,by omega,by omega,rfl⟩).symm
   | octet lo =>
     by_cases one : n=1
-    · rw [put,if_pos one]
+    · rw [put,ite_eq_left one]
       apply sole_word (r:=field (.octet lo) n) ⟨i,rfl⟩
       rintro _ ⟨j,rfl⟩
       rw [show j=i from Fin.ext (by omega)]
@@ -197,5 +197,24 @@ theorem reemit {xs : List (Fact L)} {w v : Tape} (h : Live p) :
     exact ⟨_,(local_global h).mpr ⟨a,d,rfl⟩,(path_iff.mp path).2⟩
   · rintro ⟨b,e,rfl⟩
     exact (reversal h e).mpr ⟨rfl,rfl⟩
+
+/-- Every emitted octet can be changed at this very prefix, with some
+possibly different legal continuation. Framing is outside the dialogue. -/
+theorem real_choice {xs : List (Fact L)} {a b t} (h : Live p)
+    (e : Emits p xs (a ++ b::t)) :
+    ∃ c u ys, c ≠ b ∧ Emits p ys (a ++ c::u) := by
+  obtain ⟨w,d,eq⟩ := (local_global h).mp e
+  obtain ⟨c,u,ne,v,⟨ys,g⟩,same⟩ :=
+    branches (language p) a b t ⟨w,⟨xs,d⟩,eq.symm⟩
+  exact ⟨c,u,ys,ne,(local_global h).mpr ⟨v,g,same.symm⟩⟩
+
+/-- A cut through a digit, including an inferred digit, has exactly the
+residual continuations obtained by restricting the reference language. -/
+theorem local_prefix {x a b : Tape} {xs : List (Fact L)}
+    (h : Live p) (viable : language p (x ++ a)) :
+    Emits p xs (spell (language p) x ++ b) ↔
+    ∃ t, residual p x xs t ∧ spell (fun w => language p (x ++ w)) t = b := by
+  rw [← trace_prefix viable,reemit h]
+  simp
 
 end Closure.Normal
