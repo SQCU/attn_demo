@@ -106,10 +106,10 @@ theorem cut {qs ps : List Tape} {x y : Tape}
       refine ⟨[x],z::ps,by simp,rfl,?_,?_,by simp [Nat.add_comm]⟩
       · intro t ht
         obtain rfl := List.mem_singleton.mp ht
-        exact fun w sub => a w (sub.trans (List.prefix_append x z).isInfix)
+        exact fun w sub => a w (sub.trans (List.prefix_append _ z).isInfix)
       · intro t ht
         rcases List.mem_cons.mp ht with rfl | ht
-        · exact fun w sub => a w (sub.trans (List.suffix_append x z).isInfix)
+        · exact fun w sub => a w (sub.trans (List.suffix_append x _).isInfix)
         · exact b t ht
 
 abbrev Triple := Nat × Nat × Nat
@@ -172,7 +172,7 @@ theorem phase_count (qs : List Tape) :
   induction qs with
   | nil => simp
   | cons q qs ih =>
-    have h : (phases q).length ≤ 4 := by unfold phases; split <;> decide
+    have h : (phases q).length ≤ 4 := by unfold phases; split <;> simp
     rw [List.flatMap_cons,List.length_append,List.length_cons]
     omega
 
