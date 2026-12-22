@@ -11,7 +11,7 @@ from itertools import product
 from pathlib import Path
 
 from src.data.header import (
-    Axis, Description, Product, ReleaseReader, ReleaseWriter, decode_tokens,
+    Axis, Description, Product, ReleaseReader, ReleaseWriter, SparseBytes, decode_tokens,
     file_prefix, file_reader, frame_parts, parse_frames, serialize, sparse_rows,
 )
 from .continuations import occupancy
@@ -225,6 +225,82 @@ def ranks(ref,out):
             ledger.writerow((mode,upper,len(forms),int(len(forms)==upper+1),*totals,pending))
 
 
+def metadata(meter,out):
+    """Distinguish a changed value, extent and storage kind under one prior.
+    The count column records a real suspension, independently of its answer.
+    """
+    empty = SparseBytes(1,sparse_rows())
+    indexed = SparseBytes(1,sparse_rows(pairs(((0,87),))))
+    n = (1<<63)-1
+    sparse = SparseBytes(n,sparse_rows(pairs(((n-1,-1),))))
+    with (out/"metadata.tsv").open("w") as f:
+        ledger = table(f,"transition edits countDigits countChoices supportHex xorHex "
+                         "unofferedErrors inverseErrors replayErrors")
+        for name,before,after in (
+            ("V-W",b"V",b"W"),("V-U",b"V",b"U"),("clear",b"V",b"\0"),
+            ("extend",b"V",b"V\0"),("truncate",b"V",b""),("type",b"V",empty),
+            ("indexed-set",empty,indexed),("indexed-clear",indexed,empty),
+            ("indexed-last",empty,sparse),("indexed-revert",sparse,SparseBytes(n,sparse_rows())),
+        ):
+            base,target = (meter._replace(layout=(x,),disclosure="staged") for x in (before,after))
+            tx,rx,replay = ReleaseWriter(),ReleaseReader(),ReleaseWriter()
+            old, = rx.read(tx.publish(base).wire)
+            replay.publish(old)
+            pub = tx.publish(target)
+            reader = rx.current
+            counts = []
+            unoffered = 0
+            for b in pub.wire[:pub.header_end]:
+                q = reader.question
+                if (q.scope,q.owner,q.operation)==("edits",4,"count"):
+                    counts.append(len(reader.next_bytes))
+                unoffered += b not in reader.next_bytes
+                list(rx.read(bytes((b,))))
+            support = reader.metadata_support_end
+            edits = sum(stop-first for _,_,_,runs in reader.metadata_runs() for first,stop in runs)
+            recovered, = rx.read(pub.wire[pub.header_end:])
+            repeated = replay.publish(recovered)
+            end = tx.finish()
+            list(rx.read(end.wire))
+            ledger.writerow((name,edits,len(counts),",".join(map(str,counts)) or "-",
+                             pub.wire[1:support].hex(),pub.wire[support:pub.header_end].hex() or "-",
+                             unoffered,int(recovered!=target or not rx.closed),
+                             int(repeated!=pub or replay.finish()!=end)))
+
+
+def intervals(out):
+    """The same forced last digit can occur in a count, gap, or run length.
+    Follow each by a distinct public section so overconsumption is observable.
+    """
+    with (out/"intervals.tsv").open("w") as f:
+        ledger = table(f,"operation extent sites supportHex followingHex questions "
+                         "unofferedErrors cutErrors inverseErrors replayErrors")
+        for label,n,sites in (
+            ("count",128,range(128)),("gap",129,[128]),("length",130,range(129)),
+            ("far",2**63-1,[2**63-2]),("empty",1,[]),
+        ):
+            p = Product("front",(Axis.fixed("ordinal",n),),1,("present",),(1,0))
+            q = Product("tail",(Axis.fixed("site",1),),1,("v",),(9,0),requires=(0,))
+            rows = sparse_rows(pairs((i,1) for i in sites)),sparse_rows(pairs(((0,9),)))
+            doc = Description("interval",(),(),(p,q),rows)
+            tx = doc.encode()
+            stage,tail = tx.stages
+            tape = tx.wire
+            rx = file_reader().read(tape[:stage.start])
+            questions = []
+            unoffered = 0
+            for b in tape[stage.start:stage.end]:
+                questions.append(f"{rx.question.operation}.{rx.question.digit}")
+                unoffered += b not in rx.next_bytes
+                rx.read(bytes((b,)))
+            cut = file_prefix(rx)
+            early = cut.visible!=rows[:1] or rx.known_sections!=1 or cut.sealed
+            recovered = rx.read(tape[tail.start:]).complete()
+            ledger.writerow((label,n,len(sites),tape[stage.start:stage.end].hex(),
+                             tape[tail.start:].hex(),",".join(questions),unoffered,int(early),
+                             int(recovered!=doc),int(serialize(recovered)!=tape)))
+
+
 def publish(src,atlas,out):
     out.mkdir(parents=True,exist_ok=True)
     ref = reference(atlas)
@@ -234,6 +310,8 @@ def publish(src,atlas,out):
     witnesses(out,programs,meter,ref)
     divergence(src,programs,out)
     ranks(ref,out)
+    metadata(meter,out)
+    intervals(out)
     with ((out/"inverse.tsv").open("w") as f,(out/"partitions.tsv").open("w") as g,
           (out/"residuals.tsv").open("w") as h):
         observed = table(f,"chart mode observations headers parseErrors spellingErrors inverseErrors "
