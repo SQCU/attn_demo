@@ -235,6 +235,132 @@ pipeline. For example, a process retaining all parsed descriptions for
 one measurement window can put much more pressure on memory than one
 that releases each description as soon as the corresponding tape is ready.
 
+## Spending work only on outstanding decisions
+
+Suppose a stage has declared $k$ surviving sites in $N$ possibilities.
+Before a run, $b$ is the first admissible site, $r$ is the remaining
+occupied count and $f=N-b-r$ is the number of free sites. A maximal run
+$(s,c)$ can owe two decisions.
+
+- $g=s-b$ lies in $[0,f]$. Emit nothing when $f=0$.
+- When $g=f$, the suffix is forced. When $r=1$, the run length is forced.
+  Otherwise encode $c-1$ in $[0,r-1]$. If more sites remain, set
+  $b=s+c+1$ and $r\gets r-c$. The separator is already entailed.
+
+The number of maximal gaps determines work. A distance of a billion
+sites can require more digits per gap. It cannot cause a billion visits
+to missing values. A first pass over previously unknown raw bytes still
+has to discover the differences. The physical octets or a bitstream are
+real inputs, even when their parsed contribution will be void. When a
+parser supplies an already sparse relation, the writer starts at those
+survivors. See the [virtual insertion derivation](../docs/metadata-virtual-insertion.md)
+and [executable run algebra](../src/data/enclosure_changes.h).
+
+### How the same omission rule becomes parallel work
+
+For an occupied sequence $s_i$, all sites in one run have the same
+displacement $s_i-i$. This is monotone and its jumps are exactly the
+heads. A lane at a head knows $r=k-i$ without a scan over earlier run
+counts. It knows $b$ from the preceding occupied site plus two, or zero
+at the root. Seven binary probes of the displacement establish a short
+length when the site at distance 128 is outside the run. Work is assigned
+by the head. A workgroup edge never becomes a semantic boundary.
+
+An integer $x$ with upper bound $h$ can require an explicit digit at
+position $j>0$ only if the previous digits have not already forced its
+quotient. Write $m=128^j$. The remaining positive quotients after the
+lower digits start at 1, so the conditions for another explicit digit are
+
+$$
+x\ge m,\qquad h \ge (x\bmod m)+2m .
+$$
+
+For example, over $[0,255]$, the first byte `80` in hexadecimal fixes the
+quotient to 1. It already spells 128. A decoder consuming another byte
+here would steal a decision from a different site. [AIR](../tools/ccc_air.py)
+uses this condition for both gaps and ranks. A SIMD group prefix sum
+locates each emitted string within one bounded fragment. A gap requiring
+more than three digits, a run longer than 128 or more than 64 support
+bytes in a group can send its support through the general run writer.
+Quantization, dictionary size and available workgroup width have no say
+in the canonical order.
+
+On input, for 16 terminal pairs $(g_i,e_i)$ with all high bits clear,
+let $A=\sum_i(g_i+1)$ and $B=\sum_i(e_i+1)$. When $A\le f$ and $B<r$,
+nonnegative costs imply every intermediate gap and length really was
+owed. The strict inequality leaves at least one occupied site after
+the batch. Keep the 32 input bytes until the value walk. If the proof
+fails, resume the ordinary bounded reader at that position. This works
+for octet columns as well as signed coordinates. In particular there is
+no reconstructed Boolean plane between a sequence of terminal pairs and
+a sequence of present values.
+
+### Placement of transforms
+
+- [JPEG](../src/data/jpeg_fields.cc) consumes quantized coefficients
+  from the selected scan. A sequential block can pass a transient
+  occupancy word and its occupied coefficients directly to the declared
+  spectral sections. The scan reader uses a 12-bit lookup for complete
+  short codewords, the writer builds a small run/level table from the
+  source Huffman table. Progressive scans can depend on earlier levels
+  in the same block and retain that state. [Mixed scan receipts][scanmix-tapes]
+  cover the separate scan cohort.
+- [MPEG](../src/data/mpeg_syntax.cc) reads the physical frequency index
+  when decoding the run. Only exceptional escapes require a second look
+  at the scan to decide whether spelling the original level would have
+  been possible through a shorter entry. The bit writer carries the
+  partial byte in a register. It replaces that byte plus its uncommitted
+  successors on each deposit. Only the exact length is returned.
+- [PCM and motion](../src/data/enclosure_temporal.py) use the same time
+  lattice. A permutation of a full FFT's bins and channels commutes with
+  the linear fold applied to those bins across windows. The sparse walker
+  can therefore address the native FFT output through the declared
+  permutation. A ragged tail has its own valid rectangles. For short
+  motion windows through four observations, the [small DFTs](../src/data/enclosure_short.h)
+  apply the same phase, normalized carrier and signed indices directly
+  to those rectangles. Only the placement of scratch arrays changed.
+- [LLVM and stack data](../src/data/enclosure_module.cc) use byte
+  intervals. The former takes the backend chart as supplied. Successive
+  snapshots inherit a byte from the same lane of the preceding record,
+  so changing a byte from one to zero produces an explicit residual.
+  Maximal changed intervals enter the column at discovery time. The
+  requested conventional output is the only place the inverse has to
+  materialize the inherited records.
+
+## Which changes affected the complete queue?
+
+Each of the following is a full 1,024-document attribution, including
+the conventional inverse. CPU seconds below refer to the named callback
+summed over workers, independent of wall time. Each row uses the same
+document set before and after. Several of the intermediate commits
+include changes to more than one operation. These comparisons locate
+the work and do not isolate every instruction.
+
+| Work and placement | Earlier | Later | Observed change |
+|---|---|---|---|
+| RGB and PCM, m6v1/4/10 | [before native spatial][videoFlow4] | [native spatial][videoFlow6] | 26.71 → 15.72 s wall |
+| Same | [native spatial][videoFlow6] | [short chirplets][videoFlow7] | 15.72 → 9.07 s wall |
+| Same | [32 MiB strips][videoFlow8] | [4 MiB and sparse merge][videoFlow9] | 8.64 → 8.43 s wall, 64.94 → 57.96 CPU s |
+| WAVE, m6v6/12 | [permuted FFT][pcm0] | [native FFT order][pcm1] | 4.34 → 3.78 s wall |
+| MPEG, m6v1/4/10 | [physical coordinates][freq0] | [native compiler target][freq1] | 8.33 → 8.34 s wall, indistinguishable here |
+| Same | [ordinary bit flush][freq1] | [overlapping word deposits][freq2] | 25.40 → 22.26 CPU s in reconstruction |
+| Same | [one-digit gaps][freq2] | [multibyte gaps][gaps0] | 11.76 → 7.34 CPU s in CL3 body |
+| Same | [string appends][gaps0] | [bounded stores][gaps1] | 7.34 → 5.85 CPU s in CL3 body |
+| Stack, m6v2/6/11 | [separate runs][stackFlow4] | [compact replay][stackFlow6] | 0.65 → 0.28 CPU s in reconstruction |
+| LLVM, m6v2/6/11 | [before chart reuse][llvm-bcFlow4] | [chart reuse][llvm-bcFlow5] | 1.89 → 1.37 s wall |
+| Same | [chart reuse][llvm-bcFlow5] | [compact replay][llvm-bcFlow6] | 1.37 → 1.33 s wall |
+
+The [native stack samples][hot0-calls] and [LLVM samples][hot1-calls]
+record three seconds of collapsed leaf counts at a requested 1 ms
+interval during a subsequent full queue, after at least one measured
+pass. These include blocked system threads. They are neither CPU cycle
+counts nor percentages of application work. Sampling can slow the
+[instrumented runs][hot0]. The corresponding [LLVM runs][hot1] use
+the same method. JPEG scan parsing and Huffman writing, MPEG slice
+parsing and syntax packing, and the signed rank reader all appear in
+the active samples. These dependencies explain why a peak integer
+matrix product rate alone cannot predict these times.
+
 [text]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/text.tsv
 [text-tapes]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/text-tapes.tsv
 [jpeg]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/jpeg.tsv
@@ -274,3 +400,24 @@ that releases each description as soon as the corresponding tape is ready.
 [paired0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/paired0.tsv
 [duplex0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/duplex0.tsv
 [separate0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/separate0.tsv
+[videoFlow4]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/videoFlow4.tsv
+[videoFlow6]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/videoFlow6.tsv
+[videoFlow7]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/videoFlow7.tsv
+[videoFlow8]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/videoFlow8.tsv
+[videoFlow9]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/videoFlow9.tsv
+[pcm0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/pcm0.tsv
+[pcm1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/pcm1.tsv
+[freq0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/freq0.tsv
+[freq1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/freq1.tsv
+[freq2]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/freq2.tsv
+[gaps0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/gaps0.tsv
+[gaps1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/gaps1.tsv
+[stackFlow4]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/stackFlow4.tsv
+[stackFlow6]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/stackFlow6.tsv
+[llvm-bcFlow4]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/llvm-bcFlow4.tsv
+[llvm-bcFlow5]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/llvm-bcFlow5.tsv
+[llvm-bcFlow6]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/llvm-bcFlow6.tsv
+[hot0-calls]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/hot0-calls.tsv
+[hot1-calls]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/hot1-calls.tsv
+[hot0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/hot0.tsv
+[hot1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/hot1.tsv
