@@ -9,7 +9,8 @@ import sys
 from time import perf_counter_ns as now, process_time_ns
 from typing import NamedTuple
 
-from src.data.header import CCC, LeafTokenizer, read_spans
+from src.data.header import CCC, LeafTokenizer
+from .ccc_ingress import Stream, bind
 
 
 class Delivery(NamedTuple):
@@ -34,25 +35,13 @@ class Delivery(NamedTuple):
     ane_blocks: int
 
 
-def bind(folder,row):
-    # The input is a parseable with a declared chart. Only the forward
-    # half receives the chart. The inverse has just the token tape.
-    options = {}
-    if "chart" in row:
-        with (folder/row["chart"]).open() as f:
-            options["spans"] = tuple(read_spans(f))
-    if "stride" in row:
-        options["stride"] = int(row["stride"])
-    if "frames" in row:
-        options.update((k,int(row[k])) for k in ("width","height","fps","rate","frames"))
-        options.update(channels=2,bits=16)
-    return folder/row["file"],options
-
-
-def deliver(codec,item,kind):
+def deliver(codec,item,kind,stream=None):
+    if stream:
+        item,data,enter = item
     path,options = item
-    enter = now()
-    data = path.read_bytes()
+    if stream is None:
+        enter = now()
+        data = path.read_bytes()
     def receive(part):
         nonlocal first,prefix
         first = now()
@@ -71,7 +60,7 @@ def deliver(codec,item,kind):
     blocks = device.last if device else {}
     return Delivery(path.name,len(data),len(ids),memoryview(ids).itemsize,len(prefix),
                     enter,start,first,tape,done,int(prefix==ids[:len(prefix)]),
-                    int(restored==data),int(device is not None),*pack,
+                    int(stream.equal(data,restored) if stream else restored==data),int(device is not None),*pack,
                     blocks.get("gpu_blocks",0),blocks.get("ane_blocks",0))
 
 
@@ -102,13 +91,18 @@ def simultaneous(results):
     return both
 
 
-def observe(pool,files,kind):
+def observe(pool,files,kind,stream=None,pending=0):
     def process(codec,path):
-        return deliver(codec,path,kind)
+        return deliver(codec,path,kind,stream)
+    if stream:
+        stream.start(files)
     rows = [None]*len(files)
     cpu = process_time_ns()
     zero = now()
-    pool.consume(process,files,rows.__setitem__)
+    if stream:
+        pool.feed(process,stream.releases(files),rows.__setitem__,pending=pending)
+    else:
+        pool.consume(process,files,rows.__setitem__)
     wall = now()-zero
     cpu = process_time_ns()-cpu
     rows = [r._replace(**{name:getattr(r,name)-zero for name in
@@ -125,7 +119,7 @@ def observe(pool,files,kind):
     s = (*totals,rows[0].width,wall,cpu,min(r.first for r in rows),milestones(tape),
          min(r.done for r in rows),milestones(physical),max(r.done for r in rows),
          simultaneous(rows),getrusage(RUSAGE_SELF).ru_maxrss,*latency)
-    return s,rows
+    return s+(stream.summary(zero) if stream else ()),rows
 
 
 def main():
@@ -139,6 +133,10 @@ def main():
     cli.add_argument("--plans",nargs="+",required=True,help="requests x workers @ AIR channels")
     cli.add_argument("--rotate",type=int,default=0)
     cli.add_argument("--repeat",type=int,default=1)
+    cli.add_argument("--stream",type=Path,help="concatenated original files in manifest order")
+    cli.add_argument("--extent",type=int,default=8,help="target size in MiB, whole files")
+    cli.add_argument("--depth",type=int,default=12,help="concurrent extent requests")
+    cli.add_argument("--reuse",type=int,default=0,help="idle Metal cache in MiB")
     cli.add_argument("--telemetry",type=Path,help="matching hardware observations from local Mesh")
     args = cli.parse_args()
     if args.telemetry:
@@ -147,6 +145,8 @@ def main():
     with (args.corpus/"sources.tsv").open() as f:
         source = list(DictReader(f,delimiter="\t"))
     paths = [bind(args.corpus,r) for r in source]
+    stream = Stream(args.stream,source,args.extent<<20,args.depth,args.reuse<<20) if args.stream else None
+    fields = "extents allocated reused idle_bytes read_wait_ns last_arrival_ns".split() if stream else []
     distinct = len(set(r["source_sha256"] for r in source))
     minimum = min(int(r["physical_bytes"]) for r in source)
     leaf = LeafTokenizer()
@@ -159,7 +159,7 @@ def main():
                    "wall_ns cpu_ns first_ns tape_mib_ns first_done_ns done_mib_ns last_done_ns "
                    "overlap_ns peak_bytes").split()+
                   [f"{field}_p{p}_ns" for field in ("file","header","forward","inverse","round","queue")
-                   for p in (50,95,99)])
+                   for p in (50,95,99)]+fields)
     with args.trace.open("w") as f:
         trace = writer(f,delimiter="\t",lineterminator="\n")
         trace.writerow(("kind","method","plan","expand","trial",*Delivery._fields))
@@ -184,7 +184,7 @@ def main():
                     key = (args.kind,leaf.method,plan,expand,trial)
                     if args.telemetry:
                         counters.begin()
-                    values,rows = observe(pool,paths[pos:]+paths[:pos],args.kind)
+                    values,rows = observe(pool,paths[pos:]+paths[:pos],args.kind,stream,2*requests)
                     if args.telemetry:
                         counters.finish(key,values[12])
                     trace.writerows((*key,*r) for r in rows)

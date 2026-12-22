@@ -12,7 +12,7 @@ from time import monotonic, perf_counter_ns as now, process_time_ns, sleep
 import sys
 
 from src.data.header import CCC, FabricInput, FileInput, LeafTokenizer
-from .ccc_stream import arrivals, extents, members, windows
+from .ccc_ingress import arrivals, extents, members, windows
 
 
 def start(args,regions):

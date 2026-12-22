@@ -2,7 +2,7 @@
 from array import array
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from queue import SimpleQueue
+from queue import Queue, SimpleQueue
 from threading import local
 from typing import NamedTuple
 
@@ -120,17 +120,26 @@ class _ChannelPool(ThreadPoolExecutor):
     def submit(self,operation,/,*args,**kwargs):
         return super().submit(_dispatch,self._slot,operation,args,kwargs)
 
-    def feed(self,operation,arrivals,emit):
+    def feed(self,operation,arrivals,emit,*,pending=0):
         """Consume indexed items as their backing pages become available.
 
         The producer controls the window. No future or channel acquisition
         per document, and a worker never blocks on an unread file extent.
         """
-        ready = SimpleQueue()
+        ready = Queue(pending) if pending else SimpleQueue()
+        errors = deque()
         def drain(codec):
             while (item := ready.get()) is not None:
-                index,value = item
-                emit(index,operation(codec,value))
+                # Keep draining issued items if a consumer fails. Otherwise
+                # the producer could be blocked putting a final sentinel.
+                if errors:
+                    continue
+                try:
+                    index,value = item
+                    emit(index,operation(codec,value))
+                    del value,item
+                except BaseException as error:
+                    errors.append(error)
         active = [self.submit(drain) for _ in range(self._channels)]
         try:
             for item in arrivals:
@@ -140,6 +149,8 @@ class _ChannelPool(ThreadPoolExecutor):
                 ready.put(None)
             for task in as_completed(active):
                 task.result()
+        if errors:
+            raise errors[0]
 
     def consume(self,operation,items,emit):
         """Process a ready sequence without one Future per document.

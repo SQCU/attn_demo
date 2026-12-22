@@ -22,7 +22,7 @@ from .enclosure_neighborhoods import (
 def __getattr__(name):
     if name.startswith("_") and name!="__all__":
         raise AttributeError(name)
-    if name in ("FileInput","FabricInput"):
+    if name in ("FileInput","FabricInput","same_bytes"):
         import _enclosure_ingress
         return getattr(_enclosure_ingress,name)
     if name in ("analyze_file","synthesize_file","tokenize","detokenize","video_fields","jpeg_preview"):
