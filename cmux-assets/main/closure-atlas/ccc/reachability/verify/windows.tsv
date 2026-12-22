@@ -1,0 +1,4 @@
+set	mode	docs	bytes	ids	both_sha256	key_fingerprints
+windows	audit	96	3121856	6154377	96	96
+windows	unpack	96	3121856	6154377	96	-
+windows	live	96	3121856	6154377	96	96

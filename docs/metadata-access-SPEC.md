@@ -329,7 +329,7 @@ measurements and conditional results independently.
 
 ## Q38 · Reachability, historical retrieval and two-way rates
 
-22 December 2026, Pacific time
+22 December 2026, Pacific time · [Native reader and writer](ccc-tokenizer.md#native-reader-and-writer) · [Results](../reports/2026-12-22-ccc-reachability.md)
 
 > okay, so: 1: do we have a runnable tokenizer which can tokenize and detokenize at a satisfactory speed for architecture studies
 > 2: do we hve a runnable tokenizer which demonstrates each of the rewriting rules needed to map bytes around in the ordinary boring optimal mingram style representations?

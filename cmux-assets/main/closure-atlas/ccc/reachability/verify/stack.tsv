@@ -1,0 +1,4 @@
+set	mode	docs	bytes	ids	both_sha256	key_fingerprints
+stack	audit	1024	2624299560	334095273	1024	1024
+stack	unpack	1024	2624299560	334095273	1024	-
+stack	live	1024	2624299560	334095273	1024	1024

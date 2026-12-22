@@ -2,6 +2,8 @@
 
 [Inspect two spellings side by side](../cmux-assets/main/closure-atlas/ccc/index.html) · [File and stream results](../reports/2026-12-21-ccc.md) · [CL3 byte grammar](metadata-file-tokenizer.md)
 
+[Native build and examples](#native-reader-and-writer) · [Reachability and historical volumes](../reports/2026-12-22-ccc-reachability.md)
+
 [Thousand-document queues and live actions](../reports/2026-12-22-ccc-actions.md) · [Compare schedules and inspect legal IDs](../cmux-assets/main/closure-atlas/ccc/actions/index.html)
 
 The assignment of 21 December 2026, Pacific time, gave the construction
@@ -190,7 +192,126 @@ canonical replay hold within each schedule. Equality across schedules
 is unnecessary. Unknown future declarations cannot be supplied as
 context to a live decoder.
 
+## Native reader and writer
+
+[The volume report](../reports/2026-12-22-ccc-reachability.md) covers
+raw bytes, the same dictionary inside CL3, the 256-atom case, historical
+catalogues, physical recovery and the precise autoregressive statement.
+
+Build from a committed checkout on an Apple silicon worker. Use Apple
+Clang with C++20, Metal I/O, Foundation, zlib and the ATen distribution
+installed on the worker. `ATEN_ROOT` names the directory containing
+`include` and `lib`. The native build downloads, checks and caches the
+pinned Brunsli, Brotli and FFmpeg archives on first use. The binaries
+link `libtorch_cpu` and `libc10` and use no Python interpreter. Set
+`XDG_CACHE_HOME` to choose the cache. Use a full build after changing headers.
+
+```sh
+B=$(mktemp -d)
+A=cmux-assets/main/closure-atlas
+D="$A/ccc/mingram.ccv"
+export ATEN_ROOT="$HOME/.venv-mesh-uv/lib/python3.12/site-packages/torch"
+export DYLD_LIBRARY_PATH="$ATEN_ROOT/lib"
+sh tools/build_ccc_native.sh "$B"
+C="$B/ccc_codec"
+
+"$C" flat "$D" "$A/01/a.mpg" "$B/flat.ids"
+"$C" unflat "$D" "$B/flat.ids" "$B/flat.mpg"
+cmp "$A/01/a.mpg" "$B/flat.mpg"
+
+"$C" encode "$D" "$A/01/a.mpg" "$B/film.ids" mpeg
+"$C" live "$D" - "$B/film.mpg" < "$B/film.ids"
+cmp "$A/01/a.mpg" "$B/film.mpg"
+
+"$C" encode - "$A/01/input.jpg" "$B/literal.ids" jpeg
+"$C" decode - "$B/literal.ids" "$B/literal.jpg"
+cmp "$A/01/input.jpg" "$B/literal.jpg"
+```
+
+`flat` applies MinGram to the whole physical file. `encode` runs the
+declared source adapter and places literal controls before value leaves.
+`-` in the dictionary slot restricts the same dialogue to 256 literal
+octets. `live` pushes one ID at a time. `decode` feeds a bulk span.
+Both demand the exact chosen ID path at close. The output file of a
+successful physical inverse is ready for the original application.
+
+### Stream more than one kind
+
+Use `--u16` for the same little-endian ID transport as the range reader,
+`ccc_releases` and `ccc_locality`. The default single-file transport is
+little-endian u32 for compatibility with the earlier CLI. Neither width
+changes the vocabulary. A width is part of the transport convention.
+
+```sh
+"$C" --u16 encode "$D" "$A/bytes/llvm/score.bc" "$B/code.u16" llvm-bc "$A/ccc/bitcode.tsv"
+"$C" --u16 encode "$D" "$A/01/input.jpg" "$B/photo.u16" jpeg
+"$B/ccc_releases" compose "$D" "$B/mix.u16" "$B/code.u16" "$B/photo.u16"
+"$B/ccc_releases" read "$D" - "$B/files" < "$B/mix.u16"
+cmp "$A/bytes/llvm/score.bc" "$B/files/0.bin"
+cmp "$A/01/input.jpg" "$B/files/1.bin"
+"$B/ccc_locality" "$D" "$B/code.u16" "$B/photo.u16"
+```
+
+`compose` inherits each header from the preceding publication and emits
+the stream close. Concatenating independent files would repeat signatures
+and lose that inheritance. `interleave` publishes the next complete joint
+depth of each open object in turn. The key and interval are in the
+ordinary bytes. The file number counts completions. Use the `file` row's
+key to associate an interleaved completion with its input.
+
+### Describe a source once
+
+Arguments after `encode DICT INPUT OUTPUT` belong to the source parser.
+The receiver never takes them.
+
+| Parser arguments | Source at this boundary |
+|---|---|
+| `text` or `bytes` | Arbitrary octets, including NUL and the empty string |
+| `jpeg` or `mpeg` | A supported JPEG or MPEG-1/2 publication with its coding syntax and coefficients |
+| `wav` or `pcm CHANNELS BITS HZ` | RIFF integer PCM, or interleaved raw 8/16/24/32-bit PCM with the WAVE sample convention |
+| `image W H [8 or 16]` | Interleaved RGB, 8-bit by default, 16-bit big endian when specified |
+| `video W H FRAMES FPS HZ` | Contiguous RGB24 frames followed by optional interleaved stereo signed 16-bit little-endian samples for the release |
+| `motion W H FRAMES FPS HZ` | The projection of that video on its motion products. It discards the other values |
+| `chp TEMPORAL_RANK LAW` | A CHP1 single-stage FSQ8 parameter table, including its original header and calibration fields |
+| `stack STRIDE [PARENTS]` | Snapshot dumps. Optional comma-separated parent codes in activation order, zero for roots and one plus the parent's ordinal otherwise. For PC01 use `stack 90 0,1,1` |
+| `llvm-bc SPANS` or `NAME SPANS` | A partition of the original bytes with explicit earlier prerequisites. Each TSV row holds the name, byte start, exclusive stop and zero or more earlier ordinals |
+
+Declared stack activations have equal widths within a snapshot. The
+source adapter must start a new declaration when their shape changes.
+Arbitrary dumps can use spans. A new kind can also supply its own
+explicit product and physical inverse to the
+[native interface](../src/data/ccc_codec.h). The reader derives the
+declaration and emits sparse rows even if the recipient lacks a renderer.
+
+### Inspect a numerical cut or write another complete tape
+
+The encoding report gives exclusive ID offsets `start`, `values` and
+`stop` for each joint depth. A prefix through `stop` retains the exact
+earlier IDs. Supply an image, an audiovisual field or PCM for numerical
+synthesis at a cut. Syntax fragments of a compressed file may require
+the rest of the transmission before they can be opened as a file.
+
+```sh
+"$C" --u16 encode "$D" capture.rgb "$B/image.u16" image 1024 640 > "$B/layers.tsv"
+K=$(awk '$1==5 && NF==9 {print $6}' "$B/layers.tsv")
+dd if="$B/image.u16" bs=2 count="$K" 2>/dev/null | "$C" --u16 prefix "$D" - "$B/coarse.rgb"
+"$C" --u16 beam "$D" "$B/image.u16" "$B/selection.u16" 2 42 72 143 192
+"$C" --u16 decode "$D" "$B/selection.u16" "$B/selection.rgb"
+```
+
+`beam` keeps a full base through the requested depth, then retains the
+spatial supports intersecting the half-open rectangle `Y0 X0 Y1 X1`.
+By default exterior detail is omitted. Supplying the optional bit count
+rounds exterior magnitudes down to that precision instead. All
+temporal coordinates of the protected cell remain eligible. The writer
+recomputes affected occupancy, runs and leaf choices. At an arbitrary
+interior ID, retain the live `Receiver` and continue pushing. A missing
+tail at that point is an outstanding question.
+
 ## Use the implementation
+
+The earlier reference interfaces below share the same CL3 grammar. The
+[native route above](#native-reader-and-writer) handles the measured volumes.
 
 For the resident channel API, declaration callbacks, source recovery and
 policy actions see [the worked calls](metadata-dictionary-actions.md#12-calling-ccc).

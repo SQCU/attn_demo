@@ -1,0 +1,4 @@
+set	mode	docs	bytes	ids	both_sha256	key_fingerprints
+utena-full	pack	1248	11645337600	10577794769	1248	1248
+utena-full	unpack	1248	11645337600	10577794769	1248	-
+utena-full	live	1248	11645337600	10577794769	1248	1248

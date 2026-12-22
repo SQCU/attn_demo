@@ -1,0 +1,4 @@
+set	mode	docs	bytes	ids	both_sha256	key_fingerprints
+llvm-bc	audit	1024	1513613824	1694699047	1024	1024
+llvm-bc	unpack	1024	1513613824	1694699047	1024	-
+llvm-bc	live	1024	1513613824	1694699047	1024	1024

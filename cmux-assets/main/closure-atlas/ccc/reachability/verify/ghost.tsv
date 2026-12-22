@@ -1,0 +1,4 @@
+set	mode	docs	bytes	ids	both_sha256	key_fingerprints
+ghost	audit	16	99532800	79306008	16	16
+ghost	unpack	16	99532800	79306008	16	-
+ghost	live	16	99532800	79306008	16	16

@@ -10,6 +10,13 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q38 · Native inverse and reachability](../reports/2026-12-22-ccc-reachability.md)
+tracks the two spellings on physical files, shuffled archive reads,
+numerical cuts and the shared serial and enclosing memories. The
+[command examples](ccc-tokenizer.md#native-reader-and-writer) start
+from an actual MPEG file. The [Lean argument](../formal/closure/Reachability.lean)
+covers arbitrary ID cuts and identifies what a next-ID policy must admit.
+
 [Q37 · Replayable prefetch](../reports/2026-12-22-ccc-prefetch.md) compares
 double buffering, scheduling a finite forward burst, and sharing one parse
 among independent window draws. The [page clocks](../cmux-assets/main/closure-atlas/ccc/prefetch/index.html)
