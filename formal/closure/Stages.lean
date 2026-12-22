@@ -116,4 +116,38 @@ theorem staged_program {xs : List Rows} {u v : Tape}
   rw [← instruction_cuts.2.2]
   exact ⟨split_stages typed admitted_instructions schedule,by rintro ⟨rfl,rfl⟩; rfl⟩
 
+/-- Two legal observations with exactly the same public chart, cardinalities,
+values and total lengths. Only the innermost run moves by one site. -/
+def portsAt (b : Bool) : Body :=
+  [(0,[(0,.pos 0)]), (1,[(0,.pos 0),(1,.pos 0)]),
+   (2,[(b.toNat,.pos 0),(b.toNat+1,.pos 0)])]
+
+def outer (b : Bool) := ((portsAt b).map Prod.snd).take 2
+
+theorem moved_ports (b : Bool) :
+    declared flags (portsAt b) ∧ legalStages flags 0 ((portsAt b).map Prod.snd) ∧
+    body flags (portsAt b) = [3,2,2,b.toNat,1] ∧
+    stages flags 0 ((portsAt b).map Prod.snd) = [1,2,2,b.toNat,1] ∧
+    stages flags 0 (outer b) = [1,2] := by
+  cases b <;>
+    simp [portsAt,outer,declared,known,legalStages,ready,Inside,allowed,legal,flags,ports,
+      body,occupied,place,countWord,groupValues,stages,sectionBytes,placement,countBytes,
+      gaps,coalesce,prepend,runs,values,emit,width,Bool.toNat,send,small]
+
+/-- Even a single bit of future support separates these equal outer
+observations. The staged cut exposes exactly the requested observations. -/
+theorem moved_disclosure :
+    ¬ExactView outer (fun b => body flags (portsAt b)) ∧
+      ExactView outer (fun b => stages flags 0 (outer b)) := by
+  constructor
+  · intro full
+    have eq := (full false true).mpr rfl
+    change body flags (portsAt false) = body flags (portsAt true) at eq
+    rw [(moved_ports false).2.2.1,(moved_ports true).2.2.1] at eq
+    cases eq
+  · intro x y
+    change stages flags 0 (outer x) = stages flags 0 (outer y) ↔ outer x = outer y
+    rw [(moved_ports x).2.2.2.2,(moved_ports y).2.2.2.2]
+    exact ⟨fun _ => rfl,fun _ => rfl⟩
+
 end Closure.Normal
