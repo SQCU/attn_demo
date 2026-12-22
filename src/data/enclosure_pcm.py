@@ -4,9 +4,6 @@ from __future__ import annotations
 from struct import Struct, unpack_from
 from typing import NamedTuple
 
-import torch
-
-from .dataset_service import cpu_tensor_byte_view
 from .enclosure_temporal import AUDIO_RATE, Lattice
 
 FMT = Struct("<HHIIHH")
@@ -52,6 +49,7 @@ class PCM(NamedTuple):
         return LE32.pack(36+size+(size&1)), b"", fmt, b"", LE32.pack(size), bytes(size&1)
 
     def samples_from(self,data):
+        import torch
         if self.bits == 24:
             x = torch.frombuffer(bytearray(data),dtype=torch.uint8).view(-1,3).to(torch.int32)
             a,b,c = x.unbind(1)
@@ -63,6 +61,8 @@ class PCM(NamedTuple):
         return samples-128 if self.bits == 8 else samples
 
     def sample_bytes(self,samples):
+        import torch
+        from .dataset_service import cpu_tensor_byte_view
         q = samples.round().to(torch.int64)
         if self.bits == 24:
             raw = (q[...,None]>>torch.tensor((0,8,16))).to(torch.uint8)

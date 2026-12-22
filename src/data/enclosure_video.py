@@ -7,9 +7,7 @@ from __future__ import annotations
 from fractions import Fraction
 from math import isqrt
 from typing import NamedTuple
-import torch
 
-from .dataset_service import cpu_tensor_byte_view
 from .enclosure_order import Axis, Product
 from .enclosure_pcm import LE32, PCM, raw_pcm
 from .enclosure_temporal import Lattice, MOTION_RATE, store
@@ -73,6 +71,7 @@ class Video(NamedTuple):
             yield start,min(self.height-start,step)
 
     def analyze(self,images,transfer):
+        import torch
         samples = torch.frombuffer(bytearray(images),dtype=torch.uint8).reshape(
             self.frames,self.height,self.width,self.lanes)
         if self.frames>1 and torch.equal(samples[1:],samples[:1].expand_as(samples[1:])):
@@ -91,6 +90,8 @@ class Video(NamedTuple):
                 self.time.write(transfer,motion,(y,0),rows,self.scale,(image,IMAGE_SCALE))
 
     def synthesize(self,transfer,positions=None):
+        import torch
+        from .dataset_service import cpu_tensor_byte_view
         image,*motion = self.products()
         moving = any(transfer.occupied(p) for p in motion)
         if positions is not None:

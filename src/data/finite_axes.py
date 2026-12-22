@@ -1,8 +1,12 @@
 """Common tensor product on the active blocks of a finite field, on any torch device."""
 from __future__ import annotations
 
+from functools import lru_cache
 import math
-import torch
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import torch
 
 INVERSE_SQRT2 = 2.0 ** -0.5
 CHIRP_RATE_Q16_DENOMINATOR = 1 << 16
@@ -36,6 +40,7 @@ def _chirp_phase(
     dtype: torch.dtype,
     device: torch.device,
 ) -> torch.Tensor:
+    import torch
     domain_rank = block_extents.shape[0]
     phase = torch.zeros(
         (block_count,) + tuple(int(value) for value in block_extents),
@@ -57,6 +62,23 @@ def _chirp_phase(
     return phase
 
 
+def _modulation(count,extents,rates,dtype,device,sign):
+    import torch
+    if isinstance(rates,int):
+        n, = extents
+        return _one_window(int(n),rates,dtype,device,sign)
+    phase = _chirp_phase(count,extents,rates,dtype,device)
+    return torch.polar(torch.ones_like(phase),sign*2.0*math.pi*phase)
+
+
+@lru_cache(maxsize=64)
+def _one_window(n,rate,dtype,device,sign):
+    # An explicit scalar rate denotes translation of one temporal window.
+    # Keep the one row and broadcast it across the strips that consume it.
+    import torch
+    return _modulation(1,torch.tensor([n]),torch.tensor([[rate]],device=device),dtype,device,sign)
+
+
 def _pair(a,b,axis,length,span,balanced,inverse=False):
     """For a partial final pair, align its smooth vector with a constant.
 
@@ -64,6 +86,7 @@ def _pair(a,b,axis,length,span,balanced,inverse=False):
     carries the square root of its actual number of leaves. The two by
     two orthogonal matrix is its own inverse.
     """
+    import torch
     operation = butterfly_unfold if inverse else butterfly_fold
     if not balanced or not 0 < length%(2*span)-span < span:
         return operation(a,b)
@@ -85,6 +108,7 @@ def _axis_haar_forward(tensor: torch.Tensor, axis: int, balanced=False) -> torch
     invertible by `_axis_haar_inverse`.
     """
 
+    import torch
     length = tensor.shape[axis]
     parts: list[torch.Tensor] = []
     current = tensor
@@ -107,6 +131,7 @@ def _axis_haar_forward(tensor: torch.Tensor, axis: int, balanced=False) -> torch
 
 
 def _axis_haar_inverse(tensor: torch.Tensor, axis: int, balanced=False) -> torch.Tensor:
+    import torch
     length = tensor.shape[axis]
     fold_pairs: list[int] = []
     current_length = length
@@ -157,30 +182,21 @@ def unfold_windows(coefficients):
 def analyze_blocks(
     blocks: torch.Tensor,
     block_extents: torch.Tensor,
-    chirp_rates_q16: torch.Tensor,
+    chirp_rates_q16: torch.Tensor | int,
     temporal_axis_count: int,
+    *, centered: bool = True,
 ) -> torch.Tensor:
     """Apply the declared within-block basis to already selected blocks."""
 
-    phase = _chirp_phase(
-        blocks.shape[0],
-        block_extents,
-        chirp_rates_q16,
-        blocks.dtype,
-        blocks.device,
-    )
-    modulation = torch.polar(torch.ones_like(phase), -2.0 * math.pi * phase)
+    import torch
+    modulation = _modulation(blocks.shape[0],block_extents,chirp_rates_q16,
+                             blocks.dtype,blocks.device,-1)
     temporal_axes = tuple(range(1, temporal_axis_count + 1))
     coefficients = blocks.to(modulation.dtype) * modulation[..., None]
     if temporal_axes:
-        coefficients = torch.fft.fftshift(
-            torch.fft.fftn(
-                coefficients,
-                dim=temporal_axes,
-                norm="ortho",
-            ),
-            dim=temporal_axes,
-        )
+        coefficients = torch.fft.fftn(coefficients,dim=temporal_axes,norm="ortho")
+        if centered:
+            coefficients = torch.fft.fftshift(coefficients,dim=temporal_axes)
     return analyze_spatial_axes(
         coefficients,range(temporal_axis_count+1,block_extents.shape[0]+1))
 
@@ -188,28 +204,24 @@ def analyze_blocks(
 def synthesize_blocks(
     coefficients: torch.Tensor,
     block_extents: torch.Tensor,
-    chirp_rates_q16: torch.Tensor,
+    chirp_rates_q16: torch.Tensor | int,
     temporal_axis_count: int,
+    *, centered: bool = True,
 ) -> torch.Tensor:
     """Invert the same selected blocks, before cropping or placing the result."""
+    import torch
     coefficients = synthesize_spatial_axes(
         coefficients,range(temporal_axis_count+1,block_extents.shape[0]+1))
     temporal_axes = tuple(range(1, temporal_axis_count + 1))
     blocks = coefficients
     if temporal_axes:
         blocks = torch.fft.ifftn(
-            torch.fft.ifftshift(coefficients, dim=temporal_axes),
+            torch.fft.ifftshift(coefficients, dim=temporal_axes) if centered else coefficients,
             dim=temporal_axes,
             norm="ortho",
         )
-    phase = _chirp_phase(
-        blocks.shape[0],
-        block_extents,
-        chirp_rates_q16,
-        blocks.real.dtype,
-        blocks.device,
-    )
-    modulation = torch.polar(torch.ones_like(phase), 2.0 * math.pi * phase)
+    modulation = _modulation(blocks.shape[0],block_extents,chirp_rates_q16,
+                             blocks.real.dtype,blocks.device,1)
     return (blocks * modulation[..., None]).real
 
 
@@ -219,6 +231,7 @@ def synthesize_time_at(spectrum, positions, rate_q16):
     Use the centered frequency representatives of fftshift, including
     -N/2 for even N. This is the continuous extension inside one block.
     """
+    import torch
     n = spectrum.shape[0]
     t = positions.to(device=spectrum.device,dtype=spectrum.real.dtype)
     k = torch.arange(n,dtype=t.dtype,device=t.device)-n//2

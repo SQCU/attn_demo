@@ -9,7 +9,6 @@ from __future__ import annotations
 from functools import lru_cache
 from math import isqrt, sqrt
 from typing import NamedTuple
-import torch
 
 from .finite_axes import (CHIRP_RATE_Q16_DENOMINATOR, analyze_blocks, synthesize_blocks,
                           synthesize_time_at, fold_windows, unfold_windows)
@@ -22,17 +21,21 @@ AUDIO_RATE = CHIRP_RATE_Q16_DENOMINATOR//2
 @lru_cache(maxsize=32)
 def _bins(n):
     # Signed zero, -1, +1, ... . This is the local Fourier chart only.
-    return torch.tensor([n//2+signed_bin(i) for i in range(n)])
+    import torch
+    return torch.tensor([signed_bin(i)%n for i in range(n)])
 
 
-def _options(count,n,rate):
-    return torch.tensor([n]),torch.full((count,1),rate,dtype=torch.int64),1
+@lru_cache(maxsize=32)
+def _options(n,rate):
+    import torch
+    return torch.tensor([n]),rate,1
 
 
 @lru_cache(maxsize=32)
 def _carrier(n,rate):
+    import torch
     ones = torch.ones((1,n,1),dtype=torch.float64)
-    return analyze_blocks(ones,*_options(1,n,rate))[0,:,0]
+    return analyze_blocks(ones,*_options(n,rate),centered=False)[0,:,0]
 
 
 class Lattice(NamedTuple):
@@ -89,15 +92,16 @@ class Lattice(NamedTuple):
     def analyze(self,x,carrier):
         # Transform strips have shape (time, *support, channel). The local
         # dense FFT is bounded by the analysis strip, never a mask of sites.
+        import torch
         pieces = []
         for first,count,n in self.groups():
             s = x.narrow(0,first*self.span,count*n).reshape(count,n,-1)
-            spectrum = analyze_blocks(s,*_options(count,n,self.rate))
+            spectrum = analyze_blocks(s,*_options(n,self.rate),centered=False)
             if carrier:
                 g = _carrier(n,self.rate)
-                a = spectrum[:,n//2].real/g[n//2].real
+                a = spectrum[:,0].real/g[0].real
                 spectrum -= g[None,:,None]*a[:,None,:]
-                spectrum[:,n//2].real.copy_(a)
+                spectrum[:,0].real.copy_(a)
             pieces.append(spectrum.index_select(1,_bins(n)))
         for count,lo,hi in self.bands():
             local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
@@ -123,6 +127,7 @@ class Lattice(NamedTuple):
                 store(transfer,p,(t.first,f.first,*start),v,scale)
 
     def read(self,transfer,products,start,shape,scale,base=None,positions=None):
+        import torch
         pieces = []
         for count,lo,hi in self.bands():
             strip = torch.zeros((count,hi-lo,*shape[:-1],2,shape[-1]),dtype=torch.int64)
@@ -152,15 +157,16 @@ class Lattice(NamedTuple):
             spectrum.index_copy_(1,_bins(n),ordered)
             offset = 0
             if base is not None:
-                offset = spectrum[:,n//2:n//2+1].real.clone()
-                spectrum[:,n//2].real.zero_()
+                offset = spectrum[:,:1].real.clone()
+                spectrum[:,0].real.zero_()
             if positions is None:
-                y = synthesize_blocks(spectrum,*_options(count,n,self.rate))
+                y = synthesize_blocks(spectrum,*_options(n,self.rate),centered=False)
                 result.narrow(0,first*self.span,count*n).copy_((y+offset).reshape(-1,*shape))
             else:
                 # Positions are output requests. They are never an encoding
                 # clock or an availability key. Continue the first/last
                 # local series for requests outside the observation.
+                spectrum = torch.fft.fftshift(spectrum,dim=1)
                 blocks = (positions//self.span).long().clamp(0,self.windows-1)
                 for j in range(count):
                     take = blocks==first+j
@@ -172,5 +178,6 @@ class Lattice(NamedTuple):
 
 
 def store(transfer,product,origin,value,scale):
+    import torch
     q = (value*scale).round().to(torch.int64).contiguous()
     transfer.strip(product,origin,q)
