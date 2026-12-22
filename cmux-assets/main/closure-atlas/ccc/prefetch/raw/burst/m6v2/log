@@ -1,3 +1,4 @@
 mpeg documents 1024 workers 12 slots 24 vocabulary 1024
 scan reads 1024 startup_ms 480.865 late 0 wait_s 0 wall_s 7.06736
 shallow reads 20725 startup_ms 1172.9 late 3124 wait_s 67.7143 wall_s 281.128
+burst reads 20725 startup_ms 17062.3 late 0 wait_s 0 wall_s 229.308
