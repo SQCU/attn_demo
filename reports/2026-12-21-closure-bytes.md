@@ -1,5 +1,10 @@
 # Closure bytes in the order a receiver learns them
 
+This is the CL2 archive. Use revision `e570d351` for its recorded
+offsets and reproduction commands. The [CL3 report](2026-12-21-cl3.md)
+and [viewer](../cmux-assets/main/closure-atlas/cl3/index.html) use the
+current grammar.
+
 21 December 2026 · [Interactive atlas](../cmux-assets/main/closure-atlas/bytes/index.html) · [Wire grammar](../docs/metadata-file-tokenizer.md) · [Review checklist](../docs/metadata-canonicalization-checklist.md) · [Assignment](../docs/metadata-access-SPEC.md#q23--the-byte-contract)
 
 **At 101 bytes the receiver can name all four readings. It has received

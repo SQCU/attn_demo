@@ -1,6 +1,6 @@
 # Review checklist for canonical streams
 
-21 December 2026 · [Byte contract](metadata-access-SPEC.md#q23--the-byte-contract) · [Wire](metadata-file-tokenizer.md) · [Measurements](../reports/2026-12-21-closure-bytes.md) · [Viewer](../cmux-assets/main/closure-atlas/bytes/index.html)
+21 December 2026 · [Byte contract](metadata-access-SPEC.md#q23--the-byte-contract) · [Wire](metadata-file-tokenizer.md) · [Validation](../reports/2026-12-21-cl3.md) · [Viewer](../cmux-assets/main/closure-atlas/cl3/index.html)
 
 **For a given medium, observation and ordered history of availability,
 there should be one representation.** For the chosen vocabulary there
@@ -11,7 +11,8 @@ different basis, order, length and likelihood.
 **A review starts at bytes.** Require the parser to hand over the closure,
 including any dependencies, tie order, labels and observable permutation.
 An independent receiver must recover header edit support before header
-edits and complete body support before any body values. Use exactly the
+edits and each group's support before that group's values. Fix the grouping
+up front. In CL3 it is the joint level by default. Use exactly the
 received declaration to place them. A named observation may remain open
 while another advances. An interval commits a consecutive part of its
 ordered sections. No reader can infer unseen bands by inspecting a value.
@@ -83,7 +84,7 @@ of a group are facts of $X$. When the grouping is part of the observation,
 encode its non-inferable parts or state exactly how the receiver gets them.
 
 Fix the basis, integer or finite chart, default law, version rules,
-grammar and tie breaks once. A plan is derived from the admitted history.
+grammar, disclosure schedule and tie breaks once. A plan is derived from the admitted history.
 It is not another free choice left to each writer. For the same $m,X,A$,
 arrival within a simultaneous group, physical strides, worker completion
 order and packet sizes must all yield identical committed bytes and IDs.
@@ -153,7 +154,7 @@ can change the meaning of everything that follows.
   payload, even when only one value can occupy a given address.
 - [ ] Preserve any observable ordering in the source declaration. For EX01
   the physical table permutation is a metadata exception. The support
-  alone names the children before any opcodes arrive.
+  of a group names its children before that group's opcodes arrive.
 - [ ] Swap two ready facts on paper. Do the same labeled observations,
   public state and legal continuations result? If a use, write, side
   effect, branch choice or inherited binding changes, record that dependency.
@@ -275,10 +276,11 @@ history, or the gain for a fixed capacity predictor, accordingly.
 
 ## Current review decision
 
-**Checked algebra** · The [law report](../reports/2026-12-21-closure-laws.md)
-separates the Lean proofs for declared packets from the native evidence.
-It covers normalization, both inverse directions, dependencies at a cut,
-compatible restrictions and legal extensions. The [class ledger](../cmux-assets/main/closure-atlas/laws/classes.tsv)
+**Checked algebra** · The [CL3 report](../reports/2026-12-21-cl3.md)
+separates the Lean proofs for productive dependent choices from the native
+evidence. It covers both inverses, local and global branch contraction,
+prefix continuation, compatible restrictions and exact disclosure.
+The [class ledger](../cmux-assets/main/closure-atlas/cl3/classes.tsv)
 enumerates every physical presentation in the stated finite comparison.
 
 **Demonstrated** · Fixed-description inverses, inherited header and value
@@ -289,17 +291,18 @@ incremental key extraction and canonical replay on the cited inputs.
 interleaved open charts, all-default observations, canonical unordered
 sparse pairs and independent fragmentations. A later publication can
 extend a known observation without changing its previous bytes. The
-[suspended questions](../cmux-assets/main/closure-atlas/bytes/steps.tsv)
+[suspended questions](../cmux-assets/main/closure-atlas/cl3/suspensions.tsv)
 are visible before each header, support or value byte.
 
-**Three counterexamples** · CL2 still emits a forced count for occupied
-singletons and for certain metadata edits. A suspended integer may have
-no legal completion. A singleton alphabet can give different views the
-same byte offset. Use [the witnesses](../reports/2026-12-21-closure-laws.md#three-counterexamples)
-when reviewing claims of complete omission, legal generation or recovery
-from a byte cut alone. The [derived normal forms](../reports/2026-12-21-closure-normal-forms.md)
-give each witness a precise outcome. First fix what may be known at the
-cut. Then derive the public alternatives and contract the forced steps.
+**Three counterexamples** · The [CL2 witnesses](../reports/2026-12-21-closure-laws.md#three-counterexamples)
+now have [concrete CL3 outcomes](../reports/2026-12-21-cl3.md#three-witnesses).
+The selected singleton count disappears. A digit with an empty quotient
+interval is rejected before consumption. The staged body discloses
+placement at its own level. Whole support remains useful for an observer
+permitted to see all occupied sites immediately. Compare [both directions
+of the partition equality](../cmux-assets/main/closure-atlas/cl3/partitions.tsv)
+at each claimed cut. Record public framing and any source constraints
+outside the primitive digit domains.
 
 **Open** · Ownership of conflicting overlapping revisions, unannounced
 geometry changes, arbitrary refits across a support crossing the arrival

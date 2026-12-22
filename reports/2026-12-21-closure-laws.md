@@ -10,7 +10,9 @@ independent claims, and all three can fail on a uniquely decodable code.
 
 The [normal forms for these witnesses](2026-12-21-closure-normal-forms.md)
 derive the proposed bytes, the legal next choices and the exact disclosure
-boundaries. The observations below remain pinned to CL2.
+boundaries. The observations below remain pinned to CL2 at `e570d351`.
+[CL3 validation](2026-12-21-cl3.md) follows each case into the current
+writer and reader, including the change to digit admissibility on import.
 
 Fix the public prior, the parser's declaration and the partition of new
 facts into ordered releases. A comparison class preserves the facts

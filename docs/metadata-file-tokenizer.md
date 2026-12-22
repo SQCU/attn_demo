@@ -307,7 +307,7 @@ $$
 P_d(x)=P_d(y)\quad\Longleftrightarrow\quad U_d(x)=U_d(y).
 $$
 
-Under `staged` and the fixed public declaration the first $d$ levels
+Under `staged` and the fixed public declaration the levels through $d$
 can be parsed independently of any later choices. Repeating the same
 observations yields the same bytes through that cut. Include the header,
 external lengths, timing and all other available side information in a
@@ -432,8 +432,8 @@ the common writer. The CLI accepts `encode KIND SOURCE OUTPUT` with
 
 ```python
 from src.data.header import (
-    Assembly, ReleaseReader, ReleaseWriter, analyze_file, decode_tokens,
-    detokenize, file_prefix, file_reader, serialize, tokenize,
+    Assembly, ReleaseReader, ReleaseWriter, analyze_file, detokenize,
+    file_prefix, file_reader, serialize, tokenize,
 )
 
 wire = tokenize(jpeg_bytes, "jpeg")

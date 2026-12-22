@@ -11,13 +11,17 @@ or schedule implementation work.
 ## Where to resume
 
 [Q23](metadata-access-SPEC.md#q23--the-byte-contract) sets the current
-serialization contract. Start with [the literal CL2 grammar](metadata-file-tokenizer.md),
-[checked laws and counterexamples](../reports/2026-12-21-closure-laws.md),
-[normal forms for the three witnesses](../reports/2026-12-21-closure-normal-forms.md)
-and [measured publications](../reports/2026-12-21-closure-bytes.md).
-[Move the byte boundary](../cmux-assets/main/closure-atlas/bytes/index.html)
-to inspect support before values, then compare the same observation
-published as one object and as successive resolution intervals.
+serialization contract. Start with [the CL3 byte grammar](metadata-file-tokenizer.md)
+and [the implemented reversals](../reports/2026-12-21-cl3.md).
+[Move the byte boundary](../cmux-assets/main/closure-atlas/cl3/index.html)
+to compare staged and whole disclosure, inspect the next live choices
+and play the same movie at eleven joint cuts. The
+[field composition theorem](../formal/closure/Composition.lean) explains
+when a local choice has exactly the meaning of a global language branch.
+
+Trace the design through [the CL2 counterexamples](../reports/2026-12-21-closure-laws.md),
+[normal forms for those witnesses](../reports/2026-12-21-closure-normal-forms.md)
+and [the archived CL2 publications](../reports/2026-12-21-closure-bytes.md).
 Older notes below explain the derivation. Their token IDs, cost examples,
 joint gap/value choices and Morton order are historical.
 

@@ -13,11 +13,12 @@ make the count informative again.
 | The next octet leaves zero legal completions | Reject that transition. There is no canonical observation to recover. |
 | Three port views coincide at byte 73 | For exact outer views, move the later support into its own stages. For a query against already disclosed support, use the logical level. |
 
-The existing CL2 stream has a unique spelling under its grammar. The
-forms below specify **proposed changes to that grammar**. All byte strings
-are hexadecimal fragments. Vertical bars show boundaries and cost no bytes.
-A writer would need a distinct public format declaration before changing
-the reader's interpretation. The CL2 implementation and recordings are intact.
+**Implementation update.** [CL3](2026-12-21-cl3.md) implements these
+forms, including contraction inside an integer. The live
+[reader comparison](../cmux-assets/main/closure-atlas/cl3/index.html)
+uses the new public format declaration. The derivation below starts from
+CL2 at `e570d351`. All byte strings are hexadecimal fragments.
+Vertical bars show boundaries and cost no bytes.
 
 ## The public question
 
