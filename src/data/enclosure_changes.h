@@ -24,6 +24,38 @@ struct Alternatives {
 struct Support {
   std::vector<Run> runs;
   U size = 0;
+  // Keep completed pairs in their original two bytes when the only
+  // consumer is the subsequent value field. A high digit cannot start
+  // a terminal pair. In this private cursor it points to one ordinary
+  // run, in encounter order. No pointer to borrowed input survives.
+  Bytes pairs;
+
+  template<class F> bool visit(F consume) const {
+    if (pairs.empty()) {
+      for (auto r:runs) if (!consume(r)) return false;
+      return true;
+    }
+    U next=0;
+    auto long_run=runs.begin();
+    auto p=reinterpret_cast<const uint8_t*>(pairs.data());
+    const auto end=p+pairs.size();
+    while (p<end) {
+      const auto gap=*p++;
+      const Run r=gap<128 ? Run{next+gap,U(*p++)+1} : *long_run++;
+      if (!consume(r)) return false;
+      next=r.stop()+1;
+    }
+    return true;
+  }
+
+  void expose() {
+    if (pairs.empty()) return;
+    std::vector<Run> ranges;
+    ranges.reserve((pairs.size()+runs.size())/2);
+    visit([&](Run r){ranges.push_back(r);return true;});
+    runs.swap(ranges);
+    Bytes().swap(pairs);
+  }
 
   // The displacement site-i is constant throughout one maximal run.
   // Work is assigned by the INDEX OF THE HEAD. An end beyond stop is
@@ -95,11 +127,14 @@ struct Support {
   // Given k remaining sites, if the remaining suffix has length k it is
   // forced. Otherwise give the next gap (excluding the mandatory separator)
   // and the run length less one when a choice of lengths remains.
-  Flow transfer(Cursor& io, U extent, U lower=0) {
+  Flow transfer(Cursor& io, U extent, U lower=0, bool defer=false) {
     if (io.writing && !runs.empty() && runs.back().stop()>extent)
       throw invalid_argument("occupied site outside declared domain");
     if (extent || lower) size = co_await io.number(size,"count",{lower,extent});
-    if (!io.writing && size>=4096 && io.available)
+    defer=defer && !io.writing && size>=4096 && io.available;
+    if (defer)
+      pairs.reserve(std::min({size*2,(extent-size+1)*2,U(io.available)}));
+    else if (!io.writing && size>=4096 && io.available)
       runs.reserve(std::min({size,extent-size+1,U(io.available/2+1)}));
     size_t index = 0;
     U next = 0, remaining = size;
@@ -123,17 +158,32 @@ struct Support {
       if (!io.writing && io.available>=2 && !io.at_cut()) {
         const auto* p=io.incoming;
         const auto* stop=p+io.available;
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+        if (defer) while (stop-p>=32) {
+          // Each run charges gap+1 free sites including the separator,
+          // and extra+1 occupied sites. With a positive occupied suffix
+          // the two sums prove every intermediate decision is explicit.
+          auto q=vld2q_u8(p);
+          if (vmaxvq_u8(vorrq_u8(q.val[0],q.val[1]))>=128) break;
+          U empty=16+vaddlvq_u8(q.val[0]),used=16+vaddlvq_u8(q.val[1]);
+          if (used>=remaining || empty>extent-next-remaining) break;
+          next+=empty+used;
+          remaining-=used;
+          p+=32;
+        }
+#endif
         while (remaining>1 && stop-p>=2) {
           U gap=p[0];
           if (gap>=128 || gap>=extent-next-remaining) break;
           U extra=p[1];
           if (extra>=128 || extra>=remaining) break;
           U first=next+gap,count=extra+1;
-          runs.emplace_back(first,count);
+          if (!defer) runs.emplace_back(first,count);
           next=first+count+1;
           remaining-=count;
           p+=2;
         }
+        if (defer) pairs.append(reinterpret_cast<const char*>(io.incoming),p-io.incoming);
         io.advance_terminals(p);
         if (!remaining) break;
       }
@@ -146,7 +196,10 @@ struct Support {
         const U extra = co_await io.number(proposed.count-1,"length",{0,remaining-1},first);
         count = extra+1;
       }
-      if (!io.writing) runs.push_back({first,count});
+      if (!io.writing) {
+        if (defer) pairs.push_back(char(128));
+        runs.push_back({first,count});
+      }
       remaining -= count;
       if (remaining) next = first+count+1;
       ++index;

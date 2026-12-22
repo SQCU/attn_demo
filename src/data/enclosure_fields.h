@@ -216,6 +216,7 @@ struct Session : Cursor {
 
   const Support& mask_with_runs(size_t j) {
     auto& mask=masks.at(j);
+    mask.expose();
     if (writing && mask.size && mask.runs.empty()) {
       Support exposed;
       for (auto e:rows.at(j)->entries) exposed.append(e.site);
@@ -246,7 +247,10 @@ struct Session : Cursor {
       }
       for (auto e : entries) mask.append(e.site);
     }
-    co_await mask.transfer(*this,extent,lower);
+    const auto& [n,p,m,kind,depth]=shape[j];
+    const bool defer=!retain && !trace_limit && collect_values && kind==0 &&
+                     p>=64 && m>=64 && n<=UINT32_MAX;
+    co_await mask.transfer(*this,extent,lower,defer);
   }
 
   Flow placement(U first,U stop,PreparedBody* prepared) {
@@ -327,7 +331,7 @@ struct Session : Cursor {
     const bool batch=!writing && collect_values && !trace_limit && (encoding==2 || last);
     auto& mask=masks[j];
     if (batch && !at_cut() && available>=mask.size && mask.size>=16 &&
-        mask.runs.back().stop()-1<=UINT32_MAX && mask.size<=UINT32_MAX) {
+        (extent<=UINT32_MAX || mask.runs.back().stop()-1<=UINT32_MAX) && mask.size<=UINT32_MAX) {
       if (encoding==2) {
         if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
         Octets col;
@@ -352,7 +356,7 @@ struct Session : Cursor {
         auto take=[&]() {
           auto pos=incoming;
           const auto* end=pos+available;
-          for (auto run:mask.runs) {
+          if (!mask.visit([&](Run run) {
             U site=run.first;
             while (large && site<run.stop() && end-pos>=4) {
               uint32_t word;
@@ -382,7 +386,8 @@ struct Session : Cursor {
                 pos+=n;
               }
             }
-          }
+            return true;
+          })) return false;
           advance_terminals(pos);
           return true;
         };
@@ -390,6 +395,7 @@ struct Session : Cursor {
         out.clear();
       }
     }
+    mask.expose();
     if (!writing && collect_values) {
       // One input byte per occupied octet, irrespective of the declared
       // ambient extent. A partial fragment need not fund future arrivals.
