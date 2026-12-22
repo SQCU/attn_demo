@@ -46,6 +46,11 @@ The [interactive timings](../cmux-assets/main/closure-atlas/ccc/actions/index.ht
 show the independent loading, parsing, CL3, dictionary, inverse and Mesh
 clocks. The [matched comparisons](../reports/2026-12-22-ccc-actions.md#full-queues-on-matched-inputs)
 keep the earlier sources, dictionary and placement fixed.
+The [storage argument](metadata-dictionary-actions.md#15-separate-storage-from-action-choice)
+shows why a different in-memory ID width leaves the action law alone.
+The [paired receiver measurements](../reports/2026-12-22-ccc-actions.md#continuous-tokens-from-a-second-mac)
+time each operation on actual incoming bytes before comparing continuous
+delivery and reconstruction.
 
 The [first supplied text](metadata-reports/pervasive-residual-mingram.txt)
 and [second supplied text](metadata-reports/inducing-enclosures.txt)

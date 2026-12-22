@@ -396,7 +396,8 @@ collected path with that comparison spelling.
 ## 6. Work, traffic and latency
 
 Let $n$ be outstanding leaf bytes, $k$ emitted IDs, $c$ literal control
-bytes and $b$ bytes per ID. The existing dictionary API uses $b=4$.
+bytes and $b$ bytes per ID. The dictionary default is $b=4$.
+[Section 15](#15-separate-storage-from-action-choice) gives the $b=2$ case.
 Writing that tape from a resident CL stream moves at least
 $(n+c)+b(k+c)$ logical input/output bytes. Expanding it has the same
 bound. This excludes table reads, intermediate copies, allocator and
@@ -1051,3 +1052,85 @@ establish trainer saturation.
 The [measurement record](../reports/2026-12-22-ccc-actions.md)
 retains separate runs for acquisition, syntax, canonicalization,
 spelling, inverse, overlapping forward and the continuous round trip.
+
+## 15. Separate storage from action choice
+
+The wire grammar, the vocabulary and the integer used to hold one
+identifier are three parameters. The same native GPU pack and host
+inverse can now exchange two bytes per ID, including controls, when
+the full dictionary fits. Literal mode still uses one byte. A dictionary
+defaults to four. Select the shorter representation explicitly.
+
+```python
+from src.data.header import CCC, LeafTokenizer
+
+with dictionary.open("rb") as f:
+    codec = CCC(LeafTokenizer.load(f), workers=1, id_bytes=2)
+
+ids = codec.tokenize(page, kind, **options)
+raw = codec.detokenize(ids)
+```
+
+Here `page` is the original source view and `options` supplies the
+adapter's declared conventions. Keep `ids` as its native typed view.
+If raw storage is persisted, the endpoint convention must name
+integer width and byte order. Neither can be inferred by counting
+payload bytes. A receiver consuming several fragments must align
+the byte stream on complete ID boundaries before offering the IDs.
+
+Write $J$ for a logical sequence and $S_b$ for fixed-width storage of
+that sequence. For $V\le 2^{8b}$, reading a complete stored element is
+an inverse on the vocabulary. For every prefix of $j$ **elements**,
+
+$$
+ S_b(J_{<j}) = S_b(J)_{<bj}, \qquad
+ S_b(J \mathbin\Vert K) = S_b(J)\mathbin\Vert S_b(K).
+$$
+
+Consequently the first $j$ actions present the same sequence of
+choices to the reader. Induction on $j$ preserves the inherited state,
+support, decoded values, legal action set and all contexts built from
+those logical actions. The policy's decision count, probability and
+score gradient are unchanged at fixed logits. A byte hash over ID
+storage is representation dependent. Normalize to a declared width
+and byte order for comparing logical identities. A cache that stores
+arbitrary byte blocks must account for the layout explicitly.
+
+`CCC.ids32` widens typed short IDs when a consumer requires native
+32-bit elements. The ordinary host inverse reads either typed view
+directly. The optional device expansion and the pending byte buffer
+in `decode_many` use the wide convention. Comparing digests in the
+measurement tools also uses the wide convention, after the timers.
+A short tape with $K$ elements saves $2K$ bytes of storage and $4K$
+logical bytes for one complete write followed by one complete read.
+These are endpoint counts. Repeated reads, caches and conversions
+change traffic at a particular memory interface.
+
+### Place the observed action before the dependent state
+
+In [the completed spelling verifier](../src/data/piece_check.h), let
+$q$ be one of $C$ continuation classes and reserve $q=C$ as an
+absorbing reject state. Each observed ID $i$ has exactly one successor
+$J(q,i)$. An array of 16-bit successors has two equivalent addresses,
+
+$$
+ A_{\rm state}(q,i) = 2(qV+i),\qquad
+ A_{\rm action}(q,i) = 2\big(i(C+1)+q\big).
+$$
+
+Both layouts store $2(C+1)V$ bytes. In the second layout the base
+of the entire column is computable from $i$ while the previous lookup
+is still producing $q$. Only the final indexed access depends on $q$.
+Moving the cell does not change the successor. The same induction
+therefore proves identical acceptance up to and including reject.
+This argument removes dependent arithmetic. It gives no permission
+to guess a state, change the order or start at a worker boundary.
+An independent restart still needs a certified cut from section 6.
+The quotient suffices to verify a completed spelling. The live cursor
+needs the full problem of which actions can extend the current prefix.
+
+For $C=2,660$ and $V=1,024$ this is 5,449,728 bytes. The
+[edge comparison](../cmux-assets/main/closure-atlas/ccc/actions/documents/columns-edges.tsv)
+covers 5,231,616 transitions from the unquotiented states. The
+[measurement record](../reports/2026-12-22-ccc-actions.md#placing-the-verifier-table)
+covers the corresponding time, complete tapes and source comparisons.
