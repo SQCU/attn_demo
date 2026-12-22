@@ -22,18 +22,18 @@ class Tally:
         self.batches = 0
         self.first = self.complete = 0
 
-    def run(self,pool,op,items,begin,end,arrivals=None):
+    def run(self,pool,op,items,begin,end,arrivals=None,*,offer=None,pending=0):
         saved = [None]*(end-begin)
         def done(j,result):
             if not self.complete:
                 self.complete = self.ns+now()-start
-            saved[j] = result
+            saved[j] = result if offer is None else offer(j,result)
         cpu = process_time_ns()
-        start = now()
+        self.began = start = now()
         if arrivals is None:
             pool.consume(op,range(begin,end),done)
         else:
-            pool.feed(op,arrivals,done)
+            pool.feed(op,arrivals,done,pending=pending)
         self.ns += now()-start
         self.cpu += process_time_ns()-cpu
         self.docs += end-begin
@@ -47,10 +47,12 @@ class Tally:
                         self.first,self.complete,usage.ru_maxrss,usage.ru_majflt))
 
 
-def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None):
+def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None,delivery=0):
     totals = {}
     headers = [None]*len(items)
     prefix = [0]*len(items)
+    started = [0]*len(items) if delivery else None
+
     def stage(name,op,incoming=None):
         score = totals.setdefault(name,Tally())
         return score.run(pool,op,items,a,b,incoming)
@@ -59,7 +61,37 @@ def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None):
         def early(fragment):
             prefix[i] = now()
             headers[i] = fragment
+        if started is not None:
+            started[i] = now()
         return codec.tokenize(views[i],kind,on_header=early,**items[i].options)
+
+    def handoff(i,ids):
+        # This is an uninterrupted run with a bounded consumer. Its tape
+        # is released here. Record exactly which facts the sink observed.
+        done = now()
+        head = headers[i]
+        if source:
+            views[i] = None
+        return (started[i]-flow.began,prefix[i]-flow.began,done-flow.began,len(ids),
+                int(ids[:len(head)]==head))
+
+    def supply(a,b):
+        if source:
+            file,extent,depth = source
+            regions = list(extents(items[a:b],extent))
+            return arrivals(items,regions,loads(file,regions,depth),views,a)
+
+    if delivery:
+        # The first pass does not use the reference counts to make a
+        # schedule. The independent replay below retains complete tapes
+        # and verifies their digests and the physical inverse after timing.
+        flow = totals["delivery"] = Tally()
+        incoming = supply(0,len(items))
+        offered = flow.run(pool,production,items,0,len(items),incoming,
+                           offer=handoff,pending=delivery)
+        flow.first = min(prefix)-flow.began
+        flow.ids = sum(row[3] for row in offered)
+        started = None
 
     def verify(codec,i):
         ids = tapes[i-a]
@@ -67,9 +99,12 @@ def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None):
         h = "" if split else int(ids[:len(head)]==head)
         source = sha256(views[i]).hexdigest()
         digest = sha256(ids).hexdigest()
-        return (items[i].file,len(views[i]),len(ids),source,digest,
-                h,int(source==items[i].source),int(digest==items[i].tokens),
-                int(sha256(restored[i-a]).hexdigest()==source))
+        row = (items[i].file,len(views[i]),len(ids),source,digest,
+               h,int(source==items[i].source),int(digest==items[i].tokens),
+               int(sha256(restored[i-a]).hexdigest()==source))
+        if delivery:
+            return (*row,*offered[i],int(offered[i][3]==len(ids)))
+        return row
 
     forward = "spell" if split else "stream" if source else "forward"
     for a,b in windows(items,budget):
@@ -80,16 +115,11 @@ def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None):
             tapes = stage(forward,lambda c,i:c.pack(sealed[i-a]))
             del sealed
         else:
-            incoming = None
-            if source:
-                file,extent,depth = source
-                regions = list(extents(items[a:b],extent))
-                incoming = arrivals(items,regions,loads(file,regions,depth),views,a)
-            begin = now()
+            incoming = supply(a,b)
             tapes = stage(forward,production,incoming)
             timing = totals[forward]
             if not timing.first:
-                timing.first = min(prefix[a:b])-begin
+                timing.first = min(prefix[a:b])-timing.began
         restored = stage("inverse",lambda c,i:c.detokenize(tapes[i-a]))
         # Digests, full byte checks and output serialization are outside
         # every rate clock. Keep the actual tapes until inverse completes.
@@ -118,6 +148,8 @@ def main():
     cli.add_argument("--plans",nargs="+",default=["12x1@12"])
     cli.add_argument("--ane",type=int)
     cli.add_argument("--repeat",type=int,default=1)
+    cli.add_argument("--delivery",action="store_true",
+                     help="also time continuous handoff and release before independent tape replay")
     timing = cli.add_mutually_exclusive_group()
     timing.add_argument("--split",action="store_true")
     timing.add_argument("--overlap",action="store_true")
@@ -156,7 +188,10 @@ def main():
         sys.stdout.flush()
     with args.receipts.open("w") as log:
         receipts = writer(log,delimiter="\t",lineterminator="\n")
-        receipts.writerow(key+"file bytes ids source_sha256 tape_sha256 header source tape restored".split())
+        fields = key+"file bytes ids source_sha256 tape_sha256 header source tape restored".split()
+        if args.delivery:
+            fields += "start_ns prefix_ns offered_ns offered_ids prefix_equal count_equal".split()
+        receipts.writerow(fields)
         for plan in args.plans:
             host,_,device = plan.partition("@")
             lanes,workers = map(int,host.split("x"))
@@ -176,7 +211,8 @@ def main():
                 del prelude
                 for trial in range(args.repeat):
                     tag = args.kind,leaf.method,plan,expansion,trial
-                    observe(pool,views,items,args.kind,tag,args.budget<<20,args.split,table,receipts,source)
+                    observe(pool,views,items,args.kind,tag,args.budget<<20,args.split,table,receipts,
+                            source,2*lanes if args.delivery else 0)
                     sys.stdout.flush()
                     log.flush()
 
