@@ -41,9 +41,15 @@ struct FrequencyWriter:FrequencyMap {
       U offset=block*width[j];
       if (offset+width[j]<=uint64_t(UINT32_MAX)+1 && row.compact()) {
         auto& v=row.narrow();
+        // At most 64 survivors. Reserve the occupied tail with a
+        // single count and capacity decision, then scatter without a
+        // per-level push. NarrowEntry's default constructor is empty.
+        size_t first=v.size();
+        v.resize(first+std::popcount(bits));
+        auto* dst=v.data()+first;
         do {
           unsigned x=std::countr_zero(bits);
-          v.emplace_back(uint32_t(offset)+rank[x],value(x));
+          *dst++={uint32_t(offset)+rank[x],value(x)};
           bits&=bits-1;
         } while (bits);
       } else {
