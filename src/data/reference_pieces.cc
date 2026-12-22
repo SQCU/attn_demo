@@ -181,6 +181,7 @@ class Pieces {
     vector<Id> length;
 #if defined(__aarch64__) && defined(__AARCH64EL__)
     vector<std::array<uint8_t,16>> short_words;
+    std::array<uint8_t,384> extras{};
 #endif
     vector<uint8_t> numeric;
     bool integral_ties = true;
@@ -217,6 +218,8 @@ public:
             for (size_t i=0;i<words.size();++i) {
                 std::memcpy(short_words[i].data(),words[i].data(),length[i]);
                 if (trie.limit<16) short_words[i][15]=uint8_t(length[i]);
+                if (i>=256 && words.size()<=1024)
+                    extras[(i-256)/2]|=uint8_t((length[i]-1)<<(4*(i&1)));
             }
         }
 #endif
@@ -351,6 +354,36 @@ public:
         };
         size_t i=0;
 #if defined(__aarch64__) && defined(__AARCH64EL__)
+        // With at most 3 pages of compound IDs and widths through 16,
+        // three pairs of register tables encode every width minus one.
+        // A low ID byte selects the byte and nibble. The next plane
+        // selects a page. Literal atoms have zero extra width.
+        if (length.size()<=1024 && !short_words.empty() && ids.size()>=16*sizeof(Id)) {
+            auto p=extras.data();
+            auto a=vld1q_u8_x4(p),b=vld1q_u8_x4(p+64);
+            auto c=vld1q_u8_x4(p+128),d=vld1q_u8_x4(p+192);
+            auto e=vld1q_u8_x4(p+256),f=vld1q_u8_x4(p+320);
+            uint8x16_t invalid=vdupq_n_u8(0);
+            const auto high=uint8_t((length.size()-1)>>8),low=uint8_t(length.size()-1);
+            for (;i+16*sizeof(Id)<=ids.size();i+=16*sizeof(Id)) {
+                auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()+i));
+                auto x=q.val[0],page=q.val[1];
+                auto bad=vorrq_u8(q.val[2],q.val[3]);
+                auto over=vcgtq_u8(page,vdupq_n_u8(high));
+                auto tail=vandq_u8(vceqq_u8(page,vdupq_n_u8(high)),vcgtq_u8(x,vdupq_n_u8(low)));
+                invalid=vorrq_u8(invalid,vorrq_u8(bad,vorrq_u8(over,tail)));
+                auto ix=vshrq_n_u8(x,1),jx=vsubq_u8(ix,vdupq_n_u8(64));
+                auto lookup=[&](uint8x16x4_t lo,uint8x16x4_t hi,uint8_t tag) {
+                    auto word=vqtbx4q_u8(vqtbl4q_u8(lo,ix),hi,jx);
+                    return vandq_u8(word,vceqq_u8(page,vdupq_n_u8(tag)));
+                };
+                auto paired=vorrq_u8(lookup(a,b,1),vorrq_u8(lookup(c,d,2),lookup(e,f,3)));
+                auto odd=vtstq_u8(x,vdupq_n_u8(1));
+                auto w=vbslq_u8(odd,vshrq_n_u8(paired,4),paired);
+                n+=vaddlvq_u8(vandq_u8(w,vdupq_n_u8(15)));
+            }
+            if (vmaxvq_u8(invalid)) throw invalid_argument("unknown piece ID");
+        }
         for (;i+16*sizeof(Id)<=ids.size();i+=16*sizeof(Id)) {
             auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()+i));
             auto m=compounds(q);
