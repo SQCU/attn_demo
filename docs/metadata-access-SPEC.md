@@ -326,3 +326,13 @@ measurements and conditional results independently.
 22 December 2026, Pacific time · [Replay, queue depths and measurements](../reports/2026-12-22-ccc-prefetch.md)
 
 > "Reading an entire fresh MPEG document for every context changes the result substantially." double buffering? k-deep buffering? explicit prng replayable ergo non-synchronous k-deep prefetching and buffering? tokenizer-performance-regulated variable k-deep prefetching and buffering?
+
+## Q38 · Reachability, historical retrieval and two-way rates
+
+22 December 2026, Pacific time
+
+> okay, so: 1: do we have a runnable tokenizer which can tokenize and detokenize at a satisfactory speed for architecture studies
+> 2: do we hve a runnable tokenizer which demonstrates each of the rewriting rules needed to map bytes around in the ordinary boring optimal mingram style representations?
+> 3: do we have a runnable tokenizer which demonstrates each of the rewriting ruels needed to represent closure-causally-ordered canonicalizations like those for 'coarse to fine' coding of chirplets, wavelets, & closures in bytecode?
+> 4: have we demonstrated serialization and deserialization of candidate training data volumes in terms of each of 2, 3?
+> 5: what of the historical datasetkinds in attn_demo, e.g. arbitrary retrieval orderings from the collection of 'natural images of motion' used in previous attn_demo eras for measuring epsilon-zero tree coding coefficient truncation autoencoders? (6: the new tokenizer should literally replace the coefficient truncation autoencoder role that the older experiments would have served, blah blah blah allowing 7: uniform use of engram-embeddings across all data modalities in omnimodality 'pretraining' data? 8: uniform causal decodability of closure collapsing causal tokens from autoregressive gpts over their full data distribution & iid generalization to continuations over unseen documents? 8. is a reachabiltiy / representabiltiy problem that must be demonstrated conclusively, e.g. that all tokenized media must be autoregressively decodable without special harness tricks like special image tokens or special llvm bytecode tokens or special 'this is for audio' tokens that escape the tokenization vocabulary entirely)

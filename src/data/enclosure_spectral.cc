@@ -6,6 +6,7 @@
 #include "enclosure_spatial.h"
 #include <ATen/Parallel.h>
 #include <ATen/ops/fft_fft.h>
+#include <ATen/ops/fft_ifft.h>
 #include <ATen/ops/from_blob.h>
 #include <ATen/ops/polar.h>
 #include <numbers>
@@ -33,7 +34,7 @@ U isqrt(U n) {
     return r;
 }
 struct Transform {
-    Strip phase,carrier;
+    Strip phase,inverse,carrier;
     Index bins;
     Transform(U n,bool moving) {
         Strip angle(n),norm(n,1);
@@ -46,6 +47,8 @@ struct Transform {
         auto z=at::polar(view(norm),view(angle));
         phase.resize(2*n);
         std::memcpy(phase.data(),z.const_data_ptr(),2*n*sizeof(double));
+        inverse=phase;
+        for (size_t j=1;j<inverse.size();j+=2) inverse[j]=-inverse[j];
         if (moving) {
             auto g=at::fft_fft(z,std::nullopt,0,"ortho").contiguous();
             carrier.resize(2*n);
@@ -102,6 +105,29 @@ struct Lattice {
     }
 };
 
+void transfer_band(const Parsed& doc,const Band& b,const WindowBand& band,Strip& data,U scale,
+                   U y,U h,U width,std::vector<Collector>* collectors) {
+    for (U root:b.roots) {
+        const auto& p=doc.chart.roots[root];
+        Index first,size;
+        for (U i=0;i<2;++i) {
+            first.push_back(p.axes[i].first);
+            size.push_back(p.axes[i].last()-first.back());
+        }
+        if (h) {
+            first.insert(first.end(),{y,0});
+            size.insert(size.end(),{h,width});
+        }
+        for (U j:doc.chart.slots[root]) {
+            const auto& f=doc.chart.sections[j].frontier;
+            if (h && (f.end[2]<=y || f.origin[2]>=y+h)) continue;
+            if (!collectors && doc.body[j]->entries.empty()) continue;
+            band.transfer(f,first,size,data,collectors?&(*collectors)[j]:nullptr,
+                          collectors?nullptr:doc.body[j].get(),p.components[0]=="imag",scale);
+        }
+    }
+}
+
 struct Capture {
     Parsed& doc;
     std::vector<Collector> collectors;
@@ -137,23 +163,7 @@ struct Capture {
     void collect(const Band& b,const WindowBand& band,Strip& data,U scale,
                  U y=0,U h=0,U width=0) {
         band.rotate(data,false);
-        for (U root:b.roots) {
-            const auto& p=doc.chart.roots[root];
-            Index first,size;
-            for (U i=0;i<2;++i) {
-                first.push_back(p.axes[i].first);
-                size.push_back(p.axes[i].last()-first.back());
-            }
-            if (h) {
-                first.insert(first.end(),{y,0});
-                size.insert(size.end(),{h,width});
-            }
-            for (U j:doc.chart.slots[root]) {
-                const auto& f=doc.chart.sections[j].frontier;
-                if (h && (f.end[2]<=y || f.origin[2]>=y+h)) continue;
-                band.transfer(f,first,size,data,&collectors[j],nullptr,p.components[0]=="imag",scale);
-            }
-        }
+        transfer_band(doc,b,band,data,scale,y,h,width,&collectors);
     }
 };
 
@@ -251,7 +261,217 @@ void moving_strip(Capture& out,const Lattice& time,U y,U h,U w,U scale,bool moti
             out.appearance(data.data(),2,y,h,w,c,std::sqrt(double(time.total)));
     }
 }
+
+// Scattering uses the very same Strip, Frontier and Band layouts as
+// acquisition. Zeros are initialized only in the numerical inverse's
+// workspace. An omitted site is never a token or a coefficient row.
+void read_appearance(const Parsed& doc,double* dest,U stride,U y,U h,U w,U c,double multiplier) {
+    struct Pivot : Frontier::Occupied {
+        const Frontier::Strip& strip;
+        double* dest;
+        U stride;
+        double multiplier;
+        void leaf(const Index& x,U first,U width) {
+            const U offset=strip.offset(x);
+            source.visit([&](const auto& rows) {
+                do {
+                    auto e=rows[cursor++];
+                    dest[(offset+e.site-first)*stride]=e.value*multiplier;
+                } while (cursor<rows.size() && rows[cursor].site-first<width);
+            });
+        }
+    };
+    Frontier::Strip strip({y,0},{h,w},c,h*w*c);
+    for (auto j:doc.chart.slots[0]) {
+        const auto& f=doc.chart.sections[j].frontier;
+        if (f.end[0]<=y || f.origin[0]>=y+h) continue;
+        Pivot pivot{{doc.body[j]->entries},strip,dest,stride,multiplier/image_scale};
+        f.run(pivot);
+    }
+}
+
+void read_bands(const Parsed& doc,const Lattice& time,U scale,U y=0,U h=0,U w=0) {
+    const U c=time.channels,width=h?h*w*c:c;
+    const bool planar=!h && time.bands.size()==1;
+    for (U j=0;j<time.bands.size();++j) {
+        const auto& b=time.bands[j];
+        auto& data=scratch.data[j];
+        data.assign(2*b.count*width*(b.hi-b.lo),0.);
+        WindowBand band(b.count,b.lo,b.hi,width,c,half_root,planar?kernel(b.hi,false).bins:Index{});
+        transfer_band(doc,b,band,data,scale,y,h,w,nullptr);
+        if (h && !b.lo)
+            read_appearance(doc,data.data(),2,y,h,w,c,std::sqrt(double(time.total)));
+        band.rotate(data,true);
+    }
+}
+
+// Undo the signed bin permutation. A ragged tail has only the
+// frequencies of its actual window. No temporal padding is decoded.
+void spectrum(const Lattice& time,const Transform& g,U start,U count,U n,U width,bool pcm) {
+    auto& x=scratch.temp;
+    x.resize(2*count*n*width);
+    for (size_t j=0;j<time.bands.size();++j) {
+        const auto& b=time.bands[j];
+        if (b.hi>n) continue;
+        auto* p=scratch.data[j].data()+2*start*(b.hi-b.lo)*width;
+        for (U r=0;r<count;++r) for (U k=b.lo;k<b.hi;++k) {
+            U m=g.bins[k];
+            for (U lane=0;lane<width;++lane) {
+                U off=pcm?(r*width+lane)*n+m:(r*n+m)*width+lane;
+                x[2*off]=*p++;
+                x[2*off+1]=*p++;
+            }
+        }
+    }
+}
+Bytes read_audio(const Parsed& doc,const Lattice& time,U bits,U frames) {
+    const U c=time.channels,width=bits/8;
+    Bytes out(frames*c*width,0);
+    read_bands(doc,time,time.unit);
+    time.groups([&](U start,U count,U n) {
+        const auto& g=kernel(n,false);
+        bool planar=time.bands.size()==1;
+        if (!planar) spectrum(time,g,start,count,n,c,true);
+        auto& x=planar?scratch.data[0]:scratch.temp;
+        auto src=at::from_blob(x.data(),{int64_t(count),int64_t(c),int64_t(n)},at::kComplexDouble);
+        auto z=at::fft_ifft(src,std::nullopt,-1,"ortho").contiguous();
+        auto* data=reinterpret_cast<uint8_t*>(out.data())+start*time.span*c*width;
+        pcm_window(data,count*n*c*width,c,bits,g.inverse,
+                   {static_cast<double*>(z.data_ptr()),x.size()},true);
+    });
+    return out;
+}
+void read_moving_strip(const Parsed& doc,const Lattice& time,U frames,U y,U h,U w) {
+    U width=h*w*time.channels;
+    read_bands(doc,time,image_scale*time.unit,y,h,w);
+    scratch.base.resize(frames*width);
+    time.groups([&](U start,U count,U n) {
+        const auto& g=kernel(n,true);
+        auto* dest=scratch.base.data()+start*time.span*width;
+        if (time.span<=4) {
+            ShortWindow tx(g.inverse,g.carrier,width*n*count,count,start);
+            for (size_t j=0;j<time.bands.size();++j) {
+                const auto& b=time.bands[j];
+                if (b.hi<=n) tx.bind(scratch.data[j],Index(g.bins.begin()+b.lo,g.bins.begin()+b.hi));
+            }
+            tx.apply(dest,true);
+            return;
+        }
+        spectrum(time,g,start,count,n,width,false);
+        auto& x=scratch.temp;
+        for (U r=0;r<count;++r) for (U k=0;k<width;++k) {
+            auto i=r*n*width+k;
+            dest[i]=x[2*i];
+            x[2*i]=0.;
+        }
+        auto src=at::from_blob(x.data(),{int64_t(count),int64_t(n),int64_t(width)},at::kComplexDouble);
+        auto z=at::fft_ifft(src,std::nullopt,1,"ortho").contiguous();
+        auto* v=static_cast<const double*>(z.const_data_ptr());
+        for (U r=0;r<count;++r) for (U j=n;j-->0;) {
+            for (U k=0;k<width;++k) {
+                auto i=(r*n+j)*width+k;
+                dest[i]=v[2*i]*g.inverse[2*j]-v[2*i+1]*g.inverse[2*j+1]+dest[r*n*width+k];
+            }
+        }
+    });
+}
+
+struct VideoPlan {
+    Lattice time;
+    std::optional<Lattice> music;
+    std::vector<Product> roots;
+    VideoPlan(U frames,U w,U h,U c,U audio_frames,U channels=2,U bits=16):time(frames,c) {
+        Axes space{Axis::folded("y",h),Axis::folded("x",w)};
+        U radius=128*image_scale*(1+isqrt(w*h));
+        roots.push_back({"I",space,c,{"real"},radius,radius});
+        if (frames>1) time.declare(roots,space,
+            256*image_scale*time.unit*(1+isqrt(time.span*time.total*w*h)));
+        if (audio_frames) {
+            music.emplace(audio_frames,channels);
+            music->declare(roots,{},(U(1)<<(bits-1))*music->unit*music->unit);
+        }
+    }
+};
+Bytes read_images(const Parsed& doc,U frames,U h,U w,U c,const Lattice& time) {
+    U pitch=h*w*c;
+    bool moving=false;
+    for (const auto& band:time.bands) for (auto root:band.roots)
+        for (auto j:doc.chart.slots[root]) moving|=!doc.body[j]->entries.empty();
+    auto& spatial=scratch.spatial;
+    if (!moving) {
+        spatial.assign(pitch,0.);
+        read_appearance(doc,spatial.data(),1,0,h,w,c,1.);
+    } else {
+        spatial.resize(pitch*frames);
+        U step=std::max<U>(1,(4<<20)/sizeof(double)/(c*w*frames));
+        for (U y=0;y<h;y+=step) {
+            U strip=std::min(step,h-y),width=strip*w*c;
+            read_moving_strip(doc,time,frames,y,strip,w);
+            for (U t=0;t<frames;++t)
+                std::memcpy(spatial.data()+t*pitch+y*w*c,scratch.base.data()+t*width,width*sizeof(double));
+        }
+    }
+    Bytes result(pitch*frames,0);
+    Spatial transform(h,w,c,spatial.size(),half_root);
+    transform.apply<true>(reinterpret_cast<uint8_t*>(result.data()),spatial);
+    if (!moving) for (U t=1;t<frames;++t)
+        std::memcpy(result.data()+t*pitch,result.data(),pitch);
+    return result;
+}
+void require_pcm(U channels,U bits,U hz) {
+    if (!channels || !bits || bits>32 || bits%8 || !hz) throw invalid_argument("invalid PCM layout");
+}
+Parsed capture_pcm(View kind,View samples,U c,U bits,U hz,Headers fields) {
+    require_pcm(c,bits,hz);
+    U stride=c*(bits/8),frames=samples.size()/stride;
+    if (frames*stride!=samples.size() || frames>UINT32_MAX) throw invalid_argument("partial or oversized PCM");
+    Headers layout{le(frames,4),le(c,4),le(bits,4),le(hz,4)};
+    if (!frames) return Parsed(kind,std::move(layout),{},std::move(fields));
+    Lattice time(frames,c);
+    std::vector<Product> roots;
+    time.declare(roots,{},(U(1)<<(bits-1))*time.unit*time.unit);
+    Parsed doc(kind,std::move(layout),std::move(roots),std::move(fields));
+    Capture out(doc);
+    audio(out,time,samples,bits);
+    out.finish();
+    return doc;
+}
 } // namespace
+
+Parsed pcm_publication(View src,U channels,U bits,U hz) {
+    return capture_pcm("pcm",src,channels,bits,hz,{});
+}
+
+Bytes spectral_source(const Parsed& doc) {
+    auto num=[&](U j){return word(doc.layout(j),0,4);};
+    auto field=[&](U j){return word(doc.metadata(j),0,4);};
+    if (doc.kind()=="pcm" || doc.kind()=="wav") {
+        U frames=num(0),c=num(1),bits=num(2),rate=num(3);
+        require_pcm(c,bits,rate);
+        Bytes samples;
+        std::vector<Product> roots;
+        if (frames) {
+            Lattice time(frames,c);
+            time.declare(roots,{},(U(1)<<(bits-1))*time.unit*time.unit);
+            if (doc.chart.roots!=roots) throw invalid_argument("inconsistent PCM basis");
+            samples=read_audio(doc,time,bits,frames);
+        } else if (!doc.chart.roots.empty()) throw invalid_argument("unexpected audio");
+        if (doc.kind()=="pcm") return samples;
+        auto& fmt=doc.metadata(2);
+        return "RIFF"+doc.metadata(0)+"WAVE"+doc.metadata(1)+"fmt "+le(fmt.size(),4)+fmt+
+               doc.metadata(3)+"data"+doc.metadata(4)+samples+doc.metadata(5);
+    }
+    bool video=doc.kind()=="video";
+    U frames=video?num(0):1,h=num(video),w=num(video+1),c=num(video+2);
+    U sound=video?num(6):0,channels=sound?field(0):2,bits=sound?field(1):16;
+    if (sound) require_pcm(channels,bits,field(2));
+    if (!frames || !h || !w || !c || w>SIZE_MAX/c/h/frames) throw invalid_argument("invalid shapes");
+    VideoPlan plan(frames,w,h,c,sound,channels,bits);
+    if (doc.chart.roots!=plan.roots) throw invalid_argument("inconsistent video basis");
+    auto result=read_images(doc,frames,h,w,c,plan.time);
+    if (sound) result+=read_audio(doc,*plan.music,bits,sound);
+    return result;
+}
 
 Parsed wave_publication(View src) {
     if (src.substr(0,4)!="RIFF" || src.substr(8,4)!="WAVE") throw invalid_argument("expected WAVE");
@@ -271,17 +491,7 @@ Parsed wave_publication(View src) {
                 throw invalid_argument("invalid integer PCM declaration");
             Headers fields{Bytes(src.substr(4,4)),Bytes(src.substr(12,fmt-12)),Bytes(v),
                 Bytes(src.substr(end,i-end)),Bytes(src.substr(i+4,4)),Bytes(src.substr(i+8+samples.size()))};
-            U frames=samples.size()/stride;
-            Headers layout{le(frames,4),le(c,4),le(bits,4),le(hz,4)};
-            if (!frames) return Parsed("wav",std::move(layout),{},std::move(fields));
-            Lattice time(frames,c);
-            std::vector<Product> roots;
-            time.declare(roots,{},(U(1)<<(bits-1))*time.unit*time.unit);
-            Parsed doc("wav",std::move(layout),std::move(roots),std::move(fields));
-            Capture out(doc);
-            audio(out,time,samples,bits);
-            out.finish();
-            return doc;
+            return capture_pcm("wav",samples,c,bits,hz,std::move(fields));
         }
         i+=8+n+(n&1);
     }
@@ -301,19 +511,12 @@ Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only) 
         layout.insert(layout.begin(),le(frames,4));
         layout.insert(layout.end(),{le(fps,4),le(1,4),le(audio_frames,4)});
     }
-    Axes space{Axis::folded("y",h),Axis::folded("x",w)};
-    U radius=128*image_scale*(1+isqrt(w*h));
-    std::vector<Product> roots{{"I",space,c,{"real"},radius,radius}};
-    Lattice time(frames,c);
+    VideoPlan plan(frames,w,h,c,audio_frames);
+    auto& time=plan.time;
+    auto& music=plan.music;
     U scale=image_scale*time.unit;
-    if (!still) time.declare(roots,space,256*scale*(1+isqrt(time.span*time.total*w*h)));
-    std::optional<Lattice> music;
-    if (audio_frames) {
-        fields={le(2,4),le(16,4),le(hz,4)};
-        music.emplace(audio_frames,2);
-        music->declare(roots,{},32768*music->unit*music->unit);
-    }
-    Parsed doc(still?"image":"video",std::move(layout),std::move(roots),std::move(fields));
+    if (audio_frames) fields={le(2,4),le(16,4),le(hz,4)};
+    Parsed doc(still?"image":"video",std::move(layout),std::move(plan.roots),std::move(fields));
     Capture out(doc);
     auto& spatial=scratch.spatial;
     U pitch=w*h*c;

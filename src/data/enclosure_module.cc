@@ -128,53 +128,6 @@ Sections byte_spans(py::buffer data,const Intervals& spans) {
   return out;
 }
 
-void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
-  if (auto* col=r.entries.octets()) {
-    // Only the external byte buffer is dense. Many short changes cost
-    // one fill of that buffer and a scatter of the present intervals.
-    const bool scattered=col->slices.size()>count/128;
-    if (scattered) std::memset(out,0,count);
-    auto source=col->body();
-    const auto* values=source.data();
-    size_t next=0;
-    col->each([&](size_t pos,size_t at,size_t n) {
-      if (pos>count || n>count-pos) throw invalid_argument("octet run outside source");
-      if (!scattered && pos>next) std::memset(out+next,0,pos-next);
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-      // A later run overwrites any bytes covered by the spare lanes.
-      // Only the final concrete output is dense. Fill all other lanes
-      // with the inherited residual, never with bytes from the next run.
-      if (!stride && n<=16 && source.size()-at>=16 && count-pos>=16) {
-        constexpr uint8x16_t index={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
-        auto x=vld1q_u8(reinterpret_cast<const uint8_t*>(values+at));
-        vst1q_u8(out+pos,vandq_u8(x,vcltq_u8(index,vdupq_n_u8(uint8_t(n)))));
-      } else
-#endif
-      if (n==1) out[pos]=uint8_t(values[at]);
-      else std::memcpy(out+pos,values+at,n);
-      next=pos+n;
-    });
-    if (!scattered && count>next) std::memset(out+next,0,count-next);
-  } else {
-    if (count) std::memset(out,0,count);
-    r.entries.visit([&](const auto& entries) {
-      for (size_t i=0;i<entries.size();++i) {
-        auto [j,v]=entries[i];
-        if (j>=count) throw invalid_argument("octet outside source");
-        out[j]=uint8_t(v);
-      }
-    });
-  }
-  if (stride) {
-    size_t j=stride;
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-    if (stride>=16) for (;j+16<=count;j+=16)
-      vst1q_u8(out+j,veorq_u8(vld1q_u8(out+j),vld1q_u8(out+j-stride)));
-#endif
-    for (;j<count;++j) out[j]^=out[j-stride];
-  }
-}
-
 py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {
   auto result = py::reinterpret_steal<py::bytes>(PyBytes_FromStringAndSize(nullptr,count));
   if (!result) throw py::error_already_set();

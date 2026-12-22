@@ -87,6 +87,7 @@ struct Product {
     U positive=0,negative=0,temporal=0,instance=0;
     Index parents;
     Bytes encoding="signed";
+    bool operator==(const Product&) const = default;
     static Product octets(Bytes role,U n,U ordinal=0,Index needs={},Bytes name="byte") {
         return {std::move(role),{Axis::fixed(std::move(name),n)},1,{"value"},127,128,0,
                 ordinal,std::move(needs),"octet"};
@@ -143,6 +144,88 @@ struct Shell {
     uint16_t scope;
 };
 
+// The header is itself a sparse edit of the preceding product. Nothing
+// below this boundary takes a source format, example, token count or chart.
+struct HeaderInput {
+    View rest;
+    View take(U n) {
+        if (n>rest.size()) throw invalid_argument("incomplete declaration");
+        auto result=rest.substr(0,n);
+        rest.remove_prefix(n);
+        return result;
+    }
+    uint8_t byte() {return uint8_t(take(1)[0]);}
+    U number() {
+        U answer=0;
+        for (unsigned shift=0;shift<64;shift+=7) {
+            auto b=byte();
+            if (shift==63 && b>1) break;
+            answer|=U(b&127)<<shift;
+            if (b<128) {
+                if (shift && !b) throw invalid_argument("redundant declaration digit");
+                return answer;
+            }
+        }
+        throw invalid_argument("oversized declaration integer");
+    }
+    void finish() const {
+        if (!rest.empty()) throw invalid_argument("trailing declaration bytes");
+    }
+    Bytes string() {return Bytes(take(number()));}
+    Index numbers() {
+        Index result;
+        for (U n=number();n;--n) result.push_back(number());
+        return result;
+    }
+    Axes axes(const Axes& prior) {
+        Axes next;
+        for (;;) {
+            unsigned mask=byte();
+            Axis a=next.size()<prior.size()?prior[next.size()]:Axis{};
+            if (mask&1) a.name=string();
+            if (mask&2) a.law=string();
+            if (mask&4) a.first=number();
+            if (mask&8) a.stop=number();
+            if (mask&16) a.ends=(mask&128)?numbers():Index{number()};
+            if (mask&32) a.links=numbers();
+            if (a.ends.empty() || !a.ends[0] ||
+                std::adjacent_find(a.ends.begin(),a.ends.end(),std::greater_equal<U>{})!=a.ends.end())
+                throw invalid_argument("non-increasing axis");
+            next.push_back(std::move(a));
+            if (mask&64) return next;
+        }
+    }
+    std::vector<Product> products() {
+        std::vector<Product> out;
+        Product p;
+        for (uint8_t mask:take(number())) {
+            if (mask&1) p.family=string();
+            p.instance=(mask&2)?number():out.size();
+            if (mask&4) {
+                p.parents=numbers();
+                for (auto& delta:p.parents) {
+                    if (!delta || delta>out.size()) throw invalid_argument("non-prior prerequisite");
+                    delta=out.size()-delta;
+                }
+            }
+            if (mask&8) {p.encoding=string();p.positive=number();p.negative=number();}
+            if (mask&16) p.channels=number();
+            if (mask&32) {
+                p.components.clear();
+                for (U n=number();n;--n) p.components.push_back(string());
+            }
+            if (mask&64) p.temporal=number();
+            if (mask&128) p.axes=axes(p.axes);
+            if (!p.channels || p.axes.empty() || p.temporal>p.axes.size() || p.components.empty() ||
+                p.channels>UINT64_MAX/p.components.size())
+                throw invalid_argument("invalid product arity");
+            out.push_back(p);
+        }
+        finish();
+        return out;
+    }
+};
+
 struct Declaration {
     std::vector<Product> roots;
     std::vector<Shell> sections;
@@ -197,8 +280,57 @@ struct Parsed {
     Declaration chart;
     Fields fields;
     Sections body;
+    U layout_size=0;
+    explicit Parsed(Fields header)
+        :chart(HeaderInput{std::get<Bytes>(header.at(1))}.products()),fields(std::move(header)) {
+        if (chart.field!=field(1)) throw invalid_argument("redundant product edit");
+        HeaderInput count{field(2)};
+        layout_size=count.number();
+        count.finish();
+        if (fields.size()<4 || layout_size>fields.size()-4)
+            throw invalid_argument("incomplete source layout");
+        if (!field(3).empty()) {
+            HeaderInput interval{field(3)};
+            interval.take(interval.number());
+            interval.number();
+            interval.number();
+            interval.finish();
+        }
+    }
+    const Bytes& field(U i) const {return std::get<Bytes>(fields.at(i));}
+    View kind() const {return field(0);}
+    const Bytes& layout(U i) const {
+        if (i>=layout_size) throw invalid_argument("missing layout field");
+        return field(4+i);
+    }
+    const Bytes& metadata(U i) const {return field(4+layout_size+i);}
+    Sections columns(U root) const {
+        Sections result;
+        for (U j:chart.slots.at(root)) result.push_back(body.at(j));
+        return result;
+    }
+    Plane plane(U root) const {
+        Index dims;
+        std::vector<Frontier> parts;
+        for (auto& axis:chart.roots.at(root).axes) dims.push_back(axis.ends.back());
+        for (auto j:chart.slots.at(root)) parts.push_back(chart.sections[j].frontier);
+        return Plane(std::move(dims),std::move(parts));
+    }
+    const Rows& column(U root) const {
+        const auto& ids=chart.slots.at(root);
+        if (ids.size()!=1) throw invalid_argument("need a single section");
+        return body.at(ids.front());
+    }
+    Bytes octets(U root,U n) const {
+        const auto& col=column(root);
+        if (n!=chart.sections.at(chart.slots[root][0]).frontier.size)
+            throw invalid_argument("inconsistent octet extent");
+        Bytes out(n,0);
+        restore_into(*col,reinterpret_cast<uint8_t*>(out.data()),n,0);
+        return out;
+    }
     Parsed(View kind,Headers layout,std::vector<Product> roots,Headers metadata={})
-        :chart(std::move(roots)),body(chart.sections.size()) {
+        :chart(std::move(roots)),body(chart.sections.size()),layout_size(layout.size()) {
         Bytes count;
         varint(count,layout.size());
         fields.reserve(4+layout.size()+metadata.size());
@@ -244,6 +376,10 @@ inline const Plane& frequency_plane() {
 Parsed jpeg_publication(View bytes);
 Parsed mpeg_publication(View bytes);
 Parsed wave_publication(View bytes);
+Parsed pcm_publication(View bytes,U channels,U bits,U hz);
 Parsed video_publication(View bytes,U width,U height,U frames,U rate,U fps,bool motion);
+Bytes jpeg_source(const Parsed& doc);
+Bytes mpeg_source(const Parsed& doc);
+Bytes spectral_source(const Parsed& doc);
 void configure_spectral_workers();
 } // namespace enclosure

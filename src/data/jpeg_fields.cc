@@ -279,6 +279,13 @@ Parsed enclosure::jpeg_publication(View bytes) {
     for (size_t j=0;j<img.rows.size();++j) doc.assign(j,std::move(img.rows[j]));
     return doc;
 }
+Bytes enclosure::jpeg_source(const Parsed& doc) {
+    Headers fields;
+    for (U i=4+doc.layout_size;i<doc.fields.size();++i) fields.push_back(doc.field(i));
+    std::vector<Sections> components;
+    for (U i=0;i<doc.chart.roots.size();++i) components.push_back(doc.columns(i));
+    return pack(doc.layout(0),fields,components,frequency_plane());
+}
 #else
 PYBIND11_MODULE(_enclosure_jpeg, m) {
   // Register the core's shared Relation holder before returning any rows.

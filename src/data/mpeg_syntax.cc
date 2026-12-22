@@ -515,14 +515,32 @@ Parsed enclosure::mpeg_publication(View input) {
     doc.assign(2,std::move(film.dct));
     // Explicit VLC escapes arrive as physical coefficient ordinals.
     // The parser has already partitioned the DCT values themselves.
-    Index dims;
-    for (auto& a:spectral) dims.push_back(a.last());
-    std::vector<Frontier> parts;
-    for (auto j:doc.chart.slots[3]) parts.push_back(doc.chart.sections[j].frontier);
-    Plane overrides(std::move(dims),std::move(parts));
-    doc.assign(3,overrides.gather(film.overrides));
+    doc.assign(3,doc.plane(3).gather(film.overrides));
     for (size_t i=0;i<rows.size();++i) doc.assign(i+4,rows[i]);
     return doc;
+}
+Bytes enclosure::mpeg_source(const Parsed& doc) {
+    Layout h;
+    for (size_t i=0;i<h.size();++i) h[i]=word(doc.layout(0),8*i,8);
+    U root=4;
+    auto field=[&](U n) {return n?doc.octets(root++,n):Bytes{};};
+    auto mux=field(h[4]);
+    auto syntax=field(h[3]/8+bool(h[3]%8));
+    Bytes sound;
+    if (doc.layout_size==2) {
+        U frames=word(doc.layout(1),0,8),bits=word(doc.layout(1),8,8);
+        auto side=field(bits/8+bool(bits%8));
+        Sections values;
+        for (unsigned i=0;i<4;++i) values.push_back(doc.column(root++));
+        Layer2 writer(side,values,true);
+        writer.transfer(h[5]);
+        if (writer.frames!=frames || writer.pos!=bits)
+            throw invalid_argument("inconsistent MP2 parameters");
+        sound=std::move(writer.output.data);
+    } else sound=field(h[5]);
+    if (root!=doc.chart.roots.size()) throw invalid_argument("extra MPEG fields");
+    return restore(h,std::move(mux),std::move(sound),syntax,doc.column(0),doc.column(1),
+                   doc.columns(2),doc.plane(3).scatter(doc.columns(3)),frequency_plane());
 }
 #else
 PYBIND11_MODULE(_mpeg_syntax,m) {

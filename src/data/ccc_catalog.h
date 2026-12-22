@@ -36,7 +36,7 @@ struct Span {
 };
 struct Member {
     Bytes name,hash;
-    U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0;
+    U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0,stride=0,channels=0,bits=0;
     std::vector<Span> spans;
     Bytes permutation;
 
@@ -49,6 +49,10 @@ struct Member {
             for (size_t j=3;j<v.size();++j) s.parents.push_back(natural(v[j]));
             spans.push_back(std::move(s));
         }
+        bind_spans();
+    }
+    void bind_spans() {
+        permutation.clear();
         Index ids(spans.size());
         std::iota(ids.begin(),ids.end(),0);
         std::sort(ids.begin(),ids.end(),[&](U i,U j){return spans[i].first<spans[j].first;});
@@ -56,20 +60,41 @@ struct Member {
         for (size_t j=0;j<ids.size();++j) {
             auto& s=spans[ids[j]];
             if (s.first!=p || s.stop<=p) throw std::invalid_argument("spans must partition the file");
+            for (auto j:s.parents) if (j>=ids[i]) throw std::invalid_argument("non-prior span prerequisite");
             p=s.stop;
             permutation+=enclosure::le(ids[j]^j,8);
         }
-        if (p!=size) throw std::invalid_argument("incomplete bitcode chart "+file.string());
+        if (p!=size) throw std::invalid_argument("incomplete span chart "+name);
         while (!permutation.empty() && !permutation.back()) permutation.pop_back();
     }
     Parsed parse(View kind,View src,const Storage& pin) const {
         using namespace enclosure;
-        if (kind=="text") {
-            Parsed doc(kind,{le(size,8)},{Product::octets("text",size,0,{},"site")});
+        if (size!=src.size()) throw invalid_argument("source extent");
+        if (kind=="text" || kind=="bytes") {
+            if (!size) return Parsed(kind,{le(0,8)},{});
+            Parsed doc(kind,{le(size,8)},{Product::octets(Bytes(kind),size,0,{},"site")});
             doc.assign(0,byte_source(octet_view(src),0,pin));
             return doc;
         }
-        if (kind=="llvm-bc") {
+        if (kind=="stack") {
+            if (!stride) throw invalid_argument("supply the snapshot stride");
+            U count=size/stride,tail=size%stride;
+            std::vector<Product> roots;
+            auto add=[&](U first,U stop,U width) {
+                Axes axes{{"snapshot",{count+bool(tail)},"chain",first,stop},
+                          {"byte",{stride},"fixed",0,width}};
+                roots.push_back({"stack",std::move(axes),1,{"xor"},127,128,1,0,{},"octet"});
+            };
+            if (count) add(0,count,stride);
+            if (tail) add(count,count+1,tail);
+            Parsed doc(kind,{le(size,8),le(stride,4)},std::move(roots));
+            auto all=byte_source(octet_view(src),stride,pin);
+            if (!tail && count) doc.assign(0,all);
+            else for (U i=0;i<doc.chart.roots.size();++i) doc.assign(i,doc.plane(i).gather(all));
+            return doc;
+        }
+        if (kind=="llvm-bc" || !spans.empty()) {
+            if (spans.empty() && size) throw invalid_argument("need a source span partition");
             std::vector<Product> roots;
             roots.reserve(spans.size());
             for (auto& s:spans)
@@ -83,6 +108,7 @@ struct Member {
         }
         if (kind=="jpeg") return jpeg_publication(src);
         if (kind=="mpeg") return mpeg_publication(src);
+        if (kind=="pcm") return pcm_publication(src,channels,bits,rate);
         if (kind=="wav") return wave_publication(src);
         if (kind=="image" || kind=="video" || kind=="motion")
             return video_publication(src,width,height,kind=="image"?1:frames,rate,fps,kind=="motion");
@@ -118,6 +144,9 @@ struct Catalog {
             item.frames=number("frames");
             item.fps=number("fps");
             item.rate=number("rate");
+            item.stride=number("stride");
+            item.bits=number("bits");
+            item.channels=number("channels");
             if (!get("chart").empty()) item.chart(path.parent_path()/get("chart"));
             offset=item.offset+item.size;
             largest=std::max<size_t>(largest,item.size);
