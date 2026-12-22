@@ -297,7 +297,9 @@ singletons and for certain metadata edits. A suspended integer may have
 no legal completion. A singleton alphabet can give different views the
 same byte offset. Use [the witnesses](../reports/2026-12-21-closure-laws.md#three-counterexamples)
 when reviewing claims of complete omission, legal generation or recovery
-from a byte cut alone.
+from a byte cut alone. The [derived normal forms](../reports/2026-12-21-closure-normal-forms.md)
+give each witness a precise outcome. First fix what may be known at the
+cut. Then derive the public alternatives and contract the forced steps.
 
 **Open** · Ownership of conflicting overlapping revisions, unannounced
 geometry changes, arbitrary refits across a support crossing the arrival

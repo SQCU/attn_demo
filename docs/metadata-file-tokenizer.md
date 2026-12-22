@@ -229,7 +229,9 @@ or its public prior.
 The [checked laws and native examples](../reports/2026-12-21-closure-laws.md)
 specify the domain of each claim below. A valid completion preserves all
 earlier bytes on replay. A pending question alone cannot guarantee that
-such a completion exists.
+such a completion exists. The [normal form derivation](../reports/2026-12-21-closure-normal-forms.md)
+shows how a changed grammar could infer entailed counts, exclude dead
+prefixes and withhold later occupancy. CL2 retains its existing spelling.
 
 For a fixed source equivalence, declaration, named grouping and prior,
 maximal runs and the forced-step rule give exactly one sequence of supports.

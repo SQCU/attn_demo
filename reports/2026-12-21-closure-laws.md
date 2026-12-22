@@ -8,6 +8,10 @@ grammar repeats some forced counts. A suspended reader can have no legal
 completion. Different views can end at the very same byte. These are
 independent claims, and all three can fail on a uniquely decodable code.
 
+The [normal forms for these witnesses](2026-12-21-closure-normal-forms.md)
+derive the proposed bytes, the legal next choices and the exact disclosure
+boundaries. The observations below remain pinned to CL2.
+
 Fix the public prior, the parser's declaration and the partition of new
 facts into ordered releases. A comparison class preserves the facts
 observable at every promised cut and the obligations for the future.
