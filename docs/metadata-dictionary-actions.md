@@ -898,3 +898,36 @@ decoded bytes match. Sufficient data for this check are the reader's
 exact span boundaries, the dictionary, the validated expansion widths
 and an integer state. This equivalence applies to unmarked PathPiece-L.
 A scored or marked leaf keeps its own order and inverse.
+
+### Sparse runs as an independent map
+
+Let the sealed rows be $(s_i,v_i)$, $0\le i<k$, strictly increasing
+sites in $[0,N)$. Run starts are exactly $i=0$ and $s_i>s_{i-1}+1$.
+Set $b_0=0$ and $b_i=s_{i-1}+2$ at later starts. The count $k$ is
+written once in its usual interval. At each start, the remaining count,
+free slots, gap and extra length are
+
+$$
+ m=k-i,\quad f=N-b_i-m,\quad g=s_i-b_i,\quad
+ a=\max\{j-i:j\ge i,\ s_j-j=s_i-i\}.
+$$
+
+The last set is a single interval because the displacement is
+nondecreasing. Emit $g$ in $[0,f]$ if $f>0$. Emit $a$ in $[0,m-1]$
+only if $g<f$ and $m>1$. This is precisely the state that the
+resumable run cursor reaches by consuming previous runs. No previous
+encoded digit, accumulated run length, dense bitmap or chosen tile
+width is an argument. Concatenate the results in start order. Values
+are another independent map, joined at the offsets given by the same
+disclosure schedule. CL3 rank continuations still omit the forced top
+quotient. This is a way of executing the existing wire law in parallel,
+including a run crossing any number of compute tiles. A cut in the
+work never inserts an extra run. On incremental input the receiver
+still needs enough bytes to determine its next interval.
+
+The physical data path can omit the intermediate run vector on write.
+The caller already owns the sorted rows and an observer can recover
+any requested runs from those rows. The live and tracing paths retain
+their complete cursor state. Compare to the reference using exact
+per-file ID digests, prefix lengths, physical restoration and actual
+queue times on the same manifests.

@@ -36,6 +36,52 @@ struct Support {
   std::vector<Run> runs;
   U size = 0;
 
+  // The displacement site-i is constant throughout one maximal run.
+  // Work is assigned by the INDEX OF THE HEAD. An end beyond stop is
+  // only lookahead. Never split a run at a work boundary.
+  template<class Put>
+  static void emit_heads(const List& a,U extent,size_t start,size_t stop,
+                         const Cursor& io,Put put) {
+    const size_t n=a.size();
+    size_t i=start;
+    if (i) while (i<stop && a[i].site==a[i-1].site+1) ++i;
+    while (i<stop) {
+      U s=a[i].site;
+      if (s>=extent || (i && s<=a[i-1].site))
+        throw invalid_argument("unordered or out-of-bounds support");
+      U base=i ? a[i-1].site+2 : 0, gap=s-base;
+      const U left=n-i, free=extent-base-left;
+      if (s>extent-left) throw invalid_argument("occupied sites beyond section");
+      const U displacement=s-i;
+      size_t end=i+1;
+      while (end<n && a[end].site-end==displacement) ++end;
+      if (free) {
+        U extra=end-i-1;
+        if (gap<free && left>1 && (gap|extra)<128) {
+          put(uint8_t(gap));
+          put(uint8_t(extra));
+        } else {
+          io.spell_to(gap,{0,free},false,put);
+          if (gap<free && left>1) io.spell_to(extra,{0,left-1},false,put);
+        }
+      }
+      i=end;
+    }
+  }
+
+  static void write_heads(const List& a,U extent,Cursor& io) {
+    // One run needs at most two ten-byte integers. Use the final
+    // destination itself as the write window, extending it as needed.
+    auto& wire=io.wire;
+    size_t first=wire.size(),at=first;
+    auto put=[&](uint8_t x) {
+      if (at==wire.size()) wire.resize(at+16384);
+      wire[at++]=char(x);
+    };
+    emit_heads(a,extent,0,a.size(),io,put);
+    io.emitted(first,at);
+  }
+
   void append(U site) {
     if (site==UINT64_MAX) throw invalid_argument("site outside every finite extent");
     if (!runs.empty() && site < runs.back().stop())
@@ -52,6 +98,8 @@ struct Support {
     if (io.writing && !runs.empty() && runs.back().stop()>extent)
       throw invalid_argument("occupied site outside declared domain");
     if (extent || lower) size = co_await io.number(size,"count",{lower,extent});
+    if (!io.writing && size>=4096 && io.available)
+      runs.reserve(std::min({size,extent-size+1,U(io.available/2+1)}));
     size_t index = 0;
     U next = 0, remaining = size;
     while (remaining) {

@@ -222,13 +222,13 @@ PYBIND11_MODULE(_enclosure, m) {
       return io.stages.empty() ? U(0) : io.stages.front()[3];
     })
     .def_readonly("complete_sections",&Session::complete_sections)
-    .def("support_counts",[](const Session& io,size_t section) {
-      const auto& mask=io.masks.at(section);
+    .def("support_counts",[](Session& io,size_t section) {
+      const auto& mask=io.mask_with_runs(section);
       return std::make_tuple(mask.size,mask.runs.size(),io.rows.at(section)->entries.size());
     })
-    .def("runs",[](const Session& io,size_t section,size_t limit) {
+    .def("runs",[](Session& io,size_t section,size_t limit) {
       std::vector<std::pair<U,U>> spans;
-      for (auto r : io.masks.at(section).runs) {
+      for (auto r : io.mask_with_runs(section).runs) {
         if (spans.size()==limit) break;
         spans.emplace_back(r.first,r.stop());
       }

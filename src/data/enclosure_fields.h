@@ -180,10 +180,27 @@ struct Session : Cursor {
     base.clear();
   }
 
+  const Support& mask_with_runs(size_t j) {
+    auto& mask=masks.at(j);
+    if (writing && mask.size && mask.runs.empty()) {
+      Support exposed;
+      for (auto e:rows.at(j)->entries) exposed.append(e.site);
+      mask.runs.swap(exposed.runs);
+    }
+    return mask;
+  }
+
   Flow sites(U j,U lower) {
     auto& mask=masks[j];
+    const U extent=std::get<0>(shape[j]);
+    within("sites",j);
     if (writing) {
       const auto& entries=rows[j]->entries;
+      if (retain && !trace_limit && version==3 && entries.size()>=64) {
+        mask.size=co_await number(entries.size(),"count",{lower,extent});
+        Support::write_heads(entries,extent,*this);
+        co_return;
+      }
       if (entries.size()>=4096) {
         size_t count=1;
         for (size_t i=1;i<entries.size();++i)
@@ -192,8 +209,7 @@ struct Session : Cursor {
       }
       for (auto e : entries) mask.append(e.site);
     }
-    within("sites",j);
-    co_await mask.transfer(*this,std::get<0>(shape[j]),lower);
+    co_await mask.transfer(*this,extent,lower);
   }
 
   Flow placement(U first,U stop) {

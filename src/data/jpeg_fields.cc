@@ -89,6 +89,10 @@ Image unpack(const Bytes& data) {
   }
   for (const auto& c : jpg.components) {
     auto plane = std::make_shared<Relation>();
+    size_t occupied=0;
+    for (size_t base=0;base<c.coeffs.size();base+=64)
+      occupied+=std::popcount(block_support(c.coeffs.data()+base));
+    plane->entries.reserve(occupied);
     for (size_t base=0;base<c.coeffs.size();base+=64) {
       for (auto present=block_support(c.coeffs.data()+base);present;present&=present-1) {
         size_t i=base+std::countr_zero(present);

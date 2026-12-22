@@ -73,6 +73,15 @@ struct Plane {
         throw invalid_argument("source row outside axis product");
       if (identity) return {src};
       for (size_t j=0;j<parts.size();++j) out.push_back(std::make_shared<Relation>());
+      if (src->entries.size()>=4096) {
+        // Count occupied ranks only. Four interleaved counters break the
+        // read-modify-write chain on a dominant frequency band.
+        std::array<size_t,65> counts[4]{};
+        size_t k=0;
+        for (auto& e:src->entries) ++counts[k++&3][local[e.site%stride].part];
+        for (size_t j=0;j<parts.size();++j)
+          out[j]->entries.reserve(counts[0][j]+counts[1][j]+counts[2][j]+counts[3][j]);
+      }
       for (auto [pos,v]:src->entries) {
         U block=pos/stride;
         const auto [s,r]=local[pos-block*stride];

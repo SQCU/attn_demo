@@ -364,6 +364,9 @@ Film parse(const Bytes& input) {
     if (input.starts_with(View("\0\0\1\xba",4))) s.packets(input,false);
     else s.video=input;
     Syntax t;
+    // The compressed payload bounds the number of coded AC symbols by
+    // its bit count. Reserve by actual input bytes, never by frame volume.
+    t.dct.entries.reserve(s.video.size());
     Parser parser;
     parser.walk(t,s.video);
     t.syntax.finish();
@@ -378,6 +381,7 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Se
         throw invalid_argument("inconsistent MPEG description");
     Sparse mv{rows[1]->entries},dct{rows[2]->entries},extra{rows[3]->entries};
     Bits video;
+    video.data.reserve(mux.size()+syntax.size()+dct.rows.size());
     U used=0;
     for (auto [site,value]:rows[0]->entries) {
         if (value<=0 || !(value&15)) throw invalid_argument("invalid syntax action");
