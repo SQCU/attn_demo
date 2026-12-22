@@ -133,6 +133,8 @@ theorem moved_ports (b : Bool) :
     simp [portsAt,outer,declared,known,legalStages,ready,Inside,allowed,legal,flags,ports,
       body,occupied,place,countWord,groupValues,stages,sectionBytes,placement,countBytes,
       gaps,coalesce,prepend,runs,values,emit,width,Bool.toNat,send,small]
+  case true => constructor <;> rintro a v (⟨_,rfl⟩|⟨_,rfl⟩) <;> rfl
+  case false => rintro a v (⟨_,rfl⟩|⟨_,rfl⟩) <;> rfl
 
 /-- Even a single bit of future support separates these equal outer
 observations. The staged cut exposes exactly the requested observations. -/

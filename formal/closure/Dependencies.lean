@@ -86,3 +86,5 @@ open Closure
 #print axioms Normal.instruction_cuts
 #print axioms Normal.presence_fiber
 #print axioms Normal.staged_program
+#print axioms Normal.moved_ports
+#print axioms Normal.moved_disclosure
