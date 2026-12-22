@@ -10,7 +10,9 @@ Only the source side was measured for this calculation. Model throughput is an i
 
 One target is the next ID on a canonical CCC tape, including a support or metadata ID where present. A context of length $T=1{,}024$ has $T+1$ IDs, shifted by one. Contiguous contexts may share the boundary ID. Every target is counted once. The last interval may be shorter. The units below are full-context equivalents and preserve document boundaries.
 
-[McCandlish et al.](https://arxiv.org/pdf/1812.06162#page=7) define a critical batch through the tradeoff between examples and updates needed to achieve a given loss. For sizing an input pipeline we need a plausible order of magnitude. The [October 2024 NanoGPT Muon record](https://github.com/KellerJordan/modded-nanogpt/blob/master/records/track_1_short/2024-10-10_Muon/eb5659d0-fb6a-49e5-a311-f1f89412f726.txt#L300-L345) used 512 sequences of 1,024 tokens across its devices. Its [tied embedding and 12 blocks](https://github.com/KellerJordan/modded-nanogpt/blob/master/records/track_1_short/2024-10-10_Muon/eb5659d0-fb6a-49e5-a311-f1f89412f726.txt#L132-L203) give $P_0=50{,}257(768)+12(12)(768^2)=123{,}532{,}032$ parameters.
+[McCandlish et al., equations 2.11–2.12](https://arxiv.org/pdf/1812.06162#page=7) relate the steps $S$ and examples $E=BS$ needed to achieve a given loss. Their fitted tradeoff is $(S/S_{\min}-1)(E/E_{\min}-1)=1$, giving $B_{\rm crit}=E_{\min}/S_{\min}$. At $B=aB_{\rm crit}$ this predicts $S/S_{\min}=1+1/a$ and $E/E_{\min}=1+a$. A single successful batch choice does not identify both minima. The sizing calculation below only needs the order of magnitude of the chosen batch.
+
+The [October 2024 NanoGPT Muon record](https://github.com/KellerJordan/modded-nanogpt/blob/master/records/track_1_short/2024-10-10_Muon/eb5659d0-fb6a-49e5-a311-f1f89412f726.txt#L300-L345) used 512 sequences of 1,024 tokens across its devices. Its [tied embedding and 12 blocks](https://github.com/KellerJordan/modded-nanogpt/blob/master/records/track_1_short/2024-10-10_Muon/eb5659d0-fb6a-49e5-a311-f1f89412f726.txt#L132-L204) give $P_0=50{,}257(768)+12(12)(768^2)=123{,}532{,}032$ parameters.
 
 Use the proposed linear extrapolation, with multiplier $a$ and rounding to a whole number of contexts.
 
@@ -18,7 +20,9 @@ $$
 B=T\max\left(1,\operatorname{round}\left(\frac{a\,524{,}288}{T}\frac{P}{P_0}\right)\right).
 $$
 
-$B$ counts predictions across the entire update. Replicas of the same input within a tensor-parallel group count once. Splitting this work into microbatches changes the delivery deadlines. The main case has $a=1$. Multipliers 0.5 and 2 give a **sensitivity range** of 2.12M to 8.49M predictions at 1B parameters. One successful run cannot establish a statistical confidence interval or a measured critical batch for these data. Even the [later speedrun schedule](https://github.com/KellerJordan/modded-nanogpt/blob/master/track_1_short/config.py#L69-L80) varies the batch within a run.
+$B$ counts predictions across the entire update. Replicas of the same input within a tensor-parallel group count once. Splitting this work into microbatches changes the delivery deadlines. In this projection $a$ multiplies the speedrun anchor. The main case has $a=1$. Multipliers 0.5 and 2 give a **sensitivity range** of 2.12M to 8.49M predictions at 1B parameters. This interval represents two planning choices. It carries no statistical coverage or claim about the actual critical batch.
+
+For scale, the [later five-stage NanoGPT schedule](https://github.com/KellerJordan/modded-nanogpt/blob/master/track_1_short/config.py#L69-L82) uses 131,072 → 262,144 → 393,216 → 327,680 → 131,072 input positions across successive stages. These are 128 → 256 → 384 → 320 → 128 equivalents of length 1,024. Taking just these ratios to the old 512-context anchor as alternative multipliers at 1B gives 1.06M → 2.12M → 3.18M → 2.65M → 1.06M positions. This exercise holds $P_0$ fixed and changes only the batch prior. The later run has its own architecture, sequence lengths and additional prediction objectives. Extra losses on an existing input do not automatically require additional source reads.
 
 Let $F$ be effective aggregate FLOP/s and $P_a$ the active dense-equivalent parameter count per target. Use the [leading-order Transformer cost](https://arxiv.org/pdf/2001.08361#page=7) of $\kappa P_a$ FLOPs per target. Set $\kappa=2$ for continuous forward or KV prefill, 4 for the backward time budget, and 6 for the whole update. This is a sizing approximation. Attention at long context, embedding lookups, communication, optimizer work and recomputation can change the cost. A measured or assumed cost per target can replace $\kappa P_a$ directly.
 
@@ -54,6 +58,8 @@ $$
 $$
 
 **Batch size cancels from the steady rate.** It determines burst size, startup inventory and time between updates. It can also affect achieved utilization. For a batch-dependent efficiency use $F(B,T)$ in the same equation.
+
+The same inequality can be inverted. At measured service time $s_i$ per pass, a single reader keeps up for $P_a \ge F s_i/(\kappa Y_i)$ with fixed effective throughput. For example, one fresh MPEG document per context supplies about 146,775 targets/s on average. At 600 effective TFLOP/s, continuous prefill crosses that capacity near 2.05B active parameters. A 1B prefill would demand 300,000 targets/s. Reusing the released tape changes $Y_i$ by orders of magnitude without changing the source data.
 
 For the 1B example, the forward time is 14.15 s and the backward time is 28.30 s. Loading during both gives 42.44 s. A prefill-only consumer needs three times the full-update rate. A loader that has only the backward interval to supply the next batch needs 1.5 times that rate. Backpropagation reuses the current batch.
 
