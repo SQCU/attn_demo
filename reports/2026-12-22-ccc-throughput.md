@@ -10,7 +10,7 @@ Only the source side was measured for this calculation. Model throughput is an i
 
 One target is the next ID on a canonical CCC tape, including a support or metadata ID where present. A context of length $T=1{,}024$ has $T+1$ IDs, shifted by one. Contiguous contexts may share the boundary ID. Every target is counted once. The last interval may be shorter. The units below are full-context equivalents and preserve document boundaries.
 
-[McCandlish et al., equations 2.11–2.12](https://arxiv.org/pdf/1812.06162#page=7) relate the steps $S$ and examples $E=BS$ needed to achieve a given loss. Their fitted tradeoff is $(S/S_{\min}-1)(E/E_{\min}-1)=1$, giving $B_{\rm crit}=E_{\min}/S_{\min}$. At $B=aB_{\rm crit}$ this predicts $S/S_{\min}=1+1/a$ and $E/E_{\min}=1+a$. A single successful batch choice does not identify both minima. The sizing calculation below only needs the order of magnitude of the chosen batch.
+[McCandlish et al., equations 2.11–2.12](https://arxiv.org/pdf/1812.06162#page=7) relate the steps $S$ and examples $E=BS$ needed to achieve a given loss. Their fitted tradeoff is $(S/S_{\min}-1)(E/E_{\min}-1)=1$, giving $B_{\rm crit}=E_{\min}/S_{\min}$. At $B=bB_{\rm crit}$ this predicts $S/S_{\min}=1+1/b$ and $E/E_{\min}=1+b$. A single successful batch choice does not identify both minima. The sizing calculation below only needs the order of magnitude of the chosen batch.
 
 The [October 2024 NanoGPT Muon record](https://github.com/KellerJordan/modded-nanogpt/blob/master/records/track_1_short/2024-10-10_Muon/eb5659d0-fb6a-49e5-a311-f1f89412f726.txt#L300-L345) used 512 sequences of 1,024 tokens across its devices. Its [tied embedding and 12 blocks](https://github.com/KellerJordan/modded-nanogpt/blob/master/records/track_1_short/2024-10-10_Muon/eb5659d0-fb6a-49e5-a311-f1f89412f726.txt#L132-L204) give $P_0=50{,}257(768)+12(12)(768^2)=123{,}532{,}032$ parameters.
 
@@ -59,7 +59,7 @@ $$
 
 **Batch size cancels from the steady rate.** It determines burst size, startup inventory and time between updates. It can also affect achieved utilization. For a batch-dependent efficiency use $F(B,T)$ in the same equation.
 
-The same inequality can be inverted. At measured service time $s_i$ per pass, a single reader keeps up for $P_a \ge F s_i/(\kappa Y_i)$ with fixed effective throughput. For example, one fresh MPEG document per context supplies about 146,775 targets/s on average. At 600 effective TFLOP/s, continuous prefill crosses that capacity near 2.05B active parameters. A 1B prefill would demand 300,000 targets/s. Reusing the released tape changes $Y_i$ by orders of magnitude without changing the source data.
+The same inequality can be inverted. At measured service time $s_i$ per pass, a single reader keeps up for $P_a \ge F s_i/(\kappa Y_i)$ with fixed effective throughput. For example, one fresh MPEG document per context supplies about 146,649 targets/s on average. At 600 effective TFLOP/s, continuous prefill crosses that capacity near 2.05B active parameters. A 1B prefill would demand 300,000 targets/s. Reusing the released tape changes $Y_i$ by orders of magnitude without changing the source data.
 
 For the 1B example, the forward time is 14.15 s and the backward time is 28.30 s. Loading during both gives 42.44 s. A prefill-only consumer needs three times the full-update rate. A loader that has only the backward interval to supply the next batch needs 1.5 times that rate. Backpropagation reuses the current batch.
 
