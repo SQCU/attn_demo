@@ -1,4 +1,5 @@
-import Inverse
+import Stages
+import Residual
 
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
@@ -44,3 +45,44 @@ open Closure
 #print axioms program_read
 #print axioms Recorded.reading_fiber
 #print axioms Recorded.unit_change
+
+-- Normal forms relative to the public question, viable digits and cut.
+#print axioms Normal.idempotent
+#print axioms Normal.silent_iff
+#print axioms Normal.live
+#print axioms Normal.traces
+#print axioms Normal.unique_spelling
+#print axioms Normal.question_word
+#print axioms Normal.only_forced
+#print axioms Normal.scope_iff
+#print axioms Normal.scope_cancel
+#print axioms Normal.body_cancel
+#print axioms Normal.header_cancel
+#print axioms Normal.program
+#print axioms Normal.unit_edit
+#print axioms Normal.next_iff
+#print axioms Normal.first_two_counts
+#print axioms Normal.high_bit
+#print axioms Normal.live_iff
+#print axioms Normal.word_free
+#print axioms Normal.spell_append
+#print axioms Normal.spell_cancel
+#print axioms Normal.image_free
+#print axioms Normal.reflect_prefix
+#print axioms Normal.branches
+#print axioms Normal.stable
+#print axioms Normal.high_spell
+#print axioms Normal.path_iff
+#print axioms Normal.read_unique
+#print axioms Normal.awaiting
+#print axioms Normal.trace_inverse
+#print axioms Normal.trace_prefix
+#print axioms Normal.nested
+#print axioms Normal.premature
+#print axioms Normal.append_stages
+#print axioms Normal.split_stages
+#print axioms Normal.exact_stages
+#print axioms Normal.presence_cuts
+#print axioms Normal.instruction_cuts
+#print axioms Normal.presence_fiber
+#print axioms Normal.staged_program
