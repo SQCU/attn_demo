@@ -15,10 +15,11 @@ from time import perf_counter_ns, process_time_ns, thread_time_ns
 import sys
 
 from src.data.header import CCC, Description, LeafTokenizer, Transfer, analyze_file, file_reader
-from .ccc_queue import bind, deliver
+from .ccc_queue import deliver
+from .ccc_ingress import bind, Stream
 
 
-def install():
+def install(stream=None):
     monitor = sys.monitoring
     tool = monitor.PROFILER_ID
     monitor.use_tool_id(tool, "ccc-flow")
@@ -65,7 +66,7 @@ def install():
         active.stack = []
         active.enabled = True
         try:
-            row = deliver(channel,path,source_kind)
+            row = deliver(channel,path,source_kind,stream.equal if stream else None)
         finally:
             active.enabled = False
         device = channel.device
@@ -76,13 +77,18 @@ def install():
             counters.update(current-active.previous)
             active.previous = current
         return row,active.totals,counters
-    def observe(pool,files,kind):
+    def observe(pool,files,kind,pending):
         nonlocal source_kind
         source_kind = kind
         results = [None]*len(files)
+        if stream:
+            stream.start(files)
         cpu = process_time_ns()
         zero = perf_counter_ns()
-        pool.consume(measure,files,results.__setitem__)
+        if stream:
+            pool.feed(measure,stream.releases(files),results.__setitem__,pending=pending)
+        else:
+            pool.consume(measure,files,results.__setitem__)
         wall = perf_counter_ns()-zero
         cpu = process_time_ns()-cpu
         phases,hardware = Counter(),Counter()
@@ -115,7 +121,7 @@ def receipts(pool,paths,kind,output):
         early = []
         ids = codec.tokenize(raw,kind,on_header=early.append,**options)
         recovered = codec.detokenize(ids)
-        digest = sha256(ids).hexdigest()
+        digest = sha256(CCC.ids32(ids) if ids.itemsize==2 else ids).hexdigest()
         return (path.name,len(raw),sha256(raw).hexdigest(),len(early[0]),len(ids),
                 digest,int(early[0]==ids[:len(early[0])]),int(recovered==raw))
     rows = [None]*len(paths)
@@ -133,9 +139,14 @@ def main():
     cli.add_argument("--plans",nargs="+",required=True)
     cli.add_argument("--receipts",action="store_true",help="one placement, untimed")
     cli.add_argument("--automaton",type=Path,help="record the complete word quotient before the queue")
+    cli.add_argument("--stream",type=Path,help="acquire through the same Metal queue as ccc_queue")
+    cli.add_argument("--host-expand",action="store_true")
+    cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
     args = cli.parse_args()
     with (args.corpus/"sources.tsv").open() as f:
-        files = [bind(args.corpus,r) for r in DictReader(f,delimiter="\t")]
+        manifest = list(DictReader(f,delimiter="\t"))
+    files = [bind(args.corpus,r) for r in manifest]
+    stream = Stream(args.stream,manifest,2<<20,6,128<<20) if args.stream and not args.receipts else None
     with args.dictionary.open("rb") as f:
         leaf = LeafTokenizer.load(f)
     if args.automaton:
@@ -148,18 +159,26 @@ def main():
     for plan in args.plans:
         layout,_,devices = plan.partition("@")
         requests,workers = map(int,layout.split("x"))
-        codec = CCC(leaf,workers=workers)
+        codec = CCC(leaf,workers=workers,id_bytes=args.id_bytes)
         if devices:
-            codec.prepare_mesh(args.library.read_bytes(),ane_rows=256,pack=True)
+            codec.prepare_mesh(args.library.read_bytes(),ane_rows=None if args.host_expand else 256,pack=True)
         with codec.pool(requests,device_requests=int(devices or 0)) as pool:
             if args.receipts:
                 receipts(pool,files,args.kind,output)
                 return
-            for task in as_completed([pool.submit(deliver,p,args.kind) for p in files[:2*requests]]):
-                task.result()
+            warm = files[:2*requests]
+            if stream:
+                stream.start(warm)
+                pool.feed(lambda c,item:deliver(c,item,args.kind,stream.equal),
+                          stream.releases(warm),lambda i,r:None,pending=2*requests)
+            else:
+                for task in as_completed([pool.submit(deliver,p,args.kind) for p in warm]):
+                    task.result()
             if first:
-                observe = install()
-            totals = observe(pool,files,args.kind)
+                observe = install(stream)
+            totals = observe(pool,files,args.kind,2*requests)
+            totals.update(id_bytes=codec.id_bytes,input="metal" if stream else "file",
+                          expansion="host" if args.host_expand or not devices else "gpu+256")
             if first:
                 output.writerow(("kind","plan","docs",*totals))
             output.writerow((args.kind,plan,len(files),*totals.values()))
