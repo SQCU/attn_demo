@@ -864,3 +864,37 @@ $2-3p=-1/4$. Three signs, two actions, no factor for the skipped sites.
 If a model assigns its own next-ID probabilities, log those actual
 normalized probabilities. The example makes no assertion that its
 logits are a product of Bernoulli probabilities.
+
+## 13. What can still serialize
+
+A high average number of busy CPU threads leaves the critical path of
+one document open. For each return, partition its service interval by
+the innermost active operation. Keep the CPU time of that calling thread
+separate. Waiting for the GIL, native workers, I/O, a device or a turn
+on a core all contribute to elapsed time. A helper's CPU time contributes
+to process CPU time and falls outside that of its caller.
+
+Over a full queue of documents define $A_j$ as the sum of exclusive
+elapsed times in operation $j$. Then $A_j / T$ is the time average of
+the number of requests in this operation over queue wall time $T$.
+The sum of device command durations divided by $T$ is an upper bound
+on the fraction of time within any of those command intervals, since
+overlapping intervals can count twice. Neither this nor the number of
+SIMD groups measures execution unit utilization. Measure the public
+tokenize and detokenize calls, keeping diagnostic instrumentation out of
+the latency comparison. Attribute spelling verification, source syntax,
+physical reconstruction and the closure traversal independently.
+
+The splice lemma gives a second way to do strict inverse verification.
+The receiver already has a complete path. At each proposed ID edge check
+that its ending winner is the proposed ID in the state reached from the
+current **leaf** start. If the preceding path was canonical, the winning
+last edge points back to its end and extends that canonical path. Induct
+over the IDs. The converse follows by replacing a losing aligned prefix.
+There is no need to retain a second traceback. Literal control runs still
+require literal equality. No edge may overrun a control or a leaf end.
+A word transition without a legal spelling is a failure even if the
+decoded bytes match. Sufficient data for this check are the reader's
+exact span boundaries, the dictionary, the validated expansion widths
+and an integer state. This equivalence applies to unmarked PathPiece-L.
+A scored or marked leaf keeps its own order and inverse.

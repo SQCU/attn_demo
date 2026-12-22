@@ -264,3 +264,11 @@ measurements and conditional results independently.
 22 December 2026, Pacific time · [Document queues](metadata-dictionary-actions.md#11-document-queues)
 
 > instead of trying to measure tiny profiles that mostly measure import time try to measure latency at the thousand documents in/out scale, e.g. never measure less than 1mb of tokenization or detokenization
+
+## Q33 · Loader delivery and serial work
+
+22 December 2026, Pacific time · [Serial phases](metadata-dictionary-actions.md#13-what-can-still-serialize)
+
+> hmmm that sounds suspiciously slow, is something serializing insetad of using the equivalent of cooperative warpgroups or similar?
+
+> lets just get the performance maximization over with so we can use this in data loaders without pooping our pants, metaphorically, and becoming unable to saturate a training process on even a mac mini node or cluster with image or audio or motion bytes or tokens
