@@ -345,10 +345,10 @@ public:
         return false;
     }
 
-    size_t expanded_length(Bytes ids) const {
-        size_t n=ids.size()/sizeof(Id);
+    template<class Word=Id> size_t expanded_length(Bytes ids) const {
+        size_t n=ids.size()/sizeof(Word);
         auto pay=[&](size_t i) {
-            Id k=read_id(ids.data()+i);
+            Id k=read_id<Word>(ids.data()+i);
             if (k>=length.size()) throw invalid_argument("unknown piece ID");
             n+=length[k]-1;
         };
@@ -358,15 +358,15 @@ public:
         // three pairs of register tables encode every width minus one.
         // A low ID byte selects the byte and nibble. The next plane
         // selects a page. Literal atoms have zero extra width.
-        if (length.size()<=1024 && !short_words.empty() && ids.size()>=16*sizeof(Id)) {
+        if (length.size()<=1024 && !short_words.empty() && ids.size()>=16*sizeof(Word)) {
             auto p=extras.data();
             auto a=vld1q_u8_x4(p),b=vld1q_u8_x4(p+64);
             auto c=vld1q_u8_x4(p+128),d=vld1q_u8_x4(p+192);
             auto e=vld1q_u8_x4(p+256),f=vld1q_u8_x4(p+320);
             uint8x16_t invalid=vdupq_n_u8(0);
             const auto high=uint8_t((length.size()-1)>>8),low=uint8_t(length.size()-1);
-            for (;i+16*sizeof(Id)<=ids.size();i+=16*sizeof(Id)) {
-                auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()+i));
+            for (;i+16*sizeof(Word)<=ids.size();i+=16*sizeof(Word)) {
+                auto q=planes<Word>(ids.data()+i);
                 auto x=q.val[0],page=q.val[1];
                 auto bad=vorrq_u8(q.val[2],q.val[3]);
                 auto over=vcgtq_u8(page,vdupq_n_u8(high));
@@ -384,38 +384,45 @@ public:
             }
             if (vmaxvq_u8(invalid)) throw invalid_argument("unknown piece ID");
         }
-        for (;i+16*sizeof(Id)<=ids.size();i+=16*sizeof(Id)) {
-            auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()+i));
+        for (;i+16*sizeof(Word)<=ids.size();i+=16*sizeof(Word)) {
+            auto q=planes<Word>(ids.data()+i);
             auto m=compounds(q);
             if (std::popcount(m)>2) {
                 // Unroll a dense set of lookups. Independent loads overlap
                 // instead of waiting for a predecessor to clear its bit.
-                auto v=vld1q_u8_x4(reinterpret_cast<const uint8_t*>(ids.data()+i));
-                auto maximum=[](uint8x16_t a,uint8x16_t b) {
-                    return vmaxq_u32(vreinterpretq_u32_u8(a),vreinterpretq_u32_u8(b));
-                };
-                auto hi=vmaxq_u32(maximum(v.val[0],v.val[1]),maximum(v.val[2],v.val[3]));
-                if (vmaxvq_u32(hi)>=length.size()) throw invalid_argument("unknown piece ID");
+                auto data=reinterpret_cast<const uint8_t*>(ids.data()+i);
+                if constexpr (sizeof(Word)==2) {
+                    auto v=vld1q_u8_x2(data);
+                    auto hi=vmaxq_u16(vreinterpretq_u16_u8(v.val[0]),vreinterpretq_u16_u8(v.val[1]));
+                    if (vmaxvq_u16(hi)>=length.size()) throw invalid_argument("unknown piece ID");
+                } else {
+                    auto v=vld1q_u8_x4(data);
+                    auto maximum=[](uint8x16_t a,uint8x16_t b) {
+                        return vmaxq_u32(vreinterpretq_u32_u8(a),vreinterpretq_u32_u8(b));
+                    };
+                    auto hi=vmaxq_u32(maximum(v.val[0],v.val[1]),maximum(v.val[2],v.val[3]));
+                    if (vmaxvq_u32(hi)>=length.size()) throw invalid_argument("unknown piece ID");
+                }
                 size_t sum=0;
 #pragma clang loop unroll(full)
                 for (unsigned j=0;j<16;++j) {
-                    Id k=read_id(ids.data()+i+j*sizeof(Id));
+                    Id k=read_id<Word>(ids.data()+i+j*sizeof(Word));
                     sum+=length[k];
                 }
                 n+=sum-16;
                 continue;
             }
             for (;m;m&=m-1) {
-                // Each nibble covers four bytes, exactly one uint32 ID.
-                pay(i+std::countr_zero(m));
+                // Each nibble indexes one ID, independent of its storage.
+                pay(i+(std::countr_zero(m)/4)*sizeof(Word));
             }
         }
 #endif
-        for (;i<ids.size();i+=sizeof(Id)) pay(i);
+        for (;i<ids.size();i+=sizeof(Word)) pay(i);
         return n;
     }
 
-    void expand(char* dst, Bytes ids) const {
+    template<class Word=Id> void expand(char* dst, Bytes ids) const {
 #if defined(__aarch64__) && defined(__AARCH64EL__)
         if (!short_words.empty()) {
             static constexpr uint8_t order[32]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
@@ -423,8 +430,8 @@ public:
             // Each following ID guarantees at least one private output
             // byte. Only make full SIMD stores when this job owns the
             // next 15 bytes too. The final fragment writes exact widths.
-            while (ids.size()>=31*sizeof(Id)) {
-                auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()));
+            while (ids.size()>=31*sizeof(Word)) {
+                auto q=planes<Word>(ids.data());
                 auto out=reinterpret_cast<uint8_t*>(dst);
                 auto m=compounds(q);
                 if (std::popcount(m)>2) {
@@ -433,7 +440,7 @@ public:
                     auto emit=[&]<bool embedded>() {
 #pragma clang loop unroll(full)
                         for (unsigned j=0;j<16;++j) {
-                            Id k=read_id(ids.data()+j*sizeof(Id));
+                            Id k=read_id<Word>(ids.data()+j*sizeof(Word));
                             auto bytes=vld1q_u8(short_words[k].data());
                             vst1q_u8(out,bytes);
                             // Below sixteen bytes the last lane is padding.
@@ -444,32 +451,31 @@ public:
                     if (trie.limit<16) emit.operator()<true>();
                     else emit.operator()<false>();
                     dst=reinterpret_cast<char*>(out);
-                    ids.remove_prefix(16*sizeof(Id));
+                    ids.remove_prefix(16*sizeof(Word));
                     continue;
                 }
                 vst1q_u8(out,q.val[0]);
                 for (;m;m&=m-1) {
-                    unsigned i=std::countr_zero(m);
-                    Id k=read_id(ids.data()+i);
-                    unsigned j=i/sizeof(Id);
+                    unsigned j=std::countr_zero(m)/4;
+                    Id k=read_id<Word>(ids.data()+j*sizeof(Word));
                     vst1q_u8(out+j,vld1q_u8(short_words[k].data()));
                     out+=length[k]-1;
                     if (j<15) vst1q_u8(out+j+1,vqtbl1q_u8(q.val[0],vld1q_u8(order+j+1)));
                 }
                 dst=reinterpret_cast<char*>(out+16);
-                ids.remove_prefix(16*sizeof(Id));
+                ids.remove_prefix(16*sizeof(Word));
             }
         }
 #endif
         for (size_t i=0; i<ids.size();) {
-            size_t stop=std::min(ids.size(),i+16*sizeof(Id));
-            if (stop-i==16*sizeof(Id) && literal_group<true>(ids.data()+i,dst)) {
+            size_t stop=std::min(ids.size(),i+16*sizeof(Word));
+            if (stop-i==16*sizeof(Word) && literal_group<true,Word>(ids.data()+i,dst)) {
                 i=stop;
                 dst+=16;
                 continue;
             }
-            for (;i<stop;i+=sizeof(Id)) {
-                Id k=read_id(ids.data()+i);
+            for (;i<stop;i+=sizeof(Word)) {
+                Id k=read_id<Word>(ids.data()+i);
                 if (k<256) *dst++=char(k);
                 else {
                     size_t n=length[k];
@@ -556,13 +562,14 @@ PYBIND11_MODULE(_reference_pieces,m) {
         .def("take",[](Actions& a,Id k){a.take(k);})
         .def("read",[](Actions& a,py::buffer ids){
             auto buffer=ids.request();
-            auto data=id_view(buffer);
-            py::gil_scoped_release unlock;
-            a.read(data,nullptr);
+            with_words(buffer,[&]<class Word>() {
+                auto data=id_view<Word>(buffer);
+                py::gil_scoped_release unlock;
+                a.read<Word>(data,nullptr);
+            });
         })
         .def("profile",[](Actions& a,py::buffer ids,bool full,bool overlap) -> py::tuple {
             auto buffer=ids.request();
-            auto data=id_view(buffer);
             U forced=0,alternatives=0,peak=0;
             U compared=0,omitted=0,extra=0;
             double bits=0;
@@ -584,21 +591,36 @@ PYBIND11_MODULE(_reference_pieces,m) {
                     extra+=!member && row.has(k);
                 }
             };
-            size_t n;
-            {
+            size_t n=with_words(buffer,[&]<class Word>() {
+                auto data=id_view<Word>(buffer);
                 py::gil_scoped_release unlock;
-                n=full ? a.read(data,visit,true) : a.read(data,nullptr,true);
-            }
+                return full ? a.read<Word>(data,visit,true) : a.read<Word>(data,nullptr,true);
+            });
             if (overlap) return py::make_tuple(n,forced,alternatives,peak,bits,compared,omitted,extra);
             return py::make_tuple(n,forced,alternatives,peak,bits);
         },py::arg("ids"),py::arg("full")=true,py::arg("overlap")=false);
-    m.def("literals",[](py::bytes x){
+    m.def("literals",[](py::bytes x,bool compact){
         auto s=bytes(x);
-        auto ids=allocate_result(s.size()*sizeof(Id));
-        char* dest=PyBytes_AS_STRING(ids.ptr());
-        if (s.size()<16384) widen(dest,s);
-        else { py::gil_scoped_release release; widen(dest,s); }
-        return ids;
+        auto write=[&]<class Word>(){
+            auto ids=allocate_result(s.size()*sizeof(Word));
+            char* dest=PyBytes_AS_STRING(ids.ptr());
+            if (s.size()<16384) widen<Word>(dest,s);
+            else { py::gil_scoped_release release; widen<Word>(dest,s); }
+            return ids;
+        };
+        return compact ? write.operator()<uint16_t>() : write.operator()<Id>();
+    },py::arg("value"),py::arg("compact")=false);
+    // For existing uint32 consumers and historical tape hashes only.
+    // No widening is needed by either the host inverse or the verifier.
+    m.def("ids32",[](py::buffer ids){
+        auto buf=ids.request();
+        if (!short_ids(buf)) throw invalid_argument("expected uint16 IDs");
+        auto src=id_view<uint16_t>(buf);
+        auto out=allocate_result(2*src.size());
+        char* dst=PyBytes_AS_STRING(out.ptr());
+        py::gil_scoped_release release;
+        for (size_t i=0;i<src.size();i+=2) store_id<Id>(dst+2*i,read_id<uint16_t>(src.data()+i));
+        return out;
     });
     m.def("mark",[](py::bytes x,bool caps){
         auto s=bytes(x);
@@ -649,14 +671,21 @@ PYBIND11_MODULE(_reference_pieces,m) {
         .def("field",[](const Pieces& p,Session& r){
             return std::make_unique<Actions>(p,r);
         },py::keep_alive<0,1>(),py::keep_alive<0,2>())
-        .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties) {
+        .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties,bool compact) {
             auto s=bytes(x);
             vector<Id> ids;
             { py::gil_scoped_release unlock; ids=p.encode(s,digit_ties); }
-            return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
-        },py::arg("value"),py::arg("digit_ties")=false)
+            if (!compact) return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
+            require_width<uint16_t>(p);
+            auto out=allocate_result(ids.size()*sizeof(uint16_t));
+            char* dst=PyBytes_AS_STRING(out.ptr());
+            py::gil_scoped_release unlock;
+            copy_words<uint16_t>(dst,ids);
+            return out;
+        },py::arg("value"),py::arg("digit_ties")=false,py::arg("compact")=false)
         .def("decode",&expand_tape,py::arg("ids"),py::arg("workers")=0,py::arg("indexed")=false)
-        .def("pack",&pack_tape)
+        .def("pack",&pack_tape<Id>)
+        .def("pack16",&pack_tape<uint16_t>)
         .def("verify",&verify_tape);
     py::class_<Census>(m,"Census")
         .def(py::init<const Pieces&>(),py::keep_alive<1,2>())

@@ -1,5 +1,5 @@
-// One SIMD group owns one independently spellable interval. Its transient
-// output uses 16-bit IDs. The public tape always uses the original uint32.
+// One SIMD group owns one independently spellable interval. The device
+// writes 16-bit IDs. Preserve them or widen once at the public boundary.
 struct TileRange {
     size_t first=0,stop=0,offset=0;
 };
@@ -40,7 +40,9 @@ struct SpanInput {
     }
 };
 
+template<class Word>
 inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t workers,size_t first) {
+    require_width<Word>(x.model);
     py::gil_scoped_release unlock;
     std::lock_guard guard(x.work);
     x.packing={};
@@ -123,10 +125,10 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
         t.offset=work.total;
         for (size_t k=t.first;k<t.stop;++k) {
             if (count[k]>(sizes[k]&511)+1) throw invalid_argument("invalid packed tile length");
-            work.total+=count[k]*sizeof(Id);
+            work.total+=count[k]*sizeof(Word);
         }
         job.offset=work.total;
-        work.total+=job.size()*sizeof(Id);
+        work.total+=job.size()*sizeof(Word);
     }
     py::gil_scoped_acquire acquire;
     auto b=allocate_result(work.total);
@@ -139,6 +141,11 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
             for (size_t k=t.first;k<t.stop;++k) {
                 const auto* src=ids+k*span;
                 const size_t length=count[k];
+                if constexpr (sizeof(Word)==2) {
+                    std::memcpy(dest,src,length*sizeof(Word));
+                    dest+=length*sizeof(Word);
+                    continue;
+                }
                 size_t i=0;
                 for (;i+16<=length;i+=16) {
                     auto x=vld1q_u16_x2(src+i);
@@ -151,9 +158,9 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
                     Id v=src[i];
                     std::memcpy(dest+sizeof(Id)*i,&v,sizeof(Id));
                 }
-                dest+=length*sizeof(Id);
+                dest+=length*sizeof(Word);
             }
-            work.jobs[j].write(out);
+            work.jobs[j].write<Word>(out);
         });
     }
     return b;

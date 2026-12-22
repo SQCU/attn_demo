@@ -81,39 +81,39 @@ struct CheckRows {
         return std::make_tuple(edges,legal,changes);
     }
 
-    bool cut(const char* p) const {
-        const auto a=last[read_id(p-4)],b=first[read_id(p)];
+    template<class Word> bool cut(const char* p) const {
+        const auto a=last[read_id<Word>(p-sizeof(Word))],b=first[read_id<Word>(p)];
         return !(interior[a*4+(b>>6)]&(uint64_t(1)<<(b&63)));
     }
 
     // The same immutable ID string has already been expanded. All indices
     // are in range. Work can start independently where no dictionary word
     // contains the adjacent bytes, even across a very long sequence.
-    bool accepts(const char* tape,size_t n) const {
+    template<class Word> bool accepts(const char* tape,size_t n) const {
         constexpr size_t lanes=12;
         size_t start[lanes+1]{},width=n;
         start[lanes]=n;
         if (n<256) {
             State q=0;
-            for (size_t i=0;i<n;++i) q=links[q*stride+read_id(tape+4*i)];
+            for (size_t i=0;i<n;++i) q=links[q*stride+read_id<Word>(tape+sizeof(Word)*i)];
             return q!=count;
         }
         for (size_t k=1;k<lanes;++k) {
             size_t i=std::max(start[k-1],n*k/lanes);
-            while (i<n && !cut(tape+4*i)) ++i;
+            while (i<n && !cut<Word>(tape+sizeof(Word)*i)) ++i;
             start[k]=i;
         }
         State states[lanes]{};
         for (size_t k=0;k<lanes;++k) width=std::min(width,start[k+1]-start[k]);
         for (size_t i=0;i<width;++i) {
             for (size_t k=0;k<lanes;++k) {
-                const Id value=read_id(tape+4*(start[k]+i));
+                const Id value=read_id<Word>(tape+sizeof(Word)*(start[k]+i));
                 states[k]=links[states[k]*stride+value];
             }
         }
         for (size_t k=0;k<lanes;++k) {
             auto q=states[k];
-            for (size_t i=start[k]+width;i<start[k+1];++i) q=links[q*stride+read_id(tape+4*i)];
+            for (size_t i=start[k]+width;i<start[k+1];++i) q=links[q*stride+read_id<Word>(tape+sizeof(Word)*i)];
             if (q==count) return false;
         }
         return true;

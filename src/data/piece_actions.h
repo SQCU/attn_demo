@@ -249,8 +249,8 @@ struct Actions {
     // No call out to the caller during a fragment. All choice and grammar
     // transitions remain ordered. The CL reader can lower their *already
     // committed* bytes together using its ordinary borrowed-span path.
-    template<class F> size_t read(Bytes ids,F visit,bool until_end=false) {
-        if (ids.size()%sizeof(Id)) throw invalid_argument("partial ID");
+    template<class Word=Id,class F> size_t read(Bytes ids,F visit,bool until_end=false) {
+        if (ids.size()%sizeof(Word)) throw invalid_argument("partial ID");
         attached();
         const bool deposit=reader && reader->retain;
         auto finish=[&] {
@@ -258,9 +258,9 @@ struct Actions {
         };
         size_t p=0;
         try {
-            for (;p<ids.size();p+=sizeof(Id)) {
+            for (;p<ids.size();p+=sizeof(Word)) {
                 if (until_end && !remaining) break;
-                Id k=read_id(ids.data()+p);
+                Id k=read_id<Word>(ids.data()+p);
                 if constexpr (std::is_same_v<F,std::nullptr_t>) take(k,nullptr,deposit);
                 else {
                     const auto& live=row();
@@ -273,6 +273,6 @@ struct Actions {
             throw;
         }
         finish();
-        return p/sizeof(Id);
+        return p/sizeof(Word);
     }
 };

@@ -321,7 +321,8 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
     py::class_<Mesh>(m,"Cooperative")
         .def("channel",[](const Mesh& x){return std::make_unique<Mesh>(x);},
              py::call_guard<py::gil_scoped_release>(),py::keep_alive<0,1>())
-        .def("pack",&mesh_pack)
+        .def("pack",&mesh_pack<Id>)
+        .def("pack16",&mesh_pack<uint16_t>)
         .def("sections",[](Mesh& x,Session& io,enclosure::Shape shape,enclosure::Sections rows) {
             py::gil_scoped_release unlock;
             std::lock_guard guard(x.work);
