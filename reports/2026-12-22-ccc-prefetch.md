@@ -6,6 +6,14 @@
 
 The measurements below use a real source and a counterfactual consumer. No model or training loop participates. A [1B active parameter workload at 600 effective TFLOP/s][budget] calls for about **4,145 contexts of 1,024 next-ID targets per update**. That gives 14.1483 seconds for forward, 28.2965 seconds for backward and 42.4448 seconds for a complete update. A continuous prefill asks for 300,000 targets/s. A uniform consumer covering forward and backward asks for 100,000 targets/s. A third consumer takes the whole input during forward and leaves the reader running during backward.
 
+| Demand on one reader | What worked on this MPEG pack |
+|---|---|
+| Uniform 100k/s, separate reads | Two pages of 64 contexts, 0.50 s initial fill |
+| 300k/s forward then backward, separate reads | 2,375–2,400 contexts initially ready, 16.78–17.06 s fill |
+| Continuous 300k/s, independent draws with replacement | Eight initial pages of 64 contexts and shared work for pending repeats, 2.87 s fill over [100 updates][continuous] |
+
+For continuous 300k/s **without** shared work, a single reader fell short at both two and 64 pages. Four independently paced readers could each handle a quarter of that demand. The page timing view shows the difference between waiting at startup and waiting in the middle of a sequence.
+
 ## What the three depths mean
 
 * The input service has 24 slots for Metal reads and 12 native workers on each measured M6. Those slots already overlapped in the earlier one-window measurement.
@@ -130,7 +138,11 @@ The [fixed-depth m6v7 run][fixed] had 188 later misses in 323 deadlines at 16 pa
 
 ## A 100-update source clock
 
-The continuous configuration asks one reader for 414,500 draws, or 424,448,000 next-ID targets, in 6,477 pages. Each complete page is due every 218.45 ms. There is no queue restart at an update boundary.
+The [continuous run on m6v6][continuous] asked one reader for 414,500 draws, or 424,448,000 next-ID targets, in 6,477 pages. Each complete page was due every 218.45 ms. The last carried 36 contexts. There was no queue restart at an update boundary.
+
+The first page was ready at 0.514 s. Consumption began at 2.871 s with eight ready pages. **All 6,476 subsequent input deadlines cleared.** The smallest input margin was 1.272 s. The active limit reached 34 pages and ended at 33, inside the fixed 64-page allocation. The job issued 202,330 reads totaling 577,513,887,744 requested source bytes. The process peaked at 1.384 GB.
+
+The programmed holds totaled 1,414.827 s. Total wall time including initial fill was 1,417.700 s, or 299,392 targets/s overall. This measures one seeded sequence at a requested rate. A zero input wait establishes readiness on that clock. It cannot establish model utilization or a guarantee for different file sizes, scheduling conditions or source populations.
 
 ## Replay, cancellation and independent readers
 
@@ -138,7 +150,7 @@ For a fixed manifest and dictionary, let $(d_i,a_i)$ be the file and offset for 
 
 A checkpoint needs the immutable source and vocabulary identities, draw law, seed, window width, stride and **first unconsumed ordinal**. Save the end of the intended interval separately. The issuer's high-water mark may be far ahead. The [restart measurement][resume] discarded 486 speculative reads after the consumer released page 100, then resumed at draw 6,464. That is 1.386 GB of additional input requests. All ordered location bytes and all ID and scope bytes gave the same two SHA-256 digests as uninterrupted delivery. Cancellation waits for writes to owned destinations before destroying them. No page contents, PRNG state or physical dispatch order are needed at restart.
 
-For $m$ independent readers, rank $r$ gets ordinals $r+mj$ below the global end. Quotient and remainder by $m$ recover each ordinal's reader and local position uniquely. For a strided parent replay, apply the same construction in its local index. This also explains the ragged tail. Four readers own 5,182, 5,181, 5,181 and 5,181 draws. The [reference stream][split] was independently hashed by residue class as it was being consumed in the original order. The [identity results][identity] include those digests alongside the actual independent runs.
+For $m$ independent readers, rank $r$ gets ordinals $r+mj$ below the global end. Quotient and remainder by $m$ recover each ordinal's reader and local position uniquely. For a strided parent replay, apply the same construction in its local index. This also explains the ragged tail. Four readers own 5,182, 5,181, 5,181 and 5,181 draws. The [reference stream][split] was independently hashed by residue class as it was being consumed in the original order. The [identity results][identity] show one location digest and one output digest across all 55 observations of the 20,725-draw sequence. Each reference partition matched both independent reader runs. The longer 414,500-draw run has just one observation.
 
 Each reader on m6v4, m6v7, m6v10 and m6v11 was paced at 75k targets/s with **all joining disabled**. With 16 contexts per page, two pages leave only 16 positions of lookahead once the consumer owns one. The [first run][priorlane] missed one deadline by 2.52 ms before measuring enough observations. Applying $K_0$ before the first timing estimate starts each reader with three pages. All [four source clocks][floor] then met every post-start deadline. These are independently paced source producers. The measurement excludes network transport, cross-host startup skew, reassembly and tensor-parallel model execution. No synchronized 300k/s network delivery is inferred from them.
 
