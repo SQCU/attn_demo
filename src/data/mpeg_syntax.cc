@@ -159,26 +159,6 @@ const auto& inverse_scan(int mode) {
     return lut[(mode&4)!=0];
 }
 
-// Push the scan predicate through a fixed permutation. A zero byte
-// contributes no positions. Only occupied levels are read afterwards.
-U physical_support(int mode,U scan_mask) {
-    static const auto lift=[] {
-        std::array<std::array<std::array<U,256>,8>,2> table{};
-        for (unsigned a=0;a<2;++a) {
-            const auto* scan=a ? ff_alternate_vertical_scan : ff_zigzag_direct;
-            for (unsigned group=0;group<8;++group)
-                for (unsigned b=1;b<256;++b)
-                    table[a][group][b]=table[a][group][b&(b-1)] |
-                        (U(1)<<scan[group*8+std::countr_zero(b)]);
-        }
-        return table;
-    }();
-    const auto& t=lift[(mode&4)!=0];
-    U out=0;
-    for (unsigned j=0;j<8;++j) out|=t[j][uint8_t(scan_mask>>(8*j))];
-    return out;
-}
-
 struct Syntax {
     U pictures=0,width=0,height=0,offset=0,last=0,slot=0,macroblock=UINT64_MAX;
     unsigned version=0;
@@ -229,19 +209,22 @@ struct Syntax {
             ++slot;
             return;
         }
-        const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
-        const auto& inverse=inverse_scan(mode);
+        // Positions and levels are already physical. Omit a complete
+        // scan permutation on the ordinary path. Only escapes need the
+        // run length in the source scan to decide on a spelling override.
         U block=mb*blocks+n;
-        dct.put(block,physical_support(mode,occupied),[&](unsigned x){return levels[inverse[x]];});
-        // Escape overrides are exceptionally rare. They do not belong
-        // on the critical path of every ordinary level.
+        dct.put(block,occupied,[&](unsigned x){return levels[x];});
+        if (!escapes) return;
+        const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
         U explicit_sites=0;
-        for (U m=escapes&occupied;m;m&=m-1) {
+        unsigned first_ac=(mode&3)!=1;
+        for (U m=escapes;m;m&=m-1) {
             unsigned i=std::countr_zero(m);
-            auto before=occupied&((U(1)<<i)-1);
-            unsigned start=std::max<unsigned>((mode&3)!=1,std::bit_width(before));
-            if (i>=start && symbols(0)(i-start,std::abs(levels[i])))
-                explicit_sites|=U(1)<<scan[i];
+            unsigned x=scan[i];
+            if (i<first_ac || !(occupied&(U(1)<<x))) continue;
+            unsigned start=i;
+            while (start>first_ac && !(occupied&(U(1)<<scan[start-1]))) --start;
+            if (symbols(0)(i-start,std::abs(levels[x]))) explicit_sites|=U(1)<<x;
         }
         for (U m=explicit_sites;m;m&=m-1)
             unusual->entries.emplace_back(block*64+std::countr_zero(m),1);
