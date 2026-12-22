@@ -104,8 +104,10 @@ Archive supply() {
     Archive archive;
     auto audit=output("lineage","kind\tdocs\tinput_bytes\tcl3_bytes\tids\tcontrols\tmotion_values\tmotion_targets"
         "\tmatched_sources\tmatched_tapes\texact_inverse\tmatched_windows\tmatched_batches\tbatch_total");
+    auto deliveries=output("deliveries","kind\ttrial\tdocs\ttargets\trecovered\tchecksums\twall_ms\tcores\tscope_crc_sum");
     auto out=output("loader","kind\tcontexts\tlanes\tbatches\tmean_ms\tmedian_ms\tp95_ms\tready_ms\tfirst_ms"
-        "\tstream_docs_s\tstream_Mids_s\tresident_docs_s\tingress_ms\tcores\tfull_windows_per_doc\tamortized_ms");
+        "\tstream_docs_s\tstream_Mids_s\tresident_docs_s\tingress_ms\tcores\tfull_windows_per_doc\tamortized_ms"
+        "\twindow_docs_s\tconsume_Mtargets_s\tconsumed_ms\tmin_window_ms\tmax_window_ms\tbaseline_mean_ms");
     for (auto& k:media) {
         Tape& a=archive[k];
         auto packed=read("native/"+k+".windows.gz");
@@ -130,15 +132,38 @@ Archive supply() {
             a.available+=floor((val(r,"ids")-1)/length);
             a.audit.push_back(r);
         });
-        Series stream,hot,ingress,cpu;
+        Series stream,hot,ingress,cpu,drain,window;
+        map<int,Series> previous;
+        string folder="native/";
+        if (exists("supply/"+k+"-service.tsv.gz")) {
+            folder="supply/";
+            size_t index=0;
+            rows(folder+k+"-native.tsv.gz",[&](Row& r){
+                auto& s=a.audit.at(index++);
+                source-=r.at("source_sha256")!=s.at("source_sha256");
+                ids-=r.at("tape_sha256")!=s.at("tape_sha256");
+                selected-=r.at("window_sha256")!=s.at("window_sha256");
+            });
+            rows("native/"+k+"-service.tsv.gz",[&](Row& r){
+                if (r.at("route")=="fresh") previous[val(r,"docs")].push_back(val(r,"wall_ns")*1e-6);
+            });
+        }
         auto all=sha(a.w.data(),a.w.size());
-        rows("native/"+k+"-service.tsv.gz",[&](Row& r){
+        rows(folder+k+"-service.tsv.gz",[&](Row& r){
             auto m=r.at("route");
             int c=val(r,"docs"),index=val(r,"batch");
             double wall=val(r,"wall_ns")*1e-6;
             lanes=val(r,"lanes");
             if (m=="ingress") {ingress.push_back(wall);return;}
-            if (m=="stream" || m=="resident") {
+            if (m=="drain" || m=="sample") {
+                if (m=="drain") {
+                    drain.push_back(wall);
+                    deliveries<<k<<'\t'<<r.at("trial")<<'\t'<<c<<'\t'<<r.at("targets")<<'\t'
+                        <<r.at("recovered")<<'\t'<<r.at("crc_match")<<'\t'<<wall<<'\t'
+                        <<val(r,"cpu_ns")/val(r,"wall_ns")<<'\t'<<r.at("scope_crc_sum")<<'\n';
+                } else window.push_back(wall);
+                matched+=all==r.at("batch_sha256");
+            } else if (m=="stream" || m=="resident") {
                 (m=="stream"?stream:hot).push_back(wall);
                 if (m=="stream") cpu.push_back(val(r,"cpu_ns")/val(r,"wall_ns"));
                 matched+=all==r.at("batch_sha256");
@@ -162,7 +187,10 @@ Archive supply() {
                <<quantile(s.service,.5)<<'\t'<<quantile(s.service,.95)<<'\t'<<mean(s.ready)<<'\t'
                <<mean(s.first)<<'\t'<<a.audit.size()*1000./mean(stream)<<'\t'<<tokens*.001/mean(stream)
                <<'\t'<<a.audit.size()*1000./mean(hot)<<'\t'<<mean(ingress)<<'\t'<<mean(cpu)
-               <<'\t'<<a.available/a.audit.size()<<'\t'<<c*mean(stream)/a.available<<'\n';
+               <<'\t'<<a.available/a.audit.size()<<'\t'<<c*mean(stream)/a.available<<'\t'
+               <<a.audit.size()*1000./mean(window)<<'\t'<<(tokens-a.audit.size())*.001/mean(drain)
+               <<'\t'<<c*length*mean(drain)/(tokens-a.audit.size())<<'\t'
+               <<quantile(s.service,0)<<'\t'<<quantile(s.service,1)<<'\t'<<mean(previous[c])<<'\n';
         }
     }
     return archive;
@@ -249,7 +277,19 @@ void phases(const Archive& a,const vector<path>& runs) {
             string mode=x.at("mode");
             auto& m=stats[{mode,n,t,depth,k}];
             auto& source=a.at(k);
-            auto sig=mode=="noise" ? x.at("sha256") : source.signature(j,n,t);
+            auto sig=source.signature(j,n,t);
+            if (mode=="noise") {
+                size_t pos=find(media.begin(),media.end(),k)-media.begin();
+                mt19937_64 rng(20261222+j*media.size()+pos);
+                uniform_int_distribution<int> draw(skip,int(source.audit.size())-1);
+                Words sample;
+                for (int i=0;i<n;++i) {
+                    auto* w=source.doc(draw(rng));
+                    sample.insert(sample.end(),w,w+t+1);
+                    sample.insert(sample.end(),w+length+1,w+length+1+t);
+                }
+                sig=sha(sample.data(),sample.size());
+            }
             int agrees=0;
             double fb=0;
             for (auto& r:g) {
@@ -282,7 +322,7 @@ void phases(const Archive& a,const vector<path>& runs) {
         "\tprefill_ms\tprefill_low\tprefill_high\tgraph_ms\tforward_ms\tbackward_ms\ttrain_ms"
         "\ttrain_low\ttrain_high\tce\tmax_ce_diff\tpeak_bytes\tmatched_fresh_ms\twindow_prefill_ratio");
     auto gns=output("noise","kind\tcontexts\tlength\tlayers\tgroups\tS\tG2\tBsimple"
-        "\tlo\tupper\tpredictions\tlo_predictions\tupper_predictions\tadjoint_reduce_ms\tmean_positive_fraction");
+        "\tlo\tupper\tpredictions\tlo_predictions\tupper_predictions\tadjoint_reduce_ms\tmean_positive_fraction\tmatched");
     Bootstrap b;
     for (auto& [key,s]:stats) {
         auto& [mode,n,t,l,k]=key;
@@ -294,7 +334,7 @@ void phases(const Archive& a,const vector<path>& runs) {
             gns<<k<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.pair.size()<<'\t'
                <<sum.S/s.pair.size()<<'\t'<<sum.G/s.pair.size()<<'\t'<<sum.ratio()<<'\t'
                <<low<<'\t'<<high<<'\t'<<sum.ratio()*t<<'\t'<<low*t<<'\t'<<high*t<<'\t'
-               <<mean(s.noise)<<'\t'<<double(count_if(x.begin(),x.end(),[](double v){return isfinite(v);}))/x.size()<<'\n';
+               <<mean(s.noise)<<'\t'<<double(count_if(x.begin(),x.end(),[](double v){return isfinite(v);}))/x.size()<<'\t'<<s.same<<'\n';
         } else {
             auto u=b.means(s.p),v=b.means(s.fb);
             auto& m=a.at(k).ms.at(n);
