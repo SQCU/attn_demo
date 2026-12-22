@@ -957,3 +957,97 @@ elapsed time can be an improvement. An integer search, prefix scan,
 conditional store or Huffman read is not an FP4 matrix multiply. The
 peak tensor operations rate supplies no meaningful utilization fraction
 for those operations.
+
+## 14. Physical arrival and semantic release
+
+A read addresses a physical interval $[o,o+n)$. A release identifies
+an observation, its declared past and the part of the observation now
+available. A dictionary action selects the next string permitted by the
+current reader. These are different indices. In particular, a Metal I/O
+buffer can contain several complete documents. Neither its length nor
+its completion order changes a logical enclosure or a token.
+
+For independent documents with immutable byte spans, let $a_j$ be the
+time the read for range $j$ finishes. The earliest time an in-order
+consumer can see it is bounded below by $\max_{i\le j}a_i$. Retain
+the physical range index, release by completion, and that input bound
+falls to $a_j$. The potential head-of-line wait removed for that range
+is $(\max_{i\le j} a_i)-a_j$. This difference need not translate into
+time saved at the end of a busy queue. For a release with prerequisites
+$P(j)$, readiness still requires
+
+$$
+  t_j \ge \max\left(a_j,\;\max_{i\in P(j)} c_i\right),
+$$
+
+where $c_i$ is the time at which prerequisite $i$ was committed. A source
+whose header or prior is still missing must wait. An independent JPEG
+elsewhere in the same extent can proceed. The caller assigns readiness
+using the declared graph. A reader of physical extents alone has no
+authority to infer dependencies from file positions.
+
+### Supplying a native window
+
+With the Metal I/O build, the same pool used in section 12 can take a bounded
+iterable. In this example `regions` is a sequence of physical
+`(offset,size)` pairs for **independent complete** records and
+`descriptions[index]` supplies the corresponding source kind and
+the parser's options. Gaps between requested extents cost no loads
+from the reader. The parser still has to examine the syntax that tells
+it an interior is empty. A partially received value cannot be treated
+as an absent value.
+
+```python
+from src.data.header import FileInput
+
+file = FileInput(path, cache_bytes=128 << 20)
+
+def arrived():
+    for index, page, age_ns in file.read(regions, depth=6):
+        kind, options = descriptions[index]
+        yield index, (memoryview(page), kind, options)
+
+with codec.pool(12) as pool:
+    pool.feed(serve, arrived(), accept, pending=24)
+```
+
+`file.read` issues an initial window and issues a replacement as each
+completed page is taken. The handler only pushes a slot number into a
+preallocated native queue. The consumer waits for any completion while
+the Python lock is released. `age_ns` measures time since issuing that
+request, including time spent waiting for a consumer. It is not device
+service time. Slabs remain pinned until the last alias is released, so
+a reader may safely retain a view after reusing the request slot. The
+cache limit accounts for idle allocations. Live input storage also
+depends on the number of pending, active and externally retained views.
+A caller that retains all outputs can exceed memory at any queue depth.
+
+The [measurement adapter](../tools/closure_atlas/ccc_ingress.py)
+groups neighboring records into complete extents, then provides
+slices identified by the original manifest. A single source can also
+arrive over a paired [Mesh connection](../src/data/enclosure_fabric.h).
+Only the endpoints and page indices travel on the control path.
+`FileInput` places a file request in contiguous send pages. Each slot
+has its own reservation. The sender issues page descriptors and reuses
+a slot only after its sequence credit returns. The receiver linearizes
+scattered arrivals into an owned slab before crediting the slot.
+These page numbers and credits never enter the CL3 wire. The receiver
+can call the same `serve` on the result.
+
+### What is actually measured
+
+Let $B$ be the physical bytes in completed requests, $W$ the complete
+CL3 bytes, $K$ the number of IDs, $t_L$ the separate load time and
+$t_F$ the resident forward time. Report $B/t_L$, $B/t_F$ and $K/t_F$
+with their distinct units. A forward with prefetch can overlap
+acquisition with syntax and spelling. Its latency depends on the actual
+release times, finite buffers, CPU and memory contention. The sum of
+the isolated stage times is not a throughput prediction. For a
+consumer of $r$ IDs per second, the locally observed necessary rate is
+$K/t\ge r$ on the same tape mix and across the same workers. A
+concurrent trainer can change that rate. A file queue alone cannot
+establish trainer saturation.
+
+The [measurement record](../reports/2026-12-22-ccc-actions.md)
+retains separate runs for acquisition, syntax, canonicalization,
+spelling, inverse, overlapping forward and the continuous round trip.
