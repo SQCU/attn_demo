@@ -3,29 +3,12 @@
 #include "ccc_catalog.h"
 #include "enclosure_file.h"
 #include "piece_engine.h"
-#include <CommonCrypto/CommonDigest.h>
 #include <chrono>
 
 namespace ccc {
 Count clock_ns() {
     using namespace std::chrono;
     return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-}
-std::string digest(const void* p,size_t n) {
-    uint8_t hash[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256_CTX context;
-    CC_SHA256_Init(&context);
-    while (n) {
-        auto m=CC_LONG(std::min<size_t>(n,UINT32_MAX));
-        CC_SHA256_Update(&context,p,m);
-        p=static_cast<const char*>(p)+m;
-        n-=m;
-    }
-    CC_SHA256_Final(hash,&context);
-    const char* symbols="0123456789abcdef";
-    Bytes s;
-    for (auto b:hash) {s+=symbols[b>>4];s+=symbols[b&15];}
-    return s;
 }
 void Tape::mark(size_t stop,Word scope,bool motion) {
     if (stop==(runs.empty()?0:runs.back().stop)) return;

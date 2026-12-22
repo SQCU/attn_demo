@@ -17,6 +17,6 @@ if [ "${2:-}" != --link ]; then
 fi
 "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
     "$root/tools/closure_atlas/ccc_service.cc" "$out/ccc_training.o" \
-    "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
+    "$root/src/data/ccc_integrity.cc" "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
     -L"$torch/lib" -Wl,-rpath,"$torch/lib" -ltorch_cpu -lc10 \
     -framework Metal -framework Foundation -lz -o "$out/ccc_service"

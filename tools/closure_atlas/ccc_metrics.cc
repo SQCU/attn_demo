@@ -1,6 +1,6 @@
 // Offline joins, uncertainty estimates and the supply side of the curve.
 // The processes producing the observations do none of this work.
-#include <CommonCrypto/CommonDigest.h>
+#include <cstring>
 #include <zlib.h>
 #include <algorithm>
 #include <cmath>
@@ -27,11 +27,7 @@ using Row=map<string,string>;
 constexpr int length=1024,skip=16;
 const vector<string> media{"text","llvm-bc","image","jpeg","wav","motion","video","mpeg"};
 string sha(const Word* w,size_t n) {
-    unsigned char bytes[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(w,CC_LONG(n*sizeof(Word)),bytes);
-    ostringstream s;
-    for (auto b:bytes) s<<hex<<setw(2)<<setfill('0')<<int(b);
-    return s.str();
+    return ccc::digest(w,n*sizeof(Word));
 }
 vector<string> split(const string& s) {
     istringstream in(s);
