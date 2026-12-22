@@ -456,9 +456,15 @@ $$
   0\le S_i-S_{i-j}\le j+15\le30 .
 $$
 
-Sixteen low bytes suffice to recover every difference by unsigned
-subtraction modulo 256. This costs 128 bits and the absolute count,
-independent of the length of the leaf. A tie still has to record the
+Sixteen low bytes would suffice. [The implementation](../src/data/piece_trace.h)
+uses one 64-bit register for sixteen consecutive gains. Each single gain
+$S_i-S_{i-1}$ is nonnegative since an atom is available. A winning
+width $w$ can improve on that atom by at most $w-1\le15$, since
+$S_{i-w}\le S_{i-1}$. Thus one nibble per gain suffices. The improvement
+at a new match is $w-1$ minus the sum of the last $w-1$ gains.
+The sum of up to fifteen gains fits in a byte. Pair the nibbles, then
+multiply by a word of byte ones to collect the required sum in the
+high byte. Keep the absolute count separately. A tie still has to record the
 longer edge even when the saving is zero. This history settles the
 **next winner**. It cannot replace the traceback or eliminate the
 parity obstruction in section 2. An optional traceback stores only
@@ -738,3 +744,123 @@ The integrals of the two instantaneous active request counts instead
 give $\sum_i|S_i|$ and $\sum_i|D_i|$. Neither sum is elapsed time.
 This distinction matters when many decoded documents are already
 available before the last input has been tokenized.
+
+## 12. Calling CCC
+
+Use one vocabulary per stream. Literal mode is `CCC()`. The public
+entry point is `src.data.header`. The optional native builds and corpus
+commands are in the [measurement note](../reports/2026-12-22-ccc-actions.md).
+
+```python
+from pathlib import Path
+from src.data.header import CCC, LeafTokenizer, file_reader
+
+atlas = Path("cmux-assets/main/closure-atlas")
+with (atlas / "ccc/pathpiece.ccv").open("rb") as f:
+    codec = CCC(LeafTokenizer.load(f), workers=1)
+
+prefixes = []
+data = (atlas / "01/full.mpg").read_bytes()
+ids = codec.tokenize(data, "mpeg", on_header=prefixes.append)
+original = codec.detokenize(ids)
+```
+
+`prefixes[0]` is already the beginning of `ids`. Send only the remaining
+suffix after the callback. With a fragment sink use
+`codec.tokenize_into(data, "mpeg", sink)` instead. It delivers the
+declaration and any remaining body as disjoint fragments. Acquisition
+is speculative until the observation is complete. An error can leave a
+consumer with an open declaration to discard. A header is meaningful
+metadata. It is too early to claim any coefficient value from that
+handoff alone.
+
+For an already acquired description use `encode` or `encode_into`.
+For an already written publication use `pack` or `pack_into`. On return,
+`expand` gives the raw dictionary spelling, which can still have text
+markers and lacks a canonicality check. `unpack` verifies the spelling
+and retains the reader. `decode` returns the typed description.
+`detokenize` returns the ordinary physical bytes. Where no marker
+inversion is needed the latter two can compare with the immutable
+expansion directly, without a second retained wire.
+
+### Independent arrivals
+
+The inner worker count concerns *one* spelling or expansion. The pool
+size concerns independent open observations. Here each worker can pass
+its answer to the next consumer immediately. No result waits for an
+earlier unrelated index. Supply separate sinks or make `accept` safe
+for simultaneous calls.
+
+```python
+def serve(channel, request):
+    raw, kind, options = request
+    return channel.tokenize(raw, kind, **options)
+
+def process_available(requests, accept):
+    with codec.pool(12) as pool:
+        pool.consume(serve, requests, accept)  # accept(index, ids)
+```
+
+`consume` takes a ready, indexable sequence. It queues small indices
+and launches one draining task per active channel. A consumer needing
+individually arriving requests can use `pool.submit(CCC.detokenize, ids)`
+and consume each future on completion. A release that inherits a prior
+still needs **its own** committed prior. Use `encode_many` and
+`decode_many` for that ordered stream. No worker limit is part of a
+source declaration.
+
+With the optional Mesh build call
+`codec.prepare_mesh(library_bytes, pack=True)` once, before making the
+pool. This uses direct AIR on eligible forward tiles, with the CPU
+handling ordinary expansion. Passing `ane_rows=0` enables GPU-assisted
+expansion too. A positive multiple of 64 adds the optional ANE scan.
+`codec.pool(12, device_requests=4)` gives four channels device queues
+and leaves eight on the CPU. Every channel owns its scratch. Immutable
+dictionary tables are shared. Only the compiled library is executable
+input. The documents and their IDs remain data.
+
+### Actions and their probability
+
+Here is the small exact example used by the [sign observer](../tools/closure_atlas/ccc_cylinders.py).
+For each occupied site, rank byte `00` means positive and `01` means
+negative. The four new IDs name every pair in lexicographic order.
+
+```python
+atoms = LeafTokenizer().pieces
+pairs = (b"\x00\x00", b"\x00\x01", b"\x01\x00", b"\x01\x01")
+leaf = LeafTokenizer("pathpiece", atoms + pairs)
+state = leaf.actions(3, alphabet=(0, 1))
+before = state.bits()
+state.take(1)
+after = state.bits()
+state.take(256)
+```
+
+With three ranks, the first live set is `{0, 1}`. After ID 1 it is
+`{256, 257, 258, 259}`. The answer `01 | 00 00` is exactly the path
+`[1, 256]`. With two ranks, the first live set contains only the four
+pairs. The same phenomenon persists for orders $2^{48}-1$ and $2^{48}$
+in the [direct observations](../cmux-assets/main/closure-atlas/ccc/actions/signs2.tsv).
+There is no buffer of that length. The sparse CL3 example uses a domain
+of $2^{48}$ and just three occupied sites. These are different sizes.
+
+For a real value section use the existing reader, with its declaration
+and support already delivered. `reader.take(wire, 0, stop_before=0)`
+can stop an available unmarked tape at its first free value. Call
+`field = codec.actions(reader)` there. Bit `k % 8` of byte `k // 8`
+in `field.bits()` says whether ID `k` is live. `field.take(k)` consumes
+one chosen ID on **that same reader**. `field.read(packed_ids)` commits
+an already selected run of whole native uint32 IDs. Continue with
+ordinary controls or the next field when `field.complete` holds.
+Never feed the same expansion to the reader twice. The profiling
+observer also exposes the size of each live set, with no model logits.
+
+Suppose positive ranks are independent with probability $p$.
+Under the induced **byte law** the two policy factors for this example
+are $1-p$ and $p^2$. Changing $p$ from $1/2$ to $3/4$ gives likelihood
+ratio $(1/2)(9/4)=9/8$. The derivative of the log path probability
+with respect to the shared Bernoulli logit at $p=3/4$ is
+$2-3p=-1/4$. Three signs, two actions, no factor for the skipped sites.
+If a model assigns its own next-ID probabilities, log those actual
+normalized probabilities. The example makes no assertion that its
+logits are a product of Bernoulli probabilities.

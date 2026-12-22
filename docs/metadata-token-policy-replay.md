@@ -115,7 +115,7 @@ state. A pending prefix can permit continuation while forbidding a
 close. If `abc` was **sealed** before `x` arrived, it is a different
 problem. Later leaves have no permission to change it.
 
-The [CCC verifier](../src/data/ccc.py#L136) compares complete records
+The [CCC verifier](../src/data/ccc.py) compares complete records
 against their canonical spelling. The existing [literal cursor](metadata-file-tokenizer.md#live-lookup-without-the-tape)
 exposes live byte choices under a valid declaration. Neither the file
 round trips nor the [count theorem](../formal/closure/Dictionary.lean)
@@ -128,12 +128,13 @@ in [Grammar-Aligned Decoding](https://arxiv.org/abs/2405.21047).
 An offline rejection or repair step must be included in the sampling
 law if used.
 
-For CCC the first deployable choice for an already declared free body
-is to use the same literal CL3 vocabulary at prefill, sampling and
-replay. At each live digit use the existing legal ranks, advance the
-reader, and take all forced consequences before sampling again. For
-compound IDs, keep the vocabulary fixed across all three uses. A
-sampler implementing the set above can promise canonical generation.
+For an already declared free body, CCC can use literal CL3 digits or
+the [PathPiece-L action cursor](metadata-dictionary-actions.md#12-calling-ccc)
+at prefill, sampling and replay. Keep the same vocabulary and tie law
+across all three uses. At each decision take the live set from the
+pre-action state. Advance by the actual ID, including every forced
+consequence, before sampling again. A sealed scored dictionary still
+needs an implementation of its own residual language to make that promise.
 An unconstrained sampler can instead preserve the original ID path as
 its action record, with explicit semantics for aliases or invalid
 outputs. It cannot feed unverified alternative paths to the strict CCC

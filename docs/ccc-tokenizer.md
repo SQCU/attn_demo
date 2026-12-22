@@ -2,6 +2,8 @@
 
 [Inspect two spellings side by side](../cmux-assets/main/closure-atlas/ccc/index.html) · [File and stream results](../reports/2026-12-21-ccc.md) · [CL3 byte grammar](metadata-file-tokenizer.md)
 
+[Thousand-document queues and live actions](../reports/2026-12-22-ccc-actions.md) · [Compare schedules and inspect legal IDs](../cmux-assets/main/closure-atlas/ccc/actions/index.html)
+
 The assignment of 21 December 2026, Pacific time, gave the construction
 its name and the location of the interchangeable part.
 
@@ -170,11 +172,14 @@ At fixed prior and dictionary, later releases cannot retile an earlier
 closed leaf. The close itself must stay off the wire until the stream
 ends. Inside an unfinished leaf, `ab` can become `a | bc` after the
 arrival of `c`. Minimum-path tokenization in general does not promise an
-online, irrevocable token per arriving byte. Nor does the complete-record
-check give a sampler the set of all legal next compound IDs. The
+online, irrevocable token per arriving byte. The
 [CL3 cursor](metadata-file-tokenizer.md#live-lookup-without-the-tape)
-exposes literal choices. The adjacent problem of incremental compound
-decisions must distinguish extendible paths from arbitrary decodable ones.
+exposes literal choices. For an announced unmarked value section,
+`CCC.actions(reader)` takes the product of this cursor with the
+[PathPiece-L spelling state](metadata-dictionary-actions.md). It exposes
+only choices with an admissible completion. Connecting a literal verifier
+to an unconstrained dictionary sampler would still admit dead prefixes.
+The scored and marked dictionaries currently check complete spellings.
 See [token-in, token-out](metadata-token-policy-replay.md) for the
 consequence at an actor/environment handoff and the distinction between
 a token path's likelihood and a decoded answer's likelihood.
@@ -186,6 +191,9 @@ is unnecessary. Unknown future declarations cannot be supplied as
 context to a live decoder.
 
 ## Use the implementation
+
+For the resident channel API, declaration callbacks, source recovery and
+policy actions see [the worked calls](metadata-dictionary-actions.md#12-calling-ccc).
 
 Run on a worker from the repository root. The environment needs Python
 3.12, a C++20 compiler and pybind11 headers (also available through

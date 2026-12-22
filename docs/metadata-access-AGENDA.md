@@ -30,6 +30,11 @@ the exact legal branches, the finite state for minimum count with
 longest-last ties and the additional state required by directed scores.
 It also gives the probability transport if a byte policy must be held fixed.
 
+[Q30–32 · Execution](metadata-dictionary-actions.md#7-placing-the-same-transition)
+follow the same rule through a register, a device table and independent
+requests. [The measurements](../reports/2026-12-22-ccc-actions.md) use
+queues of 1,024 distinct sources per format and end at ordinary file bytes.
+
 The [first supplied text](metadata-reports/pervasive-residual-mingram.txt)
 and [second supplied text](metadata-reports/inducing-enclosures.txt)
 are archived in their own words. The analyses state the hypotheses
