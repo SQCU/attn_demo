@@ -122,10 +122,13 @@ def pack():
         more = b.emit(Op.AND,bit,more,eq(hit,1))
         return select(more,nxt,u(0)),(j,hit)
 
-    probe_at = select(lt(nominal,n),nominal,u(0))
+    # for_loop is a post-tested loop. Discard the harmless probe at 1
+    # in lane zero and in cells beyond the end of this interval.
+    inside = lt(nominal,n)
+    probe_at = select(inside,select(eq(lane,0),u(1),nominal),u(1))
     at,uncertain = b.for_loop(probe_at,(n,u(1)),probe,lambda j:lt(u(0),j))
     minimum = lambda x,y:select(lt(x,y),x,y)
-    cut = select(eq(lane,0),u(0),select(eq(uncertain,0),at,n))
+    cut = select(eq(lane,0),u(0),select(b.emit(Op.AND,bit,inside,eq(uncertain,0)),at,n))
     stop,least = n,cut
     for delta in (1,2,4,8,16):
         other = shuffle(b,least,delta)
@@ -139,15 +142,25 @@ def pack():
         b.ptr_store(trace,b.iadd(scratch,j),b.emit(Op.TRUNC,half,edge))
         return b.iadd(j,u(1)),(b.emit(Op.LSHR,word,edge,u(16)),)
 
-    b.for_loop(start,(u(0),),forward,lambda j:lt(j,stop))
-
     def reverse(j,acc):
         key = b.ptr_load(trace,b.iadd(scratch,sub(j,u(1))))
         dest = sub(acc[0],u(1))
         b.ptr_store(trace,b.iadd(scratch,dest),key)
         return sub(j,z(b.ptr_load(widths,z(key)))),(dest,)
 
-    first, = b.for_loop(stop,(stop,),reverse,lambda j:lt(start,j))
+    # An empty lane contributes the identity at the group scan and
+    # never enters a post-tested loop over the trace.
+    active = lt(start,stop)
+    empty = b.cur
+    visit,join = b.new_block("visit"),b.new_block("join")
+    b.emit(Op.COND_BR,None,active,visit,join)
+    b.cur = visit
+    b.for_loop(start,(u(0),),forward,lambda j:lt(j,stop))
+    head, = b.for_loop(stop,(stop,),reverse,lambda j:lt(start,j))
+    finish = b.cur
+    b.emit(Op.BR,None,join)
+    b.cur = join
+    first = b.emit(Op.PHI,word,(stop,empty),(head,finish))
     include = sub(stop,first)
     prefix,total = scan(b,include,u(0),(1,2,4,8,16))
     b.if_then(eq(lane,0),lambda:b.ptr_store(counts,row,total))
@@ -158,7 +171,7 @@ def pack():
         b.ptr_store(tokens,b.iadd(output,sub(j,first)),key)
         return b.iadd(j,u(1)),()
 
-    b.for_loop(first,(),write,lambda j:lt(j,stop))
+    b.if_then(active,lambda:b.for_loop(first,(),write,lambda j:lt(j,stop)))
     return b.build()
 
 
