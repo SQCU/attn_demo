@@ -70,6 +70,11 @@ def install():
             active.enabled = False
         device = channel.device
         counters = device.last if device else {}
+        if device:
+            active.previous = getattr(active,"previous",Counter())
+            current = Counter(device.packets)
+            counters.update(current-active.previous)
+            active.previous = current
         return row,active.totals,counters
     def observe(pool,files,kind):
         nonlocal source_kind
@@ -91,6 +96,9 @@ def install():
         totals.update(wall_ns=wall,cpu_ns=cpu,service_ns=sum(r.done-r.start for r in rows))
         for k in ("commands","index_ns","cpu_ns","join_ns","gpu_ns","ane_ns","overlap_ns"):
             totals["device_"+k] = hardware[k]
+        # Cumulative rebindings and packet issues include channel warmup.
+        for k in ("pack","expand","pack_bind","expand_bind"):
+            totals["lifetime_"+k] = hardware[k]
         for k in methods.values():
             totals[k+"_wall_ns"] = phases[k]
             totals[k+"_cpu_ns"] = phases[k+"_cpu"]
