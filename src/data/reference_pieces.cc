@@ -213,9 +213,9 @@ public:
         if (last && trie.limit>16) throw invalid_argument("PathPiece width exceeds 16");
 #if defined(__aarch64__) && defined(__AARCH64EL__)
         if (trie.limit<=16 && words.size()<=UINT16_MAX) {
-            short_words.resize(words.size()-256);
-            for (size_t i=256;i<words.size();++i)
-                std::memcpy(short_words[i-256].data(),words[i].data(),length[i]);
+            short_words.resize(words.size());
+            for (size_t i=0;i<words.size();++i)
+                std::memcpy(short_words[i].data(),words[i].data(),length[i]);
         }
 #endif
     }
@@ -348,7 +348,20 @@ public:
 #if defined(__aarch64__) && defined(__AARCH64EL__)
         for (;i+16*sizeof(Id)<=ids.size();i+=16*sizeof(Id)) {
             auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()+i));
-            for (auto m=compounds(q);m;m&=m-1) {
+            auto m=compounds(q);
+            if (std::popcount(m)>2) {
+                // Unroll a dense set of lookups. Independent loads overlap
+                // instead of waiting for a predecessor to clear its bit.
+                size_t sum=0;
+                for (unsigned j=0;j<16;++j) {
+                    Id k=read_id(ids.data()+i+j*sizeof(Id));
+                    if (k>=length.size()) throw invalid_argument("unknown piece ID");
+                    sum+=length[k];
+                }
+                n+=sum-16;
+                continue;
+            }
+            for (;m;m&=m-1) {
                 // Each nibble covers four bytes, exactly one uint32 ID.
                 pay(i+std::countr_zero(m));
             }
@@ -369,12 +382,25 @@ public:
             while (ids.size()>=31*sizeof(Id)) {
                 auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()));
                 auto out=reinterpret_cast<uint8_t*>(dst);
+                auto m=compounds(q);
+                if (std::popcount(m)>2) {
+                    // This thread owns enough following bytes for overlapping
+                    // 16-byte stores. Each next word replaces only padding.
+                    for (unsigned j=0;j<16;++j) {
+                        Id k=read_id(ids.data()+j*sizeof(Id));
+                        vst1q_u8(out,vld1q_u8(short_words[k].data()));
+                        out+=length[k];
+                    }
+                    dst=reinterpret_cast<char*>(out);
+                    ids.remove_prefix(16*sizeof(Id));
+                    continue;
+                }
                 vst1q_u8(out,q.val[0]);
-                for (auto m=compounds(q);m;m&=m-1) {
+                for (;m;m&=m-1) {
                     unsigned i=std::countr_zero(m);
                     Id k=read_id(ids.data()+i);
                     unsigned j=i/sizeof(Id);
-                    vst1q_u8(out+j,vld1q_u8(short_words[k-256].data()));
+                    vst1q_u8(out+j,vld1q_u8(short_words[k].data()));
                     out+=length[k]-1;
                     if (j<15) vst1q_u8(out+j+1,vqtbl1q_u8(q.val[0],vld1q_u8(order+j+1)));
                 }
