@@ -1,0 +1,7 @@
+split	kind	docs	bytes	ids	replayed	keys
+train	chp	52	67132	139341	52	52
+train	f32	13	851968	852480	13	13
+train	video	13	1617408	3991775	13	13
+validation	chp	12	15492	32153	12	12
+validation	f32	3	196608	196736	3	3
+validation	video	3	373248	941892	3	3

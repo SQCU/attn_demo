@@ -21,7 +21,7 @@ canvas { display:block; width:100%; height:auto }
 #what { min-height:1.5em; font-weight:550; color:var(--green); max-width:100% }
 dl { margin:0 0 10px; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px }
 dt { font-size:13px; color:var(--muted) }
-dd { margin:2px 0 0; font-size:21px; font-weight:620; letter-spacing:-.035em }
+dd { text-align:left; margin:2px 0 0; font-size:21px; font-weight:620; letter-spacing:-.035em }
 .note { overflow-wrap:anywhere; color:var(--muted); font-size:13px; max-width:none }
 pre { background:#e6eee9; border-radius:6px; padding:12px 16px; white-space:pre-wrap; font:12px/1.7 var(--mono); overflow-wrap:anywhere }
 .links { gap:9px 20px }

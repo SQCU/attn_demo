@@ -77,6 +77,7 @@ function show(t) {
   el('tick').value=t
   el('poll').textContent=(t+1)+' / 7'
   if (!selected) return
+  el('permalink').href='?view='+choice[0]+'&poll='+(t+1)
   left(original.rgb,t)
   right(selected.rgb,t)
   wave('a',original.pcm)
@@ -173,4 +174,10 @@ el('sound').onclick=async ()=>{
   } catch (e) {error(e)}
 }
 document.addEventListener('visibilitychange',()=>{if (document.hidden) play(false)})
-select(el('cut').value)
+const options=new URLSearchParams(location.search)
+const view=options.get('view')
+const initial=views.some(row=>row[0]===view)?view:el('cut').value
+if (initial!=='beam') el('cut').value=initial
+const poll=Number(options.get('poll'))
+if (Number.isInteger(poll) && poll>=1 && poll<=frames) tick=poll-1
+select(initial)
