@@ -19,8 +19,6 @@ def annotations(folder,row):
     if row.get("frames"):
         options.update((k,int(row[k])) for k in ("width","height","fps","rate","frames"))
         options.update(channels=2,bits=16)
-    elif row.get("width") and row.get("height"):
-        options.update(width=int(row["width"]),height=int(row["height"]))
     return options
 
 

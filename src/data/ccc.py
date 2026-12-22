@@ -26,20 +26,6 @@ class Segment(NamedTuple):
     ids: memoryview
 
 
-class TokenInterval(NamedTuple):
-    """Half-open ID interval, with the existing declared section for a value."""
-    first: int
-    stop: int
-    role: str
-    section: int | None
-
-
-class IndexedTape(NamedTuple):
-    """Canonical IDs and an in-memory view of their committed boundaries."""
-    ids: memoryview
-    intervals: tuple[TokenInterval,...]
-
-
 def _text(section):
     return section.family=="text" and section.product.encoding=="octet"
 
@@ -281,28 +267,6 @@ class CCC:
     def pack(self,record):
         """Accept the committed native writer or a retaining reader."""
         return self._pack_from(record,0)
-
-    def pack_indexed(self,record):
-        """Same tape. Retain a sparse index of sections, never one owner per site."""
-        if self.leaf.method=="literal":
-            ids = memoryview(self.pack(record))
-            counts = None
-        else:
-            engine = self.leaf._engine
-            compact = self.id_bytes==2
-            pack = engine.pack_indexed16 if compact else engine.pack_indexed
-            source,values = pack(*self._jobs(record))
-            ids = memoryview(source).cast("H" if compact else "I")
-            counts = iter(values)
-        at = 0
-        runs = []
-        for role,j,a,b in _schedule(record):
-            stop = at+(b-a if counts is None or j is None else next(counts))
-            runs.append(TokenInterval(at,stop,role,j))
-            at = stop
-        if at!=len(ids):
-            raise ValueError("incomplete ID index")
-        return IndexedTape(ids,tuple(runs))
 
     def _pack_from(self,record,first):
         if self.leaf.method=="literal":

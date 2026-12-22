@@ -97,8 +97,8 @@ def movies(args):
 
 
 def sheets(args):
-    # Original RGB pixels from scene.cpp. Send raw sheets to the image
-    # parser, or just the encoded files to the JPEG parser.
+    # Original RGB pixels from scene.cpp. The tokenizer only receives the
+    # resulting JPEG files. It never sees these pixels or their arrangement.
     from PIL import Image
     cells = []
     for scene in range(1,len(SCENES)+1):
@@ -106,16 +106,12 @@ def sheets(args):
         run([args.scene,str(scene),"20","8",raw,"/dev/null"],check=True)
         with raw.open("rb") as source:
             cells.extend(Image.frombytes("RGB",(WIDTH,HEIGHT),source.read(RGB)) for _ in range(8))
-    still = args.kind=="image"
-    cols,rows = (2,2) if still else (5,4)
+    cols,rows = 5,4
     def render(path,rng,index):
         slots = rng.sample(range(len(cells)),cols*rows)
         image = Image.new("RGB",(cols*WIDTH,rows*HEIGHT))
         for j,key in enumerate(slots):
             image.paste(cells[key],(j%cols*WIDTH,j//cols*HEIGHT))
-        if still:
-            path.write_bytes(image.tobytes())
-            return slots
         variant = index%4 if args.scan_mix else 0
         image.save(path,format="JPEG",quality=98,subsampling=(0,2,1,2)[variant],
                    progressive=variant>=2)
@@ -182,7 +178,7 @@ def programs(args):
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("atlas",type=Path)
-    cli.add_argument("kind",choices=("image","jpeg","mpeg","wav","text","video","programs"))
+    cli.add_argument("kind",choices=("jpeg","mpeg","wav","text","video","programs"))
     cli.add_argument("output",type=Path)
     cli.add_argument("--ffmpeg",type=Path)
     cli.add_argument("--scene",type=Path)
@@ -195,8 +191,8 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     if args.kind=="programs":
         return programs(args)
-    render = dict(wav=audio,mpeg=movies,jpeg=sheets,image=sheets,text=bundles,video=recordings)[args.kind](args)
-    suffix = dict(wav="wav",jpeg="jpg",mpeg="mpg",text="txt",video="av",image="rgb24")[args.kind]
+    render = dict(wav=audio,mpeg=movies,jpeg=sheets,text=bundles,video=recordings)[args.kind](args)
+    suffix = dict(wav="wav",jpeg="jpg",mpeg="mpg",text="txt",video="av")[args.kind]
 
     def produce(j):
         path = args.output/f"{j:05}.{suffix}"
@@ -211,15 +207,11 @@ def main():
             raise ValueError(f"{path} cannot meet the declared physical extent")
         with path.open("rb") as f:
             extra = (WIDTH,HEIGHT,FPS,HZ,parts[-1]) if args.kind=="video" else ()
-            if args.kind=="image":
-                extra = (2*WIDTH,2*HEIGHT)
             return (path.name,size,file_digest(f,"sha256").hexdigest(),",".join(map(str,parts)),*extra)
 
     with (args.output/"sources.tsv").open("w") as f, ThreadPoolExecutor(args.jobs) as pool:
         ledger = writer(f,delimiter="\t",lineterminator="\n")
         fields = ("width","height","fps","rate","frames") if args.kind=="video" else ()
-        if args.kind=="image":
-            fields = ("width","height")
         ledger.writerow(("file","physical_bytes","source_sha256","parts",*fields))
         seen = set()
         total = 0
