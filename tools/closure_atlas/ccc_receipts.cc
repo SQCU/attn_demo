@@ -57,7 +57,7 @@ struct Record {
 using Records=std::map<U,Record>;
 Records records(const fs::path& dir,const Bytes& mode) {
     Records rows;
-    lines(dir/(mode+"-records.tsv.gz"),[&](const Row& r){
+    lines(dir/(mode+(mode=="resumed"?".tsv.gz":"-records.tsv.gz")),[&](const Row& r){
         if (r[0]!="draw") rows.emplace(n(r,2),Record(r));
     });
     return rows;
