@@ -116,6 +116,13 @@ struct Member {
     }
 };
 
+// The worker retains the immutable input for the duration of accept.
+// A consumer must release its borrowed fields before retiring the slot.
+struct RangeConsumer {
+    virtual void accept(const Member& member,View page,const Storage& pin)=0;
+    virtual ~RangeConsumer()=default;
+};
+
 struct Catalog {
     Bytes kind;
     std::vector<Member> items;

@@ -256,7 +256,11 @@ struct Service::Engine {
             @autoreleasepool {
                 try {
                     if (slot.failed) throw std::runtime_error("Metal I/O read failed");
-                    if (slot.route!=Route::load) worker.process(slot,*model);
+                    if (auto* client=slot.req.consumer) {
+                        auto& member=slot.member();
+                        View src(static_cast<const char*>(slot.page->buffer.contents),member.size);
+                        client->accept(member,src,slot.page);
+                    } else if (slot.route!=Route::load) worker.process(slot,*model);
                 } catch (...) {
                     slot.error=std::current_exception();
                 }

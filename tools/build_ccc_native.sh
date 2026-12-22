@@ -26,4 +26,6 @@ link_reader() {
 }
 link_reader ccc_service
 link_reader ccc_prefetch "$root/src/data/ccc_prefetch.cc"
-link_reader ccc_codec "$root/src/data/ccc_codec.cc"
+"${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -c "$root/src/data/ccc_codec.cc" -o "$out/ccc_codec.o"
+link_reader ccc_codec "$out/ccc_codec.o"
+link_reader ccc_volume "$out/ccc_codec.o"

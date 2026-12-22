@@ -53,6 +53,7 @@ struct Window {
     const Window* next=nullptr;
     size_t offset(size_t length) const;
 };
+struct RangeConsumer;
 struct Request {
     size_t source,document;
     Window draw;
@@ -60,6 +61,8 @@ struct Request {
     // With an empty window the caller takes the complete tape only.
     // Its storage stays with the slot until take() returns true.
     Tape* keep=nullptr;
+    // A native transducer may take the completed range on its owning lane.
+    RangeConsumer* consumer=nullptr;
 };
 enum class Route {audit,resident,stream,load,window,drain};
 struct FileSet {
