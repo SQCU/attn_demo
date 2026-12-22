@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCC MinGram · Input bandwidth</title>
+<link rel="stylesheet" href="../../cl3/read.css">
+<link rel="stylesheet" href="../pieces.css">
+<link rel="stylesheet" href="rates.css">
+<script defer src="summary/curves.js"></script>
+<script defer src="rates.js"></script>
+</head>
+<body onload="showRates()">
+<header><strong>Closure atlas <small>CCC</small></strong>
+<nav><a href="../index.html">Spellings</a><a href="../actions/index.html">Queues and IDs</a>
+<a href="summary/capacity.tsv">Rate table</a><a href="summary/deadlines.tsv">Replays</a></nav></header>
+<main>
+<h1>Can one reader keep up?</h1>
+<p>Compare the projected rate of next-token predictions with the speed of a native CCC MinGram reader.
+The model budget is an assumption. The reader processed 1,024 documents per source in each of five timed passes.</p>
+<noscript>This local view uses JavaScript. The rate table and replay links above contain the complete results.</noscript>
+<div class="pick" id="choices">
+<label>Model and effective throughput<select id="model"></select></label>
+<label>Time available to prepare the next update
+<select id="phase">
+<option value="train">Forward and backward</option>
+<option value="prefill">Forward or prefill only</option>
+<option value="backward">Backward only</option>
+</select></label>
+<label>Source<select id="source"></select></label>
+<label>Targets consumed per document
+<select id="route">
+<option value="drain">Every target, including the last partial window</option>
+<option value="sample">One 1,024-target window</option>
+</select></label>
+</div>
+<p id="batch"></p>
+<div class="keyline" aria-live="polite" aria-atomic="true">
+<span>Required input<strong id="demand"></strong></span>
+<span>Slowest pass<strong id="supply"></strong></span>
+<span>Supply ÷ demand<strong id="margin"></strong></span>
+</div>
+<figure>
+<h2>Source bandwidth by active parameter count</h2>
+<div class="legend">
+<span class="need">Required input</span>
+<span class="measured">Slowest reader pass</span>
+<span>Both axes use logarithmic scales</span>
+</div>
+<svg id="curve" width="100%" height="286" role="img" aria-labelledby="comparison"></svg>
+<figcaption id="comparison"></figcaption>
+</figure>
+<p id="reuse"></p>
+<h2>Time to prepare one update</h2>
+<p id="cost"></p>
+<div class="scroll">
+<table aria-label="Amortized reader time and bandwidth across sources">
+<thead><tr><th scope="col">Source</th><th scope="col">Bytes per<br>target</th>
+<th scope="col">Input per<br>update</th><th scope="col">Mean reader<br>time</th>
+<th scope="col">Input<br>needed</th><th scope="col">Mean reader<br>rate</th>
+<th scope="col">Slowest pass<br>÷ demand</th></tr></thead>
+<tbody id="table"></tbody>
+</table>
+</div>
+<p class="fine">Each row assumes one source occupies the entire update. Motion and raw video read the same releases.
+Motion counts only its declared projection. The rates cover warm local reads through parsing,
+serialization, dictionary spelling and target delivery. All byte units are decimal.</p>
+<section id="queue">
+<h2>Delivery deadlines</h2>
+<p id="timing"></p>
+<div class="scroll">
+<table aria-label="Maximum reserve over the five observed cadences">
+<thead><tr><th scope="col">Per request</th><th scope="col">First request<br>ready</th>
+<th scope="col">Startup<br>lead</th><th scope="col">Slots</th><th scope="col">Window<br>storage</th>
+<th scope="col">Trace<br>passes</th></tr></thead>
+<tbody id="reserve"></tbody>
+</table>
+</div>
+<p class="fine" id="caveat"></p>
+</section>
+<details>
+<summary>How the projection works</summary>
+<p>The update size scales linearly from 524,288 targets at 123,532,032 total parameters.
+The rate divides effective FLOP/s by active parameters times 6 for a full update, 2 for forward alone or 4 for backward alone.
+The backward case uses that interval to supply the next batch. Each tensor-parallel replica shares the same targets.</p>
+<p>Multiply that rate by the input bytes divided by the number of targets actually consumed.
+Changing batch size changes how much data is due at once. At fixed throughput, it cancels out of the steady rate.</p>
+<p>Each replay starts with the minimum lead for that trace and searches for the smallest queue serving every request on time.
+It preserves the measured intervals between ordered completions while the reader is active. Backpressure can change those intervals in deployment.</p>
+<p><a href="summary/service.tsv">Observed source timings</a> · <a href="summary/reuse.tsv">Windows per document</a>
+· <a href="summary/mixture.tsv">Mixtures</a> · <a href="summary/ordering.tsv">Worker scheduling</a></p>
+</details>
+</main>
+</body>
+</html>
