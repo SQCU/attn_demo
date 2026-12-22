@@ -82,7 +82,8 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
         return parse_spans(data,kind,spans)
     match kind:
         case "chp":
-            from .enclosure_media import AtomTable, CHIRPLET_HEADER
+            from .enclosure_media import AtomTable
+            from .parametric_chirplet_codec import CHIRPLET_HEADER
             offset = CHIRPLET_HEADER.size
             layout = bytes((temporal_rank,presentation_law)),bytes(data[:offset])
             source = AtomTable.read(layout)

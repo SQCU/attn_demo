@@ -3,12 +3,6 @@ from __future__ import annotations
 from math import prod
 from typing import NamedTuple
 
-import torch
-
-from .dataset_service import cpu_tensor_byte_view
-from .parametric_chirplet_codec import CHIRPLET_HEADER, ChirpletParameterFields, chirplet_field_widths
-
-
 from .enclosure_order import Axis, Product
 from .jpeg_defaults import BODIES
 
@@ -67,10 +61,12 @@ class AtomTable(NamedTuple):
 
     @staticmethod
     def defaults():
+        from .parametric_chirplet_codec import CHIRPLET_HEADER
         return bytes(2),CHIRPLET_HEADER.pack(b"CHP1",1,1,8,0,1,0.125,0.)
 
     @classmethod
     def read(cls,layout):
+        from .parametric_chirplet_codec import CHIRPLET_HEADER
         (temporal,law),header = layout
         tag,r,c,bits,residual,count,_,_ = CHIRPLET_HEADER.unpack(header)
         if tag!=b"CHP1" or not r or not c or bits!=8 or residual:
@@ -81,6 +77,7 @@ class AtomTable(NamedTuple):
 
     @property
     def widths(self):
+        from .parametric_chirplet_codec import chirplet_field_widths
         return chirplet_field_widths(self.rank,self.channels)
 
     @property
@@ -89,6 +86,7 @@ class AtomTable(NamedTuple):
         return 4*self.rank,bounds,bounds
 
     def products(self):
+        from .parametric_chirplet_codec import ChirpletParameterFields
         if not self.count:
             return
         axes = Axis.linked("nibble",(-1,0)),Axis.fixed("slot",self.count)
@@ -100,6 +98,8 @@ class AtomTable(NamedTuple):
 
     def transfer(self,cursor,raw=None):
         """Read or write bounded strips of the existing scalar table."""
+        import torch
+        from .dataset_service import cpu_tensor_byte_view
         width = sum(self.widths)
         if not cursor.reading and len(raw)!=width*self.count:
             raise ValueError("incorrect CHP1 parameter count")
