@@ -99,6 +99,17 @@ struct Frontier {
       if constexpr (requires {v.strip;}) {
         lo=std::max(lo,v.strip.start[a]);
         hi=std::min(hi,v.strip.stop[a]);
+        if (lo>=hi) return;
+        // Only strip visitors use a physical stride identical to the
+        // width at the last axis. Collapse its clipped contiguous range.
+        if (a+1==x.size()) {
+          U offset=start+(lo-base)*width,length=(hi-lo)*width;
+          if constexpr (requires {v.cursor;})
+            if (!v.visit(offset,length)) return;
+          x[a]=lo;
+          v.leaf(x,offset,length);
+          return;
+        }
       }
       while (lo<hi) {
         U offset=start+(lo-base)*width;

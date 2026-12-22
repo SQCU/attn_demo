@@ -228,7 +228,30 @@ struct Session : Cursor {
     if (writing && !trace_limit) {
       // Placement has already established list order and cardinality.
       // No address or trace consumer requires a second walk over runs.
-      if (encoding==2) {
+      if (retain && list.size()>=64 && (encoding==2 || last)) {
+        const size_t width=encoding==2 ? 1 : (std::bit_width(last)+6)/7;
+        // Reserve output space for a strip of occupied values only. The
+        // high bound on width limits transient slack to 16 KiB.
+        for (size_t first=0;first<list.size();) {
+          const size_t start=wire.size(),count=std::min(list.size()-first,16384/width);
+          wire.resize(start+count*width);
+          char* dest=wire.data()+start;
+          const Entry* it=list.data()+first;
+          const Entry* stop=it+count;
+          if (encoding==2) {
+            for (;it!=stop;++it) {
+              if (!it->value || it->value < -128 || it->value>127)
+                throw invalid_argument("invalid byte");
+              *dest++=char(it->value);
+            }
+          } else {
+            for (;it!=stop;++it)
+              spell_to(rank_of(it->value),{0,last},false,[&](uint8_t b){*dest++=char(b);});
+          }
+          emitted(start,dest-wire.data());
+          first+=count;
+        }
+      } else if (encoding==2) {
         for (auto e:list) {
           if (!e.value || e.value < -128 || e.value>127) throw invalid_argument("invalid byte");
           emit(uint8_t(e.value));
@@ -262,6 +285,14 @@ struct Session : Cursor {
             list.emplace_back(site,encoding==2 ? int8_t(b) : value(b));
             ++buffered;
             continue;
+          }
+          if (encoding!=2 && b>=128 && available-buffered>=4 && masks[j].size-i>=4) {
+            U rank;
+            if (unsigned n=continued(incoming+buffered,last,rank)) {
+              list.emplace_back(site,value(rank));
+              buffered+=n;
+              continue;
+            }
           }
         }
         if (buffered) {

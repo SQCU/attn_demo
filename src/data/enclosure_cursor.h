@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <coroutine>
+#include <cstring>
 #include <cstdint>
 #include <exception>
 #include <span>
@@ -125,18 +126,46 @@ struct Cursor {
   // The caller already has the complete legal answer. Advance only the
   // quotient interval needed for omission. Reassembling its value from
   // those same outgoing bytes serves no purpose.
-  void spell(U n,Interval allowed,bool raw=false) {
-    partial=n;
+  template<class Put>
+  void spell_to(U n,Interval allowed,bool raw,Put put) const {
     if (!raw) {
       while (n>=128) {
         uint8_t b=uint8_t(n|128);
-        emit(b);
+        put(b);
         allowed=allowed.child(b&127);
         if (version>=3 && allowed.forced()) return;
         n>>=7;
       }
     }
-    emit(uint8_t(n));
+    put(uint8_t(n));
+  }
+  void spell(U n,Interval allowed,bool raw=false) {
+    partial=n;
+    spell_to(n,allowed,raw,[this](uint8_t b){emit(b);});
+  }
+  // A committed, untraced block cannot interrupt its own write. Observe
+  // its last three bytes once, exactly as on the bulk input path.
+  void emitted(size_t first,size_t stop) {
+    size_t count=stop-first;
+    wire.resize(stop);
+    octets+=count;
+    for (size_t j=stop-std::min<size_t>(3,count);j<stop;++j)
+      recent=((recent<<8)|uint8_t(wire[j]))&0xffffff;
+  }
+  // The first digit continues. Only accept an explicit nonzero last
+  // digit if a forced quotient could not have ended this integer sooner.
+  unsigned continued(const uint8_t* p,U hi,U& rank) const {
+    if constexpr (std::endian::native!=std::endian::little) return 0;
+    uint32_t word;
+    std::memcpy(&word,p,sizeof(word));
+    const unsigned k=std::countr_zero(~word&0x80808080u)>>3;
+    if (k==4) return 0;
+    const U scale=U(1)<<(7*k);
+    U digits=(word&127)|((word>>1)&0x3f80)|((word>>2)&0x1fc000)|((word>>3)&0xfe00000);
+    rank=digits&((scale<<7)-1);
+    if (rank<scale || rank>hi) return 0;
+    if (version>=3 && hi-(rank&(scale-1))<2*scale) return 0;
+    return k+1;
   }
   // A contiguous span of fully determined terminal digits has no
   // intervening suspension. Only the last three bytes survive observe().
