@@ -209,6 +209,49 @@ struct Clocks {
     double cores=0;
     bool match=false;
 };
+
+void arrival_diagnostics() {
+    auto out=output("ordering","kind\troute\tselection\ttrials\tdocuments\tmean_MB_s"
+        "\tmax_queue_ms\tp99_queue_ms\tmax_delivery_gap_ms\tp99_delivery_gap_ms"
+        "\tavg_parse_ms\tavg_wire_ms\tavg_spell_ms\tavg_read_ms\tmin_MB_s\tmean_cores");
+    for (auto& k:media) for (string folder:{"arrivals","ordered"}) {
+        struct State {
+            Series read,queue,parse,wire,spell,gaps,rates,cpu;
+            map<int,double> delivered;
+            double total=0,wall=0;
+        };
+        map<string,State> by;
+        auto path=folder+"/"+k;
+        rows(path+"-arrivals.tsv.gz",[&](Row& r) {
+            auto& a=by[r.at("route")];
+            auto& prev=a.delivered[stoi(r.at("trial"))];
+            auto ready=val(r,"ready_ns");
+            if (prev) a.gaps.push_back(max(0.,ready-prev)*1e-6);
+            prev=max(ready,prev);
+            a.read.push_back((val(r,"loaded_ns")-val(r,"offered_ns"))*1e-6);
+            a.queue.push_back((val(r,"start_ns")-val(r,"loaded_ns"))*1e-6);
+            a.parse.push_back((val(r,"parsed_ns")-val(r,"start_ns"))*1e-6);
+            a.wire.push_back((val(r,"canonical_ns")-val(r,"parsed_ns"))*1e-6);
+            a.spell.push_back((val(r,"spelled_ns")-val(r,"canonical_ns"))*1e-6);
+        });
+        rows(path+"-service.tsv.gz",[&](Row& r){
+            auto& a=by.at(r.at("route"));
+            a.rates.push_back(val(r,"bytes")*1000/val(r,"wall_ns"));
+            a.cpu.push_back(val(r,"cpu_ns")/val(r,"wall_ns"));
+            a.total+=val(r,"bytes");
+            a.wall+=val(r,"wall_ns");
+        });
+        for (auto& [mode,a]:by) {
+            out<<k<<'\t'<<mode<<'\t'<<(folder=="ordered"?"oldest_ready":"low_bit")
+               <<'\t'<<a.rates.size()<<'\t'<<a.queue.size()<<'\t'<<a.total*1000/a.wall
+               <<'\t'<<quantile(a.queue,1.)<<'\t'<<quantile(a.queue,.99)
+               <<'\t'<<quantile(a.gaps,1.)<<'\t'<<quantile(a.gaps,.99)
+               <<'\t'<<mean(a.parse)<<'\t'<<mean(a.wire)<<'\t'<<mean(a.spell)<<'\t'<<mean(a.read)
+               <<'\t'<<quantile(a.rates,0)<<'\t'<<mean(a.cpu)<<'\n';
+        }
+    }
+}
+
 Curves traces() {
     Curves curves;
     auto out=output("service","kind\troute\ttrial\tdocs\tbytes\ttargets\tseconds\tMB_s\tMtargets_s"
@@ -217,7 +260,7 @@ Curves traces() {
     auto lineage=output("reproduction","kind\tdocs\tdeclared\tmatched_packs\tmatched_chart_hashes"
         "\tmatched_source_hashes\tmatched_canonical_tapes\tmatched_windows\tmin_bytes");
     for (auto& k:media) {
-        string root="arrivals/"+k;
+        string root="ordered/"+k;
         map<string,Row> reference,publication;
         rows("native/"+k+"-native.tsv.gz",[&](Row& r){reference[r.at("file")]=r;});
         rows("publications/"+(k=="motion"?"video":k)+".tsv.gz",[&](Row& r){publication[r.at("file")]=r;});
@@ -326,7 +369,7 @@ void predict(const vector<Scenario>& jobs,const Curves& curves) {
                 if (!job.replay || phase=="backward") continue;
                 for (size_t i=0;i<trial.size();++i) {
                     auto& t=trial[i];
-                    for (auto q:vector<uint64_t>{1,64,m.contexts()}) {
+                    for (auto q:set<uint64_t>{1,64,m.contexts()}) {
                         if (q>m.contexts()) continue;
                         Schedule run(m,t,cost,q);
                         auto r=run.reserve();
@@ -354,6 +397,7 @@ int main(int argc,char** argv) try {
     current_path(argv[1]);
     create_directories("summary");
     supply();
+    arrival_diagnostics();
     predict(jobs,traces());
 } catch (const exception& e) {
     cerr<<e.what()<<'\n';
