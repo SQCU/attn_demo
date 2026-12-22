@@ -235,7 +235,24 @@ def project():
     for step in (64,32,16,8,4,2,1):
         trial = add(extra,u(step))
         extra = choose(same(trial),trial,extra)
-    retry = either(long_run,both(give_gap,lt(u(127),gap)))
+    # A large displacement does not force a whole group back to the
+    # host. A high bit entails continuation only if at least two
+    # quotients are still available at the declared upper bound.
+    def digits(x,limit,enabled,shifts):
+        more = enabled
+        out = []
+        length = u(1)
+        for shift in shifts:
+            bound = (1<<shift)-1
+            more = both(both(more,lt(u(bound),x)),
+                        lt(add(mask(x,bound),u(2*bound+1)),limit))
+            out.append(more)
+            length = add(length,flag(more))
+        return out,length
+    def digit(x):
+        return low(add(mask(x,127),choose(lt(u(127),x),u(128),u(0))))
+    displacements,gap_width = digits(gap,free,give_gap,(7,14))
+    retry = either(long_run,both(give_gap,lt(u(0x1fffff),gap)))
 
     # Alternatives::index and the continued quotient stop law. Rank
     # zero is real in the observed alphabet. Octets are literal.
@@ -256,33 +273,29 @@ def project():
     # The next digit exists only when the quotient is not forced.
     # A compact row can require all five digits even if the declared
     # radius is much larger than the largest actual magnitude.
-    more = cont
-    digits = []
-    length = u(1)
-    for shift in (7,14,21,28):
-        bound = (1<<shift)-1
-        more = both(both(more,lt(u(bound),rank)),
-                    lt(add(mask(rank,bound),u(2*bound+1)),hi))
-        digits.append(more)
-        length = add(length,flag(more))
+    tails,length = digits(rank,hi,cont,(7,14,21,28))
     width = choose(live,length,u(0))
-    lengths = add(add(flag(give_gap),flag(give_len)),mul(width,u(256)))
+    lengths = add(add(choose(give_gap,gap_width,u(0)),flag(give_len)),mul(width,u(256)))
     meta = add(mul(flag(retry),u(65536)),mul(flag(error),u(1<<22)))
     prefix,total = scan(b,add(lengths,meta),u(0),(1,2,4,8,16))
-    b.if_then(eq(lane,u(0)),lambda:b.ptr_store(tags,row,total))
+    # Keep the existing 64-byte staging area per group. If it is too
+    # small the normal sparse writer replays its heads from the entries.
+    fits = lt(mask(total,255),u(65))
+    tag = add(total,choose(fits,u(0),u(65536)))
+    b.if_then(eq(lane,u(0)),lambda:b.ptr_store(tags,row,tag))
     p = add(mul(row,u(64)),mask(prefix,255))
     q = add(mul(row,u(160)),mask(shr(prefix,8),255))
-    b.if_then(give_gap,lambda:b.ptr_store(support,p,low(gap)))
-    b.if_then(give_len,lambda:b.ptr_store(support,add(p,u(1)),low(extra)))
+    b.if_then(both(fits,give_gap),lambda:b.ptr_store(support,p,digit(gap)))
+    for j,needed in enumerate(displacements,1):
+        b.if_then(both(fits,needed),
+                  lambda:b.ptr_store(support,add(p,u(j)),digit(shr(gap,7*j))))
+    b.if_then(both(fits,give_len),lambda:b.ptr_store(support,add(p,gap_width),low(extra)))
     def first_byte():
-        digit = choose(cont,add(mask(rank,127),u(128)),rank)
-        b.ptr_store(values,q,low(digit))
+        b.ptr_store(values,q,low(choose(cont,add(mask(rank,127),u(128)),rank)))
     b.if_then(live,first_byte)
-    for j,needed in enumerate(digits,1):
+    for j,needed in enumerate(tails,1):
         def continuation(j=j):
-            tail = shr(rank,j*7)
-            digit = add(mask(tail,127),choose(lt(u(127),tail),u(128),u(0)))
-            b.ptr_store(values,add(q,u(j)),low(digit))
+            b.ptr_store(values,add(q,u(j)),digit(shr(rank,j*7)))
         b.if_then(both(live,needed),continuation)
     return b.build()
 
