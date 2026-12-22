@@ -18,6 +18,7 @@ The text result uses a 1,024-entry PathPiece-L dictionary and
 
 - [Compare isolated costs and end-to-end service](#from-source-to-tokens-on-one-mac)
 - [Follow actual documents over the direct link](#continuous-tokens-from-a-second-mac)
+- [Which requested ranges actually cross the link?](#reading-only-requested-documents)
 - [Read the earlier independent measurements](#separate-clocks-for-the-same-bytes)
 - [Inspect continuous queues](#one-stream-through-the-verified-inverse)
 - [Inspect the uninterrupted forward and first tape](#uninterrupted-delivery)
@@ -1481,6 +1482,139 @@ different dictionary objective.
 | Land 47 text | 525,588,511 | [16-bit][leaf-land47-2] | [32-bit][leaf-land47-4] |
 | PathPiece-L mixed JPEG | 3,664,073,666 | [16-bit][leaf-mix-2] | [32-bit][leaf-mix-4] |
 
+### Paired AIR trace comparison
+
+The AIR kernel at `d2523a04` used a spare nibble to record the
+predecessor's width. Its [resident run][widthFast1] reached 96.08 ms
+on text with [the same IDs][widthFast1-receipts.tsv.gz]. The relevant
+question for the file queue was whether this gain survived sustained
+load. On each of the twelve Macs the simpler implementation A and the
+candidate B ran in ABBA or BAAB order, reversing the order of channel
+counts on the second pair. Each of [A][traceQA0], [B][traceQB0],
+[the second A][traceQA1] and [the second B][traceQB1] includes three
+rotations per channel count per machine. Pair by machine, plan,
+rotation and visit. Each build returned 147,456 sources and prefixes
+with no discrepancies.
+
+| Channels | A median ms | B median ms | Pairs with B faster |
+|---|---:|---:|---:|
+| 12 | 273.855 | 273.093 | 36 / 72 |
+| 8 | 275.599 | 277.374 | 37 / 72 |
+
+The gain in the isolated observation did not reliably carry into the
+queue. `41230add` restores A. The paired runs remain available so that
+future changes can be compared with both.
+
+## Reading only requested documents
+
+A single release can ask for documents whose physical addresses jump
+back and forth between different file formats. At `4f10967e` the
+[manifest reader](../tools/closure_atlas/ccc_ingress.py) uses each
+member's declared byte interval, kind and chart. It can batch adjacent
+intervals from that order. A gap ends a request before either the local
+Metal submission or the remote page list is constructed. The reader
+never fills the gap with placeholder bytes. The parser sees a view of
+the requested bytes. Neither the file offset nor the preceding document
+is an input to its spelling. This is a selection of complete independent
+objects. A restriction *inside* an object needs its own valid evidence
+about the requested closures.
+
+The [selection tool](../tools/closure_atlas/ccc_selection.py) uses
+manifest rows alone. Physically concatenate four 1,024-document
+bundles. For bundle $j$ in $0,1,2,3$, request its members numbered
+$4i+j$ for $0\le i<256$, with $i$ the outer loop. Thus each release
+has 1,024 distinct documents and **1,023 nonadjacent transitions**.
+The text subset appears in both releases. An offset becomes useful
+only because the directory already establishes the extent. In particular
+we gained no authority to skip arbitrary unread entropy-coded symbols
+inside a selected JPEG.
+
+| Selection in release order | File bytes | Selected bytes | Bytes omitted | Mesh payload pages | IDs |
+|---|---:|---:|---:|---:|---:|
+| [Text, WAVE, LLVM, stack][logic] | [6,652,288,178][logic-layout] | 1,667,030,624 | 4,985,257,554 | 407,634 | [1,460,612,470][logic-tapes] |
+| [Text, JPEG, MPEG, RGB24 + PCM][screen] | [9,546,027,053][screen-layout] | 2,383,245,074 | 7,162,781,979 | 582,248 | [3,767,253,735][screen-tapes] |
+
+Per pair of releases the application requested 4,050,275,698 bytes.
+**12,148,039,533 bytes** of the two physical files never entered the
+requested ranges. Sender and receiver each counted exactly the selected
+bytes and 1,024 extents per pass in all four remote modes. The page
+column counts the sum of the ceilings of the individual lengths divided
+by 4,096. Headers, credits, padding and filesystem read-ahead are outside
+this payload ledger. The stored manifests and LLVM charts are prepared
+before timing. In particular the sender does not transfer the LLVM
+chart with each receipt.
+
+### Clocks for the same selection
+
+The first selection is local on m6v3 or sent to m6v5. The second is
+local on m6v5 or sent to m6v3. Each uses 12 worker channels, 16-bit
+ID storage and PathPiece-L. Times are ms per 1,024 documents, medians
+of two full passes except for the single local load observation. The
+isolated load column includes the receive copy for a remote source.
+Each operation column has its own clock. The release column covers
+load to last ID continuously. The last column covers a separate queue
+running through the checked inverse.
+
+| Selection and route | Load | Parse | CL3 | Spell | Inverse | Release | Through inverse |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| First, local | [50.27][mixedSplit] | 414.02 | 159.40 | 164.20 | 828.81 | [710.18][mixedRead] | [1,457.99][mixedQ] |
+| First, 3 → 5 | [450.29][direct132] | [393.43][direct132-phases] | 140.20 | 132.21 | 801.89 | [698.11][direct134] | [1,375.80][direct128] |
+| Second, local | [75.92][mixedSplit] | 3,025.21 | 818.91 | 370.15 | 3,618.73 | [3,174.01][mixedRead] | [6,332.73][mixedQ] |
+| Second, 5 → 3 | [648.51][direct133] | [3,131.23][direct133-phases] | 806.04 | 360.42 | 3,845.49 | [3,475.95][direct135] | [7,060.04][direct129] |
+
+The uninterrupted receiver accepted the first selection in 698.11 ms
+including transfers which took 450.29 ms on their own. Summing the
+columns misses the overlap. The receiver and source hosts also change
+roles, so the small apparent gain over the local time is weak evidence
+for a placement preference. In the second selection the parser alone
+took nearly five times as long as the remote ingress. A faster link
+can only help the part still on the critical path.
+
+For the [local split][mixedSplit-receipts.tsv.gz] and [retained local
+forward][mixedRead-receipts.tsv.gz] all 8,192 comparisons of source,
+normalized tape and inverse digests agreed with the original objects
+and the independently recorded single-format tapes. Another 8,192
+matched in the [first][direct132-receipts.tsv.gz] and
+[second][direct133-receipts.tsv.gz] remote splits and the two retained
+forwards. The first took [716.19 ms][direct130] over five windows
+([first receipts][direct130-receipts.tsv.gz]). The second took
+[3,781.30 ms][direct131] over ten windows ([second receipts][direct131-receipts.tsv.gz]).
+Both handoffs checked prefix and count ([first][direct134-receipts.tsv.gz],
+[second][direct135-receipts.tsv.gz]). Both continuous inverse runs
+compared recovered bytes directly ([first][direct128-receipts.tsv.gz],
+[second][direct129-receipts.tsv.gz]). The [rotated local queues][mixedQ-trace.tsv.gz]
+include both selections and ten single-kind workers, for 24,576 byte
+and prefix matches. All 12,288 also matched in the separate
+[CPU attribution run][mixRevision]. These are repeated observations.
+
+To reproduce, start with the original concatenations, sidecars and
+environment [below](#reproducing-the-measurements). The concatenation
+is a one-time layout for the measurement. The loader needs only a file
+and an index of the desired regions. Run the indexer at both endpoints
+and place the LLVM chart directory at `"$D/logic/charts"` on the reader.
+
+```sh
+cat "$D/text.bin" "$D/wav.bin" "$D/llvm-bc.bin" "$D/stack.bin" > "$D/logic.bin"
+cat "$D/text.bin" "$D/jpeg.bin" "$D/mpeg.bin" "$D/video.bin" > "$D/screen.bin"
+"$PY" -m tools.closure_atlas.ccc_selection "$S" "$D/logic" text wav llvm-bc stack
+"$PY" -m tools.closure_atlas.ccc_selection "$S" "$D/screen" text jpeg mpeg video
+for set in logic screen
+do
+    "$PY" -m tools.closure_atlas.ccc_stream "$D/$set" "$set" "$D/$set.bin" \
+        "$D/$set/tapes.tsv" "$V" "$D/$set-receipts.tsv" --library "$G" \
+        --plans 12x1@12 --repeat 2 --overlap --delivery --reuse 128 \
+        --id-bytes 2 > "$D/$set.tsv"
+done
+```
+
+Use `--split --budget 1536` in place of `--overlap --delivery --reuse 128`
+for the local breakdown. The same five input arguments work for the
+direct service below. Use the pair's own exchange and output paths,
+`--plan 12x1@12 --budget 2048 --repeat 2` and a fresh exchange for each
+mode. `ccc_queue` takes `mixed` for the kind when using these manifests.
+`ad17377f` moves the mandatory kind to the last TSV column. All field
+values and addresses are the same as in the first local runs.
+
 ## Reproducing the measurements
 
 Use a worker checkout with CPython 3.12, the same Python dependencies
@@ -1978,3 +2112,40 @@ follows from this measurement.
 [leaf-land47-4]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/leaf-land47-4.tsv
 [leaf-mix-2]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/leaf-mix-2.tsv
 [leaf-mix-4]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/leaf-mix-4.tsv
+[widthFast1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/widthFast1.tsv
+[widthFast1-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/widthFast1-receipts.tsv.gz
+[traceQA0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/traceQA0.tsv
+[traceQB0]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/traceQB0.tsv
+[traceQA1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/traceQA1.tsv
+[traceQB1]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/traceQB1.tsv
+[logic]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/logic.tsv
+[logic-layout]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/logic-layout.tsv
+[logic-tapes]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/logic-tapes.tsv
+[screen]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/screen.tsv
+[screen-layout]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/screen-layout.tsv
+[screen-tapes]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/screen-tapes.tsv
+[mixedSplit]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixedSplit.tsv
+[mixedRead]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixedRead.tsv
+[mixedQ]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixedQ.tsv
+[direct132]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct132.tsv
+[direct132-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct132-phases.tsv
+[direct134]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct134.tsv
+[direct128]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct128.tsv
+[direct133]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct133.tsv
+[direct133-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct133-phases.tsv
+[direct135]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct135.tsv
+[direct129]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct129.tsv
+[mixedSplit-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixedSplit-receipts.tsv.gz
+[mixedRead-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixedRead-receipts.tsv.gz
+[direct132-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct132-receipts.tsv.gz
+[direct133-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct133-receipts.tsv.gz
+[direct130]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct130.tsv
+[direct130-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct130-receipts.tsv.gz
+[direct131]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct131.tsv
+[direct131-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct131-receipts.tsv.gz
+[direct134-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct134-receipts.tsv.gz
+[direct135-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct135-receipts.tsv.gz
+[direct128-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct128-receipts.tsv.gz
+[direct129-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct129-receipts.tsv.gz
+[mixedQ-trace.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixedQ-trace.tsv.gz
+[mixRevision]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/mixRevision.tsv
