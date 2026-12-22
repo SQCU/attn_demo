@@ -10,6 +10,66 @@
 #endif
 
 namespace enclosure {
+// The declared PCM lanes are interleaved. The local FFT consumes contiguous
+// complex vectors. Project directly between them with the SAME supplied
+// modulation as finite_axes, including the last incomplete window.
+template<unsigned Width>
+inline int32_t sample(const uint8_t* p) {
+    if constexpr (Width==1) return int(*p)-128;
+    uint32_t x=0;
+    for (unsigned j=0;j<Width;++j) x|=uint32_t(p[j])<<(8*j);
+    return int32_t(x<<(32-8*Width))>>(32-8*Width);
+}
+
+template<unsigned Width,bool Inverse>
+inline void modulate_pcm(uint8_t* raw,U channels,U windows,
+                         const double* phase,U n,double* band) {
+    auto apply=[&](auto c) {
+        for (U w=0;w<windows;++w) {
+            for (U lane=0;lane<c;++lane) {
+                auto x=raw+(w*n*c+lane)*Width;
+                auto z=band+2*(w*c+lane)*n;
+                for (U i=0;i<n;++i) {
+                    auto p=x+i*c*Width;
+                    if constexpr (!Inverse) {
+                        const double a=sample<Width>(p);
+                        z[2*i]=a*phase[2*i];
+                        z[2*i+1]=a*phase[2*i+1];
+                    } else {
+                        const auto y=std::nearbyint(z[2*i]*phase[2*i]-z[2*i+1]*phase[2*i+1]);
+                        const I v=y>=-0x1p63 && y<0x1p63 ? I(y) : INT64_MIN;
+                        U bits=U(v)+(Width==1 ? 128 : 0);
+                        for (unsigned j=0;j<Width;++j) p[j]=uint8_t(bits>>(8*j));
+                    }
+                }
+            }
+        }
+    };
+    if (channels==2) apply(std::integral_constant<unsigned,2>{});
+    else if (channels==1) apply(std::integral_constant<unsigned,1>{});
+    else apply(channels);
+}
+
+inline void pcm_window(uint8_t* raw,U bytes,U channels,U bits,
+                       std::span<const double> phase,std::span<double> band,bool inverse) {
+    const U n=phase.size()/2;
+    if (bits%8 || !bits || bits>32 || !channels || !n || phase.size()%2 ||
+        bytes%(bits/8) || band.size()%2 || band.size()/2!=bytes/(bits/8) ||
+        band.size()%phase.size() || (band.size()/phase.size())%channels)
+        throw invalid_argument("incomplete PCM window");
+    auto apply=[&]<unsigned width>() {
+        const auto count=band.size()/phase.size()/channels;
+        if (inverse) modulate_pcm<width,true>(raw,channels,count,phase.data(),n,band.data());
+        else modulate_pcm<width,false>(raw,channels,count,phase.data(),n,band.data());
+    };
+    switch (bits) {
+        case 8: return apply.template operator()<1>();
+        case 16: return apply.template operator()<2>();
+        case 24: return apply.template operator()<3>();
+        case 32: return apply.template operator()<4>();
+    }
+}
+
 struct WindowBand {
     U count,low,high,channels,pitch;
     double unit;

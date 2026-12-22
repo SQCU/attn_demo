@@ -4,6 +4,7 @@ from __future__ import annotations
 from struct import Struct, unpack_from
 from typing import NamedTuple
 
+from .enclosure_order import native
 from .enclosure_temporal import AUDIO_RATE, Lattice
 
 FMT = Struct("<HHIIHH")
@@ -48,45 +49,30 @@ class PCM(NamedTuple):
         fmt = FMT.pack(1,self.channels,self.rate,self.rate*self.stride,self.stride,self.bits)
         return LE32.pack(36+size+(size&1)), b"", fmt, b"", LE32.pack(size), bytes(size&1)
 
-    def samples_from(self,data):
-        import torch
-        if self.bits == 24:
-            x = torch.frombuffer(bytearray(data),dtype=torch.uint8).view(-1,3).to(torch.int32)
-            a,b,c = x.unbind(1)
-            raw = (a | (b<<8) | (c<<16))<<8>>8
-        else:
-            dtype = {8:torch.uint8,16:torch.int16,32:torch.int32}[self.bits]
-            raw = torch.frombuffer(bytearray(data),dtype=dtype)
-        samples = raw.view(self.frames,self.channels).to(torch.float64)
-        return samples-128 if self.bits == 8 else samples
-
-    def sample_bytes(self,samples):
+    def mix(self,raw,offset,z,inverse):
         import torch
         from .dataset_service import cpu_tensor_byte_view
-        q = samples.round().to(torch.int64)
-        if self.bits == 24:
-            raw = (q[...,None]>>torch.tensor((0,8,16))).to(torch.uint8)
-        elif self.bits == 8:
-            raw = (q+128).to(torch.uint8)
-        else:
-            raw = q.to({16:torch.int16,32:torch.int32}[self.bits])
-        raw = raw.contiguous()
-        return bytes(cpu_tensor_byte_view(raw).view)
+        from .finite_axes import _one_window
+
+        phase = _one_window(z.size(2),self.time.rate,torch.float64,z.device,1 if inverse else -1)
+        pos = offset*self.stride
+        view = memoryview(raw)[pos:pos+z.numel()*(self.bits//8)]
+        native().pcm_window(view,self.channels,self.bits,cpu_tensor_byte_view(phase).view,
+                            cpu_tensor_byte_view(z).view,inverse)
 
     def analyze(self,data,transfer):
         if not self.frames:
             return
-        if isinstance(data,(bytes,bytearray)) and data.count(128 if self.bits==8 else 0)==len(data):
+        if native().constant_bytes(data,128 if self.bits==8 else 0):
             return
-        self.time.write(transfer,self.products(),(),self.samples_from(data),self.time.scale)
+        self.time.write(transfer,self.products(),(),data,self.time.scale,pcm=self)
 
     def synthesize(self,transfer):
         if not self.frames:
             return b""
         if not any(transfer.occupied(p) for p in self.products()):
             return bytes((128 if self.bits==8 else 0,))*(self.stride*self.frames)
-        values = self.time.read(transfer,self.products(),(),(self.channels,),self.time.scale)
-        return self.sample_bytes(values)
+        return self.time.read(transfer,self.products(),(),(self.channels,),self.time.scale,pcm=self)
 
 
 def integer_pcm(frames,channels,bits,rate):
@@ -118,7 +104,7 @@ def wave_parts(data):
             code,channels,rate,_,stride,bits = FMT.unpack_from(fmt)
             if code != 1 and not (code == 0xfffe and fmt[24:40] == PCM_GUID):
                 raise ValueError("WAVE is not integer PCM")
-            raw = data[i+8:i+8+n]
+            raw = memoryview(data)[i+8:i+8+n]
             info = raw_pcm(raw,channels,bits,rate)
             if info.stride != stride or (len(raw) < n and n != 0xffffffff):
                 raise ValueError("invalid PCM extent")

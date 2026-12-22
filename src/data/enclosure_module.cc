@@ -249,6 +249,20 @@ PYBIND11_MODULE(_enclosure, m) {
       }
     });
 
+  m.def("constant_bytes",[](py::buffer bytes,uint8_t value) {
+    auto b=bytes.request();
+    auto raw=view<uint8_t>(b);
+    Unlock unlock;
+    return std::all_of(raw.begin(),raw.end(),[&](uint8_t b){return b==value;});
+  });
+  m.def("pcm_window",[](py::buffer bytes,U channels,U bits,py::buffer phase,py::buffer band,bool inverse) {
+    auto x=bytes.request(inverse),g=phase.request(),z=band.request(!inverse);
+    auto raw=view<uint8_t>(x);
+    Unlock unlock;
+    pcm_window(static_cast<uint8_t*>(x.ptr),raw.size(),channels,bits,
+               band_view(g),band_view(z),inverse);
+  });
+
   py::class_<WindowBand>(m,"WindowBand")
     .def(py::init<U,U,U,U,U,double>())
     .def("rotate",[](const WindowBand& band,py::buffer buffer,bool inverse) {

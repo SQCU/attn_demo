@@ -94,14 +94,19 @@ class Lattice(NamedTuple):
                 yield Product(family,(t,f._replace(first=lo,stop=hi),*space),
                               channels,("real","imag"),bounds,1)
 
-    def spectra(self,x,carrier):
+    def spectra(self,x,carrier,pcm):
         # Transform strips have shape (time, *support, channel). The local
         # dense FFT is bounded by the analysis strip, never a mask of sites.
         import torch
         pieces = []
         for first,count,n in self.groups():
-            s = x.narrow(0,first*self.span,count*n).reshape(count,n,-1)
-            spectrum = analyze_blocks(s,*_options(n,self.rate),centered=False)
+            if pcm is None:
+                s = x.narrow(0,first*self.span,count*n).reshape(count,n,-1)
+                spectrum = analyze_blocks(s,*_options(n,self.rate),centered=False)
+            else:
+                z = torch.empty((count,pcm.channels,n),dtype=torch.complex128)
+                pcm.mix(x,first*self.span,z,False)
+                spectrum = torch.fft.fft(z,norm="ortho").transpose(1,2)
             if carrier:
                 g = _carrier(n,self.rate)
                 a = spectrum[:,0].real/g[0].real
@@ -110,11 +115,11 @@ class Lattice(NamedTuple):
             pieces.append(spectrum.index_select(1,_bins(n)))
         return pieces
 
-    def write(self,transfer,products,start,samples,scale,appearance=None):
+    def write(self,transfer,products,start,samples,scale,appearance=None,*,pcm=None):
         import torch
         from .dataset_service import cpu_tensor_byte_view
-        pieces = self.spectra(samples,appearance is not None)
-        shape = samples.shape[1:]
+        pieces = self.spectra(samples,appearance is not None,pcm)
+        shape = samples.shape[1:] if pcm is None else (pcm.channels,)
         for count,lo,hi in self.bands():
             local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
             z = local[0].contiguous() if len(local)==1 else torch.cat(local)
@@ -130,7 +135,7 @@ class Lattice(NamedTuple):
                 if lo<=p.axes[1].first<hi:
                     transfer.window(band,p,start,shape,view.view,scale)
 
-    def read(self,transfer,products,start,shape,scale,base=None,positions=None):
+    def read(self,transfer,products,start,shape,scale,base=None,positions=None,*,pcm=None):
         import torch
         from .dataset_service import cpu_tensor_byte_view
         pieces = []
@@ -145,11 +150,20 @@ class Lattice(NamedTuple):
                 z[0,0].real.copy_(base.reshape(-1)*sqrt(self.windows))
             band.rotate(view.view,True)
             pieces.append(z)
-        result = torch.empty((self.length if positions is None else len(positions),*shape),
-                             dtype=torch.float64)
+        if pcm is None:
+            result = torch.empty((self.length if positions is None else len(positions),*shape),
+                                 dtype=torch.float64)
+        else:
+            result = bytearray(self.length*pcm.stride)
         for first,count,n in self.groups():
             ranks = [v.narrow(0,first,count) for v in pieces if v.size(0)>first]
             ordered = ranks[0] if len(ranks)==1 else torch.cat(ranks,1)
+            if pcm is not None:
+                index = _bins(n)
+                spectrum = torch.empty((count,pcm.channels,n),dtype=torch.complex128)
+                spectrum.transpose(1,2).index_copy_(1,index,ordered)
+                pcm.mix(result,first*self.span,torch.fft.ifft(spectrum,norm="ortho"),True)
+                continue
             spectrum = torch.empty_like(ordered)
             spectrum.index_copy_(1,_bins(n),ordered)
             offset = 0
@@ -171,7 +185,7 @@ class Lattice(NamedTuple):
                     if len(t):
                         y = synthesize_time_at(spectrum[j],t,self.rate)
                         result[take] = (y+offset[j]).reshape(-1,*shape)
-        return result
+        return result if pcm is None else bytes(result)
 
 
 def store(transfer,product,origin,value,scale):
