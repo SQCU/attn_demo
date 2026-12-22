@@ -1,6 +1,6 @@
 #pragma once
 #include "enclosure_declaration.h"
-#include "ccc_training.h"
+#include "ccc_reader.h"
 #include <filesystem>
 #include <fstream>
 #include <charconv>

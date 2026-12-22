@@ -12,7 +12,7 @@
 #include <set>
 #include <sstream>
 #include <vector>
-#include "ccc_training.h"
+#include "ccc_reader.h"
 #include "ccc_capacity.h"
 
 namespace {

@@ -13,10 +13,10 @@ if [ "${2:-}" != --link ]; then
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -ffp-contract=off -DNDEBUG -fPIC \
         -isystem "$torch/include" -c "$root/src/data/enclosure_spectral.cc" -o "$out/spectral.o"
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -ffp-contract=off -DNDEBUG -fPIC \
-        -fobjc-arc -c "$root/src/data/ccc_training.mm" -o "$out/ccc_training.o"
+        -fobjc-arc -c "$root/src/data/ccc_reader.mm" -o "$out/ccc_reader.o"
 fi
 "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
-    "$root/tools/closure_atlas/ccc_service.cc" "$out/ccc_training.o" \
+    "$root/tools/closure_atlas/ccc_service.cc" "$out/ccc_reader.o" \
     "$root/src/data/ccc_integrity.cc" "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
     -L"$torch/lib" -Wl,-rpath,"$torch/lib" -ltorch_cpu -lc10 \
     -framework Metal -framework Foundation -lz -o "$out/ccc_service"

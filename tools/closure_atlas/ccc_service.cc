@@ -1,6 +1,6 @@
 // Wall clocks for a persistent training source. An audit pass, one Metal
 // load, repeated sustained supply and closed batches share the same engine.
-#include "ccc_training.h"
+#include "ccc_reader.h"
 #include <algorithm>
 #include <array>
 #include <bit>
