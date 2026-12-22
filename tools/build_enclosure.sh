@@ -75,7 +75,10 @@ br="$build/brunsli-$pin/c"
 bt="$build/brotli-1.2.0/c"
 (cd "$br" && git apply --unidiff-zero "$root/src/data/jpeg_markers.patch")
 cd "$build"
-${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c
+# Both Brunsli and Brotli have a state and constants translation unit.
+# Keep the C objects separate as the native inverse links both decoders.
+mkdir brotli-objects
+(cd brotli-objects && ${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c)
 mode=${2:-}
 set -- "$root/src/data/jpeg_fields.cc" \
     "$br"/enc/jpeg_data_reader.cc "$br"/enc/jpeg_huffman_decode.cc \
@@ -83,9 +86,9 @@ set -- "$root/src/data/jpeg_fields.cc" \
     "$br"/common/constants.cc "$br"/common/platform.cc
 if [ "$mode" = --native ]; then
     ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -DCCC_NATIVE -I"$br/include" -I"$bt/include" -c "$@"
-    libtool -static -o "$out/jpeg.a" ./*.o
+    libtool -static -o "$out/jpeg.a" ./*.o brotli-objects/*.o
     exit 0
 fi
 ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-    -I"$binding" -I"$includes" -I"$br/include" -I"$bt/include" "$@" ./*.o -o "$build/_enclosure_jpeg$suffix"
+    -I"$binding" -I"$includes" -I"$br/include" -I"$bt/include" "$@" brotli-objects/*.o -o "$build/_enclosure_jpeg$suffix"
 mv "$build/_enclosure_jpeg$suffix" "$out/_enclosure_jpeg$suffix"
