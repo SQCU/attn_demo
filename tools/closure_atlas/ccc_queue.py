@@ -34,12 +34,16 @@ class Delivery(NamedTuple):
     gpu_blocks: int
     ane_blocks: int
 
+    def relative(self,zero):
+        return self._replace(**{name:getattr(self,name)-zero
+                                for name in ("enter","start","first","tape","done")})
 
-def deliver(codec,item,kind,stream=None):
-    if stream:
+
+def deliver(codec,item,kind,equal=None):
+    if equal:
         item,data,enter = item
     path,options = item
-    if stream is None:
+    if equal is None:
         enter = now()
         data = path.read_bytes()
     def receive(part):
@@ -60,7 +64,7 @@ def deliver(codec,item,kind,stream=None):
     blocks = device.last if device else {}
     return Delivery(path.name,len(data),len(ids),memoryview(ids).itemsize,len(prefix),
                     enter,start,first,tape,done,int(prefix==ids[:len(prefix)]),
-                    int(stream.equal(data,restored) if stream else restored==data),int(device is not None),*pack,
+                    int(equal(data,restored) if equal else restored==data),int(device is not None),*pack,
                     blocks.get("gpu_blocks",0),blocks.get("ane_blocks",0))
 
 
@@ -93,7 +97,7 @@ def simultaneous(results):
 
 def observe(pool,files,kind,stream=None,pending=0):
     def process(codec,path):
-        return deliver(codec,path,kind,stream)
+        return deliver(codec,path,kind,stream.equal if stream else None)
     if stream:
         stream.start(files)
     rows = [None]*len(files)
@@ -105,8 +109,7 @@ def observe(pool,files,kind,stream=None,pending=0):
         pool.consume(process,files,rows.__setitem__)
     wall = now()-zero
     cpu = process_time_ns()-cpu
-    rows = [r._replace(**{name:getattr(r,name)-zero for name in
-                          ("enter","start","first","tape","done")}) for r in rows]
+    rows = [r.relative(zero) for r in rows]
     tape = [(r.first,r.prefix*r.width) for r in rows]
     tape.extend((r.tape,(r.ids-r.prefix)*r.width) for r in rows)
     physical = [(r.done,r.physical) for r in rows]

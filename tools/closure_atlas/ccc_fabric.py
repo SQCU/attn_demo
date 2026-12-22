@@ -11,8 +11,9 @@ from pathlib import Path
 from time import monotonic, perf_counter_ns as now, process_time_ns, sleep
 import sys
 
-from src.data.header import CCC, FabricInput, FileInput, LeafTokenizer
+from src.data.header import CCC, FabricInput, FileInput, LeafTokenizer, same_bytes
 from .ccc_ingress import arrivals, extents, members, windows
+from .ccc_queue import Delivery, deliver
 
 
 def start(args,regions):
@@ -56,7 +57,10 @@ def main():
     cli.add_argument("--repeat",type=int,default=1)
     cli.add_argument("--budget",type=int,default=2048,help="MiB held across the independent inverse")
     cli.add_argument("--plan",default="12x1@12")
-    cli.add_argument("--overlap",action="store_true")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--overlap",action="store_true")
+    mode.add_argument("--continuous",action="store_true",
+                      help="one uninterrupted stream through the inverse, with bounded live outputs")
     args = cli.parse_args()
     items = list(members(args.folder,args.tapes))
     host,_,device = args.plan.partition("@")
@@ -65,13 +69,15 @@ def main():
     def ranges(group):
         return list(extents(group,args.extent<<20))
     prelude = ranges(warm)
-    parts = [(a,b,ranges(items[a:b])) for a,b in windows(items,args.budget<<20)]
+    parts = ([(0,len(items),ranges(items))] if args.continuous else
+             [(a,b,ranges(items[a:b])) for a,b in windows(items,args.budget<<20)])
     all_regions = prelude+[r for _,_,regions in parts for r in regions]
     table = writer(sys.stdout,delimiter="\t",lineterminator="\n")
     table.writerow(("kind role plan extent depth trial window host peer chunks bytes pages io_wait_ns "
                     "submit_ns credit_ns receive_ns wall_ns cpu_ns first_ns last_ns").split())
     role = "send" if args.send else "receive"
-    key = (args.kind,role,args.plan if args.overlap else "transport",args.extent,args.depth)
+    plan = "continuous-"+args.plan if args.continuous else args.plan if args.overlap else "transport"
+    key = (args.kind,role,plan,args.extent,args.depth)
     if args.send:
         file = FileInput(str(args.source))
         stream = start(args,all_regions)
@@ -94,7 +100,8 @@ def main():
         codec.prepare_mesh(args.library.read_bytes(),pack=True)
     with codec.pool(lanes,device_requests=int(device or 0)) as pool, args.receipts.open("w") as log:
         check = writer(log,delimiter="\t",lineterminator="\n")
-        check.writerow("trial file size count source_sha256 tape_sha256 source tape inverse prefix".split())
+        check.writerow(("trial",*Delivery._fields) if args.continuous else
+                       "trial file size count source_sha256 tape_sha256 source tape inverse prefix".split())
         stream = start(args,all_regions)
         raw = [None]*len(items)
         def receive(regions,stamp):
@@ -110,6 +117,31 @@ def main():
         stream.ready()
         pool.feed(exercise,arrivals(items,prelude,receive(prelude,[]),raw),lambda j,r:None)
         raw[:len(warm)] = [None]*len(warm)
+        if args.continuous:
+            # Replenish the same request channels as the local file queue.
+            # A worker consumes the actual arriving view through both
+            # directions. No output from the first item waits for the last.
+            regions = parts[0][2]
+            paths = [(args.folder/item.file,item.options) for item in items]
+            def process(codec,item):
+                return deliver(codec,item,args.kind,same_bytes)
+            def inbound(stamp):
+                for i,k in arrivals(items,regions,receive(regions,stamp),raw):
+                    page,raw[k] = raw[k],None
+                    yield i,(paths[k],page,stamp[-1])
+            for trial in range(args.repeat):
+                stamp = []
+                results = [None]*len(items)
+                before = stream.counters()
+                cpu,zero = process_time_ns(),now()
+                stream.ready()
+                pool.feed(process,inbound(stamp),results.__setitem__,pending=2*lanes)
+                wall = now()-zero
+                row(table,stream,(*key,trial,0),before,wall,process_time_ns()-cpu,
+                    min(d.first for d in results)-zero,stamp[-1]-zero)
+                check.writerows((trial,*d.relative(zero)) for d in results)
+                log.flush()
+            return
         first = [0]*len(items)
         headers = [None]*len(items)
         def run(trial,part,a,b,regions):
