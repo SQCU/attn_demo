@@ -35,7 +35,7 @@ int main(int argc,char** argv) try {
     if (argc<5) throw std::invalid_argument(
         "ccc_codec flat|unflat|encode|decode|live|prefix DICT|- INPUT OUTPUT [KIND [parameters]]\n"
         "Little-endian uint32 IDs. Use - for the input of live or prefix to read stdin.\n"
-        "Encoder parameters: stack STRIDE, llvm-bc CHART, image W H, video W H FRAMES FPS HZ,\n"
+        "Encoder parameters: stack STRIDE, llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ,\n"
         "pcm CHANNELS BITS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
     View op=argv[1];
     Codec codec(argv[2]);
@@ -58,6 +58,7 @@ int main(int argc,char** argv) try {
             else if (kind=="stack") m.stride=take(6);
             else if (kind=="image" || kind=="video" || kind=="motion") {
                 m.width=take(6);m.height=take(7);
+                if (kind=="image" && argc>8) m.bits=take(8);
                 if (kind!="image") {m.frames=take(8);m.fps=take(9);m.rate=take(10);}
             } else if (kind=="pcm") {m.channels=take(6);m.bits=take(7);m.rate=take(8);}
             else if (argc==7) m.chart(argv[6]);

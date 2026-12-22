@@ -113,7 +113,8 @@ struct Member {
         if (kind=="pcm") return pcm_publication(src,channels,bits,rate);
         if (kind=="wav") return wave_publication(src);
         if (kind=="image" || kind=="video" || kind=="motion")
-            return video_publication(src,width,height,kind=="image"?1:frames,rate,fps,kind=="motion");
+            return video_publication(src,width,height,kind=="image"?1:frames,rate,fps,kind=="motion",
+                                     kind=="image" && bits?bits:8);
         throw std::invalid_argument("undeclared source kind");
     }
 };

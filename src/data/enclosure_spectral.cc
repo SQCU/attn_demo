@@ -380,9 +380,9 @@ struct VideoPlan {
     Lattice time;
     std::optional<Lattice> music;
     std::vector<Product> roots;
-    VideoPlan(U frames,U w,U h,U c,U audio_frames,U channels=2,U bits=16):time(frames,c) {
+    VideoPlan(U frames,U w,U h,U c,U audio_frames,U channels=2,U bits=16,U image_bits=8):time(frames,c) {
         Axes space{Axis::folded("y",h),Axis::folded("x",w)};
-        U radius=128*image_scale*(1+isqrt(w*h));
+        U radius=(U(1)<<(image_bits-1))*image_scale*(1+isqrt(w*h));
         roots.push_back({"I",space,c,{"real"},radius,radius});
         if (frames>1) time.declare(roots,space,
             256*image_scale*time.unit*(1+isqrt(time.span*time.total*w*h)));
@@ -392,7 +392,7 @@ struct VideoPlan {
         }
     }
 };
-Bytes read_images(const Parsed& doc,U frames,U h,U w,U c,const Lattice& time) {
+Bytes read_images(const Parsed& doc,U frames,U h,U w,U c,const Lattice& time,bool wide) {
     U pitch=h*w*c;
     bool moving=false;
     for (const auto& band:time.bands) for (auto root:band.roots)
@@ -411,9 +411,10 @@ Bytes read_images(const Parsed& doc,U frames,U h,U w,U c,const Lattice& time) {
                 std::memcpy(spatial.data()+t*pitch+y*w*c,scratch.base.data()+t*width,width*sizeof(double));
         }
     }
-    Bytes result(pitch*frames,0);
+    Bytes result(pitch*frames*(wide?2:1),0);
     Spatial transform(h,w,c,spatial.size(),half_root);
-    transform.apply<true>(reinterpret_cast<uint8_t*>(result.data()),spatial);
+    if (wide) transform.apply<true,true>(reinterpret_cast<uint8_t*>(result.data()),spatial);
+    else transform.apply<true>(reinterpret_cast<uint8_t*>(result.data()),spatial);
     if (!moving) for (U t=1;t<frames;++t)
         std::memcpy(result.data()+t*pitch,result.data(),pitch);
     return result;
@@ -466,9 +467,13 @@ Bytes spectral_source(const Parsed& doc) {
     U sound=video?num(6):0,channels=sound?field(0):2,bits=sound?field(1):16;
     if (sound) require_pcm(channels,bits,field(2));
     if (!frames || !h || !w || !c || w>SIZE_MAX/c/h/frames) throw invalid_argument("invalid shapes");
-    VideoPlan plan(frames,w,h,c,sound,channels,bits);
+    const bool wide=!video && doc.layout_size==4;
+    if (wide && (doc.layout(3)!="u16be" || c!=3 || h*w*c>SIZE_MAX/2))
+        throw invalid_argument("invalid high precision layout");
+    if (doc.layout_size!=(video?7:wide?4:3)) throw invalid_argument("unexpected image layout");
+    VideoPlan plan(frames,w,h,c,sound,channels,bits,wide?16:8);
     if (doc.chart.roots!=plan.roots) throw invalid_argument("inconsistent video basis");
-    auto result=read_images(doc,frames,h,w,c,plan.time);
+    auto result=read_images(doc,frames,h,w,c,plan.time,wide);
     if (sound) result+=read_audio(doc,*plan.music,bits,sound);
     return result;
 }
@@ -498,10 +503,13 @@ Parsed wave_publication(View src) {
     throw invalid_argument("missing WAVE data");
 }
 
-Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only) {
+Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only,U image_bits) {
     constexpr U c=3;
-    if (!h || !w || !frames || w>src.size()/h/c/frames) throw invalid_argument("partial RGB24 release");
-    auto sound=src.substr(w*h*c*frames);
+    const bool wide=image_bits==16;
+    if ((wide && frames!=1) || (!wide && image_bits!=8)) throw invalid_argument("image bit depth");
+    U scalar=wide?2:1;
+    if (!h || !w || !frames || w>src.size()/h/c/frames/scalar) throw invalid_argument("partial RGB release");
+    auto sound=src.substr(w*h*c*frames*scalar);
     if (sound.size()%4 || (frames==1 && !sound.empty())) throw invalid_argument("partial stereo S16");
     const bool still=frames==1;
     const U audio_frames=sound.size()/4;
@@ -511,7 +519,8 @@ Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only) 
         layout.insert(layout.begin(),le(frames,4));
         layout.insert(layout.end(),{le(fps,4),le(1,4),le(audio_frames,4)});
     }
-    VideoPlan plan(frames,w,h,c,audio_frames);
+    if (wide) layout.emplace_back("u16be");
+    VideoPlan plan(frames,w,h,c,audio_frames,2,16,image_bits);
     auto& time=plan.time;
     auto& music=plan.music;
     U scale=image_scale*time.unit;
@@ -524,7 +533,8 @@ Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only) 
     if (!constant || !motion_only) {
         spatial.resize((constant?1:frames)*pitch);
         Spatial transform(h,w,c,spatial.size(),half_root);
-        transform.apply<false>((uint8_t*)src.data(),spatial);
+        if (wide) transform.apply<false,true>((uint8_t*)src.data(),spatial);
+        else transform.apply<false>((uint8_t*)src.data(),spatial);
         U step=std::max<U>(1,(4<<20)/sizeof(double)/(c*w*frames));
         for (U y=0;y<h;y+=step) {
             U strip=std::min(step,h-y);

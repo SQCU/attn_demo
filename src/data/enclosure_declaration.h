@@ -377,7 +377,7 @@ Parsed jpeg_publication(View bytes);
 Parsed mpeg_publication(View bytes);
 Parsed wave_publication(View bytes);
 Parsed pcm_publication(View bytes,U channels,U bits,U hz);
-Parsed video_publication(View bytes,U width,U height,U frames,U rate,U fps,bool motion);
+Parsed video_publication(View bytes,U width,U height,U frames,U rate,U fps,bool motion,U image_bits=8);
 Bytes jpeg_source(const Parsed& doc);
 Bytes mpeg_source(const Parsed& doc);
 Bytes spectral_source(const Parsed& doc);

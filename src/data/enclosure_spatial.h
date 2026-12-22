@@ -51,20 +51,24 @@ struct Spatial {
         std::copy_n(a,Inverse ? pitch : U(c),line);
     }
 
-    template<bool Inverse>
+    template<bool Inverse,bool Wide=false>
     void apply(uint8_t* bytes,std::span<double> values) {
         for (size_t frame=0;frame<values.size();frame+=height*pitch) {
             auto* x=values.data()+frame;
-            auto* pixels=bytes+frame;
+            constexpr U pixel_bytes=Wide?2:1;
+            auto* pixels=bytes+pixel_bytes*frame;
             auto fold=[&](U step) {
                 for (U i=0;i+step<height;i+=step*2)
                     WindowBand::pair(x+row[i],x+row[i+step],pitch,unit);
             };
             if constexpr (!Inverse) {
                 for (U i=0;i<height;++i) {
-                    auto* p=pixels+i*pitch;
+                    auto* p=pixels+i*pitch*pixel_bytes;
                     auto* dst=x+row[i];
-                    for (U j=0;j<pitch;++j) dst[j]=int(p[j])-128;
+                    for (U j=0;j<pitch;++j) {
+                        if constexpr (Wide) dst[j]=int(256*p[2*j]+p[2*j+1])-32768;
+                        else dst[j]=int(p[j])-128;
+                    }
                 }
                 for (U step=1;step<height;step*=2) fold(step);
             }
@@ -77,10 +81,15 @@ struct Spatial {
             if constexpr (Inverse) {
                 for (U step=std::bit_floor(height-1);step;step>>=1) fold(step);
                 for (U i=0;i<height;++i) {
-                    auto* p=pixels+i*pitch;
+                    auto* p=pixels+i*pitch*pixel_bytes;
                     auto* src=x+row[i];
-                    for (U j=0;j<pitch;++j)
-                        p[j]=uint8_t(std::clamp(std::nearbyint(src[j]+128.),0.,255.));
+                    for (U j=0;j<pitch;++j) {
+                        if constexpr (Wide) {
+                            auto value=uint16_t(std::clamp(std::nearbyint(src[j]+32768.),0.,65535.));
+                            p[2*j]=value>>8;
+                            p[2*j+1]=value&255;
+                        } else p[j]=uint8_t(std::clamp(std::nearbyint(src[j]+128.),0.,255.));
+                    }
                 }
             }
         }

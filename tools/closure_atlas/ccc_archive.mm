@@ -69,7 +69,8 @@ void provenance(const fs::path& out,NSDictionary* descriptor) {
 }
 struct Block {
     U index,offset,bytes,height,width,raw;
-    Bytes hash,decoded;
+    Bytes hash,decoded,full_hash;
+    U bits=8,native=0;
 };
 
 struct Input {
@@ -84,7 +85,7 @@ struct Input {
 void image(const Block& b,View src,char* out) {
     Input input{src};
     std::vector<png_bytep> rows(b.height);
-    for (U i=0;i<b.height;++i) rows[i]=reinterpret_cast<png_bytep>(out+3*i*b.width);
+    for (U i=0;i<b.height;++i) rows[i]=reinterpret_cast<png_bytep>(out+3*i*b.width*(b.bits/8));
     auto png=png_create_read_struct(PNG_LIBPNG_VER_STRING,nullptr,nullptr,nullptr);
     if (!png) throw std::bad_alloc();
     auto info=png_create_info_struct(png);
@@ -95,8 +96,8 @@ void image(const Block& b,View src,char* out) {
     png_set_read_fn(png,&input,Input::pull);
     png_read_info(png,info);
     if (png_get_image_width(png,info)!=b.width || png_get_image_height(png,info)!=b.height ||
-        png_get_color_type(png,info)!=PNG_COLOR_TYPE_RGB || png_get_bit_depth(png,info)!=8 ||
-        png_get_rowbytes(png,info)!=3*b.width)
+        png_get_color_type(png,info)!=PNG_COLOR_TYPE_RGB || png_get_bit_depth(png,info)!=b.bits ||
+        png_get_rowbytes(png,info)!=3*b.width*(b.bits/8))
         png_error(png,"unexpected RGB layout");
     png_read_image(png,rows.data());
     png_read_end(png,info);
@@ -135,7 +136,7 @@ void raster(const fs::path& source,const fs::path& out,U jobs) {
     provenance(out,descriptor);
     fs::create_directories(out/"spans");
     std::vector<Block> items;
-    U total=0;
+    U total=0,full=0;
     for (NSDictionary* member in data[@"members"]) {
         NSDictionary* e=data[@"encodings"][number(member[@"encoding_ordinal"])];
         if (text(e[@"image_format"])!="PNG" || text(e[@"image_mode"])!="RGB" ||
@@ -143,10 +144,16 @@ void raster(const fs::path& source,const fs::path& out,U jobs) {
             throw std::invalid_argument("need native RGB8 members in ordinal order");
         Block b{items.size(),number(member[@"byte_offset"]),number(member[@"byte_length"]),
                 number(member[@"height"]),number(member[@"width"]),total,text(member[@"sha256"])};
+        b.bits=uint8_t(input.part(b.offset,25)[24]);
+        if (b.bits!=8 && b.bits!=16) throw std::invalid_argument("expected RGB8 or RGB16");
+        b.native=full;
+        if (b.bits==16) full+=6*b.height*b.width;
         total+=3*b.height*b.width;
         items.push_back(std::move(b));
     }
     Map pixels(out/"image.bin",total);
+    std::optional<Map> native;
+    if (full) native.emplace(out/"full.bin",full);
     std::atomic<size_t> next=0;
     std::vector<std::exception_ptr> errors(jobs);
     {
@@ -159,7 +166,13 @@ void raster(const fs::path& source,const fs::path& out,U jobs) {
                     auto& b=items[j];
                     auto file=input.part(b.offset,b.bytes);
                     if (digest(file.data(),file.size())!=b.hash) throw std::invalid_argument("source hash");
-                    image(b,file,pixels.p+b.raw);
+                    if (b.bits==16) {
+                        auto* destination=native->p+b.native;
+                        image(b,file,destination);
+                        b.full_hash=digest(destination,6*b.width*b.height);
+                        // Retain the historical uint8 presentation independently.
+                        for (U k=0;k<3*b.width*b.height;++k) pixels.p[b.raw+k]=destination[2*k];
+                    } else image(b,file,pixels.p+b.raw);
                     b.decoded=digest(pixels.p+b.raw,3*b.width*b.height);
                     png_spans(out/"spans"/(std::to_string(j)+".tsv"),file);
                 }
@@ -171,12 +184,20 @@ void raster(const fs::path& source,const fs::path& out,U jobs) {
     std::ofstream png(out/"png.tsv"),rgb(out/"image.tsv");
     png<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tchart\n";
     rgb<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\twidth\theight\n";
+    std::ofstream wide;
+    if (full) {
+        wide.open(out/"full.tsv");
+        wide<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\twidth\theight\tbits\n";
+    }
     for (auto& b:items) {
+        if (b.bits==16)
+            wide<<b.index<<'\t'<<b.native<<'\t'<<6*b.height*b.width<<'\t'<<b.full_hash<<'\t'
+                <<b.width<<'\t'<<b.height<<"\t16\n";
         png<<b.index<<'\t'<<b.offset<<'\t'<<b.bytes<<'\t'<<b.hash<<"\tspans/"<<b.index<<".tsv\n";
         rgb<<b.index<<'\t'<<b.raw<<'\t'<<3*b.height*b.width<<'\t'<<b.decoded<<'\t'
            <<b.width<<'\t'<<b.height<<'\n';
     }
-    std::cout<<text(descriptor[@"identity"])<<" files "<<items.size()<<" PNG "<<input.size<<" RGB "<<total<<'\n';
+    std::cout<<text(descriptor[@"identity"])<<" files "<<items.size()<<" PNG "<<input.size<<" RGB8 "<<total<<" RGB16 "<<full<<'\n';
 }
 
 // Rejoin the *original* observation windows with the parameter tables
