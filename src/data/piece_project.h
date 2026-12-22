@@ -34,7 +34,8 @@ struct Projection : enclosure::PreparedBody {
             auto sign=vreinterpretq_u32_s32(vshrq_n_s32(vreinterpretq_s32_u32(x.val[2]),31));
             auto extra=vorrq_u32(x.val[1],veorq_u32(sign,x.val[3]));
             error=vorrq_u32(error,extra);
-            vst2q_u32(out+2*i,uint32x4x2_t{{x.val[0],x.val[2]}});
+            uint32x4x2_t lanes{{x.val[0],x.val[2]}};
+            vst2q_u32(out+2*i,lanes);
         }
         if (vmaxvq_u32(error)) return false;
 #endif
