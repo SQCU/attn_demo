@@ -227,6 +227,36 @@ and keeps the original record order. It establishes a separation in
 separation in entropy, compressed file bytes, memory, training FLOPs
 or prediction accuracy.
 
+### Machine-checked scope
+
+The [dictionary proof](../formal/closure/Dictionary.lean) starts from
+singletons, allows arbitrary binary concatenations and permits **any**
+exact tiling from the resulting grammar. It proves the three-window
+budget, an arbitrary interior cut, the four possible phase readings,
+the distinct-triple charge and the resulting continuous lower bound.
+The [binding proof](../formal/closure/Bindings.lean) constructs the
+header, map and pair tape for the unswizzled conforming family. It
+reads the map back and scatters each decoded group of representatives.
+`family_exists` enumerates the triples for any admissible sequence of
+fourth coordinates. `separation` proves, with $B$ the binding tape
+and $T$ the BPE position count,
+
+$$
+\operatorname{decode}(B)=\operatorname{concat}(\text{BPE pieces}),\quad
+\max B<16{,}640,\quad |B|=140{,}509{,}707,\quad
+206527\,|B| < 100000\,T.
+$$
+
+The Lean reader specializes to the stated one-GiB mode, its fixed
+header length and flag-zero rows. The escape path, swizzled variants,
+data-dependent induction and generalized window certificate above
+are outside this theorem. The proof is symbolic. It does not allocate
+one GiB or exercise a learned compressor. The
+[Lean 4.34.0 dependency log](../cmux-assets/main/closure-atlas/ccc/proofs.txt)
+contains the complete build. Reproduce on a worker with
+`sh formal/closure/build.sh`. The comparison uses the ordinary Lean
+foundations `propext`, `Classical.choice` and `Quot.sound`.
+
 ## What can and cannot be identified
 
 With exchangeable independent fourth coordinates, all $128!$ coordinate

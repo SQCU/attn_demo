@@ -121,6 +121,13 @@ path count. The possible new benefit concerns **which** equal-length
 prediction sequence recurs. A count change requires changing the
 dictionary, the available source factorization or the admissible cuts.
 
+The Lean theorems [`tie_length` and `same_count`](../formal/closure/Dictionary.lean)
+show the invariant for arbitrary secondary preferences on a common
+legal language, then compose it across a tape with fixed cuts. A
+control interval has one spelling. A leaf can have many. The proof
+assumes optimal choices and leaves the implementation of the search
+open. See the [kernel dependencies](../cmux-assets/main/closure-atlas/ccc/proofs.txt).
+
 ```text
 training documents only
   parse with the declared source algorithm and public prior
