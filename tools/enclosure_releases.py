@@ -73,11 +73,12 @@ def present(lengths,options):
             raise ValueError("input extends past the declared release")
     final = writer.finish()
     list(reader.read(final.wire))
-    print(f"releases={lengths} exact_and_canonical={passed}/{len(lengths)} "
-          f"closed={reader.closed and replay.finish()==final}")
+    closed = reader.closed and replay.finish()==final
+    print(f"releases={lengths} exact_and_canonical={passed}/{len(lengths)} closed={closed}")
     print(f"metadata_bytes={headers} sites={sites} "
           f"wire={octets+len(final.wire)}")
     print("RGB",visual.hexdigest(),"PCM",acoustic.hexdigest(),flush=True)
+    return passed,closed,visual.hexdigest(),acoustic.hexdigest()
 
 
 def main():
