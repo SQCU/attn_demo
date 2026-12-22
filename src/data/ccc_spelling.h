@@ -50,7 +50,7 @@ std::pair<size_t,size_t> place(const Spelling& jobs,const enclosure::Session& st
             tape.mark(end,1);
             tape.mark(stop,2);
         } else {
-            const auto& section=doc.chart.sections.at(job.owner);
+            const auto& section=doc.section(job.owner);
             bool moving=doc.chart.roots[section.root].family=="M";
             tape.mark(stop,section.scope,moving);
             if (moving) motion+=stop-at;

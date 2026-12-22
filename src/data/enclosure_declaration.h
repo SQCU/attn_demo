@@ -296,7 +296,31 @@ struct Parsed {
     Declaration chart;
     Fields fields;
     Sections body;
-    U layout_size=0;
+    U layout_size=0,first=0,stop=0;
+    Bytes key;
+    bool partial() const {return !key.empty();}
+    // Absolute indices belong to the whole declaration. The wire row
+    // indices and owners are always local to the released interval.
+    const Shell& section(U j) const {return chart.sections.at(first+j);}
+    Shape schedule() const {
+        if (!partial()) return chart.shape;
+        return {chart.shape.begin()+first,chart.shape.begin()+stop};
+    }
+    Parsed interval(View name,U lo,U hi) const {
+        if (partial() || name.empty() || lo>=hi || hi>body.size())
+            throw invalid_argument("invalid release interval");
+        auto part=*this;
+        part.key=name;
+        part.first=lo;
+        part.stop=hi;
+        Bytes encoded;
+        blob(encoded,name);
+        varint(encoded,lo);
+        varint(encoded,hi);
+        part.fields[3]=std::move(encoded);
+        part.body.assign(body.begin()+lo,body.begin()+hi);
+        return part;
+    }
     explicit Parsed(Fields header)
         :chart(HeaderInput{std::get<Bytes>(header.at(1))}.products()),fields(std::move(header)) {
         if (chart.field!=field(1)) throw invalid_argument("redundant product edit");
@@ -307,10 +331,12 @@ struct Parsed {
             throw invalid_argument("incomplete source layout");
         if (!field(3).empty()) {
             HeaderInput interval{field(3)};
-            interval.take(interval.number());
-            interval.number();
-            interval.number();
+            key=interval.string();
+            first=interval.number();
+            stop=interval.number();
             interval.finish();
+            if (!partial() || first>=stop || stop>chart.sections.size())
+                throw invalid_argument("invalid release interval");
         }
     }
     const Bytes& field(U i) const {return std::get<Bytes>(fields.at(i));}
@@ -369,8 +395,8 @@ struct Parsed {
     }
     void encode(Session& stream) {
         stream.fields=std::move(fields);
-        stream.run(stream.envelope(true,false));
-        stream.shape=std::move(chart.shape);
+        stream.run(stream.envelope(stream.base.empty(),false));
+        stream.shape=partial()?schedule():std::move(chart.shape);
         stream.rows=std::move(body);
         stream.run(stream.body());
     }

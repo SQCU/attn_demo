@@ -27,7 +27,7 @@ void count_layers(const Parsed& doc,const Session& io,const Spelling& jobs,U con
     U saved=0;
     auto next=jobs.jobs.begin();
     for (auto [a,b,start,values,end]:io.stages) {
-        Layer layer{a<b?doc.chart.sections[a].depth:0,a,b,start-saved,values-saved};
+        Layer layer{a<b?doc.section(a).depth:0,a,b,start-saved,values-saved};
         for (U j=a;j<b;++j) {
             auto [n,p,m,kind,depth]=io.shape[j];
             layer.sites+=n;
@@ -45,8 +45,18 @@ void count_layers(const Parsed& doc,const Session& io,const Spelling& jobs,U con
     }
 }
 } // namespace
-Tape Codec::encode(Parsed doc,Accounting* account,bool staged) const {
+Tape Codec::close(bool first) const {
     Session io(true,true);
+    io.closed=true;
+    io.run(io.envelope(first,true));
+    Tape result;
+    for (unsigned char b:io.wire) result.ids.push_back(b);
+    result.mark(result.ids.size(),0);
+    return result;
+}
+Tape Codec::encode(Parsed doc,Accounting* account,bool staged,const Fields& prior) const {
+    Session io(true,true);
+    io.base=prior;
     io.staged=staged;
     doc.encode(io);
     Spelling jobs;
@@ -61,13 +71,15 @@ Parsed Codec::decode(Ids ids) const {
     cursor.feed(ids);
     return cursor.finish();
 }
-Receiver::Receiver(const Codec& model):codec(model) {
-    io.run(io.envelope(true,false));
+Receiver::Receiver(const Codec& model,Fields previous,bool can_close)
+    :codec(model),prior(std::move(previous)) {
+    io.base=prior;
+    io.run(io.envelope(prior.empty(),can_close));
 }
 void Receiver::start_body() {
     if (io.version!=3) throw std::invalid_argument("expected CL3");
     doc.emplace(std::move(io.fields));
-    io.shape=doc->chart.shape;
+    io.shape=doc->schedule();
     io.run(io.body());
 }
 Word Receiver::scope() const {
@@ -75,13 +87,17 @@ Word Receiver::scope() const {
     View role(io.scope);
     if (!doc) return role=="header" && io.owner!=Session::none ? 1:0;
     if (role!="value") return 2;
-    return doc->chart.sections.at(io.owner).scope;
+    return doc->section(io.owner).scope;
 }
 void Receiver::advance(View bytes) {
     auto rest=enclosure::octet_view(bytes);
     if (!doc) {
         rest=rest.subspan(io.read(rest));
         if (!io.ready()) return;
+        if (io.closed) {
+            if (io.version!=3 || !rest.empty()) throw std::invalid_argument("invalid stream close");
+            return;
+        }
         start_body();
     }
     if (io.read(rest)!=rest.size()) throw std::invalid_argument("extra data after publication");
@@ -120,7 +136,7 @@ Parsed Receiver::view() const {
     // A byte prefix can have several ID spellings. A submitted cut must
     // agree with the actual canonical spelling up to this very layer.
     Accounting a;
-    auto proof=codec.encode(projection,&a,io.staged);
+    auto proof=codec.encode(projection,&a,io.staged,prior);
     auto end=a.layers.at(layers()-1).end;
     if (end!=history.size() || end>proof.ids.size() ||
         !std::equal(history.begin(),history.end(),proof.ids.begin()))
@@ -128,12 +144,12 @@ Parsed Receiver::view() const {
     return projection;
 }
 Parsed Receiver::finish(Accounting* account,Tape* canonical) {
-    if (released || !done()) throw std::invalid_argument("need a complete publication");
+    if (released || !done() || closed()) throw std::invalid_argument("need a complete publication");
     released=true;
     doc->body=std::move(io.rows);
     // Compare all controls and all IDs, including the tie-breaking choice.
     // Never substitute the canonical IDs for the sampled sequence.
-    auto proof=codec.encode(*doc,account,io.staged);
+    auto proof=codec.encode(*doc,account,io.staged,prior);
     if (proof.ids!=history) throw std::invalid_argument("noncanonical CCC spelling");
     if (canonical) *canonical=std::move(proof);
     return std::move(*doc);

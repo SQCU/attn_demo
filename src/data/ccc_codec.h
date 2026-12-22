@@ -8,6 +8,7 @@ using enclosure::Bytes;
 using enclosure::View;
 using enclosure::Parsed;
 using enclosure::Session;
+using enclosure::Fields;
 using enclosure::U;
 
 // All offsets are exclusive token positions. A cut after a layer is a
@@ -31,7 +32,8 @@ public:
     Words flat(View raw) const;
     Bytes expand(Ids ids) const;
     // Consume the acquisition product, including the header it declares.
-    Tape encode(Parsed doc,Accounting* account=nullptr,bool staged=true) const;
+    Tape encode(Parsed doc,Accounting* account=nullptr,bool staged=true,const Fields& prior={}) const;
+    Tape close(bool first) const;
     Parsed decode(Ids ids) const;
 };
 
@@ -40,6 +42,7 @@ public:
 // Object identity matters because the suspended coroutine refers to io.
 class Receiver {
     const Codec& codec;
+    Fields prior;
     Session io{false,false};
     std::optional<Parsed> doc;
     Words history;
@@ -47,10 +50,11 @@ class Receiver {
     void advance(View wire);
     void start_body();
 public:
-    explicit Receiver(const Codec& model);
+    explicit Receiver(const Codec& model,Fields prior={},bool can_close=false);
     Receiver(Receiver&&)=delete;
     Receiver(const Receiver&)=delete;
-    bool done() const {return doc.has_value() && io.ready();}
+    bool done() const {return (doc.has_value() || io.closed) && io.ready();}
+    bool closed() const {return io.closed && done();}
     U bytes() const {return io.octets;}
     Word scope() const;
     void push(Word id);
