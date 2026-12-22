@@ -175,6 +175,9 @@ check give a sampler the set of all legal next compound IDs. The
 [CL3 cursor](metadata-file-tokenizer.md#live-lookup-without-the-tape)
 exposes literal choices. The adjacent problem of incremental compound
 decisions must distinguish extendible paths from arbitrary decodable ones.
+See [token-in, token-out](metadata-token-policy-replay.md) for the
+consequence at an actor/environment handoff and the distinction between
+a token path's likelihood and a decoded answer's likelihood.
 
 The [stream observations](../cmux-assets/main/closure-atlas/ccc/streams.tsv)
 use the same known IR chart with three release schedules. Recovery and

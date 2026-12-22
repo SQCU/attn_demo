@@ -115,6 +115,11 @@ A mutable environment that depends on further decisions in this same
 tiling may require additional state. Merely giving it a short name
 does not give that bound.
 
+The [policy replay example](metadata-token-policy-replay.md#canonical-admission-is-a-continuation-question)
+shows why a tied prefix scored in isolation can change when the next
+piece arrives. Closing a leaf and pausing an action stream impose
+different constraints on the scorer.
+
 For a fixed dictionary every state minimizes the count *first*.
 Backward induction shows that it attains exactly the ordinary shortest
 path count. The possible new benefit concerns **which** equal-length

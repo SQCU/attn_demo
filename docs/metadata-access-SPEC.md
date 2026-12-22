@@ -228,3 +228,9 @@ The two supplied texts are separated at “No. In fact” in the message.
 Only trailing whitespace has been trimmed. Their first-person reports
 describe the supplied material. The linked analyses identify the local
 measurements and conditional results independently.
+
+## Q28 · Token-in, token-out
+
+21 December 2026 · [CCC policy replay](metadata-token-policy-replay.md) · [Bricken beam estimator](metadata-beam-policy-gradient.md#5-the-rollout-group-and-the-exact-estimator)
+
+> hmm but what about tokens in tokens out and consistent representations of bytes as tokens for the purposes of policy gradient methods

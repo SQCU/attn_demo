@@ -20,6 +20,11 @@ The two reports supplied on 21 December set separate near-term agendas.
 | [Q26 · Pervasive residual MinGram](metadata-pervasive-residual.md) | Parsed source, disclosure and first the dictionary | Among shortest paths, does a causal enclosing key improve held-out prediction over a serial key? Then allow refitting. |
 | [Q27 · Learning the enclosure](metadata-induced-enclosures.md) | Physical inverse and learner-visible fit prefix | Which equality classes and record widths can be recovered, at what total cost, and which orders remain unidentifiable? |
 
+[Q28 · Token-in, token-out](metadata-token-policy-replay.md) applies
+to both agendas. Preserve the actor's actual sampled decisions and
+reader state. Compare beams on the same decoded answer. A new spelling
+or learned map must respect those two distinct requirements.
+
 The [first supplied text](metadata-reports/pervasive-residual-mingram.txt)
 and [second supplied text](metadata-reports/inducing-enclosures.txt)
 are archived in their own words. The analyses state the hypotheses

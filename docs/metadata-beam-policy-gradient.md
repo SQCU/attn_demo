@@ -189,6 +189,12 @@ intervene on the 6510 process that produced the display.
 
 ## 4. The common rollout law
 
+[Token-in, token-out for CCC](metadata-token-policy-replay.md) specifies
+which path to retain when different token sequences can describe the
+same answer. It distinguishes replaying an action from scoring the
+answer under a different beam. If a beam changes the local names of
+answers, an ID-based information reward can pay for that change alone.
+
 Write $d=(x,a,T)$ for the private group record, $h_t$ for the model-visible
 history and $L(h_t)$ for the legal set after deterministic closure. A
 physical rank may encode metadata, a support jump, a sign, a value, a
@@ -435,6 +441,9 @@ of fields. Only the source projection and the requested observation know
 whether a terminal value was sound, motion or a byte.
 
 The complete reader frontier includes bindings outside the neural window.
+The `legal_start` and `legal_count` example assumes a contiguous rank
+domain. A compound vocabulary can instead require a handle to an
+admissible set reconstructed from the reader and spelling state.
 Sharing a prefix in a KV cache is valid only up to the last identical model
 input, position, binding and cache policy at the same weights. Restoring a
 different beam can alter both support gaps and serialized predecessors.
