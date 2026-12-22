@@ -671,3 +671,37 @@ are $1,3,12,48$. No other dimensions of the file occur in that
 lookup table. For larger, overlapping or irregular local charts use
 the original general rank walk. This changes neither the parser's
 choice of products nor the order of the serialized wire.
+
+## 10. Finishing the inverse
+
+For a free rank in $[0,H]$, write $B=128^k$ and $a$ for the low $k$
+digits already seen, with every continuation bit set. For $k>0$ the
+remaining interval is
+
+$$
+ 1\le q\le\left\lfloor (H-a)/B\right\rfloor.
+$$
+
+The lower endpoint follows from requiring a continued integer to have a
+nonzero upper part. At upper endpoint one, CL3 **must stop here**. The
+quotient is entailed and the next byte may belong to a different rank.
+For a final explicit digit $d>0$, a candidate assembled in a register
+is therefore legal exactly when $a+dB\le H$ and $H-a\ge 2B$. The latter
+condition also establishes that no shorter prefix had a forced quotient.
+Older explicit-tail streams omit this second check. A single terminal
+low digit has only the ordinary bound. This permits a fast path for
+short complete words in the current fragment. Every other case, including
+a cut, goes through the same resumable interval reader. In the other
+direction write the same digits to a contiguous output span, retaining
+the last three emitted octets for history at its exit. No observer can
+suspend inside a fully supplied untraced write.
+
+A second shortcut applies equally to time, space and other strip axes.
+After clipping to the requested strip the last frontier axis has constant
+stride equal to its lane width. Its overlapping inner interval has zero
+new width. A remaining nonempty span of $m$ coordinates has exactly the
+same rank and storage offsets as a single run of $m$ times the lane
+width. This coalesces memory operations without adding a site. For sparse
+export, seek the first occupied rank once and copy only the entries in
+that run. In particular an arbitrarily large gap in rank space costs no
+loop through its individual coordinates.
