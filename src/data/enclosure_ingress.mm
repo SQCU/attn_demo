@@ -73,6 +73,9 @@ struct FileInput {
         }
     }
 };
+#ifdef CCC_FABRIC
+#include "enclosure_fabric.h"
+#endif
 } // namespace
 
 PYBIND11_MODULE(_enclosure_ingress,m) {
@@ -82,4 +85,13 @@ PYBIND11_MODULE(_enclosure_ingress,m) {
     py::class_<FileInput>(m,"FileInput")
         .def(py::init<const std::string&>(),py::call_guard<Unlock>())
         .def("submit",&FileInput::submit,py::call_guard<Unlock>());
+#ifdef CCC_FABRIC
+    py::class_<Fabric>(m,"FabricInput")
+        .def(py::init<bool,unsigned,unsigned>(),py::call_guard<Unlock>())
+        .def("ticket",&Fabric::ticket)
+        .def("connect",&Fabric::connect)
+        .def("pump",&Fabric::pump,py::call_guard<Unlock>())
+        .def("take",&Fabric::take)
+        .def("counters",&Fabric::counters);
+#endif
 }
