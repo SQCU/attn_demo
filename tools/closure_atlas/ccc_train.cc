@@ -177,6 +177,7 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
     Arrays bucket;
     mx::reset_peak_memory();
     auto before=transport(grid.features).metrics(),replica=transport(grid.replicas).metrics();
+    auto shared=transport(grid.all).metrics();
     const auto start=clock_ns();
     feed.start();
     for (int i=0;i<steps;++i) {
@@ -225,11 +226,12 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
     const auto end=clock_ns();
     auto peak=mx::get_peak_memory(),memory=rss();
     auto after=transport(grid.features).metrics(),replicas=transport(grid.replicas).metrics();
+    auto tables=transport(grid.all).metrics();
     feed.finish(run.file(".inputs.tsv"));
     std::ofstream out(run.file(".tsv"));
     out<<"rank\trow\tcolumn\tmode\titeration\tupdate\tcontexts\tlength\tlayers\tparameters\t"
           "credit_ns\tinput_ns\tslack_ns\tencode_ns\tsubmit_ns\telapsed_ns\t"
-          "ce\tlocal2\tmean2\thead_delta2\twall_ns\ttp_ns\ttp_bytes\tdp_ns\tdp_bytes\tpeak\trss\tsha256\n"
+          "ce\tlocal2\tmean2\thead_delta2\twall_ns\ttp_ns\ttp_bytes\tdp_ns\tdp_bytes\tshared_ns\tshared_bytes\tpeak\trss\tsha256\n"
        <<std::setprecision(10);
     for (int i=0;i<steps;++i) {
         auto& a=log[i];
@@ -242,7 +244,7 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
            <<a.queued-a.encoded<<'\t'<<a.queued-start<<'\t'<<metric(0)<<'\t'<<metric(1)
            <<'\t'<<metric(2)<<'\t'<<metric(3)<<'\t'<<end-start<<'\t'<<after[2]-before[2]
            <<'\t'<<after[1]-before[1]<<'\t'<<replicas[2]-replica[2]<<'\t'
-           <<replicas[1]-replica[1]<<'\t'<<peak<<'\t'<<memory<<'\t'
+           <<replicas[1]-replica[1]<<'\t'<<tables[2]-shared[2]<<'\t'<<tables[1]-shared[1]<<'\t'<<peak<<'\t'<<memory<<'\t'
            <<sha(std::span<const Word>(samples).subspan(frame*i,frame))<<'\n';
     }
     std::cout<<steps<<" physical batches "<<run.count<<" optimizer steps "<<(end-start)*1e-9

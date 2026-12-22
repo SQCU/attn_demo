@@ -1,6 +1,6 @@
 {
   "imports": [{"merge":"configs/stream_m6_grid.json"},{"merge":"configs/ccc_decoder_default.json"}],
-  "fabric": {"port":49652, "memory_mib":1792, "cache_mib":64},
+  "fabric": {"port":49652, "memory_mib":1472, "cache_mib":64},
   "input": {
     "predictions":1024, "contexts":12, "documents":1024, "warm_files":16,
     "active_batches":4, "threads":2, "ahead":2, "seed":20261222,

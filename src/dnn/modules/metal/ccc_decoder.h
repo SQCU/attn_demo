@@ -179,7 +179,13 @@ struct Decoder {
     }
     Arrays average(const Arrays& g) const {
         Arrays a;
-        for (auto& x:g) a.push_back(reduce(x,grid.replicas)/float(grid.rows()));
+        for (size_t i=0;i<g.size();++i) {
+            // Independent embedding scatter-adds can accumulate in
+            // different orders. Reduce each shared table across its
+            // complete set of owners to commit one identical update.
+            auto& team=shapes[i].partition==Partition::shared?grid.all:grid.replicas;
+            a.push_back(reduce(g[i],team)/float(team.size()));
+        }
         return a;
     }
     Arrays update(const Arrays& p,const Arrays& mean,float lr) const {

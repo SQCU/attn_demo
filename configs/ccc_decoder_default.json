@@ -11,5 +11,5 @@
     "gradient_gain": 32768,
     "seed": 20261222
   },
-  "optimizer": {"learning_rate": 0.06, "accumulate": 1}
+  "optimizer": {"learning_rate": 0.0015, "accumulate": 1}
 }
