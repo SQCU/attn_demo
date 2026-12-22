@@ -72,7 +72,7 @@ class Traffic:
             ms = int(parts[0])
             if (self.start+2_000_000*ms <= t <= stop and
                     500_000*ms <= t-previous <= 3_000_000*ms):
-                self.pmp.writerow((*key,self.start,stop,t,*parts))
+                self.pmp.writerow((*key,self.start,stop,t,*(x or "NA" for x in parts)))
             previous = t
         self.log.close()
         self.histogram.flush()
@@ -88,5 +88,5 @@ class Traffic:
             parts = row.split("\t")
             t = int(parts[1])
             if self.start+2_000_000*int(parts[2]) <= t <= stop:
-                self.out.writerow((*key,self.start,stop,*parts))
+                self.out.writerow((*key,self.start,stop,*(x or "NA" for x in parts)))
         self.file.flush()
