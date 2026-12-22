@@ -176,4 +176,100 @@ theorem phase_count (qs : List Tape) :
     rw [List.flatMap_cons,List.length_append,List.length_cons]
     omega
 
+/-- Without a covered window each fragment of this row spans at most
+three bytes. This counts fragments after cutting, before removing cuts. -/
+private theorem short_fragments {ps qs : List Tape} {k : Triple} {as : Tape}
+    (miss : k ∉ qs.flatMap phases) (h : Fragments qs ps)
+    (sub : ps.flatten <:+: pixels k as) : ps.flatten.length ≤ 3*ps.length := by
+  induction ps with
+  | nil => exact Nat.le_refl 0
+  | cons p ps ih =>
+    rw [List.flatten_cons] at sub
+    have three : p.length ≤ 3 := by
+      by_contra big
+      have win := (List.take_prefix 4 p).isInfix
+      have four : (p.take 4).length = 4 := by rw [List.length_take]; omega
+      have m := h p (by simp) (p.take 4) win four
+      have inside := win.trans ((List.prefix_append p ps.flatten).isInfix.trans sub)
+      exact miss (List.mem_flatMap.mpr ⟨_,m,phase_cover inside four⟩)
+    have rem := ih (fun q hq => h q (List.mem_cons_of_mem p hq))
+      ((List.suffix_append p ps.flatten).isInfix.trans sub)
+    rw [List.flatten_cons,List.length_append,List.length_cons]
+    omega
+
+/-- Charge 171 fragments to an ordinary row, or a single fragment and
+one of the remaining phase triples. -/
+private theorem charge {r : Row} {qs ps : List Tape} {keys : List Triple}
+    (width : r.2.length=128) (h : Fragments qs ps) (e : ps.flatten=bytes r)
+    (budget : r.1 ∈ qs.flatMap phases → r.1 ∈ keys) :
+    171+170*(keys.erase r.1).length ≤ ps.length+170*keys.length := by
+  have n : ps.flatten.length=512 := by rw [e,bytes,pixel_length,width]
+  by_cases hit : r.1 ∈ keys
+  · have nonempty : 0 < ps.length := by
+      cases ps with
+      | nil => simp at n
+      | cons x xs => simp
+    have paid := List.length_pos_of_mem hit
+    rw [List.length_erase_of_mem hit]
+    omega
+  · have sub : ps.flatten <:+: pixels r.1 r.2 := by rw [e,bytes]
+    have := short_fragments (fun a => hit (budget a)) h sub
+    rw [List.erase_of_not_mem hit]
+    omega
+
+private theorem count {rs : List Row} {ps qs : List Tape} {keys : List Triple}
+    (pos : rs ≠ []) (width : ∀ r ∈ rs, r.2.length=128)
+    (unique : (rs.map Prod.fst).Nodup)
+    (budget : ∀ r ∈ rs, r.1 ∈ qs.flatMap phases → r.1 ∈ keys)
+    (h : Fragments qs ps) (e : ps.flatten=(rs.map bytes).flatten) :
+    170*rs.length + 1 ≤ ps.length + 170*keys.length := by
+  induction rs generalizing ps keys with
+  | nil => contradiction
+  | cons r rs ih =>
+    have wr := width r (by simp)
+    have br := budget r (by simp)
+    rw [List.map_cons,List.flatten_cons] at e
+    rw [List.length_cons]
+    by_cases last : rs = []
+    · rw [last] at e ⊢
+      simp only [List.map_nil,List.flatten_nil,List.append_nil] at e
+      have paid := charge wr h e br
+      simp only [List.length_nil]
+      omega
+    · obtain ⟨l,t,el,et,hl,ht,n⟩ := cut h e
+      have paid := charge wr hl el br
+      rw [List.map_cons,List.nodup_cons] at unique
+      have left : ∀ s ∈ rs, s.1 ∈ qs.flatMap phases → s.1 ∈ keys.erase r.1 := by
+        intro s mem occ
+        have ne : s.1 ≠ r.1 := fun eq =>
+          unique.1 (List.mem_map.mpr ⟨s,mem,eq⟩)
+        exact (List.mem_erase_of_ne ne).mpr (budget s (List.mem_cons_of_mem r mem) occ)
+      have tail := ih last (fun s mem => width s (List.mem_cons_of_mem r mem))
+        unique.2 left ht et
+      omega
+
+/-- The source may be in any record order. Each RGB triple occurs at
+most once. No distributional hypothesis is made about the alpha bytes,
+and no record alignment or length bound is imposed on vocabulary pieces. -/
+theorem continuous_lower {n : Nat} {d : Tape → Prop} {rs : List Row} {ps : List Tape}
+    (grammar : Merges n d) (pos : rs ≠ []) (width : ∀ r ∈ rs, r.2.length=128)
+    (unique : (rs.map Prod.fst).Nodup) (legal : ∀ p ∈ ps, d p)
+    (same : ps.flatten=(rs.map bytes).flatten) :
+    170*rs.length + 1 ≤ ps.length + 170*(12*n) := by
+  obtain ⟨qs,num,cover⟩ := fourgram_budget grammar
+  have limit := phase_count qs
+  have all : Fragments qs ps := fun p hp => cover p (legal p hp)
+  have charged := count (keys:=qs.flatMap phases) pos width unique
+    (fun _ _ h => h) all same
+  omega
+
+theorem gibibyte_lower {n : Nat} {d : Tape → Prop} {rs : List Row} {ps : List Tape}
+    (grammar : Merges n d) (rules : n+256 ≤ 32768) (size : rs.length=2097152)
+    (width : ∀ r ∈ rs, r.2.length=128) (unique : (rs.map Prod.fst).Nodup)
+    (legal : ∀ p ∈ ps, d p) (same : ps.flatten=(rs.map bytes).flatten) :
+    290191361 ≤ ps.length := by
+  have pos : rs ≠ [] := by intro e; simp [e] at size
+  have := continuous_lower grammar pos width unique legal same
+  omega
+
 end Closure.Dictionary
