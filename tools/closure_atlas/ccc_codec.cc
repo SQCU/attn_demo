@@ -20,6 +20,13 @@ void write(const char* name,const void* p,size_t n) {
     std::ofstream f(name,std::ios::binary);
     if (!f.write(static_cast<const char*>(p),n) || !f.flush()) throw std::runtime_error("short output");
 }
+void write_ids(const char* name,const Words& ids,bool compact) {
+    if (compact) write(name,ids.data(),ids.size()*sizeof(Word));
+    else {
+        std::vector<uint32_t> transport(ids.begin(),ids.end());
+        write(name,transport.data(),transport.size()*sizeof(uint32_t));
+    }
+}
 void report(const Accounting& info) {
     std::cout<<"expanded_bytes\theader_support\theader_values\tcontrols\tcompounds\n"
              <<info.expanded<<'\t'<<info.header_support<<'\t'<<info.header_values<<'\t'
@@ -33,9 +40,11 @@ void report(const Accounting& info) {
 
 int main(int argc,char** argv) try {
     using namespace ccc;
+    const bool compact=argc>1 && View(argv[1])=="--u16";
+    if (compact) {--argc; ++argv;}
     if (argc<5) throw std::invalid_argument(
-        "ccc_codec flat|unflat|encode|decode|live|prefix|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
-        "Little-endian uint32 IDs. Use - for the input of live or prefix to read stdin.\n"
+        "ccc_codec [--u16] flat|unflat|encode|decode|live|prefix|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
+        "Little-endian uint32 IDs by default. Use - for the input of live or prefix to read stdin.\n"
         "beam takes an ID input and writes IDs. Append BASE Y0 X0 Y1 X1 [LOW_BITS_TO_DROP].\n"
         "Encoder parameters: stack STRIDE [PARENTS], llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ,\n"
         "pcm CHANNELS BITS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
@@ -70,8 +79,7 @@ int main(int argc,char** argv) try {
             ids=codec.encode(m.parse(kind,src,{}),&accounting).ids;
             report(accounting);
         }
-        std::vector<uint32_t> words(ids.begin(),ids.end());
-        write(argv[4],words.data(),words.size()*sizeof(uint32_t));
+        write_ids(argv[4],ids,compact);
     } else {
         const bool beam=op=="beam";
         if (beam && argc!=10 && argc!=11) throw std::invalid_argument("beam needs a base and a rectangle");
@@ -85,8 +93,8 @@ int main(int argc,char** argv) try {
         const bool live=op=="live" || op=="prefix";
         Receiver cursor(codec);
         Words ids;
-        uint32_t v;
-        while (input.read(reinterpret_cast<char*>(&v),sizeof(v))) {
+        uint32_t v=0;
+        while (input.read(reinterpret_cast<char*>(&v),compact?sizeof(Word):sizeof(v))) {
             if (v>=codec.size()) throw std::invalid_argument("unknown ID");
             if (live) cursor.push(Word(v));
             else ids.push_back(Word(v));
@@ -100,8 +108,7 @@ int main(int argc,char** argv) try {
             if (argc==11) drop=unsigned(std::min<U>(64,take(10)));
             enclosure::retain_region(doc,take(5),{take(6),take(7),take(8),take(9)},drop);
             auto result=codec.encode(std::move(doc),&accounting);
-            std::vector<uint32_t> words(result.ids.begin(),result.ids.end());
-            write(argv[4],words.data(),words.size()*sizeof(uint32_t));
+            write_ids(argv[4],result.ids,compact);
             report(accounting);
             return 0;
         }

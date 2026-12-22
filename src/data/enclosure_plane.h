@@ -10,8 +10,8 @@ struct Plane {
   bool identity=false;
   U stride=0,extent=0;
   struct Slot { uint8_t part=64,rank=0; };
-  std::array<Slot,64> local{};
-  // Inverse images of occupied ranks in the first repetition. At most 64
+  std::array<Slot,256> local{};
+  // Inverse images of occupied ranks in the first repetition. At most 256
   // entries total. No axis-sized state for the repeated outer product.
   std::vector<std::vector<uint8_t>> inverse;
 
@@ -46,7 +46,7 @@ struct Plane {
       return;
     }
     for (size_t a=common;a<shape.size();++a) width*=shape[a];
-    if (width>64) return;
+    if (width>local.size()) return;
     const U repetitions=extent/width;
     inverse.resize(parts.size());
     for (size_t j=0;j<parts.size();++j) {
@@ -73,6 +73,31 @@ struct Plane {
         throw invalid_argument("source row outside axis product");
       if (identity) return {src};
       for (size_t j=0;j<parts.size();++j) out.push_back(std::make_shared<Relation>());
+      if (auto* column=src->entries.octets(); column && extent<=UINT32_MAX) {
+        // Store only contiguous pieces of each received byte run. A
+        // missing column contributes neither a value nor a locator.
+        std::vector<Octets> columns(parts.size());
+        Index end(parts.size());
+        auto values=column->body();
+        column->each([&](U pos,size_t start,size_t n) {
+          U block=pos/stride,offset=pos%stride;
+          for (size_t i=0;i<n;++i) {
+            const auto [s,r]=local[offset];
+            if (s!=64) {
+              U site=block*inverse[s].size()+r;
+              auto& col=columns[s];
+              if (col.values.empty() || end[s]!=site)
+                col.slices.push_back({uint32_t(site),uint32_t(col.values.size())});
+              col.values+=values[start+i];
+              end[s]=site+1;
+            }
+            if (++offset==stride) {++block; offset=0;}
+          }
+        });
+        for (size_t i=0;i<parts.size();++i)
+          if (!columns[i].values.empty()) out[i]->entries.take(std::move(columns[i]));
+        return out;
+      }
       if (src->entries.compact() && std::has_single_bit(stride) && src->entries.size()>=4096) {
         const auto* a=src->entries.narrow_data();
         unsigned shift=std::countr_zero(stride), mask=unsigned(stride-1);
@@ -137,7 +162,7 @@ struct Plane {
     // payload has actually arrived, and a real zero can occupy that position.
     const bool small=extent-1<=UINT32_MAX &&
         std::ranges::all_of(src,[](const auto& row){return row->entries.compact();});
-    auto merge=[&]<bool narrow>() {
+    auto merge=[&]<bool narrow,size_t Words>() {
       using It=std::conditional_t<narrow,const NarrowEntry*,List::Cursor>;
       struct Head {
         It it,end;
@@ -156,35 +181,41 @@ struct Plane {
           heads.push_back({a.begin(),a.end(),inverse[j].data(),n,g});
       }
       using Value=std::conditional_t<narrow,int32_t,I>;
-      Value values[64];
+      Value values[64*Words];
       size_t cursor=0;
       if constexpr (narrow) out.entries.narrow().resize(total);
       while (first!=UINT64_MAX) {
-        U mask=0,block=first;
+        U mask[Words]={},block=first;
         first=UINT64_MAX;
         for (auto& h:heads) {
           if (h.block==block) {
             U start=block*h.width;
             do {
               unsigned x=h.position[h.it->site-start];
-              if ((mask>>x)&1) throw invalid_argument("duplicate occupied site");
-              mask|=U(1)<<x;
+              U& word=mask[Words==1?0:x/64];
+              U bit=U(1)<<(x%64);
+              if (word&bit) throw invalid_argument("duplicate occupied site");
+              word|=bit;
               values[x]=h.it++->value;
             } while (h.it!=h.end && h.it->site-start<h.width);
             h.block=h.it==h.end ? UINT64_MAX : h.it->site/h.width;
           }
           first=std::min(first,h.block);
         }
-        for (;mask;mask&=mask-1) {
-          unsigned x=std::countr_zero(mask);
+        for (unsigned w=0;w<Words;++w) for (U bits=mask[w];bits;bits&=bits-1) {
+          unsigned x=w*64+std::countr_zero(bits);
           if constexpr (narrow)
             out.entries.narrow()[cursor++]={uint32_t(block*stride+x),values[x]};
           else out.entries.emplace_back(block*stride+x,values[x]);
         }
       }
     };
-    if (small) merge.template operator()<true>();
-    else merge.template operator()<false>();
+    auto run=[&]<bool narrow>() {
+      if (stride<=64) merge.template operator()<narrow,1>();
+      else merge.template operator()<narrow,4>();
+    };
+    if (small) run.template operator()<true>();
+    else run.template operator()<false>();
     auto result=std::make_shared<Relation>();
     result->entries.swap(out.entries);
     return result;

@@ -80,10 +80,25 @@ public:
   struct Cursor {
     const List* owner;
     size_t index;
-    bool operator==(const Cursor&) const = default;
-    Cursor& operator++() {++index;return *this;}
+    // Forward scans cross each occupied slice once. Arbitrary lookup
+    // still uses the binary index. Slice state is a derived cursor.
+    size_t slice=0;
+    bool operator==(const Cursor& b) const {return owner==b.owner && index==b.index;}
+    Cursor& operator++() {
+      ++index;
+      if (auto* col=owner->octets()) {
+        if (slice+1<col->slices.size() && index==col->slices[slice+1].at) ++slice;
+      }
+      return *this;
+    }
     Cursor operator++(int) {auto v=*this;++index;return v;}
-    Entry operator*() const {return (*owner)[index];}
+    Entry operator*() const {
+      if (auto* col=owner->octets()) {
+        auto [site,at]=col->slices[slice];
+        return {site+(index-at),int8_t(col->body()[index])};
+      }
+      return (*owner)[index];
+    }
     struct Ref {
       Entry item;
       const Entry* operator->() const {return &item;}
