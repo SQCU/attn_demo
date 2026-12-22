@@ -28,7 +28,6 @@ struct InputBlocks {
   struct Component {
     std::vector<FrequencyWriter> rows;
     void flush() {
-      for (auto& row:rows) row.seal();
       for (size_t j=1;j<rows.size();++j) {
         for (unsigned band=0;band<FrequencyMap::bands;++band) {
           auto& src=rows[j].columns[band]->entries;
@@ -192,7 +191,6 @@ Image unpack(std::string_view data,const Plane& suffix) {
       const auto* values=c.coeffs.data()+base;
       dst.put(base/64,block_support(values),[&](unsigned i){return values[i];});
     }
-    dst.seal();
     img.rows.push_back(std::move(dst.columns));
   }
   return img;

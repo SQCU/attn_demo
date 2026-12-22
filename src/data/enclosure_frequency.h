@@ -32,21 +32,6 @@ struct FrequencyWriter:FrequencyMap {
       columns.push_back(std::make_shared<Relation>());
   }
 
-  // An unfinished band has room for a few more occupied entries.
-  // Only its initialized prefix can be attached to a publication or
-  // another strip. No padding is ever traversed as support.
-  size_t left[bands]{};
-  void seal(unsigned j) {
-    if (left[j]) {
-      auto& v=columns[j]->entries.narrow();
-      v.resize(v.size()-left[j]);
-      left[j]=0;
-    }
-  }
-  void seal() {
-    for (unsigned j=0;j<bands;++j) seal(j);
-  }
-
   template<class Value>
   void put(U block,U present,Value value) {
     for (unsigned j=0;j<bands;++j) {
@@ -56,23 +41,12 @@ struct FrequencyWriter:FrequencyMap {
       U offset=block*width[j];
       if (offset+width[j]<=uint64_t(UINT32_MAX)+1 && row.compact()) {
         auto& v=row.narrow();
-        if (left[j]<width[j]) {
-          seal(j);
-          size_t next=std::min<size_t>(512,v.capacity()-v.size());
-          if (next<width[j]) next=512;
-          v.resize(v.size()+next);
-          left[j]=next;
-        }
-        auto* end=v.data()+v.size();
-        auto* dst=end-left[j];
         do {
           unsigned x=std::countr_zero(bits);
-          *dst++={uint32_t(offset)+rank[x],value(x)};
+          v.emplace_back(uint32_t(offset)+rank[x],value(x));
           bits&=bits-1;
         } while (bits);
-        left[j]=size_t(end-dst);
       } else {
-        seal(j);
         do {
           unsigned x=std::countr_zero(bits);
           row.emplace_back(offset+rank[x],value(x));
