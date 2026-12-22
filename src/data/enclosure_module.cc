@@ -121,23 +121,34 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride,const Storage& owner) 
     a.take(std::move(col));
     return r;
   }
-  // Close each changed interval while the inherited word is still hot.
-  // The value stream grows by the number of witnesses in that interval.
-  changed_runs(x.data(),x.size(),x.data(),stride,stride ? x.size() : 0,
-    [&](size_t start,size_t count) {
-      const auto at=col.values.size();
-      col.slices.push_back({uint32_t(start),uint32_t(at)});
-      if (count==1) col.values.push_back(char(delta(start)));
-      else if (!stride) col.values.append(reinterpret_cast<const char*>(x.data()+start),count);
-      else {
-        col.values.resize(at+count);
-        auto* dest=col.values.data()+at;
-        size_t i=0;
-        for (;i<count && start+i<stride;++i) dest[i]=char(x[start+i]);
-        for (;i<count;++i) dest[i]=char(x[start+i]^x[start+i-stride]);
+  // For a start bit h, lower occupied bits in this word have rank
+  // popcount(w & (h-1)). A high bit inherited from the preceding word
+  // suppresses a false start. No end record or interval merge is needed.
+  uint64_t previous=0;
+  const size_t total=changed_words(x.data(),x.size(),x.data(),stride,stride ? x.size() : 0,
+    [&](size_t base,Witness w,unsigned width,size_t at) {
+      auto heads=w.bits&~((w.bits<<1)|previous);
+      previous=w.bits>>(width-1);
+      while (heads) {
+        auto bit=heads&-heads;
+        auto offset=at+std::popcount(w.bits&(bit-1));
+        col.slices.push_back({uint32_t(base+std::countr_zero(heads)),uint32_t(offset)});
+        heads&=heads-1;
       }
     });
-  if (!col.slices.empty()) a.take(std::move(col));
+  if (!total) return r;
+  col.values.resize(total);
+  col.each([&](size_t start,size_t at,size_t count) {
+    auto* dest=col.values.data()+at;
+    if (count==1) *dest=char(delta(start));
+    else if (!stride) std::memcpy(dest,x.data()+start,count);
+    else {
+      size_t i=0;
+      for (;i<count && start+i<stride;++i) dest[i]=char(x[start+i]);
+      for (;i<count;++i) dest[i]=char(x[start+i]^x[start+i-stride]);
+    }
+  });
+  a.take(std::move(col));
   return r;
 }
 

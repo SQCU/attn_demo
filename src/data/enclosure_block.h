@@ -80,33 +80,14 @@ inline Witness changed_word(const uint8_t* v,const uint8_t* base) {
 #endif
 }
 
-// Report only maximal changed runs. An open tail is carried across words
-// and the boundary between inherited and newly introduced positions.
+// At most 64 transient comparisons. The callback sees the exact starting
+// rank even if the current word starts in the middle of a changed interval.
 template<class Emit>
-inline size_t changed_runs(const uint8_t* v,size_t n,const uint8_t* prior,
-                           size_t offset,size_t inherited,Emit emit) {
-  size_t total=0,first=0;
-  bool open=false;
+inline size_t changed_words(const uint8_t* v,size_t n,const uint8_t* prior,
+                            size_t offset,size_t inherited,Emit emit) {
+  size_t total=0;
   auto consume=[&](size_t at,Witness w,unsigned width) {
-    // If no two witnesses touch and neither edge can be open, each
-    // witness is already both ends of one complete changed interval.
-    // Its width is a constant even when one of its neighbours is a
-    // register boundary. A tail bit still needs the next word.
-    if (!open && !(w.bits&((w.bits<<1)|(uint64_t(1)<<(width-1))))) {
-      for (auto bits=w.bits;bits;bits&=bits-1)
-        emit(at+std::countr_zero(bits),size_t(1));
-      total+=w.count;
-      return;
-    }
-    uint64_t edges=w.bits^((w.bits<<1)|uint64_t(open));
-    if (width<64) edges&=(uint64_t(1)<<width)-1;
-    while (edges) {
-      auto i=at+std::countr_zero(edges);
-      if (open) emit(first,i-first);
-      else first=i;
-      open=!open;
-      edges&=edges-1;
-    }
+    emit(at,w,width,total);
     total+=w.count;
   };
   auto piece=[&](size_t start,size_t stop,const uint8_t* base) {
@@ -123,6 +104,37 @@ inline size_t changed_runs(const uint8_t* v,size_t n,const uint8_t* prior,
   piece(0,offset,nullptr);
   piece(offset,offset+inherited,prior);
   piece(offset+inherited,n,nullptr);
+  return total;
+}
+
+// Report only maximal changed runs. An open tail is carried across words
+// and the boundary between inherited and newly introduced positions.
+template<class Emit>
+inline size_t changed_runs(const uint8_t* v,size_t n,const uint8_t* prior,
+                           size_t offset,size_t inherited,Emit emit) {
+  size_t first=0;
+  bool open=false;
+  auto consume=[&](size_t at,Witness w,unsigned width,size_t) {
+    // If no two witnesses touch and neither edge can be open, each
+    // witness is already both ends of one complete changed interval.
+    // Its width is a constant even when one of its neighbours is a
+    // register boundary. A tail bit still needs the next word.
+    if (!open && !(w.bits&((w.bits<<1)|(uint64_t(1)<<(width-1))))) {
+      for (auto bits=w.bits;bits;bits&=bits-1)
+        emit(at+std::countr_zero(bits),size_t(1));
+      return;
+    }
+    uint64_t edges=w.bits^((w.bits<<1)|uint64_t(open));
+    if (width<64) edges&=(uint64_t(1)<<width)-1;
+    while (edges) {
+      auto i=at+std::countr_zero(edges);
+      if (open) emit(first,i-first);
+      else first=i;
+      open=!open;
+      edges&=edges-1;
+    }
+  };
+  auto total=changed_words(v,n,prior,offset,inherited,consume);
   if (open) emit(first,n-first);
   return total;
 }
