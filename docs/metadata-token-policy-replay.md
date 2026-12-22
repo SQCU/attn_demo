@@ -7,6 +7,9 @@ decoded observation. Give the trainer the sampled IDs at the histories
 that produced them. Append a new external observation under the committed
 reader state. Do not regenerate the actor's past from the observation.
 
+[The dictionary derivation](metadata-dictionary-actions.md) constructs
+the live set below and gives a finite-state specialization for PathPiece-L.
+
 This is the [token-in, token-out rule for multi-turn RL](https://huggingface.co/blog/huggingface/tito)
 applied to a sparse, stateful byte language. A debugger return, a new
 audio interval and a tool result all enter as new evidence. An earlier

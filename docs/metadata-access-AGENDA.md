@@ -25,6 +25,11 @@ to both agendas. Preserve the actor's actual sampled decisions and
 reader state. Compare beams on the same decoded answer. A new spelling
 or learned map must respect those two distinct requirements.
 
+[Q29 · Dictionary actions](metadata-dictionary-actions.md) derives
+the exact legal branches, the finite state for minimum count with
+longest-last ties and the additional state required by directed scores.
+It also gives the probability transport if a byte policy must be held fixed.
+
 The [first supplied text](metadata-reports/pervasive-residual-mingram.txt)
 and [second supplied text](metadata-reports/inducing-enclosures.txt)
 are archived in their own words. The analyses state the hypotheses

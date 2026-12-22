@@ -234,3 +234,9 @@ measurements and conditional results independently.
 21 December 2026 · [CCC policy replay](metadata-token-policy-replay.md) · [Bricken beam estimator](metadata-beam-policy-gradient.md#5-the-rollout-group-and-the-exact-estimator)
 
 > hmm but what about tokens in tokens out and consistent representations of bytes as tokens for the purposes of policy gradient methods
+
+## Q29 · Dictionary actions
+
+21 December 2026 · [Spelling, viability, policy and implementation](metadata-dictionary-actions.md)
+
+> ok so lets grind out the corresponding analysis which allows us to preserve these properties in dictionary tokens, then determine how to implement the corresponding tokenizer and detokenizer at the absolute fastest latency, bandwidth, and parallelization possible

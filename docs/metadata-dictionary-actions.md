@@ -1,0 +1,431 @@
+# Dictionary tokens as actions in CCC
+
+21 December 2026, Pacific time · [Q29](metadata-access-SPEC.md#q29--dictionary-actions) · [CCC](ccc-tokenizer.md) · [Token-in, token-out](metadata-token-policy-replay.md) · [Residual MinGram](metadata-pervasive-residual.md)
+
+**At a decision, a token names a disjoint class of possible complete
+answers.** Its expansion can settle several outstanding byte questions.
+It also incurs a commitment about how the rest can be spelled. Keeping
+only the expanded bytes can lose that commitment.
+
+## 1. What crosses the interface
+
+Fix the public disclosure, current chart, prior, decisions already
+admitted, dictionary version, numerical conventions and whose turn it is.
+The CL3 reader has already exposed a role. A literal control advances
+that reader. A value leaf consists of the bytes still required for
+the occupied sites of **one** announced section. A pair of adjacent
+digits in this string can describe sites millions of addresses apart.
+No symbol, hidden position or gradient is needed for the intervening
+absence. A digit `00` can itself be a real choice. There is no zero filter.
+
+Let $X_g$ be the set of allowed complete byte answers for this leaf
+from grammar state $g$. Let $e(v)$ be the nonempty expansion of ID
+$v$ and extend $e$ by concatenation. For now these are plain, unmarked
+bytes. All 256 atoms are present and piece expansions are distinct.
+Let $T$ select exactly one tiling of every answer, with $e(T(x))=x$.
+A paused state after the emitted IDs $p$ denotes
+
+$$
+C_g(p)=\{x\in X_g:p\preceq T(x)\}.
+$$
+
+Partition this set by the next ID, with a terminal branch for
+$T(x)=p$. Admit exactly the nonempty branches. The following are
+immediate by induction.
+
+1. Each step preserves **every** possible completion of the chosen
+   branch, including its earlier IDs. Every legal complete answer has
+   one path. Every admitted finite prefix has a completion.
+2. Sealing is legal exactly on the terminal branch. A forced end of a
+   section takes no policy action. A stop sampled among alternatives
+   does. A pause in a transport fragment does neither.
+3. Expansion and taking the ordinary forced consequences recovers the
+   same CL state at the end of each ID as reading those literal digits.
+   A piece cannot swallow a closure, role, publication, visibility or
+   actor/environment handoff. A handoff inside an otherwise open string
+   needs an agreed cut or retained pending state at both ends.
+4. For finite declared lengths there is progress since every ID consumes
+   at least one byte. If the application adds a bound on **actions**,
+   carry the remaining bound too. With unconstrained stopping, nonempty
+   branches alone do not imply almost-sure termination.
+
+Even $e(p)$ plus an ordinary literal cursor may allow too much. With
+`ab` in the dictionary and $p=[a]$, literal bytes `ab` are feasible
+while `[a,b]` loses to `[ab]`. The distinction belongs to the residual
+language of the spelling. This is the compound version of
+[the digit partition](metadata-streaming-tokenization.md#what-must-be-stable-under-generation).
+A public local permutation of the live outgoing labels can follow it.
+
+For a physically restricted beam construct the residuals **from the
+admitted view**. A removed sibling can change a gap, an inherited
+prediction or a compound boundary. A compound spanning two decisions
+of different visibility cannot be selectively unmasked inside a logit.
+Split at the disclosure or resynthesize the restricted spelling. Use
+the serial ID history of the chosen traversal and the enclosing state
+before each decision for the two different Engram keys. A cache of
+*legal choices* may identify two histories that have quite different
+model keys, latents and next probabilities.
+
+## 2. Why the obvious checks disagree
+
+Take atoms, `ab` and `bc`. In [PathPiece-L](https://arxiv.org/abs/2402.18376)
+the minimum count for `abc` is two and the longest last piece wins,
+so `a | bc` wins. With equal scores and a longest leading tie,
+`ab | c` wins. Both recover `abc`. These are different action spaces
+on exactly the same vocabulary. For atoms plus `abc`, each adjacent
+pair of `a | b | c` is canonical on its own. The triple loses. A
+pair-validity rule for a particular [BPE construction](https://arxiv.org/abs/2506.07956)
+does not transfer to an arbitrary piece table.
+
+### The splice lemma
+
+Call a preference stable under a common right extension if a strictly
+better tiling of the same bytes still wins when both append the same
+sequence of pieces. Assume all segmentations have the same admissible
+byte continuations. Count first, then exact additive unigram cost, then
+either lexicographic width order from the left or from the right has
+this property. Replacing an aligned prefix by a better one would
+improve the whole answer. Therefore every **token-aligned** prefix of
+a canonical answer is canonical for its own expansion.
+
+For a canonical $p$ spelling $x$ of length $n$ bytes and a proposed
+piece $v$, every challenger strictly better than $p\,v$ must have a
+piece crossing $n$. Indeed a challenger cutting at $n$ cannot improve
+the prefix, and on the right a single piece is strictly count-optimal
+and unique. A crossing has the form $s\,t$ in the dictionary, with
+$s$ a nonempty suffix of $x$ and $t$ a nonempty prefix of $e(v)$.
+For count first, the best challenger using this crossing costs
+
+$$
+d(n-|s|)+1+d(e(v)[|t|:]),
+$$
+
+where $d$ is the fewest pieces on the indicated prefix or substring.
+Compare to $d(n)+1$. Under longest-last order an equal count defeats
+$v$ precisely when $t=e(v)$, since the crossing then ends with a
+strictly longer piece. Otherwise the last piece is shorter. Thus
+**only unfinished matches can impose an additional constraint**.
+This is also a proof that a cut crossed by no matching piece divides
+two independent tilings for these orders.
+
+### Three missing premises
+
+* A canonical prefix may have no legal continuation. Require exactly
+  two bytes in $\{a,b\}$ and include all four pairs. Each first
+  literal is canonical on its own and can never be the first action.
+  Only the pairs are live. For a free string allowed to end now the
+  very same literal is live.
+* A previous-piece score can reverse a preference at a cut. In the
+  [`abcx` example](metadata-token-policy-replay.md#canonical-admission-is-a-continuation-question)
+  the two tied paths have weights .30 and .20. Appending the same
+  `x` changes them to .03 and .18. The second path can continue but
+  cannot close at `abc`. A score assigned only by the sampler does
+  not create this problem. A score used by the *tiler* can.
+* Prefix membership of generated IDs says nothing about output delay
+  when **encoding incoming bytes**. With atoms and `aa`, longest-last
+  emits a leading `a` on an odd run and a leading `aa` on an even
+  run. There is no finite worst-case lookahead for the first ID.
+  Sealing one available interval removes this uncertainty and may
+  change the answer relative to one larger offline interval. Requiring
+  equality across these two release schedules would contradict the
+  chosen spelling rule.
+
+## 3. Compile the count recurrence
+
+For PathPiece-L let $D_i$ be the optimum count through byte $i$,
+$D_0=0$. Let $E_i$ be the winning last piece. At position $i$ retain
+only the nonempty suffixes $s$ that are **proper** prefixes of some
+dictionary word. With each retain
+
+$$
+a_s=D_{i-|s|}-D_i.
+$$
+
+Include the empty prefix with offset zero. On byte $b$ use
+
+$$
+(\Delta,-|E_{i+1}|)
+ = \min_{s\,b\in D}^{\rm lex}(a_s+1,-|s\,b|).
+$$
+
+Here $D$ without a subscript denotes the dictionary. Return the
+winning ID. Retain $s\,b$ with new offset $a_s-\Delta$ if it is still
+a proper prefix, and reinsert the empty prefix. A word can be both
+terminal and a proper prefix. Doing both operations is essential.
+
+**Proof.** Cutting off the last piece gives exactly the enumerated
+predecessors. Among equal minimum counts, longer last wins. Equal
+last widths identify the same piece and predecessor. Subtraction
+reestablishes the invariant, so the transition returns the very
+predecessor of the usual dynamic program. No absolute position enters
+the state.
+
+At most $L-1$ nonempty suffixes survive for maximum width $L$. Their
+offsets are between $-(L-1)$ and $L-1$. Appending $|s|$ atoms proves
+the lower bound. For the upper bound, cut an optimal path at the
+start of $s$, replacing the fragment of any straddling piece by at
+most $L-1$ atoms. The state is finite even for an unbounded open
+string. The number of possible *states* can still be large. A bound
+on the number of words in a single state cannot bound a transition
+table by $O(|D|)$.
+
+Let `run(q,v)` advance the transition through $e(v)$ and return the
+final state and last winner. From a canonical actor prefix the new
+path is canonical iff that winner is $v$. Necessity follows from
+the recurrence. For sufficiency the chosen edge returns to the
+previous token boundary, where induction supplies the unique prefix.
+A forced token of more than one byte still makes exactly one
+transition at the policy interface.
+
+This recurrence can serve three directions.
+
+* **Bytes to IDs.** Save the winning width or ID at each byte end,
+  then walk backwards from the end of the sealed string. The winners
+  at other byte boundaries need never be emitted.
+* **IDs to bytes.** Look up the literal expansion, update the same
+  state and check the final winner. It is unnecessary to retile the
+  prefix or store the winners. At the scope boundary start a fresh
+  state, preserving the CL reader.
+* **Next choices.** Compile the effect of a proposed word from each
+  reachable state. Prefixes of dictionary words share work. If no
+  retained suffix can consume a particular first byte, the row for
+  every word beginning with that byte is the empty-state row. Keep
+  only the exceptions where useful. The result is a function of a
+  few integers, independent of the ambient extent of the source.
+
+### Which tie orders admit which shortcut
+
+| Rule after count | What settles the comparison |
+|---|---|
+| Longest last | One preceding state and the winning last ID |
+| Lexicographic from the left | At the first disagreement, compare the two actions in their **common** prior state |
+| Additive unigram cost | Also compare exact total costs on tied counts |
+| Sum of directed bigram costs | Keep best paths per previous ID until their continuation state agrees |
+| Content markers | Include the image of the reversible marker transform in the legal language |
+
+One can choose a **new** order among shortest paths by preferring
+at the *first* disagreement the action with greater $q_c(v\mid u)$,
+then longer, then a fixed ID order. Here $u$ is the last **shared**
+piece and $c$ is public. Later terms cannot reverse this comparison.
+Offline, compute suffix counts, then pick the preferred action among
+those attaining the next count. This costs $O(nL)$ with direct scores,
+has the [same token count](../formal/closure/Dictionary.lean) and
+preserves the splice lemma. It optimizes a different secondary objective
+from [summing all bigram costs](metadata-pervasive-residual.md#2-conditional-tie-breaking-at-fixed-vocabulary).
+A dictionary version must say which.
+
+For left priorities one streaming verifier can compare alternate paths
+to the **given** actor path. Keep the best count at each pending start,
+and among count ties whether an alternative has already won, is still
+identical, or has lost at the first differing action. When equal so far,
+the actor gives both $u$ and its next choice at that boundary. Resolve
+an extension at its first disagreement. Once different the flag is
+inherited. At equal count maximize this three-way flag. Appending any
+common suffix preserves its order, which proves this reduction by
+induction. If using exact additive unigram costs minimize those between
+count and the flag. Unlike a count difference, differences of cumulative
+costs on competing phases need not fit in a small fixed table. The old
+binary64 reverse sums also need their specified evaluation order.
+Reassociation can collapse a strict comparison to a tie. Switching to
+fixed point, reversing a reduction or using an approximation requires
+a separate compatibility argument or a different version.
+
+### A general exact construction, including a sum of bigrams
+
+Here is a way to retain the original **backward** spelling law even
+when the splice lemma fails. Use the backward DP as a transducer.
+A right state $r(y)$ records the suffix information needed to prepend
+a byte to $y$. For the directed recurrence it suffices to retain the
+bounded matching fringe and the cost vectors $F(i,u)$ at the needed
+boundaries, with the specified addition order. Include enough input
+bytes to determine matches. Define $B_v(r(y))=r(e(v)y)$ and let
+$W_v(u,r(y))$ be the winner at that new beginning for incoming $u$.
+
+Compute $R(g)$, the set of right states attainable by **some** complete
+suffix allowed from grammar state $g$. For a bounded field this can
+always be defined by backward reachability on bytes, starting at the
+empty suffix at legal ends. For a generated path keep the set $P$ of
+right states consistent with its earlier decisions. Initially $P=R(g)$.
+For an ID $v$ that consumes a valid grammar path $g\to g'$ take
+
+$$
+P'=\{r\in R(g'):\ B_v(r)\in P,\ W_v(u,r)=v\}.
+$$
+
+Accept iff $P'$ is nonempty. Update $P,g,u$ to $P',g',v$. To close,
+require the actual empty right state in $P$ and a legal grammar end.
+For an action budget also bound the suffix's winning count for the
+appropriate incoming state.
+
+**Proof.** For each actual admissible suffix $y$, membership of $r(y)$
+in $P$ means exactly that prepending the previous expansions to $y$
+selects the previous IDs at their cuts. Prepending $v$ satisfies the
+old predicate iff $B_v(r(y))\in P$. The winner check is precisely the
+new condition. Conversely each retained state has a witness in $R(g')$,
+and both checks hold for that witness. This proves the equivalence
+without ever requiring the prefix to be a legal end. For marked content,
+the grammar must also express valid marker placement, unescaping and
+the required count of unmarked bytes. Invertibility of a completed
+marker string alone is insufficient.
+
+A finite horizon makes this a construction, with potentially enormous
+sets. An unbounded real score does not promise a small finite automaton.
+The construction distinguishes an exact specification from an economical
+implementation. It explains which information a purported faster
+approximation would have to preserve.
+
+## 4. Intersect with the actual outstanding choices
+
+Let $q$ be a canonical prefix state, $h$ the pending scalar interval
+and $m$ the count of occupied values still to finish, including any
+partial value. A plain octet is in $[1,255]$. A rank uses the
+[CL3 digit operation](../src/data/enclosure_cursor.h) with the
+declared bound and the same forced quotient. If the original domain
+is a singleton, all those values take zero ID positions. Otherwise
+a legal piece advances $j$ complete values, may leave part of the next
+one and may never consume beyond $m$.
+
+An exact recurrence for the free body is
+
+$$
+A(q,h,m)=
+\begin{cases}
+\mathrm{true} &m=0,\ h=h_0,\\
+\bigvee_{v:q,h,m\ \longrightarrow\ q',h',m-j}
+ A(q',h',m-j)&m>0,\\
+\mathrm{false}&\text{otherwise}.
+\end{cases}
+$$
+
+An edge must pass the spelling transition, fit the literal grammar
+and leave no partial tail at $m=j$. The legal row keeps the individual
+terms with true successors. Each consumes a byte. Even a zero-completion
+edge strictly advances a bounded integer. A monotone measure is the
+maximum number of remaining bytes in any completion. Building only
+reached pairs and memoizing equal suffix problems is exact. The
+grammar does not need an array over sites.
+
+**A certificate that avoids horizon search.** Suppose a valid next
+byte $z$ cannot continue *any* unfinished match in $q$. Then the
+current spelling is viable. Pick $z$ and any completion of the
+remaining free digits. No dictionary word crosses the cut, so the
+canonical tiling on the right appends without changing the left.
+This witness is never emitted, forced or shown to the model. An
+even cheaper sufficient condition is an allowed $z$ absent from
+all noninitial positions in the dictionary. A state-dependent
+certificate can succeed when this dictionary-wide one fails.
+If the certificate fails, retain the existential recurrence. Simply
+assuming no extension or assuming every extension would both change
+the policy. A separate action deadline needs a witness within budget.
+
+Grammar transitions for fixed $h$ can be compiled once per ID as
+$(j,h')$. Except for the end comparison against $m$, they do not
+depend on $m$. In particular saturation at $m>L$ is legitimate for
+**local fit**. It need not work for productivity. For one letter and
+the dictionary `a,aa` the first literal is live at arbitrarily large
+odd lengths and dead at even lengths. For a finite grammar the sets
+of productive states for exact counts are eventually periodic. Close
+zero-completion edges at a fixed count. Positive advances use only
+the last $L$ such sets, so a repeated window implies repetition from
+then on. This supplies another exact way to skip long runs.
+
+This contract concerns the free CL3 field under a valid declaration.
+A valid rank is not a guarantee that the edited pixels, packet syntax
+or program execute under some external specification. A stricter source
+language enters the product explicitly. Arbitrary generated file headers
+need the declaration grammar too.
+
+## 5. Policy gradient and locality
+
+For sampled decisions only, write $\ell_t=z_{a_t}-\log\sum_{v\in
+L_t}\exp z_v$ using the logits **after** the specified sampling
+transforms. Retain $(a_t,\ell_t)$, the ordered external insertions,
+positions, stop reason and immutable configuration sufficient to replay
+every $L_t$. Replay the original IDs. Every coefficient, subfield or
+byte within one ID receives the consequence of that one action. No
+additional actor log probabilities are created by expansion. With
+fixed parameters and the same numerics the replay ratio at each
+decision is one. For reward on a common decoded answer the sampled
+score is $\sum_t \nabla\ell_t$. A bijection transports the complete
+answer probability and KL exactly. Per-action clipping, position
+budgets, timeouts and per-token averaging still depend on the
+factorization. See [the alias calculation](metadata-token-policy-replay.md#when-a-token-ratio-is-a-byte-ratio)
+and [token-in, token-out](https://huggingface.co/blog/huggingface/tito).
+
+There is an important stronger option when a **literal byte policy**
+itself must be preserved. Let $P$ be its complete answer law. Then
+the only compatible dictionary policy on live prefixes of positive
+mass is
+
+$$
+q(v\mid p)=\frac{P(C_g(pv))}{P(C_g(p))}.
+$$
+
+Include terminal mass. Products telescope. The log gradient on a
+compound is the difference of the conditional expected full-answer
+scores on those two cylinders. It need not equal a sum of local
+byte log probabilities over $e(v)$ alone. For `a, b, ab`, allow
+just `a` and `ab`, each with probability one half. The first byte
+is surely `a`. The first ID is `a` only half the time. The other
+half belongs to `ab`. Treating the first ID's probability as that
+of the first byte would overcount. An ordinary masked ID policy
+instead **defines** its own byte law via the inverse. As in
+[grammar-aligned decoding](https://arxiv.org/abs/2405.21047), local
+renormalization has no general equivalence to conditioning a preexisting
+policy on successful completion.
+
+The likelihood normalizer needs the **whole** live set even on replay.
+A checked recorded ID establishes membership only. Keep a key to
+a reusable predicate or an immutable compressed row. Apply it during
+the log-sum-exp reduction and include the same allowed alternatives
+in the backward pass. A dense history-by-vocabulary tensor is
+unnecessary. Different beams may share a predicate row while assigning
+different probabilities to it. To compare beams evaluate the same
+physical answer under each admitted naming state. Never replace the
+collected path with that comparison spelling.
+
+## 6. Work, traffic and latency
+
+Let $n$ be outstanding leaf bytes, $k$ emitted IDs, $c$ literal control
+bytes and $b$ bytes per ID. The existing dictionary API uses $b=4$.
+Writing that tape from a resident CL stream moves at least
+$(n+c)+b(k+c)$ logical input/output bytes. Expanding it has the same
+bound. This excludes table reads, intermediate copies, allocator and
+cache traffic, output ownership and the source adapter. At a measured
+bandwidth $B$, this traffic divided by $B$ is a lower bound when those
+bytes traverse that interface. A warm-cache scan is not a DRAM result.
+
+* At one autoregressive decision use a resident state and an indexed
+  legality description. Reading $V$ logits may already dominate.
+  A full row materialization costs $\lceil V/8\rceil$ bytes even if
+  each branch lookup takes constant time. Keep a pointer or sparse
+  difference when possible. Reuse across compatible hypotheses.
+* On a sealed leaf, drive a compact table in one byte pass, then follow
+  $k$ predecessors. For long independent leaves schedule disjoint jobs
+  by observed bytes. For a single long leaf exact internal cuts are
+  possible wherever no matching piece crosses. A byte pair that never
+  occurs at adjacent positions inside a piece certifies such a cut.
+  Do not silently create tokenizer boundaries at thread offsets.
+* For an unweighted finite machine, a chunk defines a map of incoming
+  states to outgoing states. Function composition is associative.
+  A parallel prefix scan of these maps resolves all incoming states,
+  followed by a local replay. The extra work to tabulate a large state
+  space can exceed the serial cost. Matching the true state after an
+  independently computed prefix is also a certificate for reusing
+  its remaining transitions. Traceback still needs real boundaries.
+* Plain expansion has no recurrence. For bulk work sum piece lengths
+  per run of IDs, prefix-sum those totals, then write disjoint output
+  ranges from contiguous bytes. The cost is $O(k+n)$ with constant
+  lookup. An exact inverse of *untrusted* IDs must also check the
+  spelling, roles and boundaries. Measure this separately.
+* A table and a shared literal cursor can bypass rescanning, heap
+  allocations per token and interpreter callbacks. Cold construction,
+  warm single-stream latency, throughput across actual independent
+  releases and the complete file path answer different questions.
+
+[Finite-state transduction](https://arxiv.org/abs/2410.15696) and
+[precomputing context-independent choices in XGrammar](https://arxiv.org/abs/2411.15100)
+are useful precedents. The offset recurrence, its splice argument,
+the CL3 product and the measurement scope above concern this particular
+dictionary objective. No absolute fastest hardware claim follows
+from these bounds.
