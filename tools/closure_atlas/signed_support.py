@@ -6,6 +6,7 @@ the new sparse record and recover both operands through the native inverse.
 """
 from argparse import ArgumentParser
 from contextlib import ExitStack
+from hashlib import sha256
 from pathlib import Path
 
 from PIL import Image
@@ -15,7 +16,6 @@ from src.data.header import (
     Transfer, Video, analyze_file, decode_tokens, file_prefix, file_reader, serialize, sparse_rows,
 )
 from .equivalence import PAIR, pairs, table
-from .resolution import digest
 from .subjects import STILL
 
 
@@ -125,7 +125,7 @@ def witness(out,tape,doc,e,original,ledger,cells,trajectory):
     ledger.writerow((code,sec.depth,coords["y"],coords["x"],coords.get("time","-"),
                      coords.get("bin","-"),p.component,e.value,e.start,e.stop,tape[e.start:e.stop].hex(),
                      y0,y1,x0,x1,area,int((delta>0).sum()),int((delta<0).sum()),int(delta.min()),int(delta.max()),
-                     total,elsewhere,other,int(edited==recovered),int(serialize(recovered)==wire),digest(wire)))
+                     total,elsewhere,other,int(edited==recovered),int(serialize(recovered)==wire),sha256(wire).hexdigest()))
     print(code,e.value,area,int((delta!=0).sum()),int(delta.min()),int(delta.max()),elsewhere,flush=True)
 
 

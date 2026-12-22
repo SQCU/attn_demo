@@ -139,10 +139,25 @@ def compare(root,film,out):
             f.flush()
 
 
+def browser_tables(out):
+    """Embed numerical ledgers for a viewer opened from a local file."""
+    with (out/"observations.js").open("w") as out_js:
+        out_js.write("const spatialTSV = {\n")
+        for name in ("grids","geometry","response","cells","traces"):
+            out_js.write(name+": `"+(out/f"{name}.tsv").read_text().strip()+"`,\n")
+        out_js.write("}\n")
+
+
 if __name__=="__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("archive",type=Path,help="CL3 archive with the movie cut ledger")
     cli.add_argument("film",type=Path,help="unwrapped full.cl and independent recovered.rgb")
     cli.add_argument("out",type=Path)
+    cli.add_argument("--with-responses",action="store_true",
+                     help="also measure scalar removals and export tables for local viewing")
     args = cli.parse_args()
     compare(args.archive,args.film,args.out)
+    if args.with_responses:
+        from .signed_support import observe
+        observe(args.archive/"movie/prefix-5.cl",args.out)
+        browser_tables(args.out)
