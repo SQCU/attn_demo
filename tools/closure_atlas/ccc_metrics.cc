@@ -209,9 +209,9 @@ struct Clocks {
     double cores=0;
     bool match=false;
 };
-void arrivals(Curves& curves,const string& kind,const path& file) {
+void arrivals(Curves& curves,const string& kind,const path& file,string mode={}) {
     rows(file,[&](Row& r) {
-        auto& runs=curves[{kind,r.at("route")}];
+        auto& runs=curves[{kind,mode.empty()?r.at("route"):mode}];
         auto i=stoull(r.at("trial"));
         if (i>=runs.size()) runs.resize(i+1);
         runs[i].duration=val(r,"wall_ns")*1e-9;
@@ -318,6 +318,64 @@ Curves traces() {
     return curves;
 }
 
+// The ordered consumer actually reads all scopes and shifted IDs. Its
+// clocks include backpressure from holding a tape until its last window.
+// Only the stopwatch boundaries depend on the requested update size.
+void deliveries(Curves& curves) {
+    auto out=output("updates","kind\ttrial\tbudget\tdocuments\tsource_bytes\ttargets"
+        "\twindow_targets\twindows\tshort_windows\tcomplete_updates\ttail_targets"
+        "\tcrc_matches\tscope_sum_match\tfirst_ms\tfirst_100_ms\tp99_gap_ms"
+        "\tmax_gap_ms\tseconds\tcores\tpeak_bytes\tMB_s\tMtargets_s");
+    for (auto& k:media) {
+        auto stem="delivery/"+k;
+        arrivals(curves,k,stem+"-output.tsv.gz","delivery");
+        struct Trial {
+            uint64_t budget=0,targets=0,count=0,tail=0,windows=0,shorts=0;
+            uint64_t match=0,scope=0,reference=0,peak=0;
+            double first=0,hundred=0,prev=0,cores=0;
+            Series gaps;
+        };
+        map<size_t,Trial> trials;
+        rows("ordered/"+k+"-service.tsv.gz",[&](Row& r) {
+            if (r.at("route")=="drain")
+                trials[stoull(r.at("trial"))].reference=stoull(r.at("scope_crc_sum"));
+        });
+        rows(stem+"-output.tsv.gz",[&](Row& r) {
+            auto& t=trials.at(stoull(r.at("trial")));
+            t.match+=stoull(r.at("crc_match"));
+            t.scope+=stoull(r.at("scope_crc"));
+            t.peak=stoull(r.at("peak_bytes"));
+            t.cores=val(r,"cpu_ns")/val(r,"wall_ns");
+        });
+        rows(stem+"-updates.tsv.gz",[&](Row& r) {
+            auto& t=trials.at(stoull(r.at("trial")));
+            auto i=stoull(r.at("update")),n=stoull(r.at("targets"));
+            t.budget=stoull(r.at("budget"));
+            t.targets+=n;
+            t.windows+=stoull(r.at("windows"));
+            t.shorts+=stoull(r.at("short_windows"));
+            double ms=val(r,"ready_ns")*1.e-6;
+            if (n==t.budget) {
+                ++t.count;
+                if (!i) t.first=ms;
+                else t.gaps.push_back(ms-t.prev);
+                if (i==99) t.hundred=ms;
+            } else t.tail=n;
+            t.prev=ms;
+        });
+        for (auto& [i,t]:trials) {
+            const auto& trace=curves.at({k,"delivery"}).at(i);
+            auto s=trace.service();
+            out<<k<<'\t'<<i<<'\t'<<t.budget<<'\t'<<trace.prefix.size()<<'\t'<<s.bytes
+               <<'\t'<<s.targets<<'\t'<<t.targets<<'\t'<<t.windows<<'\t'<<t.shorts
+               <<'\t'<<t.count<<'\t'<<t.tail<<'\t'<<t.match<<'\t'<<(t.scope==t.reference)
+               <<'\t'<<t.first<<'\t'<<t.hundred<<'\t'<<quantile(t.gaps,.99)
+               <<'\t'<<quantile(t.gaps,1.)<<'\t'<<s.seconds<<'\t'<<t.cores
+               <<'\t'<<t.peak<<'\t'<<s.bytes_s()*1.e-6<<'\t'<<s.targets_s()*1.e-6<<'\n';
+        }
+    }
+}
+
 void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,double>& weights={}) {
     const vector<pair<string,double>> phases{{"train",6.},{"prefill",2.},{"backward",4.}};
     map<pair<string,string>,Mixture> mix;
@@ -343,7 +401,7 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
         service.seconds=mean(elapsed);
         Supply slow=service;
         slow.seconds=*max_element(elapsed.begin(),elapsed.end());
-        auto& full=curves.at({k,"drain"});
+        auto& full=curves.at({k,mode=="delivery"?"delivery":"drain"});
         double longest=0;
         for (auto& t:full) longest=max(longest,t.duration);
         mix[{mode,"targets"}].add(service,weights.empty()?1:weights.at(k));
@@ -445,7 +503,9 @@ int main(int argc,char** argv) try {
     create_directories("summary");
     supply();
     arrival_diagnostics();
-    predict(jobs,traces());
+    auto curves=traces();
+    deliveries(curves);
+    predict(jobs,curves);
     atlas();
 } catch (const exception& e) {
     cerr<<e.what()<<'\n';
