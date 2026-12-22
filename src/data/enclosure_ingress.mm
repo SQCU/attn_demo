@@ -90,6 +90,7 @@ PYBIND11_MODULE(_enclosure_ingress,m) {
         .def(py::init<bool,unsigned,unsigned>(),py::call_guard<Unlock>())
         .def("ticket",&Fabric::ticket)
         .def("connect",&Fabric::connect)
+        .def("ready",&Fabric::ready,py::call_guard<Unlock>())
         .def("pump",&Fabric::pump,py::call_guard<Unlock>())
         .def("take",&Fabric::take)
         .def("counters",&Fabric::counters);

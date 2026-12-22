@@ -52,7 +52,7 @@ struct Fabric {
         if (!depth || !capacity || U(depth)*capacity>=MESH_TABLE)
             throw std::invalid_argument("invalid Mesh transfer window");
         require(std::min(mesh_reached(nullptr,0,&self),0),"Mesh identity");
-        first=local.allocate(depth*(sender?1:capacity),depth*(sender?capacity:1),&base);
+        first=local.allocate(sender?depth+1:depth*capacity,sender?depth*capacity:depth+1,&base);
         packet.resize(capacity);
     }
 
@@ -62,7 +62,7 @@ struct Fabric {
         return py::bytes(reinterpret_cast<const char*>(prefix.data()),prefix.size()*4);
     }
     void connect(py::bytes info) {
-        const size_t n=5+depth*(sender?capacity:1);
+        const size_t n=5+(sender?depth*capacity:depth+1);
         if (size_t(PyBytes_GET_SIZE(info.ptr()))!=n*4)
             throw std::invalid_argument("inconsistent Mesh index count");
         std::vector<uint32_t> words(n);
@@ -101,6 +101,18 @@ struct Fabric {
         if (sequence_number!=sent) throw std::runtime_error("Mesh credit sequence");
         mesh_clear_indices(&local.ctx,index,1);
         ack_ns+=ns(start);
+    }
+    void ready() {
+        if (!peer) throw std::invalid_argument("Mesh requires a paired endpoint");
+        if (sender) {
+            auto* slot=local.slots.data()+depth;
+            land(*slot,4,Clock::now()+std::chrono::seconds(20));
+            mesh_clear_indices(&local.ctx,slot,1);
+        } else {
+            std::memcpy(static_cast<char*>(base)+depth*page,&sequence,4);
+            mesh_xfer start{first+depth,4,peer,remote[depth]};
+            require(mesh_write(&local.ctx,&start,1),"Mesh ready");
+        }
     }
     void finish(unsigned sent,size_t size) {
         auto start=Clock::now();
