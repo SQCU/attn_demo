@@ -11,3 +11,9 @@ measured	staged	2	2187	2187	0	0	0	0	0
 measured	whole	0	3	192	3	0	0	0	0
 measured	whole	1	27	432	27	0	0	0	0
 measured	whole	2	2187	2187	0	0	0	0	0
+joint	staged	0	9	9	0	0	0	0	0
+joint	staged	1	243	243	0	0	0	0	0
+joint	staged	2	2187	2187	0	0	0	0	0
+joint	whole	0	9	288	9	0	0	0	0
+joint	whole	1	243	972	243	0	0	0	0
+joint	whole	2	2187	2187	0	0	0	0	0
