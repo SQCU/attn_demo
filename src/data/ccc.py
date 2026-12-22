@@ -139,6 +139,17 @@ class CCC:
         """Literal piece expansion before marker inversion and CL verification."""
         return self.leaf.decode(ids,workers=self.workers)
 
+    def actions(self,reader):
+        """Bind one PathPiece-L cursor to the next free CL3 value section.
+
+        Use the ordinary reader for literal controls. Calling take or read on
+        the cursor advances that same reader, including all forced consequences.
+        """
+        self.leaf.compile_actions()
+        if reader.header is None:
+            raise ValueError("supply the public declaration and the section support first")
+        return self.leaf._engine.field(reader._io)
+
     def encode(self,doc,*,prior=None):
         return self.pack(file_reader(prior).write(doc))
 

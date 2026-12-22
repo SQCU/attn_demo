@@ -3,11 +3,15 @@
 // Ordered by suffix length, so an equal count replaces a shorter winner.
 struct LastMachine {
     using Fringe = vector<std::pair<Id,int>>;
-    struct Edge { Id next, winner; };
+    struct Edge {
+        Id next, winner;
+        bool operator==(const Edge&) const = default;
+    };
     using Row = std::array<Edge,256>;
     struct Position {
         Id row = 0;
         Fringe unlisted;
+        auto operator<=>(const Position&) const = default;
     };
 
     Trie forward;
@@ -118,6 +122,13 @@ struct LastMachine {
         Id last=none;
         for (uint8_t b : word) last=take(p,b);
         return last;
+    }
+
+    bool reset(const Position& p, uint8_t b) const {
+        if (p.row!=none && table[p.row][b].next!=none) return table[p.row][b]==table[0][b];
+        for (auto [u,a] : p.row==none ? p.unlisted : states[p.row])
+            if (forward.child(u,b)!=none) return false;
+        return true;
     }
 
     void winners(Bytes input, Id* out) const {

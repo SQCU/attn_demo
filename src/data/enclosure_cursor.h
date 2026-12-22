@@ -55,6 +55,7 @@ struct Flow {
 
 struct Interval {
   U lo, hi;
+  bool operator==(const Interval&) const = default;
   bool contains(U x) const { return lo<=x && x<=hi; }
   bool forced() const { return lo==hi; }
 
@@ -62,10 +63,17 @@ struct Interval {
   Interval child(uint8_t d) const {
     return {lo>d ? 1+((lo-d-1)>>7) : 1, hi>=d ? (hi-d)>>7 : 0};
   }
-  bool viable(uint8_t b, bool raw) const {
-    if (raw || b<128) return contains(b);
+  enum Step { invalid, last, more, implied };
+  Step consume(uint8_t b, bool raw, U version) {
+    if (raw || b<128) return contains(b) ? last : invalid;
     const auto q=child(b&127);
-    return q.lo<=q.hi;
+    if (q.lo>q.hi) return invalid;
+    *this=q;
+    return version>=3 && forced() ? implied : more;
+  }
+  bool viable(uint8_t b, bool raw) const {
+    auto copy=*this;
+    return copy.consume(b,raw,3)!=invalid;
   }
 };
 
@@ -113,17 +121,15 @@ struct Cursor {
   // Advance the very same residual on read and write. A forced tail
   // completes the number without peeking into the following field.
   bool digit(uint8_t b) {
-    if (literal || b<128) {
-      if (!domain.contains(b)) throw invalid_argument("digit outside field domain");
+    const auto step=domain.consume(b,literal,version);
+    if (step==Interval::invalid) throw invalid_argument("digit outside field domain");
+    if (step==Interval::last) {
       partial |= U(b)<<shift;
       return true;
     }
-    const auto next=domain.child(b&127);
-    if (next.lo>next.hi) throw invalid_argument("integer prefix has no legal completion");
     partial |= U(b&127)<<shift;
     shift += 7;
-    domain=next;
-    if (version>=3 && domain.forced()) {
+    if (step==Interval::implied) {
       partial |= domain.lo<<shift;
       return true;
     }

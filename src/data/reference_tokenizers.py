@@ -61,6 +61,17 @@ class LeafTokenizer:
     def __len__(self):
         return len(self.pieces)
 
+    def compile_actions(self):
+        """Build the PathPiece-L transition table once. Return rows and uncached edges."""
+        if self.method!="pathpiece":
+            raise ValueError("live dictionary actions require PathPiece-L")
+        return self._engine.compile_last()
+
+    def actions(self,byte_count):
+        """Canonical decision cursor for one arbitrary unmarked string of known length."""
+        self.compile_actions()
+        return self._engine.actions(byte_count)
+
     @property
     def marked(self):
         return self.method in ("land","land47")

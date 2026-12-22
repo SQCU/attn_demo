@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
+#include <compare>
+#include <deque>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -182,6 +185,7 @@ public:
     }
 
     Bytes word(Id i) const {return words.at(i);}
+    size_t limit() const {return trie.limit;}
     bool splittable() const {return integral_ties;}
     bool crossed(Bytes s, size_t cut) const {
         if (!interior[(unsigned(uint8_t(s[cut-1]))<<8)+uint8_t(s[cut])]) return false;
@@ -256,6 +260,7 @@ public:
 };
 
 #include "piece_batches.h"
+#include "piece_actions.h"
 
 struct Census {
     vector<Count> counts;
@@ -275,6 +280,37 @@ Bytes bytes(py::bytes b) {
 } // namespace
 
 PYBIND11_MODULE(_reference_pieces,m) {
+    py::class_<Actions>(m,"Actions")
+        .def_property_readonly("remaining",[](const Actions& a){return a.remaining;})
+        .def_property_readonly("complete",[](const Actions& a){return !a.remaining;})
+        .def_property_readonly("plans",[](const Actions& a){return a.compiled;})
+        .def_property_readonly("periods",[](const Actions& a){return a.field.difficult.size();})
+        .def("allows",&Actions::allows)
+        .def("bits",[](Actions& a){
+            const auto& row=a.row();
+            return py::bytes(reinterpret_cast<const char*>(row.bits.data()),(a.field.pieces.size()+7)/8);
+        })
+        .def("take",[](Actions& a,Id k){a.take(k);})
+        .def("read",[](Actions& a,py::buffer ids){
+            auto buffer=ids.request();
+            auto data=id_view(buffer);
+            py::gil_scoped_release unlock;
+            a.read(data,nullptr);
+        })
+        .def("profile",[](Actions& a,py::buffer ids) {
+            auto buffer=ids.request();
+            auto data=id_view(buffer);
+            py::gil_scoped_release unlock;
+            U forced=0,alternatives=0,peak=0;
+            double bits=0;
+            a.read(data,[&](Id,const LiveRow& row){
+                forced+=row.count==1;
+                alternatives+=row.count;
+                peak=std::max<U>(peak,row.count);
+                bits+=std::log2(double(row.count));
+            });
+            return std::make_tuple(data.size()/sizeof(Id),forced,alternatives,peak,bits);
+        });
     m.def("literals",[](py::bytes x){
         auto s=bytes(x);
         vector<Id> ids(s.size());
@@ -312,6 +348,12 @@ PYBIND11_MODULE(_reference_pieces,m) {
             const auto& a=p.frontier();
             return std::make_pair(a.table.size(),a.uncached);
         })
+        .def("actions",[](const Pieces& p,U n) {
+            return std::make_unique<Actions>(p,n,Interval{0,255},true);
+        },py::keep_alive<0,1>())
+        .def("field",[](const Pieces& p,Session& r){
+            return std::make_unique<Actions>(p,r);
+        },py::keep_alive<0,1>(),py::keep_alive<0,2>())
         .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties) {
             auto s=bytes(x);
             vector<Id> ids;
