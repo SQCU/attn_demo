@@ -296,3 +296,23 @@ measurements and conditional results independently.
 22 December 2026, Pacific time · [Resident and remote measurements](../reports/2026-12-22-ccc-actions.md)
 
 > "that includes reading files" then use dma/rdma and explicitly separate streaming loads from parsing the file formats or serializing them into canonical tokens; i expect even faster than this. tokenizing text is typically a while lot faster than what's described here
+
+## Q36 · Batch supply and critical batch size
+
+22 December 2026, Pacific time · [Native batch measurements](../reports/2026-12-22-ccc-throughput.md)
+
+> identify train/tokenize gap between media? how long does it take to serialize a training batch vs prefill, fwd, bwd a training batch with the tokenizer implementation? for ccc-tok{mingram} on 'text'? for ccc-tok{mingram} llvm bytes? image bytes? audio bytes? motino bytes?
+
+> "I’m using 12 separate contexts of 1,024 next-ID predictions per physical batch." mccandlish 2018 and a simple linear projection of critical batchsize by assuming that a well behaved model us within some confidence interval of successful nanogpt speedrun scaling laws
+
+> this means you should have a model <-> dataloader function which describes the inequality in tokenization <-> model prefill across a parametric curve
+
+> "
+>   └ attn_demo/tools/closure_atlas/ccc_ingress.py (+2 -0)
+> +    elif row.get("width") and row.get("height"):" you shouldn't have any data loading or data filtering code in python if you're taking any of the requirements already assigned literally. everything that can be a persistent metal,ane,cpu kernel which is streamed through persistent cooperative 'kernels' was already specified as using high performance minimum overhead maximum parallelization representations and algorithms arelady. review the user turns again and finish the assigned work, even assigned owrk you thought you started but actually ignored
+
+> if a GIL uses even 10ms of serialization and blocking time, you're not allowed to have even one GIL per 100 training iterations
+
+> everything required by 100 training iterations must therefore happen lockless, syncless, concurrently, and without recourse to a global serialization or global interpreter or interpreter lock
+
+> this should be no proble though since you have access to ~/mesh forr eference gcode
