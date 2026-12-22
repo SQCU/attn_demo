@@ -245,6 +245,11 @@ PYBIND11_MODULE(_enclosure, m) {
     })
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
+    .def("value_spans",[](const Session& io){
+        std::vector<std::pair<U,U>> spans;
+        io.value_spans([&](U,U a,U b){spans.emplace_back(a,b);});
+        return spans;
+    })
     .def_readwrite("trace_limit",&Session::trace_limit)
     .def_readwrite("trace_last",&Session::trace_last)
     .def_readonly("trace",&Session::trace)

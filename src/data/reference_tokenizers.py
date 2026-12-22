@@ -72,13 +72,15 @@ class LeafTokenizer:
             return memoryview(data)
         return memoryview(self._engine.encode(data)).cast("I")
 
-    def decode(self,ids):
+    def decode(self,ids,*,workers=0):
         if self._engine is None:
             if isinstance(ids,(bytes,bytearray)) or isinstance(ids,memoryview) and ids.format=="B":
                 return bytes(ids)
             return array("B",ids).tobytes()
         packed = ids if isinstance(ids,memoryview) and ids.format=="I" else array("I",ids)
-        return self._engine.decode(packed.tobytes())
+        if isinstance(packed,memoryview) and (packed.ndim!=1 or not packed.c_contiguous):
+            packed = packed.tobytes()
+        return self._engine.decode(packed,workers)
 
     def encode_text(self,text):
         raw = text.encode("utf-8") if isinstance(text,str) else bytes(text)

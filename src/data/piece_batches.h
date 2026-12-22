@@ -1,0 +1,147 @@
+// The native cursor owns the cuts. The only further split permitted here
+// is one a dictionary path could never cross. Nothing is put on the wire
+// to identify these jobs.
+struct SegmentJob {
+    Bytes input;
+    size_t offset=0;
+    bool controls, marked;
+    vector<Id> ids;
+    SegmentJob(Bytes s,bool literal,bool text) : input(s),controls(literal),marked(text) {}
+    size_t size() const {return controls ? input.size() : ids.size();}
+    void encode(const Pieces& model,bool caps) {
+        if (controls) return;
+        if (marked) ids=model.encode(land::mark(input,caps),true);
+        else ids=model.encode(input);
+    }
+    void write(char* out) const {
+        char* p=out+offset;
+        if (controls) widen(p,input);
+        else std::memcpy(p,ids.data(),ids.size()*sizeof(Id));
+    }
+    bool same(const char* tape) const {
+        const char* p=tape+offset;
+        if (!controls) return std::memcmp(p,ids.data(),ids.size()*sizeof(Id))==0;
+        for (uint8_t b : input) {
+            if (read_id(p)!=b) return false;
+            p+=sizeof(Id);
+        }
+        return true;
+    }
+};
+
+struct Spelling {
+    vector<SegmentJob> jobs;
+    size_t total=0;
+    size_t lanes=1;
+
+    void prepare(const Pieces& p, const enclosure::Session& record,
+                 const vector<size_t>& text, bool caps, size_t workers) {
+        if (!record.ready() || !record.retain || record.wire.size()!=record.octets)
+            throw invalid_argument("need a complete retained publication");
+        const Bytes wire=record.wire;
+        const size_t tile=grain(wire.size(),workers);
+        if (tile<wire.size()) lanes=concurrency(workers);
+        auto cut=[&](Bytes s,bool control,bool marked=false) {
+            if (s.empty()) return;
+            size_t at=0;
+            if ((control || (p.splittable() && !marked)) && s.size()>tile) {
+                for (size_t b=tile; b<s.size(); b+=tile) {
+                    size_t j=b;
+                    if (!control) {
+                        const size_t stop=std::min(b+64,s.size());
+                        while (j<stop && p.crossed(s,j)) ++j;
+                        if (j==stop) continue;
+                    }
+                    jobs.emplace_back(s.substr(at,j-at),control,marked);
+                    at=j;
+                }
+            }
+            jobs.emplace_back(s.substr(at),control,marked);
+        };
+        size_t cursor=0;
+        record.value_spans([&](size_t j,size_t a,size_t b) {
+            if (a==b) return;
+            cut(wire.substr(cursor,a-cursor),true);
+            cut(wire.substr(a,b-a),false,std::binary_search(text.begin(),text.end(),j));
+            cursor=b;
+        });
+        cut(wire.substr(cursor),true);
+
+        distribute(jobs.size(),lanes,[&](size_t j){ jobs[j].encode(p,caps); });
+        for (auto& job : jobs) {
+            job.offset=total;
+            total+=job.size()*sizeof(Id);
+        }
+    }
+};
+
+py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
+                    const vector<size_t>& text,bool caps,size_t workers) {
+    Spelling result;
+    {
+        py::gil_scoped_release unlock;
+        result.prepare(p,record,text,caps,workers);
+    }
+    auto b=allocate_result(result.total);
+    auto* data=PyBytes_AS_STRING(b.ptr());
+    {
+        py::gil_scoped_release unlock;
+        distribute(result.jobs.size(),result.lanes,[&](size_t j){ result.jobs[j].write(data); });
+    }
+    return b;
+}
+
+size_t verify_tape(const Pieces& p,const enclosure::Session& record,
+                   const vector<size_t>& text,bool caps,size_t workers,py::buffer ids,size_t off) {
+    auto buf=ids.request();
+    auto bytes=id_view(buf);
+    py::gil_scoped_release unlock;
+    Spelling result;
+    result.prepare(p,record,text,caps,workers);
+    if (off>bytes.size() || result.total>bytes.size()-off)
+        throw invalid_argument("short CCC token sequence");
+    distribute(result.jobs.size(),result.lanes,[&](size_t j) {
+        if (!result.jobs[j].same(bytes.data()+off))
+            throw invalid_argument("noncanonical CCC token sequence");
+    });
+    return off+result.total;
+}
+
+// Use a stable ID source throughout the length scan and the write. Most
+// callers already own an immutable packed byte string through a memoryview.
+py::bytes expand_tape(const Pieces& p,py::buffer ids,size_t workers) {
+    auto buf=ids.request();
+    auto bytes=id_view(buf);
+    if (bytes.size()%sizeof(Id)) throw invalid_argument("partial piece ID");
+    const bool stable=PyBytes_Check(ids.ptr()) ||
+        (PyMemoryView_Check(ids.ptr()) && PyMemoryView_GET_BASE(ids.ptr()) &&
+         PyBytes_Check(PyMemoryView_GET_BASE(ids.ptr())));
+    std::string saved;
+    if (!stable) {
+        saved.assign(bytes);
+        bytes=saved;
+    }
+    const size_t tile=grain(bytes.size()/sizeof(Id),workers)*sizeof(Id);
+    const size_t runs=(bytes.size()+tile-1)/tile;
+    vector<size_t> offsets(runs+1);
+    {
+        py::gil_scoped_release unlock;
+        distribute(runs,workers,[&](size_t j) {
+            offsets[j+1]=p.expanded_length(bytes.substr(j*tile,tile));
+        });
+        for (size_t j=0; j<runs; ++j) {
+            if (offsets[j+1]>size_t(PY_SSIZE_T_MAX)-offsets[j])
+                throw std::length_error("expanded tape exceeds buffer size");
+            offsets[j+1]+=offsets[j];
+        }
+    }
+    auto result=allocate_result(offsets.back());
+    char* dst=PyBytes_AS_STRING(result.ptr());
+    {
+        py::gil_scoped_release unlock;
+        distribute(runs,workers,[&](size_t j) {
+            p.expand(dst+offsets[j],bytes.substr(j*tile,tile));
+        });
+    }
+    return result;
+}

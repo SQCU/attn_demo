@@ -258,13 +258,8 @@ class Reader:
 
     def value_spans(self):
         """One (start, stop) per committed section, excluding stage support."""
-        if self.header is None:
-            return
-        count = len(self.header.sections)
-        for j,n in self._io.cuts:
-            if j<count:
-                yield start,n
-            start = n
+        if self.header is not None:
+            yield from self._io.value_spans()
 
     def metadata_runs(self):
         """Changed field, extent, indexed flag and ranges before any header value."""

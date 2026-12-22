@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -11,12 +12,17 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 #include "land_markers.h"
+#include "enclosure_fields.h"
+#if defined(__APPLE__)
+#include <dispatch/dispatch.h>
+#endif
 
 namespace py = pybind11;
 namespace {
@@ -26,6 +32,8 @@ using Bytes = std::string_view;
 using std::vector;
 using std::invalid_argument;
 constexpr Id none = std::numeric_limits<Id>::max();
+
+#include "piece_parallel.h"
 
 struct Node {
     vector<std::pair<uint8_t,Id>> next;
@@ -89,6 +97,8 @@ class Pieces {
     bool last;
     Trie trie;
     vector<Id> length;
+    bool integral_ties = true;
+    std::array<bool,65536> interior{};
     mutable std::once_flag built;
     mutable std::unique_ptr<LastMachine> machine;
 public:
@@ -101,7 +111,13 @@ public:
                 throw invalid_argument("the first 256 pieces must be literal bytes");
         for (double x:scores) if (!std::isfinite(x))
             throw invalid_argument("nonfinite token score");
-        for (const auto& s : words) length.push_back(s.size());
+        for (double x:scores) if (!last && x!=0) integral_ties=false;
+        for (const auto& s : words) {
+            if (s.size()>=none) throw invalid_argument("piece length outside CCV1");
+            length.push_back(s.size());
+            for (size_t j=1; j<s.size(); ++j)
+                interior[(unsigned(uint8_t(s[j-1]))<<8)+uint8_t(s[j])]=true;
+        }
     }
 
     const LastMachine& frontier() const {
@@ -165,17 +181,39 @@ public:
         return last ? path_last(s) : path_first(s,digit_ties);
     }
 
-    std::string decode(Bytes packed) const {
-        if (packed.size()%sizeof(Id)) throw invalid_argument("partial piece ID");
-        std::string out;
-        out.reserve(packed.size()/sizeof(Id));
-        for (size_t i=0;i<packed.size();i+=sizeof(Id)) {
-            Id k;
-            std::memcpy(&k,packed.data()+i,sizeof(k));
-            if (k>=words.size()) throw invalid_argument("unknown piece ID");
-            out+=words[k];
+    Bytes word(Id i) const {return words.at(i);}
+    bool splittable() const {return integral_ties;}
+    bool crossed(Bytes s, size_t cut) const {
+        if (!interior[(unsigned(uint8_t(s[cut-1]))<<8)+uint8_t(s[cut])]) return false;
+        const Trie& f=last ? frontier().forward : trie;
+        for (size_t d=1; d<f.limit && d<=cut; ++d) {
+            bool hit=false;
+            f.visit<false>(s,cut-d,[&](Id,size_t w){ hit|=w>d; });
+            if (hit) return true;
         }
-        return out;
+        return false;
+    }
+
+    size_t expanded_length(Bytes ids) const {
+        size_t n=ids.size()/sizeof(Id);
+        for (size_t i=0; i<ids.size(); i+=sizeof(Id)) {
+            Id k=read_id(ids.data()+i);
+            if (k>=length.size()) throw invalid_argument("unknown piece ID");
+            if (k>=256) n+=length[k]-1;
+        }
+        return n;
+    }
+
+    void expand(char* dst, Bytes ids) const {
+        for (size_t i=0; i<ids.size(); i+=sizeof(Id)) {
+            Id k=read_id(ids.data()+i);
+            if (k<256) *dst++=char(k);
+            else {
+                size_t n=length[k];
+                std::memcpy(dst,words[k].data(),n);
+                dst+=n;
+            }
+        }
     }
 
     // PathPiece eqs. 2-5. For each occurrence [a,b) account for every
@@ -216,6 +254,8 @@ public:
         }
     }
 };
+
+#include "piece_batches.h"
 
 struct Census {
     vector<Count> counts;
@@ -278,12 +318,9 @@ PYBIND11_MODULE(_reference_pieces,m) {
             { py::gil_scoped_release unlock; ids=p.encode(s,digit_ties); }
             return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
         },py::arg("value"),py::arg("digit_ties")=false)
-        .def("decode",[](const Pieces& p,py::bytes x) {
-            auto s=bytes(x);
-            std::string out;
-            { py::gil_scoped_release unlock; out=p.decode(s); }
-            return py::bytes(out);
-        });
+        .def("decode",&expand_tape,py::arg("ids"),py::arg("workers")=0)
+        .def("pack",&pack_tape)
+        .def("verify",&verify_tape);
     py::class_<Census>(m,"Census")
         .def(py::init<const Pieces&>(),py::keep_alive<1,2>())
         .def_property_readonly("counts",[](Census& c){

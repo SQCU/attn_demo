@@ -101,8 +101,16 @@ class _Expansion:
 
 class CCC:
     """Use a shared leaf vocabulary at both ends. Literal mode is byte-for-byte CL3."""
-    def __init__(self,leaf=None):
+    def __init__(self,leaf=None,*,workers=0):
         self.leaf = LeafTokenizer() if leaf is None else leaf
+        self.workers = workers
+
+    def _jobs(self,record):
+        if record._io is None:
+            raise ValueError("unstarted publication")
+        text = [j for j,s in enumerate(record.header.sections) if _text(s)] if (
+            self.leaf.marked and record.header is not None) else ()
+        return record._io,text,self.leaf.method=="land",self.workers
 
     def segments(self,record):
         """Emit the controls and individual sealed leaves in publication order."""
@@ -125,24 +133,18 @@ class CCC:
         """Accept the committed native writer or a retaining reader."""
         if self.leaf.method=="literal":
             return _wire(record)
-        out = bytearray()
-        for segment in self.segments(record):
-            out.extend(segment.ids.cast("B"))
-        return memoryview(bytes(out)).cast("I")
+        return memoryview(self.leaf._engine.pack(*self._jobs(record))).cast("I")
+
+    def expand(self,ids):
+        """Literal piece expansion before marker inversion and CL verification."""
+        return self.leaf.decode(ids,workers=self.workers)
 
     def encode(self,doc,*,prior=None):
         return self.pack(file_reader(prior).write(doc))
 
     def _verify(self,reader,packed,offset=0):
         """Compare in place, one segment at a time. Return the byte offset."""
-        with memoryview(packed) as view:
-            for segment in self.segments(reader):
-                canonical = segment.ids.cast("B")
-                end = offset+len(canonical)
-                if view[offset:end]!=canonical:
-                    raise ValueError("noncanonical CCC token sequence")
-                offset = end
-        return offset
+        return self.leaf._engine.verify(*self._jobs(reader),packed,offset)
 
     def unpack(self,ids,*,prior=None):
         """Read exactly one record. The chart identifies every string role.
@@ -155,7 +157,7 @@ class CCC:
             reader.read(self.leaf.decode(ids)).complete()
             return reader
         ids = _ids(ids)
-        raw = self.leaf.decode(ids)
+        raw = self.expand(ids)
         end = _Expansion(self.leaf.marked).take(reader,raw,0)
         reader.complete()
         if end!=len(raw) or self._verify(reader,ids.cast("B"))!=ids.nbytes:
@@ -191,7 +193,7 @@ class CCC:
         for part in fragments:
             ids = _ids(part)
             pending.extend(ids.cast("B"))
-            raw = carry+self.leaf.decode(ids)
+            raw = carry+self.expand(ids)
             consumed = pos = 0
             while pos<len(raw):
                 if rx.closed:

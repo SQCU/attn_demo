@@ -70,6 +70,17 @@ struct Session : Cursor {
   bool staged = true, closed = false, collect_values = true, trace_last = false;
   std::vector<std::tuple<U,U,U,U,I,U>> trace;
 
+  // All committed value intervals, including zero-byte entailed values.
+  // Markers in published reset the position after each support stage.
+  template<class Visit>
+  void value_spans(Visit visit) const {
+    U start=0;
+    for (auto [j,end] : published) {
+      if (j<shape.size()) visit(j,start,end);
+      start=end;
+    }
+  }
+
   // Only the generic field vector is inherited. The sender and receiver
   // agree on no source-specific tables or defaults.
   Flow envelope(bool first, bool can_close) {
