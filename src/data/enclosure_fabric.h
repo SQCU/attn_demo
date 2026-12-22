@@ -45,6 +45,8 @@ struct Fabric {
     void* base=nullptr;
     std::vector<uint32_t> remote;
     std::vector<mesh_xfer> packet;
+    id<MTLDevice> device=nil;
+    std::shared_ptr<Pages> receive_pool;
     U acquire_ns=0,submit_ns=0,ack_ns=0,receive_ns=0,bytes=0,pages=0;
 
     Fabric(bool sends,unsigned slots,unsigned max_bytes):depth(slots),
@@ -53,7 +55,12 @@ struct Fabric {
             throw std::invalid_argument("invalid Mesh transfer window");
         require(std::min(mesh_reached(nullptr,0,&self),0),"Mesh identity");
         first=local.allocate(sender?depth+1:depth*capacity,sender?depth*capacity:depth+1,&base);
-        if (!sender) std::memset(base,0,U(depth+1)*page);
+        if (!sender) {
+            std::memset(base,0,U(depth+1)*page);
+            @autoreleasepool { device=MTLCreateSystemDefaultDevice(); }
+            if (!device) throw std::runtime_error("Metal device unavailable");
+            receive_pool=std::make_shared<Pages>(128u<<20);
+        }
         packet.resize(capacity);
     }
 
@@ -81,13 +88,19 @@ struct Fabric {
 
     mesh_entry_info land(uint32_t index,uint32_t length,Time deadline) {
         mesh_entry_info e{};
-        unsigned spins=0;
+        unsigned spins=0,delay=0;
         for (;;) {
             require(mesh_entry(&local.ctx,index,&e),"Mesh completion");
             if (e.data) break;
             if (++spins%2048==0) {
                 if (Clock::now()>deadline) throw std::runtime_error("Mesh receive deadline");
-                std::this_thread::yield();
+                // Payload pages travel back to back. A producer waiting for
+                // a credit can instead be several milliseconds ahead of the
+                // consumer. Let that CPU go while other slots are in flight.
+                if (sender && spins>=8192) {
+                    delay=std::min(256u,delay+32);
+                    std::this_thread::sleep_for(std::chrono::microseconds(delay));
+                } else std::this_thread::yield();
             }
         }
         if (e.bytes!=length) throw std::runtime_error("Mesh page length");
@@ -177,16 +190,13 @@ struct Fabric {
         }
     }
 
-    py::bytes take(size_t size) {
+    Source take(size_t size) {
         if (sender || !peer || !size || size>U(capacity)*page)
             throw std::invalid_argument("invalid Mesh receive request");
-        auto raw=PyBytes_FromStringAndSize(nullptr,Py_ssize_t(size));
-        if (!raw) throw py::error_already_set();
-        auto out=py::reinterpret_steal<py::bytes>(raw);
-        char* data=PyBytes_AS_STRING(raw);
-        {
-            Unlock unlock;
+        @autoreleasepool {
             auto start=Clock::now();
+            auto out=std::make_shared<Slab>(device,size,receive_pool);
+            char* data=static_cast<char*>(out->memory.contents);
             unsigned slot=sequence%depth;
             auto index=local.slots.data()+slot*capacity;
             auto n=uint32_t((size+page-1)/page);
@@ -204,8 +214,8 @@ struct Fabric {
             receive_ns+=ns(start);
             bytes+=size;
             pages+=n;
+            return out;
         }
-        return out;
     }
     auto counters() const {
         return std::make_tuple(self,peer,sequence,bytes,pages,acquire_ns,submit_ns,ack_ns,receive_ns);

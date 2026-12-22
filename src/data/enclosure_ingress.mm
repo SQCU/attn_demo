@@ -72,7 +72,7 @@ struct Slab : enclosure::ImmutableSource {
     }
     ~Slab() override {
         @autoreleasepool {
-            if (pages->limit && pending && pending.status==MTLIOStatusComplete) {
+            if (pages->limit && (!pending || pending.status==MTLIOStatusComplete)) {
                 // Failure to grow the idle list just drops this allocation.
                 try { pages->put(memory); } catch (const std::bad_alloc&) {}
             }
@@ -161,7 +161,7 @@ PYBIND11_MODULE(_enclosure_ingress,m) {
         .def("connect",&Fabric::connect)
         .def("ready",&Fabric::ready,py::call_guard<Unlock>())
         .def("pump",&Fabric::pump,py::call_guard<Unlock>())
-        .def("take",&Fabric::take)
+        .def("take",&Fabric::take,py::call_guard<Unlock>())
         .def("counters",&Fabric::counters);
 #endif
 }

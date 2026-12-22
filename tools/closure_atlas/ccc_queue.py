@@ -137,9 +137,9 @@ def main():
     cli.add_argument("--rotate",type=int,default=0)
     cli.add_argument("--repeat",type=int,default=1)
     cli.add_argument("--stream",type=Path,help="concatenated original files in manifest order")
-    cli.add_argument("--extent",type=int,default=8,help="target size in MiB, whole files")
-    cli.add_argument("--depth",type=int,default=12,help="concurrent extent requests")
-    cli.add_argument("--reuse",type=int,default=0,help="idle Metal cache in MiB")
+    cli.add_argument("--extent",type=int,default=2,help="target size in MiB, whole files")
+    cli.add_argument("--depth",type=int,default=6,help="concurrent extent requests")
+    cli.add_argument("--reuse",type=int,default=128,help="idle Metal cache in MiB")
     cli.add_argument("--telemetry",type=Path,help="matching hardware observations from local Mesh")
     args = cli.parse_args()
     if args.telemetry:
