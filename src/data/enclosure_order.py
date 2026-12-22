@@ -298,15 +298,15 @@ class Order(NamedTuple):
         """
         edges = iter(boundaries)
         previous = next(edges)
-        stage = 0
-        for s,r in zip(self.sections,rows,strict=True):
-            while stage<s.depth:
+        stage = None
+        for s,_ in zip(self.sections,rows,strict=True):
+            if stage is not None and s.depth!=stage:
                 yield stage,previous
-                stage += 1
+            stage = s.depth
             previous = next(edges)
             if previous.kind=="support":
                 previous = next(edges)
-        if self.sections:
+        if stage is not None:
             yield stage,previous
 
     def locate(self,point):

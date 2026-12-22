@@ -7,7 +7,7 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 
 from src.data.header import (
-    Span, decode_tokens, detokenize, file_reader, parse_spans, restore_spans, serialize, tokenize,
+    Span, decode_tokens, detokenize, file_reader, serialize, tokenize,
 )
 from tools.enclosure_releases import groups, present
 from .equivalence import table
@@ -21,12 +21,12 @@ def span_source(path,labels,kind):
             name,lo,hi,*pred = line.rstrip("\n").split("\t")
             spans.append(Span(name,int(lo),int(hi),tuple(map(int,pred))))
     raw = path.read_bytes()
-    return raw,serialize(parse_spans(raw,kind,spans))
+    return raw,tokenize(raw,kind,spans=spans)
 
 
 def observe(ledger,key,kind,raw,wire,spans=False):
     doc = decode_tokens(wire)
-    restored = restore_spans(doc) if spans else detokenize(wire)
+    restored = detokenize(wire,spans=spans)
     # Exercise transport on the same public bytes with no retained input tape.
     rx = file_reader(retain=False)
     data = memoryview(wire)

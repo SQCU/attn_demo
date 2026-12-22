@@ -30,9 +30,7 @@ def _field(value):
 def frame_parts(doc):
     header = b"".join(map(_field,header_fields(doc)))
     size = sum(_PAIR.size*(len(r)+1) for r in doc.payload if r)
-    if doc.disclosure not in ("staged","whole"):
-        raise ValueError("expected staged or whole disclosure")
-    yield _PAIR.pack(len(header)|(_WHOLE if doc.disclosure=="whole" else 0),size)
+    yield _PAIR.pack(len(header)|(0 if doc.staged else _WHOLE),size)
     yield header
     for j,row in enumerate(doc.payload):
         if row:

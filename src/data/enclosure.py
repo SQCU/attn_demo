@@ -26,6 +26,12 @@ class Description(NamedTuple):
     disclosure: str = "staged"
 
     @property
+    def staged(self):
+        if self.disclosure not in ("staged","whole"):
+            raise ValueError("expected staged or whole disclosure")
+        return self.disclosure=="staged"
+
+    @property
     def plan(self):
         return order(self.roots)
 
@@ -141,10 +147,8 @@ class Reader:
         self._io = io = native().Session(writing,self.retain)
         io.trace_limit,io.trace_last,io.recent = self.trace,self.trace_last,self.recent
         fields = header_fields(doc) if doc is not None else ()
-        if doc is not None and doc.disclosure not in ("staged","whole"):
-            raise ValueError("expected staged or whole disclosure")
         io.envelope(self.prior is None,self.prior or (),fields,closing,
-                    3 if writing else self._version,doc is None or doc.disclosure=="staged",
+                    3 if writing else self._version,doc is None or doc.staged,
                     self._can_close)
         if io.ready and not io.closed:
             self._body(doc)
@@ -266,17 +270,20 @@ class Reader:
             raise EOFError("pending metadata support")
         return tuple(self._io.metadata_runs())
 
-    def support_counts(self,section):
-        """Occupied sites, maximal runs and values already read, without expanding the runs."""
+    def _placement(self,section):
+        if section<0 or (self.header is not None and section>=len(self.header.sections)):
+            raise IndexError("section outside declaration")
         if section>=self.known_sections:
             raise EOFError("pending support")
-        return SupportCounts(*self._io.support_counts(section))
+        return self._io
+
+    def support_counts(self,section):
+        """Occupied sites, maximal runs and values already read, without expanding the runs."""
+        return SupportCounts(*self._placement(section).support_counts(section))
 
     def runs(self,section,*,limit=None):
         """Half-open ranges. An unfinished mask is distinct from an empty mask."""
-        if section>=self.known_sections:
-            raise EOFError("pending support")
-        return tuple(self._io.runs(section,(1<<64)-1 if limit is None else limit))
+        return tuple(self._placement(section).runs(section,(1<<64)-1 if limit is None else limit))
 
     @property
     def cuts(self):

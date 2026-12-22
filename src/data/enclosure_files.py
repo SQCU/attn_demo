@@ -5,6 +5,7 @@ from array import array
 from struct import iter_unpack
 
 from .enclosure import Description, decode_tokens, serialize, sparse_rows
+from .enclosure_frames import parse_spans, restore_spans
 from .enclosure_order import Axis, Product, Transfer, native, order
 from .live_guest.wire import Program, Step, Op, parse, explicit_layout
 
@@ -76,7 +77,9 @@ def _synthesize_program(doc):
 
 def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
                  height=0,width=0,lanes=3,frames=0,fps=50,
-                 sites=0,positive=127,negative=128,temporal_rank=0,presentation_law=0):
+                 sites=0,positive=127,negative=128,temporal_rank=0,presentation_law=0,spans=None):
+    if spans is not None:
+        return parse_spans(data,kind,spans)
     match kind:
         case "chp":
             from .enclosure_media import AtomTable, CHIRPLET_HEADER
@@ -207,8 +210,11 @@ def video_fields(doc,positions=None):
 
 
 def tokenize(data,kind,*,disclosure="staged",**parameters):
+    """Parse a physical source or supplied span partition and write one CL3 record."""
     return serialize(analyze_file(data,kind,**parameters)._replace(disclosure=disclosure))
 
 
-def detokenize(data):
-    return decode_tokens(data).render()
+def detokenize(data,*,spans=False):
+    """Apply the selected source inverse to a complete standalone record."""
+    doc = decode_tokens(data)
+    return restore_spans(doc) if spans else doc.render()
