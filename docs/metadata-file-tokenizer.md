@@ -309,7 +309,10 @@ $$
 
 Under `staged` and the fixed public declaration the levels through $d$
 can be parsed independently of any later choices. Repeating the same
-observations yields the same bytes through that cut. Include the header,
+observations yields the same bytes through that cut. The [cut theorem](../formal/closure/Cuts.lean)
+relates stopping a live program to its literal byte prefix. It gives a
+criterion for any proposed view. Equality of that view must coincide
+with equality of all the facts bound by the cut. Include the header,
 external lengths, timing and all other available side information in a
 source-level claim. A header that reports private future occupancy can
 defeat the property even with a correct staged body.

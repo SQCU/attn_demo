@@ -25,6 +25,7 @@ Branches
 Residual
 Bounded
 Composition
+Cuts
 'Closure.permutation_iff' depends on axioms: [propext, Quot.sound]
 'Closure.idempotent' depends on axioms: [propext, Quot.sound]
 'Closure.physical_pairs' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -118,3 +119,8 @@ Composition
 'Closure.Normal.reemit' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Closure.Normal.real_choice' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Closure.Normal.local_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.live_cut' does not depend on any axioms
+'Closure.Normal.cut_prefix' depends on axioms: [propext, Quot.sound]
+'Closure.Normal.cut_reversal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.cut_exact' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.cut_iff' depends on axioms: [propext, Classical.choice, Quot.sound]

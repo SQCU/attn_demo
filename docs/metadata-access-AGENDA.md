@@ -18,6 +18,8 @@ to compare staged and whole disclosure, inspect the next live choices
 and play the same movie at eleven joint cuts. The
 [field composition theorem](../formal/closure/Composition.lean) explains
 when a local choice has exactly the meaning of a global language branch.
+The [cut theorem](../formal/closure/Cuts.lean) relates a logical disclosure
+to a byte prefix and the observations recoverable from it.
 
 Trace the design through [the CL2 counterexamples](../reports/2026-12-21-closure-laws.md),
 [normal forms for those witnesses](../reports/2026-12-21-closure-normal-forms.md)
