@@ -1,69 +1,16 @@
 """MLX tensor parallelism over direct, scoped Thunderbolt links."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict, deque
-
 import mlx.core as mx
 from mlx.nn.layers.distributed import sum_gradients
 
 import _tensor_group
 
 
-def reduction_plan(adjacency, rank, peers, teams):
-    """One shortest-path tree per reduction interval.
-
-    Minimize current maximum depth-local cable load among parents at equal
-    distance. Both ends derive the same stream order without a control socket.
-    """
-    usage = Counter()
-    plan = []
-    stages = 0
-    for root in sorted(adjacency):
-        pending = deque([root])
-        depth = {root:0}
-        while pending:
-            node = pending.popleft()
-            for other in sorted(adjacency[node]):
-                if other not in depth:
-                    depth[other] = depth[node]+1
-                    pending.append(other)
-        needed = set(teams[root])
-        for node,d in sorted(depth.items(),key=lambda v:(-v[1],v[0])):
-            if d and node in needed:
-                stages = max(stages,d)
-                choices = (p for p in adjacency[node] if depth[p] == d-1)
-                parent = min(choices,key=lambda p:(usage[d,node,p],usage[node,p],p))
-                needed.add(parent)
-                usage[d,node,parent] += 1
-                usage[node,parent] += 1
-                if node == rank:
-                    plan.append([d,peers.index(parent),1,root])
-                if parent == rank:
-                    plan.append([d,peers.index(node),0,root])
-    return [*plan,[stages,-1,0,0]]
-
-
 class Fabric:
     def __init__(self, path, port, rank, nodes=None, columns=None):
-        adjacency = defaultdict(dict)
-        for line in path.read_text().splitlines():
-            i,j,local,remote = line.split()
-            adjacency[int(i)][int(j)] = local,remote
-        if nodes is not None:
-            idx = {v:i for i,v in enumerate(nodes)}
-            adjacency = {idx[u]:{idx[v]:links for v,links in adjacency[u].items() if v in idx}
-                         for u in nodes}
-            rank = idx[rank]
-        self.rank = rank
-        self.size = len(adjacency)
-        self.peers = sorted(adjacency[rank])
-        local,remote = zip(*(adjacency[rank][p] for p in self.peers))
-        if columns is None:
-            columns = [tuple(sorted(adjacency))]
-        teams = {n:team for team in columns for n in team}
-        slots = [(1+teams[n].index(n))*(1 if rank in teams[n] else -1) for n in sorted(adjacency)]
-        plan = reduction_plan(adjacency,rank,self.peers,teams)
-        self.group = _tensor_group.open(rank,self.size,port,self.peers,local,remote,plan,slots)
+        self.group, self.rank, self.size, self.peers = _tensor_group.open(
+            str(path), port, rank, nodes or [], columns or [])
         self.fan_out = sum_gradients(self.group)
 
     def combine(self, x):
