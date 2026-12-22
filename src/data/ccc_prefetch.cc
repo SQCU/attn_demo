@@ -100,6 +100,8 @@ struct Prefetch::Impl {
     std::vector<Lane> lanes;
     Reads reads;
     Count in=0,out=0,admitted=0;
+    size_t required,prefix=0;
+    std::atomic<bool> started=false;
     uint64_t active=0;
     alignas(128) std::atomic<Count> retired{0};
     alignas(128) std::atomic<Count> demand;
@@ -113,8 +115,11 @@ struct Prefetch::Impl {
          control(p,r,s.workers(),population),ring(p.maximum),
          storage(p.maximum*p.contexts*stride(r.targets)),locations(p.maximum*p.contexts),
          nodes(locations.size()),table(std::bit_ceil(2*nodes.size())),fifo(nodes.size()),
-         lanes(p.slots),demand(p.targets_per_second) {
+         lanes(p.slots),required(p.prime),demand(p.targets_per_second) {
         if (!population) throw std::invalid_argument("empty source");
+        if (p.burst && p.minimum!=p.maximum)
+            required=std::clamp(1+(4*p.slots-1)/p.contexts,p.prime,p.maximum);
+        required=std::min<Count>(required,pages);
         issuer=std::thread([this]{run();});
     }
     void close() {
@@ -187,7 +192,10 @@ struct Prefetch::Impl {
         if (!service.take(plan.base+i)) {active|=bit;return false;}
         auto& lane=lanes[i];
         auto& r=lane.receipt;
+        auto initial=!control.reads_s;
         control.observe(r,demand.load(std::memory_order_relaxed));
+        if (plan.burst && initial && control.reads_s && prefix<required)
+            required=std::min<Count>(pages,std::max(required,control.depth));
         auto* head=lane.head;
         ++head->page->value.requests;
         head->page->value.source_bytes+=r.bytes;
@@ -197,6 +205,13 @@ struct Prefetch::Impl {
             if (!--page.outstanding) {
                 page.value.ready_ns=clock_ns();
                 page.published.store(true,std::memory_order_release);
+                // The initial reserve can be large. Visit each ordered
+                // page once here, leaving poll constant time.
+                if (prefix<required) {
+                    while (prefix<required && ring[prefix].published.load(std::memory_order_relaxed))
+                        ++prefix;
+                    if (prefix==required) started.store(true,std::memory_order_release);
+                }
             }
         }
         return true;
@@ -208,7 +223,7 @@ struct Prefetch::Impl {
                 auto used=retired.load(std::memory_order_acquire);
                 if (used==cancel) break;
                 // When depth contracts, retain every draw already in flight.
-                auto depth=used ? control.depth : std::max(control.depth,plan.prime);
+                auto depth=used ? control.depth : std::max(control.depth,required);
                 while (admitted<pages && admitted-used<depth) admit(depth);
                 for (auto free=mask&~active;free && in!=out;free&=free-1)
                     issue(std::countr_zero(free));
@@ -257,8 +272,7 @@ const Delivery* Prefetch::poll() const {
     if (impl->failed.load(std::memory_order_acquire)) std::rethrow_exception(impl->failure);
     auto j=impl->retired.load(std::memory_order_relaxed);
     if (j>=impl->pages || !impl->issuer.joinable()) return nullptr;
-    if (!j) for (size_t a=1;a<std::min<Count>(impl->plan.prime,impl->pages);++a)
-        if (!impl->ring[a].published.load(std::memory_order_acquire)) return nullptr;
+    if (!j && !impl->started.load(std::memory_order_acquire)) return nullptr;
     auto& p=impl->ring[j%impl->ring.size()];
     return p.published.load(std::memory_order_acquire) ? &p.value : nullptr;
 }

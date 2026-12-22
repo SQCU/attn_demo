@@ -23,7 +23,7 @@ struct Case {
     Replay draws{0};
     Lookahead plan{};
     vector<Pace> phases;
-    Count restart,notice;
+    Count restart,notice,mean_rate;
     size_t parts=1;
     string lane="all";
     Case(const string& line,Service& service) {
@@ -32,7 +32,7 @@ struct Case {
         plan.slots=service.slots();
         if (!(in>>name>>draws.seed>>order>>draws.first>>draws.count>>draws.targets
                 >>plan.contexts>>plan.minimum>>plan.maximum>>plan.combine>>schedule>>restart
-                >>plan.prime>>notice>>parts>>lane) ||
+                >>plan.prime>>notice>>parts>>lane>>plan.burst>>mean_rate) ||
             draws.count==0 || plan.contexts==0) throw std::invalid_argument("invalid prefetch row "+line);
         if (order=="manifest") draws.order=Replay::manifest;
         else if (order!="uniform") throw std::invalid_argument("unknown draw order "+order);
@@ -47,6 +47,9 @@ struct Case {
         }
         if (phases.empty() || phases.front().page) throw std::invalid_argument("missing initial pace");
         plan.targets_per_second=forecast(0,0);
+        if (plan.burst && (phases.size()!=1 || !mean_rate || mean_rate>plan.targets_per_second ||
+            (draws.count%plan.contexts) || (draws.count/plan.contexts)%plan.burst))
+            throw std::invalid_argument("burst requires whole cycles and a positive mean at most peak");
     }
     Count forecast(size_t page,size_t phase) const {
         auto result=phases[phase].rate;
@@ -103,6 +106,11 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
             auto taken=clock_ns(),rate=row.phases[phase].rate;
             Count n=p->locations.size();
             Count hold=rate ? Count((__uint128_t(n)*replay.targets*1000000000+rate-1)/rate) : 0;
+            if (plan.burst && (i+1)%plan.burst==0) {
+                // Keep the final input page through the backward interval.
+                auto cycle=__uint128_t(n)*plan.burst*replay.targets*1000000000;
+                hold=Count((cycle+row.mean_rate-1)/row.mean_rate)-(plan.burst-1)*hold;
+            }
             // A restarted queue must also prime before the next page.
             auto ready=i && p->first==replay.first ? taken : p->ready_ns;
             Count wait=i && rate && ready>due ? ready-due : 0;

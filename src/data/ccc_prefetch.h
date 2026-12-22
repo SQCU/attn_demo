@@ -39,6 +39,7 @@ struct Lookahead {
     Count targets_per_second;
     bool combine;
     size_t prime=1; // contiguous pages ready before the first poll succeeds
+    size_t burst=0; // pages at peak rate before a replenishment interval
 };
 
 // The offline capacity projection and the live controller price the
@@ -74,6 +75,12 @@ struct Horizon {
     size_t desired(double reads_s,double demand,Count p95) const {
         size_t low=floor(demand,p95),high=plan.maximum;
         double need=1.1*demand/(reads_s*replay.targets);
+        if (plan.burst && need>1) {
+            // Cover a finite peak even when no two draws can share a read.
+            // Floor already includes the page at the first deadline.
+            auto deficit=std::ceil((plan.burst-1)*(1-1/need));
+            return deficit>=high-low ? high : low+size_t(deficit);
+        }
         if (!plan.combine || need<=1 || (replay.order==Replay::manifest && replay.count<=period))
             return low;
         // One page in use, Q sealed requests can't acquire new draws.
