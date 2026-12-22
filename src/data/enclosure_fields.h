@@ -197,7 +197,12 @@ struct Session : Cursor {
     const Alternatives alphabet{p,m};
     auto& list=rows[j]->entries;
     within("value",j);
-    if (!writing && collect_values) list.reserve(std::min<U>(masks[j].size,65536));
+    if (!writing && collect_values) {
+      // One input byte per occupied octet, irrespective of the declared
+      // ambient extent. A partial fragment need not fund future arrivals.
+      const U limit=encoding==2 ? available : 65536;
+      list.reserve(std::min<U>(masks[j].size,limit));
+    }
     U i=0;
     for (auto span : masks[j].runs) {
       for (U site=span.first;site<span.stop();++site,++i) {

@@ -279,7 +279,13 @@ def main():
         else:
             save(args.output,render(doc,args.jpeg_preview))
         return
-    reader = file_reader(trace=args.events,retain=False).read(publication.wire if publication else data)
+    # Event offsets refer to the CL bytes even when a dictionary piece
+    # straddles several values. unpack has checked the exact ID spelling.
+    if publication:
+        print(f"canonical {ccc.leaf.method} IDs {len(data)//4}")
+        data = publication.wire
+        del publication
+    reader = file_reader(trace=args.events,retain=False).read(data)
     doc = reader.complete()
     summary(doc,reader)
     for s in reader.stages:
@@ -288,7 +294,7 @@ def main():
     for c in reader.cuts:
         print(f"  {c.kind}  {c.octets} bytes")
     for e,label in coefficient_events(doc,reader):
-        print(f"  tokens[{e.start}:{e.stop}] {list(data[e.start:e.stop])}  {label} = {e.value}")
+        print(f"  wire[{e.start}:{e.stop}] {list(data[e.start:e.stop])}  {label} = {e.value}")
     if args.keys:
         for e,k in engram_keys(reader):
             print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")

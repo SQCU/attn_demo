@@ -73,6 +73,7 @@ struct Cursor {
   static constexpr U none=UINT64_MAX;
   const bool writing, retain;
   U octets = 0, recent = 0, partial = 0;
+  size_t available = 0;  // bytes still in this fragment when resuming
   unsigned shift = 0;
   U version = 3;
   Interval domain{0,0};
@@ -190,7 +191,11 @@ struct Cursor {
       const uint8_t b = input[n++];
       const bool done=digit(b);
       emit(b);
-      if (done) resume(waiting);
+      if (done) {
+        available=input.size()-n;
+        resume(waiting);
+        available=0;
+      }
     }
     return n;
   }

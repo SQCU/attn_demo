@@ -133,6 +133,17 @@ class CCC:
     def encode(self,doc,*,prior=None):
         return self.pack(file_reader(prior).write(doc))
 
+    def _verify(self,reader,packed,offset=0):
+        """Compare in place, one segment at a time. Return the byte offset."""
+        with memoryview(packed) as view:
+            for segment in self.segments(reader):
+                canonical = segment.ids.cast("B")
+                end = offset+len(canonical)
+                if view[offset:end]!=canonical:
+                    raise ValueError("noncanonical CCC token sequence")
+                offset = end
+        return offset
+
     def unpack(self,ids,*,prior=None):
         """Read exactly one record. The chart identifies every string role.
 
@@ -147,7 +158,7 @@ class CCC:
         raw = self.leaf.decode(ids)
         end = _Expansion(self.leaf.marked).take(reader,raw,0)
         reader.complete()
-        if end!=len(raw) or self.pack(reader).cast("B")!=ids.cast("B"):
+        if end!=len(raw) or self._verify(reader,ids.cast("B"))!=ids.nbytes:
             raise ValueError("noncanonical CCC token sequence")
         return reader
 
@@ -189,11 +200,7 @@ class CCC:
                 pos = expand.take(reader,raw,pos)
                 if reader.question is not None:
                     break
-                canonical = self.pack(reader).cast("B")
-                stop = consumed+len(canonical)
-                if memoryview(pending)[consumed:stop]!=canonical:
-                    raise ValueError("noncanonical CCC publication")
-                consumed = stop
+                consumed = self._verify(reader,pending,consumed)
                 doc = rx.commit()
                 expand = _Expansion(self.leaf.marked)
                 if doc is not None:

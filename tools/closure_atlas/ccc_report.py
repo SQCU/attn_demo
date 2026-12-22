@@ -24,8 +24,8 @@ def spellings(codec,record,ids):
     """Measure what is actually in the flat ID stream at the announced cuts."""
     tokens = memoryview(ids)
     wire = record.wire
-    controls,values = bytearray(),sha256()
-    seen = pos = 0
+    controls,values = sha256(),sha256()
+    seen = pos = count = 0
     for _,a,b,j,pieces in codec.segments(record):
         chunk = tokens[pos:pos+len(pieces)]
         seen += chunk.cast("B")!=pieces.cast("B")
@@ -33,10 +33,11 @@ def spellings(codec,record,ids):
         if j is None:
             raw = codec.leaf.decode(chunk)
             seen += len(chunk)!=b-a or raw!=wire[a:b]
-            controls.extend(raw)
+            controls.update(raw)
+            count += len(raw)
         else:
             values.update(wire[a:b])
-    return len(controls),digest(controls),values.hexdigest(),seen+(pos!=len(tokens))
+    return count,controls.hexdigest(),values.hexdigest(),seen+(pos!=len(tokens))
 
 
 _COLUMNS = ("source kind method vocabulary bytes sections occupied possible "
@@ -67,6 +68,7 @@ def observe(table,models,name,kind,data,*,spans=None,save=None,**options):
                         len(ids)-n,len(ids),errors,int(data==restored),int(ids==again),
                         digest(data),digest(restored),controls,values,digest(record.wire),
                         digest(ids),family))
+        del ids,again,restored
 
 
 def ledger(stream):

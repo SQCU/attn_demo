@@ -75,7 +75,8 @@ struct Trie {
 
 struct Cost {
     size_t count=0;
-    long double score=0;
+    // Use the precision of the serialized scores on every target.
+    double score=0;
 };
 
 class Pieces {

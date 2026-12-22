@@ -1,7 +1,6 @@
 // Parse the existing bitstream with LLVM. Give CCC a byte partition and
 // lexical prerequisites, independent of IR printing or machine execution.
-// c++ $(llvm-config --cxxflags) -std=c++17 llvm_bitcode_spans.cc \
-//     $(llvm-config --ldflags --libs bitstreamreader support --system-libs)
+// Compile against the bitstreamreader and support components of LLVM.
 #include <llvm/Bitstream/BitstreamReader.h>
 #include <llvm/Support/Endian.h>
 #include <llvm/Support/Error.h>

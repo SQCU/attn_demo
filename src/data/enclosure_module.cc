@@ -58,6 +58,9 @@ Rows byte_changes(py::buffer data, size_t stride) {
   auto x = view<uint8_t>(b);
   Unlock unlock;
   auto r = std::make_shared<Relation>();
+  // Size a plain octet span from its actual nonzeros. A dense packet
+  // otherwise leaves geometric vector capacity in every retained span.
+  if (!stride) r->entries.reserve(x.size()-std::count(x.begin(),x.end(),uint8_t(0)));
   for (size_t j = 0; j < x.size(); ++j) {
     const uint8_t d = x[j] ^ (stride && j >= stride ? x[j-stride] : 0);
     if (d) r->entries.push_back({j,int8_t(d)});
