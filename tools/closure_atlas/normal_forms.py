@@ -1,0 +1,217 @@
+"""Compare native CL3 observations with the finite languages exported by Lean.
+
+All source and wire traffic uses the public header. A reference row names
+an observation and gives its formal body, independent of the native cursor.
+"""
+from argparse import ArgumentParser
+from collections import defaultdict
+from csv import DictReader
+from io import BytesIO
+from itertools import product
+from pathlib import Path
+
+from src.data.header import (
+    Axis, Description, Product, ReleaseReader, ReleaseWriter, decode_tokens,
+    file_prefix, file_reader, frame_parts, parse_frames, serialize, sparse_rows,
+)
+from .continuations import occupancy
+from .equivalence import pairs, table
+
+
+def reference(path):
+    languages = defaultdict(dict)
+    with path.open() as f:
+        for row in DictReader(f,delimiter="\t"):
+            for mode in ("whole","staged"):
+                languages[row["observation"],mode][int(row["ordinal"])] = bytes(
+                    map(int,row[mode].split(","))) if row[mode] else b""
+    return languages
+
+
+def port_docs(guest,measured):
+    """All seven independent port observations, in source order."""
+    template = occupancy(guest)
+    if measured:
+        template = template._replace(roots=(template.roots[0]._replace(encoding="observed"),))
+    values = (None,0,1) if measured else (None,1)
+    for labels in product(values,repeat=7):
+        slots = iter(reversed(labels))
+        payload = tuple(sparse_rows(pairs((i,v) for i,v in enumerate(next(slots) for _ in range(size))
+                                          if v is not None)) for size in (1,2,4))
+        yield template._replace(payload=payload)
+
+
+def forward(doc,expected):
+    """Canonical source frame, native spelling, inverse of formal bytes plus a suffix."""
+    frame = b"".join(frame_parts(doc))
+    parsed, = parse_frames(BytesIO(frame))
+    tx = parsed.encode()
+    header = tx.wire[:tx.header_end]
+    wire = header+expected
+    rx = file_reader()
+    stop = rx.take(wire+b"\0",0)
+    recovered = rx.complete()
+    errors = (parsed!=doc,tx.wire!=wire,recovered!=doc,stop!=len(wire),
+              serialize(recovered)!=wire,b"".join(frame_parts(recovered))!=frame)
+    return tx,header,errors
+
+
+def language(header,forms):
+    """Factor the formal words at every proper prefix. Observe the public
+    octet set, then attempt every other digit on the actual suspended reader.
+    """
+    children = defaultdict(set)
+    for form in forms:
+        for i,b in enumerate(form):
+            children[form[:i]].add(b)
+    missing = extra = admitted = changed = terminal = 0
+    for p,expected in children.items():
+        prefix = header+p
+        rx = file_reader().read(prefix)
+        offered = set(rx.next_bytes)
+        missing += len(expected-offered)
+        extra += len(offered-expected)
+        # Each rejected digit must leave the question open and the prefix intact.
+        state = rx.question,rx.position,rx.serial,rx.next_bytes
+        for digit in set(range(256))-expected:
+            try:
+                rx.read(bytes((digit,)))
+            except ValueError:
+                continue
+            admitted += 1
+            rx = file_reader().read(prefix)
+        changed += state!=(rx.question,rx.position,rx.serial,rx.next_bytes)
+    for form in forms:
+        rx = file_reader().read(header+form)
+        terminal += rx.question is not None or bool(rx.next_bytes)
+    live = sum(map(len,children.values()))
+    return (len(set(forms)),len(children),live,256*len(children)-live,
+            sum(len(x)==1 for x in children.values()),missing,extra,admitted,changed,terminal)
+
+
+def port_space(guest,radix,mode,forms,observed,views,edges):
+    name = "presence" if radix==2 else "measured"
+    forward_map = [defaultdict(set) for _ in range(3)]
+    inverse_map = [defaultdict(set) for _ in range(3)]
+    totals = [0]*6
+    hidden,direct,projection = [0]*3,[0]*3,[0]*3
+    headers = set()
+    for i,source in enumerate(port_docs(guest,radix==3)):
+        doc = source._replace(disclosure=mode)
+        tx,h,counts = forward(doc,forms[i])
+        totals = [a+b for a,b in zip(totals,counts,strict=True)]
+        headers.add(h)
+        wire = tx.wire
+        rx = file_reader()
+        for depth,c in doc.plan.cuts(doc.payload,tx.cuts):
+            prefix = wire[:c.octets]
+            label = i % radix**((2<<depth)-1)
+            forward_map[depth][label].add(prefix)
+            inverse_map[depth][prefix].add(label)
+            rx.read(prefix[rx.position:])
+            actual = file_prefix(rx).baseline()
+            target = doc.select(through=depth)
+            direct[depth] += actual!=target
+            projection[depth] += actual.select(through=depth)!=target
+            if mode=="staged" and depth<2:
+                try:
+                    rx.runs(depth+1)
+                except EOFError:
+                    pass
+                else:
+                    hidden[depth] += 1
+    observed.writerow((name,mode,len(forms),len(headers),*totals))
+    for d,(f,r) in enumerate(zip(forward_map,inverse_map,strict=True)):
+        views.writerow((name,mode,d,len(f),len(r),sum(len(x)>1 for x in f.values()),
+                        sum(len(x)>1 for x in r.values()),direct[d],projection[d],hidden[d]))
+    edges.writerow((name,mode,*language(next(iter(headers)),forms.values())))
+
+
+def witnesses(out,programs,meter,ref):
+    with (out/"witnesses.tsv").open("w") as f:
+        records = table(f,"name mode fragment formalHex nativeHex stages inverseErrors spellingErrors")
+        flags = occupancy(programs["implicit"])
+        shifted = flags._replace(payload=(*flags.payload[:2],sparse_rows(pairs(((1,1),(2,1))))))
+        for mode in ("staged","whole"):
+            examples = [(k,v,ref["instructions",mode][0]) for k,v in programs.items()]
+            for code,doc in ((31,flags),(55,shifted)):
+                examples.append((f"presence-{code}",doc,ref["presence",mode][code]))
+            for name,doc,form in examples:
+                doc = doc._replace(disclosure=mode)
+                tx = doc.encode()
+                tape = tx.wire
+                (out/f"{name}-{mode}.cl").write_bytes(tape)
+                body = tape[tx.header_end:]
+                cuts = ",".join(str(s.end) for s in tx.stages)
+                records.writerow((name,mode,"body",form.hex(),body.hex(),cuts,
+                                  int(decode_tokens(tape)!=doc),int(body!=form)))
+            tx,rx = ReleaseWriter(),ReleaseReader()
+            src = meter._replace(disclosure=mode)
+            start = tx.publish(src).wire
+            list(rx.read(start))
+            changed = src._replace(layout=(b"W",))
+            pub = tx.publish(changed)
+            observed, = rx.read(pub.wire)
+            close = tx.finish().wire
+            list(rx.read(close))
+            (out/f"unit-{mode}.cl").write_bytes(start+pub.wire+close)
+            native = pub.wire[1:pub.header_end]
+            form = ref["unit",mode][0]
+            records.writerow(("unit-V-to-W",mode,"header",form.hex(),native.hex(),pub.header_end,
+                              int(observed!=changed or not rx.closed),int(native!=form)))
+
+
+def divergence(src,programs,out):
+    """Inspect the old singleton, the contracted successor and the optional root."""
+    with (out/"progress.tsv").open("w") as f:
+        rows = table(f,"name version mode offset section choices lead rejected changedOnReject replayErrors")
+        for name,guest in programs.items():
+            old = (src/"operands"/(name+".wire")).read_bytes()
+            for tape in (old,serialize(guest._replace(disclosure="whole")),
+                         serialize(guest._replace(disclosure="staged"))):
+                head = file_reader().read(tape)
+                cursor = file_reader().read(tape[:head.header_end])
+                while cursor.question.scope!="sites":
+                    cursor.read(tape[cursor.position:cursor.position+1])
+                k = cursor.position
+                state = cursor.question,cursor.serial,cursor.next_bytes
+                rejected = 0
+                try:
+                    cursor.read(b"\x80")
+                except ValueError:
+                    rejected = 1
+                changed = (cursor.position!=k or state!=(cursor.question,cursor.serial,cursor.next_bytes))
+                resumed = cursor.read(tape[k:]).complete() if rejected else None
+                rows.writerow((name,head.version,head.header.disclosure,k,state[0].owner,
+                               state[2].hex(" "),"80",rejected,int(changed),int(resumed!=head.complete())))
+
+
+def publish(src,atlas,out):
+    out.mkdir(parents=True,exist_ok=True)
+    ref = reference(atlas)
+    programs = {name:decode_tokens((src/"operands"/(name+".wire")).read_bytes())
+                for name in ("implicit","shuffled")}
+    meter = decode_tokens((src/"records"/"meter.cl").read_bytes())
+    witnesses(out,programs,meter,ref)
+    divergence(src,programs,out)
+    with ((out/"inverse.tsv").open("w") as f,(out/"partitions.tsv").open("w") as g,
+          (out/"residuals.tsv").open("w") as h):
+        observed = table(f,"chart mode observations headers parseErrors spellingErrors inverseErrors "
+                           "suffixErrors replayErrors sourceErrors")
+        views = table(g,"chart mode depth expectedViews prefixClasses splitViews mergedPrefixes "
+                        "extraVisible projectionErrors prematurelyReadable")
+        edges = table(h,"chart mode words openPrefixes liveDigits excludedDigits singletons missingErrors "
+                        "extraErrors admittedErrors mutationErrors terminalErrors")
+        for radix,name in ((2,"presence"),(3,"measured")):
+            for mode in ("staged","whole"):
+                port_space(programs["implicit"],radix,mode,ref[name,mode],observed,views,edges)
+                h.flush()
+
+
+if __name__=="__main__":
+    cli = ArgumentParser(description=__doc__)
+    cli.add_argument("source",type=Path)
+    cli.add_argument("atlas",type=Path)
+    cli.add_argument("out",type=Path)
+    args = cli.parse_args()
+    publish(args.source,args.atlas,args.out)
