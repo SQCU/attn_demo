@@ -12,7 +12,7 @@
 #include <set>
 #include <sstream>
 #include <vector>
-#include "ccc_reader.h"
+#include "ccc_prefetch.h"
 #include "ccc_capacity.h"
 
 namespace {
@@ -511,6 +511,126 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
     }
 }
 
+
+// Pending work changes the number of full reads. This is separate from
+// the earlier fixed-increment replay of ordered document completions.
+void horizons(const vector<Scenario>& jobs) {
+    Series durations;
+    double wall=0,bytes=0;
+    rows("baseline/mpeg-arrivals.tsv.gz",[&](Row& r){
+        if (r.at("route")!="sample") return;
+        durations.push_back(val(r,"ready_ns")-val(r,"offered_ns"));
+        wall=val(r,"wall_ns");
+        bytes+=val(r,"bytes");
+    });
+    auto count=durations.size();
+    auto reads_s=count*1.e9/wall;
+    auto p95=uint64_t(quantile(durations,.95));
+    auto table=output("horizons","scenario\tphase\tpopulation\ttargets_s\treads_s\tp95_ns"
+        "\tprojected_k\tactive_k\tpending\tmean_distinct\tmean_targets_s\tmean_bytes_s\tmeets_rate");
+    for (auto& job:jobs) for (auto cost:{2,6}) for (size_t n:{1024,65536,1048576}) {
+        auto& m=job.model;
+        auto rate=m.targets_s(cost);
+        // Only arithmetic uses the high ceiling. No corresponding storage.
+        ccc::Horizon projection({0,24,64,2,1ULL<<32,0,true},{0,0,0,m.batch(),size_t(m.length)},n);
+        auto depth=projection.desired(reads_s,rate,p95);
+        auto active=min<size_t>(depth,64),h=projection.horizon(active);
+        double d=projection.distinct(h),supply=reads_s*m.length*h/d;
+        table<<job.name<<'\t'<<(cost==2?"prefill":"update")<<'\t'<<n<<'\t'<<rate<<'\t'
+             <<reads_s<<'\t'<<p95<<'\t'<<depth<<'\t'<<active<<'\t'<<h<<'\t'<<d<<'\t'
+             <<supply<<'\t'<<rate/m.length*d/h*bytes/count<<'\t'<<(supply>=rate)<<'\n';
+    }
+}
+
+void prefetch(const vector<Scenario>& jobs,const map<string,Row>& plans) {
+    horizons(jobs);
+    auto summary=output("runs","series\thost\tname\tcontexts\ttargets\tpages\treads\tbytes"
+        "\tbytes_per_target\tcontexts_per_read\tdiscarded_reads\tfirst_ms\tstart_ms\thold_s\tlate"
+        "\tlast_late_page\twait_s\tmax_wait_ms\twall_s\telapsed_targets_s\tmin_depth\tmax_depth"
+        "\tfinal_depth\tring_bytes\tmin_slack_ms\tmax_poll_lag_ms\tclock_residual_ms\tpeak_bytes");
+    auto phases=output("phases","series\thost\tname\tbegin_page\tend_page\ttargets_s\tstart_k"
+        "\tmin_k\tmax_k\tend_k\tlate\twait_ms\tfirst_ordinal");
+    auto identities=output("identity","order\tfirst\tstep\tcontexts\ttargets\tseed\tobservations"
+        "\tdraw_versions\toutput_versions\tdraw_sha256\toutput_sha256");
+    struct Seen {int n=0;set<string> draws,outputs;};
+    map<string,Seen> match;
+    auto observe=[&](const Row& plan,const Row& r,uint64_t rank,uint64_t step) {
+        auto& seen=match[plan.at("order")+"\t"+to_string(stoull(plan.at("first"))+rank)+"\t"
+            +to_string(step)+"\t"+r.at("contexts")+"\t"+plan.at("targets")+"\t"+plan.at("seed")];
+        ++seen.n;
+        seen.draws.insert(r.at("draw_sha256"));
+        seen.outputs.insert(r.at("output_sha256"));
+    };
+    set<path> runs;
+    for (auto& f:recursive_directory_iterator("raw"))
+        if (f.path().filename()=="runs.tsv") runs.insert(f.path().parent_path());
+    ofstream chart("summary/traces.js");
+    chart<<"const prefetchTraces = {\n"<<setprecision(9);
+    for (auto& dir:runs) rows(dir/"runs.tsv",[&](Row& run) {
+        auto series=dir.parent_path().filename().string(),host=dir.filename().string();
+        auto name=run.at("name"),key=series+"\t"+host+"\t"+name;
+        auto& plan=plans.at(name);
+        bool lane=plan.at("lane")!="all";
+        auto m=stoull(plan.at("parts"));
+        observe(plan,run,lane?stoull(plan.at("lane")):0,lane?m:1);
+        if (!lane && m>1) rows(dir/(name+"-parts.tsv"),[&](Row& r) {
+            observe(plan,r,stoull(r.at("lane")),m);
+        });
+        bool graph=series=="paced" && (name=="vary" || name=="lead" || name=="sixteen" ||
+            name=="thirtytwo" || name=="sixtyfour" || name=="deep" ||
+            (name=="double" && host=="m6v1") || name=="continuous");
+        double first=0,slack=INFINITY,lag=0,worst=0,total=0,depth=0;
+        double low=INFINITY,high=0,rate=0,lo=0,hi=0,k0=0,wait=0,ordinal=0;
+        int page=0,last=-1,begin=0,late=0;
+        auto write_phase=[&] {
+            phases<<key<<'\t'<<begin<<'\t'<<page<<'\t'<<rate<<'\t'<<k0<<'\t'<<lo<<'\t'
+                  <<hi<<'\t'<<depth<<'\t'<<late<<'\t'<<wait*1.e-6<<'\t'<<ordinal<<'\n';
+        };
+        rows(dir/(name+".tsv"),[&](Row& p) {
+            auto r=val(p,"targets_s"),k=val(p,"depth"),taken=val(p,"taken_ns");
+            double due=val(p,"due_ns"),ready=val(p,"ready_ns"),gap=val(p,"wait_ns");
+            if (!page) {
+                first=taken;
+                if (graph) chart<<name<<":{host:"<<quoted(host)<<",start:"<<first*1.e-9
+                                <<",reads:"<<run.at("reads")<<",pages:[\n";
+            }
+            if (!page || r!=rate) {
+                if (page) write_phase();
+                begin=page;rate=r;k0=lo=hi=k;wait=late=0;ordinal=val(p,"first");
+            }
+            if (gap) {++late;last=page;}
+            if (page && r) {
+                slack=min(slack,due-ready);
+                lag=max(lag,taken-max(ready,due));
+            }
+            total+=gap;
+            worst=max(worst,gap);
+            wait+=gap;
+            low=min(low,k);high=max(high,k);depth=k;
+            lo=min(lo,k);hi=max(hi,k);
+            if (graph) chart<<'['<<r<<','<<val(p,"announced_targets_s")<<','<<k<<','
+                <<(page?(due-ready)*1.e-6:0)<<','<<total*1.e-6<<"],\n";
+            ++page;
+        });
+        write_phase();
+        if (graph) chart<<"]},\n";
+        auto targets=val(run,"targets"),wall=val(run,"wall_ns"),hold=val(run,"hold_ns");
+        summary<<key<<'\t'<<run.at("contexts")<<'\t'<<run.at("targets")<<'\t'<<page<<'\t'
+               <<run.at("reads")<<'\t'<<run.at("bytes")<<'\t'<<val(run,"bytes")/targets<<'\t'
+               <<val(run,"contexts")/val(run,"reads")<<'\t'<<run.at("discarded_reads")<<'\t'
+               <<val(run,"first_ns")*1.e-6<<'\t'<<first*1.e-6<<'\t'<<hold*1.e-9<<'\t'
+               <<run.at("late")<<'\t'<<last<<'\t'<<total*1.e-9<<'\t'<<worst*1.e-6<<'\t'
+               <<wall*1.e-9<<'\t'<<targets*1.e9/wall<<'\t'<<low<<'\t'<<high<<'\t'<<depth<<'\t'
+               <<run.at("ring_bytes")<<'\t';
+        if (hold) summary<<slack*1.e-6<<'\t'<<lag*1.e-6<<'\t'<<(wall-first-hold-total)*1.e-6;
+        else summary<<"NA\tNA\tNA";
+        summary<<'\t'<<run.at("peak_bytes")<<'\n';
+    });
+    chart<<"};\n";
+    for (auto& [k,v]:match) identities<<k<<'\t'<<v.n<<'\t'<<v.draws.size()<<'\t'
+        <<v.outputs.size()<<'\t'<<*v.draws.begin()<<'\t'<<*v.outputs.begin()<<'\n';
+}
+
 // An offline atlas opened with file:// cannot fetch its own TSV files.
 // Carry the original tables verbatim so the viewer has no second
 // implementation of the planner or dependency on a local server.
@@ -525,6 +645,15 @@ void atlas() {
 }
 }
 int main(int argc,char** argv) try {
+    if (argc==5 && string_view(argv[1])=="--prefetch") {
+        auto jobs=scenarios(argv[3]);
+        map<string,Row> plans;
+        rows(argv[4],[&](Row& r){plans[r.at("name")]=r;});
+        current_path(argv[2]);
+        create_directories("summary");
+        prefetch(jobs,plans);
+        return 0;
+    }
     if (argc>=7 && string_view(argv[1])=="--plan" && (argc-4)%3==0) {
         auto jobs=scenarios(argv[2]);
         Curves curves;
@@ -540,6 +669,7 @@ int main(int argc,char** argv) try {
         return 0;
     }
     if (argc!=3) throw invalid_argument("ccc_metrics throughput-folder scenarios.tsv\n"
+        "ccc_metrics --prefetch prefetch-folder scenarios.tsv plans.tsv\n"
         "ccc_metrics --plan scenarios.tsv destination source weight arrivals.tsv[.gz] [...]");
     auto jobs=scenarios(argv[2]);
     current_path(argv[1]);
