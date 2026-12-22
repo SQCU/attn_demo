@@ -15,7 +15,7 @@ from src.data.header import (
     file_prefix, file_reader, frame_parts, parse_frames, serialize, sparse_rows,
 )
 from .continuations import occupancy
-from .equivalence import pairs, table
+from .equivalence import PAIR, pairs, table
 
 
 def reference(path):
@@ -28,16 +28,25 @@ def reference(path):
     return languages
 
 
-def port_docs(guest,measured):
-    """All seven independent port observations, in source order."""
+def port_docs(guest,name):
+    """All seven independent cells. The joint case interleaves two
+    products at each of two levels, then admits a dependent root.
+    """
     template = occupancy(guest)
-    if measured:
+    sizes = (1,2,4)
+    if name=="joint":
+        reading = Product("paths",(Axis.paths(1),),1,("v",),(1,0),encoding="observed")
+        bins = reading._replace(family="bins",axes=(Axis.spectral("bin",2),))
+        derived = reading._replace(family="result",axes=(Axis.fixed("site",2),),requires=(0,1))
+        template = template._replace(roots=(reading,bins,derived))
+        sizes = (1,1,2,1,2)
+    elif name=="measured":
         template = template._replace(roots=(template.roots[0]._replace(encoding="observed"),))
-    values = (None,0,1) if measured else (None,1)
+    values = (None,1) if name=="presence" else (None,0,1)
     for labels in product(values,repeat=7):
         slots = iter(reversed(labels))
         payload = tuple(sparse_rows(pairs((i,v) for i,v in enumerate(next(slots) for _ in range(size))
-                                          if v is not None)) for size in (1,2,4))
+                                          if v is not None)) for size in sizes)
         yield template._replace(payload=payload)
 
 
@@ -89,14 +98,56 @@ def language(header,forms):
             sum(len(x)==1 for x in children.values()),missing,extra,admitted,changed,terminal)
 
 
-def port_space(guest,radix,mode,forms,observed,views,edges):
-    name = "presence" if radix==2 else "measured"
+def generate(header,radix):
+    """Explore only from the reader. No target words or encoder choices
+    enter the walk. Replay each terminal after the reader has stopped.
+    """
+    pending = [b""]
+    while pending:
+        word = pending.pop()
+        rx = file_reader().read(header+word)
+        if rx.question is not None:
+            options = rx.next_bytes
+            pending.extend(word+bytes((b,)) for b in options)
+            yield len(options),None,None,0
+            continue
+        doc = rx.complete()
+        start = ordinal = 0
+        for section,row in zip(doc.sections,doc.payload,strict=True):
+            for i,v in PAIR.iter_unpack(row.packed()):
+                ordinal += (v+int(radix==3))*radix**(start+i)
+            start += section.shape[0]
+        yield None,ordinal,word,int(serialize(doc)!=header+word)
+
+
+def generated_space(header,radix,forms):
+    words = set()
+    seen = set()
+    opened = dead = single = spelling = replay = 0
+    for n,i,word,error in generate(header,radix):
+        if n is not None:
+            opened += 1
+            dead += n==0
+            single += n==1
+        else:
+            words.add(word)
+            seen.add(i)
+            spelling += forms.get(i)!=word
+            replay += error
+    return (opened,len(words),len(seen),dead,single,len(forms.keys()-seen),len(seen-forms.keys()),
+            len(words)-len(seen),spelling,replay)
+
+
+def port_space(guest,name,mode,forms,observed,views,edges,generated):
+    radix = 2 if name=="presence" else 3
+    widths = (2,5,7) if name=="joint" else (1,3,7)
+    stops = (2,4,5) if name=="joint" else (1,2,3)
     forward_map = [defaultdict(set) for _ in range(3)]
     inverse_map = [defaultdict(set) for _ in range(3)]
     totals = [0]*6
     hidden,direct,projection = [0]*3,[0]*3,[0]*3
     headers = set()
-    for i,source in enumerate(port_docs(guest,radix==3)):
+    for i,source in enumerate(port_docs(guest,name)):
         doc = source._replace(disclosure=mode)
         tx,h,counts = forward(doc,forms[i])
         totals = [a+b for a,b in zip(totals,counts,strict=True)]
@@ -105,7 +156,7 @@ def port_space(guest,radix,mode,forms,observed,views,edges):
         rx = file_reader()
         for depth,c in doc.plan.cuts(doc.payload,tx.cuts):
             prefix = wire[:c.octets]
-            label = i % radix**((2<<depth)-1)
+            label = i % radix**widths[depth]
             forward_map[depth][label].add(prefix)
             inverse_map[depth][prefix].add(label)
             rx.read(prefix[rx.position:])
@@ -115,7 +166,7 @@ def port_space(guest,radix,mode,forms,observed,views,edges):
             projection[depth] += actual.select(through=depth)!=target
             if mode=="staged" and depth<2:
                 try:
-                    rx.runs(depth+1)
+                    rx.runs(stops[depth])
                 except EOFError:
                     pass
                 else:
@@ -124,7 +175,9 @@ def port_space(guest,radix,mode,forms,observed,views,edges):
     for d,(f,r) in enumerate(zip(forward_map,inverse_map,strict=True)):
         views.writerow((name,mode,d,len(f),len(r),sum(len(x)>1 for x in f.values()),
                         sum(len(x)>1 for x in r.values()),direct[d],projection[d],hidden[d]))
-    edges.writerow((name,mode,*language(next(iter(headers)),forms.values())))
+    header = next(iter(headers))
+    edges.writerow((name,mode,*language(header,forms.values())))
+    generated.writerow((name,mode,*generated_space(header,radix,forms)))
 
 
 def next_octets(rx):
@@ -174,7 +227,7 @@ def witnesses(out,programs,meter,ref):
         records = table(f,"name mode fragment formalHex nativeHex stages inverseErrors spellingErrors")
         flags = occupancy(programs["implicit"])
         shifted = flags._replace(payload=(*flags.payload[:2],sparse_rows(pairs(((1,1),(2,1))))))
-        measured = next(islice(port_docs(programs["implicit"],True),214,None))
+        measured = next(islice(port_docs(programs["implicit"],"measured"),214,None))
         for mode in ("staged","whole"):
             examples = [(k,v,ref["instructions",mode][0]) for k,v in programs.items()]
             for code,doc in ((31,flags),(55,shifted)):
@@ -359,16 +412,18 @@ def publish(src,atlas,out):
     metadata(meter,out)
     intervals(out)
     with ((out/"inverse.tsv").open("w") as f,(out/"partitions.tsv").open("w") as g,
-          (out/"residuals.tsv").open("w") as h):
+          (out/"residuals.tsv").open("w") as h,(out/"generation.tsv").open("w") as k):
         observed = table(f,"chart mode observations headers parseErrors spellingErrors inverseErrors "
                            "suffixErrors replayErrors sourceErrors")
         views = table(g,"chart mode depth expectedViews prefixClasses splitViews mergedPrefixes "
                         "extraVisible projectionErrors prematurelyReadable")
         edges = table(h,"chart mode words openPrefixes liveDigits excludedDigits singletons missingErrors "
                         "extraErrors admittedErrors mutationErrors terminalErrors")
-        for radix,name in ((2,"presence"),(3,"measured")):
+        generated = table(k,"chart mode openPrefixes completeWords observations deadErrors singletonErrors "
+                            "missingErrors extraErrors splitErrors spellingErrors replayErrors")
+        for name in ("presence","measured","joint"):
             for mode in ("staged","whole"):
-                port_space(programs["implicit"],radix,mode,ref[name,mode],observed,views,edges)
+                port_space(programs["implicit"],name,mode,ref[name,mode],observed,views,edges,generated)
                 h.flush()
 
 
