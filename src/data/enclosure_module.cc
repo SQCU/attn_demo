@@ -225,49 +225,28 @@ Sections byte_spans(py::buffer data,const Intervals& spans) {
   return out;
 }
 
-// Restore the actual snapshots in place. A new row initially inherits
-// the completed preceding row. Change only the bytes named by the
-// current column, including runs that cross a snapshot boundary.
-void replay_snapshots(const Octets& col,uint8_t* out,size_t count,size_t stride) {
-  const auto* values=reinterpret_cast<const uint8_t*>(col.body().data());
-  size_t stop=std::min(count,stride);
-  std::memset(out,0,stop);
-  auto advance=[&] {
-    size_t n=std::min(stride,count-stop);
-    std::memcpy(out+stop,out+stop-stride,n);
-    stop+=n;
-  };
-  col.each([&](size_t pos,size_t at,size_t n) {
-    if (pos>count || n>count-pos) throw invalid_argument("octet run outside source");
-    while (pos>=stop && stop<count) advance();
-    if (n==1) {
-      out[pos]^=values[at];
-      return;
-    }
-    while (n) {
-      auto part=std::min(n,stop-pos);
-      for (size_t i=0;i<part;++i) out[pos+i]^=values[at+i];
-      n-=part;
-      at+=part;
-      pos+=part;
-      if (n) advance();
-    }
-  });
-  while (stop<count) advance();
-}
-
 void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
   if (auto* col=r.entries.octets()) {
-    if (stride) return replay_snapshots(*col,out,count,stride);
     // Only the external byte buffer is dense. Many short changes cost
     // one fill of that buffer and a scatter of the present intervals.
     const bool scattered=col->slices.size()>count/128;
     if (scattered) std::memset(out,0,count);
-    const auto* values=col->body().data();
+    auto source=col->body();
+    const auto* values=source.data();
     size_t next=0;
     col->each([&](size_t pos,size_t at,size_t n) {
       if (pos>count || n>count-pos) throw invalid_argument("octet run outside source");
       if (!scattered && pos>next) std::memset(out+next,0,pos-next);
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+      // A later run overwrites any bytes covered by the spare lanes.
+      // Only the final concrete output is dense. Fill all other lanes
+      // with the inherited residual, never with bytes from the next run.
+      if (!stride && n<=16 && source.size()-at>=16 && count-pos>=16) {
+        constexpr uint8x16_t index={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+        auto x=vld1q_u8(reinterpret_cast<const uint8_t*>(values+at));
+        vst1q_u8(out+pos,vandq_u8(x,vcltq_u8(index,vdupq_n_u8(uint8_t(n)))));
+      } else
+#endif
       if (n==1) out[pos]=uint8_t(values[at]);
       else std::memcpy(out+pos,values+at,n);
       next=pos+n;
