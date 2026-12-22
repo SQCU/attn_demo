@@ -197,7 +197,7 @@ def main():
             p.add_argument("output")
             if action=="decode":
                 p.add_argument("--jpeg-preview",action="store_true",help="fresh scan of projected JPEG values")
-                p.add_argument("--spans",action="store_true",help="restore the physical bytes of a declared span graph")
+                p.add_argument("--spans",action="store_true",help="use the span inverse for older, untagged records")
             beam_options(p)
             p.add_argument("--through",type=int,help="retain all roots through this refinement")
             p.add_argument("--family",action="append",

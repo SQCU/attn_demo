@@ -4,8 +4,8 @@ from __future__ import annotations
 from array import array
 from struct import iter_unpack
 
-from .enclosure import Description, decode_tokens, serialize, sparse_rows
-from .enclosure_frames import parse_spans, restore_spans
+from .enclosure import Description, sparse_rows
+from .enclosure_frames import parse_spans, restore_spans, span_layout
 from .enclosure_order import Axis, Product, Transfer, native, order
 from .live_guest.wire import Program, Step, Op, parse, explicit_layout
 
@@ -159,6 +159,8 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
 
 
 def synthesize_file(doc):
+    if span_layout(doc.layout):
+        return restore_spans(doc)
     match doc.kind:
         case "chp":
             from .enclosure_media import AtomTable
@@ -216,12 +218,13 @@ def video_fields(doc,positions=None):
     return info.synthesize(data,positions),info.audio(doc.fields).synthesize(data)
 
 
-def tokenize(data,kind,*,disclosure="staged",**parameters):
-    """Parse a physical source or supplied span partition and write one CL3 record."""
-    return serialize(analyze_file(data,kind,**parameters)._replace(disclosure=disclosure))
+def tokenize(data,kind,*,leaf=None,disclosure="staged",**parameters):
+    """Write one CCC record. Without a leaf dictionary this is exactly CL3."""
+    from .ccc import CCC
+    return CCC(leaf).tokenize(data,kind,disclosure=disclosure,**parameters)
 
 
-def detokenize(data,*,spans=False):
-    """Apply the selected source inverse to a complete standalone record."""
-    doc = decode_tokens(data)
-    return restore_spans(doc) if spans else doc.render()
+def detokenize(data,*,leaf=None,spans=False):
+    """The legacy spans flag is only necessary for untagged span records."""
+    from .ccc import CCC
+    return CCC(leaf).detokenize(data,spans=spans)

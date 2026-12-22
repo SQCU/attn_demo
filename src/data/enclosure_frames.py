@@ -18,6 +18,9 @@ from .enclosure_schema import INDEXED, Input, SparseBytes, blob, header_fields, 
 
 _PAIR = Struct("<QQ")
 _WHOLE = 1<<63
+# A two-field layout starting with this one-octet tag selects the
+# permutation inverse, even if the source chose an existing media label.
+_SPANS = b"\x01"
 
 
 def _field(value):
@@ -88,6 +91,15 @@ def read_spans(lines):
         yield Span(role,int(first),int(stop),tuple(map(int,parents)))
 
 
+def _span_root(role,extent,ordinal,requires):
+    return Product(role,(Axis.fixed("byte",extent),),1,("value",),(127,128),
+                   instance=ordinal,requires=requires,encoding="octet")
+
+
+def span_layout(layout):
+    return len(layout)==2 and layout[0]==_SPANS
+
+
 def parse_spans(data,kind,spans,*,fields=()):
     """A source can supply an ordered DAG partition of arbitrary file bytes.
 
@@ -104,8 +116,7 @@ def parse_spans(data,kind,spans,*,fields=()):
         next_byte = span.stop
     if next_byte!=len(data):
         raise ValueError("spans disagree with physical extent")
-    roots = tuple(Product(s.role,(Axis.fixed("byte",s.stop-s.first),),1,("value",),
-                          (127,128),instance=i,requires=s.requires,encoding="octet")
+    roots = tuple(_span_root(s.role,s.stop-s.first,i,s.requires)
                   for i,s in enumerate(spans))
     body = memoryview(data)
     rows = []
@@ -114,13 +125,17 @@ def parse_spans(data,kind,spans,*,fields=()):
         rows.append(native().byte_changes(body[span.first:span.stop],0))
     # A missing permutation means physical order equals declaration order.
     positions = b"".join((j^v).to_bytes(8,"little") for j,v in enumerate(permutation))
-    return Description(kind,(positions.rstrip(b"\0"),),fields,roots,tuple(rows))
+    return Description(kind,(_SPANS,positions.rstrip(b"\0")),fields,roots,tuple(rows))
 
 
 def restore_spans(doc):
     if doc.part is not None:
         raise ValueError("assemble all intervals before restoring file bytes")
-    positions, = doc.layout
+    if span_layout(doc.layout):
+        _,positions = doc.layout
+    else:
+        # Older records explicitly selected with --spans have a single field.
+        positions, = doc.layout
     n = len(doc.roots)
     if len(positions)>8*n or positions.endswith(b"\0"):
         raise ValueError("redundant physical permutation bytes")
@@ -130,5 +145,7 @@ def restore_spans(doc):
         raise ValueError("invalid physical permutation")
     blocks = [None]*n
     for s,r in zip(doc.sections,doc.payload,strict=True):
+        if s.product!=_span_root(s.family,s.shape[0],s.ordinal,s.product.requires):
+            raise ValueError("expected an annotated byte section")
         blocks[s.ordinal] = native().restore_bytes(r,s.shape[0],0)
     return b"".join(blocks[i] for i in permutation)
