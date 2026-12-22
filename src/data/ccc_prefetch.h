@@ -1,5 +1,8 @@
 #pragma once
 #include "ccc_reader.h"
+#include <algorithm>
+#include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 namespace ccc {
@@ -36,6 +39,53 @@ struct Lookahead {
     Count targets_per_second;
     bool combine;
     size_t prime=1; // contiguous pages ready before the first poll succeeds
+};
+
+// The offline capacity projection and the live controller price the
+// same set of pending, still mergeable requests.
+struct Horizon {
+    const Lookahead plan;
+    const Replay replay;
+    const size_t population,period;
+    const double log_miss;
+    Horizon(Lookahead p,Replay r,size_t n):plan(p),replay(r),population(n),
+        period(n/std::gcd(n,r.step)),log_miss(n>1 ? std::log1p(-1./n) : 0.) {}
+
+    // In H planned draws, a uniform population of N files gives
+    // N(1-(1-1/N)^H) different documents on average. For manifest order
+    // this count is exact. A sliding queue has different edge effects.
+    double distinct(size_t h) const {
+        if (!h || !plan.combine) return h;
+        if (replay.order==Replay::manifest) return std::min(period,h);
+        return population==1 ? 1 : -double(population)*std::expm1(h*log_miss);
+    }
+    size_t horizon(size_t depth) const {
+        auto future=(depth-1)*plan.contexts;
+        return future>plan.slots ? future-plan.slots : 0;
+    }
+    // Before the first observation we can already cover the slot pool
+    // and the page still in use. A fixed depth remains exactly fixed.
+    size_t floor(double demand,Count p95) const {
+        auto pending=std::max(double(plan.slots),p95*1.e-9*demand/replay.targets);
+        auto intervals=std::ceil(pending/plan.contexts);
+        if (intervals>=plan.maximum) return plan.maximum;
+        return std::max(plan.minimum,1+size_t(intervals));
+    }
+    size_t desired(double reads_s,double demand,Count p95) const {
+        size_t low=floor(demand,p95),high=plan.maximum;
+        double need=1.1*demand/(reads_s*replay.targets);
+        if (!plan.combine || need<=1 || (replay.order==Replay::manifest && replay.count<=period))
+            return low;
+        // One page in use, Q sealed requests can't acquire new draws.
+        // Estimate the smallest remaining horizon supporting the rate.
+        while (low<high) {
+            auto mid=low+(high-low)/2;
+            auto h=horizon(mid);
+            if (h && h>=need*distinct(h)) high=mid;
+            else low=mid+1;
+        }
+        return low;
+    }
 };
 struct Location {Count document,first;};
 struct Reads {Count requests=0,bytes=0;};

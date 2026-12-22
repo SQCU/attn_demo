@@ -2,8 +2,6 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
-#include <cmath>
-#include <numeric>
 #include <stdexcept>
 #include <thread>
 
@@ -33,46 +31,17 @@ void wait_for_credit(std::atomic<Count>& credit,Count value) {
 
 // Use the lower of measured worker and I/O-slot capacities. Exclude
 // consumer idle time. No measurement is an operand of the sampling law.
-struct Regulator {
-    const Lookahead plan;
-    const Replay replay;
+struct Regulator : Horizon {
     const unsigned workers;
-    const size_t population,period;
-    const double log_miss;
     size_t depth;
     double estimate=0,reads_s=0;
     std::vector<Count> delays;
     Count busy=0,residence=0,targets=0;
     unsigned surplus=0;
-    Regulator(Lookahead p,Replay r,unsigned w,size_t n):plan(p),replay(r),workers(w),
-        population(n),period(n/std::gcd(n,r.step)),
-        log_miss(n>1 ? std::log1p(-1./n) : 0.),depth(p.minimum) {delays.reserve(4*p.slots);}
+    Regulator(Lookahead p,Replay r,unsigned w,size_t n):Horizon(p,r,n),workers(w),depth(floor(0,0)) {
+        delays.reserve(4*p.slots);
+    }
 
-    // In H planned draws, a uniform population of N files gives
-    // N(1-(1-1/N)^H) different documents on average. For manifest order
-    // this count is exact. A sliding queue has different edge effects.
-    double distinct(size_t h) const {
-        if (replay.order==Replay::manifest) return std::min(period,h);
-        return population==1 ? 1 : -double(population)*std::expm1(h*log_miss);
-    }
-    size_t desired(Count demand,Count p95) const {
-        auto pending=std::max(double(plan.slots),p95*1.e-9*demand/replay.targets);
-        auto intervals=std::ceil(pending/plan.contexts);
-        if (intervals>=plan.maximum) return plan.maximum;
-        size_t low=std::max(plan.minimum,1+size_t(intervals)),high=plan.maximum;
-        double need=1.1*demand/(reads_s*replay.targets);
-        if (!plan.combine || need<=1 || (replay.order==Replay::manifest && replay.count<=period))
-            return low;
-        // One page in use, Q sealed requests can't acquire new draws.
-        // Estimate the smallest remaining horizon supporting the rate.
-        while (low<high) {
-            auto mid=low+(high-low)/2;
-            auto h=(mid-1)*plan.contexts-plan.slots;
-            if (h && h>=need*distinct(h)) high=mid;
-            else low=mid+1;
-        }
-        return low;
-    }
     void observe(const Receipt& r,Count demand) {
         if (plan.minimum==plan.maximum) return;
         delays.push_back(r.finished-r.offered);
@@ -86,7 +55,7 @@ struct Regulator {
         double rate=targets*scale,capacity=delays.size()*scale;
         estimate=estimate ? (estimate+rate)*.5 : rate;
         reads_s=reads_s ? (reads_s+capacity)*.5 : capacity;
-        auto goal=desired(demand,*p95);
+        auto goal=desired(reads_s,demand,*p95);
         if (goal>=depth) {
             depth=goal;
             surplus=0;
