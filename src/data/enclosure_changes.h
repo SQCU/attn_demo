@@ -82,10 +82,39 @@ struct Support {
     };
     if (const auto* col=a.octets()) {
       U base=0;
-      col->each([&](U s,size_t i,size_t count) {
+      const auto& slices=col->slices;
+      if (slices.empty()) return;
+      if (U(slices.back().site)+(n-slices.back().at)>extent)
+        throw invalid_argument("octet run outside declared domain");
+      for (size_t j=0;j<slices.size();) {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+        if constexpr (requires {put.word(uint64_t());}) {
+          // A later run witnesses a free site after all four runs.
+          // Hence both gap and length really must be written for each.
+          // Their differences fit in two registers, irrespective of
+          // how far apart the source bytes of different records lie.
+          if (j+4<slices.size() && !start && stop==n) {
+            const auto p=vld2q_u32(reinterpret_cast<const uint32_t*>(slices.data()+j));
+            const auto s=p.val[0],at=p.val[1],one=vdupq_n_u32(1);
+            auto end=vextq_u32(at,vdupq_n_u32(slices[j+4].at),1);
+            auto extra=vsubq_u32(vsubq_u32(end,at),one);
+            auto next=vaddq_u32(vaddq_u32(s,extra),vdupq_n_u32(2));
+            auto gap=vsubq_u32(s,vextq_u32(vdupq_n_u32(uint32_t(base)),next,3));
+            if (vmaxvq_u32(vorrq_u32(extra,gap))<128) {
+              auto packed=vorr_u16(vmovn_u32(gap),vshl_n_u16(vmovn_u32(extra),8));
+              put.word(vget_lane_u64(vreinterpret_u64_u16(packed),0));
+              j+=4;
+              base=next[3];
+              continue;
+            }
+          }
+        }
+#endif
+        auto [s,i]=slices[j++];
+        auto count=(j<slices.size() ? slices[j].at : n)-i;
         if (i>=start && i<stop) emit(i,s,base,count);
-        base=s+count+1;
-      });
+        base=U(s)+count+1;
+      }
       return;
     }
     auto scan=[&](const auto& entries) {
@@ -108,10 +137,19 @@ struct Support {
     // destination itself as the write window, extending it as needed.
     auto& wire=io.wire;
     size_t first=wire.size(),at=first;
-    auto put=[&](uint8_t x) {
-      if (at==wire.size()) wire.resize(at+16384);
-      wire[at++]=char(x);
-    };
+    struct Sink {
+      Bytes& wire;
+      size_t& at;
+      void operator()(uint8_t x) {
+        if (at==wire.size()) wire.resize(at+16384);
+        wire[at++]=char(x);
+      }
+      void word(uint64_t x) {
+        if (wire.size()-at<8) wire.resize(at+16384);
+        std::memcpy(wire.data()+at,&x,8);
+        at+=8;
+      }
+    } put{wire,at};
     emit_heads(a,extent,0,a.size(),io,put);
     io.emitted(first,at);
   }
