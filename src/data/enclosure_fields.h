@@ -381,13 +381,7 @@ struct Session : Cursor {
       if (encoding==2) {
         if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
         Octets col;
-        col.slices.reserve(mask.pairs.empty() ? mask.runs.size() : mask.pairs.size()/2);
-        size_t at=0;
-        mask.visit([&](Run r) {
-          col.slices.push_back({uint32_t(r.first),uint32_t(at)});
-          at+=r.count;
-          return true;
-        });
+        mask.place(col);
         col.capture(incoming,mask.size,fragment_owner);
         list.take(std::move(col));
         advance_terminals(incoming+mask.size);

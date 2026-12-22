@@ -41,11 +41,63 @@ struct Support {
     auto p=reinterpret_cast<const uint8_t*>(pairs.data());
     const auto end=p+pairs.size();
     for (;p<end;p+=2) {
+      if constexpr (requires { consume.eight(p,next); }) {
+        if (end-p>=16 && consume.eight(p,next)) {
+          p+=14;
+          continue;
+        }
+      }
       const Run r=p[0]<128 ? Run{next+p[0],U(p[1])+1} : *long_run++;
       if (!consume(r)) return false;
       next=r.stop()+1;
     }
     return true;
+  }
+
+  // A byte column is indexed only by the beginning of each run. The two
+  // prefix sums are the site after the separator and the value offset
+  // after the run. Their last lanes carry into the next group.
+  void place(Octets& column) const {
+    struct Place {
+      Octets::Slice* dst;
+      U at=0;
+      bool operator()(Run r) {
+        *dst++={uint32_t(r.first),uint32_t(at)};
+        at+=r.count;
+        return true;
+      }
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+      bool eight(const uint8_t* p,U& base) {
+        auto digits=vld2_u8(p);
+        if (vmaxv_u8(vorr_u8(digits.val[0],digits.val[1]))>=128) return false;
+        auto prefix=[](uint16x8_t x) {
+          const auto z=vdupq_n_u16(0);
+          x=vaddq_u16(x,vextq_u16(z,x,7));
+          x=vaddq_u16(x,vextq_u16(z,x,6));
+          return vaddq_u16(x,vextq_u16(z,x,4));
+        };
+        const auto one=vdupq_n_u16(1);
+        auto length=vaddq_u16(vmovl_u8(digits.val[1]),one);
+        auto site=prefix(vaddq_u16(vaddq_u16(length,one),vmovl_u8(digits.val[0])));
+        auto values=prefix(length);
+        auto first=vsubq_u16(site,vaddq_u16(length,one));
+        auto offset=vsubq_u16(values,length);
+        auto write=[&](uint16x4_t x,uint16x4_t y) {
+          uint32x4x2_t rows{vaddw_u16(vdupq_n_u32(uint32_t(base)),x),
+                            vaddw_u16(vdupq_n_u32(uint32_t(at)),y)};
+          vst2q_u32(reinterpret_cast<uint32_t*>(dst),rows);
+          dst+=4;
+        };
+        write(vget_low_u16(first),vget_low_u16(offset));
+        write(vget_high_u16(first),vget_high_u16(offset));
+        base+=site[7];
+        at+=values[7];
+        return true;
+      }
+#endif
+    };
+    column.slices.resize(pairs.empty() ? runs.size() : pairs.size()/2);
+    visit(Place{column.slices.data()});
   }
 
   void expose() {
