@@ -101,6 +101,51 @@ py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
     return b;
 }
 
+// The producer here is CCC._read. It has already expanded this entire
+// immutable ID tape and parsed the resulting wire. Only cut alignment,
+// literal control spelling and canonicality remain to be established.
+// Mutable fragments, retained publications and marker inverses still use
+// the general comparison below, which makes no assumption of provenance.
+bool check_expansion(const Pieces& p,const enclosure::Session& record,
+                     Bytes ids,Bytes wire,size_t workers) {
+    if (!record.ready() || wire.size()!=record.octets || ids.size()%sizeof(Id))
+        throw invalid_argument("incomplete expansion");
+    Spelling work;
+    work.divide(p,record,{},workers,0,wire);
+    const auto& table=p.actions().verifier();
+    if (!table.stride) return false;
+    const auto& widths=p.widths();
+    size_t pos=0;
+    for (auto& job:work.jobs) {
+        job.offset=pos;
+        size_t length=job.input.size();
+        if (job.controls) {
+            if (length>(ids.size()-pos)/sizeof(Id))
+                throw invalid_argument("incomplete literal control");
+            pos+=length*sizeof(Id);
+        } else {
+            while (length && pos<ids.size()) {
+                Id k=read_id(ids.data()+pos);
+                if (k>=widths.size() || widths[k]>length)
+                    throw invalid_argument("piece crosses a value boundary");
+                length-=widths[k];
+                pos+=sizeof(Id);
+            }
+            if (length) throw invalid_argument("short CCC value sequence");
+        }
+    }
+    if (pos!=ids.size()) throw invalid_argument("unused CCC actions");
+    distribute(work.jobs.size(),work.lanes,[&](size_t j) {
+        auto& job=work.jobs[j];
+        auto begin=ids.data()+job.offset;
+        size_t stop=j+1<work.jobs.size() ? work.jobs[j+1].offset : ids.size();
+        if (!(job.controls ? literal_equal(begin,job.input) :
+                             table.accepts(begin,(stop-job.offset)/sizeof(Id))))
+            throw invalid_argument("noncanonical CCC token sequence");
+    });
+    return true;
+}
+
 size_t verify_tape(const Pieces& p,const enclosure::Session& record,
                    const vector<size_t>& text,bool caps,size_t workers,py::buffer ids,size_t off,
                    py::object expanded) {
@@ -113,7 +158,20 @@ size_t verify_tape(const Pieces& p,const enclosure::Session& record,
         if (!PyBytes_Check(expanded.ptr())) throw invalid_argument("expected immutable wire");
         wire={PyBytes_AS_STRING(expanded.ptr()),size_t(PyBytes_GET_SIZE(expanded.ptr()))};
     }
+    bool own=!expanded.is_none() && !off && text.empty() && p.longest_last() &&
+        PyMemoryView_Check(ids.ptr()) && PyMemoryView_GET_BASE(ids.ptr()) &&
+        PyBytes_Check(PyMemoryView_GET_BASE(ids.ptr()));
     py::gil_scoped_release unlock;
+    // Sparse matches already have an inexpensive NEON literal proof.
+    // Compile only if a substantial field actually uses the dictionary.
+    if (own) {
+        bool dense=false;
+        record.value_spans([&](size_t,size_t a,size_t b) {
+            if (!dense && b-a>=4096 && b<=wire.size() && !p.sparse_matches(wire.substr(a,b-a)))
+                dense=true;
+        });
+        if (dense && check_expansion(p,record,bytes,wire,workers)) return bytes.size();
+    }
     Spelling result;
     result.prepare(p,record,text,caps,workers,0,wire);
     if (off>bytes.size() || result.total>bytes.size()-off)

@@ -302,6 +302,7 @@ public:
         return sizeof(trie.pairs)+sizeof(trie.base)+sizeof(Trie::Pair)*trie.links.size();
     }
     const vector<Id>& widths() const {return length;}
+    bool sparse_matches(Bytes s) const {return trie.sparse_trace(s);}
     Trace trace(Bytes s) const {
         return trie.sparse_trace(s) ? path<true,false,false,true>(s) : path<true,false,false>(s);
     }
@@ -439,8 +440,8 @@ public:
     }
 };
 
-#include "piece_batches.h"
 #include "piece_actions.h"
+#include "piece_batches.h"
 #ifdef CCC_MESH
 #include "piece_mesh.h"
 #endif
@@ -551,6 +552,11 @@ PYBIND11_MODULE(_reference_pieces,m) {
             py::gil_scoped_release unlock;
             const auto& a=p.frontier();
             return std::make_pair(a.table.size(),a.uncached);
+        })
+        .def("compile_check",[](const Pieces& p){
+            py::gil_scoped_release unlock;
+            const auto& q=p.actions().verifier();
+            return std::make_tuple(q.group.size(),q.count,q.rounds,q.links.size()*sizeof(CheckRows::State));
         })
         .def("actions",[](const Pieces& p,U n,uint8_t lo,uint8_t hi) {
             if (lo>hi) throw invalid_argument("empty byte alphabet");

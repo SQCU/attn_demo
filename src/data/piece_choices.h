@@ -45,6 +45,8 @@ struct ShapeChoices {
     vector<Id> pending;
 };
 
+#include "piece_check.h"
+
 struct ActionStore {
     struct Once {
         std::once_flag built;
@@ -58,6 +60,13 @@ struct ActionStore {
     std::map<Key,std::shared_ptr<const ShapeChoices>> shapes;
     std::array<unsigned,257> unused{};
     std::array<vector<Id>,256> starts;
+    std::once_flag minimized;
+    std::unique_ptr<CheckRows> checks;
+
+    const CheckRows& verifier() {
+        std::call_once(minimized,[&]{ checks=std::make_unique<CheckRows>(pieces,machine,starts); });
+        return *checks;
+    }
 
     explicit ActionStore(const Pieces& p)
         : pieces(p),machine(p.frontier()),spelling(machine.table.size()) {
