@@ -103,6 +103,44 @@ Storage pin(py::buffer data) {
   return {};
 }
 
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+// One 2 KiB table for each native byte tap. Fill positions belong
+// only to the store overlap, never to the logical set of witnesses.
+constexpr auto selects=[] {
+  std::array<std::array<uint8_t,8>,256> table{};
+  for (unsigned i=0;i<table.size();++i) {
+    unsigned j=0;
+    for (unsigned bits=i;bits;bits&=bits-1)
+      table[i][j++]=uint8_t(std::countr_zero(bits));
+  }
+  return table;
+}();
+
+inline void collect_word(uint8_t* dest,const uint8_t* x,const uint8_t* prior,uint64_t bits) {
+  auto input=vld1q_u8_x4(x);
+  if (prior) {
+    auto inherited=vld1q_u8_x4(prior);
+    for (unsigned i=0;i<4;++i) input.val[i]=veorq_u8(input.val[i],inherited.val[i]);
+  }
+  if (bits==UINT64_MAX) {
+    vst1q_u8_x4(dest,input);
+    return;
+  }
+  // The count consumed before each write is at most 8 per previous
+  // block. All eight stores fit inside the caller's 64-byte window.
+  auto take=[&](uint8x8_t values,uint8_t set) {
+    auto indices=vld1_u8(selects[set].data());
+    vst1_u8(dest,vtbl1_u8(values,indices));
+    dest+=std::popcount(set);
+  };
+#pragma clang loop unroll(full)
+  for (unsigned i=0;i<4;++i) {
+    take(vget_low_u8(input.val[i]),uint8_t(bits>>(16*i)));
+    take(vget_high_u8(input.val[i]),uint8_t(bits>>(16*i+8)));
+  }
+}
+#endif
+
 // A byte inherits the previous byte in its lane, or zero for a plain
 // byte field and the first snapshot. The exception list alone is sparse.
 Rows byte_source(std::span<const uint8_t> x,size_t stride,const Storage& owner) {
@@ -135,19 +173,20 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride,const Storage& owner) 
         col.slices.push_back({uint32_t(base+std::countr_zero(heads)),uint32_t(offset)});
         heads&=heads-1;
       }
+      if (!w.bits) return;
+      if (col.values.size()-at<64) col.values.resize(std::max(at+64,col.values.size()*2));
+      auto* dest=reinterpret_cast<uint8_t*>(col.values.data())+at;
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+      if (width==64 && w.count>=8) {
+        collect_word(dest,x.data()+base,stride && base>=stride ? x.data()+base-stride : nullptr,w.bits);
+        return;
+      }
+#endif
+      for (auto set=w.bits;set;set&=set-1)
+        *dest++=uint8_t(delta(base+std::countr_zero(set)));
     });
   if (!total) return r;
   col.values.resize(total);
-  col.each([&](size_t start,size_t at,size_t count) {
-    auto* dest=col.values.data()+at;
-    if (count==1) *dest=char(delta(start));
-    else if (!stride) std::memcpy(dest,x.data()+start,count);
-    else {
-      size_t i=0;
-      for (;i<count && start+i<stride;++i) dest[i]=char(x[start+i]);
-      for (;i<count;++i) dest[i]=char(x[start+i]^x[start+i-stride]);
-    }
-  });
   a.take(std::move(col));
   return r;
 }
