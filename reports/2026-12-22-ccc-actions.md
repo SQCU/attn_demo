@@ -1,5 +1,10 @@
 # What reaches the tokenizer, what is omitted, and what did it cost?
 
+For the source bytes needed per second at a given model budget, use the
+[CCC MinGram capacity calculation](2026-12-22-ccc-throughput.md).
+It uses a standalone native reader. The Python measurement adapters below
+belong to the earlier ingress and tokenizer comparisons.
+
 22 December 2026 · [Interactive record](../cmux-assets/main/closure-atlas/ccc/actions/index.html) · [Wire and decisions](../docs/metadata-dictionary-actions.md) · [Bricken and omission](../docs/metadata-virtual-insertion.md) · [Source requirements](../docs/metadata-access-SPEC.md#q35--separate-ingress-from-tokenization)
 
 The physical source, the canonical serialization and its spelling in a vocabulary

@@ -328,7 +328,7 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
         "\tsource_bytes_update\tsource_bytes_s\tsupply_bytes_s\tmin_supply_bytes_s\theadroom"
         "\tmin_headroom\tengines_parity\tpeak_tflops_parity\tmax_input_B_target\ttoken_bytes_s"
         "\tids_and_scopes_bytes_s\tpasses_horizon\tactive_at_parity\tmin_windows_slowest"
-        "\tuseful_targets_s");
+        "\tuseful_targets_s\tsource_ms_update\tslowest_source_ms_update");
     auto clock=output("deadlines","name\tkind\troute\tphase\ttrial\tcontexts_per_request\titerations"
         "\tgroups\tstarter_ms\tmin_lead_ms\tlead_group\tmin_slots\tone_slot_late\tone_slot_worst_ms"
         "\ttrace_passes\tfinite_horizon_bytes\tmin_slots_late\tless_one_late\tsteady"
@@ -364,7 +364,8 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
                    <<'\t'<<double(sizeof(Word)*stride(m.length))*avg.targets_s/m.length
                    <<'\t'<<double(all)/service.targets<<'\t'<<m.active*avg.source_engines
                    <<'\t'<<full.front().windows_for(longest*avg.targets_s,m.length)
-                   <<'\t'<<service.targets_s()<<'\n';
+                   <<'\t'<<service.targets_s()<<'\t'<<m.batch()*1000./service.targets_s()
+                   <<'\t'<<m.batch()*1000./slow.targets_s()<<'\n';
                 if (mode=="drain" && phase!="backward") {
                     // Bound partial reuse with the measured cost of actually
                     // consuming the entire tape, including the final residue.

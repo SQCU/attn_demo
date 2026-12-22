@@ -31,7 +31,7 @@ struct Model {
 };
 
 // Use sums over the same documents. A completed tape of N IDs supplies
-// N-1 next-ID targets. A randomly selected window supplies T targets.
+// N-1 next-ID targets. Each sampled window supplies its observed width.
 struct Supply {
     uint64_t bytes,targets;
     double seconds;
@@ -139,6 +139,8 @@ struct Schedule {
     }
     // Start producer "lead" seconds early. Slot k can be reserved only
     // after the consumer takes the preceding group that occupied it.
+    // Subtract the cumulative unthrottled ready time from both sides of
+    // the recurrence. Only the maximum offset has to be carried forward.
     // Return the count and maximum lateness relative to ideal deadlines.
     std::pair<uint64_t,double> miss(size_t slots,bool stop=false) const {
         double offset=-lead,delay=0;
