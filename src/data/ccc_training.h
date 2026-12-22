@@ -1,0 +1,49 @@
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace ccc {
+using Count=uint64_t;
+using Word=uint16_t;
+using Words=std::vector<Word>;
+using Files=std::vector<std::string>;
+Count clock_ns();
+std::string digest(const void* p,size_t n);
+constexpr size_t stride(size_t predictions) {return 2*predictions+1;}
+
+struct Receipt {
+    Count offered=0,loaded=0,started=0,parsed=0,canonical=0,spelled=0,selected=0,finished=0;
+    Count bytes=0,wire=0,ids=0,controls=0,motion=0,motion_targets=0,first=0,targets=0;
+    std::string source,original,hash;
+};
+struct Request {
+    size_t source,document;
+    Count seed;
+    std::span<Word> window;
+    Receipt* receipt=nullptr;
+    // One-based explicit start, or zero for a seeded draw.
+    Count begin=0;
+};
+enum class Route {audit,resident,stream,load};
+struct FileSet {
+    std::string kind,manifest,source;
+};
+class Service {
+    struct Engine;
+    std::unique_ptr<Engine> engine;
+public:
+    Service(const std::vector<FileSet>& sets,const std::string& vocabulary,
+            unsigned lanes,unsigned capacity,bool keep_resident=false);
+    ~Service();
+    size_t size(size_t source) const;
+    size_t vocabulary() const;
+    const std::string& name(size_t source,size_t document) const;
+    // Caller owns a slot until it publishes. A successful take returns
+    // ownership to the caller. Different slots never share a lifetime.
+    void submit(unsigned slot,Request request,Route route);
+    bool take(unsigned slot);
+};
+} // namespace ccc

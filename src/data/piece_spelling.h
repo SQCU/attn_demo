@@ -3,7 +3,7 @@
 // to identify these jobs.
 struct SegmentJob {
     Bytes input;
-    size_t offset=0;
+    size_t offset=0,owner=enclosure::Cursor::none;
     bool controls, marked;
     vector<Id> ids;
     Trace trace;
@@ -69,7 +69,9 @@ struct Spelling {
                 cut(bytes.substr(a<first ? std::min(bytes.size(),first-a) : 0),true);
             else {
                 if (first>a) throw invalid_argument("prefix includes a body value");
+                const auto first_job=jobs.size();
                 cut(bytes,false,std::binary_search(text.begin(),text.end(),j));
+                for (size_t k=first_job;k<jobs.size();++k) jobs[k].owner=j;
             }
         });
     }

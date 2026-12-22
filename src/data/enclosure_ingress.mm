@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include "enclosure_source.h"
+#include "enclosure_file.h"
 
 namespace py=pybind11;
 namespace {
@@ -108,33 +109,15 @@ struct Slab : enclosure::ImmutableSource {
 };
 using Source=std::shared_ptr<Slab>;
 
-struct FileInput {
+struct FileInput : enclosure::MetalFile {
     std::shared_ptr<Pages> pages;
-    id<MTLDevice> device=nil;
-    id<MTLIOFileHandle> file=nil;
-    id<MTLIOCommandQueue> queue=nil;
-
-    FileInput(const std::string& path,U cache):pages(std::make_shared<Pages>(cache)) {
-        @autoreleasepool {
-            device=MTLCreateSystemDefaultDevice();
-            if (!device) throw std::runtime_error("Metal device unavailable");
-            NSError* error=nil;
-            auto location=[NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
-            file=[device newIOFileHandleWithURL:location error:&error];
-            if (!file) throw std::runtime_error(error.localizedDescription.UTF8String);
-            auto desc=[MTLIOCommandQueueDescriptor new];
-            desc.type=MTLIOCommandQueueTypeConcurrent;
-            desc.priority=MTLIOPriorityHigh;
-            queue=[device newIOCommandQueueWithDescriptor:desc error:&error];
-            if (!queue) throw std::runtime_error(error.localizedDescription.UTF8String);
-        }
-    }
+    FileInput(const std::string& path,U cache)
+       : MetalFile(path),pages(std::make_shared<Pages>(cache)) {}
 
     Source submit(U start,U size,MTLIOCommandBufferHandler notify=nil) const {
         @autoreleasepool {
             auto output=std::make_shared<Slab>(device,size,pages);
-            auto cmd=[queue commandBuffer];
-            [cmd loadBuffer:output->memory offset:0 size:size sourceHandle:file sourceHandleOffset:start];
+            auto cmd=command(output->memory,start,size);
             output->pending=cmd;
             if (notify) [cmd addCompletedHandler:notify];
             [cmd commit];
