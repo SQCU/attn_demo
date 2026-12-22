@@ -1,5 +1,6 @@
 // Native CCC decoder measurements over one M6 tensor grid.
 #include "ccc_decoder.h"
+#include "ccc_exchange.h"
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -18,12 +19,14 @@ using Path=std::filesystem::path;
 struct Run {
     Config cfg;
     std::string home,folder,mode,kind;
-    int rank,count,start;
+    int rank,count,start,base,length;
 
     Run(int argc,char** argv) {
         if (argc!=13) throw std::invalid_argument(
             "ccc_train config work links rank output mode contexts length layers count source start");
         cfg=configure(argv[1]);
+        base=cfg.contexts;
+        length=cfg.length;
         home=argv[2];
         rank=std::stoi(argv[4]);
         folder=argv[5];
@@ -156,6 +159,96 @@ void measure(const Run& run,const Grid& grid,const Decoder& net,const Arrays& p,
         for (size_t j=0;j<archive.files.size();++j)
             one((s+j)%archive.files.size(),s,false);
 }
+
+struct Step {
+    Count entered=0,credit=0,ready=0,published=0,encoded=0,queued=0;
+    Arrays result;
+};
+// No scalar pulls, checkpoint writes, logging, global alignments or
+// explicit GPU synchronizations in the window. MLX can apply backpressure
+// inside async_eval. Report its full elapsed host cost separately.
+void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int base) {
+    auto& c=run.cfg;
+    int n=c.contexts/grid.rows(),steps=run.count*c.accumulation;
+    ccc::Feed feed(c,grid.links,grid.row,run.home,steps,base,run.mode=="successive");
+    std::vector<Step> log(steps);
+    const size_t frame=n*stride(c.length);
+    Words samples(frame*steps);
+    Arrays bucket;
+    mx::reset_peak_memory();
+    auto before=transport(grid.features).metrics(),replica=transport(grid.replicas).metrics();
+    const auto start=clock_ns();
+    feed.start();
+    for (int i=0;i<steps;++i) {
+        auto& r=log[i];
+        r.entered=clock_ns();
+        if (i>=c.ahead)
+            while (!log[i-c.ahead].result.back().is_available()) ccc::relax();
+        r.credit=clock_ns();
+        auto& record=feed.get(i);
+        r.ready=clock_ns();
+        r.published=record.published;
+        std::copy_n(record.data.data(),frame,samples.data()+frame*i);
+        Batch b(record.data,n,c.length);
+        feed.release(i);
+        auto [value,grads]=net.backward(b,p);
+        if (c.accumulation>1) {
+            if (bucket.empty()) bucket=std::move(grads);
+            else for (size_t k=0;k<grads.size();++k)
+                bucket[k]=bf(fp(bucket[k])+fp(grads[k]));
+        }
+        Arrays work;
+        if ((i+1)%c.accumulation==0) {
+            if (c.accumulation>1) {
+                grads.clear();
+                for (auto& g:bucket) grads.push_back(bf(fp(g)/float(c.accumulation)));
+                bucket.clear();
+            }
+            auto avg=net.average(grads);
+            auto next=net.update(p,avg,c.eta);
+            auto head=mx::sum(mx::square(fp(next.back())-fp(p.back())));
+            r.result={value[0],net.power(grads),net.power(avg),head};
+            p=std::move(next);
+            work=p;
+        } else {
+            r.result={value[0]};
+            work=bucket;
+        }
+        work.insert(work.end(),r.result.begin(),r.result.end());
+        r.encoded=clock_ns();
+        mx::async_eval(std::move(work));
+        r.queued=clock_ns();
+    }
+    Arrays pending=p;
+    for (auto& r:log) pending.insert(pending.end(),r.result.begin(),r.result.end());
+    mx::eval(std::move(pending));
+    const auto end=clock_ns();
+    auto peak=mx::get_peak_memory(),memory=rss();
+    auto after=transport(grid.features).metrics(),replicas=transport(grid.replicas).metrics();
+    feed.finish(run.file(".inputs.tsv"));
+    std::ofstream out(run.file(".tsv"));
+    out<<"rank\trow\tcolumn\tmode\titeration\tupdate\tcontexts\tlength\tlayers\tparameters\t"
+          "credit_ns\tinput_ns\tslack_ns\tencode_ns\tsubmit_ns\telapsed_ns\t"
+          "ce\tlocal2\tmean2\thead_delta2\twall_ns\ttp_ns\ttp_bytes\tdp_ns\tdp_bytes\tpeak\trss\tsha256\n"
+       <<std::setprecision(10);
+    for (int i=0;i<steps;++i) {
+        auto& a=log[i];
+        auto metric=[&](size_t k){return k<a.result.size()?a.result[k].item<float>():0.f;};
+        out<<grid.rank<<'\t'<<grid.row<<'\t'<<grid.column()<<'\t'<<run.mode<<'\t'
+           <<i<<'\t'<<(i+1)/c.accumulation<<'\t'<<c.contexts<<'\t'<<c.length<<'\t'
+           <<c.model.depth<<'\t'<<net.parameters()<<'\t'<<a.credit-a.entered<<'\t'
+           <<(a.published>a.credit?a.published-a.credit:0)<<'\t'
+           <<(a.credit>a.published?a.credit-a.published:0)<<'\t'<<a.encoded-a.ready<<'\t'
+           <<a.queued-a.encoded<<'\t'<<a.queued-start<<'\t'<<metric(0)<<'\t'<<metric(1)
+           <<'\t'<<metric(2)<<'\t'<<metric(3)<<'\t'<<end-start<<'\t'<<after[2]-before[2]
+           <<'\t'<<after[1]-before[1]<<'\t'<<replicas[2]-replica[2]<<'\t'
+           <<replicas[1]-replica[1]<<'\t'<<peak<<'\t'<<memory<<'\t'
+           <<sha(std::span<const Word>(samples).subspan(frame*i,frame))<<'\n';
+    }
+    std::cout<<steps<<" physical batches "<<run.count<<" optimizer steps "<<(end-start)*1e-9
+             <<" s, loss "<<log.front().result[0].item<float>()<<" -> "
+             <<log.back().result[0].item<float>()<<", peak "<<peak<<std::endl;
+}
 } // namespace
 
 int main(int argc,char** argv) try {
@@ -166,7 +259,9 @@ int main(int argc,char** argv) try {
     auto p=net.initialize();
     std::cout<<"rank "<<run.rank<<" row "<<grid.row<<" shard "<<grid.column()<<" parameters "
              <<net.parameters()<<" memory "<<mx::get_active_memory()<<std::endl;
-    measure(run,grid,net,p,configure(argv[1]).length);
+    if (run.mode=="fresh" || run.mode=="successive")
+        continuous(run,grid,net,std::move(p),run.base);
+    else measure(run,grid,net,p,run.length);
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<std::endl;
