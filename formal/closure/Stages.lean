@@ -85,7 +85,6 @@ theorem admitted_flags : legalStages flags 0 presence := by
 
 theorem admitted_instructions : legalStages ports 0 rows := by
   simp [ports,rows,instructions,legalStages,ready,Inside,allowed,legal]
-  constructor <;> rintro a b (⟨_,rfl⟩|⟨_,rfl⟩) <;> decide
 
 private theorem small {n : Nat} (h : n < 128) : digits n = [n] := by
   rw [digits]
