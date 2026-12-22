@@ -11,9 +11,9 @@ or schedule implementation work.
 ## Where to resume
 
 [Q36 · Batch supply and critical batch size](../reports/2026-12-22-ccc-throughput.md)
-joins the MinGram tape, a sampled context and the decoder by their byte
-digests. It separates the rate of complete publications, the cost of
-one draw per publication and the number of draws per optimizer step.
+derives the required source bytes per second from a counterfactual compute
+budget, a normalized context and measured CCC MinGram yields. It separates
+the average rate from the input reserve needed at each batch deadline.
 
 [Q34 · Deletion before allocation](metadata-virtual-insertion.md) connects the
 rules of unary logic to a streaming implementation. It follows a literal

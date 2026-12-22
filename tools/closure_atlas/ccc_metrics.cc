@@ -1,5 +1,4 @@
-// Offline joins, uncertainty estimates and the supply side of the curve.
-// The processes producing the observations do none of this work.
+// Offline byte, ID, window and target receipts from the native source.
 #include <cstring>
 #include <zlib.h>
 #include <algorithm>
@@ -15,8 +14,6 @@
 #include <sstream>
 #include <vector>
 #include "ccc_training.h"
-#include "ccc_config.h"
-#include "ccc_capacity.h"
 
 namespace {
 using namespace std;
@@ -97,9 +94,7 @@ struct Tape {
         return sha(result.data(),result.size());
     }
 };
-using Archive=map<string,Tape>;
-Archive supply() {
-    Archive archive;
+void supply() {
     auto audit=output("lineage","kind\tdocs\tinput_bytes\tcl3_bytes\tids\tcontrols\tmotion_values\tmotion_targets"
         "\tmatched_sources\tmatched_tapes\texact_inverse\tmatched_windows\tmatched_batches\tbatch_total");
     auto deliveries=output("deliveries","kind\ttrial\tdocs\ttargets\trecovered\tchecksums\twall_ms\tcores\tscope_crc_sum");
@@ -107,7 +102,7 @@ Archive supply() {
         "\tstream_docs_s\tstream_Mids_s\tresident_docs_s\tingress_ms\tcores\tfull_windows_per_doc\tamortized_ms"
         "\twindow_docs_s\tconsume_Mtargets_s\tconsumed_ms\tmin_window_ms\tmax_window_ms\tbaseline_mean_ms");
     for (auto& k:media) {
-        Tape& a=archive[k];
+        Tape a;
         auto packed=read("native/"+k+".windows.gz");
         a.w.resize(packed.size()/sizeof(Word));
         memcpy(a.w.data(),packed.data(),packed.size());
@@ -191,361 +186,16 @@ Archive supply() {
                <<quantile(s.service,0)<<'\t'<<quantile(s.service,1)<<'\t'<<mean(previous[c])<<'\n';
         }
     }
-    return archive;
 }
 
 
-using Group=vector<Row>;
-double maximum(const Group& g,const string& key) {
-    double v=0;
-    for (auto& r:g) v=max(v,val(r,key));
-    return v;
-}
-double total(const Group& g,const string& key) {
-    double v=0;
-    for (auto& r:g) v+=val(r,key);
-    return v;
-}
-double spread(const Group& g,const string& key) {
-    map<int,Series> by;
-    double d=0;
-    for (auto& r:g) by[val(r,"row")].push_back(val(r,key));
-    for (auto& [_,a]:by) d=max(d,*max_element(a.begin(),a.end())-*min_element(a.begin(),a.end()));
-    return d;
-}
-struct Estimate {
-    double S,G;
-    double ratio() const {return G>0 ? S/G : INFINITY;}
-};
-Estimate noise(const Group& ranks) {
-    auto& sample=ranks.at(0);
-    double B=val(sample,"contexts"),b=B/3;
-    double A=total(ranks,"local2")/3,C=total(ranks,"mean2")/3;
-    return {(A-C)/(1/b-1/B),(B*C-b*A)/(B-b)};
-}
-struct Stat {
-    Series p,f,b,fb,loss,graph,noise,transmitted;
-    std::set<int> samples;
-    vector<Estimate> pair;
-    double peak=0,delta=0,parameters=0;
-    int same=0,compared=0;
-};
-using Key=tuple<string,int,int,int,string>;
-struct Bootstrap {
-    mt19937_64 rng{20261222};
-    template<class F> Series draw(size_t n,F f) {
-        uniform_int_distribution<size_t> pick(0,n-1);
-        vector<size_t> index(n);
-        Series samples(4096);
-        for (auto& result:samples) {
-            for (auto& j:index) j=pick(rng);
-            result=f(index);
-        }
-        return samples;
-    }
-    Series means(const Series& x) {
-        return draw(x.size(),[&](auto& ix) {
-            double sum=0;
-            for (auto i:ix) sum+=x[i];
-            return sum/ix.size();
-        });
-    }
-    Series ratios(const vector<Estimate>& x) {
-        return draw(x.size(),[&](auto& ix) {
-            Estimate e{};
-            for (auto i:ix) {e.S+=x[i].S;e.G+=x[i].G;}
-            return e.ratio();
-        });
-    }
-};
-void phases(const Archive& a,const vector<path>& runs) {
-    map<Key,Stat> stats;
-    auto samples=output("observations","run\tkind\tsample\tcontexts\tlength\tlayers\tprefill_ms\tgraph_ms"
-        "\tforward_ms\tbackward_ms\tforward_backward_ms\tce\tlocal2\tmean2\tS\tG2\tmax_ce_diff\tmatched\tranks\ttp_sent_mean");
-    for (auto& folder:runs) {
-        map<pair<string,int>,Group> batches;
-        for (int i=0;i<12;++i)
-            rows(folder/(to_string(i)+".tsv"),[&](Row r){
-                int j=val(r,"sample");
-                if (j>=0) batches[{r.at("kind"),j}].push_back(r);
-            });
-        for (auto& [key,g]:batches) {
-            auto& x=g.at(0);
-            auto& [k,j]=key;
-            int n=val(x,"contexts"),t=val(x,"length"),depth=val(x,"layers");
-            string mode=x.at("mode");
-            const bool gradients=mode=="noise";
-            const auto label=folder.filename().string();
-            if (label=="phase-12x1024x4") mode="tree";
-            if (label=="trees12" || label=="cycle12") mode=label;
-            if (label.starts_with("post-noise-")) mode=label;
-            auto& m=stats[{mode,n,t,depth,k}];
-            m.samples.insert(j);
-            string sig;
-            if (gradients) {
-                bool mixed=k=="mixed";
-                size_t pos=find(media.begin(),media.end(),k)-media.begin();
-                mt19937_64 rng(20261222+(mixed?0x100000000ULL+j:j*media.size()+pos));
-                uniform_int_distribution<size_t> origin(0,media.size()-1);
-                Words sample;
-                for (int i=0;i<n;++i) {
-                    auto& source=a.at(mixed?media[origin(rng)]:k);
-                    uniform_int_distribution<int> draw(skip,int(source.audit.size())-1);
-                    auto* w=source.doc(draw(rng));
-                    sample.insert(sample.end(),w,w+t+1);
-                    sample.insert(sample.end(),w+length+1,w+length+1+t);
-                }
-                sig=sha(sample.data(),sample.size());
-            } else sig=a.at(k).signature(j,n,t);
-            int agrees=0;
-            double fb=0;
-            for (auto& r:g) {
-                agrees+=sig==r.at("sha256");
-                fb=max(fb,val(r,"forward_ns")+val(r,"backward_ns")+val(r,"graph_ns"));
-            }
-            m.same+=agrees==12;
-            m.compared++;
-            m.parameters=val(x,"parameters");
-            m.peak=max(m.peak,maximum(g,"peak"));
-            m.delta=max(m.delta,spread(g,"ce"));
-            m.p.push_back(maximum(g,"prefill_ns")*1e-6);
-            m.f.push_back(maximum(g,"forward_ns")*1e-6);
-            m.b.push_back(maximum(g,"backward_ns")*1e-6);
-            m.graph.push_back(maximum(g,"graph_ns")*1e-6);
-            m.fb.push_back(fb*1e-6);
-            m.loss.push_back(total(g,"ce")/g.size());
-            m.transmitted.push_back(x.contains("tp_sent")?total(g,"tp_sent")/g.size():NAN);
-            auto e=noise(g);
-            if (gradients) {
-                m.pair.push_back(e);
-                m.noise.push_back(maximum(g,"noise_ns")*1e-6);
-            }
-            samples<<folder.filename().string()<<'\t'<<k<<'\t'<<j<<'\t'<<n<<'\t'<<t<<'\t'<<depth<<'\t'
-                <<m.p.back()<<'\t'<<m.graph.back()<<'\t'<<m.f.back()<<'\t'<<m.b.back()<<'\t'
-                <<m.fb.back()<<'\t'<<m.loss.back()<<'\t'<<total(g,"local2")/3<<'\t'<<total(g,"mean2")/3
-                <<'\t'<<e.S<<'\t'<<e.G<<'\t'<<spread(g,"ce")<<'\t'<<agrees<<'\t'<<g.size()
-                <<'\t'<<m.transmitted.back()<<'\n';
-        }
-    }
-    auto out=output("phases","mode\tcontexts\tlength\tlayers\tparameters\tkind\ttrials\tmatched"
-        "\tprefill_ms\tprefill_low\tprefill_high\tgraph_ms\tforward_ms\tbackward_ms\ttrain_ms"
-        "\ttrain_low\ttrain_high\tce\tmax_ce_diff\tpeak_bytes\tmatched_fresh_ms\twindow_prefill_ratio\ttp_sent_mean");
-    auto gns=output("noise","kind\tcontexts\tlength\tlayers\tgroups\tS\tG2\tBsimple"
-        "\tlo\tupper\tpredictions\tlo_predictions\tupper_predictions\tadjoint_reduce_ms\tmean_positive_fraction\tmatched\tstage");
-    Bootstrap b;
-    for (auto& [key,s]:stats) {
-        auto& [mode,n,t,l,k]=key;
-        if (!s.pair.empty()) {
-            Estimate sum{};
-            for (auto e:s.pair) {sum.S+=e.S;sum.G+=e.G;}
-            auto x=b.ratios(s.pair);
-            double low=quantile(x,.025),high=quantile(x,.975);
-            gns<<k<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.pair.size()<<'\t'
-               <<sum.S/s.pair.size()<<'\t'<<sum.G/s.pair.size()<<'\t'<<sum.ratio()<<'\t'
-               <<low<<'\t'<<high<<'\t'<<sum.ratio()*t<<'\t'<<low*t<<'\t'<<high*t<<'\t'
-               <<mean(s.noise)<<'\t'<<double(count_if(x.begin(),x.end(),[](double v){return isfinite(v);}))/x.size()<<'\t'<<s.same
-               <<'\t'<<(mode=="noise"?"initial":mode)<<'\n';
-        } else {
-            auto u=b.means(s.p),v=b.means(s.fb);
-            auto& m=a.at(k).ms.at(n);
-            size_t per=(a.at(k).audit.size()-skip)/n;
-            Series matched;
-            for (size_t j=0;j<m.service.size();++j)
-                if (s.samples.contains(int(j%per))) matched.push_back(m.service[j]);
-            out<<mode<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.parameters<<'\t'<<k<<'\t'
-               <<s.p.size()<<'\t'<<s.same<<'\t'<<mean(s.p)<<'\t'<<quantile(u,.025)<<'\t'<<quantile(u,.975)
-               <<'\t'<<mean(s.graph)<<'\t'<<mean(s.f)<<'\t'<<mean(s.b)<<'\t'<<mean(s.fb)
-               <<'\t'<<quantile(v,.025)<<'\t'<<quantile(v,.975)<<'\t'<<mean(s.loss)<<'\t'<<s.delta
-               <<'\t'<<s.peak<<'\t'<<mean(matched)<<'\t'<<mean(s.p)/mean(matched)<<'\t'<<mean(s.transmitted)<<'\n';
-        }
-    }
-}
-
-
-void streams(const Archive& a,const vector<path>& runs) {
-    auto out=output("streams","run\tsteps\tcontexts\tlength\tupdates\tobservations\tposted\tsource_bytes\tproduced_ids\t"
-       "selected_targets\tmatched_rows\tcompared_rows\twithin_row_ce_diff\tmax_head_delta_diff\t"
-       "initial_delay_ms\tlater_wait_ms\tlate_frames\tmedian_slack_ms\twall_ms\tms_per_step\tpredictions_s\t"
-       "host_submit_pct\tcredit_pct\tfirst_ce\tlast_ce\tfirst_10_mean\tlast_10_mean\tpeak_bytes\t"
-       "max_tp_ms\tmax_dp_ms\tmax_shared_ms\tmin_head_delta2\tmax_head_delta2");
-    auto step=output("steps","run\tstep\tmean_ce\tmax_ce_delta\tmin_head_delta2\tmax_head_delta2\tmax_input_ms"
-        "\tmin_slack_ms\tmax_credit_ms\tmax_encode_ms\tmax_submit_ms\telapsed_ms\tlocal2\tmean2\tS\tG2");
-    for (auto& f:runs) {
-        map<int,Group> batch;
-        map<int,Row> requests;
-        size_t raw=0,ids=0,targets=0,posted=0;
-        for (int i=0;i<12;++i) {
-            rows(f/(to_string(i)+".tsv"),[&](Row r){
-                batch[int(val(r,"iteration"))].push_back(r);
-            });
-            rows(f/(to_string(i)+".inputs.tsv"),[&](Row r){
-                requests[int(val(r,"ordinal"))]=r;
-                raw+=val(r,"bytes");
-                ids+=val(r,"ids");
-                targets+=val(r,"targets");
-                posted+=val(r,"bytes")>0;
-            });
-        }
-        string name=f.filename();
-        auto& z=batch.at(0);
-        auto& x=z.at(0);
-        int width=val(x,"contexts"),t=val(x,"length"),n=width/3;
-        double wall=maximum(z,"wall_ns");
-        int matches=0,compared=0,starved=0;
-        double later=0,delay=0,ce_gap=0,head_gap=0,total_submit=0,total_credit=0,max_h=0,min_h=INFINITY;
-        Series ce,slack;
-        for (auto& [i,g]:batch) {
-            double h=maximum(g,"head_delta2"),lo=h;
-            auto err=spread(g,"ce");
-            double ready=maximum(g,"input_ns"),earliest=INFINITY;
-            for (auto& r:g) {
-                double diff=val(r,"head_delta2");
-                lo=min(lo,diff);
-                total_submit+=val(r,"submit_ns");
-                total_credit+=val(r,"credit_ns");
-                earliest=min(earliest,val(r,"slack_ns"));
-                if (i) {
-                    slack.push_back(val(r,"slack_ns")*1e-6);
-                    starved+=val(r,"input_ns")>0;
-                }
-                if (x.at("mode")=="fresh") {
-                    int j=width*i+int(val(r,"row"))*n;
-                    Words w;
-                    bool same=true;
-                    for (int d=j;d<j+n;++d) {
-                        auto& obs=requests.at(d);
-                        auto& src=a.at(obs.at("kind"));
-                        int idx=val(obs,"doc");
-                        auto p=src.doc(idx);
-                        auto& ref=src.audit.at(idx);
-                        for (auto field:{"start","targets","motion_targets","ids","bytes"})
-                            same&=obs.at(field)==ref.at(field);
-                        w.insert(w.end(),p,p+t+1);
-                        w.insert(w.end(),p+length+1,p+length+1+t);
-                    }
-                    ++compared;
-                    matches+=same && sha(w.data(),w.size())==r.at("sha256");
-                }
-            }
-            if (!i) delay=ready;
-            else later+=ready;
-            ce_gap=max(ce_gap,err);
-            head_gap=max(head_gap,h-lo);
-            ce.push_back(total(g,"ce")/g.size());
-            max_h=max(max_h,h);
-            if (h>0) min_h=min(min_h,lo);
-            auto e=noise(g);
-            step<<name<<'\t'<<i<<'\t'<<ce.back()<<'\t'<<err<<'\t'<<lo<<'\t'<<h<<'\t'
-                <<ready*1e-6<<'\t'<<earliest*1e-6<<'\t'<<maximum(g,"credit_ns")*1e-6<<'\t'
-                <<maximum(g,"encode_ns")*1e-6<<'\t'<<maximum(g,"submit_ns")*1e-6<<'\t'
-                <<maximum(g,"elapsed_ns")*1e-6<<'\t'<<total(g,"local2")/3<<'\t'
-                <<total(g,"mean2")/3<<'\t'<<e.S<<'\t'<<e.G<<'\n';
-        }
-        size_t r=min<size_t>(10,ce.size());
-        auto first=mean(Series(ce.begin(),ce.begin()+r)),last=mean(Series(ce.end()-r,ce.end()));
-        out<<name<<'\t'<<batch.size()<<'\t'<<width<<'\t'<<t<<'\t'<<val(batch.rbegin()->second[0],"update")
-           <<'\t'<<requests.size()<<'\t'<<posted<<'\t'<<raw<<'\t'<<ids<<'\t'<<targets<<'\t'<<matches<<'\t'
-           <<compared<<'\t'<<ce_gap<<'\t'<<head_gap<<'\t'<<delay*1e-6<<'\t'<<later*1e-6<<'\t'<<starved
-           <<'\t'<<quantile(slack,.5)<<'\t'<<wall*1e-6<<'\t'<<wall/batch.size()*1e-6<<'\t'
-           <<targets*1e9/wall<<'\t'<<100*total_submit/total(z,"wall_ns")<<'\t'
-           <<100*total_credit/total(z,"wall_ns")<<'\t'<<ce.front()<<'\t'<<ce.back()<<'\t'<<first<<'\t'
-           <<last<<'\t'<<maximum(z,"peak")<<'\t'<<maximum(z,"tp_ns")*1e-6<<'\t'
-           <<maximum(z,"dp_ns")*1e-6<<'\t'<<(x.count("shared_ns")?maximum(z,"shared_ns")*1e-6:0)
-           <<'\t'<<min_h<<'\t'<<max_h<<'\n';
-    }
-}
-// Calibrate the portable service equation once per measured physical shape.
-// Per-source controls use the same decoder and layouts. Only the endpoint
-// shape has measured model phase times for every source.
-void capacity(const training::Config& cfg,const string& live,double readers,
-              double windows,int accumulation,double speed,double scale) {
-    using namespace ccc::capacity;
-    using Size=tuple<int,int,int>;
-    map<Size,map<string,Row>> times;
-    map<pair<int,string>,Row> supply;
-    map<string,double> targets;
-    rows("summary/lineage.tsv",[&](Row r){
-        targets[r.at("kind")]=val(r,"ids")/val(r,"docs")-1;
-    });
-    rows("summary/loader.tsv",[&](Row r){
-        supply[{int(val(r,"contexts")),r.at("kind")}]=r;
-    });
-    rows("summary/phases.tsv",[&](Row r){
-        if (r.at("mode")!="phase") return;
-        times[{int(val(r,"contexts")),int(val(r,"length")),int(val(r,"layers"))}][r.at("kind")]=r;
-    });
-    if (times.empty()) return;
-    double step=NAN;
-    rows("summary/streams.tsv",[&](Row r){
-        if (r.at("run")==live) step=val(r,"ms_per_step");
-    });
-    const auto& m=cfg.model;
-    double tail=NAN;
-    if (isfinite(step)) {
-        Series at;
-        for (auto& [_,r]:times.at({cfg.contexts,cfg.length,m.depth})) at.push_back(val(r,"train_ms"));
-        tail=max(0.,step-mean(at));
-    }
-    Shape anchor{cfg.contexts,cfg.length,m.depth,m.width,m.ff,m.vocabulary,m.embedding,m.rows};
-    auto out=output("capacity","kind\tcontexts\tlength\tlayers\tparameters\tclock_source\tprefill_ms"
-        "\ttrain_ms\ttail_ms\tfresh_ms\tp95_ms\tfresh_prefill_factor\tdata_ms\tdata_all_ms"
-        "\treaders_parity\tspeed_parity\tcritical_projection\taccumulate_to_projection\tbatch"
-        "\tbatch_efficiency\taccumulate_optimum\tstep_ms\tfull_overlap_ms\tprefill_TF\tproduct_1200_ms"
-        "\treaders_1200\tdata_all_1200_ratio\tdata_fraction\twindow_count\twindows_per_doc"
-        "\treader_count\tmodel_speed\tassumed_scale\ttrain_prefill_ratio");
-    for (auto& [size,by]:times) {
-        auto [c,t,l]=size;
-        Shape s{c,t,l,m.width,m.ff,m.vocabulary,m.embedding,m.rows};
-        auto projected=scale*projected_targets(s.parameters());
-        for (auto& k:media) {
-            auto& clock=by.contains(k)?by.at(k):by.at("text");
-            auto& src=supply.at({c,k});
-            auto n=targets.at(k);
-            ServiceTimes ms{val(src,"mean_ms"),1000./val(src,"window_docs_s"),
-                .001*n/val(src,"consume_Mtargets_s"),n,val(clock,"prefill_ms"),
-                val(clock,"train_ms"),tail*s.parameters()/anchor.parameters()};
-            Policy p{readers,clamp(windows,1.,n/t),accumulation,speed,projected};
-            auto x=evaluate(s,ms,p);
-            p.windows=n/t;
-            auto full=evaluate(s,ms,p);
-            double ideal=s.product_ms(1200.);
-            out<<k<<'\t'<<c<<'\t'<<t<<'\t'<<l<<'\t'<<fixed<<setprecision(0)<<s.parameters()
-               <<defaultfloat<<setprecision(11)<<'\t'<<clock.at("kind")<<'\t'<<x.prefill_ms<<'\t'
-               <<x.forward_backward_ms<<'\t'<<ms.update_tail_ms/speed<<'\t'<<ms.fresh_ms<<'\t'
-               <<val(src,"p95_ms")<<'\t'<<x.empty_queue_ratio<<'\t'<<x.data_ms<<'\t'<<full.data_ms
-               <<'\t'<<x.readers_at_parity<<'\t'<<x.model_speed_at_parity<<'\t'<<projected
-               <<'\t'<<ceil(projected/s.predictions())<<'\t'<<x.effective_batch<<'\t'<<x.batch_efficiency
-               <<'\t'<<x.accumulation_optimum<<'\t'<<x.step_ms<<'\t'<<x.full_overlap_ms
-               <<'\t'<<s.flops(true)*1e-12<<'\t'<<ideal<<'\t'<<x.data_ms*readers/ideal
-               <<'\t'<<full.data_ms/ideal<<'\t'<<x.data_ms/x.prefill_ms<<'\t'<<clamp(windows,1.,n/t)
-               <<'\t'<<n/t<<'\t'<<readers<<'\t'<<speed<<'\t'<<scale<<'\t'
-               <<x.forward_backward_ms/x.prefill_ms<<'\n';
-        }
-    }
-}
 
 }
 int main(int argc,char** argv) try {
-    if (argc!=4 && argc!=9) throw invalid_argument(
-        "ccc_metrics throughput-folder config live-run [readers windows accumulation speed critical-scale]");
-    auto cfg=training::configure(argv[2]);
+    if (argc!=2) throw invalid_argument("ccc_metrics throughput-folder");
     current_path(argv[1]);
     create_directories("summary");
-    auto archive=supply();
-    vector<path> live,model;
-    for (auto& f:directory_iterator("model")) if (f.is_directory()) {
-        auto k=f.path().filename().string();
-        if (exists(f.path()/"0.inputs.tsv")) live.push_back(f.path());
-        else if (k.starts_with("phase-") || k.starts_with("prefill-") || k.starts_with("noise-") ||
-                 k.starts_with("post-noise-") || k=="cycle12" || k=="trees12")
-            model.push_back(f.path());
-    }
-    sort(live.begin(),live.end());
-    sort(model.begin(),model.end());
-    phases(archive,model);
-    streams(archive,live);
-    if (argc==4) capacity(cfg,argv[3],1,1,1,1,1);
-    else capacity(cfg,argv[3],stod(argv[4]),stod(argv[5]),stoi(argv[6]),stod(argv[7]),stod(argv[8]));
+    supply();
 } catch (const exception& e) {
     cerr<<e.what()<<'\n';
     return 1;

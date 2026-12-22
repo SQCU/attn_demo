@@ -1,4 +1,0 @@
-{
-  "imports":[{"merge":"configs/ccc_m6.json"}],
-  "fabric":{"feature_cycle":true}
-}

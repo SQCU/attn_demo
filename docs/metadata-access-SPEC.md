@@ -316,3 +316,7 @@ measurements and conditional results independently.
 > everything required by 100 training iterations must therefore happen lockless, syncless, concurrently, and without recourse to a global serialization or global interpreter or interpreter lock
 
 > this should be no proble though since you have access to ~/mesh forr eference gcode
+
+> batch estimation here is about establishing an order of magnitude of how many tokens at some normalized context length are expected per training iteration, then using induction to determine the rate at which bytes must be tokenized to turn a dataset into training batches without pipeline bubbles in the counterfactual training process
+
+> running training isn ot required or part of this, as writing an inefficient trainer would mismeasure what is being described here

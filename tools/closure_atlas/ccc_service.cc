@@ -19,6 +19,7 @@ struct Series {
     std::vector<Receipt> rows;
     Words windows;
     std::ofstream log;
+    std::ofstream arrivals;
     std::vector<uint32_t> crc;
 
     Series(std::string name,std::string path,Service& pool,size_t width,size_t slots,
@@ -85,6 +86,12 @@ struct Series {
                 agrees+=r.ids_crc==crc.at(i);
                 scopes+=r.scope_crc;
             }
+            if (arrivals.is_open() && (route==Route::window || route==Route::drain))
+                arrivals<<label<<'\t'<<trial<<'\t'<<i<<'\t'<<r.bytes<<'\t'<<r.ids<<'\t'
+                        <<(route==Route::window?r.targets:r.recovered)<<'\t'
+                        <<r.offered-start<<'\t'<<r.loaded-start<<'\t'<<r.started-start<<'\t'
+                        <<r.parsed-start<<'\t'<<r.canonical-start<<'\t'<<r.spelled-start<<'\t'
+                        <<r.finished-start<<'\t'<<wall<<'\n';
             ids+=r.ids;bytes+=r.bytes;
             io+=r.loaded-r.offered;
             if (r.started) {
@@ -124,9 +131,23 @@ struct Series {
         out.write(reinterpret_cast<char*>(windows.data()),windows.size()*sizeof(Word));
         if (!out || !receipts) throw std::runtime_error("could not publish native contexts");
     }
-    void run(unsigned trials,const std::vector<size_t>& widths) {
+    void run(unsigned trials,const std::vector<size_t>& widths,bool trace) {
         audit();
         if (!trials) return;
+        if (trace) {
+            arrivals.open(folder+"/"+kind+"-arrivals.tsv");
+            arrivals<<"route\ttrial\tdoc\tbytes\tids\ttargets\toffered_ns\tloaded_ns\tstart_ns"
+                      "\tparsed_ns\tcanonical_ns\tspelled_ns\tready_ns\twall_ns\n";
+            for (unsigned trial=0;trial<trials;++trial) {
+                for (unsigned j=0;j<2;++j) {
+                    if ((j+trial)%2) measure(Route::window,"sample",trial,-1,0,n);
+                    else measure(Route::drain,"drain",trial,-1,0,n);
+                }
+                arrivals.flush();
+                log.flush();
+            }
+            return;
+        }
         measure(Route::load,"ingress",0,-1,0,n);
         for (unsigned trial=0;trial<trials;++trial) {
             measure(Route::drain,"drain",trial,-1,0,n);
@@ -149,17 +170,18 @@ struct Series {
 
 int main(int argc,char** argv) try {
     if (argc<12) throw std::invalid_argument(
-        "ccc_service kind manifest source dictionary folder lanes depth targets warm contexts repeats [widths...]");
+        "ccc_service kind manifest source dictionary folder lanes depth targets warm contexts repeats [widths... | --arrivals]");
     ccc::FileSet files{argv[1],argv[2],argv[3]};
     unsigned lanes=std::stoul(argv[6]),depth=std::stoul(argv[7]),trials=std::stoul(argv[11]);
     unsigned length=std::stoul(argv[8]),warm=std::stoul(argv[9]),count=std::stoul(argv[10]);
     std::vector<size_t> widths;
-    for (int i=12;i<argc;++i) widths.push_back(std::stoul(argv[i]));
+    bool trace=argc==13 && std::string_view(argv[12])=="--arrivals";
+    if (!trace) for (int i=12;i<argc;++i) widths.push_back(std::stoul(argv[i]));
     auto begin=ccc::clock_ns();
-    ccc::Service pool({files},argv[4],lanes,depth,trials>0);
+    ccc::Service pool({files},argv[4],lanes,depth,trials>0 && !trace);
     std::cout<<files.kind<<" start_ns "<<ccc::clock_ns()-begin<<" vocabulary "<<pool.vocabulary()<<std::endl;
     Series s(files.kind,argv[5],pool,lanes,depth,length,warm,count);
-    s.run(trials,widths);
+    s.run(trials,widths,trace);
     std::cout<<files.kind<<" done "<<s.n<<std::endl;
     return 0;
 } catch (const std::exception& e) {
