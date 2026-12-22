@@ -98,6 +98,21 @@ Rows byte_changes(py::buffer data, size_t stride) {
   return byte_source(x,stride);
 }
 
+// The parser has already committed the schedule, including the physical
+// permutation. Cross the interpreter boundary once for the whole chart.
+Sections byte_spans(py::buffer data,const Intervals& spans) {
+  auto b=data.request();
+  auto x=view<uint8_t>(b);
+  Unlock unlock;
+  Sections out;
+  out.reserve(spans.size());
+  for (auto [lo,hi]:spans) {
+    if (lo>hi || hi>x.size()) throw invalid_argument("range outside source");
+    out.push_back(byte_source(x.subspan(lo,hi-lo),0));
+  }
+  return out;
+}
+
 void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
   if (auto* col=r.entries.octets()) {
     size_t next=0;
@@ -128,6 +143,26 @@ py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {
   {
     Unlock unlock;
     restore_into(r,out,count,stride);
+  }
+  return result;
+}
+
+py::bytes restore_spans(const Sections& rows,const Index& sizes) {
+  if (rows.size()!=sizes.size()) throw invalid_argument("incomplete span layout");
+  size_t n=0;
+  for (auto k:sizes) {
+    if (k>PY_SSIZE_T_MAX-n) throw std::length_error("span layout exceeds buffer");
+    n+=k;
+  }
+  auto result=py::reinterpret_steal<py::bytes>(PyBytes_FromStringAndSize(nullptr,n));
+  if (!result) throw py::error_already_set();
+  auto dst=reinterpret_cast<uint8_t*>(PyBytes_AS_STRING(result.ptr()));
+  {
+    Unlock unlock;
+    for (size_t i=0;i<sizes.size();++i) {
+      restore_into(*rows[i],dst,sizes[i],0);
+      dst+=sizes[i];
+    }
   }
   return result;
 }
@@ -309,4 +344,6 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readonly("header_counts",&Session::header_counts);
   m.def("byte_changes",&byte_changes);
   m.def("restore_bytes",&restore_bytes);
+  m.def("byte_spans",&byte_spans);
+  m.def("restore_spans",&restore_spans);
 }

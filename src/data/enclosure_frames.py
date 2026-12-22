@@ -123,12 +123,9 @@ def parse_spans(data,kind,spans,*,fields=(),_on_declaration=None):
     doc = Description(kind,(_SPANS,positions.rstrip(b"\0")),fields,roots,())
     if _on_declaration is not None:
         _on_declaration(doc)
-    body = memoryview(data)
-    rows = []
-    for section in order(roots).sections:
-        span = spans[section.ordinal]
-        rows.append(native().byte_changes(body[span.first:span.stop],0))
-    return doc._replace(payload=tuple(rows))
+    logical = (spans[s.ordinal] for s in order(roots).sections)
+    ranges = [(s.first,s.stop) for s in logical]
+    return doc._replace(payload=tuple(native().byte_spans(data,ranges)))
 
 
 def restore_spans(doc):
@@ -150,5 +147,6 @@ def restore_spans(doc):
     for s,r in zip(doc.sections,doc.payload,strict=True):
         if s.product!=_span_root(s.family,s.shape[0],s.ordinal,s.product.requires):
             raise ValueError("expected an annotated byte section")
-        blocks[s.ordinal] = native().restore_bytes(r,s.shape[0],0)
-    return b"".join(blocks[i] for i in permutation)
+        blocks[s.ordinal] = r
+    return native().restore_spans([blocks[i] for i in permutation],
+                                  [doc.roots[i].axes[0].last for i in permutation])
