@@ -123,7 +123,11 @@ def main():
     cli.add_argument("--plans",nargs="+",required=True,help="requests x workers @ AIR channels")
     cli.add_argument("--rotate",type=int,default=0)
     cli.add_argument("--repeat",type=int,default=1)
+    cli.add_argument("--telemetry",type=Path,help="matching hardware observations from local Mesh")
     args = cli.parse_args()
+    if args.telemetry:
+        from .ccc_traffic import Traffic
+        counters = Traffic(args.telemetry)
     with (args.corpus/"sources.tsv").open() as f:
         source = list(DictReader(f,delimiter="\t"))
     paths = [args.corpus/r["file"] for r in source]
@@ -161,8 +165,12 @@ def main():
                     future.result()
                 for trial in range(args.repeat):
                     pos = (args.rotate+trial*257)%len(paths)
-                    values,rows = observe(pool,paths[pos:]+paths[:pos],args.kind)
                     key = (args.kind,leaf.method,plan,expand,trial)
+                    if args.telemetry:
+                        counters.begin()
+                    values,rows = observe(pool,paths[pos:]+paths[:pos],args.kind)
+                    if args.telemetry:
+                        counters.finish(key,values[12])
                     trace.writerows((*key,*r) for r in rows)
                     f.flush()
                     sink.writerow((*key,len(rows),distinct,minimum,*values))
