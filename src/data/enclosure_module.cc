@@ -6,6 +6,7 @@
 #include "enclosure_plane.h"
 #include "enclosure_neighborhoods.h"
 #include "enclosure_windows.h"
+#include "enclosure_spatial.h"
 
 namespace py = pybind11;
 using namespace enclosure;
@@ -293,6 +294,33 @@ PYBIND11_MODULE(_enclosure, m) {
       }
     });
 
+  m.def("constant_frames",[](py::buffer data,U size) {
+    auto b=data.request();
+    auto x=view<uint8_t>(b);
+    if (!size || size>x.size()) throw invalid_argument("missing frame");
+    Unlock unlock;
+    return !std::memcmp(x.data(),x.data()+size,x.size()-size);
+  });
+  m.def("spatial",[](py::buffer input,py::buffer field,U h,U w,U c,double unit) {
+    auto a=input.request(),b=field.request(true);
+    auto x=view<uint8_t>(a);
+    auto values=band_view(b);
+    if (x.empty() || x.size()!=values.size()) throw invalid_argument("image size");
+    Unlock unlock;
+    Spatial(h,w,c,x.size(),unit).apply<false>(static_cast<uint8_t*>(a.ptr),values);
+  });
+  m.def("image_bytes",[](py::buffer field,U h,U w,U c,double unit) {
+    auto b=field.request(true);
+    auto values=band_view(b);
+    if (values.empty()) return py::bytes("");
+    auto raw=PyBytes_FromStringAndSize(nullptr,values.size());
+    if (!raw) throw py::error_already_set();
+    auto result=py::reinterpret_steal<py::bytes>(raw);
+    auto pixels=reinterpret_cast<uint8_t*>(PyBytes_AS_STRING(raw));
+    Unlock unlock;
+    Spatial(h,w,c,values.size(),unit).apply<true>(pixels,values);
+    return result;
+  });
   m.def("constant_bytes",[](py::buffer bytes,uint8_t value) {
     auto b=bytes.request();
     auto raw=view<uint8_t>(b);

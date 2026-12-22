@@ -70,20 +70,28 @@ inline void pcm_window(uint8_t* raw,U bytes,U channels,U bits,
     }
 }
 
+// Logical Mallat row -> left/right child storage. Spatial folds carry
+// unpaired leaves. Window folds additionally weight the partial pair.
+inline Index fold_order(U count) {
+    Index at(count);
+    for (U span=1;span<count;span*=2) {
+        const U smooth=(count-1)/(2*span)+1;
+        for (U i=span,j=smooth;i<count;i+=2*span) at[j++]=i;
+    }
+    return at;
+}
+
 struct WindowBand {
     U count,low,high,channels,pitch;
     double unit;
     Index physical;
 
     WindowBand(U n,U lo,U hi,U width,U c,double half)
-        : count(n),low(lo),high(hi),channels(c),unit(half),physical(n) {
+        : count(n),low(lo),high(hi),channels(c),unit(half) {
         if (!n || lo>=hi || !c || !width || width%c || width>UINT64_MAX/2/(hi-lo)/n)
             throw invalid_argument("invalid temporal strip");
         pitch=(hi-lo)*width*2;
-        for (U span=1;span<n;span*=2) {
-            const U smooth=(n-1)/(2*span)+1;
-            for (U i=span,j=smooth;i<n;i+=2*span) physical[j++]=i;
-        }
+        physical=fold_order(n);
     }
     void extent(size_t n) const {
         if (n!=pitch*count) throw invalid_argument("temporal band size");

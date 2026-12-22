@@ -8,13 +8,12 @@ from fractions import Fraction
 from math import isqrt
 from typing import NamedTuple
 
-from .enclosure_order import Axis, Product
+from .enclosure_order import Axis, Product, native
 from .enclosure_pcm import LE32, PCM, raw_pcm
 from .enclosure_temporal import Lattice, MOTION_RATE, store
-from .finite_axes import analyze_spatial_axes, synthesize_spatial_axes
+from .finite_axes import INVERSE_SQRT2
 
 WORK = (4<<20)//8
-SPATIAL_AXES = range(1,3)
 IMAGE_SCALE = 16
 
 
@@ -72,15 +71,14 @@ class Video(NamedTuple):
 
     def analyze(self,images,transfer):
         import torch
-        samples = torch.frombuffer(bytearray(images),dtype=torch.uint8).reshape(
-            self.frames,self.height,self.width,self.lanes)
-        if self.frames>1 and torch.equal(samples[1:],samples[:1].expand_as(samples[1:])):
-            samples = samples[:1]
-        n = len(samples)
-        chunk = max(1,WORK//(self.height*self.width*self.lanes))
-        spatial = torch.empty(samples.shape,dtype=torch.float64)
-        for dest,src in zip(spatial.split(chunk),samples.split(chunk)):
-            dest.copy_(analyze_spatial_axes(src.double()-128,SPATIAL_AXES))
+        from .dataset_service import cpu_tensor_byte_view
+        dims = self.height,self.width,self.lanes
+        pitch = self.height*self.width*self.lanes
+        static = self.frames==1 or native().constant_frames(images,pitch)
+        n = 1 if static else self.frames
+        spatial = torch.empty((n,*dims),dtype=torch.float64)
+        native().spatial(memoryview(images)[:n*pitch],cpu_tensor_byte_view(spatial).view,
+                         *dims,INVERSE_SQRT2)
         image,*motion = self.products()
         for y,h in self.strips(n):
             rows = spatial.narrow(1,y,h)
@@ -105,13 +103,9 @@ class Video(NamedTuple):
             base = q.squeeze(-2).double()/IMAGE_SCALE
             spatial[:,y:y+h] = (self.time.read(transfer,motion,(y,0),base.shape,self.scale,
                                               base,positions) if moving else base)
-        pixels = bytearray()
-        chunk = max(1,WORK//(self.height*self.width*self.lanes))
-        for block in spatial.split(chunk):
-            samples = synthesize_spatial_axes(block,SPATIAL_AXES)
-            raw = (samples+128).round().clamp_(0,255).to(torch.uint8).contiguous()
-            pixels.extend(cpu_tensor_byte_view(raw).view)
-        return bytes(pixels)*(1 if moving else instants)
+        pixels = native().image_bytes(cpu_tensor_byte_view(spatial).view,self.height,self.width,
+                                      self.lanes,INVERSE_SQRT2)
+        return pixels*(1 if moving else instants)
 
 
 def video_parts(data,height,width,lanes,frames,fps,channels,bits,rate):
