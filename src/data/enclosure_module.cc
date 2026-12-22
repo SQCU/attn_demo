@@ -73,6 +73,12 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride) {
     return r;
   }
   Octets col;
+  if (!stride && !std::memchr(x.data(),0,x.size())) {
+    col.slices.push_back({0,0});
+    col.values.assign(reinterpret_cast<const char*>(x.data()),x.size());
+    a.take(std::move(col));
+    return r;
+  }
   size_t at=0;
   size_t k=changed_runs(x.data(),x.size(),x.data(),stride,stride ? x.size() : 0,
     [&](size_t start,size_t count) {
@@ -80,22 +86,14 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride) {
       at+=count;
     });
   if (!k) return r;
-  // Keep the cheaper of one compact pair per site or one pair per
-  // run and its actual literal bytes. Neither allocation depends on holes.
-  if (k<2*col.slices.size()) {
-    auto& out=a.narrow();
-    out.reserve(k);
-    col.offsets(k,[&](size_t pos,size_t,size_t n) {
-      for (size_t j=pos;j<pos+n;++j) out.emplace_back(uint32_t(j),delta(j));
-    });
-  } else {
-    col.values.reserve(k);
-    col.offsets(k,[&](size_t pos,size_t,size_t n) {
-      if (!stride) col.values.append(reinterpret_cast<const char*>(x.data()+pos),n);
-      else for (size_t j=pos;j<pos+n;++j) col.values.push_back(char(delta(j)));
-    });
-    a.take(std::move(col));
-  }
+  // The occupied octets already are the value stream, even when many
+  // runs are singletons. Do not expand them into a site/value array.
+  col.values.reserve(k);
+  col.offsets(k,[&](size_t pos,size_t,size_t n) {
+    if (!stride) col.values.append(reinterpret_cast<const char*>(x.data()+pos),n);
+    else for (size_t j=pos;j<pos+n;++j) col.values.push_back(char(delta(j)));
+  });
+  a.take(std::move(col));
   return r;
 }
 
@@ -141,7 +139,14 @@ void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
       }
     });
   }
-  if (stride) for (size_t j=stride;j<count;++j) out[j]^=out[j-stride];
+  if (stride) {
+    size_t j=stride;
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+    if (stride>=16) for (;j+16<=count;j+=16)
+      vst1q_u8(out+j,veorq_u8(vld1q_u8(out+j),vld1q_u8(out+j-stride)));
+#endif
+    for (;j<count;++j) out[j]^=out[j-stride];
+  }
 }
 
 py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {

@@ -328,7 +328,7 @@ struct Session : Cursor {
     auto& mask=masks[j];
     if (batch && !at_cut() && available>=mask.size && mask.size>=16 &&
         mask.runs.back().stop()-1<=UINT32_MAX && mask.size<=UINT32_MAX) {
-      if (encoding==2 && mask.size>=2*mask.runs.size()) {
+      if (encoding==2) {
         if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
         Octets col;
         col.slices.reserve(mask.runs.size());
@@ -344,16 +344,28 @@ struct Session : Cursor {
       }
       if (!observe_zero && p>=64 && m>=64 && encoding!=2) {
         // A one-byte rank in this alphabet is an interleaved sign and
-        // magnitude. Consume the whole sealed stretch without a suspension
-        // per site. If the input ends or a quotient needs its full cursor,
-        // no part of this speculative traversal has been published.
+        // magnitude. For a large symmetric alphabet every terminal up
+        // through digit four is independent of the quotient upper bound.
         auto& out=list.narrow();
         out.reserve(mask.size);
+        const bool large=std::min(p,m)>=(1u<<28) && std::endian::native==std::endian::little;
         auto take=[&]() {
           auto pos=incoming;
           const auto* end=pos+available;
           for (auto run:mask.runs) {
-            for (U site=run.first;site<run.stop();++site) {
+            U site=run.first;
+            while (large && site<run.stop() && end-pos>=4) {
+              uint32_t word;
+              std::memcpy(&word,pos,4);
+              const unsigned k=std::countr_zero(~word&0x80808080u)>>3;
+              if (k==4) break;
+              const uint32_t rank=unpack(word,k);
+              if (k && rank<(1u<<(7*k))) throw invalid_argument("redundant terminal");
+              int v=1+int(rank>>1);
+              out.emplace_back(uint32_t(site++),(rank&1) ? -v : v);
+              pos+=k+1;
+            }
+            for (;site<run.stop();++site) {
               if (pos==end) return false;
               uint32_t b=*pos;
               if (b<128) {
@@ -361,11 +373,12 @@ struct Session : Cursor {
                 out.emplace_back(uint32_t(site),(b&1) ? -v : v);
                 ++pos;
               } else {
-                if (end-pos<4) return false;
                 U rank;
-                unsigned n=continued(pos,last,rank);
+                unsigned n=continued(pos,end,last,rank);
                 if (!n) return false;
-                out.emplace_back(uint32_t(site),int32_t(alphabet.at(rank)));
+                I v=alphabet.at(rank);
+                if (v!=int32_t(v)) return false;
+                out.emplace_back(uint32_t(site),int32_t(v));
                 pos+=n;
               }
             }
@@ -398,9 +411,9 @@ struct Session : Cursor {
             ++buffered;
             continue;
           }
-          if (encoding!=2 && b>=128 && available-buffered>=4 && masks[j].size-i>=4) {
+          if (encoding!=2 && b>=128) {
             U rank;
-            if (unsigned n=continued(incoming+buffered,last,rank)) {
+            if (unsigned n=continued(incoming+buffered,incoming+available,last,rank)) {
               list.emplace_back(site,value(rank));
               buffered+=n;
               continue;

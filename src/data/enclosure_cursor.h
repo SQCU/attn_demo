@@ -154,18 +154,36 @@ struct Cursor {
   }
   // The first digit continues. Only accept an explicit nonzero last
   // digit if a forced quotient could not have ended this integer sooner.
-  unsigned continued(const uint8_t* p,U hi,U& rank) const {
-    if constexpr (std::endian::native!=std::endian::little) return 0;
-    uint32_t word;
-    std::memcpy(&word,p,sizeof(word));
-    const unsigned k=std::countr_zero(~word&0x80808080u)>>3;
-    if (k==4) return 0;
-    const U scale=U(1)<<(7*k);
-    U digits=(word&127)|((word>>1)&0x3f80)|((word>>2)&0x1fc000)|((word>>3)&0xfe00000);
-    rank=digits&((scale<<7)-1);
-    if (rank<scale || rank>hi) return 0;
-    if (version>=3 && hi-(rank&(scale-1))<2*scale) return 0;
-    return k+1;
+  static uint32_t unpack(uint32_t word,unsigned k) {
+    const uint32_t digits=(word&127)|((word>>1)&0x3f80)|((word>>2)&0x1fc000)|((word>>3)&0xfe00000);
+    return digits&((128u<<(7*k))-1);
+  }
+  unsigned continued(const uint8_t* p,const uint8_t* end,U hi,U& rank) const {
+    if (std::endian::native==std::endian::little && end-p>=4) {
+      uint32_t word;
+      std::memcpy(&word,p,sizeof(word));
+      const unsigned k=std::countr_zero(~word&0x80808080u)>>3;
+      if (k<4) {
+        const U scale=U(1)<<(7*k);
+        rank=unpack(word,k);
+        if (rank>=scale && rank<=hi &&
+            (version<3 || hi-(rank&(scale-1))>=2*scale)) return k+1;
+      }
+    }
+    // Partial window, long value or an implied quotient. The latter can
+    // end *before* a visible terminal in the next field. Apply exactly
+    // the original interval, keeping previously completed sites.
+    Interval q{0,hi};
+    rank=0;
+    for (unsigned i=0;p+i<end;++i) {
+      const auto b=p[i];
+      auto step=q.consume(b,false,version);
+      if (step==Interval::invalid) throw invalid_argument("digit outside field domain");
+      rank|=U(b&127)<<(7*i);
+      if (step==Interval::implied) rank|=q.lo<<(7*(i+1));
+      if (step!=Interval::more) return i+1;
+    }
+    return 0;
   }
   // A contiguous span of fully determined terminal digits has no
   // intervening suspension. Only the last three bytes survive observe().
