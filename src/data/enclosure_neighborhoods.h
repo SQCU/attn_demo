@@ -12,8 +12,10 @@ struct Visits {
   Tokens ids;
   size_t offset, index = 0;
 
-  Visits(const Shape& shape, Tokens tape, size_t start) : ids(tape), offset(start) {
-    io.shape = shape;
+  Visits(const Session& chart, Tokens tape, size_t start) : ids(tape), offset(start) {
+    io.shape = chart.shape;
+    io.version = chart.version;
+    io.staged = chart.staged;
     io.octets = start;
     io.collect_values = false;
     io.trace_limit = UINT64_MAX;
@@ -46,10 +48,10 @@ struct Neighborhoods {
   std::vector<Example> examples;
   size_t prefix;
 
-  Neighborhoods(const Shape& shape, Tokens a, Tokens b, size_t header, bool shared_history)
-      : counts(shape.size()), prefix(std::ranges::mismatch(a,b).in1-a.begin()) {
+  Neighborhoods(const Session& chart, Tokens a, Tokens b, size_t header, bool shared_history)
+      : counts(chart.shape.size()), prefix(std::ranges::mismatch(a,b).in1-a.begin()) {
     if (prefix < header) throw invalid_argument("coefficient comparison needs the same header");
-    Visits left(shape,a,header), right(shape,b,header);
+    Visits left(chart,a,header), right(chart,b,header);
     Mark x{},y{};
     bool l=left.next(x), r=right.next(y);
     bool gap_example=false, suffix_example=false, recovery_example=false;

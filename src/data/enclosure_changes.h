@@ -48,23 +48,20 @@ struct Support {
   // Given k remaining sites, if the remaining suffix has length k it is
   // forced. Otherwise give the next gap (excluding the mandatory separator)
   // and the run length less one when a choice of lengths remains.
-  Flow transfer(Cursor& io, U extent) {
+  Flow transfer(Cursor& io, U extent, U lower=0) {
     if (io.writing && !runs.empty() && runs.back().stop()>extent)
       throw invalid_argument("occupied site outside declared domain");
-    size = extent ? co_await io.number(size,"count") : 0;
-    if (size>extent) throw invalid_argument("occupancy exceeds extent");
+    if (extent || lower) size = co_await io.number(size,"count",{lower,extent});
     size_t index = 0;
     U next = 0, remaining = size;
     while (remaining) {
       const Run proposed = io.writing ? runs[index] : Run{};
       const U free = extent-next-remaining;
-      const U gap = free ? co_await io.number(proposed.first-next,"gap",next) : 0;
-      if (gap>free) throw invalid_argument("support gap exceeds extent");
+      const U gap = free ? co_await io.number(proposed.first-next,"gap",{0,free},next) : 0;
       const U first = next+gap;
       U count = remaining;
       if (gap<free && remaining>1) {
-        const U extra = co_await io.number(proposed.count-1,"length",first);
-        if (extra>=remaining) throw invalid_argument("run exceeds occupancy");
+        const U extra = co_await io.number(proposed.count-1,"length",{0,remaining-1},first);
         count = extra+1;
       }
       if (!io.writing) runs.push_back({first,count});

@@ -10,8 +10,9 @@ struct Relation {
 };
 using Rows = std::shared_ptr<Relation>;
 using Sections = std::vector<Rows>;
-using Shape = std::vector<std::tuple<U,U,U,unsigned>>;
+using Shape = std::vector<std::tuple<U,U,U,unsigned,U>>; // N, +, -, scalar, joint depth
 using Boundary = std::pair<U,U>; // section, exclusive byte offset
+using Stage = std::array<U,5>; // first, stop, start, support end, end (zero while pending)
 
 // Ordinary source strings and explicitly indexed byte fields have distinct
 // types. Both use exactly the same sparse edits on the wire. An indexed
@@ -60,27 +61,30 @@ struct Session : Cursor {
   Sections rows;
   Shape shape;
   std::vector<Boundary> published;
+  std::vector<Stage> stages;
   std::vector<Support> masks;
   Support changes;
   std::vector<Support> edits;
   std::array<U,5> header_counts{}; // fields, changed, octets, edits, resized
-  U meta_end = 0, support_end = 0, complete_sections = 0, trace_limit = 0;
-  bool closed = false, collect_values = true, trace_last = false;
+  U meta_end = 0, known_sections = 0, complete_sections = 0, trace_limit = 0;
+  bool staged = true, closed = false, collect_values = true, trace_last = false;
   std::vector<std::tuple<U,U,U,U,I,U>> trace;
 
   // Only the generic field vector is inherited. The sender and receiver
   // agree on no source-specific tables or defaults.
-  Flow envelope(bool first) {
+  Flow envelope(bool first, bool can_close) {
     if (first) {
-      for (auto b : std::array<uint8_t,3>{'C','L',2})
-        if (co_await byte(b,"signature",octets) != b) throw invalid_argument("unknown closure wire version");
+      for (auto b : std::array<uint8_t,2>{'C','L'})
+        co_await byte(b,"signature",{b,b},octets);
+      version = co_await byte(3,"signature",{2,3},octets);
     }
-    const U tag = co_await byte(!closed,"publication");
-    if (tag>1) throw invalid_argument("unknown publication");
+    const U tag = co_await byte(closed ? 0 : staged ? 2 : 1,"publication",
+                                {U(!can_close),version-1});
     closed = !tag;
+    staged = tag==2;
     if (closed) co_return;
     within("header");
-    const U count = co_await number(fields.size(),"count");
+    const U count = co_await number(fields.size(),"count",{4,UINT64_MAX});
     if (!writing) fields = base;
     fields.resize(count);
     base.resize(count);
@@ -103,7 +107,9 @@ struct Session : Cursor {
         auto& value=fields[j];
         const auto& inherited=base[j];
         within("edits",j);
-        const U size = co_await number(extent(value),"extent");
+        const U old=extent(inherited);
+        const U minimum=old==0 || j==1 || j==2;
+        const U size = co_await number(extent(value),"extent",{minimum,j<4 ? indexed-1 : UINT64_MAX});
         const U n = size & ~indexed;
         auto& update=updates[i];
         auto& delta=edits[i++];
@@ -126,11 +132,9 @@ struct Session : Cursor {
             std::get<Bytes>(value).resize(n);
           }
         }
-        co_await delta.transfer(*this,n);
-        if (size==extent(inherited) && !delta.size)
-          throw invalid_argument("unchanged metadata field");
+        co_await delta.transfer(*this,n,size==old);
         header_counts[3] += delta.size;
-        header_counts[4] += size!=extent(inherited);
+        header_counts[4] += size!=old;
       }
     }
     meta_end = octets;
@@ -148,8 +152,7 @@ struct Session : Cursor {
           for (U k=span.first;k<span.stop();++k) {
             const uint8_t before = prior && k<prior->size() ? (*prior)[k] : 0;
             uint8_t change = co_await byte(!writing ? 0 : s ? uint8_t((*s)[k])^before
-                                                          : uint8_t(update->entries[pos++].value),"xor",k);
-            if (!change) throw invalid_argument("redundant metadata octet");
+                                                          : uint8_t(update->entries[pos++].value),"xor",{1,255},k);
             if (!writing) {
               if (s) (*s)[k]=char(change^before);
               else update->entries.push_back({k,int8_t(change)});
@@ -166,65 +169,86 @@ struct Session : Cursor {
     base.clear();
   }
 
-  Flow body() {
+  Flow sites(U j,U lower) {
+    auto& mask=masks[j];
+    if (writing) for (auto e : rows[j]->entries) mask.append(e.site);
+    within("sites",j);
+    co_await mask.transfer(*this,std::get<0>(shape[j]),lower);
+  }
+
+  Flow placement(U first,U stop) {
+    // A publicly named single section can signal absence with its own
+    // count. Only an already occupied parent entails a positive count.
+    if (staged && stop-first==1) {
+      co_await sites(first,0);
+      co_return;
+    }
     Support occupied;
+    if (writing) for (U j=first;j<stop;++j)
+      if (!rows[j]->entries.empty()) occupied.append(j-first);
+    within("sections",first);
+    co_await occupied.transfer(*this,stop-first);
+    for (auto run : occupied.runs)
+      for (U j=run.first;j<run.stop();++j) co_await sites(first+j,1);
+  }
+
+  Flow values(U j) {
+    const auto& [extent,p,m,encoding,depth]=shape[j];
+    const Alternatives alphabet{p,m};
+    auto& list=rows[j]->entries;
+    within("value",j);
+    if (!writing && collect_values) list.reserve(std::min<U>(masks[j].size,65536));
+    U i=0;
+    for (auto span : masks[j].runs) {
+      for (U site=span.first;site<span.stop();++site,++i) {
+        const U begin=octets;
+        I v=writing ? list[i].value : 0;
+        if (encoding==2) {
+          if (v < -128 || v>127) throw invalid_argument("invalid byte");
+          v=int8_t(co_await byte(uint8_t(v),"octet",{1,255},site));
+        } else {
+          const bool observe_zero=encoding==1;
+          U rank=writing && (!observe_zero || v) ? alphabet.index(v)+observe_zero : 0;
+          const U last=observe_zero ? alphabet.size() : alphabet.size()-1;
+          if (last) rank=co_await number(rank,"rank",{0,last},site);
+          v=observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
+        }
+        if (!writing && collect_values) list.push_back({site,v});
+        if (trace_limit && (trace_last ? i+1==masks[j].size : i<trace_limit))
+          trace.emplace_back(j,begin,octets,site,v,recent);
+      }
+    }
+  }
+
+  Flow body() {
     masks.resize(shape.size());
     if (writing) {
       if (rows.size()!=shape.size()) throw invalid_argument("section count");
-      for (U j=0;j<rows.size();++j)
-        if (!rows[j]->entries.empty()) occupied.append(j);
     } else {
       for (size_t j=0;j<shape.size();++j) rows.push_back(std::make_shared<Relation>());
     }
-    within("sections");
-    co_await occupied.transfer(*this,shape.size());
-    for (auto run : occupied.runs) {
-      for (U j=run.first;j<run.stop();++j) {
-        auto& mask=masks[j];
-        if (writing) for (auto e : rows[j]->entries) mask.append(e.site);
-        within("sites",j);
-        co_await mask.transfer(*this,std::get<0>(shape[j]));
-        if (!mask.size) throw invalid_argument("empty occupied section");
+    // The schedule is a function of the declaration alone. Never consult
+    // a subsequent stage's occupancy to spell or close the current one.
+    U first=0;
+    do {
+      U stop=shape.size();
+      if (staged && first<stop) {
+        stop=first+1;
+        while (stop<shape.size() && std::get<4>(shape[stop])==std::get<4>(shape[first])) ++stop;
       }
-    }
-
-    // This offset is independent of all values, including their byte widths.
-    support_end = octets;
-    for (auto run : occupied.runs) {
-      for (U j=run.first;j<run.stop();++j) {
-        complete_sections = j;  // includes any intervening known omissions
-        const auto [extent,p,m,encoding]=shape[j];
-        const Alternatives alphabet{p,m};
-        auto& list=rows[j]->entries;
-        within("value",j);
-        if (!writing && collect_values) list.reserve(std::min<U>(masks[j].size,65536));
-        U i=0;
-        for (auto span : masks[j].runs) {
-          for (U site=span.first;site<span.stop();++site,++i) {
-            const U begin=octets;
-            I v=writing ? list[i].value : 0;
-            if (encoding==2) {
-              if (v < -128 || v>127) throw invalid_argument("invalid byte");
-              v=int8_t(co_await byte(uint8_t(v),"octet",site));
-              if (!v) throw invalid_argument("inherited octet");
-            } else {
-              // encoding 1 distinguishes an observed zero from an absent site.
-              const bool observe_zero=encoding==1;
-              U rank=writing && (!observe_zero || v) ? alphabet.index(v)+observe_zero : 0;
-              const U last=observe_zero ? alphabet.size() : alphabet.size()-1;
-              rank=last ? co_await number(rank,"rank",site) : 0;
-              if (rank>last) throw invalid_argument("coefficient outside declared bounds");
-              v=observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
-            }
-            if (!writing && collect_values) list.push_back({site,v});
-            if (trace_limit && (trace_last ? i+1==masks[j].size : i<trace_limit))
-              trace.emplace_back(j,begin,octets,site,v,recent);
-          }
-        }
+      const U start=octets;
+      co_await placement(first,stop);
+      stages.push_back({first,stop,start,octets,0});
+      known_sections=stop;
+      published.emplace_back(shape.size(),octets); // support marker, outside section ordinals
+      for (U j=first;j<stop;++j) {
+        if (masks[j].size) co_await values(j);
+        complete_sections=j+1;
         published.emplace_back(j,octets);
       }
-    }
-    complete_sections=shape.size();
+      stages.back()[4]=octets;
+      first=stop;
+    } while (first<shape.size());
   }
 };
 } // namespace enclosure

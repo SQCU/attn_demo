@@ -162,14 +162,17 @@ PYBIND11_MODULE(_enclosure, m) {
       auto a=view<uint8_t>(x),b=view<uint8_t>(y);
       if (header>a.size() || header>b.size()) throw invalid_argument("header exceeds input");
       Unlock unlock;
-      Neighborhoods result(io.shape,a,b,header,shared_history);
+      Neighborhoods result(io,a,b,header,shared_history);
       return std::make_tuple(result.prefix,std::move(result.counts),std::move(result.examples));
     })
-    .def("envelope",[](Session& io,bool first,Fields base,Fields fields,bool closed){
+    .def("envelope",[](Session& io,bool first,Fields base,Fields fields,bool closed,
+                       U version,bool staged,bool can_close){
       io.closed = closed;
+      io.version = version;
+      io.staged = staged;
       io.base = std::move(base);
       io.fields = std::move(fields);
-      io.run(io.envelope(first));
+      io.run(io.envelope(first,can_close));
     },py::call_guard<Unlock>())
     .def("sections",[](Session& io, Shape shape, Sections rows){
       io.shape = std::move(shape);
@@ -181,6 +184,9 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readwrite("recent",&Session::recent)
     .def("take_trace",[](Session& io){ return std::exchange(io.trace,{}); })
     .def_property_readonly("ready",&Session::ready)
+    .def_readonly("version",&Session::version)
+    .def_readonly("staged",&Session::staged)
+    .def_property_readonly("choices",[](const Session& io){ return py::bytes(io.choices()); })
     .def_property_readonly("pending",[](const Session& io)->py::object {
       if (io.ready() || !io.question) return py::none();
       auto ordinal=[](U k)->py::object {
@@ -205,7 +211,11 @@ PYBIND11_MODULE(_enclosure, m) {
       }
       return out;
     })
-    .def_readonly("support_end",&Session::support_end)
+    .def_readonly("known_sections",&Session::known_sections)
+    .def_readonly("stages",&Session::stages)
+    .def_property_readonly("support_end",[](const Session& io){
+      return io.stages.empty() ? U(0) : io.stages.front()[3];
+    })
     .def_readonly("complete_sections",&Session::complete_sections)
     .def("support_counts",[](const Session& io,size_t section) {
       const auto& mask=io.masks.at(section);

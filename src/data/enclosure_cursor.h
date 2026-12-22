@@ -1,5 +1,5 @@
-// The continuation waits for one raw octet or a minimal unsigned LEB128.
-// No vocabulary, role offsets, lookahead or bit alignment at record cuts.
+// The continuation waits for one framing byte or one live digit choice.
+// Bounded integers use the viable quotient interval from NextDigit.lean.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -52,11 +52,29 @@ struct Flow {
   }
 };
 
+struct Interval {
+  U lo, hi;
+  bool contains(U x) const { return lo<=x && x<=hi; }
+  bool forced() const { return lo==hi; }
+
+  // n=d+128q, q>=1. Avoid both hi-d underflow and lo+127 overflow.
+  Interval child(uint8_t d) const {
+    return {lo>d ? 1+((lo-d-1)>>7) : 1, hi>=d ? (hi-d)>>7 : 0};
+  }
+  bool viable(uint8_t b, bool raw) const {
+    if (raw || b<128) return contains(b);
+    const auto q=child(b&127);
+    return q.lo<=q.hi;
+  }
+};
+
 struct Cursor {
   static constexpr U none=UINT64_MAX;
   const bool writing, retain;
   U octets = 0, recent = 0, partial = 0;
   unsigned shift = 0;
+  U version = 3;
+  Interval domain{0,0};
   bool literal = false;
   Bytes wire;
   Flow root;
@@ -89,29 +107,61 @@ struct Cursor {
     if (retain) wire.push_back(char(b));
     recent = ((recent<<8) | b) & 0xffffff;
   }
+
+  // Advance the very same residual on read and write. A forced tail
+  // completes the number without peeking into the following field.
+  bool digit(uint8_t b) {
+    if (literal || b<128) {
+      if (!domain.contains(b)) throw invalid_argument("digit outside field domain");
+      partial |= U(b)<<shift;
+      return true;
+    }
+    const auto next=domain.child(b&127);
+    if (next.lo>next.hi) throw invalid_argument("integer prefix has no legal completion");
+    partial |= U(b&127)<<shift;
+    shift += 7;
+    domain=next;
+    if (version>=3 && domain.forced()) {
+      partial |= domain.lo<<shift;
+      return true;
+    }
+    return false;
+  }
+
+  // Only requested by an observer. The normal cursor stores two bounds.
+  Bytes choices() const {
+    Bytes result;
+    if (!ready()) for (unsigned b=0;b<256;++b)
+      if (domain.viable(uint8_t(b),literal)) result.push_back(char(b));
+    return result;
+  }
   struct Field {
     Cursor& io;
     U answer;
     bool raw;
     const char* question;
     U anchor;
+    Interval allowed;
     bool await_ready() const {
       io.literal = raw;
+      io.domain = allowed;
       io.shift = 0;
       io.partial = 0;
-      if (!io.writing) return false;
-      io.partial = answer;
-      if (raw) {
-        io.emit(uint8_t(answer));
-      } else {
-        U n = answer;
-        while (n >= 128) {
-          io.emit(uint8_t(n)|128);
-          n >>= 7;
-        }
-        io.emit(uint8_t(n));
+      if (allowed.lo>allowed.hi || (io.writing && !allowed.contains(answer)))
+        throw invalid_argument("answer outside field domain");
+      if (!raw && io.version>=3 && allowed.forced()) {
+        io.partial=allowed.lo;
+        return true;
       }
-      return true;
+      if (!io.writing) return false;
+      U n=answer;
+      while (true) {
+        const auto b=uint8_t(raw || n<128 ? n : n|128);
+        const bool done=io.digit(b);
+        io.emit(b);
+        if (done) return true;
+        n >>= 7;
+      }
     }
     void await_suspend(std::coroutine_handle<> h) const noexcept {
       io.waiting=h;
@@ -120,26 +170,20 @@ struct Cursor {
     }
     U await_resume() const noexcept { return io.partial; }
   };
-  Field number(U value,const char* name,U start=none) { return {*this,value,false,name,start}; }
-  Field byte(uint8_t value,const char* name,U start=none) { return {*this,value,true,name,start}; }
+  Field number(U value,const char* name,Interval allowed,U start=none) {
+    return {*this,value,false,name,start,allowed};
+  }
+  Field byte(uint8_t value,const char* name,Interval allowed,U start=none) {
+    return {*this,value,true,name,start,allowed};
+  }
 
   size_t read(std::span<const uint8_t> input) {
     size_t n = 0;
     while (!ready() && n < input.size()) {
       const uint8_t b = input[n++];
+      const bool done=digit(b);
       emit(b);
-      if (literal) {
-        partial = b;
-      } else {
-        if (shift == 63 && b>1) throw invalid_argument("integer exceeds 64 bits");
-        partial |= U(b&127)<<shift;
-        if (b>=128) {
-          shift += 7;
-          continue;
-        }
-        if (shift && !b) throw invalid_argument("nonminimal integer");
-      }
-      resume(waiting);
+      if (done) resume(waiting);
     }
     return n;
   }
