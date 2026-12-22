@@ -132,11 +132,17 @@ def main():
     cli.add_argument("--library",type=Path)
     cli.add_argument("--plans",nargs="+",required=True)
     cli.add_argument("--receipts",action="store_true",help="one placement, untimed")
+    cli.add_argument("--automaton",type=Path,help="record the complete word quotient before the queue")
     args = cli.parse_args()
     with (args.corpus/"sources.tsv").open() as f:
         files = [bind(args.corpus,r) for r in DictReader(f,delimiter="\t")]
     with args.dictionary.open("rb") as f:
         leaf = LeafTokenizer.load(f)
+    if args.automaton:
+        with args.automaton.open("w") as out:
+            audit = writer(out,delimiter="\t",lineterminator="\n")
+            audit.writerow("states classes rounds bytes edges legal mismatches".split())
+            audit.writerow((*leaf._engine.compile_check(),*leaf._engine.check_agreement()))
     output = writer(sys.stdout,delimiter="\t",lineterminator="\n")
     first = True
     for plan in args.plans:

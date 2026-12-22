@@ -558,6 +558,10 @@ PYBIND11_MODULE(_reference_pieces,m) {
             const auto& q=p.actions().verifier();
             return std::make_tuple(q.group.size(),q.count,q.rounds,q.links.size()*sizeof(CheckRows::State));
         })
+        .def("check_agreement",[](const Pieces& p){
+            py::gil_scoped_release unlock;
+            return p.actions().verifier().agreement(p);
+        })
         .def("actions",[](const Pieces& p,U n,uint8_t lo,uint8_t hi) {
             if (lo>hi) throw invalid_argument("empty byte alphabet");
             return std::make_unique<Actions>(p,n,Interval{lo,hi},true);

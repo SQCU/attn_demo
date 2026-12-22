@@ -67,6 +67,20 @@ struct CheckRows {
         }
     }
 
+    auto agreement(const Pieces& p) const {
+        size_t edges=0,legal=0,changes=0;
+        const auto& m=p.frontier();
+        for (Id i=0;i<group.size();++i) for (Id k=0;k<stride;++k) {
+            LastMachine::Position q{i,{}};
+            bool accepted=m.take(q,p.word(k))==k;
+            State target=accepted ? group[q.row] : State(count);
+            changes+=links[group[i]*stride+k]!=target;
+            legal+=accepted;
+            ++edges;
+        }
+        return std::make_tuple(edges,legal,changes);
+    }
+
     bool cut(const char* p) const {
         const auto a=last[read_id(p-4)],b=first[read_id(p)];
         return !(interior[a*4+(b>>6)]&(uint64_t(1)<<(b&63)));
