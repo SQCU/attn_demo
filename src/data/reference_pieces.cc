@@ -352,10 +352,16 @@ public:
             if (std::popcount(m)>2) {
                 // Unroll a dense set of lookups. Independent loads overlap
                 // instead of waiting for a predecessor to clear its bit.
+                auto v=vld1q_u8_x4(reinterpret_cast<const uint8_t*>(ids.data()+i));
+                auto maximum=[](uint8x16_t a,uint8x16_t b) {
+                    return vmaxq_u32(vreinterpretq_u32_u8(a),vreinterpretq_u32_u8(b));
+                };
+                auto hi=vmaxq_u32(maximum(v.val[0],v.val[1]),maximum(v.val[2],v.val[3]));
+                if (vmaxvq_u32(hi)>=length.size()) throw invalid_argument("unknown piece ID");
                 size_t sum=0;
+#pragma clang loop unroll(full)
                 for (unsigned j=0;j<16;++j) {
                     Id k=read_id(ids.data()+i+j*sizeof(Id));
-                    if (k>=length.size()) throw invalid_argument("unknown piece ID");
                     sum+=length[k];
                 }
                 n+=sum-16;
@@ -386,6 +392,7 @@ public:
                 if (std::popcount(m)>2) {
                     // This thread owns enough following bytes for overlapping
                     // 16-byte stores. Each next word replaces only padding.
+#pragma clang loop unroll(full)
                     for (unsigned j=0;j<16;++j) {
                         Id k=read_id(ids.data()+j*sizeof(Id));
                         vst1q_u8(out,vld1q_u8(short_words[k].data()));

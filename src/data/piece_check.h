@@ -90,7 +90,7 @@ struct CheckRows {
     // are in range. Work can start independently where no dictionary word
     // contains the adjacent bytes, even across a very long sequence.
     bool accepts(const char* tape,size_t n) const {
-        constexpr size_t lanes=8;
+        constexpr size_t lanes=12;
         size_t start[lanes+1]{},width=n;
         start[lanes]=n;
         if (n<256) {
