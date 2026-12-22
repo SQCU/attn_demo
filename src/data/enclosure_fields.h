@@ -182,7 +182,16 @@ struct Session : Cursor {
 
   Flow sites(U j,U lower) {
     auto& mask=masks[j];
-    if (writing) for (auto e : rows[j]->entries) mask.append(e.site);
+    if (writing) {
+      const auto& entries=rows[j]->entries;
+      if (entries.size()>=4096) {
+        size_t count=1;
+        for (size_t i=1;i<entries.size();++i)
+          count+=entries[i].site!=entries[i-1].site+1;
+        mask.runs.reserve(count);
+      }
+      for (auto e : entries) mask.append(e.site);
+    }
     within("sites",j);
     co_await mask.transfer(*this,std::get<0>(shape[j]),lower);
   }
@@ -211,8 +220,27 @@ struct Session : Cursor {
     auto value=[&](U rank) -> I {
       return observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
     };
+    auto rank_of=[&](I v) -> U {
+      return observe_zero && !v ? 0 : alphabet.index(v)+observe_zero;
+    };
     auto& list=rows[j]->entries;
     within("value",j);
+    if (writing && !trace_limit) {
+      // Placement has already established list order and cardinality.
+      // No address or trace consumer requires a second walk over runs.
+      if (encoding==2) {
+        for (auto e:list) {
+          if (!e.value || e.value < -128 || e.value>127) throw invalid_argument("invalid byte");
+          emit(uint8_t(e.value));
+        }
+      } else {
+        for (auto e:list) {
+          const U rank=rank_of(e.value);
+          if (last) spell(rank,{0,last});
+        }
+      }
+      co_return;
+    }
     if (!writing && collect_values) {
       // One input byte per occupied octet, irrespective of the declared
       // ambient extent. A partial fragment need not fund future arrivals.
@@ -246,7 +274,7 @@ struct Session : Cursor {
           if (v < -128 || v>127) throw invalid_argument("invalid byte");
           v=int8_t(co_await byte(uint8_t(v),"octet",{1,255},site));
         } else {
-          U rank=writing && (!observe_zero || v) ? alphabet.index(v)+observe_zero : 0;
+          U rank=writing ? rank_of(v) : 0;
           if (last) rank=co_await number(rank,"rank",{0,last},site);
           v=value(rank);
         }

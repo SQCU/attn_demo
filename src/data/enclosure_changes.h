@@ -55,6 +55,19 @@ struct Support {
     size_t index = 0;
     U next = 0, remaining = size;
     while (remaining) {
+      if (io.writing) {
+        while (remaining>1) {
+          auto run=runs[index];
+          U gap=run.first-next,extra=run.count-1;
+          if ((gap|extra)>=128 || gap>=extent-next-remaining) break;
+          io.emit(uint8_t(gap));
+          io.emit(uint8_t(extra));
+          ++index;
+          next=run.stop()+1;
+          remaining-=run.count;
+        }
+        if (!remaining) break;
+      }
       // Two adjacent terminal digits with both intervals non-singleton.
       // gap<free is essential. At equality the whole rest is forced and
       // the next byte can belong to a completely different question.

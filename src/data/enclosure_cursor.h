@@ -122,6 +122,22 @@ struct Cursor {
     observe(b);
     if (retain) wire.push_back(char(b));
   }
+  // The caller already has the complete legal answer. Advance only the
+  // quotient interval needed for omission. Reassembling its value from
+  // those same outgoing bytes serves no purpose.
+  void spell(U n,Interval allowed,bool raw=false) {
+    partial=n;
+    if (!raw) {
+      while (n>=128) {
+        uint8_t b=uint8_t(n|128);
+        emit(b);
+        allowed=allowed.child(b&127);
+        if (version>=3 && allowed.forced()) return;
+        n>>=7;
+      }
+    }
+    emit(uint8_t(n));
+  }
   // A contiguous span of fully determined terminal digits has no
   // intervening suspension. Only the last three bytes survive observe().
   void advance_terminals(const uint8_t* end) {
@@ -190,8 +206,12 @@ struct Cursor {
         io.partial=allowed.lo;
         return true;
       }
+      if (io.writing) {
+        io.spell(answer,allowed,raw);
+        return true;
+      }
       // A terminal digit in this fragment never needs a suspended interval.
-      if (!io.writing && io.available && !io.at_cut() && (raw || *io.incoming<128)) {
+      if (io.available && !io.at_cut() && (raw || *io.incoming<128)) {
         uint8_t b=*io.incoming++;
         --io.available;
         if (!allowed.contains(b)) throw invalid_argument("digit outside field domain");
@@ -203,15 +223,7 @@ struct Cursor {
       io.domain = allowed;
       io.shift = 0;
       io.partial = 0;
-      if (!io.writing) return io.fill();
-      U n=answer;
-      while (true) {
-        const auto b=uint8_t(raw || n<128 ? n : n|128);
-        const bool done=io.digit(b);
-        io.emit(b);
-        if (done) return true;
-        n >>= 7;
-      }
+      return io.fill();
     }
     void await_suspend(std::coroutine_handle<> h) const noexcept {
       io.waiting=h;
