@@ -9,6 +9,7 @@ text	ready	inkReady	forward	28	110.776167	4.8752	0.094229	1.166458	1	12x1@12
 text	ready	inkReady	inverse	28	155.350812	10.4446	0.0	1.420333	1	12x1@12
 text	through	inkThrough	stream	28	141.885375	6.2302	0.459437	1.799624	4	12x1@12
 text	through	inkThrough	inverse	28	157.477083	10.2433	0.0	1.369375	4	12x1@12
+text	mesh	direct78	ingress	3	358.167583	0.9939	1.797	0	1	transport
 text	mesh	direct61	forward	3	360.073375	2.3779	1.683042	0	1	12x1@12
 text	mesh	direct53	round	3	416.21375	7.0325	1.711583	0	1	continuous-12x1@12
 jpeg	split	syntax	mtlio	3	503.352084	0.463	0.0	0.0	257	8MiB@12
@@ -21,6 +22,7 @@ jpeg	ready	encode	forward	6	3012.823603	10.2838	19.804833	30.189791	16	12x1@12
 jpeg	ready	encode	inverse	6	2829.502252	10.9641	0.0	24.34325	16	12x1@12
 jpeg	through	pipe	stream	6	3083.293084	10.3817	24.457125	34.241895	16	12x1@12
 jpeg	through	pipe	inverse	6	2796.01398	11.0206	0.0	26.488542	16	12x1@12
+jpeg	mesh	direct77	ingress	2	736.45673	0.9758	2.168563	0	12	transport
 jpeg	mesh	direct64	forward	2	4503.56773	8.2733	29.263209	0	12	12x1@12
 jpeg	mesh	direct56	round	2	8269.377313	8.8122	29.171937	0	1	continuous-12x1@12
 mpeg	split	syntax	mtlio	3	640.830875	0.3809	0.0	0.0	299	8MiB@12
@@ -33,6 +35,7 @@ mpeg	ready	encode	forward	6	4305.790977	10.0036	23.542749	30.190624	22	12x1@12
 mpeg	ready	encode	inverse	6	3517.834353	10.6649	0.0	26.948958	22	12x1@12
 mpeg	through	pipe	stream	6	4316.061647	10.0029	28.803625	38.822666	22	12x1@12
 mpeg	through	pipe	inverse	6	3469.926273	10.6852	0.0	25.523208	22	12x1@12
+mpeg	mesh	direct73	ingress	2	868.698603	0.9762	2.476749	0	16	transport
 mpeg	mesh	direct65	forward	2	6449.779961	8.099	36.983396	0	16	12x1@12
 mpeg	mesh	direct57	round	2	10800.887	8.7886	34.649208	0	1	continuous-12x1@12
 wav	split	syntax	mtlio	3	29.042458	4.0652	0.0	0.0	128	8MiB@12
@@ -45,6 +48,7 @@ wav	ready	encode	forward	6	1813.653042	6.6892	0.118083	11.75825	9	8x1@8
 wav	ready	encode	inverse	6	1485.324521	7.7404	0.0	10.881666	9	8x1@8
 wav	through	pipe	stream	6	1845.058646	6.7557	0.524208	15.992979	9	8x1@8
 wav	through	pipe	inverse	6	1480.115418	7.7447	0.0	10.797375	9	8x1@8
+wav	mesh	direct71	ingress	2	282.022729	0.9849	1.191583	0	7	transport
 wav	mesh	direct63	forward	2	2057.643729	7.148	1.546417	0	7	8x1@8
 wav	mesh	direct55	round	2	3890.034813	7.489	1.676958	0	1	continuous-8x1@8
 video	split	fieldAvParse	mtlio	3	747.77325	0.2927	0.0	0.0	265	8MiB@12
@@ -57,6 +61,7 @@ video	ready	fieldAvReady	forward	6	4117.061604	6.5827	0.150375	17.855354	10	8x1@
 video	ready	fieldAvReady	inverse	6	3929.242875	7.0996	0.0	13.371667	10	8x1@8
 video	through	fieldAvThrough	stream	6	4161.555707	6.6675	0.678895	25.91627	10	8x1@8
 video	through	fieldAvThrough	inverse	6	3864.351458	7.0924	0.0	12.263396	10	8x1@8
+video	mesh	direct76	ingress	2	727.537147	0.9802	2.068729	0	8	transport
 video	mesh	direct68	forward	2	5749.633916	6.4381	3.064146	0	8	8x1@8
 video	mesh	direct60	round	2	11450.531583	6.7836	2.859187	0	1	continuous-8x1@8
 llvm-bc	split	fieldModParse	mtlio	3	423.642667	0.2705	0.0	0.0	171	8MiB@12
@@ -69,6 +74,7 @@ llvm-bc	ready	fieldModReady	forward	6	471.185	6.6705	0.302479	3.75952	7	12x1@12
 llvm-bc	ready	fieldModReady	inverse	6	654.297771	4.2386	0.0	4.650167	7	12x1@12
 llvm-bc	through	fieldModThrough	stream	6	501.815603	6.9011	0.612	5.318042	7	12x1@12
 llvm-bc	through	fieldModThrough	inverse	6	654.018396	4.2167	0.0	4.357709	7	12x1@12
+llvm-bc	mesh	direct74	ingress	2	413.800876	0.9926	1.476458	0	5	transport
 llvm-bc	mesh	direct66	forward	2	731.037167	6.1462	1.950167	0	5	12x1@12
 llvm-bc	mesh	direct58	round	2	1695.245021	4.7281	2.241083	0	1	continuous-12x1@12
 stack	split	fieldStkParse	mtlio	3	774.89575	0.2495	0.0	0.0	256	8MiB@12
@@ -81,5 +87,6 @@ stack	ready	fieldStkReady	forward	6	119.079271	8.1979	0.064645	1.256667	5	12x1@1
 stack	ready	fieldStkReady	inverse	6	118.504792	5.7128	0.0	0.786813	5	12x1@12
 stack	through	fieldStkThrough	stream	6	167.877668	9.1149	0.491396	2.174084	5	12x1@12
 stack	through	fieldStkThrough	inverse	6	129.447	4.9485	0.0	0.504292	5	12x1@12
+stack	mesh	direct75	ingress	2	671.20927	0.9946	1.398084	0	4	transport
 stack	mesh	direct67	forward	2	675.995813	2.5125	1.508979	0	4	12x1@12
 stack	mesh	direct59	round	2	709.010708	3.3246	1.589938	0	1	continuous-12x1@12
