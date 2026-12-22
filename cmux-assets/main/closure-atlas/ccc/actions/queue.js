@@ -9,10 +9,10 @@
     minimumFractionDigits: places, maximumFractionDigits: places
   })
   const ms = v => num(v, v < 1 ? 3 : 2)
-  const duration = (r, key) => key === 'seconds' ? num(r.seconds, 2) + ' s' : ms(r[key]) + ' ms'
+  const duration = (r, key) => key === 'seconds' ? num(r.seconds, 3) + ' s' : ms(r[key]) + ' ms'
   const channel = r => {
     const [lanes, device] = r.plan.split('@')
-    const hardware = device ? device + (r.expand === 'cpu' ? ' GPU' : ' mixed') : 'CPU'
+    const hardware = device ? device + (r.expand === 'cpu' ? ' on GPU' : ' mixed') : 'CPU'
     return `<span class="route"><b>${lanes.replace('x', ' × ')}</b>${hardware}</span>`
   }
   const ruler = (length, label, extra = '') =>
@@ -62,6 +62,7 @@
       ['ready:inverse','IDs → source bytes']
     ]],
     ['Two Macs over Mesh RDMA', [
+      ['mesh:ingress','Receive source bytes'],
       ['mesh:forward','Remote reads → IDs'],
       ['mesh:round','Remote round trip']
     ]]

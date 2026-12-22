@@ -40,7 +40,7 @@
 <p class="key" id="phaseNote"></p>
 <details><summary>Where the clocks start and stop</summary>
 <p>The two reads load the same source into shared Metal storage before separate experiments. Pages can already be cached. Parse, serialize and spell are isolated wall times, each starting with the previous result in memory. The resident forward produces the entire ID tape from ready bytes. The file forward starts before the first I/O request. The inverse starts at the IDs and ends at literal source bytes. Hashing runs separately.</p>
-<p>The Mesh receiver takes data from its paired sender over the existing direct link. The forward sums active intervals across retained windows. The continuous round trip also compares and releases the result of every request. These measurements include waiting for arrivals. They cannot be added to the file times.</p>
+<p>The Mesh receiver takes data from its paired sender over the existing direct link. Receive times start before the first request and stop before parsing. The forward sums active intervals across retained windows. The continuous round trip also compares and releases the result of every request. These measurements include waiting for arrivals. They cannot be added to the file times.</p>
 <p>Source GB/s uses the original physical byte count for every row. For serialization and spelling it measures work per source byte, independent of the size of the intermediate string. CPU cores equal process CPU time divided by elapsed time. Mesh rows count only the receiving process.</p>
 </details>
 </section>
@@ -90,7 +90,7 @@
 <details><summary>How to read the comparison</summary>
 <p>All requests can start as their own channel becomes free. Each channel sends the early prefix, completes the ID tape and immediately runs the strict inverse. Output is verified against its source and then released. The timer covers file access, dispatch, byte comparison and completion. Imports, dictionary setup and warmup are excluded.</p>
 <p>Encoding and decoding overlap across documents. Times start at source availability for encoding and at the complete ID tape for decoding. Each percentile comes from one full run. The displayed values are medians across the complete trials. The first declaration contains real metadata. Values are delivered with the rest of the tape. The first MiB counts actual ID buffer bytes across all documents, counting the early prefix once.</p>
-<p>GPU channels pack eligible leaves with Mesh AIR. A mixed channel also routes blocks of ID expansion to the GPU and the ANE. The rest of the channels run on CPU. Requests and workers are scheduling choices. They never change a release or a token boundary.</p>
+<p>Each Mac has one GPU. The row labels count request channels. GPU channels pack eligible leaves with Mesh AIR. A mixed channel also routes blocks of ID expansion to the GPU and the ANE. The rest of the channels run on CPU. Requests and workers are scheduling choices. They never change a release or a token boundary.</p>
 </details>
 <section id="choices">
 <h2>Which ID can go first?</h2>
