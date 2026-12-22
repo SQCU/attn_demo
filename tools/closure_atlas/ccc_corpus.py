@@ -116,18 +116,55 @@ def bundles(args):
     return render
 
 
+def programs(args):
+    bitcode,history = (args.output/k for k in ("llvm-bc","stack"))
+    for folder in bitcode,history:
+        folder.mkdir(parents=True,exist_ok=True)
+    template = args.atlas/"bytes/llvm/score.bc"
+    def record(path,*extra):
+        with path.open("rb") as src:
+            return path.name,path.stat().st_size,file_digest(src,"sha256").hexdigest(),*extra
+    def produce(j):
+        code = bitcode/f"{j:05}.bc"
+        stack = history/f"{j:05}.stack"
+        chart = code.with_suffix(".tsv")
+        r = run([args.programs/"ccc_programs",template,str(j),code,stack],
+                capture_output=True,text=True,check=True)
+        ticks,ops = r.stdout.split()
+        with chart.open("wb") as f:
+            run([args.programs/"llvm_bitcode_spans",code],stdout=f,check=True)
+        return (record(code,ticks,ops,chart.name,record(chart)[2]),
+                record(stack,ticks,ops,90))
+    with (bitcode/"sources.tsv").open("w") as a,(history/"sources.tsv").open("w") as b:
+        code,stack = (writer(f,delimiter="\t",lineterminator="\n") for f in (a,b))
+        fields = ("file","physical_bytes","source_sha256","dispatches","operations")
+        code.writerow((*fields,"chart","chart_sha256"))
+        stack.writerow((*fields,"stride"))
+        with ThreadPoolExecutor(args.jobs) as pool:
+            for j,(bc,states) in enumerate(pool.map(produce,range(args.count))):
+                code.writerow(bc)
+                stack.writerow(states)
+                if not (j+1)%128:
+                    print("programs",j+1,flush=True)
+                    a.flush()
+                    b.flush()
+
+
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("atlas",type=Path)
-    cli.add_argument("kind",choices=("jpeg","mpeg","wav","text"))
+    cli.add_argument("kind",choices=("jpeg","mpeg","wav","text","programs"))
     cli.add_argument("output",type=Path)
     cli.add_argument("--ffmpeg",type=Path)
     cli.add_argument("--scene",type=Path)
     cli.add_argument("--text",type=Path)
+    cli.add_argument("--programs",type=Path,help="directory produced by build_programs.sh")
     cli.add_argument("--count",type=int,default=1024)
     cli.add_argument("--jobs",type=int,default=4)
     args = cli.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
+    if args.kind=="programs":
+        return programs(args)
     render = dict(wav=audio,mpeg=movies,jpeg=sheets,text=bundles)[args.kind](args)
     suffix = dict(wav="wav",jpeg="jpg",mpeg="mpg",text="txt")[args.kind]
 

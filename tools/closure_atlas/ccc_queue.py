@@ -9,7 +9,7 @@ import sys
 from time import perf_counter_ns as now, process_time_ns
 from typing import NamedTuple
 
-from src.data.header import CCC, LeafTokenizer
+from src.data.header import CCC, LeafTokenizer, read_spans
 
 
 class Delivery(NamedTuple):
@@ -34,7 +34,20 @@ class Delivery(NamedTuple):
     ane_blocks: int
 
 
-def deliver(codec,path,kind):
+def bind(folder,row):
+    # The input is a parseable with a declared chart. Only the forward
+    # half receives the chart. The inverse has just the token tape.
+    options = {}
+    if "chart" in row:
+        with (folder/row["chart"]).open() as f:
+            options["spans"] = tuple(read_spans(f))
+    if "stride" in row:
+        options["stride"] = int(row["stride"])
+    return folder/row["file"],options
+
+
+def deliver(codec,item,kind):
+    path,options = item
     enter = now()
     data = path.read_bytes()
     def receive(part):
@@ -44,7 +57,7 @@ def deliver(codec,path,kind):
     first = 0
     prefix = None
     start = now()
-    ids = codec.tokenize(data,kind,on_header=receive)
+    ids = codec.tokenize(data,kind,on_header=receive,**options)
     tape = now()
     restored = codec.detokenize(ids)
     done = now()
@@ -115,7 +128,7 @@ def observe(pool,files,kind):
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("corpus",type=Path)
-    cli.add_argument("kind",choices=("wav","mpeg","jpeg","text"))
+    cli.add_argument("kind",choices=("wav","mpeg","jpeg","text","stack","llvm-bc"))
     cli.add_argument("trace",type=Path)
     cli.add_argument("--dictionary",type=Path)
     cli.add_argument("--library",type=Path)
@@ -130,7 +143,7 @@ def main():
         counters = Traffic(args.telemetry)
     with (args.corpus/"sources.tsv").open() as f:
         source = list(DictReader(f,delimiter="\t"))
-    paths = [args.corpus/r["file"] for r in source]
+    paths = [bind(args.corpus,r) for r in source]
     distinct = len(set(r["source_sha256"] for r in source))
     minimum = min(int(r["physical_bytes"]) for r in source)
     leaf = LeafTokenizer()

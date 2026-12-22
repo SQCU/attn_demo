@@ -15,7 +15,7 @@ from time import perf_counter_ns, process_time_ns, thread_time_ns
 import sys
 
 from src.data.header import CCC, Description, LeafTokenizer, Transfer, analyze_file, file_reader
-from .ccc_queue import deliver
+from .ccc_queue import bind, deliver
 
 
 def install():
@@ -109,10 +109,11 @@ def install():
 
 
 def receipts(pool,paths,kind,output):
-    def record(codec,path):
+    def record(codec,item):
+        path,options = item
         raw = path.read_bytes()
         early = []
-        ids = codec.tokenize(raw,kind,on_header=early.append)
+        ids = codec.tokenize(raw,kind,on_header=early.append,**options)
         recovered = codec.detokenize(ids)
         digest = sha256(ids).hexdigest()
         return (path.name,len(raw),sha256(raw).hexdigest(),len(early[0]),len(ids),
@@ -133,7 +134,7 @@ def main():
     cli.add_argument("--receipts",action="store_true",help="one placement, untimed")
     args = cli.parse_args()
     with (args.corpus/"sources.tsv").open() as f:
-        files = [args.corpus/r["file"] for r in DictReader(f,delimiter="\t")]
+        files = [bind(args.corpus,r) for r in DictReader(f,delimiter="\t")]
     with args.dictionary.open("rb") as f:
         leaf = LeafTokenizer.load(f)
     output = writer(sys.stdout,delimiter="\t",lineterminator="\n")
