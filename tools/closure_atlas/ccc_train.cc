@@ -22,8 +22,9 @@ struct Run {
     int rank,count,start,base,length;
 
     Run(int argc,char** argv) {
-        if (argc!=13) throw std::invalid_argument(
-            "ccc_train config work links rank output mode contexts length layers count source start");
+        if (argc!=13 && argc!=15) throw std::invalid_argument(
+            "ccc_train config work links rank output mode contexts length layers count source start"
+            " [post_draws archive_root]");
         cfg=configure(argv[1]);
         base=cfg.contexts;
         length=cfg.length;
@@ -170,7 +171,7 @@ struct Step {
 // No scalar pulls, checkpoint writes, logging, global alignments or
 // explicit GPU synchronizations in the window. MLX can apply backpressure
 // inside async_eval. Report its full elapsed host cost separately.
-void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int base) {
+Arrays continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int base) {
     auto& c=run.cfg;
     int n=c.contexts/grid.rows(),steps=run.count*c.accumulation;
     ccc::Feed feed(c,grid.links,grid.row,run.home,steps,base,run.mode=="successive");
@@ -257,6 +258,7 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
     std::cout<<steps<<" physical batches "<<run.count<<" optimizer steps "<<(end-start)*1e-9
              <<" s, loss "<<log.front().result[0].item<float>()<<" -> "
              <<log.back().result[0].item<float>()<<", peak "<<peak<<std::endl;
+    return p;
 }
 } // namespace
 
@@ -268,9 +270,19 @@ int main(int argc,char** argv) try {
     auto p=net.initialize();
     std::cout<<"rank "<<run.rank<<" row "<<grid.row<<" shard "<<grid.column()<<" parameters "
              <<net.parameters()<<" memory "<<mx::get_active_memory()<<std::endl;
-    if (run.mode=="fresh" || run.mode=="successive")
-        continuous(run,grid,net,std::move(p),run.base);
-    else measure(run,grid,net,p,run.length);
+    if (run.mode=="fresh" || run.mode=="successive") {
+        p=continuous(run,grid,net,std::move(p),run.base);
+        // Only after draining the timed window. Keep the final weights in
+        // memory and reuse the initial draw sequence at the new checkpoint.
+        if (argc==15) {
+            run.count=std::stoi(argv[13]);
+            run.home=argv[14];
+            run.folder=Path(run.folder).parent_path()/("post-noise-"+Path(run.folder).filename().string());
+            std::filesystem::create_directories(run.folder);
+            run.mode="noise";
+            measure(run,grid,net,p,run.length);
+        }
+    } else measure(run,grid,net,p,run.length);
     return 0;
 } catch (const std::exception& e) {
     std::cerr<<e.what()<<std::endl;

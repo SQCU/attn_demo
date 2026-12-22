@@ -222,7 +222,8 @@ Estimate noise(const Group& ranks) {
     return {(A-C)/(1/b-1/B),(B*C-b*A)/(B-b)};
 }
 struct Stat {
-    Series p,f,b,fb,loss,graph,noise;
+    Series p,f,b,fb,loss,graph,noise,transmitted;
+    std::set<int> samples;
     vector<Estimate> pair;
     double peak=0,delta=0,parameters=0;
     int same=0,compared=0;
@@ -258,7 +259,7 @@ struct Bootstrap {
 void phases(const Archive& a,const vector<path>& runs) {
     map<Key,Stat> stats;
     auto samples=output("observations","run\tkind\tsample\tcontexts\tlength\tlayers\tprefill_ms\tgraph_ms"
-        "\tforward_ms\tbackward_ms\tforward_backward_ms\tce\tlocal2\tmean2\tS\tG2\tmax_ce_diff\tmatched\tranks");
+        "\tforward_ms\tbackward_ms\tforward_backward_ms\tce\tlocal2\tmean2\tS\tG2\tmax_ce_diff\tmatched\tranks\ttp_sent_mean");
     for (auto& folder:runs) {
         map<pair<string,int>,Group> batches;
         for (int i=0;i<12;++i)
@@ -271,10 +272,16 @@ void phases(const Archive& a,const vector<path>& runs) {
             auto& [k,j]=key;
             int n=val(x,"contexts"),t=val(x,"length"),depth=val(x,"layers");
             string mode=x.at("mode");
+            const bool gradients=mode=="noise";
+            const auto label=folder.filename().string();
+            if (label=="phase-12x1024x4") mode="tree";
+            if (label=="trees12" || label=="cycle12") mode=label;
+            if (label.starts_with("post-noise-")) mode=label;
             auto& m=stats[{mode,n,t,depth,k}];
+            m.samples.insert(j);
             auto& source=a.at(k);
             auto sig=source.signature(j,n,t);
-            if (mode=="noise") {
+            if (gradients) {
                 size_t pos=find(media.begin(),media.end(),k)-media.begin();
                 mt19937_64 rng(20261222+j*media.size()+pos);
                 uniform_int_distribution<int> draw(skip,int(source.audit.size())-1);
@@ -303,26 +310,28 @@ void phases(const Archive& a,const vector<path>& runs) {
             m.graph.push_back(maximum(g,"graph_ns")*1e-6);
             m.fb.push_back(fb*1e-6);
             m.loss.push_back(total(g,"ce")/g.size());
+            m.transmitted.push_back(x.contains("tp_sent")?total(g,"tp_sent")/g.size():NAN);
             auto e=noise(g);
-            if (mode=="noise") {
+            if (gradients) {
                 m.pair.push_back(e);
                 m.noise.push_back(maximum(g,"noise_ns")*1e-6);
             }
             samples<<folder.filename().string()<<'\t'<<k<<'\t'<<j<<'\t'<<n<<'\t'<<t<<'\t'<<depth<<'\t'
                 <<m.p.back()<<'\t'<<m.graph.back()<<'\t'<<m.f.back()<<'\t'<<m.b.back()<<'\t'
                 <<m.fb.back()<<'\t'<<m.loss.back()<<'\t'<<total(g,"local2")/3<<'\t'<<total(g,"mean2")/3
-                <<'\t'<<e.S<<'\t'<<e.G<<'\t'<<spread(g,"ce")<<'\t'<<agrees<<'\t'<<g.size()<<'\n';
+                <<'\t'<<e.S<<'\t'<<e.G<<'\t'<<spread(g,"ce")<<'\t'<<agrees<<'\t'<<g.size()
+                <<'\t'<<m.transmitted.back()<<'\n';
         }
     }
     auto out=output("phases","mode\tcontexts\tlength\tlayers\tparameters\tkind\ttrials\tmatched"
         "\tprefill_ms\tprefill_low\tprefill_high\tgraph_ms\tforward_ms\tbackward_ms\ttrain_ms"
-        "\ttrain_low\ttrain_high\tce\tmax_ce_diff\tpeak_bytes\tmatched_fresh_ms\twindow_prefill_ratio");
+        "\ttrain_low\ttrain_high\tce\tmax_ce_diff\tpeak_bytes\tmatched_fresh_ms\twindow_prefill_ratio\ttp_sent_mean");
     auto gns=output("noise","kind\tcontexts\tlength\tlayers\tgroups\tS\tG2\tBsimple"
-        "\tlo\tupper\tpredictions\tlo_predictions\tupper_predictions\tadjoint_reduce_ms\tmean_positive_fraction\tmatched");
+        "\tlo\tupper\tpredictions\tlo_predictions\tupper_predictions\tadjoint_reduce_ms\tmean_positive_fraction\tmatched\tstage");
     Bootstrap b;
     for (auto& [key,s]:stats) {
         auto& [mode,n,t,l,k]=key;
-        if (mode=="noise") {
+        if (!s.pair.empty()) {
             Estimate sum{};
             for (auto e:s.pair) {sum.S+=e.S;sum.G+=e.G;}
             auto x=b.ratios(s.pair);
@@ -330,19 +339,20 @@ void phases(const Archive& a,const vector<path>& runs) {
             gns<<k<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.pair.size()<<'\t'
                <<sum.S/s.pair.size()<<'\t'<<sum.G/s.pair.size()<<'\t'<<sum.ratio()<<'\t'
                <<low<<'\t'<<high<<'\t'<<sum.ratio()*t<<'\t'<<low*t<<'\t'<<high*t<<'\t'
-               <<mean(s.noise)<<'\t'<<double(count_if(x.begin(),x.end(),[](double v){return isfinite(v);}))/x.size()<<'\t'<<s.same<<'\n';
+               <<mean(s.noise)<<'\t'<<double(count_if(x.begin(),x.end(),[](double v){return isfinite(v);}))/x.size()<<'\t'<<s.same
+               <<'\t'<<(mode=="noise"?"initial":mode)<<'\n';
         } else {
             auto u=b.means(s.p),v=b.means(s.fb);
             auto& m=a.at(k).ms.at(n);
             size_t per=(a.at(k).audit.size()-skip)/n;
             Series matched;
             for (size_t j=0;j<m.service.size();++j)
-                if (j%per<s.p.size()) matched.push_back(m.service[j]);
+                if (s.samples.contains(int(j%per))) matched.push_back(m.service[j]);
             out<<mode<<'\t'<<n<<'\t'<<t<<'\t'<<l<<'\t'<<s.parameters<<'\t'<<k<<'\t'
                <<s.p.size()<<'\t'<<s.same<<'\t'<<mean(s.p)<<'\t'<<quantile(u,.025)<<'\t'<<quantile(u,.975)
                <<'\t'<<mean(s.graph)<<'\t'<<mean(s.f)<<'\t'<<mean(s.b)<<'\t'<<mean(s.fb)
                <<'\t'<<quantile(v,.025)<<'\t'<<quantile(v,.975)<<'\t'<<mean(s.loss)<<'\t'<<s.delta
-               <<'\t'<<s.peak<<'\t'<<mean(matched)<<'\t'<<mean(s.p)/mean(matched)<<'\n';
+               <<'\t'<<s.peak<<'\t'<<mean(matched)<<'\t'<<mean(s.p)/mean(matched)<<'\t'<<mean(s.transmitted)<<'\n';
         }
     }
 }
@@ -450,7 +460,8 @@ int main(int argc,char** argv) try {
     for (auto& f:directory_iterator("model")) if (f.is_directory()) {
         auto k=f.path().filename().string();
         if (exists(f.path()/"0.inputs.tsv")) live.push_back(f.path());
-        else if (k.starts_with("phase-") || k.starts_with("prefill-") || k.starts_with("noise-"))
+        else if (k.starts_with("phase-") || k.starts_with("prefill-") || k.starts_with("noise-") ||
+                 k.starts_with("post-noise-") || k=="cycle12" || k=="trees12")
             model.push_back(f.path());
     }
     sort(live.begin(),live.end());
