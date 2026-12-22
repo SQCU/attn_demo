@@ -206,6 +206,11 @@ struct Session : Cursor {
   Flow values(U j) {
     const auto& [extent,p,m,encoding,depth]=shape[j];
     const Alternatives alphabet{p,m};
+    const bool observe_zero=encoding==1;
+    const U last=observe_zero ? alphabet.size() : alphabet.size()-1;
+    auto value=[&](U rank) -> I {
+      return observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
+    };
     auto& list=rows[j]->entries;
     within("value",j);
     if (!writing && collect_values) {
@@ -215,26 +220,42 @@ struct Session : Cursor {
                      ? available : 65536;
       list.reserve(std::min<U>(masks[j].size,limit));
     }
+    // No intervening observer needs the three-byte history until a trace,
+    // a nonterminal digit or a pause. Accumulate only contiguous terminals
+    // whose rank is within this section's declared bounds.
+    const bool batch=!writing && collect_values && !trace_limit && (encoding==2 || last);
+    size_t buffered=0;
     U i=0;
     for (auto span : masks[j].runs) {
       for (U site=span.first;site<span.stop();++site,++i) {
+        if (batch && buffered<available && !at_cut()) {
+          uint8_t b=incoming[buffered];
+          if (encoding==2 ? b!=0 : b<128 && b<=last) {
+            list.emplace_back(site,encoding==2 ? int8_t(b) : value(b));
+            ++buffered;
+            continue;
+          }
+        }
+        if (buffered) {
+          advance_terminals(incoming+buffered);
+          buffered=0;
+        }
         const U begin=octets;
         I v=writing ? list[i].value : 0;
         if (encoding==2) {
           if (v < -128 || v>127) throw invalid_argument("invalid byte");
           v=int8_t(co_await byte(uint8_t(v),"octet",{1,255},site));
         } else {
-          const bool observe_zero=encoding==1;
           U rank=writing && (!observe_zero || v) ? alphabet.index(v)+observe_zero : 0;
-          const U last=observe_zero ? alphabet.size() : alphabet.size()-1;
           if (last) rank=co_await number(rank,"rank",{0,last},site);
-          v=observe_zero && !rank ? 0 : alphabet.at(rank-observe_zero);
+          v=value(rank);
         }
         if (!writing && collect_values) list.push_back({site,v});
         if (trace_limit && (trace_last ? i+1==masks[j].size : i<trace_limit))
           trace.emplace_back(j,begin,octets,site,v,recent);
       }
     }
+    if (buffered) advance_terminals(incoming+buffered);
   }
 
   Flow body() {

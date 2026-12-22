@@ -62,8 +62,10 @@ struct Support {
         const auto* p=io.incoming;
         const auto* stop=p+io.available;
         while (remaining>1 && stop-p>=2) {
-          U gap=p[0],extra=p[1];
-          if ((gap|extra)>=128 || gap>=extent-next-remaining || extra>=remaining) break;
+          U gap=p[0];
+          if (gap>=128 || gap>=extent-next-remaining) break;
+          U extra=p[1];
+          if (extra>=128 || extra>=remaining) break;
           U first=next+gap,count=extra+1;
           runs.emplace_back(first,count);
           next=first+count+1;
