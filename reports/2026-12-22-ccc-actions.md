@@ -16,6 +16,8 @@ syntax alone took more than three seconds.
 
 - [Compare the isolated operations](#separate-clocks-for-the-same-bytes)
 - [Inspect continuous queues](#one-stream-through-the-verified-inverse)
+- [Inspect the uninterrupted forward and first tape](#uninterrupted-delivery)
+- [Compare the two ID widths](#one-token-sequence-two-storage-widths)
 - [Read the matched comparison](#full-queues-on-matched-inputs)
 - [See the dedicated transfer runs](#what-still-runs-after-the-last-page)
 - [Examine byte and support lookup costs](#when-the-parser-knows-a-literal-basis)
@@ -1036,6 +1038,195 @@ back to 8 MiB and twelve requests for the independent load. The
 register table did not improve all six inputs. The differences for
 programs are small in comparison with the earlier change of residual
 gather and placement.
+
+## Uninterrupted delivery
+
+The earlier split and overlapped forward runs keep all of a window's
+tapes alive through an independent inverse. MPEG has 22 such windows
+at 1,536 MiB. What does it cost to release the tapes as soon as they
+are ready? At `28849d45` we added a `delivery` pass to
+[the same runner](../tools/closure_atlas/ccc_stream.py). It hands off
+**complete** tapes, observes their lengths and checks each early prefix.
+On the file path the first timed operation is starting the consumers and
+the first submission. On the resident path all source bytes are ready.
+The last timed operation returns from the workers after the last handoff.
+There is no per-window stop, hashing or inverse on this clock.
+
+A separate pass on that same cohort retains real tapes for digest and
+reconstruction comparisons. The two passes share the codec, content,
+storage width and pool. The retained pass also checks that its ID count
+equals the amount delivered. Its complete hashes apply to that pass
+alone. The releasing pass logs whether its prefix compared equal, how
+many IDs it handed off and when. It does not establish a complete tape
+digest by checking the prefix. Each file pass processes the manifest
+from the beginning and can benefit from the system cache.
+
+[Text][passText], [media][passMedia], [raw recording][passVideo],
+[bitcode][passLLVM] and [histories][passStack] first delivered 79,872
+documents. At `89cba3eb` the feed uses a credit on **dequeue**, with
+no per-request condition-variable accounting. At most two waiting
+items per worker are permitted, in addition to the active workers,
+the producer's current item and the read window. Metal views which
+are already complete avoid a second thread handoff. A subsequent
+series gave the following medians, still using 32-bit ID storage.
+GB/s counts conventional source bytes. ID rates are decimal. Prefix, first tape and all tapes are times in ms
+since the start of the queue. They can refer to different documents.
+
+| Input | Passes | Channels | CPU cores | Prefix | First tape | All tapes | GB/s | Billion IDs/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Text in memory][lastText] | 36 | 12 | 2.88 | 0.089 | 1.158 | 105.49 | 13.10 | 7.59 |
+| [Text from file][dequeueText] | 36 | 12 | 5.96 | 1.287 | 2.835 | 134.51 | 10.27 | 5.95 |
+| [JPEG][lastMedia] | 6 | 12 | 10.80 | 23.473 | 33.659 | 2,883.64 | 0.94 | 1.68 |
+| [MPEG][lastMedia] | 6 | 12 | 10.99 | 28.432 | 37.739 | 3,882.58 | 0.75 | 1.80 |
+| [WAVE][lastMedia] | 6 | 8 | 6.90 | 0.611 | 14.225 | 1,845.07 | 0.61 | 1.63 |
+| [RGB24 and PCM][lastVideo] | 6 | 8 | 6.81 | 0.676 | 20.027 | 4,134.01 | 0.61 | 0.62 |
+| [LLVM bitcode][dequeueLLVM] | 9 | 12 | 5.46 | 0.776 | 4.629 | 423.90 | 3.57 | 4.01 |
+| [Stack histories][dequeueStack] | 9 | 12 | 8.48 | 0.516 | 2.194 | 162.18 | 16.18 | 2.06 |
+
+All but the resident row start with file ingress. Text runs three
+passes per host on all 12 Minis. Programs use three passes on each
+of m6v2/6/11. The other inputs use two passes on each of the same
+three hosts per source as the earlier split table. The [resident
+text comparison][lastText-receipts.tsv.gz] gave 105.22 ms holding
+the entire result, 159.85 ms for its inverse and 36.72 ms for
+the prior load. Throughput and first delivery answer different
+questions. A [one-MiB read target][edgeText] gave 137.29 ms
+and 1.332 ms to the first prefix. [Sixteen channels][edgeCast]
+gave JPEG 2,791.42 ms and MPEG 3,799.13 ms, with later first
+tapes at 35.565 and 46.457 ms.
+
+The [full mixed queue][finalRound] returned 49,152 of 49,152
+sources and agreed with every prefix, across four passes on each
+Mini. Its median wall time was 315 ms, first prefix 0.484 ms,
+first return 3.71 ms and process CPU time 7.79 cores. This queue
+does its byte and prefix comparisons inside the clock and rotates
+the input order. Restricting it to the original m6v1/4/10 gives
+310 ms, about 1.81× relative to the earlier 561 ms. This comparison
+changes file routing and inverse placement. The matched per-file
+comparisons above have their own reference.
+
+On m6v3 → m6v5, [the receive clock][direct84] gave 342.66 ms,
+[receive and forward][direct80] 339.92 ms and [complete
+replay][direct82] 404.18 ms. On m6v5 → m6v3 the corresponding
+results were [347.22][direct85], [359.16][direct81] and
+[406.25 ms][direct83]. All medians use three passes. The final
+forward tape followed the final incoming extent by 1.057 and
+0.771 ms, respectively. These are within-pass differences.
+Subtracting the separately measured medians would, in one
+direction, give an impossible negative duration.
+
+## One token sequence, two storage widths
+
+At `0d4e94f4` the same writer and reader can exchange immutable native
+unsigned 16-bit views. For $V \le 65536$, the inclusion of the alphabet
+$\{0,\ldots,V-1\}$ into either integer type is injective. The two logical
+sequences coincide *index by index*. Converting to physical storage at
+each ID commutes with concatenation, prefix restriction and the action
+transition on a complete ID. For a cut in expanded bytes, the function
+$B(j)$ above still uses exactly the same word widths. Offsets in ID
+**storage bytes** are now $2j$ rather than $4j$. Breaking a word of
+storage in half does not publish a new ID. A hash over physical tape
+bytes must include the representation or normalize the typed values
+before hashing.
+
+- `CCC(leaf, id_bytes=2)` requests that layout. `CCC(leaf)` still uses
+  four bytes per dictionary ID. The direct literal mode uses one byte.
+  Headers, structural decisions and value words agree in storage width
+  within a tape. The vocabulary must fit completely. Nothing changes
+  in the support, value, metadata or source grammar.
+- The AIR packer already emits 16-bit words on independent spans.
+  The final gather can now keep their native size. Host tails and
+  controls write the same size directly. For a short input the two
+  absent high planes of a NEON width lookup are zero. The ordinary
+  32-bit range decision still reads all four planes. Verification binds
+  an expansion witness to the width as well as the dictionary, address
+  and byte length.
+- The host inverse and action cursor accept the typed view directly.
+  `CCC.ids32(ids)` normalizes the tape for consumers that require the
+  old format, including historical hash comparisons, the optional
+  device inverse and the byte accumulator for mixed fragments. The
+  default host inverse has no such conversion. Retain the element
+  width when passing a bare buffer between processes.
+- A measured receipt names the physical digest, the width and the
+  digest after exact widening. Only the last is compared to the
+  original ID hashes. Conversion and digest computation take place
+  after timed reconstruction. The same fixed windows are charged
+  against four bytes per ID for both widths. This keeps the request
+  boundaries identical when measuring the effect of storage.
+
+[Short IDs][shortReady] and [wide IDs][wordReady] both used three
+passes on each of 12 machines, 1,024 documents per pass, 12 channels,
+8 MiB source reads and one retention window. The preloaded comparison
+holds the entire real tape for the independent inverse.
+
+| Text | Forward ms | GB/s | Billion IDs/s | Inverse ms | Forward CPU cores | Inverse CPU cores |
+|---|---:|---:|---:|---:|---:|---:|
+| 32 bits | 104.79 | 13.19 | 7.64 | 161.13 | 5.17 | 10.35 |
+| 16 bits | 98.96 | 13.96 | 8.09 | 145.35 | 2.79 | 10.02 |
+
+The text tape went from 3,201,654,556 to 1,600,827,278 bytes. A complete
+write and read saves 3.20 GB of logical access. The 6,969,151,476 MPEG
+IDs similarly save 27.88 GB. Logical access is not a hardware traffic
+counter. Most of the syntax walk, CL3 decisions and dictionary lookup
+still occur. These operations explain why the wall-time gains are far
+smaller than the change in storage.
+
+### Across all seven file cohorts
+
+The 16-bit run used identical channel counts and physical read settings
+to the uninterrupted 32-bit run. The two file rows for a source were
+recorded on the same hosts at different times. Timings are medians
+in ms. The inverse column starts with the complete tapes of the retained
+pass. It uses the independent clock described above. This is a total
+of 79,872 handoffs plus 79,872 checked replays.
+
+| Input | First prefix | First tape | File to tapes | GB/s | Billion IDs/s | Inverse |
+|---|---:|---:|---:|---:|---:|---:|
+| [Text][shortStream] | 1.245 | 2.801 | 128.04 | 10.79 | 6.25 | 143.17 |
+| [JPEG][shortMedia] | 22.777 | 34.037 | 2,788.32 | 0.97 | 1.74 | 2,771.30 |
+| [MPEG][shortMedia] | 27.935 | 34.904 | 3,763.93 | 0.78 | 1.85 | 3,403.65 |
+| [WAVE][shortMedia] | 0.627 | 13.962 | 1,818.71 | 0.62 | 1.65 | 1,363.33 |
+| [RGB24 and PCM][shortVideo] | 0.730 | 19.002 | 4,111.87 | 0.61 | 0.62 | 3,688.22 |
+| [LLVM bitcode][shortLLVM] | 0.876 | 3.961 | 406.98 | 3.72 | 4.18 | 592.95 |
+| [Stack histories][shortStack] | 0.505 | 2.082 | 156.09 | 16.81 | 2.14 | 128.55 |
+
+The [retained text ledger][shortStream-receipts.tsv.gz] includes
+the observed prefix agreement, timing and normalized tape comparison. The
+[continuous round trip][shortRound] consumed all 800,413,639 IDs and
+checked the return of every byte on each of 48 passes.
+Its median was 288 ms, compared with 315 ms on the earlier wide run.
+Restricting the two to m6v1/4/10 gives 282 and 310 ms. Document
+identity and rotations are matched. Run order and background activity
+remain uncontrolled. In particular the median on m6v8 was 604 ms
+with short IDs and 632 ms with wide IDs.
+
+### Where the CPUs were busy
+
+Run `ccc_flow` with `--stream "$D/text.bin" --host-expand --id-bytes 2`
+to attribute the fast path. These are **exclusive thread milliseconds
+summed across workers** in 1,024-document queues on each host. This is
+a selection of operations. It excludes the GPU's own execution time
+and is affected by monitoring overhead. The median for each column
+is independent. Syntax and transforms occur in analysis and render.
+CL3 body emission and reading are measured by different hooks.
+The reader also performs operations outside the measured read hook.
+
+| Source | Analyze | Body | Spell | Expand | Verify | Read | Render |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Text][shortProse] | 59 | 31 | 251 | 601 | 597 | 53 | 54 |
+| [JPEG][shortCosts] | 23,873 | 3,334 | 979 | 3,065 | 1,057 | 8,149 | 18,187 |
+| [MPEG][shortCosts] | 32,747 | 5,594 | 1,330 | 3,714 | 1,183 | 10,045 | 21,757 |
+| [WAVE][shortCosts] | 7,853 | 1,724 | 904 | 1,965 | 903 | 3,077 | 5,612 |
+| [RGB24 and PCM][shortFields] | 22,296 | 2,226 | 731 | 1,921 | 788 | 6,766 | 16,407 |
+| [LLVM bitcode][shortModules] | 756 | 710 | 309 | 695 | 311 | 186 | 386 |
+| [Stack histories][shortEvents] | 521 | 149 | 92 | 139 | 43 | 110 | 292 |
+
+Text here uses two passes on each of m6v1/2/4/6/10/11/12. The
+[additional text sample][shortCosts] used one pass each on m6v7/8/9.
+All other rows use one pass on each of the three hosts for that source.
+All 35,840 reconstructed documents and prefixes agreed. The important
+consequence for throughput is that even eliminating all of the **host**
+spelling work would recover very little of the MPEG CPU time.
 ## Reproducing the measurements
 
 Use a worker checkout with CPython 3.12, the same Python dependencies
@@ -1091,12 +1282,14 @@ make that distinction visible.
 ```sh
 "$PY" -m tools.closure_atlas.ccc_flow "$D/text" text "$V" \
     --plans 12x1@12 --library "$G" --receipts > "$D/identity.tsv"
-for mode in split resident overlap
+for mode in split resident overlap ready16 stream16
 do
     set -- --budget 6144
     case "$mode" in
         split) set -- "$@" --split ;;
         overlap) set -- --overlap --budget 1536 ;;
+        ready16) set -- --delivery --id-bytes 2 --budget 6144 ;;
+        stream16) set -- --delivery --overlap --id-bytes 2 --budget 1536 --reuse 128 ;;
     esac
     "$PY" -m tools.closure_atlas.ccc_stream "$D/text" text "$D/text.bin" \
         "$S/text-tapes.tsv" "$V" "$D/$mode-receipts.tsv" --library "$G" \
@@ -1106,7 +1299,9 @@ done
 
 For the 2 MiB split measurements, also pass `--extent 2 --depth 6`
 when loading into memory. The other non-text cohorts used `--budget 1536`
-in every local phase.
+in every local phase. Use `--id-bytes 4` to repeat the delivery
+protocol with the original dictionary storage width. For the file
+queue the same option selects ID storage for both directions.
 
 `ccc_flow --receipts` emits the reference format with no rates. To use
 a new corpus, generate that table from a known revision and keep it
@@ -1120,7 +1315,11 @@ The [dashboard generator](../tools/closure_atlas/ccc_dashboard.py)
 combines the retained TSVs, with links to the underlying observations.
 
 For a direct pair, use the same `build_enclosure.sh` with `--fabric` in
-place of `--ingress` on both hosts. The receiver reads the manifest,
+place of `--ingress` on both hosts. Build the ingress extension on
+each host. Its executable search path refers to that host’s installed
+Mesh client. Copying the first host’s extension to the second caused
+one loader error before timing. The second host was built locally
+before recording its results. The receiver reads the manifest,
 options, dictionary and reference ledger. Only the sender opens the
 source file. Run the following on each host with corresponding
 paths, setting `role=--send` on the sender and `role=` on the receiver.
@@ -1384,3 +1583,38 @@ follows from this measurement.
 [widthB]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/widthB.tsv
 [widthC]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/widthC.tsv
 [widthD]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/widthD.tsv
+[passText]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/passText.tsv
+[passMedia]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/passMedia.tsv
+[passVideo]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/passVideo.tsv
+[passLLVM]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/passLLVM.tsv
+[passStack]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/passStack.tsv
+[lastText]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/lastText.tsv
+[dequeueText]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/dequeueText.tsv
+[lastMedia]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/lastMedia.tsv
+[lastVideo]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/lastVideo.tsv
+[dequeueLLVM]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/dequeueLLVM.tsv
+[dequeueStack]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/dequeueStack.tsv
+[lastText-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/lastText-receipts.tsv.gz
+[edgeText]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/edgeText.tsv
+[edgeCast]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/edgeCast.tsv
+[finalRound]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/finalRound.tsv
+[direct84]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct84.tsv
+[direct80]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct80.tsv
+[direct82]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct82.tsv
+[direct85]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct85.tsv
+[direct81]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct81.tsv
+[direct83]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct83.tsv
+[shortReady]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortReady.tsv
+[wordReady]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/wordReady.tsv
+[shortStream]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortStream.tsv
+[shortMedia]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortMedia.tsv
+[shortVideo]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortVideo.tsv
+[shortLLVM]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortLLVM.tsv
+[shortStack]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortStack.tsv
+[shortStream-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortStream-receipts.tsv.gz
+[shortRound]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortRound.tsv
+[shortProse]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortProse.tsv
+[shortCosts]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortCosts.tsv
+[shortFields]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortFields.tsv
+[shortModules]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortModules.tsv
+[shortEvents]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/shortEvents.tsv
