@@ -220,8 +220,8 @@ def ranks(ref,out):
                     rx.read(bytes((b,)))
                 pending += bool(rx.next_bytes) or rx.complete()!=source
                 if mode=="staged" and i in (0,127,128,129,upper-1,upper):
-                    show.writerow((upper,i,value,tx.wire[tx.support_end:].hex(" "),
-                                   ",".join(map(str,widths))))
+                    show.writerow((upper,i,value,tx.wire[tx.support_end:].hex(" ") or "-",
+                                   ",".join(map(str,widths)) or "-"))
             ledger.writerow((mode,upper,len(forms),int(len(forms)==upper+1),*totals,pending))
 
 

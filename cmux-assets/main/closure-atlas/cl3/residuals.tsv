@@ -1,0 +1,5 @@
+chart	mode	words	openPrefixes	liveDigits	excludedDigits	singletons	missingErrors	extraErrors	admittedErrors	mutationErrors	terminalErrors
+presence	staged	128	69	196	17468	0	0	0	0	0	0
+presence	whole	128	76	203	19253	0	0	0	0	0	0
+measured	staged	2187	1994	4180	506284	0	0	0	0	0	0
+measured	whole	2187	2135	4321	542239	0	0	0	0	0	0
