@@ -2,6 +2,7 @@ import Stages
 import Residual
 import Bounded
 import Composition
+import Cuts
 
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
@@ -102,3 +103,8 @@ open Closure
 #print axioms Normal.reemit
 #print axioms Normal.real_choice
 #print axioms Normal.local_prefix
+#print axioms Normal.live_cut
+#print axioms Normal.cut_prefix
+#print axioms Normal.cut_reversal
+#print axioms Normal.cut_exact
+#print axioms Normal.cut_iff

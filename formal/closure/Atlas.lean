@@ -1,7 +1,7 @@
 import Stages
 import Bounded
 
-/-! Enumerate two finite observation spaces using the proved spelling
+/-! Enumerate three finite observation spaces using the proved spelling
 functions. The ordinal gives a base-radix label at each successive port,
 least significant first. Zero means absent. The two occupied alternatives
 for observed rows are measured zero and +1. No native code is imported. -/
