@@ -82,6 +82,8 @@ struct Cursor {
   const bool writing, retain;
   U octets = 0, recent = 0, partial = 0;
   size_t available = 0;  // bytes still in this fragment when resuming
+  const uint8_t* incoming = nullptr;
+  U stop_before=none;
   unsigned shift = 0;
   U version = 3;
   Interval domain{0,0};
@@ -112,10 +114,13 @@ struct Cursor {
     resume(root.h);
   }
 
-  void emit(uint8_t b) {
+  void observe(uint8_t b) {
     ++octets;
-    if (retain) wire.push_back(char(b));
     recent = ((recent<<8) | b) & 0xffffff;
+  }
+  void emit(uint8_t b) {
+    observe(b);
+    if (retain) wire.push_back(char(b));
   }
 
   // Advance the very same residual on read and write. A forced tail
@@ -143,6 +148,20 @@ struct Cursor {
       if (domain.viable(uint8_t(b),literal)) result.push_back(char(b));
     return result;
   }
+  // A suspension is a request for more input. Continue directly through
+  // the same Field while a caller has supplied the next digit.
+  bool fill() {
+    if (stop_before!=none && owner>=stop_before && std::string_view(scope)=="value")
+      return false;
+    while (available) {
+      const uint8_t b=*incoming++;
+      --available;
+      const bool done=digit(b);
+      observe(b);
+      if (done) return true;
+    }
+    return false;
+  }
   struct Field {
     Cursor& io;
     U answer;
@@ -161,7 +180,7 @@ struct Cursor {
         io.partial=allowed.lo;
         return true;
       }
-      if (!io.writing) return false;
+      if (!io.writing) return io.fill();
       U n=answer;
       while (true) {
         const auto b=uint8_t(raw || n<128 ? n : n|128);
@@ -191,18 +210,17 @@ struct Cursor {
   // A leaf reader may need the declared support before expanding its
   // string. Skip empty sections without taking a digit of a later one.
   size_t read_until(std::span<const uint8_t> input, U first) {
-    size_t n = 0;
-    while (!ready() && n < input.size()) {
-      if (first!=none && owner>=first && std::string_view(scope)=="value") break;
-      const uint8_t b = input[n++];
-      const bool done=digit(b);
-      emit(b);
-      if (done) {
-        available=input.size()-n;
-        resume(waiting);
-        available=0;
-      }
-    }
+    if (ready() || input.empty()) return 0;
+    struct Borrow {
+      Cursor& io;
+      ~Borrow() {io.available=0; io.incoming=nullptr; io.stop_before=none;}
+    } borrow{*this};
+    incoming=input.data();
+    available=input.size();
+    stop_before=first;
+    if (fill()) resume(waiting);
+    size_t n=input.size()-available;
+    if (retain) wire.append(reinterpret_cast<const char*>(input.data()),n);
     return n;
   }
 };

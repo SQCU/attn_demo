@@ -211,7 +211,8 @@ struct Session : Cursor {
     if (!writing && collect_values) {
       // One input byte per occupied octet, irrespective of the declared
       // ambient extent. A partial fragment need not fund future arrivals.
-      const U limit=encoding==2 ? available : 65536;
+      const U limit=encoding==2 || alphabet.size()>(encoding==0 ? 1u : 0u)
+                     ? available : 65536;
       list.reserve(std::min<U>(masks[j].size,limit));
     }
     U i=0;
