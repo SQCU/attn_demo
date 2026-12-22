@@ -188,4 +188,33 @@ theorem separation {n : Nat} {d : Tape → Prop} {rs : List Row} {ps : List Tape
   have cost := binding_cost low
   refine ⟨(binding_inverse low size).trans same.symm,binding_alphabet low,?_,?_⟩ <;> omega
 
+/-- These premises are jointly realizable. Enumerate the triples once,
+without putting the resulting GiB in memory. Fourth bytes may be chosen
+arbitrarily by the caller. -/
+theorem family_exists (fourth : Nat → Tape)
+    (valid : ∀ i, (fourth i).length = 128 ∧ Low (fourth i)) :
+    ∃ rs : List Row, rs.length=2097152 ∧ (∀ r ∈ rs, conforms r) ∧
+      (rs.map Prod.fst).Nodup := by
+  let rgb : Nat → Triple := fun i => (i/16384,i/128%128,i%128)
+  let row : Nat → Row := fun i => (rgb i,fourth i)
+  refine ⟨(List.range 2097152).map row, ?_, ?_, ?_⟩
+  · rw [List.length_map,List.length_range]
+  · intro r mem
+    obtain ⟨i,lt,rfl⟩ := List.mem_map.mp mem
+    have bound := List.mem_range.mp lt
+    refine ⟨(valid i).1, ?_⟩
+    intro a occ
+    simp only [representatives,row,rgb,List.mem_cons] at occ
+    rcases occ with e | e | e | e
+    · omega
+    · omega
+    · omega
+    · exact (valid i).2 _ e
+  · rw [List.map_map]
+    have distinct : ∀ a b, a ≠ b → rgb a ≠ rgb b := by
+      intro a b diff eq
+      simp only [rgb,Prod.mk.injEq] at eq
+      omega
+    exact List.Pairwise.map rgb distinct List.nodup_range
+
 end Closure.Dictionary
