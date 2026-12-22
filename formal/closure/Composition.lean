@@ -37,7 +37,9 @@ theorem front_spell {f r : Language} (h : PrefixFree f) (g : Front f r) {x : Tap
     have tail : Front (branch f b) (branch r b) :=
       ⟨fun a ha => g.1 (b::a) ha,fun w nw => peel b w nw⟩
     have sub := ih (subtree h b) tail ok
-    simp only [spell,same,sub]
+    by_cases alt : other r b
+    · simp only [spell,alt,same.mp alt,↓reduceIte,sub]
+    · simp only [spell,alt,mt same.mpr alt,↓reduceIte,sub]
 
 /-- The legal spellings of just one question in the reference program. -/
 def field (m : Format) (n : Nat) : Language := fun w => ∃ i : Fin n, w = send m n i.val
@@ -68,20 +70,21 @@ private theorem naturals {m : Format} {n lo : Nat} (pos : 0<n)
 
 theorem field_spell (m : Format) {n : Nat} (i : Fin n) :
     spell (field m n) (send m n i.val) = put m i := by
-  have pos : 0 < n := by omega
+  have pos : 0 < n := Nat.zero_lt_of_lt i.isLt
   cases m with
   | count lo =>
     rw [naturals (lo:=lo) pos (fun _ => rfl)]
     exact (bounded_eq ⟨lo+i.val,by omega,by omega,rfl⟩).symm
   | rank lo =>
     by_cases one : n=1
-    · simp [put,send,one,spell,bounded,digits.eq_def (lo+i.val)]
+    · rw [put,send,if_pos one,show lo+n-1=lo by omega]
+      cases digits (lo+i.val) <;> simp [bounded,spell]
     · rw [naturals (lo:=lo) pos (fun _ => by simp [send,one])]
       simp only [put,send,one,↓reduceIte]
       exact (bounded_eq ⟨lo+i.val,by omega,by omega,rfl⟩).symm
   | octet lo =>
     by_cases one : n=1
-    · simp only [put,one,↓reduceIte]
+    · rw [put,if_pos one]
       apply sole_word (r:=field (.octet lo) n) ⟨i,rfl⟩
       rintro _ ⟨j,rfl⟩
       rw [show j=i from Fin.ext (by omega)]
