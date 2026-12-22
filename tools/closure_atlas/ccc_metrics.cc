@@ -279,20 +279,22 @@ void phases(const Archive& a,const vector<path>& runs) {
             if (label.starts_with("post-noise-")) mode=label;
             auto& m=stats[{mode,n,t,depth,k}];
             m.samples.insert(j);
-            auto& source=a.at(k);
-            auto sig=source.signature(j,n,t);
+            string sig;
             if (gradients) {
+                bool mixed=k=="mixed";
                 size_t pos=find(media.begin(),media.end(),k)-media.begin();
-                mt19937_64 rng(20261222+j*media.size()+pos);
-                uniform_int_distribution<int> draw(skip,int(source.audit.size())-1);
+                mt19937_64 rng(20261222+(mixed?0x100000000ULL+j:j*media.size()+pos));
+                uniform_int_distribution<size_t> origin(0,media.size()-1);
                 Words sample;
                 for (int i=0;i<n;++i) {
+                    auto& source=a.at(mixed?media[origin(rng)]:k);
+                    uniform_int_distribution<int> draw(skip,int(source.audit.size())-1);
                     auto* w=source.doc(draw(rng));
                     sample.insert(sample.end(),w,w+t+1);
                     sample.insert(sample.end(),w+length+1,w+length+1+t);
                 }
                 sig=sha(sample.data(),sample.size());
-            }
+            } else sig=a.at(k).signature(j,n,t);
             int agrees=0;
             double fb=0;
             for (auto& r:g) {

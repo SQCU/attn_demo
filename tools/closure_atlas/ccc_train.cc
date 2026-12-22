@@ -58,7 +58,7 @@ struct Archive {
             throw std::invalid_argument("need equal groups of complete source windows");
         const size_t bytes=run.cfg.documents*stride(length)*sizeof(Word);
         for (auto& source:r.cfg.sources) {
-            if (r.kind!="all" && r.kind!=source.kind) continue;
+            if (r.kind!="all" && r.kind!="mixed" && r.kind!=source.kind) continue;
             auto& w=files.emplace_back(source.kind,Words(bytes/sizeof(Word))).second;
             auto* data=reinterpret_cast<char*>(w.data());
             bool owner=grid.rank==source.owner;
@@ -78,12 +78,16 @@ struct Archive {
     Words batch(size_t index,int sample) const {
         auto& c=run.cfg;
         Words w(c.contexts*stride(c.length));
-        std::mt19937_64 rng(c.seed+sample*files.size()+index);
+        bool mixed=index==files.size();
+        std::mt19937_64 rng(mixed ? c.seed+0x100000000ULL+sample :
+                                    c.seed+sample*files.size()+index);
         std::uniform_int_distribution<int> draw(c.warm,c.documents-1);
+        std::uniform_int_distribution<size_t> origin(0,files.size()-1);
         for (int i=0;i<c.contexts;++i) {
+            auto k=mixed?origin(rng):index;
             auto doc=run.mode=="noise" ? draw(rng) :
                      c.warm+(sample*c.contexts+i)%(c.documents-c.warm);
-            auto* src=files[index].second.data()+stride(length)*doc;
+            auto* src=files[k].second.data()+stride(length)*doc;
             auto* dst=w.data()+stride(c.length)*i;
             std::copy_n(src,c.length+1,dst);
             std::copy_n(src+length+1,c.length,dst+c.length+1);
@@ -111,6 +115,7 @@ void measure(const Run& run,const Grid& grid,const Decoder& net,const Arrays& p,
     auto one=[&](size_t k,int sample,bool warm) {
         mx::reset_peak_memory();
         auto w=archive.batch(k,sample);
+        std::string kind=k==archive.files.size()?"mixed":archive.files[k].first;
         auto local=std::span<const Word>(w).subspan(n*grid.row*stride(c.length),n*stride(c.length));
         Batch b(local,n,c.length);
         auto st=transport(grid.features).sent(),sr=transport(grid.replicas).sent(),
@@ -149,19 +154,22 @@ void measure(const Run& run,const Grid& grid,const Decoder& net,const Arrays& p,
         }
         auto t=transport(grid.features).metrics(),r=transport(grid.replicas).metrics();
         out<<grid.rank<<'\t'<<grid.row<<'\t'<<grid.column()<<'\t'<<run.mode<<'\t'
-           <<archive.files[k].first<<'\t'<<(warm?-1:sample)<<'\t'<<c.contexts<<'\t'
+           <<kind<<'\t'<<(warm?-1:sample)<<'\t'<<c.contexts<<'\t'
            <<c.length<<'\t'<<c.model.depth<<'\t'<<net.parameters()<<'\t'<<pre<<'\t'<<graph<<'\t'
            <<fwd<<'\t'<<bwd<<'\t'<<stats<<'\t'<<loss<<'\t'<<local2<<'\t'<<mean2<<'\t'
            <<t[2]-t0[2]<<'\t'<<t[1]-t0[1]<<'\t'<<r[2]-r0[2]<<'\t'<<r[1]-r0[1]<<'\t'
            <<mx::get_peak_memory()<<'\t'<<rss()<<'\t'<<sha(w)<<'\t'<<transport(grid.features).sent()-st<<'\t'
            <<transport(grid.replicas).sent()-sr<<'\t'<<transport(grid.all).sent()-sa<<std::endl;
-        if (!grid.rank) std::cout<<archive.files[k].first<<' '<<(warm?-1:sample)<<" ce "<<loss
+        if (!grid.rank) std::cout<<kind<<' '<<(warm?-1:sample)<<" ce "<<loss
             <<" ms "<<pre*1e-6<<' '<<fwd*1e-6<<' '<<bwd*1e-6<<' '<<stats*1e-6<<std::endl;
     };
     one(0,(c.documents-c.warm)/c.contexts-1,true);
-    for (int s=run.start;s<run.start+run.count;++s)
-        for (size_t j=0;j<archive.files.size();++j)
-            one((s+j)%archive.files.size(),s,false);
+    for (int s=run.start;s<run.start+run.count;++s) {
+        if (run.kind!="mixed")
+            for (size_t j=0;j<archive.files.size();++j)
+                one((s+j)%archive.files.size(),s,false);
+        if (noise && (run.kind=="all" || run.kind=="mixed")) one(archive.files.size(),s,false);
+    }
 }
 
 struct Step {
