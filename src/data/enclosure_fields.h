@@ -280,8 +280,8 @@ struct Session : Cursor {
       for (auto e : entries) mask.append(e.site);
     }
     const auto& [n,p,m,kind,depth]=shape[j];
-    const bool defer=!retain && !trace_limit && collect_values && kind==0 &&
-                     p>=64 && m>=64 && n<=UINT32_MAX;
+    const bool defer=!retain && !trace_limit && collect_values && n<=UINT32_MAX &&
+                     (kind==2 || (kind==0 && p>=64 && m>=64));
     co_await mask.transfer(*this,extent,lower,defer);
   }
 
@@ -369,12 +369,13 @@ struct Session : Cursor {
       if (encoding==2) {
         if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
         Octets col;
-        col.slices.reserve(mask.runs.size());
+        col.slices.reserve(mask.pairs.empty() ? mask.runs.size() : mask.pairs.size()/2);
         size_t at=0;
-        for (auto r:mask.runs) {
+        mask.visit([&](Run r) {
           col.slices.push_back({uint32_t(r.first),uint32_t(at)});
           at+=r.count;
-        }
+          return true;
+        });
         col.capture(incoming,mask.size,fragment_owner);
         list.take(std::move(col));
         advance_terminals(incoming+mask.size);

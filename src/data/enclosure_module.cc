@@ -118,21 +118,23 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride,const Storage& owner) 
     a.take(std::move(col));
     return r;
   }
-  size_t at=0;
-  size_t k=changed_runs(x.data(),x.size(),x.data(),stride,stride ? x.size() : 0,
+  // Close each changed interval while the inherited word is still hot.
+  // The value stream grows by the number of witnesses in that interval.
+  changed_runs(x.data(),x.size(),x.data(),stride,stride ? x.size() : 0,
     [&](size_t start,size_t count) {
+      const auto at=col.values.size();
       col.slices.push_back({uint32_t(start),uint32_t(at)});
-      at+=count;
+      if (count==1) col.values.push_back(char(delta(start)));
+      else if (!stride) col.values.append(reinterpret_cast<const char*>(x.data()+start),count);
+      else {
+        col.values.resize(at+count);
+        auto* dest=col.values.data()+at;
+        size_t i=0;
+        for (;i<count && start+i<stride;++i) dest[i]=char(x[start+i]);
+        for (;i<count;++i) dest[i]=char(x[start+i]^x[start+i-stride]);
+      }
     });
-  if (!k) return r;
-  // The occupied octets already are the value stream, even when many
-  // runs are singletons. Do not expand them into a site/value array.
-  col.values.reserve(k);
-  col.offsets(k,[&](size_t pos,size_t,size_t n) {
-    if (!stride) col.values.append(reinterpret_cast<const char*>(x.data()+pos),n);
-    else for (size_t j=pos;j<pos+n;++j) col.values.push_back(char(delta(j)));
-  });
-  a.take(std::move(col));
+  if (!col.slices.empty()) a.take(std::move(col));
   return r;
 }
 
@@ -162,14 +164,20 @@ Sections byte_spans(py::buffer data,const Intervals& spans) {
 
 void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
   if (auto* col=r.entries.octets()) {
+    // Only the external byte buffer is dense. Many short changes cost
+    // one fill of that buffer and a scatter of the present intervals.
+    const bool scattered=col->slices.size()>count/128;
+    if (scattered) std::memset(out,0,count);
+    const auto* values=col->body().data();
     size_t next=0;
     col->each([&](size_t pos,size_t at,size_t n) {
       if (pos>count || n>count-pos) throw invalid_argument("octet run outside source");
-      if (pos>next) std::memset(out+next,0,pos-next);
-      std::memcpy(out+pos,col->body().data()+at,n);
+      if (!scattered && pos>next) std::memset(out+next,0,pos-next);
+      if (n==1) out[pos]=uint8_t(values[at]);
+      else std::memcpy(out+pos,values+at,n);
       next=pos+n;
     });
-    if (count>next) std::memset(out+next,0,count-next);
+    if (!scattered && count>next) std::memset(out+next,0,count-next);
   } else {
     if (count) std::memset(out,0,count);
     r.entries.visit([&](const auto& entries) {
