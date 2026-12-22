@@ -221,6 +221,15 @@ struct Cursor {
   // A leaf reader may need the declared support before expanding its
   // string. Skip empty sections without taking a digit of a later one.
   size_t read_until(std::span<const uint8_t> input, U first) {
+    return consume(input,first,retain);
+  }
+  // A bulk action reader can deposit committed expansions straight into
+  // the retained wire. Nothing observes this private span until return.
+  size_t read_deposited() {
+    return consume({reinterpret_cast<const uint8_t*>(wire.data()+octets),
+                    wire.size()-octets},none,false);
+  }
+  size_t consume(std::span<const uint8_t> input,U first,bool copy) {
     if (ready() || input.empty()) return 0;
     struct Borrow {
       Cursor& io;
@@ -231,7 +240,7 @@ struct Cursor {
     stop_before=first;
     if (fill()) resume(waiting);
     size_t n=input.size()-available;
-    if (retain) wire.append(reinterpret_cast<const char*>(input.data()),n);
+    if (copy) wire.append(reinterpret_cast<const char*>(input.data()),n);
     return n;
   }
 };

@@ -68,6 +68,11 @@ inline Id read_id(const char* data) {
 template<bool write>
 inline bool literal_group(const char* src,char* dst) {
 #if defined(__aarch64__) && defined(__AARCH64EL__)
+    if constexpr (!write) {
+        auto a=vld1q_u8_x4(reinterpret_cast<const uint8_t*>(src));
+        auto any=vorrq_u8(vorrq_u8(a.val[0],a.val[1]),vorrq_u8(a.val[2],a.val[3]));
+        return vmaxvq_u32(vreinterpretq_u32_u8(any))<256;
+    }
     auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(src));
     if (vmaxvq_u8(vorrq_u8(q.val[1],vorrq_u8(q.val[2],q.val[3])))) return false;
     if constexpr (write) vst1q_u8(reinterpret_cast<uint8_t*>(dst),q.val[0]);

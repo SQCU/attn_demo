@@ -193,8 +193,7 @@ struct Actions {
     size_t compiled=0;
     LiveRow end;
     Actions(const Pieces& p,U n,Interval h,bool raw)
-        : field(p,h,raw),current{{},h},remaining(n),
-          common(field.machine.table.size()) {
+        : field(p,h,raw),current{{},h},remaining(n) {
         end.bits.resize((p.size()+63)/64);
     }
     Actions(const Pieces& p,Session& r)
@@ -215,6 +214,7 @@ struct Actions {
         attached();
         if (!remaining) return end;
         if (current.spelling.row!=none && current.digit==field.initial) {
+            if (common.empty()) common.resize(field.machine.table.size());
             auto& ref=common[current.spelling.row];
             if (!ref) {ref=std::make_unique<RowPlan>(field,current);++compiled;}
             return ref->get(remaining);
@@ -228,14 +228,17 @@ struct Actions {
         Passage e;
         return remaining && field.step(current,k,e) && field.accepts(e,remaining);
     }
-    void take(Id k,const LiveRow* live=nullptr) {
+    void take(Id k,const LiveRow* live=nullptr,bool deposit=false) {
         attached();
         Passage e;
         if (!remaining || !field.step(current,k,e) ||
             !(live ? live->has(k) : field.accepts(e,remaining)))
             throw invalid_argument("action has no canonical completion in this section");
         auto s=field.pieces.word(k);
-        if (reader) {
+        if (deposit) {
+            if (s.size()==1) reader->wire.push_back(s.front());
+            else reader->wire.append(s);
+        } else if (reader) {
             reader->read({reinterpret_cast<const uint8_t*>(s.data()),s.size()});
             expected+=s.size();
         }
@@ -243,20 +246,33 @@ struct Actions {
         remaining-=e.paid;
     }
 
-    // Replay an ID fragment without allocating a tokens-by-vocabulary mask.
-    // With a visitor, the actual outgoing set is evaluated before each ID.
+    // No call out to the caller during a fragment. All choice and grammar
+    // transitions remain ordered. The CL reader can lower their *already
+    // committed* bytes together using its ordinary borrowed-span path.
     template<class F> size_t read(Bytes ids,F visit,bool until_end=false) {
         if (ids.size()%sizeof(Id)) throw invalid_argument("partial ID");
-        for (size_t p=0;p<ids.size();p+=sizeof(Id)) {
-            if (until_end && !remaining) return p/sizeof(Id);
-            Id k=read_id(ids.data()+p);
-            if constexpr (std::is_same_v<F,std::nullptr_t>) take(k);
-            else {
-                const auto& live=row();
-                visit(k,live);
-                take(k,&live);
+        attached();
+        const bool deposit=reader && reader->retain;
+        auto finish=[&] {
+            if (deposit) expected+=reader->read_deposited();
+        };
+        size_t p=0;
+        try {
+            for (;p<ids.size();p+=sizeof(Id)) {
+                if (until_end && !remaining) break;
+                Id k=read_id(ids.data()+p);
+                if constexpr (std::is_same_v<F,std::nullptr_t>) take(k,nullptr,deposit);
+                else {
+                    const auto& live=row();
+                    visit(k,live);
+                    take(k,&live,deposit);
+                }
             }
+        } catch (...) {
+            finish();
+            throw;
         }
-        return ids.size()/sizeof(Id);
+        finish();
+        return p/sizeof(Id);
     }
 };

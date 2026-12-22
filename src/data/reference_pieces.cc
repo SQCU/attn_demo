@@ -335,7 +335,7 @@ public:
             for (;i<stop;i+=sizeof(Id)) {
                 Id k=read_id(ids.data()+i);
                 if (k>=length.size()) throw invalid_argument("unknown piece ID");
-                if (k>=256) n+=length[k]-1;
+                n+=length[k]-1;
             }
         }
         return n;
