@@ -101,7 +101,13 @@ As a stress case, read and tokenize each source and take exactly one 1,024-targe
 | Raw video | 10.22 | 240.9 | 722.6 | 530 | 2 |
 | MPEG | 11.83 | 278.7 | 836.2 | 409 | 3 |
 
-The prefill deadline fails on average for one fresh JPEG, motion, video or MPEG document per context. No fixed queue depth cures a sustained deficit. Reading the next few windows of the same tape, or preparing complete tapes ahead of time, changes the inequality. The [reuse sweep][reuse] prices partial consumption using the measured cost of visiting every target inside the worker. Charging the slowest ordered delivery instead gives the same minimum counts here. The intermediate counts are projections.
+The prefill deadline fails on average for one fresh JPEG, motion, video or MPEG document per context. No fixed queue depth cures a sustained deficit. Reading the next few windows of the same tape, or preparing complete tapes ahead of time, changes the inequality. The [reuse sweep][reuse] prices partial consumption using the measured cost of visiting every target inside the worker. Charging the slowest ordered delivery instead gives the same minimum counts here.
+
+### Holding context length fixed while increasing the read
+
+In the four cases that fell short, the [additional measurements][reads] ask for a contiguous interval of $kT$ targets from each of the same documents. A single read returns $kT+1$ IDs followed by $kT$ scopes. Window $j$ takes IDs $[jT,(j+1)T]$ inclusive and addresses $[jT,(j+1)T)$ from their respective arrays. Neighboring windows reuse one boundary ID. This construction leaves the model context at 1,024. It does not require a longer attention window or any change to canonical spelling.
+
+For MPEG, the source-rate requirement at 300,000 targets/s falls from 836.2 MB/s at one window per read to 418.1 MB/s at two and 278.7 MB/s at three. The relevant improvement comes from the useful targets per source read. It requires a sampling policy that can use adjacent windows. If each context must come from an independently chosen file, retain the one-window requirement.
 
 ### Mixtures
 
@@ -207,6 +213,8 @@ mkdir "$OUT/ordered"
 
 For other packs, run [the scene build](../tools/closure_atlas/build.sh) with `"$OUT/scene"` for raw RGB, JPEG, video and MPEG. Supply matching `JPEG_INCLUDE` and `JPEG_LIBRARY` when building the publisher for JPEG. Set `FFMPEG` for MPEG. Use [the program build](../tools/closure_atlas/build_programs.sh) with `"$OUT"` and LLVM 21.1.8 for bitcode and its charts. WAV uses the ten published soundtracks. Publish `video` once for both `video` and `motion`. The published digests in the manifests fix the corpus used in this report.
 
+To reproduce a longer source read, pass 2048 or 3072 instead of 1024 to `ccc_service --arrivals` in a separate output folder and leave the planner context unchanged. For example, `"$OUT/ccc_metrics" --plan configs/ccc_capacity.tsv "$OUT/three" mpeg 1 "$Q/reads/3072/mpeg-arrivals.tsv.gz"` prices the existing three-window observations. Select the `sample` rows.
+
 [base]: ../cmux-assets/main/closure-atlas/ccc/throughput/
 [fn]: ../src/data/ccc_capacity.h
 [service]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/service.tsv
@@ -214,6 +222,7 @@ For other packs, run [the scene build](../tools/closure_atlas/build.sh) with `"$
 [cap]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/capacity.tsv
 [deadlines]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/deadlines.tsv
 [reuse]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/reuse.tsv
+[reads]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/reads.tsv
 [mix]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/mixture.tsv
 [oldimage]: ../cmux-assets/main/closure-atlas/ccc/throughput/arrivals/image-arrivals.tsv.gz
 [reader]: ../src/data/ccc_reader.mm

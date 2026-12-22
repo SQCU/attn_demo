@@ -7,6 +7,7 @@ function records([head, ...lines]) {
 const rates = records(ccc_capacity)
 const replays = records(ccc_deadlines)
 const updates = records(ccc_updates)
+const reads = records(ccc_reads)
 const sources = new Map([
   ["text","UTF-8 text"], ["llvm-bc","LLVM bitcode"], ["image","Raw RGB"], ["jpeg","JPEG"],
   ["wav","PCM in WAV"], ["motion","Motion"], ["video","Raw video + PCM"], ["mpeg","MPEG-2 + MP2"]
@@ -39,7 +40,8 @@ function selection(name,phase,route,kind) {
       memory:max("max_ring_bytes"), passes:max("trace_passes"), iterations:max("iterations")}
   })
   const observed=updates.filter(t=>route==="delivery" && t.kind===kind && t.budget===point.targets_update)
-  return {point, bySource, reserve, observed}
+  const adjacent=reads.filter(t=>t.kind===kind)
+  return {point, bySource, reserve, observed, adjacent}
 }
 
 // Between operating points required bandwidth varies as 1 / active weights
@@ -97,7 +99,7 @@ function showRates() {
     return tr
   }
   function update() {
-    const {point:r,bySource,reserve,observed}=selection(...["model","phase","route","source"].map(id=>el(id).value))
+    const {point:r,bySource,reserve,observed,adjacent}=selection(...["model","phase","route","source"].map(id=>el(id).value))
     active=r
     const rate=fmt(r.targets_s)
     set("batch",fmt(r.contexts)+" × "+fmt(r.length)+" = "+fmt(r.targets_update)+
@@ -121,6 +123,17 @@ function showRates() {
       set("observed","In the measured runs, the reader delivered the first 100 updates of this size in "+
         seconds(Math.min(...times)/1000)+" to "+seconds(Math.max(...times)/1000)+
         ", including startup. The consumer checked the IDs and scopes immediately, with no model running.")
+    }
+    el("spans").hidden=adjacent.length<2
+    el("adjacent").replaceChildren()
+    if (adjacent.length>1) {
+      set("span-demand","The current phase needs "+rate+" targets/s. Each longer read supplies successive 1,024-target windows of the same document. Values below come from five timed passes per read size.")
+      for (const t of adjacent) {
+        const margin=t.min_targets_s/r.targets_s
+        const tr=row(el("adjacent"),fmt(t.targets_per_read),[fmt(t.targets_s),fmt(t.min_targets_s),
+          fmt(t.max_targets_s),ratio(margin)])
+        tr.lastElementChild.classList.toggle("short",margin<1)
+      }
     }
     set("cost","The model budget allows "+seconds(r.seconds_update)+". The reader times below average the cost of processing a document across all the targets used from it.")
     el("table").replaceChildren()

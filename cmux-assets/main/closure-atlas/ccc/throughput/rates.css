@@ -36,7 +36,7 @@ td:nth-child(3){font-weight:400;color:var(--ink)}
 tr[aria-current=true]{background:color-mix(in srgb,var(--green) 9%,transparent)}
 tr[aria-current=true] th:before{content:"▸ "}
 #queue[hidden]{display:none}
-#queue h2{margin-top:10px}
+section h2{margin-top:10px}
 @media(max-width:520px){
   select{white-space:normal}
   .keyline{gap:10px 24px}

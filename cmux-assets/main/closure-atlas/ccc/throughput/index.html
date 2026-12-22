@@ -53,6 +53,18 @@ The model budget is an assumption. The reader processed 1,024 documents per sour
 </figure>
 <p id="reuse"></p>
 <p id="observed"></p>
+<section id="spans" hidden>
+<h2>Adjacent windows per read</h2>
+<p id="span-demand"></p>
+<div class="scroll">
+<table aria-label="Measured target rate when reusing a contiguous part of the tape">
+<thead><tr><th scope="col">Targets per read</th><th scope="col">Mean<br>targets/s</th>
+<th scope="col">Slowest<br>targets/s</th><th scope="col">Fastest<br>targets/s</th>
+<th scope="col">Slowest pass<br>÷ demand</th></tr></thead>
+<tbody id="adjacent"></tbody>
+</table>
+</div>
+</section>
 <h2>Time to prepare one update</h2>
 <p id="cost"></p>
 <div class="scroll">
@@ -89,7 +101,8 @@ The backward case uses that interval to supply the next batch. Each tensor-paral
 Changing batch size changes how much data is due at once. At fixed throughput, it cancels out of the steady rate.</p>
 <p>Each replay starts with the minimum lead for that trace and searches for the smallest queue serving every request on time.
 It preserves the measured intervals between ordered completions while the reader is active. Backpressure can change those intervals in deployment.</p>
-<p><a href="summary/updates.tsv">Ordered deliveries</a> · <a href="summary/service.tsv">Worker timings</a> · <a href="summary/reuse.tsv">Windows per document</a>
+<p><a href="summary/updates.tsv">Ordered deliveries</a> · <a href="summary/service.tsv">Worker timings</a>
+· <a href="summary/reads.tsv">Adjacent reads</a> · <a href="summary/reuse.tsv">Projected reuse</a>
 · <a href="summary/mixture.tsv">Mixtures</a> · <a href="summary/ordering.tsv">Worker scheduling</a></p>
 </details>
 </main>
