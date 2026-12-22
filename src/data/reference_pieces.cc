@@ -46,9 +46,13 @@ struct Node {
 
 struct Trie {
     vector<Node> nodes;
+    // Most match walks end after the atom or a pair. Index the second
+    // byte directly and keep the less common tails sparse.
+    std::array<Id,65536> pair;
     size_t limit = 1;
     // Byte i is always node i. Most subsequent nodes have few outgoing edges.
     Trie(const vector<std::string>& words, bool backwards) : nodes(256) {
+        pair.fill(none);
         for (Id i=0; i<words.size(); ++i) {
             const auto &s=words[i];
             if (s.empty()) throw invalid_argument("empty piece");
@@ -61,6 +65,7 @@ struct Trie {
                 if (u==none) {
                     u=nodes.size();
                     nodes[v].next.emplace_back(b,u);
+                    if (v<256) pair[(v<<8)|b]=u;
                     nodes.emplace_back();
                 }
                 v=u;
@@ -71,6 +76,7 @@ struct Trie {
     }
 
     Id child(Id v, uint8_t b) const {
+        if (v<256) return pair[(v<<8)|b];
         for (auto [c,u] : nodes[v].next) if (b==c) return u;
         return none;
     }
@@ -102,6 +108,7 @@ class Pieces {
     bool last;
     Trie trie;
     vector<Id> length;
+    vector<uint8_t> numeric;
     bool integral_ties = true;
     std::array<bool,65536> interior{};
     mutable std::once_flag built;
@@ -122,6 +129,8 @@ public:
         for (const auto& s : words) {
             if (s.size()>=none) throw invalid_argument("piece length outside CCV1");
             length.push_back(s.size());
+            numeric.push_back(std::all_of(s.begin(),s.end(),
+                [](uint8_t x){return x>='0' && x<='9';}));
             for (size_t j=1; j<s.size(); ++j)
                 interior[(unsigned(uint8_t(s[j-1]))<<8)+uint8_t(s[j])]=true;
         }
@@ -142,7 +151,7 @@ public:
         size_t pos=s.size();
         for (size_t end=pos; end;) {
             Id k=choices[end-1];
-            end-=length[k];
+            end-=k<256 ? 1 : length[k];
             choices[--pos]=k;
         }
         return {choices.get()+pos,choices.get()+s.size()};
@@ -150,43 +159,55 @@ public:
 
     // MinGram visits starts in decreasing order. Count is primary, so
     // even an arbitrarily large score never buys one more token.
-    vector<Id> path_first(Bytes s, bool digit_ties=false) const {
-        const size_t n=s.size(), slots=std::min(n,trie.limit)+1;
+    template<bool scored, bool digit_ties>
+    vector<Id> path_first(Bytes s) const {
+        const size_t n=s.size(), slots=std::bit_ceil(std::min(n,trie.limit)+1);
+        const size_t mask=slots-1;
         vector<Cost> ring(slots);
-        vector<Id> choice(n);
+        auto choice=std::make_unique_for_overwrite<Id[]>(n);
+        Cost best{};
         for (size_t i=1;i<=n;++i) {
-            const size_t b=n-i;
-            Cost best{i+1,0};
-            trie.visit<false>(s,b,[&](Id k,size_t w){
-                Cost c=ring[(i-w)%slots];
+            const size_t b=n-i,wmax=std::min(i,trie.limit);
+            Id v=uint8_t(s[b]),selected=v;
+            ++best.count;
+            if constexpr (scored) best.score+=scores[v];
+            for (size_t w=2; w<=wmax; ++w) {
+                v=trie.child(v,uint8_t(s[b+w-1]));
+                if (v==none) break;
+                Id k=trie.nodes[v].end;
+                if (k==none) continue;
+                Cost c=ring[(i-w)&mask];
                 ++c.count;
-                c.score+=scores[k];
+                if (c.count>best.count) continue;
+                if constexpr (scored) c.score+=scores[k];
                 // ctok visits longest first and replaces a tied all-digit
                 // winner with the next shorter candidate. We visit shortest
                 // first. Ignore a longer digit string on such a tie.
-                bool tie=c.count==best.count && c.score==best.score;
-                if (tie && digit_ties && std::all_of(words[k].begin(),words[k].end(),
-                    [](uint8_t x){return x>='0' && x<='9';})) return;
-                if (c.count<best.count || (c.count==best.count && c.score>=best.score)) {
-                    best=c;
-                    choice[i-1]=k;
+                if (c.count==best.count) {
+                    if constexpr (scored) if (c.score<best.score) continue;
+                    if constexpr (digit_ties) if (c.score==best.score && numeric[k]) continue;
                 }
-            });
-            ring[i%slots]=best;
+                best=c;
+                selected=k;
+            }
+            choice[b]=selected;
+            ring[i&mask]=best;
         }
         vector<Id> out;
-        out.reserve(ring[n%slots].count);
-        for (size_t i=n;i;) {
-            Id k=choice[i-1];
+        out.reserve(best.count);
+        for (size_t i=0;i<n;) {
+            Id k=choice[i];
             out.push_back(k);
-            i-=words[k].size();
+            i+=k<256 ? 1 : length[k];
         }
         return out;
     }
 
     size_t size() const {return words.size();}
     vector<Id> encode(Bytes s, bool digit_ties=false) const {
-        return last ? path_last(s) : path_first(s,digit_ties);
+        if (last) return path_last(s);
+        if (integral_ties) return digit_ties ? path_first<false,true>(s) : path_first<false,false>(s);
+        return digit_ties ? path_first<true,true>(s) : path_first<true,false>(s);
     }
 
     Bytes word(Id i) const {return words.at(i);}
