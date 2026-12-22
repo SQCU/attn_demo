@@ -45,6 +45,7 @@ struct Point {
     double data_ms,prefill_ms,forward_backward_ms,step_ms;
     double effective_batch,readers_at_parity,model_speed_at_parity;
     double batch_efficiency,accumulation_optimum;
+    double empty_queue_ratio,full_overlap_ms,train_service_ms;
 };
 // Endpoint interpolation is per document. Increasing reuse changes both
 // service time and the number of distinct documents required. Only the
@@ -57,13 +58,19 @@ inline Point evaluate(Shape s,ServiceTimes t,Policy p) {
     double supply=source/p.readers;
     double prefill=t.prefill_ms/p.model_speed;
     double fb=t.forward_backward_ms/p.model_speed;
-    double body=std::max(supply,fb);
     double tail=t.update_tail_ms/p.model_speed;
     double batch=s.predictions()*p.accumulation;
-    return {supply,prefill,fb,p.accumulation*body+tail,
+    // A producer may continue filling the queue during the optimizer tail.
+    // Ideal steady-state cadence is limited by the slower resource. The
+    // more conservative estimate charges the whole tail after overlap.
+    double compute=p.accumulation*fb+tail;
+    double crossing=supply>fb ? tail/(supply-fb) : std::numeric_limits<double>::infinity();
+    double optimum=std::sqrt(tail*p.critical_targets/(fb*s.predictions()));
+    return {supply,prefill,fb,p.accumulation*std::max(supply,fb)+tail,
             batch,source/prefill,t.prefill_ms/supply,
             p.critical_targets/(batch+p.critical_targets),
-            std::max(1.,std::sqrt(tail*p.critical_targets/(body*s.predictions())))};
+            std::max(1.,std::min(crossing,optimum)),
+            prefill/t.fresh_ms,std::max(p.accumulation*supply,compute),compute};
 }
 // The tied-embedding Muon record has no vocabulary-sized second head.
 inline double projected_targets(double parameters,double reference=524288.,

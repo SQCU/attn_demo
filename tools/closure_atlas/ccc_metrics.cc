@@ -15,6 +15,8 @@
 #include <sstream>
 #include <vector>
 #include "ccc_training.h"
+#include "ccc_config.h"
+#include "ccc_capacity.h"
 
 namespace {
 using namespace std;
@@ -452,9 +454,81 @@ void streams(const Archive& a,const vector<path>& runs) {
            <<'\t'<<min_h<<'\t'<<max_h<<'\n';
     }
 }
+// Calibrate the portable service equation once per measured physical shape.
+// Per-source controls use the same decoder and layouts. Only the endpoint
+// shape has measured model phase times for every source.
+void capacity(const training::Config& cfg,const string& live,double readers,
+              double windows,int accumulation,double speed,double scale) {
+    using namespace ccc::capacity;
+    using Size=tuple<int,int,int>;
+    map<Size,map<string,Row>> times;
+    map<pair<int,string>,Row> supply;
+    map<string,double> targets;
+    rows("summary/lineage.tsv",[&](Row r){
+        targets[r.at("kind")]=val(r,"ids")/val(r,"docs")-1;
+    });
+    rows("summary/loader.tsv",[&](Row r){
+        supply[{int(val(r,"contexts")),r.at("kind")}]=r;
+    });
+    rows("summary/phases.tsv",[&](Row r){
+        if (r.at("mode")!="phase") return;
+        times[{int(val(r,"contexts")),int(val(r,"length")),int(val(r,"layers"))}][r.at("kind")]=r;
+    });
+    if (times.empty()) return;
+    double step=NAN;
+    rows("summary/streams.tsv",[&](Row r){
+        if (r.at("run")==live) step=val(r,"ms_per_step");
+    });
+    const auto& m=cfg.model;
+    double tail=NAN;
+    if (isfinite(step)) {
+        Series at;
+        for (auto& [_,r]:times.at({cfg.contexts,cfg.length,m.depth})) at.push_back(val(r,"train_ms"));
+        tail=max(0.,step-mean(at));
+    }
+    Shape anchor{cfg.contexts,cfg.length,m.depth,m.width,m.ff,m.vocabulary,m.embedding,m.rows};
+    auto out=output("capacity","kind\tcontexts\tlength\tlayers\tparameters\tclock_source\tprefill_ms"
+        "\ttrain_ms\ttail_ms\tfresh_ms\tp95_ms\tfresh_prefill_factor\tdata_ms\tdata_all_ms"
+        "\treaders_parity\tspeed_parity\tcritical_projection\taccumulate_to_projection\tbatch"
+        "\tbatch_efficiency\taccumulate_optimum\tstep_ms\tfull_overlap_ms\tprefill_TF\tproduct_1200_ms"
+        "\treaders_1200\tdata_all_1200_ratio\tdata_fraction\twindow_count\twindows_per_doc"
+        "\treader_count\tmodel_speed\tassumed_scale\ttrain_prefill_ratio");
+    for (auto& [size,by]:times) {
+        auto [c,t,l]=size;
+        Shape s{c,t,l,m.width,m.ff,m.vocabulary,m.embedding,m.rows};
+        auto projected=scale*projected_targets(s.parameters());
+        for (auto& k:media) {
+            auto& clock=by.contains(k)?by.at(k):by.at("text");
+            auto& src=supply.at({c,k});
+            auto n=targets.at(k);
+            ServiceTimes ms{val(src,"mean_ms"),1000./val(src,"window_docs_s"),
+                .001*n/val(src,"consume_Mtargets_s"),n,val(clock,"prefill_ms"),
+                val(clock,"train_ms"),tail*s.parameters()/anchor.parameters()};
+            Policy p{readers,clamp(windows,1.,n/t),accumulation,speed,projected};
+            auto x=evaluate(s,ms,p);
+            p.windows=n/t;
+            auto full=evaluate(s,ms,p);
+            double ideal=s.product_ms(1200.);
+            out<<k<<'\t'<<c<<'\t'<<t<<'\t'<<l<<'\t'<<fixed<<setprecision(0)<<s.parameters()
+               <<defaultfloat<<setprecision(11)<<'\t'<<clock.at("kind")<<'\t'<<x.prefill_ms<<'\t'
+               <<x.forward_backward_ms<<'\t'<<ms.update_tail_ms/speed<<'\t'<<ms.fresh_ms<<'\t'
+               <<val(src,"p95_ms")<<'\t'<<x.empty_queue_ratio<<'\t'<<x.data_ms<<'\t'<<full.data_ms
+               <<'\t'<<x.readers_at_parity<<'\t'<<x.model_speed_at_parity<<'\t'<<projected
+               <<'\t'<<ceil(projected/s.predictions())<<'\t'<<x.effective_batch<<'\t'<<x.batch_efficiency
+               <<'\t'<<x.accumulation_optimum<<'\t'<<x.step_ms<<'\t'<<x.full_overlap_ms
+               <<'\t'<<s.flops(true)*1e-12<<'\t'<<ideal<<'\t'<<x.data_ms*readers/ideal
+               <<'\t'<<full.data_ms/ideal<<'\t'<<x.data_ms/x.prefill_ms<<'\t'<<clamp(windows,1.,n/t)
+               <<'\t'<<n/t<<'\t'<<readers<<'\t'<<speed<<'\t'<<scale<<'\t'
+               <<x.forward_backward_ms/x.prefill_ms<<'\n';
+        }
+    }
+}
+
 }
 int main(int argc,char** argv) try {
-    if (argc!=2) throw invalid_argument("ccc_metrics throughput-folder");
+    if (argc!=4 && argc!=9) throw invalid_argument(
+        "ccc_metrics throughput-folder config live-run [readers windows accumulation speed critical-scale]");
+    auto cfg=training::configure(argv[2]);
     current_path(argv[1]);
     create_directories("summary");
     auto archive=supply();
@@ -470,6 +544,8 @@ int main(int argc,char** argv) try {
     sort(model.begin(),model.end());
     phases(archive,model);
     streams(archive,live);
+    if (argc==4) capacity(cfg,argv[3],1,1,1,1,1);
+    else capacity(cfg,argv[3],stod(argv[4]),stod(argv[5]),stoi(argv[6]),stod(argv[7]),stod(argv[8]));
 } catch (const exception& e) {
     cerr<<e.what()<<'\n';
     return 1;
