@@ -1,5 +1,7 @@
 """Closure collapsing codec. Only the spelling *inside* a value section varies."""
 from array import array
+from concurrent.futures import ThreadPoolExecutor
+from threading import local
 from typing import NamedTuple
 
 from .enclosure import ReleaseReader, ReleaseWriter, file_reader
@@ -99,6 +101,23 @@ class _Expansion:
         return pos
 
 
+def _dispatch(slot,operation,args,kwargs):
+    return operation(slot.codec,*args,**kwargs)
+
+
+class _ChannelPool(ThreadPoolExecutor):
+    """One mutable channel per active thread. No lock on the data path."""
+    def __init__(self,channels):
+        self._slot = slot = local()
+        available = iter(channels)
+        def acquire():
+            slot.codec = next(available)
+        super().__init__(max_workers=len(channels),initializer=acquire,thread_name_prefix="ccc")
+
+    def submit(self,operation,/,*args,**kwargs):
+        return super().submit(_dispatch,self._slot,operation,args,kwargs)
+
+
 class CCC:
     """Use a shared leaf vocabulary at both ends. Literal mode is byte-for-byte CL3."""
     def __init__(self,leaf=None,*,workers=0):
@@ -130,6 +149,22 @@ class CCC:
             other._device_pack = self._device_pack
             other._device_expansion = self._device_expansion
         return other
+
+    def pool(self,requests,*,device_requests=None):
+        """Submit independent operations as pool.submit(CCC.detokenize,ids).
+
+        An operation receives a private channel as its first argument. Each
+        future can be consumed immediately on completion. tokenize_into emits
+        on the worker thread, so use a separate sink per open publication.
+        A mixed pool assigns work to whichever channel becomes free first.
+        """
+        if device_requests is None:
+            device_requests = requests if self.device is not None else 0
+        if not 0<=device_requests<=requests or device_requests and self.device is None:
+            raise ValueError("each requested device slot needs a prepared channel")
+        channels = [self.channel() for _ in range(device_requests)]
+        channels.extend(CCC(self.leaf,workers=self.workers) for _ in range(requests-device_requests))
+        return _ChannelPool(channels)
 
     def _jobs(self,record):
         if record._io is None:

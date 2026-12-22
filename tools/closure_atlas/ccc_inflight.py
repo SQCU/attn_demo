@@ -1,13 +1,12 @@
 """Independent publications, from first visible declaration to ordinary file bytes."""
 from argparse import ArgumentParser
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from csv import writer
 from pathlib import Path
 from resource import getrusage, RUSAGE_SELF
 from socket import gethostname
 from statistics import median
 import sys
-from threading import local
 from time import perf_counter_ns as now, process_time_ns
 from typing import NamedTuple
 
@@ -80,8 +79,10 @@ def observe(pool,stream,stage):
     start = now()
     # Submission is independent of consumption. A slow item can never hold
     # back the next worker or a finished result from another request.
-    tasks = [pool.submit(stage,item) for item in stream]
-    stamps = [task.result() for task in tasks]
+    tasks = {pool.submit(stage,item):j for j,item in enumerate(stream)}
+    stamps = [None]*len(tasks)
+    for task in as_completed(tasks):
+        stamps[tasks[task]] = task.result()
     cost = process_time_ns()-cpu
     end = now()
     begin,first,stop,routes = zip(*stamps)
@@ -93,37 +94,31 @@ def observe(pool,stream,stage):
             ",".join(str(t-start) for t in stop),"".join(map(str,routes)))
 
 
-def sweep(out,args,channels,stream,profile,ready_ns):
-    slots = local()
-    available = iter(channels)
-    def acquire():
-        slots.codec = next(available)
+def sweep(out,args,pool,stream,profile,ready_ns,requests,workers):
+    def recover_one(codec,item):
+        return recover(codec,item,"tokenize" in args.stages)
 
-    def recover_one(item):
-        return recover(slots.codec,item,"tokenize" in args.stages)
-
-    with ThreadPoolExecutor(max_workers=len(channels),initializer=acquire) as pool:
-        capture = tuple(pool.map(recover_one,stream))
-        for name in args.stages:
-            def visit(item,stage=name):
-                return run(slots.codec,item,stage)
-            observe(pool,stream,visit)
-            for count in args.sizes or (len(stream),):
-                evidence = capture[:count]
-                workload = stream[:count]*args.passes
-                def batch(column):
-                    return digest("".join(x[column] for x in evidence).encode())
-                facts = (gethostname(),args.kind,profile,len(channels),channels[0].workers,
-                         len(set(x[0] for x in evidence)),len(evidence),args.passes,
-                         *(sum(f(i) for i in workload) for f in
-                           (lambda x:len(x.source),lambda x:x.record.position,lambda x:len(x.ids))),
-                         ready_ns,*(batch(j) for j in range(4)),sum(not x[5] for x in evidence),
-                         sum(x[4] for x in evidence)*args.passes)
-                work = tuple(sum(x[j] for x in evidence) for j in range(6,12))
-                for i in range(args.repeat):
-                    view = observe(pool,workload,visit)
-                    out.writerow((*facts,name,i,*view,getrusage(RUSAGE_SELF).ru_maxrss,*work))
-                    sys.stdout.flush()
+    capture = tuple(pool.map(recover_one,stream))
+    for name in args.stages:
+        def visit(codec,item,stage=name):
+            return run(codec,item,stage)
+        observe(pool,stream,visit)
+        for count in args.sizes or (len(stream),):
+            evidence = capture[:count]
+            workload = stream[:count]*args.passes
+            def batch(column):
+                return digest("".join(x[column] for x in evidence).encode())
+            facts = (gethostname(),args.kind,profile,requests,workers,
+                     len(set(x[0] for x in evidence)),len(evidence),args.passes,
+                     *(sum(f(i) for i in workload) for f in
+                       (lambda x:len(x.source),lambda x:x.record.position,lambda x:len(x.ids))),
+                     ready_ns,*(batch(j) for j in range(4)),sum(not x[5] for x in evidence),
+                     sum(x[4] for x in evidence)*args.passes)
+            work = tuple(sum(x[j] for x in evidence) for j in range(6,12))
+            for i in range(args.repeat):
+                view = observe(pool,workload,visit)
+                out.writerow((*facts,name,i,*view,getrusage(RUSAGE_SELF).ru_maxrss,*work))
+                sys.stdout.flush()
 
 
 def main():
@@ -140,7 +135,9 @@ def main():
     cli.add_argument("--passes",type=int,default=1)
     cli.add_argument("--repeat",type=int,default=5)
     cli.add_argument("--library",type=Path)
-    cli.add_argument("--ane",type=int,default=0)
+    devices = cli.add_mutually_exclusive_group()
+    devices.add_argument("--ane",type=int,default=0)
+    devices.add_argument("--cpu-expand",action="store_true",help="AIR forward with CPU-only reverse")
     args = cli.parse_args()
     with (args.atlas/"ccc/pathpiece.ccv").open("rb") as f:
         leaf = LeafTokenizer.load(f)
@@ -162,16 +159,14 @@ def main():
         if not 0<=use<=requests:
             cli.error("requested more GPU channels than simultaneous requests")
         start = now()
-        channels = []
+        codec = CCC(leaf,workers=workers)
         plan = "cpu"
         if use:
-            codec = CCC(leaf,workers=workers)
-            codec.prepare_mesh(args.library.read_bytes(),ane_rows=args.ane,pack=True)
-            channels.append(codec)
-            channels.extend(codec.channel() for _ in range(use-1))
-            plan = f"air{use}+{args.ane}"
-        channels.extend(CCC(leaf,workers=workers) for _ in range(requests-use))
-        sweep(out,args,channels,stream,plan,now()-start)
+            rows = None if args.cpu_expand else args.ane
+            codec.prepare_mesh(args.library.read_bytes(),ane_rows=rows,pack=True)
+            plan = f"air{use}+{rows if rows is not None else 'cpu'}"
+        with codec.pool(requests,device_requests=use) as pool:
+            sweep(out,args,pool,stream,plan,now()-start,requests,workers)
 
 
 if __name__=="__main__":
