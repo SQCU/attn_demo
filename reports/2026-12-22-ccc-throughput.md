@@ -107,7 +107,18 @@ The prefill deadline fails on average for one fresh JPEG, motion, video or MPEG 
 
 In the four cases that fell short, the [additional measurements][reads] ask for a contiguous interval of $kT$ targets from each of the same documents. A single read returns $kT+1$ IDs followed by $kT$ scopes. Window $j$ takes IDs $[jT,(j+1)T]$ inclusive and addresses $[jT,(j+1)T)$ from their respective arrays. Neighboring windows reuse one boundary ID. This construction leaves the model context at 1,024. It does not require a longer attention window or any change to canonical spelling.
 
-For MPEG, the source-rate requirement at 300,000 targets/s falls from 836.2 MB/s at one window per read to 418.1 MB/s at two and 278.7 MB/s at three. The relevant improvement comes from the useful targets per source read. It requires a sampling policy that can use adjacent windows. If each context must come from an independently chosen file, retain the one-window requirement.
+The entries below are measured targets/s, computed as total delivered targets over five passes divided by total elapsed seconds. The threshold is **300,000** for this prefill. A dash means the two-window case already cleared the threshold in all five passes, so a third window was not measured.
+
+| Source | One window | Two adjacent | Three adjacent |
+|---|---:|---:|---:|
+| JPEG | 193,742 | 394,041 | — |
+| Motion | 255,380 | 530,452 | — |
+| Raw video + PCM | 219,921 | 441,516 | — |
+| MPEG + MP2 | 146,649 | 291,069 | 435,017 |
+
+For MPEG, the source-rate requirement at 300,000 targets/s falls from 836.2 MB/s at one window per read to 418.1 MB/s at two and 278.7 MB/s at three. Observed input throughput was 408.8, 405.7 and 404.2 MB/s respectively. Even the fastest two-window pass missed the target at 297,084 targets/s. The slowest three-window pass supplied 433,671 targets/s. The implied mean service time for 4,244,480 targets with three-window reads is 9.76 s against 14.15 s available.
+
+The additional [interval receipts][spans] match the original inputs and complete tape identities for all 5,120 document and read-size pairs. Each measured output matched its own audited slice, including its scope addresses. This gain requires a sampling policy that can use adjacent windows. If each context must come from an independently chosen file, retain the one-window requirement.
 
 ### Mixtures
 
@@ -223,6 +234,7 @@ To reproduce a longer source read, pass 2048 or 3072 instead of 1024 to `ccc_ser
 [deadlines]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/deadlines.tsv
 [reuse]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/reuse.tsv
 [reads]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/reads.tsv
+[spans]: ../cmux-assets/main/closure-atlas/ccc/throughput/reads/
 [mix]: ../cmux-assets/main/closure-atlas/ccc/throughput/summary/mixture.tsv
 [oldimage]: ../cmux-assets/main/closure-atlas/ccc/throughput/arrivals/image-arrivals.tsv.gz
 [reader]: ../src/data/ccc_reader.mm
