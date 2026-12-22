@@ -28,7 +28,7 @@ theorem expansion (x : Octets) : (t.path x).flatMap t.text = x := by
   by_cases h : x = []
   · simp [h,t.empty]
   obtain ⟨i,r,eq,head⟩ := t.edge x h
-  rw [head,List.flatMap_cons,expansion t r]
+  rw [head,List.flatMap_cons,expansion r]
   exact eq.symm
 termination_by x.length
 decreasing_by
@@ -128,7 +128,7 @@ theorem conditional (mass : List (Fin V) → Rat) (seen suffix : List (Fin V))
   | nil =>
     have nz := supported [] ⟨[],rfl⟩
     simp only [List.append_nil] at nz
-    rw [weight,List.append_nil,Rat.div_self nz]
+    rw [weight,List.append_nil,Rat.div_def,Rat.mul_inv_cancel _ nz]
   | cons i tail ih =>
     have nz := supported [i] ⟨tail,rfl⟩
     have step := ih (seen ++ [i]) (by
@@ -138,6 +138,6 @@ theorem conditional (mass : List (Fin V) → Rat) (seen suffix : List (Fin V))
     rw [weight,step,List.append_assoc,List.singleton_append,Rat.div_def,Rat.div_def,
         Rat.div_def,Rat.mul_comm (mass (seen ++ [i])),Rat.mul_assoc,
         ← Rat.mul_assoc (mass (seen ++ [i])),Rat.mul_comm (mass (seen ++ [i])),
-        Rat.mul_assoc _ (mass (seen ++ [i])),Rat.mul_inv_cancel nz,Rat.mul_one,Rat.mul_comm]
+        Rat.mul_assoc _ (mass (seen ++ [i])),Rat.mul_inv_cancel _ nz,Rat.mul_one,Rat.mul_comm]
 
 end Closure.ID
