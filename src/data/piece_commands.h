@@ -10,6 +10,7 @@ struct Packet {
     MTL4CommitFeedbackHandler signal=nil;
     dispatch_semaphore_t ready=nullptr;
     std::array<Buffer,8> bound{};
+    size_t input_offset=0;
     size_t submitted=0,rebounds=0;
     Clock begin=0,end=0;
     NSError* error=nil;
@@ -39,29 +40,30 @@ struct Packet {
         };
     }
 
-    void bind(std::initializer_list<Buffer> inputs) {
+    void bind(std::initializer_list<Buffer> inputs,size_t offset) {
         size_t i=0;
         bool changed=false;
         for (auto input:inputs) {
-            changed|=bound[i]!=input;
+            const bool update=bound[i]!=input;
+            if (update) {
+                if (bound[i]) [residents removeAllocation:bound[i]];
+                bound[i]=input;
+                [residents addAllocation:input];
+                changed=true;
+            }
+            if (update || (!i && input_offset!=offset))
+                [table setAddress:input.gpuAddress+(i ? 0 : offset) atIndex:i];
             ++i;
         }
-        if (!changed) return;
-        ++rebounds;
-        [residents removeAllAllocations];
-        i=0;
-        for (auto input:inputs) {
-            bound[i]=input;
-            [table setAddress:input.gpuAddress atIndex:i++];
-            [residents addAllocation:input];
-        }
-        [residents commit];
+        if (changed || input_offset!=offset) ++rebounds;
+        input_offset=offset;
+        if (changed) [residents commit];
     }
 
     Packet* issue(id<MTL4CommandQueue> queue,Pipeline pipeline,
-                  std::initializer_list<Buffer> args,size_t n,size_t width=256) {
+                  std::initializer_list<Buffer> args,size_t n,size_t width=256,size_t offset=0) {
         if (!command) open(queue.device);
-        bind(args);
+        bind(args,offset);
         [arena reset];
         [command beginCommandBufferWithAllocator:arena];
         [command useResidencySet:residents];

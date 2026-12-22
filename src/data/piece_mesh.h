@@ -52,7 +52,7 @@ struct DeviceTimes {
 
 struct PackTimes {
     Clock gpu=0;
-    size_t bytes=0,groups=0,revisited=0;
+    size_t bytes=0,groups=0,revisited=0,direct=0;
 };
 
 struct Mesh {
@@ -96,8 +96,8 @@ struct Mesh {
     }
     // A channel is the unit of independence. Each resident packet has a
     // fixed binding schema and lives across requests of varying sizes.
-    Command submit(Pipeline p,std::initializer_list<Buffer> args,size_t n,size_t width=256) {
-        return (p==expansion ? unpack : spelling).issue(queue,p,args,n,width);
+    Command submit(Pipeline p,std::initializer_list<Buffer> args,size_t n,size_t width=256,size_t offset=0) {
+        return (p==expansion ? unpack : spelling).issue(queue,p,args,n,width,offset);
     }
 
     Mesh(const Pieces& p,Bytes library,size_t m) : model(p),scan_rows(m) {
@@ -363,6 +363,7 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
             auto& t=x.times;
             return std::map<std::string,size_t>{
                 {"mixed",t.mixed},{"gpu_blocks",t.accelerated},{"ane_blocks",t.scan},
+                {"direct_bytes",x.packing.direct},
                 {"project_ns",x.projected.gpu},{"project_occupied",x.projected.occupied},
                 {"commands",t.submissions},{"index_ns",t.index},{"join_ns",t.join},
                 {"cpu_ns",t.cpu},{"ane_ns",t.ane},{"gpu_ns",t.gpu},{"overlap_ns",t.together}};

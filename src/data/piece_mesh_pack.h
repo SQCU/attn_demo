@@ -4,6 +4,42 @@ struct TileRange {
     size_t first=0,stop=0,offset=0;
 };
 
+// Use the original IO allocation when every GPU interval already lies
+// inside it. The logical order of the jobs can differ from their physical
+// addresses. Only the slot descriptor sees a physical displacement.
+struct SpanInput {
+    Buffer buffer=nil;
+    size_t offset=0;
+    uintptr_t first=0;
+
+    SpanInput(const Mesh& x,const enclosure::Session& record,const Spelling& work,size_t span) {
+        if (record.splices.empty()) return;
+        uintptr_t lo=UINTPTR_MAX,hi=0;
+        for (const auto& job:work.jobs) if (!job.controls && job.input.size()>=span) {
+            auto p=reinterpret_cast<uintptr_t>(job.input.data());
+            lo=std::min(lo,p);
+            hi=std::max(hi,p+job.input.size());
+        }
+        if (!hi) return;
+        for (const auto& [_,column]:record.splices) {
+            if (!column->owner) continue;
+            auto resource=column->owner->metal_buffer();
+            if (!resource) continue;
+            Buffer input=(__bridge id<MTLBuffer>)resource;
+            auto start=reinterpret_cast<uintptr_t>(input.contents);
+            if (lo<start || hi-start>input.length || input.device!=x.device) continue;
+            // Rebase the 23-bit relative addresses even when a document
+            // lives near the end of a much larger shared read.
+            offset=(lo-start)&~size_t(16383);
+            if (hi-start-offset<=(1u<<23)) {
+                buffer=input;
+                first=start+offset;
+            } else offset=0;
+            return;
+        }
+    }
+};
+
 inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t workers,size_t first) {
     py::gil_scoped_release unlock;
     std::lock_guard guard(x.work);
@@ -19,13 +55,14 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
     capacity=std::min<size_t>(capacity,16384);
     size_t n=0;
     @autoreleasepool {
+        SpanInput input(x,record,work,span);
         if (x.lengths.length<capacity*sizeof(Id)) {
-            x.source=x.buffer(span*capacity);
             x.ids=x.buffer(span*capacity*sizeof(uint16_t));
             x.counts=x.buffer(capacity*sizeof(Id));
             x.lengths=x.buffer(capacity*sizeof(Id));
         }
-        auto data=static_cast<char*>(x.source.contents);
+        if (!input.buffer && x.source.length<span*capacity) x.source=x.buffer(span*capacity);
+        auto data=input.buffer ? nullptr : static_cast<char*>(x.source.contents);
         auto size=static_cast<Id*>(x.lengths.contents);
         for (size_t i=0;i<work.jobs.size();++i) {
             auto& job=work.jobs[i];
@@ -42,17 +79,19 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
                 if (last<minimum) break;
                 // 23 bits of address within the 8 MiB input and 9 bits
                 // of length less one. No padding between certified cuts.
-                size[n++]=Id((x.packing.bytes<<9)|(last-1));
+                const size_t at=input.buffer ? reinterpret_cast<uintptr_t>(s.data())-input.first : x.packing.bytes;
+                size[n++]=Id((at<<9)|(last-1));
                 s.remove_prefix(last);
                 x.packing.bytes+=last;
             }
-            if (x.packing.bytes>base) std::memcpy(data+base,src,x.packing.bytes-base);
+            if (data && x.packing.bytes>base) std::memcpy(data+base,src,x.packing.bytes-base);
             t.stop=n;
         }
         x.packing.groups=n;
         Command cmd=nullptr;
-        if (n) cmd=x.submit(x.tiling,{x.source,x.edges,x.pairs,x.lengths,x.words,
-                                     x.counts,x.ids},n*32,128);
+        if (input.buffer) x.packing.direct=x.packing.bytes;
+        if (n) cmd=x.submit(x.tiling,{input.buffer ? input.buffer : x.source,x.edges,x.pairs,
+                                     x.lengths,x.words,x.counts,x.ids},n*32,128,input.offset);
         // The CPU can make progress without any GPU result or prefix sum.
         try {
             distribute(work.jobs.size(),work.lanes,[&](size_t j) {

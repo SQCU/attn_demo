@@ -67,6 +67,7 @@ struct Slab : enclosure::ImmutableSource {
     id<MTLBuffer> memory=nil;
     id<MTLIOCommandBuffer> pending=nil;
     size_t bytes;
+    void* metal_buffer() const noexcept override {return (__bridge void*)memory;}
     Slab(id<MTLDevice> device,size_t size,const std::shared_ptr<Pages>& cache):pages(cache),bytes(size) {
         memory=pages->take(device,size);
         if (!memory) throw std::bad_alloc();

@@ -33,6 +33,7 @@ class Delivery(NamedTuple):
     gpu_pack_ns: int
     gpu_blocks: int
     ane_blocks: int
+    direct_bytes: int
 
     def relative(self,zero):
         return self._replace(**{name:getattr(self,name)-zero
@@ -65,7 +66,7 @@ def deliver(codec,item,kind,equal=None):
     return Delivery(path.name,len(data),len(ids),memoryview(ids).itemsize,len(prefix),
                     enter,start,first,tape,done,int(prefix==ids[:len(prefix)]),
                     int(equal(data,restored) if equal else restored==data),int(device is not None),*pack,
-                    blocks.get("gpu_blocks",0),blocks.get("ane_blocks",0))
+                    blocks.get("gpu_blocks",0),blocks.get("ane_blocks",0),blocks.get("direct_bytes",0))
 
 
 def percentiles(values):
@@ -121,7 +122,7 @@ def observe(pool,files,kind,stream=None,pending=0):
                percentiles(getattr(r,b)-(getattr(r,a) if a else 0) for r in rows)]
     s = (*totals,rows[0].width,wall,cpu,min(r.first for r in rows),milestones(tape),
          min(r.done for r in rows),milestones(physical),max(r.done for r in rows),
-         simultaneous(rows),getrusage(RUSAGE_SELF).ru_maxrss,*latency)
+         simultaneous(rows),getrusage(RUSAGE_SELF).ru_maxrss,*latency,sum(r.direct_bytes for r in rows))
     return s+(stream.summary(zero) if stream else ()),rows
 
 
@@ -162,7 +163,7 @@ def main():
                    "wall_ns cpu_ns first_ns tape_mib_ns first_done_ns done_mib_ns last_done_ns "
                    "overlap_ns peak_bytes").split()+
                   [f"{field}_p{p}_ns" for field in ("file","header","forward","inverse","round","queue")
-                   for p in (50,95,99)]+fields)
+                   for p in (50,95,99)]+["direct_bytes"]+fields)
     with args.trace.open("w") as f:
         trace = writer(f,delimiter="\t",lineterminator="\n")
         trace.writerow(("kind","method","plan","expand","trial",*Delivery._fields))

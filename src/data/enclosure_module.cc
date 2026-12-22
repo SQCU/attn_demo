@@ -81,19 +81,22 @@ Rows relation(py::buffer data) {
   return result;
 }
 
+struct ByteOwner final : ImmutableSource {
+  PyObject* base;
+  explicit ByteOwner(PyObject* value):base(Py_NewRef(value)) {}
+  ~ByteOwner() override {
+    if (PyGILState_Check()) {Py_DECREF(base); return;}
+    py::gil_scoped_acquire lock;
+    Py_DECREF(base);
+  }
+};
+
 // Read-only memoryview alone is insufficient. Its underlying allocation
 // could be a mutable bytearray. Share only known immutable owners.
 Storage pin(py::buffer data) {
   auto* base=PyMemoryView_Check(data.ptr()) ? PyMemoryView_GET_BASE(data.ptr()) : data.ptr();
   if (!base) return {};
-  if (PyBytes_Check(base)) {
-    Py_INCREF(base);
-    return Storage(base,[](PyObject* p) {
-      if (PyGILState_Check()) {Py_DECREF(p); return;}
-      py::gil_scoped_acquire lock;
-      Py_DECREF(p);
-    });
-  }
+  if (PyBytes_Check(base)) return std::make_shared<ByteOwner>(base);
   py::handle h(base);
   if (py::isinstance<ImmutableSource>(h))
     return py::cast<std::shared_ptr<ImmutableSource>>(h);
