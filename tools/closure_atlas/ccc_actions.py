@@ -55,11 +55,14 @@ def main():
     cli.add_argument("atlas",type=Path)
     cli.add_argument("group")
     cli.add_argument("--overlap",action="store_true")
+    cli.add_argument("--air",type=Path,help="use whole-ID transitions emitted with Mesh")
     args = cli.parse_args()
     with (args.atlas/"ccc/pathpiece.ccv").open("rb") as f:
         codec = CCC(LeafTokenizer.load(f))
     t = perf_counter_ns()
     states,uncached = codec.leaf.compile_actions()
+    if args.air:
+        codec.prepare_mesh(args.air.read_bytes())
     start = perf_counter_ns()-t
     out = writer(sys.stdout,delimiter="\t",lineterminator="\n")
     out.writerow(("group source kind method query compile_ns states uncached "
