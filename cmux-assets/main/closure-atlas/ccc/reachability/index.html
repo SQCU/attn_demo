@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CCC · Replay a closure</title>
+<link rel="stylesheet" href="../../cl3/read.css">
+<link rel="stylesheet" href="replay.css">
+<script src="clip/clip.js" defer></script>
+<script src="replay.js" defer></script>
+</head>
+<body>
+<header><strong>Closure atlas <small>CCC</small></strong>
+<nav><a href="../index.html">Spellings</a><a href="../throughput/index.html">Input bandwidth</a>
+<a href="summary/equality.tsv">Byte comparisons ↗</a></nav></header>
+<main>
+<h1>What survives a cut?</h1>
+<p>One seven-poll capture, decoded from the same vocabulary at every depth.
+Move from a uniform cut to a protected region at nearly the same ID count.
+Both views play the source at 50 Hz with stereo PCM at 48 kHz.</p>
+<div class="choose">
+  <label for="cut">Depth <output id="depth">8</output></label>
+  <input id="cut" type="range" min="0" max="9" step="1" value="8">
+  <button id="uniform" aria-pressed="true">Uniform cut</button>
+  <button id="region" aria-pressed="false">Protect the center</button>
+</div>
+<div id="screen">
+  <figure><figcaption>Complete capture <span>3,892,592 IDs</span></figcaption>
+    <div class="view"><canvas id="source" width="512" height="320" aria-label="Complete video"></canvas></div>
+    <canvas id="a" class="wave" width="1024" height="92" aria-label="Complete stereo waveform"></canvas>
+  </figure>
+  <figure><figcaption><span id="title">Decoding</span> <span id="count"></span></figcaption>
+    <div class="view"><canvas id="result" width="512" height="320" aria-label="Selected video"></canvas>
+    <i id="box" hidden></i></div>
+    <canvas id="b" class="wave" width="1024" height="92" aria-label="Selected stereo waveform"></canvas>
+  </figure>
+</div>
+<div class="bar">
+  <button id="run" disabled>Loop 140 ms</button>
+  <button id="sound" aria-pressed="false" disabled>Listen</button>
+  <label for="tick">Poll <output id="poll">1 / 7</output></label>
+  <input id="tick" type="range" min="0" max="6" value="0" step="1">
+  <label id="outline" hidden><input id="edge" type="checkbox" checked> Outline</label>
+</div>
+<p id="what" role="status">Loading the native decoder’s byte outputs…</p>
+<dl>
+  <div><dt>Body placement IDs</dt><dd id="placement">—</dd></div>
+  <div><dt>Occupied sites</dt><dd id="occupied">—</dd></div>
+  <div><dt>Changed in center</dt><dd id="inside">—</dd></div>
+  <div><dt>Changed outside</dt><dd id="outside">—</dd></div>
+  <div><dt>Changed PCM samples</dt><dd id="pcm">—</dd></div>
+</dl>
+<div class="note">Counts compare every RGB channel and PCM sample across all seven polls.
+The center is the half-open rectangle x ∈ [128, 384), y ∈ [80, 240).
+The outline is a display overlay. Audio follows the right panel.</div>
+<h2>Replay the actual IDs</h2>
+<p>The left side uses a complete CCC–MinGram tape. The right side uses a literal
+prefix or a new tape with the exterior detail omitted above depth 5. A prefix
+is still open. The selection is a complete publication. Both use the same
+333-ID header. The browser displays saved byte outputs of the native reader.
+The input came from the scene interpreter. There are no model draws here.</p>
+<div class="links">
+<a href="clip/recording.u16" download>Complete IDs</a>
+<a href="clip/selection.u16" download>Selection IDs</a>
+<a href="../mingram.ccv" download>Dictionary</a>
+<a href="clip/clip.tsv">Output hashes</a>
+<a id="save" download>Save the selected RGB24 + PCM</a>
+</div>
+<pre id="command"></pre>
+<p id="hash" class="note"></p>
+<nav><a href="summary/volumes.tsv">Volumes</a><a href="summary/rates.tsv">Rates</a>
+<a href="summary/signals.tsv">Motion and audio</a><a href="summary/continuations.tsv">Resumed streams</a>
+<a href="commands/contact.tsv">Engram addresses</a></nav>
+</main>
+</body>
+</html>

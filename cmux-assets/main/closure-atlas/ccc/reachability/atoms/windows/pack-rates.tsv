@@ -1,0 +1,2 @@
+operation	input	lanes	seed	documents	source_bytes	ids	wall_ns	lane_ns	cpu_s	peak_bytes	core_average	MB_per_s	MIDs_per_s	crc_sum
+pack	declared	8	270802060	96	3121856	6782796	13300708	63596501	0.106697	164560896	8.0219	234.714	509.958	0
