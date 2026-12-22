@@ -173,7 +173,8 @@ struct Decoder {
     Array power(const Arrays& g) const {
         auto v=Array(0.f);
         for (size_t i=0;i<g.size();++i)
-            if (count(i)) v=v+mx::sum(mx::square(fp(g[i])));
+            // Keep the same reduction graph on the relay columns too.
+            v=v+mx::sum(mx::square(fp(g[i])))*float(count(i));
         return v;
     }
     Arrays average(const Arrays& g) const {

@@ -27,6 +27,34 @@ std::string digest(const void* p,size_t n) {
     for (auto b:hash) {s+=symbols[b>>4];s+=symbols[b&15];}
     return s;
 }
+void Tape::mark(size_t stop,Word scope,bool motion) {
+    if (stop==(runs.empty()?0:runs.back().stop)) return;
+    if (!runs.empty() && runs.back().scope==scope && runs.back().motion==motion)
+        runs.back().stop=stop;
+    else runs.push_back({stop,scope,motion});
+}
+size_t Tape::read(size_t first,std::span<Word> out) const {
+    size_t n=out.size()/2;
+    if (out.size()!=stride(n) || n>=ids.size() || first>=ids.size()-n)
+        throw std::invalid_argument("incomplete shifted window");
+    std::copy_n(ids.data()+first,n+1,out.data());
+    return describe(first,out);
+}
+size_t Tape::describe(size_t first,std::span<Word> out) const {
+    auto n=out.size()/2;
+    auto it=std::upper_bound(runs.begin(),runs.end(),first,
+        [](size_t pos,const Run& r){return pos<r.stop;});
+    auto* tags=out.data()+n+1;
+    size_t selected=0;
+    for (size_t at=first;at<=first+n;++it) {
+        auto stop=std::min(it->stop,first+n+1);
+        auto end=std::min(stop,first+n);
+        if (at<end) std::fill(tags+(at-first),tags+(end-first),it->scope);
+        if (it->motion) selected+=stop-std::max(first+1,at);
+        at=stop;
+    }
+    return selected;
+}
 namespace {
 std::unique_ptr<Pieces> dictionary(const Bytes& path) {
     std::ifstream file(path,std::ios::binary);
@@ -73,7 +101,7 @@ struct alignas(128) Slot {
     const Source* source;
     Request req;
     Route route;
-    bool failed;
+    bool failed,owned=false;
     const Member& member() const {return source->catalog.items[req.document];}
 };
 
@@ -81,7 +109,7 @@ struct alignas(128) Slot {
 // A prediction sees the tag of its current ID, never the boundary or tag
 // of its target. No tag is materialized outside the destination window.
 struct Worker {
-    Words tape;
+    Tape scratch;
     std::vector<uint32_t> wide;
     void process(Slot& slot,const Pieces& model) {
         auto& r=slot.req;
@@ -97,48 +125,56 @@ struct Worker {
         if (obs) obs->canonical=clock_ns();
         Spelling jobs;
         jobs.prepare<Word>(model,stream,{},false,1,0,stream.wire);
-        tape.resize(jobs.total/sizeof(Word));
-        for (auto& job:jobs.jobs) job.write<Word>(reinterpret_cast<char*>(tape.data()));
-        if (obs) obs->spelled=clock_ns();
-
+        auto& tape=r.keep?*r.keep:scratch;
+        const auto length=jobs.total/sizeof(Word);
         const auto n=r.window.size()/2;
-        if (n>=tape.size() || stride(n)!=r.window.size())
+        if (n>=length || stride(n)!=r.window.size())
             throw std::invalid_argument("need a complete shifted window of short IDs");
         const size_t first=r.begin ? r.begin-1 :
-            size_t((__uint128_t(random_word(r.seed))*(tape.size()-n))>>64);
-        if (first>=tape.size()-n) throw std::invalid_argument("window outside publication");
-        std::copy_n(tape.data()+first,n+1,r.window.data());
-        auto tags=r.window.data()+n+1;
-        size_t controls=0,motion=0,selected=0,at=0;
-        auto fill=[&](size_t a,size_t b,Word key) {
-            a=std::max(a,first);
-            b=std::min(b,first+n);
-            if (a<b) std::fill_n(tags+(a-first),b-a,key);
-        };
+            size_t((__uint128_t(random_word(r.seed))*(length-n))>>64);
+        if (first>=length-n) throw std::invalid_argument("window outside publication");
+
+        // Only audits and consumers of successive windows need all IDs.
+        // The random-window route writes the intersection after the sealed
+        // MinGram paths have fixed each fragment's exact output extent.
+        const bool keep=r.keep || slot.route!=Route::window;
+        if (keep) tape.ids.resize(length);
+        tape.runs.clear();
+        size_t controls=0,motion=0,at=0;
         for (auto& job:jobs.jobs) {
             const auto stop=at+job.size();
+            if (keep) job.write<Word>(reinterpret_cast<char*>(tape.ids.data()));
+            else {
+                auto a=std::max(first,at),b=std::min(first+n+1,stop);
+                if (a<b) {
+                    auto* dst=r.window.data()+(a-first);
+                    if (job.controls)
+                        widen<Word>(reinterpret_cast<char*>(dst),job.input.substr(a-at,b-a));
+                    else std::copy_n(job.ids.data()+(a-at),b-a,dst);
+                }
+            }
             if (job.controls) {
                 controls+=stop-at;
                 auto mid=std::clamp<size_t>(stream.meta_end,at,stop);
                 const auto end=stream.stages.empty()?stop:std::clamp<size_t>(stream.stages[0][2],at,stop);
-                fill(at,mid,0);
-                fill(mid,end,1);
-                fill(end,stop,2);
+                tape.mark(mid,0);
+                tape.mark(end,1);
+                tape.mark(stop,2);
             } else {
                 const auto& section=doc.chart.sections.at(job.owner);
-                fill(at,stop,section.scope);
-                if (doc.chart.roots[section.root].family=="M") {
-                    motion+=stop-at;
-                    auto lo=std::max(at,first+1),hi=std::min(stop,first+n+1);
-                    if (lo<hi) selected+=hi-lo;
-                }
+                bool moving=doc.chart.roots[section.root].family=="M";
+                tape.mark(stop,section.scope,moving);
+                if (moving) motion+=stop-at;
             }
             at=stop;
         }
+        if (obs) obs->spelled=clock_ns();
+        auto selected=tape.describe(first,r.window);
+        if (keep) std::copy_n(tape.ids.data()+first,n+1,r.window.data());
         if (obs) {
             obs->selected=clock_ns();
             obs->wire=stream.octets;
-            obs->ids=tape.size();
+            obs->ids=length;
             obs->controls=controls;
             obs->motion=motion;
             obs->motion_targets=selected;
@@ -147,7 +183,7 @@ struct Worker {
             if (slot.route==Route::audit) {
                 // Widen only in the separate audit for comparison to
                 // the conventional immutable 32-bit receipts.
-                wide.assign(tape.begin(),tape.end());
+                wide.assign(tape.ids.begin(),tape.ids.end());
                 obs->source=digest(p.data(),p.size());
                 obs->original=member.hash;
                 obs->hash=digest(wide.data(),wide.size()*sizeof(Id));
@@ -191,7 +227,11 @@ struct Service::Engine {
     }
     void configure() {enclosure::configure_spectral_workers();}
     ~Engine() {
+        // The caller may unwind with Metal reads still in flight.
+        for (auto& slot:slots) if (slot.owned)
+            while (!slot.finished.load(std::memory_order_acquire)) relax();
         stop.store(true,std::memory_order_release);
+        ready.store(~uint64_t(0),std::memory_order_release);
         for (auto& w:lanes) w.join();
     }
     void consume() {
@@ -200,10 +240,21 @@ struct Service::Engine {
         while (!stop.load(std::memory_order_acquire)) {
             uint64_t jobs=ready.load(std::memory_order_acquire);
             if (!jobs) {
-                if (++idle>512) std::this_thread::yield();
-                else relax();
+                if (++idle<=128) {relax();continue;}
+#if defined(__aarch64__)
+                // Arm the exclusive monitor, then recheck before waiting.
+                // A write of either a job or the shutdown word wakes WFE.
+                uint64_t bits;
+                __asm__ volatile("ldaxr %0,[%1]\n"
+                                 "cbnz %0,1f\n"
+                                 "wfe\n"
+                                 "1: clrex" : "=&r"(bits) : "r"(&ready) : "memory");
+#else
+                std::this_thread::yield();
+#endif
                 continue;
             }
+            if (stop.load(std::memory_order_acquire)) break;
             idle=0;
             unsigned i=std::countr_zero(jobs);
             if (!ready.compare_exchange_weak(jobs,jobs&(jobs-1),std::memory_order_acquire,
@@ -242,6 +293,7 @@ struct Service::Engine {
         if (route==Route::resident || route==Route::load) slot.page=s.resident.at(req.document);
         else slot.page=slot.staging;
         if (route==Route::resident) {
+            slot.owned=true;
             publish(i,false);
             return;
         }
@@ -251,6 +303,7 @@ struct Service::Engine {
             [cmd addCompletedHandler:^(id<MTLIOCommandBuffer> result) {
                 owner->publish(i,result.status!=MTLIOStatusComplete);
             }];
+            slot.owned=true;
             [cmd commit];
         }
     }
@@ -269,6 +322,7 @@ void Service::submit(unsigned i,Request req,Route mode) {engine->issue(i,req,mod
 bool Service::take(unsigned i) {
     auto& slot=engine->slots.at(i);
     if (!slot.finished.load(std::memory_order_acquire)) return false;
+    slot.owned=false;
     slot.finished.store(false,std::memory_order_relaxed);
     if (slot.error) std::rethrow_exception(std::exchange(slot.error,nullptr));
     return true;

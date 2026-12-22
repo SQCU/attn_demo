@@ -111,6 +111,7 @@ struct Series {
         audit();
         if (!trials) return;
         measure(Route::load,"ingress",0,-1,0,n);
+        measure(Route::window,"sample",0,-1,0,n);
         for (unsigned trial=0;trial<trials;++trial) {
             for (unsigned j=0;j<2;++j) {
                 bool hot=(trial+j)%2;

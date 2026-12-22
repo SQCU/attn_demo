@@ -19,6 +19,16 @@ struct Receipt {
     Count bytes=0,wire=0,ids=0,controls=0,motion=0,motion_targets=0,first=0,targets=0;
     std::string source,original,hash;
 };
+// The tape stores one run per change of inherited scope, never one
+// metadata word per coefficient. A window is filled only for its consumer.
+struct Tape {
+    struct Run {size_t stop; Word scope; bool motion;};
+    Words ids;
+    std::vector<Run> runs;
+    void mark(size_t stop,Word scope,bool motion=false);
+    size_t describe(size_t start,std::span<Word> window) const;
+    size_t read(size_t start,std::span<Word> window) const;
+};
 struct Request {
     size_t source,document;
     Count seed;
@@ -26,8 +36,9 @@ struct Request {
     Receipt* receipt=nullptr;
     // One-based explicit start, or zero for a seeded draw.
     Count begin=0;
+    Tape* keep=nullptr;
 };
-enum class Route {audit,resident,stream,load};
+enum class Route {audit,resident,stream,load,window};
 struct FileSet {
     std::string kind,manifest,source;
 };
