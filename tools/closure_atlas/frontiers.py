@@ -100,8 +100,7 @@ def measure(root,scene):
                              *counts.values(),int(prefix==full.select(through=depth)),
                              int(cursor.position==end.octets),int(changes.sum()),int(samples.sum()),
                              transitions+1))
-            if depth!=edges[-1][0]:
-                playable(d,"cut"+str(depth),image,sound)
+            playable(d,"cut"+str(depth),image,sound)
             if end.octets<=2<<20:
                 (d/f"cut{depth}.wire").write_bytes(raw[:end.octets])
             if end.octets<=100_000:
