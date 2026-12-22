@@ -34,18 +34,22 @@ struct FrequencyWriter:FrequencyMap {
 
   template<class Value>
   void put(U block,U present,Value value) {
-    for (unsigned j=0;j<bands;++j) {
+    // One dispatch per block. The handles and widths for all four
+    // sections remain independent, even when one has no occupied sites.
+    auto put_band=[&](unsigned j) {
       U bits=present&mask[j];
-      if (!bits) continue;
+      if (!bits) return;
       auto& row=columns[j]->entries;
       U offset=block*width[j];
       if (offset+width[j]<=uint64_t(UINT32_MAX)+1 && row.compact()) {
         auto& v=row.narrow();
-        do {
+        auto append=[&]() {
           unsigned x=std::countr_zero(bits);
           v.emplace_back(uint32_t(offset)+rank[x],value(x));
           bits&=bits-1;
-        } while (bits);
+        };
+        append();
+        while (bits) append();
       } else {
         do {
           unsigned x=std::countr_zero(bits);
@@ -53,7 +57,8 @@ struct FrequencyWriter:FrequencyMap {
           bits&=bits-1;
         } while (bits);
       }
-    }
+    };
+    put_band(0);put_band(1);put_band(2);put_band(3);
   }
 };
 
@@ -68,12 +73,14 @@ struct FrequencyReader:FrequencyMap {
   };
   Lane lanes[bands];
   size_t count=0;
+  bool narrow=true;
 
   FrequencyReader(const Plane& p,const Sections& columns):FrequencyMap(p) {
     if (columns.size()!=bands) throw invalid_argument("incomplete frequency plane");
     for (unsigned j=0;j<bands;++j) {
       const auto& list=columns[j]->entries;
       lanes[j]={&list,list.compact()?list.narrow_data():nullptr,0,list.size(),p.inverse[j].data()};
+      narrow&=list.compact();
       count+=list.size();
     }
   }
@@ -98,7 +105,7 @@ struct FrequencyReader:FrequencyMap {
 
   template<class Emit>
   void block(U index,Emit put) {
-    for (unsigned j=0;j<bands;++j) {
+    auto retrieve=[&]<bool small>(unsigned j) {
       auto& head=lanes[j];
       U start=index*width[j];
       auto consume=[&](const auto& entries) {
@@ -112,8 +119,16 @@ struct FrequencyReader:FrequencyMap {
         }
         head.at=at;
       };
-      if (head.compact) consume(head.compact);
+      if constexpr (small) consume(head.compact);
       else consume(*head.entries);
+    };
+    if (narrow) {
+      retrieve.template operator()<true>(0);
+      retrieve.template operator()<true>(1);
+      retrieve.template operator()<true>(2);
+      retrieve.template operator()<true>(3);
+    } else {
+      for (unsigned j=0;j<bands;++j) retrieve.template operator()<false>(j);
     }
   }
   // Interleaved vertical subsampling exposes several increasing rows

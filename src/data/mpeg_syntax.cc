@@ -186,7 +186,10 @@ struct Syntax {
     U packet_size=0;
     View es;
     Bits syntax;
-    Collector layout,motion,unusual;
+    // event() certifies strictly increasing actions. Motion is an ordered
+    // subsequence, and overrides iterate increasing bits of each block.
+    Rows layout=std::make_shared<Relation>(),motion=std::make_shared<Relation>(),
+         unusual=std::make_shared<Relation>();
     FrequencyWriter dct;
     explicit Syntax(const Plane& suffix):dct(suffix) {}
     std::exception_ptr error;
@@ -218,11 +221,11 @@ struct Syntax {
             gap>U(INT64_MAX)>>4)
             throw invalid_argument("unsupported MPEG macroblock syntax");
         U ordinal=mb*slots+(n<0 ? slot : mv_slots+n);
-        if (!layout.entries.empty() && layout.entries.back().site>=ordinal)
+        if (!layout->entries.empty() && layout->entries.back().site>=ordinal)
             throw invalid_argument("non-monotone MPEG macroblock address");
-        layout.entries.push_back({ordinal,I((gap<<4)|mode)});
+        layout->entries.push_back({ordinal,I((gap<<4)|mode)});
         if (n<0) {
-            if (mv) motion.entries.push_back({mb*mv_slots+slot,mv});
+            if (mv) motion->entries.push_back({mb*mv_slots+slot,mv});
             ++slot;
             return;
         }
@@ -241,7 +244,7 @@ struct Syntax {
                 explicit_sites|=U(1)<<scan[i];
         }
         for (U m=explicit_sites;m;m&=m-1)
-            unusual.entries.emplace_back(block*64+std::countr_zero(m),1);
+            unusual->entries.emplace_back(block*64+std::countr_zero(m),1);
     }
 };
 
@@ -404,13 +407,15 @@ Film parse(View input,const Plane& suffix) {
     // independently on particularly rich or skewed inputs.
     for (unsigned j=0;j<FrequencyMap::bands;++j)
         t.dct.columns[j]->entries.reserve(s.video.size()*(t.dct.width[j]+8)/80);
-    t.layout.entries.reserve(s.video.size()/6);
+    t.layout->entries.reserve(s.video.size()/6);
+    t.motion->entries.reserve(s.video.size()/64);
+    t.syntax.data.reserve(s.video.size()/16);
     Parser parser;
     parser.walk(t,s.video);
     t.syntax.finish();
     Layout h{t.pictures,t.height,t.width,t.syntax.used,s.mux.size(),s.audio.size(),t.offset,t.version};
     return {h,std::move(s.mux),std::move(s.audio),std::move(t.syntax.data),
-            t.layout.finish(),t.motion.finish(),std::move(t.dct.columns),t.unusual.finish()};
+            t.layout,t.motion,std::move(t.dct.columns),t.unusual};
 }
 
 Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Rows& action,
