@@ -81,6 +81,7 @@ public:
   Cursor end() const {return {this,size()};}
   bool compact() const {return !wide && !column;}
   const Octets* octets() const {return column.get();}
+  const auto& owned_octets() const {return column;}
   // Called by bulk operations that have established both bounds.
   auto& narrow() {return pairs;}
   void take(Octets&& x) {column=std::make_shared<const Octets>(std::move(x));}

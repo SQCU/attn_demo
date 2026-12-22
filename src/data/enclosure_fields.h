@@ -93,6 +93,10 @@ struct Session : Cursor {
   Sections rows;
   Shape shape;
   std::vector<Boundary> published;
+  // An octet column already owns these exact CL3 bytes. The retained
+  // writer can splice that immutable storage into its logical string.
+  // Only callers asking for a flat wire need to concatenate the spans.
+  std::vector<std::pair<U,std::shared_ptr<const Octets>>> splices;
   std::vector<Stage> stages;
   std::vector<Support> masks;
   Support changes;
@@ -111,6 +115,33 @@ struct Session : Cursor {
       if (j<shape.size()) visit(j,start,end);
       start=end;
     }
+  }
+
+  // One ordered traversal for a writer, a retaining reader, or an
+  // unretained reader supplied with the immutable expanded spelling.
+  template<class Visit>
+  void fragments(std::string_view bytes,Visit visit) const {
+    size_t at=0,offset=0;
+    auto leaf=splices.begin();
+    auto stored=[&](U j,U end) {
+      if (end<offset || end-offset>bytes.size()-at)
+        throw invalid_argument("incomplete retained spelling");
+      if (end!=offset) visit(j,offset,bytes.substr(at,end-offset));
+      at+=end-offset;
+      offset=end;
+    };
+    value_spans([&](U j,U a,U b) {
+      stored(none,a);
+      if (leaf==splices.end() || leaf->first!=j) stored(j,b);
+      else {
+        visit(j,offset,std::string_view(leaf->second->values));
+        offset=b;
+        ++leaf;
+      }
+    });
+    stored(none,octets);
+    if (at!=bytes.size() || leaf!=splices.end())
+      throw invalid_argument("unplaced retained spelling");
   }
 
   // Only the generic field vector is inherited. The sender and receiver
@@ -288,9 +319,11 @@ struct Session : Cursor {
       if (prepared && prepared->columns[j].tags) {
         prepared->columns[j].write<true>(*this,list,extent);
       } else if (retain && encoding==2 && list.octets()) {
-        auto start=wire.size();
-        wire.append(list.octets()->values);
-        emitted(start,wire.size());
+        splices.emplace_back(j,list.owned_octets());
+        auto& values=list.octets()->values;
+        const auto tail=std::min<size_t>(values.size(),3);
+        octets+=values.size()-tail;
+        for (size_t i=values.size()-tail;i<values.size();++i) observe(uint8_t(values[i]));
       } else if (retain && list.size()>=64 && (encoding==2 || last)) {
         const size_t width=encoding==2 ? 1 : (std::bit_width(last)+6)/7;
         // Reserve output space for a strip of occupied values only. The

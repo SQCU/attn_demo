@@ -12,6 +12,24 @@ using namespace enclosure;
 using Unlock = py::gil_scoped_release;
 
 namespace {
+py::bytes fragment(const Session& io,size_t first,size_t stop) {
+  if (!io.retain || first>stop || stop>io.octets || (io.splices.empty() && stop>io.wire.size()))
+    throw invalid_argument("outside retained spelling");
+  if (io.splices.empty()) return py::bytes(io.wire.data()+first,stop-first);
+  auto raw=PyBytes_FromStringAndSize(nullptr,stop-first);
+  if (!raw) throw py::error_already_set();
+  auto result=py::reinterpret_steal<py::bytes>(raw);
+  auto dst=PyBytes_AS_STRING(raw);
+  {
+    Unlock unlock;
+    io.fragments(io.wire,[&](U,size_t at,std::string_view body) {
+      size_t lo=std::max(first,at),hi=std::min(stop,at+body.size());
+      if (lo<hi) std::memcpy(dst+(lo-first),body.data()+(lo-at),hi-lo);
+    });
+  }
+  return result;
+}
+
 // Compare occupied sites in one public section. Never visit the complement
 // or allocate a join. Equality of ordinals and of their values are separate.
 std::pair<U,U> overlap(const Relation& a, const Relation& b) {
@@ -367,12 +385,9 @@ PYBIND11_MODULE(_enclosure, m) {
     })
     .def_property_readonly("wire",[](const Session& io){
       if (!io.retain) throw invalid_argument("reader did not retain the spelling");
-      return py::bytes(io.wire);
+      return fragment(io,0,io.octets);
     })
-    .def("fragment",[](const Session& io,size_t first,size_t stop){
-      if (first>stop || stop>io.wire.size()) throw invalid_argument("outside retained spelling");
-      return py::bytes(io.wire.data()+first,stop-first);
-    })
+    .def("fragment",&fragment)
     .def_readonly("rows",&Session::rows)
     .def_readonly("cuts",&Session::published)
     .def("value_spans",[](const Session& io){

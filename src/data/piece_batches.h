@@ -39,10 +39,10 @@ struct Spelling {
 
     void divide(const Pieces& p, const enclosure::Session& record,
                 const vector<size_t>& text, size_t workers, size_t first,Bytes wire) {
-        if (!record.ready() || wire.size()!=record.octets)
+        if (!record.ready() || first>record.octets)
             throw invalid_argument("need the complete publication bytes");
-        const size_t tile=grain(wire.size(),workers);
-        if (tile<wire.size()) lanes=concurrency(workers);
+        const size_t tile=grain(record.octets,workers);
+        if (tile<record.octets) lanes=concurrency(workers);
         auto cut=[&](Bytes s,bool control,bool marked=false) {
             if (s.empty()) return;
             size_t at=0;
@@ -60,15 +60,14 @@ struct Spelling {
             }
             jobs.emplace_back(s.substr(at),control,marked);
         };
-        size_t cursor=first;
-        record.value_spans([&](size_t j,size_t a,size_t b) {
-            if (a==b) return;
-            if (cursor>a) throw invalid_argument("prefix includes a body value");
-            cut(wire.substr(cursor,a-cursor),true);
-            cut(wire.substr(a,b-a),false,std::binary_search(text.begin(),text.end(),j));
-            cursor=b;
+        record.fragments(wire,[&](size_t j,size_t a,Bytes bytes) {
+            if (j==enclosure::Cursor::none)
+                cut(bytes.substr(a<first ? std::min(bytes.size(),first-a) : 0),true);
+            else {
+                if (first>a) throw invalid_argument("prefix includes a body value");
+                cut(bytes,false,std::binary_search(text.begin(),text.end(),j));
+            }
         });
-        cut(wire.substr(cursor),true);
     }
 
     void place() {
