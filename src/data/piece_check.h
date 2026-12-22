@@ -105,22 +105,12 @@ struct CheckRows {
         }
         State states[lanes]{};
         for (size_t k=0;k<lanes;++k) width=std::min(width,start[k+1]-start[k]);
-        // These spans are independent after their certified cuts. Use
-        // the low bits for a word and the upper bits for a quotient row
-        // when the row width is a power of two. All words are in range.
-        auto walk=[&]<bool packed>() {
-            const unsigned shift=std::countr_zero(stride);
-            for (size_t i=0;i<width;++i) {
-#pragma clang loop unroll(full)
-                for (size_t k=0;k<lanes;++k) {
-                    const Id word=read_id(tape+4*(start[k]+i));
-                    const auto base=packed ? Id(states[k])<<shift : Id(states[k])*Id(stride);
-                    states[k]=links[base+word];
-                }
+        for (size_t i=0;i<width;++i) {
+            for (size_t k=0;k<lanes;++k) {
+                const Id value=read_id(tape+4*(start[k]+i));
+                states[k]=links[states[k]*stride+value];
             }
-        };
-        if (std::has_single_bit(stride)) walk.template operator()<true>();
-        else walk.template operator()<false>();
+        }
         for (size_t k=0;k<lanes;++k) {
             auto q=states[k];
             for (size_t i=start[k]+width;i<start[k+1];++i) q=links[q*stride+read_id(tape+4*i)];
