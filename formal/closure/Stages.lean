@@ -58,6 +58,7 @@ theorem exact_stages {X : Type} (c : Chart) (front : X → List Rows) (k : Nat)
     (typed : ∀ x, legalStages c 0 (front x)) (count : ∀ x, (front x).length = k) :
     ExactView front (fun x => stages c 0 (front x)) := by
   intro x y
+  change stages c 0 (front x) = stages c 0 (front y) ↔ front x = front y
   constructor
   · intro e
     exact (split_stages (typed x) (typed y) ((count x).trans (count y).symm)
@@ -74,7 +75,6 @@ def presence := rows.map (fun xs => xs.map (fun x => (x.1,Coeff.pos 0)))
 
 theorem admitted_flags : legalStages flags 0 presence := by
   simp [flags,ports,presence,rows,instructions,legalStages,ready,Inside,allowed,legal]
-  constructor <;> rintro a b (⟨_,rfl⟩|⟨_,rfl⟩) <;> decide
 
 private theorem small {n : Nat} (h : n < 128) : digits n = [n] := by
   rw [digits]
@@ -85,7 +85,7 @@ theorem presence_cuts :
     stages flags 0 (presence.take 2) = [1,2] ∧
     stages flags 0 presence = [1,2,2,0,1] := by
   simp [stages,flags,presence,rows,instructions,ports,sectionBytes,placement,countBytes,
-    gaps,coalesce,prepend,runs,values,emit,width,rank,Bool.toNat,send,small]
+    gaps,coalesce,prepend,runs,values,emit,width,Bool.toNat,send,small]
 
 theorem instruction_cuts :
     stages ports 0 (rows.take 1) = [1,8] ∧
