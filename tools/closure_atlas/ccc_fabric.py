@@ -5,6 +5,7 @@ Pass each endpoint's local.bin to the other as peer.bin by an atomic rename.
 Only page indices and endpoint declarations travel by this control path.
 """
 from argparse import ArgumentParser
+from contextlib import nullcontext
 from csv import writer
 from hashlib import sha256
 from pathlib import Path
@@ -14,6 +15,7 @@ import sys
 from src.data.header import CCC, FabricInput, FileInput, LeafTokenizer, same_bytes
 from .ccc_ingress import arrivals, extents, members, windows
 from .ccc_queue import Delivery, deliver
+from .ccc_stream import observe, phase_fields, receipt_fields
 
 
 def start(args,regions):
@@ -58,6 +60,8 @@ def main():
     cli.add_argument("--budget",type=int,default=2048,help="MiB held across the independent inverse")
     cli.add_argument("--plan",default="12x1@12")
     mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--split",type=Path,metavar="PHASES",
+                      help="time the shared parser, CL3 writer, spelling and inverse on received views")
     mode.add_argument("--overlap",action="store_true")
     mode.add_argument("--delivery",action="store_true",
                       help="hand off complete tapes continuously, without holding them for replay")
@@ -79,12 +83,16 @@ def main():
     table.writerow(("kind role plan extent depth trial window host peer chunks bytes pages io_wait_ns "
                     "submit_ns credit_ns receive_ns wall_ns cpu_ns first_ns last_ns").split())
     role = "send" if args.send else "receive"
+    stage_key = "kind method plan expand trial window".split()
     if args.continuous:
         plan = "continuous-"+args.plan
         fields = ("trial",*Delivery._fields)
     elif args.delivery:
         plan = "delivery-"+args.plan
         fields = "trial file size count width first_ns tape_ns prefix_equal count_equal".split()
+    elif args.split:
+        plan = "transport"
+        fields = stage_key+receipt_fields()
     else:
         plan = args.plan if args.overlap else "transport"
         fields = "trial file size count source_sha256 tape_sha256 source tape inverse prefix".split()
@@ -111,7 +119,11 @@ def main():
         codec = CCC(LeafTokenizer.load(f),workers=workers,id_bytes=args.id_bytes)
     if device:
         codec.prepare_mesh(args.library.read_bytes(),pack=True)
-    with codec.pool(lanes,device_requests=int(device or 0)) as pool, args.receipts.open("w") as log:
+    timings = args.split.open("w") if args.split else nullcontext()
+    with timings as out, codec.pool(lanes,device_requests=int(device or 0)) as pool, args.receipts.open("w") as log:
+        if args.split:
+            phases = writer(out,delimiter="\t",lineterminator="\n")
+            phases.writerow(stage_key+phase_fields)
         check = writer(log,delimiter="\t",lineterminator="\n")
         check.writerow(fields)
         stream = start(args,all_regions)
@@ -186,6 +198,16 @@ def main():
             wall = now()-zero
             row(table,stream,(*key,trial,part),before,wall,process_time_ns()-cpu,
                 (min(first[a:b]) if args.overlap or args.delivery else stamp[0])-zero,stamp[-1]-zero)
+            if args.split:
+                # Identical operations and verification to local resident input.
+                # The receiver has the original source spans in Metal slabs.
+                method = codec.leaf.method+("-u16" if codec.id_bytes==2 else "")
+                tag = (args.kind,method,args.plan,"cpu",trial,part)
+                observe(pool,raw[a:b],items[a:b],args.kind,tag,args.budget<<20,True,phases,check)
+                raw[a:b] = [None]*(b-a)
+                out.flush()
+                log.flush()
+                return
             if args.delivery:
                 check.writerows((trial,it.file,*r,int(r[1]==it.count)) for it,r in zip(items,tapes))
                 log.flush()

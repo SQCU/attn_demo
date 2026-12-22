@@ -16,6 +16,16 @@ from src.data.header import CCC, FileInput, LeafTokenizer, analyze_file
 from .ccc_ingress import arrivals, extents, loads, members, receive, windows
 
 
+phase_fields = "phase batches docs bytes ids wall_ns cpu_ns first_ns first_done_ns peak_bytes faults".split()
+
+
+def receipt_fields(delivery=False):
+    fields = "file bytes ids source_sha256 tape_sha256 header source tape restored".split()
+    if delivery:
+        fields += "start_ns prefix_ns offered_ns offered_ids prefix_equal count_equal".split()
+    return fields+["id_bytes","physical_tape_sha256"]
+
+
 class Tally:
     def __init__(self):
         self.ns = self.cpu = self.docs = self.source = self.ids = 0
@@ -173,7 +183,7 @@ def main():
     file = FileInput(str(args.source),(args.reuse<<20) if args.overlap else 0)
     key = "kind method plan expand trial".split()
     table = writer(sys.stdout,delimiter="\t",lineterminator="\n")
-    table.writerow(key+"phase batches docs bytes ids wall_ns cpu_ns first_ns first_done_ns peak_bytes faults".split())
+    table.writerow(key+phase_fields)
     source = None
     if args.overlap:
         source = file,extent,args.depth
@@ -190,10 +200,7 @@ def main():
         sys.stdout.flush()
     with args.receipts.open("w") as log:
         receipts = writer(log,delimiter="\t",lineterminator="\n")
-        fields = key+"file bytes ids source_sha256 tape_sha256 header source tape restored".split()
-        if args.delivery:
-            fields += "start_ns prefix_ns offered_ns offered_ids prefix_equal count_equal".split()
-        receipts.writerow(fields+['id_bytes','physical_tape_sha256'])
+        receipts.writerow(key+receipt_fields(args.delivery))
         for plan in args.plans:
             host,_,device = plan.partition("@")
             lanes,workers = map(int,host.split("x"))
