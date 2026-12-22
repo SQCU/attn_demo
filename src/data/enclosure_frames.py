@@ -2,6 +2,8 @@
 
 A frame contains u64le header and body lengths, length-prefixed header
 fields, then groups of (section, count) followed by (site, value) pairs.
+The header length's top bit declares whole-support disclosure. Clear
+means progressive, including on the original unflagged source frames.
 Physical group and pair order is transport detail. The inverse emits
 canonical frames. File byte order, when observable, belongs in the chart.
 """
@@ -15,6 +17,7 @@ from .enclosure_order import Axis, Product, native, order
 from .enclosure_schema import INDEXED, Input, SparseBytes, blob, header_fields, read_fields, unsigned
 
 _PAIR = Struct("<QQ")
+_WHOLE = 1<<63
 
 
 def _field(value):
@@ -27,7 +30,9 @@ def _field(value):
 def frame_parts(doc):
     header = b"".join(map(_field,header_fields(doc)))
     size = sum(_PAIR.size*(len(r)+1) for r in doc.payload if r)
-    yield _PAIR.pack(len(header),size)
+    if doc.disclosure not in ("staged","whole"):
+        raise ValueError("expected staged or whole disclosure")
+    yield _PAIR.pack(len(header)|(_WHOLE if doc.disclosure=="whole" else 0),size)
     yield header
     for j,row in enumerate(doc.payload):
         if row:
@@ -45,7 +50,8 @@ def _read_exact(stream,n):
 def parse_frames(stream):
     """Read one observation at a time from a buffered binary input."""
     while prefix := stream.read(_PAIR.size):
-        h,b = _PAIR.unpack(prefix)
+        tagged,b = _PAIR.unpack(prefix)
+        h = tagged & ~_WHOLE
         cursor = Input(_read_exact(stream,h))
         fields = []
         while cursor.pos<h:
@@ -56,7 +62,7 @@ def parse_frames(stream):
             else:
                 fields.append(cursor.take(length))
         *facts,part = read_fields(fields)
-        doc = Description(*facts,(),part)
+        doc = Description(*facts,(),part,"whole" if tagged&_WHOLE else "staged")
         rows = [sparse_rows()]*len(doc.sections)
         while b:
             if b<_PAIR.size:

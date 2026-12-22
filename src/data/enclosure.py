@@ -1,6 +1,6 @@
 """Canonical publication of declared closures. The token alphabet is bytes.
 
-This layer reads a declaration, two sparse supports and their bodies. It
+This layer reads a declaration, then sparse supports and their bodies. It
 has no source parsers, fitted transforms, modality registry or ML imports.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ class Description(NamedTuple):
     roots: tuple[Product,...]
     payload: tuple
     part: Part | None = None
+    disclosure: str = "staged"
 
     @property
     def plan(self):
@@ -64,6 +65,15 @@ class Description(NamedTuple):
 class Cut(NamedTuple):
     kind: str
     octets: int
+
+
+class Stage(NamedTuple):
+    """Half-open section interval. Offsets are local to this publication."""
+    first: int
+    stop: int
+    start: int
+    support_end: int
+    end: int | None
 
 
 class HeaderCounts(NamedTuple):
@@ -115,13 +125,15 @@ class FilePrefix(NamedTuple):
 
 class Reader:
     """The writer and incremental reader execute the same native traversal."""
-    def __init__(self,prior,trace,retain,trace_last,history):
+    def __init__(self,prior,trace,retain,trace_last,history,can_close):
         self.prior = prior
         self.trace = (1<<64)-1 if trace is None else trace
         self.retain = retain
         self.trace_last = trace_last
         self.before = 3 if history else 0
         self.recent = history._io.recent if history else 0
+        self._version = history._io.version if history else 3
+        self._can_close = can_close
         self._io = self.header = self.header_end = None
 
     def _begin(self,doc=None,*,closing=False):
@@ -129,7 +141,11 @@ class Reader:
         self._io = io = native().Session(writing,self.retain)
         io.trace_limit,io.trace_last,io.recent = self.trace,self.trace_last,self.recent
         fields = header_fields(doc) if doc is not None else ()
-        io.envelope(self.prior is None,self.prior or (),fields,closing)
+        if doc is not None and doc.disclosure not in ("staged","whole"):
+            raise ValueError("expected staged or whole disclosure")
+        io.envelope(self.prior is None,self.prior or (),fields,closing,
+                    3 if writing else self._version,doc is None or doc.disclosure=="staged",
+                    self._can_close)
         if io.ready and not io.closed:
             self._body(doc)
 
@@ -138,10 +154,10 @@ class Reader:
         self.header_end = io.octets
         if doc is None:
             *facts,part = read_fields(io.fields)
-            self.header = Description(*facts,(),part)
+            self.header = Description(*facts,(),part,"staged" if io.staged else "whole")
         else:
             self.header = doc._replace(payload=())
-        shape = tuple((*s.shape,("signed","observed","octet").index(s.product.encoding))
+        shape = tuple((*s.shape,("signed","observed","octet").index(s.product.encoding),s.depth)
                       for s in self.header.sections)
         io.sections(shape,doc.payload if doc is not None else ())
 
@@ -191,6 +207,23 @@ class Reader:
         return bool(self._io and not self._io.ready and self._io.shift)
 
     @property
+    def version(self):
+        if self._io is None or (self.prior is None and self.position<3):
+            return None
+        return self._io.version
+
+    @property
+    def next_bytes(self):
+        """Viable octets of the pending primitive. A finished record returns b"".
+
+        Exact for sparse body choices under the decoded chart. A structural
+        octet in the header still has to satisfy the declaration syntax.
+        """
+        if self._io is None:
+            self._begin()
+        return self._io.choices
+
+    @property
     def question(self):
         """Start a reader if needed. Expose only its currently suspended instruction."""
         if self._io is None:
@@ -204,7 +237,28 @@ class Reader:
 
     @property
     def support_end(self):
+        """The first stage's support boundary. See stages for later ones."""
         return (self._io.support_end or None) if self._io is not None else None
+
+    @property
+    def known_sections(self):
+        """All and only sections with complete placement, including empty ones."""
+        return self._io.known_sections if self._io else 0
+
+    @property
+    def stages(self):
+        """Stages whose support is public, with an end once the values commit."""
+        return tuple(Stage(*s[:4],s[4] or None) for s in self._io.stages) if self._io else ()
+
+    def value_spans(self):
+        """One (start, stop) per committed section, excluding stage support."""
+        if self.header is None:
+            return
+        count = len(self.header.sections)
+        for j,n in self._io.cuts:
+            if j<count:
+                yield start,n
+            start = n
 
     def metadata_runs(self):
         """Changed field, extent, indexed flag and ranges before any header value."""
@@ -214,13 +268,13 @@ class Reader:
 
     def support_counts(self,section):
         """Occupied sites, maximal runs and values already read, without expanding the runs."""
-        if self.support_end is None:
+        if section>=self.known_sections:
             raise EOFError("pending support")
         return SupportCounts(*self._io.support_counts(section))
 
     def runs(self,section,*,limit=None):
         """Half-open ranges. An unfinished mask is distinct from an empty mask."""
-        if self.support_end is None:
+        if section>=self.known_sections:
             raise EOFError("pending support")
         return tuple(self._io.runs(section,(1<<64)-1 if limit is None else limit))
 
@@ -229,8 +283,8 @@ class Reader:
         if self.support_end is None:
             return ()
         sections = self.header.sections
-        return (Cut("support",self.support_end),
-                *(Cut(sections[i].label,n) for i,n in self._io.cuts))
+        return tuple(Cut("support" if i==len(sections) else sections[i].label,n)
+                     for i,n in self._io.cuts)
 
     @property
     def header_counts(self):
@@ -244,8 +298,8 @@ class Reader:
         return tuple(Event(*x) for x in self._io.trace) if self._io else ()
 
 
-def file_reader(prior=None,*,trace=0,retain=True,trace_last=False,history=None):
-    return Reader(prior,trace,retain,trace_last,history)
+def file_reader(prior=None,*,trace=0,retain=True,trace_last=False,history=None,can_close=True):
+    return Reader(prior,trace,retain,trace_last,history,can_close)
 
 
 def file_prefix(reader):
@@ -267,6 +321,7 @@ class Publication(NamedTuple):
     wire: bytes
     header_end: int
     support_end: int
+    stages: tuple[Stage,...] = ()
 
 
 def _advance(active,doc):
@@ -295,7 +350,7 @@ class ReleaseWriter:
         tx = file_reader(self.prior).write(doc)
         _advance(self.active,doc)
         self.prior = header_fields(doc)
-        return Publication(tx.wire,tx.header_end,tx.support_end)
+        return Publication(tx.wire,tx.header_end,tx.support_end,tx.stages)
 
     def finish(self):
         if self.closed or self.active:
@@ -328,7 +383,8 @@ class ReleaseReader:
                 else:
                     doc = rx.complete()
                     _advance(self.active,doc)
-                    self.current = file_reader(tuple(rx._io.fields),history=rx,**self.observation)
+                    self.current = file_reader(tuple(rx._io.fields),history=rx,
+                                               can_close=not self.active,**self.observation)
                     yield doc
 
     @property

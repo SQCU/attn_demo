@@ -36,6 +36,6 @@ def coefficient_events(doc,encoded):
 
 def coefficient_matches(left,right,a,b,*,shared_history):
     """Merge two sparse commitment traces by identical declared address."""
-    if left.header!=right.header or left.header_end!=right.header_end:
+    if left.version!=right.version or left.header!=right.header or left.header_end!=right.header_end:
         raise ValueError("comparison needs the same declared chart and header")
     return left._io.coefficient_matches(a,b,left.header_end,shared_history)

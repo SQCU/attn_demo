@@ -5,7 +5,7 @@ native core alone. Source transforms and the neural basis are loaded only
 when explicitly requested.
 """
 from .enclosure import (
-    Assembly, Description, FilePrefix, Question, ReleaseReader, ReleaseWriter, SupportCounts,
+    Assembly, Description, FilePrefix, Question, ReleaseReader, ReleaseWriter, Stage, SupportCounts,
     assemble, decode_tokens,
     deserialize_many, file_prefix, file_reader, serialize, serialize_many, sparse_rows,
 )

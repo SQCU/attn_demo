@@ -293,8 +293,8 @@ class Order(NamedTuple):
     def cuts(self,rows,boundaries):
         """Complete *joint* passes, including stages consisting only of omissions.
 
-        A sparse release emits no row for an empty section. A cut can thus
-        retain its earlier offset. All support is known at the first cut.
+        Every section has a logical end, even with no emitted value. A
+        support marker precedes the sections covered by its stage.
         """
         edges = iter(boundaries)
         previous = next(edges)
@@ -303,7 +303,8 @@ class Order(NamedTuple):
             while stage<s.depth:
                 yield stage,previous
                 stage += 1
-            if r:
+            previous = next(edges)
+            if previous.kind=="support":
                 previous = next(edges)
         if self.sections:
             yield stage,previous

@@ -206,8 +206,8 @@ def video_fields(doc,positions=None):
     return info.synthesize(data,positions),info.audio(doc.fields).synthesize(data)
 
 
-def tokenize(data,kind,**parameters):
-    return serialize(analyze_file(data,kind,**parameters))
+def tokenize(data,kind,*,disclosure="staged",**parameters):
+    return serialize(analyze_file(data,kind,**parameters)._replace(disclosure=disclosure))
 
 
 def detokenize(data):
