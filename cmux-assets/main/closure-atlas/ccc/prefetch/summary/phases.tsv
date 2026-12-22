@@ -148,6 +148,9 @@ paced	m6v8	prime	0	324	300000	8	8	48	44	0	0	0
 paced	m6v9	scan	0	16	0	16	16	16	16	0	0	0
 paced	m6v9	prime	0	324	300000	8	8	43	43	0	0	0
 paced	m6v9	fixed	0	324	300000	32	32	32	32	0	0	0
+rebuilt	m6v6	scan	0	16	0	16	16	16	16	0	0	0
+rebuilt	m6v6	unique	0	16	0	16	16	16	16	0	0	0
+rebuilt	m6v6	split	0	324	0	64	64	64	64	0	0	0
 restart	m6v10	scan	0	16	0	16	16	16	16	0	0	0
 restart	m6v10	feedback	0	324	300000	2	2	64	64	15	1953.282658	0
 restart	m6v10	resume	0	324	300000	2	2	54	54	34	4494.604773	0
