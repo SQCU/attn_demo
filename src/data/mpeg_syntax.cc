@@ -32,24 +32,22 @@ constexpr U slots=mv_slots+blocks;
 struct Bits {
     Bytes data;
     U used=0,pending=0;
-    void put(unsigned k,unsigned code) {
-        // At most 31 residual bits + 32 incoming bits. Keep low bits only
-        // (also for negative signed amplitudes passed as unsigned codes).
-        unsigned available=(used&31)+k;
-        pending=(pending<<k)|(U(code)&((U(1)<<k)-1));
+    void word(U bits,size_t bytes) {
+        if constexpr (std::endian::native==std::endian::little) bits=__builtin_bswap64(bits);
+        data.append(reinterpret_cast<const char*>(&bits),bytes);
+    }
+    void prefix(unsigned k,U code) {
+        unsigned room=64-(used&63);
+        if (room<=k) word((pending<<room)|(code>>(k-room)),8);
+        pending=(pending<<k)|code;
         used+=k;
-        if (available>=32) {
-            uint32_t word=uint32_t(pending>>(available-32));
-            if constexpr (std::endian::native==std::endian::little) word=__builtin_bswap32(word);
-            data.append(reinterpret_cast<const char*>(&word),4);
-        }
+    }
+    void put(unsigned k,unsigned code) {
+        prefix(k,code&((U(1)<<k)-1));
     }
     void finish() {
-        unsigned k=used&31;
-        if (!k) return;
-        auto word=uint32_t(pending<<(32-k));
-        if constexpr (std::endian::native==std::endian::little) word=__builtin_bswap32(word);
-        data.append(reinterpret_cast<const char*>(&word),(k+7)/8);
+        unsigned k=used&63;
+        if (k) word(pending<<(64-k),(k+7)/8);
     }
     void copy(View s,U first,U stop) {
         if (first>stop || stop>s.size()*8)
@@ -131,14 +129,22 @@ struct Streams {
     }
 };
 
-int symbol(unsigned run,unsigned magnitude) {
-    static const auto index=[] {
-        std::array<std::array<int8_t,41>,64> lut;
-        for (auto& a:lut) a.fill(-1);
-        for (int j=0;j<111;++j) lut[ff_mpeg12_run[j]][ff_mpeg12_level[j]]=j;
-        return lut;
-    }();
-    return magnitude<41 ? index[run][magnitude] : -1;
+struct Codes {
+    // Nonzero means this run/level has a non-escape spelling. Low five
+    // bits give the width including the sign. Leave a gap for that sign.
+    uint32_t item[41][64]{};
+    explicit Codes(const uint16_t (*codes)[2]) {
+        for (int j=0;j<111;++j)
+            item[ff_mpeg12_level[j]][ff_mpeg12_run[j]]=
+                (uint32_t(codes[j][0])<<6)|(codes[j][1]+1);
+    }
+    unsigned operator()(unsigned run,unsigned magnitude) const {
+        return magnitude<41 ? item[magnitude][run] : 0;
+    }
+};
+const Codes& symbols(unsigned which) {
+    static const Codes lut[]={Codes(ff_mpeg1_vlc_table),Codes(ff_mpeg2_vlc_table)};
+    return lut[which];
 }
 
 const auto& inverse_scan(int mode) {
@@ -231,7 +237,7 @@ struct Syntax {
             unsigned i=std::countr_zero(m);
             auto before=occupied&((U(1)<<i)-1);
             unsigned start=std::max<unsigned>((mode&3)!=1,std::bit_width(before));
-            if (i>=start && symbol(i-start,std::abs(levels[i]))>=0)
+            if (i>=start && symbols(0)(i-start,std::abs(levels[i])))
                 explicit_sites|=U(1)<<scan[i];
         }
         for (U m=explicit_sites;m;m&=m-1)
@@ -331,6 +337,7 @@ void write_block(Bits& bits,int mode,int n,const int *values,U present,U escapes
     int selector=mode&3;
     if (!selector || mode>7 || (mpeg1 && mode>2)) throw invalid_argument("MPEG transform mode");
     const auto *codes=selector==3 ? ff_mpeg2_vlc_table : ff_mpeg1_vlc_table;
+    const auto& spell=symbols(selector==3);
     auto vlc=[&](int j) {bits.put(codes[j][1],codes[j][0]);};
     int previous=-1;
     if (selector!=1) {
@@ -349,9 +356,9 @@ void write_block(Bits& bits,int mode,int n,const int *values,U present,U escapes
     for (;present;present&=present-1) {
         int i=std::countr_zero(present),v=values[i];
         int run=i-previous-1;
-        int code=symbol(run,std::abs(v));
-        if (code>=0 && !((escapes>>i)&1)) {
-            bits.put(codes[code][1]+1,2*codes[code][0]+(v<0));
+        unsigned code=spell(run,std::abs(v));
+        if (code && !((escapes>>i)&1)) {
+            bits.prefix(code&31,(code>>5)|(v<0));
         } else {
             unsigned escape=(unsigned(codes[111][0])<<6)|run;
             if (mpeg1) {
