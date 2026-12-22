@@ -23,22 +23,17 @@ def cost(doc):
     info = Video.read(doc.layout)
     schedule = tuple((s.family,s.depth,s.shape) for s in doc.plan.sections)
     c = Counter()
-    previous = io.cuts[0].octets
-    cuts = iter(io.cuts[1:])
-    for (family,depth,dims),relation in zip(schedule,doc.payload,strict=True):
+    for (family,depth,dims),relation,(start,end) in zip(schedule,doc.payload,io.value_spans(),strict=True):
         c[family+"Domain"] += dims[0]
         c[family+"Sites"] += len(relation)
-        if len(relation):
-            end = next(cuts).octets
-            c[family+"IDs"] += end-previous
-            previous = end
+        c[family+"IDs"] += end-start
     first = {}
     for event in io.events:
         family = schedule[event.section][0]
         lower = first.setdefault(event.section,event.start)
         c[family+"Values"] += event.stop-lower
         first[event.section] = event.stop
-    c["body"] = io.position-io.cuts[0].octets
+    c["body"] = sum(s.end-s.support_end for s in io.stages)
     c["scale"] = info.scale
     return c
 

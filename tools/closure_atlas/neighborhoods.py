@@ -83,14 +83,13 @@ def observe(root,scene):
             doc = records["full"].reader.complete()
             parts = [(s.family,s.depth,s.shape) for s in doc.plan.sections]
             for view,rec in records.items():
-                last = rec.reader.cuts[0].octets
-                cuts = iter(rec.reader.cuts[1:])
-                for (name,depth,dims),r in zip(parts,rec.reader.complete().payload,strict=True):
-                    end = next(cuts).octets if len(r) else last
-                    costs.writerow((scene,kind,view,start,name,depth,dims[0] if dims else "-",len(r),end-last))
-                    last = end
-                costs.writerow((scene,kind,view,start,"header",-1,"-",0,rec.reader.cuts[0].octets))
-                costs.writerow((scene,kind,view,start,"end",-1,"-",0,rec.reader.position-last))
+                for (name,depth,dims),r,(lo,hi) in zip(parts,rec.reader.complete().payload,
+                                                        rec.reader.value_spans(),strict=True):
+                    costs.writerow((scene,kind,view,start,name,depth,dims[0] if dims else "-",len(r),hi-lo))
+                costs.writerow((scene,kind,view,start,"header",-1,"-",0,rec.reader.header_end))
+                for stage in rec.reader.stages:
+                    level = parts[stage.first][1] if stage.first<stage.stop else -1
+                    costs.writerow((scene,kind,view,start,"support",level,"-",0,stage.support_end-stage.start))
             for ref,view in combinations(records,2):
                 key = (scene,kind,ref,view)
                 a,b = records[ref],records[view]

@@ -79,7 +79,7 @@ def publish(dest,paths):
             stream.write(part.wire)
             ledger.writerow((name,doc.kind,len(doc.roots),len(doc.sections),sum(map(len,doc.payload)),
                             rec.metadata_support_end,rec.header_end,rec.support_end,rec.position,
-                            rec.position-rec.support_end,offset,part.header_end,part.support_end,
+                            sum(s.end-s.support_end for s in rec.stages),offset,part.header_end,part.support_end,
                             len(part.wire),sha256(rec.wire).hexdigest()))
             offset += len(part.wire)
         stream.write(tx.finish().wire)

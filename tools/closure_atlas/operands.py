@@ -89,7 +89,7 @@ def measure(root,dest):
                                     point.channel,describe(key),key.serial,*key.enclosure,key.mixed))
                 if doc.kind in ("in01","ex01"):
                     v = file_prefix(reader)
-                    known = sum(stop-first for j in range(len(doc.sections))
+                    known = sum(stop-first for j in range(reader.known_sections)
                                 for first,stop in reader.runs(j))
                     ports.writerow((name,cut.kind,before,len(v.visible),known,
                                     known-sum(map(len,v.visible)),v.sealed))

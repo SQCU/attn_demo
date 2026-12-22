@@ -25,8 +25,8 @@ def summary(doc, encoded):
     print(f"  changed {counts.changed}/{counts.fields} header fields,"
           f" {counts.edits}/{counts.octets} octet exceptions,"
           f" {counts.resized} extents",file=sys.stderr)
-    print(f"{doc.kind} metadata support ends at {encoded.metadata_support_end},"
-          f" metadata at {encoded.header_end}, support at {encoded.support_end},"
+    print(f"CL{encoded.version} {doc.disclosure} {doc.kind} metadata support ends at {encoded.metadata_support_end},"
+          f" metadata at {encoded.header_end}, first support at {encoded.support_end},"
           f" publication at {encoded.position} bytes",file=sys.stderr)
     print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
 
@@ -95,10 +95,11 @@ def render(doc,preview):
 
 def describe_prefix(reader):
     print("received",reader.position,"metadata support",reader.metadata_support_end,
-          "metadata",reader.header_end,"body support",reader.support_end,
+          "metadata",reader.header_end,"known sections",reader.known_sections,
           "partial integer",reader.partial_integer,file=sys.stderr)
     if q:=reader.question:
         print("next",q,"suffix",reader.serial,file=sys.stderr)
+        print("possible octets for this field",reader.next_bytes.hex(" "),file=sys.stderr)
         if q.scope=="value":
             s = reader.header.sections[q.owner]
             print("point",s.point(q.anchor),"context",s.context(q.anchor),file=sys.stderr)
@@ -106,7 +107,7 @@ def describe_prefix(reader):
         return
     view = file_prefix(reader)
     print(view.header.kind,"sealed",view.sealed,"visible",len(view.visible),file=sys.stderr)
-    for i,s in enumerate(view.header.sections):
+    for i,s in enumerate(view.header.sections[:reader.known_sections]):
         counts = reader.support_counts(i)
         if counts.occupied:
             print(s.label,"runs",counts.runs,"first",reader.runs(i,limit=4),
@@ -121,6 +122,8 @@ def main():
     enc.add_argument("kind")
     enc.add_argument("source")
     enc.add_argument("output")
+    enc.add_argument("--disclosure",choices=("staged","whole"),default="staged",
+                     help="publish support per joint level or for the whole record")
     for action in ("pack","unpack"):
         p = cmd.add_parser(action,help="convert between declared source frames and wire bytes")
         p.add_argument("source")
@@ -180,6 +183,7 @@ def main():
         else:
             from src.data.header import analyze_file
             doc = analyze_file(data,args.kind,**parameters(args))
+        doc = doc._replace(disclosure=args.disclosure)
         encoded = doc.encode()
         summary(doc,encoded)
         save(args.output,encoded.wire)
@@ -189,7 +193,7 @@ def main():
         view = describe_prefix(reader)
         if args.output:
             if view is None:
-                raise EOFError("cannot render before complete body support")
+                raise EOFError("cannot render before the first complete support")
             doc = view.baseline()
             save(args.output,render(doc,doc.kind=="jpeg"))
         return
@@ -211,6 +215,9 @@ def main():
     reader = file_reader(trace=args.events,retain=False).read(data)
     doc = reader.complete()
     summary(doc,reader)
+    for s in reader.stages:
+        print(f"  sections [{s.first},{s.stop}) support [{s.start},{s.support_end}) "
+              f"values [{s.support_end},{s.end})")
     for c in reader.cuts:
         print(f"  {c.kind}  {c.octets} bytes")
     for e,label in coefficient_events(doc,reader):
@@ -218,7 +225,10 @@ def main():
     if args.keys:
         for e,k in engram_keys(reader):
             print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")
-    print("canonical",data==doc.encode().wire)
+    if reader.version==2:
+        print("CL2 archive read with whole support. Re-encoding writes CL3.")
+    else:
+        print("canonical",data==doc.encode().wire)
 
 
 if __name__ == "__main__":

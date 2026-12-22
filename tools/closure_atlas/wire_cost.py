@@ -45,8 +45,8 @@ def costs(name,source,prior,sections):
         archive = int(rows[-1]["bytes"])
         earlier = int(rows[-1]["sites"])
     return (name,total,live,runs,record.metadata_support_end,
-            record.header_end-record.metadata_support_end,record.support_end-record.header_end,
-            record.position-record.support_end,record.position,round(fixed_count/8,3),
+            record.header_end-record.metadata_support_end,sum(s.support_end-s.start for s in record.stages),
+            sum(s.end-s.support_end for s in record.stages),record.position,round(fixed_count/8,3),
             round(fixed_runs/8,3),earlier,archive,rx.closed)
 
 

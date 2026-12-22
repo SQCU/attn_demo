@@ -40,7 +40,8 @@ def source(path):
 
 def compare(left,right,folder,mode,ledger):
     names = "full","edited"
-    docs = left,right
+    docs = tuple(doc._replace(disclosure="whole" if mode=="whole" else "staged")
+                 for doc in (left,right))
     paths = [folder/f"{name}-{mode}.cl" for name in names]
     sources = [(doc,) if mode=="whole" else levels(doc,b"x") for doc in docs]
     tx = ReleaseWriter(),ReleaseWriter()

@@ -41,7 +41,7 @@ def still(src,dest):
     with dest.with_suffix(".jpeg.tsv").open("w") as f:
         out = table(f)
         out.writerow(("kind","endID","wireBytes","sites","digits"))
-        out.writerow(("metadata and support",header.octets,header.octets,0,header.octets))
+        out.writerow(("metadata and first support",header.octets,header.octets,0,header.octets))
         # A cut is over the complete stage across all component roots.
         previous = header.octets
         for depth,cut in doc.plan.cuts(doc.payload,written.cuts):
@@ -103,7 +103,7 @@ def movie(src,dest):
                                 sites["I"],sites["M"],sites["A"]))
                 events.writerows((instants,*row) for row in event_rows(doc,cursor,p.wire,ids))
                 ids = end
-                header_digits += p.support_end
+                header_digits += p.header_end+sum(s.support_end-s.start for s in p.stages)
                 wire += len(p.wire)
                 count += 1
                 instants += info.frames
