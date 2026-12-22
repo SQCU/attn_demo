@@ -285,10 +285,12 @@ class CCC:
         """
         self._body_into(self._acquire(data,kind,disclosure,emit,options),emit)
 
-    def expand(self,ids):
+    def expand(self,ids,*,_index=False):
         """Literal piece expansion before marker inversion and CL verification."""
         if self.device is not None and self._device_expansion:
-            return self.device.expand(_ids(ids))
+            return self.device.expand(_ids(ids),_index)
+        if _index:
+            return self.leaf._engine.decode(ids,self.workers,True)
         return self.leaf.decode(ids,workers=self.workers)
 
     def actions(self,reader):
@@ -329,10 +331,13 @@ class CCC:
             reader.read(self.leaf.decode(ids))._require_complete()
             return reader
         ids = _ids(ids)
-        raw = self.expand(ids)
+        indexed = (not retain and self.leaf.method=="pathpiece" and
+                   isinstance(ids.obj,bytes) and len(ids)>=4096)
+        expanded = self.expand(ids,_index=indexed)
+        raw = expanded.wire if indexed else expanded
         end = _Expansion(self.leaf.marked).take(reader,raw,0)
         reader._require_complete()
-        wire = None if retain else raw
+        wire = None if retain else expanded
         if end!=len(raw) or self._verify(reader,ids.cast("B"),expanded=wire)!=ids.nbytes:
             raise ValueError("noncanonical CCC token sequence")
         return reader

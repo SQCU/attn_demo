@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <optional>
 #include <bit>
 #include <compare>
 #include <deque>
@@ -542,6 +543,7 @@ PYBIND11_MODULE(_reference_pieces,m) {
             if (!reader.done) return py::make_tuple(at,py::object(py::none()));
             return py::make_tuple(at,py::object(py::bytes(reader.out)));
         });
+    py::class_<Replay>(m,"Replay").def_readonly("wire",&Replay::wire);
     auto engine=py::class_<Pieces>(m,"Pieces");
 #ifdef CCC_MESH
     mesh_bind(m,engine);
@@ -575,7 +577,7 @@ PYBIND11_MODULE(_reference_pieces,m) {
             { py::gil_scoped_release unlock; ids=p.encode(s,digit_ties); }
             return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
         },py::arg("value"),py::arg("digit_ties")=false)
-        .def("decode",&expand_tape,py::arg("ids"),py::arg("workers")=0)
+        .def("decode",&expand_tape,py::arg("ids"),py::arg("workers")=0,py::arg("indexed")=false)
         .def("pack",&pack_tape)
         .def("verify",&verify_tape);
     py::class_<Census>(m,"Census")

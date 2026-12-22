@@ -16,13 +16,14 @@ struct Placement {
     struct Block { size_t id, start; };
     vector<Block> blocks;
     size_t size=0;
-    void locate(const Pieces& p,Bytes tape) {
+    void locate(const Pieces& p,Bytes tape,Replay* proof) {
         blocks.clear();
         extra=0;
         const auto& width=p.widths();
         size=tape.size()/sizeof(Id);
         size_t at=0;
         for (;at+16<=size;at+=16) {
+            if (proof && !(at%Replay::step)) proof->base[at/Replay::step]=at+extra;
             const char* s=tape.data()+at*sizeof(Id);
             if (literal_group<false>(s,nullptr)) continue;
             blocks.push_back({at,at+extra});
@@ -30,6 +31,7 @@ struct Placement {
                 extra+=width.at(read_id(s+j*sizeof(Id)))-1;
         }
         tail=at+extra;
+        if (proof && !(at%Replay::step)) proof->base[at/Replay::step]=tail;
         extra+=p.expanded_length(tape.substr(at*sizeof(Id)))-(size-at);
     }
     size_t tail=0,extra=0;
@@ -370,15 +372,17 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
             a->field.table=&x.rows;
             return a;
         },py::keep_alive<0,1>(),py::keep_alive<0,2>())
-        .def("expand",[](Mesh& x,py::buffer ids){
+        .def("expand",[](Mesh& x,py::buffer ids,bool indexed)->py::object {
             auto buf=ids.request();
             std::string saved;
             auto data=stable_ids(buf,ids,saved);
+            std::optional<Replay> proof;
+            if (indexed) proof.emplace(x.model,ids,data);
             py::gil_scoped_release unlock;
             std::lock_guard guard(x.work);
             x.times={};
             Clock start=uptime();
-            x.layout.locate(x.model,data);
+            x.layout.locate(x.model,data,proof ? &*proof : nullptr);
             x.times.index=uptime()-start;
             py::gil_scoped_acquire acquire;
             auto result=allocate_result(x.layout.size+x.layout.extra);
@@ -387,8 +391,9 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
                 py::gil_scoped_release run;
                 x.execute(data,dest);
             }
+            if (proof) return proof->finish(std::move(result));
             return result;
-        });
+        },py::arg("ids"),py::arg("indexed")=false);
     p.def("cooperate",[](const Pieces& model,py::bytes library,size_t rows){
         Bytes data{PyBytes_AS_STRING(library.ptr()),size_t(PyBytes_GET_SIZE(library.ptr()))};
         py::gil_scoped_release unlock;

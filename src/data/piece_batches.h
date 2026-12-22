@@ -101,46 +101,65 @@ py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
     return b;
 }
 
-// The producer here is CCC._read. It has already expanded this entire
-// immutable ID tape and parsed the resulting wire. Only cut alignment,
-// literal control spelling and canonicality remain to be established.
-// Mutable fragments, retained publications and marker inverses still use
-// the general comparison below, which makes no assumption of provenance.
+// The expander knows the exact byte offset at the start of every group.
+// Keep one offset per 128 IDs instead of decoding every width a second
+// time. The proof is internal, tied to the particular immutable ID slice,
+// dictionary and expanded bytes. An arbitrary byte string is never a proof.
+struct Replay {
+    static constexpr size_t step=128;
+    py::object model,owner;
+    py::bytes wire;
+    Bytes source;
+    vector<size_t> base;
+    Replay(const Pieces& p,py::buffer ids,Bytes tape)
+      : model(py::cast(&p,py::return_value_policy::reference)),source(tape),
+        base((tape.size()/sizeof(Id)+step-1)/step+1) {
+        auto raw=PyMemoryView_Check(ids.ptr()) ? PyMemoryView_GET_BASE(ids.ptr()) : ids.ptr();
+        if (!raw || !PyBytes_Check(raw)) throw invalid_argument("need immutable IDs for a replay index");
+        owner=py::reinterpret_borrow<py::object>(raw);
+    }
+    size_t boundary(const Pieces& p,size_t stop) const {
+        const auto it=std::lower_bound(base.begin(),base.end(),stop);
+        if (it==base.end()) throw invalid_argument("short CCC value sequence");
+        size_t index=it-base.begin();
+        if (*it==stop) return std::min(index*step,source.size()/sizeof(Id));
+        size_t pos=base[--index],id=index*step;
+        const auto& width=p.widths();
+        while (pos<stop) pos+=width[read_id(source.data()+sizeof(Id)*id++)];
+        if (pos!=stop) throw invalid_argument("piece crosses a value boundary");
+        return id;
+    }
+    py::object finish(py::bytes value) {
+        wire=std::move(value);
+        base.back()=PyBytes_GET_SIZE(wire.ptr());
+        return py::cast(std::move(*this));
+    }
+};
+
 bool check_expansion(const Pieces& p,const enclosure::Session& record,
-                     Bytes ids,Bytes wire,size_t workers) {
-    if (!record.ready() || wire.size()!=record.octets || ids.size()%sizeof(Id))
-        throw invalid_argument("incomplete expansion");
+                     const Replay& proof,Bytes wire,size_t workers) {
     Spelling work;
     work.divide(p,record,{},workers,0,wire);
     const auto& table=p.actions().verifier();
     if (!table.stride) return false;
-    const auto& widths=p.widths();
-    size_t pos=0;
+    size_t pos=0,end=0;
     for (auto& job:work.jobs) {
-        job.offset=pos;
-        size_t length=job.input.size();
-        if (job.controls) {
-            if (length>(ids.size()-pos)/sizeof(Id))
-                throw invalid_argument("incomplete literal control");
-            pos+=length*sizeof(Id);
-        } else {
-            while (length && pos<ids.size()) {
-                Id k=read_id(ids.data()+pos);
-                if (k>=widths.size() || widths[k]>length)
-                    throw invalid_argument("piece crosses a value boundary");
-                length-=widths[k];
-                pos+=sizeof(Id);
-            }
-            if (length) throw invalid_argument("short CCC value sequence");
-        }
+        job.offset=pos*sizeof(Id);
+        end+=job.input.size();
+        size_t stop=proof.boundary(p,end);
+        // All words are nonempty. Equal numbers of bytes and IDs
+        // force every control to be its unique one-byte atom.
+        if (job.controls && stop-pos!=job.input.size())
+            throw invalid_argument("compound CCC control");
+        pos=stop;
     }
-    if (pos!=ids.size()) throw invalid_argument("unused CCC actions");
+    auto ids=proof.source;
+    if (pos*sizeof(Id)!=ids.size()) throw invalid_argument("unused CCC actions");
     distribute(work.jobs.size(),work.lanes,[&](size_t j) {
         auto& job=work.jobs[j];
-        auto begin=ids.data()+job.offset;
+        if (job.controls) return;
         size_t stop=j+1<work.jobs.size() ? work.jobs[j+1].offset : ids.size();
-        if (!(job.controls ? literal_equal(begin,job.input) :
-                             table.accepts(begin,(stop-job.offset)/sizeof(Id))))
+        if (!table.accepts(ids.data()+job.offset,(stop-job.offset)/sizeof(Id)))
             throw invalid_argument("noncanonical CCC token sequence");
     });
     return true;
@@ -151,27 +170,23 @@ size_t verify_tape(const Pieces& p,const enclosure::Session& record,
                    py::object expanded) {
     auto buf=ids.request();
     auto bytes=id_view(buf);
-    // The caller keeps this immutable expansion alive through the comparison.
-    // A reader returning only the physical result need not copy it to Session.
     Bytes wire=record.wire;
+    const Replay* proof=nullptr;
     if (!expanded.is_none()) {
-        if (!PyBytes_Check(expanded.ptr())) throw invalid_argument("expected immutable wire");
-        wire={PyBytes_AS_STRING(expanded.ptr()),size_t(PyBytes_GET_SIZE(expanded.ptr()))};
+        PyObject* raw=expanded.ptr();
+        if (py::isinstance<Replay>(expanded)) {
+            proof=expanded.cast<const Replay*>();
+            if (proof->model.cast<const Pieces*>()!=&p || proof->source.data()!=bytes.data() ||
+                proof->source.size()!=bytes.size())
+                throw invalid_argument("different replay basis or ID slice");
+            raw=proof->wire.ptr();
+        }
+        if (!PyBytes_Check(raw)) throw invalid_argument("expected immutable wire");
+        wire={PyBytes_AS_STRING(raw),size_t(PyBytes_GET_SIZE(raw))};
     }
-    bool own=!expanded.is_none() && !off && text.empty() && p.longest_last() &&
-        PyMemoryView_Check(ids.ptr()) && PyMemoryView_GET_BASE(ids.ptr()) &&
-        PyBytes_Check(PyMemoryView_GET_BASE(ids.ptr()));
     py::gil_scoped_release unlock;
-    // Sparse matches already have an inexpensive NEON literal proof.
-    // Compile only if a substantial field actually uses the dictionary.
-    if (own) {
-        bool dense=false;
-        record.value_spans([&](size_t,size_t a,size_t b) {
-            if (!dense && b-a>=4096 && b<=wire.size() && !p.sparse_matches(wire.substr(a,b-a)))
-                dense=true;
-        });
-        if (dense && check_expansion(p,record,bytes,wire,workers)) return bytes.size();
-    }
+    if (proof && !off && text.empty() && p.longest_last() &&
+        check_expansion(p,record,*proof,wire,workers)) return bytes.size();
     Spelling result;
     result.prepare(p,record,text,caps,workers,0,wire);
     if (off>bytes.size() || result.total>bytes.size()-off)
@@ -197,21 +212,38 @@ inline Bytes stable_ids(const py::buffer_info& buf,py::buffer ids,std::string& s
     }
     return bytes;
 }
-py::bytes expand_tape(const Pieces& p,py::buffer ids,size_t workers) {
+py::object expand_tape(const Pieces& p,py::buffer ids,size_t workers,bool indexed) {
     auto buf=ids.request();
     std::string saved;
     auto bytes=stable_ids(buf,ids,saved);
-    const size_t tile=grain(bytes.size()/sizeof(Id),workers)*sizeof(Id);
+    std::optional<Replay> proof;
+    if (indexed) proof.emplace(p,ids,bytes);
+    constexpr size_t group=Replay::step*sizeof(Id);
+    const size_t tile=((grain(bytes.size()/sizeof(Id),workers)+Replay::step-1)/Replay::step)*group;
     const size_t runs=(bytes.size()+tile-1)/tile;
     vector<size_t> offsets(runs+1);
     {
         py::gil_scoped_release unlock;
         distribute(runs,workers,[&](size_t j) {
-            offsets[j+1]=p.expanded_length(bytes.substr(j*tile,tile));
+            auto src=bytes.substr(j*tile,tile);
+            if (!proof) {
+                offsets[j+1]=p.expanded_length(src);
+                return;
+            }
+            size_t total=0;
+            for (size_t b=0;b<src.size();b+=group) {
+                proof->base[(j*tile+b)/group]=total;
+                total+=p.expanded_length(src.substr(b,group));
+            }
+            offsets[j+1]=total;
         });
         for (size_t j=0; j<runs; ++j) {
             if (offsets[j+1]>size_t(PY_SSIZE_T_MAX)-offsets[j])
                 throw std::length_error("expanded tape exceeds buffer size");
+            if (proof && j) {
+                size_t end=std::min((j+1)*tile/group,proof->base.size()-1);
+                for (size_t k=j*tile/group;k<end;++k) proof->base[k]+=offsets[j];
+            }
             offsets[j+1]+=offsets[j];
         }
     }
@@ -223,5 +255,6 @@ py::bytes expand_tape(const Pieces& p,py::buffer ids,size_t workers) {
             p.expand(dst+offsets[j],bytes.substr(j*tile,tile));
         });
     }
+    if (proof) return proof->finish(std::move(result));
     return result;
 }
