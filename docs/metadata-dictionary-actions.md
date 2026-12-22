@@ -931,3 +931,29 @@ any requested runs from those rows. The live and tracing paths retain
 their complete cursor state. Compare to the reference using exact
 per-file ID digests, prefix lengths, physical restoration and actual
 queue times on the same manifests.
+
+### Local storage and bandwidth
+
+A site can range over a 64-bit domain and its signed value can require
+64 bits. Neither fact implies that each present pair needs two 64-bit
+lanes throughout execution. For a relation storing $k$ active pairs,
+the interleaved representation with a 32-bit unsigned site and 32-bit
+signed value occupies $8k$ bytes when every pair fits. Exact widening
+of the present pairs at the first exception changes this to $16k$.
+The decision belongs to this allocation alone. No changes to the
+external pair representation, the wire, the ID width or the publicly
+declared site extent follow. In particular a single site near $2^{48}$
+promotes only the small occupied list that contains it.
+
+The occupancy and rate questions are distinct. Compare the process's
+CPU time divided by wall time, the union or sum of command intervals,
+and system-wide memory controller read and write histogram bounds over
+the same queues. A nominal 153 GB/s interface would spend at least
+$16k/(153\cdot10^9)$ seconds on a single 16-byte stream of $k$ entries
+if those bytes all crossed that interface. A source with several such
+walks can be limited by memory while delivering a much smaller rate
+of physical file bytes. A lower observed bandwidth at equal or lower
+elapsed time can be an improvement. An integer search, prefix scan,
+conditional store or Huffman read is not an FP4 matrix multiply. The
+peak tensor operations rate supplies no meaningful utilization fraction
+for those operations.

@@ -16,9 +16,7 @@ struct Collector {
     auto& out = result->entries;
     out.swap(entries);
     // Independent acquisition strips may intersect overlapping rank intervals.
-    auto earlier=[](Entry a,Entry b) { return a.site<b.site; };
-    if (!std::is_sorted(out.begin(),out.end(),earlier))
-      std::sort(out.begin(),out.end(),earlier);
+    out.order();
     return result;
   }
 };
@@ -139,8 +137,7 @@ struct Frontier {
     size_t cursor=0;
     bool visit(U first,U length) {
       if (cursor<source.size() && source[cursor].site<first) {
-        cursor=std::lower_bound(source.begin()+cursor,source.end(),first,
-            [](Entry e,U k){ return e.site<k; })-source.begin();
+        cursor=source.seek(cursor,first);
       }
       return cursor<source.size() && source[cursor].site-first<length;
     }

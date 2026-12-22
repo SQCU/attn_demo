@@ -240,26 +240,37 @@ def project():
     rank = choose(nonzero,add(rank,flag(observed)),u(0))
     rank = choose(raw,v,rank)
     cont = both(eq(flag(raw),u(0)),lt(u(127),rank))
-    two = both(cont,lt(add(mask(rank,127),u(255)),hi))
-    three = both(both(two,lt(u(16383),rank)),lt(add(mask(rank,16383),u(32767)),hi))
-    width = choose(live,add(u(1),add(flag(two),flag(three))),u(0))
+    # The next digit exists only when the quotient is not forced.
+    # A compact row can require all five digits even if the declared
+    # radius is much larger than the largest actual magnitude.
+    more = cont
+    digits = []
+    length = u(1)
+    for shift in (7,14,21,28):
+        bound = (1<<shift)-1
+        more = both(both(more,lt(u(bound),rank)),
+                    lt(add(mask(rank,bound),u(2*bound+1)),hi))
+        digits.append(more)
+        length = add(length,flag(more))
+    width = choose(live,length,u(0))
     lengths = add(add(flag(give_gap),flag(give_len)),mul(width,u(256)))
     meta = add(mul(flag(retry),u(65536)),mul(flag(error),u(1<<22)))
     prefix,total = scan(b,add(lengths,meta),u(0),(1,2,4,8,16))
     b.if_then(eq(lane,u(0)),lambda:b.ptr_store(tags,row,total))
     p = add(mul(row,u(64)),mask(prefix,255))
-    q = add(mul(row,u(96)),mask(shr(prefix,8),255))
+    q = add(mul(row,u(160)),mask(shr(prefix,8),255))
     b.if_then(give_gap,lambda:b.ptr_store(support,p,low(gap)))
     b.if_then(give_len,lambda:b.ptr_store(support,add(p,u(1)),low(extra)))
     def first_byte():
         digit = choose(cont,add(mask(rank,127),u(128)),rank)
         b.ptr_store(values,q,low(digit))
-    def second_byte():
-        digit = add(mask(shr(rank,7),127),choose(lt(u(16383),rank),u(128),u(0)))
-        b.ptr_store(values,add(q,u(1)),low(digit))
     b.if_then(live,first_byte)
-    b.if_then(both(live,two),second_byte)
-    b.if_then(both(live,three),lambda:b.ptr_store(values,add(q,u(2)),low(shr(rank,14))))
+    for j,needed in enumerate(digits,1):
+        def continuation(j=j):
+            tail = shr(rank,j*7)
+            digit = add(mask(tail,127),choose(lt(u(127),tail),u(128),u(0)))
+            b.ptr_store(values,add(q,u(j)),low(digit))
+        b.if_then(both(live,needed),continuation)
     return b.build()
 
 

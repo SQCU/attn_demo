@@ -78,7 +78,7 @@ struct Plane {
         // read-modify-write chain on a dominant frequency band.
         std::array<size_t,65> counts[4]{};
         size_t k=0;
-        for (auto& e:src->entries) ++counts[k++&3][local[e.site%stride].part];
+        for (auto e:src->entries) ++counts[k++&3][local[e.site%stride].part];
         for (size_t j=0;j<parts.size();++j)
           out[j]->entries.reserve(counts[0][j]+counts[1][j]+counts[2][j]+counts[3][j]);
       }
@@ -115,8 +115,8 @@ struct Plane {
     // Merge only occupied repetitions. A bit names a local position whose
     // payload has actually arrived, and a real zero can occupy that position.
     struct Head {
-      const Entry* it;
-      const Entry* end;
+      List::Cursor it;
+      List::Cursor end;
       const uint8_t* position;
       U width,block;
     };
@@ -126,7 +126,7 @@ struct Plane {
       auto& a=src[j]->entries;
       U n=inverse[j].size(),g=a.front().site/n;
       first=std::min(first,g);
-      heads.push_back({a.data(),a.data()+a.size(),inverse[j].data(),n,g});
+      heads.push_back({a.begin(),a.end(),inverse[j].data(),n,g});
     }
     I values[64];
     while (first!=UINT64_MAX) {

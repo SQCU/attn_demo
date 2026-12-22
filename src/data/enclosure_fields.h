@@ -50,7 +50,7 @@ struct PreparedField {
     for (size_t j=0;j*32<list.size();++j) {
       auto tag=tags[j];
       if constexpr (values) {
-        w.append(ranks+j*96,(tag>>8)&255);
+        w.append(ranks+j*160,(tag>>8)&255);
       } else {
         if (tag>>22) throw invalid_argument("invalid occupied site or value");
         if (tag>>16) {
@@ -289,18 +289,20 @@ struct Session : Cursor {
           const size_t start=wire.size(),count=std::min(list.size()-first,16384/width);
           wire.resize(start+count*width);
           char* dest=wire.data()+start;
-          const Entry* it=list.data()+first;
-          const Entry* stop=it+count;
-          if (encoding==2) {
-            for (;it!=stop;++it) {
-              if (!it->value || it->value < -128 || it->value>127)
-                throw invalid_argument("invalid byte");
-              *dest++=char(it->value);
+          list.visit([&](const auto& items) {
+            const auto* it=items.data()+first;
+            const auto* stop=it+count;
+            if (encoding==2) {
+              for (;it!=stop;++it) {
+                if (!it->value || it->value < -128 || it->value>127)
+                  throw invalid_argument("invalid byte");
+                *dest++=char(it->value);
+              }
+            } else {
+              for (;it!=stop;++it)
+                spell_to(rank_of(it->value),{0,last},false,[&](uint8_t b){*dest++=char(b);});
             }
-          } else {
-            for (;it!=stop;++it)
-              spell_to(rank_of(it->value),{0,last},false,[&](uint8_t b){*dest++=char(b);});
-          }
+          });
           emitted(start,dest-wire.data());
           first+=count;
         }

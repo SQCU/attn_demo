@@ -1,14 +1,7 @@
 #pragma once
-#include "enclosure_cursor.h"
+#include "enclosure_entries.h"
 
 namespace enclosure {
-struct Entry {
-  U site;
-  I value;
-  bool operator==(const Entry&) const = default;
-};
-using List = std::vector<Entry>;
-
 struct Alternatives {
   U positive, negative;
   U size() const { return positive+negative; }

@@ -43,11 +43,13 @@ Rows relation(py::buffer data) {
   Unlock unlock;
   if (input.size()%sizeof(Entry)) throw invalid_argument("incomplete ordinal/value pair");
   auto result = std::make_shared<Relation>();
-  result->entries.resize(input.size()/sizeof(Entry));
-  if (!input.empty()) std::memcpy(result->entries.data(),input.data(),input.size());
-  auto earlier=[](Entry a, Entry b){ return a.site<b.site; };
-  if (!std::is_sorted(result->entries.begin(),result->entries.end(),earlier))
-    std::sort(result->entries.begin(),result->entries.end(),earlier);
+  result->entries.reserve(input.size()/sizeof(Entry));
+  for (size_t offset=0;offset<input.size();offset+=sizeof(Entry)) {
+    Entry item;
+    std::memcpy(&item,input.data()+offset,sizeof(item));
+    result->entries.push_back(item);
+  }
+  result->entries.order();
   return result;
 }
 
@@ -110,8 +112,14 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("__len__",[](const Relation& r){ return r.entries.size(); })
     .def("overlap",&overlap,py::call_guard<Unlock>())
     .def("packed",[](const Relation& r){
-      return py::bytearray(reinterpret_cast<const char*>(r.entries.data()),
-                           r.entries.size()*sizeof(Entry));
+      auto* data=PyByteArray_FromStringAndSize(nullptr,Py_ssize_t(r.entries.size()*sizeof(Entry)));
+      if (!data) throw py::error_already_set();
+      auto result=py::reinterpret_steal<py::bytearray>(data);
+      {
+        Unlock unlock;
+        r.entries.packed(PyByteArray_AS_STRING(data));
+      }
+      return result;
     })
     .def("__eq__",[](const Relation& a, const Relation& b){
       return a.entries == b.entries;

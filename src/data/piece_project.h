@@ -1,7 +1,7 @@
 // Cooperative preparation for Session::body. All scratch is bounded by
 // the active relation, independent of the largest undeclared or empty site.
 struct Projection : enclosure::PreparedBody {
-    using Entry=enclosure::Entry;
+    using Size=enclosure::U;
     Buffer incoming=nil,declarations=nil,tags=nil,heads=nil,ranks=nil;
     Pipeline pipe=nil;
     Packet packet;
@@ -20,32 +20,8 @@ struct Projection : enclosure::PreparedBody {
         declarations=buffer(size/256*8*sizeof(Id));
         tags=buffer(size/32*sizeof(Id));
         heads=buffer(size*2);
-        ranks=buffer(size*3);
+        ranks=buffer(size*5);
         capacity=size;
-    }
-    // Deinterleave two 64-bit fields and remove only certified sign/zero
-    // extension. Nonrepresentable entries keep the exact 64-bit host path.
-    static bool narrow(Id* out,const enclosure::List& src) {
-        size_t i=0;
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-        uint32x4_t error=vdupq_n_u32(0);
-        for (;i+4<=src.size();i+=4) {
-            auto x=vld4q_u32(reinterpret_cast<const Id*>(src.data()+i));
-            auto sign=vreinterpretq_u32_s32(vshrq_n_s32(vreinterpretq_s32_u32(x.val[2]),31));
-            auto extra=vorrq_u32(x.val[1],veorq_u32(sign,x.val[3]));
-            error=vorrq_u32(error,extra);
-            uint32x4x2_t lanes{{x.val[0],x.val[2]}};
-            vst2q_u32(out+2*i,lanes);
-        }
-        if (vmaxvq_u32(error)) return false;
-#endif
-        for (;i<src.size();++i) {
-            auto [site,value]=src[i];
-            if (site>UINT32_MAX || int32_t(value)!=value) return false;
-            out[2*i]=site;
-            out[2*i+1]=Id(value);
-        }
-        return true;
     }
     // A single submission may contain any number of distinct fields. One
     // descriptor per 256 entries, including the final partial group.
@@ -59,8 +35,10 @@ struct Projection : enclosure::PreparedBody {
             const auto& [extent,p,m,kind,depth]=io.shape[j];
             size_t n=io.rows[j]->entries.size();
             if (n<4096 || n>limit || extent>INT32_MAX || n>extent) return size_t(0);
-            if (kind==2 ? (p!=127 || m!=128) :
-                (p>2097151 || m>2097151 || p+m<2 || p+m>2097151)) return size_t(0);
+            if (!io.rows[j]->entries.compact()) return size_t(0);
+            if (kind==2 ? (p!=127 || m!=128) : (p+m<2)) return size_t(0);
+            // The rank of observed INT32_MIN can reach 2^32.
+            if (kind==1 && p>=Size(1)<<31 && m>=Size(1)<<31) return size_t(0);
             return (n+255)&~size_t(255);
         };
         size_t total=0;
@@ -79,13 +57,17 @@ struct Projection : enclosure::PreparedBody {
             size_t n=eligible(j);
             if (!n || n>total-first) continue;
             auto& list=io.rows[j]->entries;
-            if (!narrow(words+2*first,list)) continue;
+            std::memcpy(words+2*first,list.narrow_data(),list.size()*sizeof(enclosure::NarrowEntry));
             const auto& [extent,p,m,kind,depth]=io.shape[j];
-            std::array<Id,8> spec{Id(first),Id(list.size()),Id(extent),Id(p),Id(m),
-                                  kind,Id(p+m-1+(kind==1)),0};
+            // Beyond the largest magnitude or continuation threshold, a
+            // larger bound cannot change a comparison on a compact row.
+            auto radius=[](Size r){return Id(std::min(r,Size(1)<<31));};
+            Id high=Id(std::min<Size>(p+m-1+(kind==1),UINT32_MAX));
+            std::array<Id,8> spec{Id(first),Id(list.size()),Id(extent),radius(p),radius(m),
+                                  kind,high,0};
             for (size_t t=first;t<first+n;t+=256)
                 std::memcpy(desc+(t>>5),spec.data(),sizeof(spec));
-            columns[j]={flags+first/32,h+first*2,v+first*3};
+            columns[j]={flags+first/32,h+first*2,v+first*5};
             occupied+=list.size();
             first+=n;
         }
