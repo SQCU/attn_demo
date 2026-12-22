@@ -69,7 +69,7 @@ public:
         slots=std::make_unique_for_overwrite<Work[]>(3);
     }
     template<class Edges,class Transfer>
-    void sum(uint16_t* src,uint16_t* dst,size_t length,Edges& links,Transfer exchange) {
+    void sum(const uint16_t* src,uint16_t* dst,size_t length,Edges& links,Transfer exchange) {
         if (!slots || (length&7)) throw std::invalid_argument("expected complete eight-way feature stripes");
         size_t chunks=(length+8*width-1)/(8*width);
         auto count=[&](size_t i) {return std::min(width,length/8-i*width);};
@@ -85,7 +85,8 @@ public:
                     auto at=offset(h),other=at^2,k=part(h);
                     switch (phase) {
                     case 0:
-                        e.up.add(src+start+other*m,2*m);
+                        // The POSIX writev descriptor predates const.
+                        e.up.add(const_cast<uint16_t*>(src+start+other*m),2*m);
                         e.down.add(w.leaf[h],2*m);
                         break;
                     case 1:
