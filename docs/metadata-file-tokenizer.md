@@ -402,6 +402,11 @@ the next prediction. Actual matching is measured before hashing. Equality
 of an address after a divergence does not make its earlier cached state
 reusable. The safe ordinary prefix ends at the first different byte.
 
+For a request that excludes a sibling's location, see [two full bodies
+and their common restricted spelling](metadata-query-evidence.md#a-one-bit-distinction-in-eight-bytes).
+The prior, placement and lookup history used for an independent question
+must be justified by that question's admitted evidence.
+
 ## Use the reader
 
 From a checkout on a worker with Python headers and C++20, build the

@@ -225,6 +225,10 @@ to a trained model without measuring alignment would assume the answer.
 
 ## A bit hidden in a correlation
 
+See also [the two-port example](metadata-engram-credit.md#the-same-zipf-law-can-give-zero-or-positive-credit)
+for an inherited permutation that changes the initial gradient at fixed
+vocabulary, target histogram, length and key frequencies.
+
 The following is an analytical example, independent of the paper's
 experiments. Let $C,S$ be independent uniform signs. Let $N$ be an
 independent sign with $\Pr(N=-1)=\epsilon$, and $T=CSN$. A token names
@@ -328,7 +332,7 @@ computation. With a fully expanded ordered tree and $K$ leaves, the sum
 of $\mathrm{arity}(v)-1$ over internal vertices is exactly $K-1$ by counting
 edges. Refactoring changes **where** distinctions are made.
 
-[Engram address projection](../src/data/chirplet_token_grammar.py#L67)
+[Engram address projection](../src/data/chirplet_token_grammar.py#L47)
 with four discarded bits gives $256+7\cdot16+2=370$ lookup symbols.
 The 2,050 input and output labels persist. A smaller lookup address space
 affects which contexts share memory updates. It does not shrink the output

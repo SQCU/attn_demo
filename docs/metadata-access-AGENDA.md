@@ -1,6 +1,6 @@
 # Sparse metadata analysis · reading map and open questions
 
-20 December 2026. The [transcript](metadata-access-SPEC.md) preserves the
+20–21 December 2026. The [transcript](metadata-access-SPEC.md) preserves the
 questions. The [main note](metadata-access-relations.md) gives the algorithms
 and proofs. The [record](metadata-access-RECORD.md) identifies the reusable
 methods in earlier revisions. The [vocabulary note](metadata-vocabulary-gradients.md)
@@ -9,6 +9,19 @@ It does not replace the [production sequence contract](literal-metadata-coeffici
 or schedule implementation work.
 
 ## Where to resume
+
+[Q24](metadata-access-SPEC.md#q24--what-the-serialization-is-for) identifies
+the research question. **Which legitimate choices of order and local names
+make useful predictions recur?** Begin with the [eight-byte example](metadata-query-evidence.md#a-one-bit-distinction-in-eight-bytes).
+It distinguishes preserving a fact, hiding an excluded sibling and reading
+only admitted inputs. A [fixed priority on ready facts](metadata-query-evidence.md#a-constructive-rule-for-the-order)
+can preserve the order of surviving facts while their placement bytes
+change. Then compare [two orders with identical suffix frequencies](metadata-engram-credit.md#what-order-alone-can-do-at-the-same-frequencies)
+and [two reversible ways of naming the answer](metadata-engram-credit.md#the-same-zipf-law-can-give-zero-or-positive-credit).
+The supervised gradients can differ even with the same source facts,
+alphabet, frequency curve and number of decisions.
+
+### Existing implementation and evidence
 
 [Q23](metadata-access-SPEC.md#q23--the-byte-contract) sets the current
 serialization contract. Start with [the CL3 byte grammar](metadata-file-tokenizer.md)
@@ -110,6 +123,7 @@ may still be needed to reach descendants of a connector with no amplitude.
 
 | User passage | Established in the analysis | Remaining question for a specific codec |
 |---|---|---|
+| [Q24](metadata-access-SPEC.md#q24--what-the-serialization-is-for) | [Exact evidence](metadata-query-evidence.md) and [address pooling](metadata-engram-credit.md#the-cost-of-merging-two-addresses) connect legitimate views to reuse, loss and gradient alignment. | Which inputs must a beam reader actually touch? Which admissible keys share a conditional law, and which merely share an address? |
 | [Q1](metadata-access-SPEC.md#q1--what-should-truncation-remove), [Q5](metadata-access-SPEC.md#q5--how-do-the-different-senses-of-causality-compare) | [Replay and truncation](metadata-access-relations.md#6-what-the-sparse-form-must-preserve) separate a settled coarse answer from a prefix free of premature fine distinctions. | Which observations should be available after each cut, including cuts inside a header or a word? Which facts may an ahead-of-time root share with a later streaming root? |
 | [Q2](metadata-access-SPEC.md#q2--what-does-a-missing-relation-mean), [Q11](metadata-access-SPEC.md#q11--scope-and-literal-omission) | [Receiver equivalence](metadata-access-relations.md#1-which-occurrences-can-disappear) and [sparse event grammar](metadata-access-relations.md#2-a-sparse-language-at-both-levels) give conditions for removing occurrences with no placeholder. | Which future observations distinguish two apparently identical current scopes? Which bindings are inherited, expire, or create new choices? |
 | [Q3](metadata-access-SPEC.md#q3--what-counts-as-sparse), [Q7](metadata-access-SPEC.md#q7--could-the-relation-itself-fit-in-registers) | [Factored actions and register words](metadata-access-relations.md#8-from-marks-to-linear-actions-and-register-words) separate description length, discovery, contraction, transpose and operand traffic. | Which source geometries admit direct rank/select, interval or factored actions on the original coordinates? What does reconstruction of those operands cost? |

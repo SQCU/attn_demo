@@ -174,3 +174,21 @@ head allocations and comparisons are hypotheses.
 21 December 2026 · [Wire specification](metadata-file-tokenizer.md) · [CL3 validation](../reports/2026-12-21-cl3.md) · [CL2 recordings](../reports/2026-12-21-closure-bytes.md)
 
 > remember that canonicalization and serialization are very literal and correspond to 'we can map a sequence of parseables with headers and bodies into a sequence of serialized bytes with their own headers, then the inner serialized format'. this is ultimately a bytes->bytes thing, and the expected standard for this is that we can tokenize any audio, video, images, state machine dumps, llvm ir dumps, or similar which supply a closure data structure (always explicitly presented as part of parsing, never inferred inside of the serializer in some ad hoc basis) into 'bytes that are causally ordered and well ordered wrt engram hash matching and finally are self-describing-in-the-token-basis-in-metadata-and-sparsity-representation'. this is very, very, very explicitly differnt from any of the morton coding research work in attn_demo eralier and should supersede it in all areas of performance or inquiry; the serialization iteslf is required to output sparsity and values, and required to canonicalize how both sparsity and values are written s.t. they remain causally ordered sparsity->values in the serialization, before and without any machine learning code or methods or attention or parsers or heuristics or meta-embeddings or meta-tokens or cross attentions or codebooks or similar.
+
+## Q24 · What the serialization is for
+
+21 December 2026 · [Restricted evidence](metadata-query-evidence.md) · [Engram frequency and credit](metadata-engram-credit.md)
+
+> do we need to hand-roll an image codec in literally all possible details without any external review of methods and literature? i feel like there's some kind of extremely strange narrowing of attention and focus to something very different from what the uesr turns have been asking for, but also something that is very strange in terms of 'atlas levels' and implementation choices which are literally extremely inefficient or nonsenical in terms of comparison to a reference of e.g. the literal jpeg coding algorithm. can we stop being weird and idiomatic and narrowly focused on assistant turn results and drives? i'm sure there is something we are supposed ot be settling here and i'm pretty sure that making an idiomatically worse codec than jpeg or mpeg is not an essential property of the byte canonicalization and causal ordering and engram zipfian distribution topics, which are what the literal scope of work is particularly about.
+
+Selected passages from the accompanying material, supplied for analysis.
+
+> The ordinary BPE research question begins with a string.
+> Your research question includes the justification for having produced that particular string in the first place.
+
+> In other words, restricting the tokenized object should supply the same evidence as tokenizing the restricted object.
+
+> The full graph with the correct mask can reproduce the beam's gradient behavior. The additional ambition of your codec is to avoid constructing, transmitting, processing and differentiating through the irrelevant portions of that graph in the first place.
+
+> The smaller vocabulary enforces parameter sharing across the equivalent local prediction problems.
+> The research opportunity is to design a tokenizer that makes those prediction problems equivalent in the first place.

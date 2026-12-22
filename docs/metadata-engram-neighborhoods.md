@@ -36,6 +36,11 @@ reads both from the same committed prefix without retaining the full tape.
 
 ## Which question is the key allowed to answer?
 
+The [CL3 endpoint example](metadata-query-evidence.md#a-one-bit-distinction-in-eight-bytes)
+shows why a pre-value and a post-value comparison can disagree on the
+same bytes. The [frequency calculation](metadata-engram-credit.md)
+separates hot keys, compatible target laws and aligned updates.
+
 In the [million-position example](metadata-access-relations.md#one-million-positions-four-data-occurrences)
 the entire stream is
 
