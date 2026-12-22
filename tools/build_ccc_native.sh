@@ -1,0 +1,22 @@
+#!/bin/sh
+# Build the C++ MinGram feeder. No interpreter headers or runtime.
+set -eu
+out=$1
+root=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+export CCC_CPU_FLAGS=${CCC_CPU_FLAGS:--mcpu=native}
+torch=${ATEN_ROOT:-"$HOME/.venv-mesh-uv/lib/python3.12/site-packages/torch"}
+if [ "${2:-}" != --link ]; then
+    sh "$root/tools/build_enclosure.sh" "$out" --native
+    sh "$root/tools/build_mpeg_syntax.sh" "$out" --native
+    "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -ffp-contract=off -DNDEBUG -fPIC \
+        -isystem "$torch/include" -c "$root/src/data/enclosure_spectral.cc" -o "$out/spectral.o"
+    "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -ffp-contract=off -DNDEBUG -fPIC \
+        -fobjc-arc -c "$root/src/data/ccc_training.mm" -o "$out/ccc_training.o"
+fi
+"${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
+    "$root/tools/closure_atlas/ccc_service.cc" "$out/ccc_training.o" \
+    "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
+    -L"$torch/lib" -Wl,-rpath,"$torch/lib" -ltorch_cpu -lc10 \
+    -framework Metal -framework Foundation -lz -o "$out/ccc_service"
