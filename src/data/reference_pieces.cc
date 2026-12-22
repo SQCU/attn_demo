@@ -310,6 +310,7 @@ public:
     Bytes word(Id i) const {return words.at(i);}
     size_t limit() const {return trie.limit;}
     bool splittable() const {return integral_ties;}
+    const auto& interior_pairs() const {return interior;}
     bool crossed(Bytes s, size_t cut) const {
         auto b=uint8_t(s[cut]);
         if (!((interior[uint8_t(s[cut-1])*4+(b>>6)]>>(b&63))&1)) return false;

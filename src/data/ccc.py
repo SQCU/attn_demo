@@ -105,19 +105,31 @@ class CCC:
         self.leaf = LeafTokenizer() if leaf is None else leaf
         self.workers = workers
         self.device = None
+        self._device_pack = self._device_expansion = False
 
-    def prepare_mesh(self,library,*,ane_rows=None):
+    def prepare_mesh(self,library,*,ane_rows=None,pack=False):
         """Bind direct AIR word transitions and optionally an ANE scan tile.
 
         The library is the compiled output of tools/ccc_air.py. Feed trusted
         kernel bytes, never the byte stream being tokenized. By default only
         the action table goes to the GPU. Select zero rows to also expand on
         GPU and CPU, or a positive multiple of 64 to add the ANE scan.
+        Set pack to submit eligible value tiles to the forward GPU kernel.
         """
         self.leaf.compile_actions()
         self.device = self.leaf._engine.cooperate(library,0 if ane_rows is None else ane_rows)
         self._device_expansion = ane_rows is not None
+        self._device_pack = pack
         return self.device.layout
+
+    def channel(self):
+        """Own an independent work queue while sharing all immutable dictionary tables."""
+        other = CCC(self.leaf,workers=self.workers)
+        if self.device is not None:
+            other.device = self.device.channel()
+            other._device_pack = self._device_pack
+            other._device_expansion = self._device_expansion
+        return other
 
     def _jobs(self,record):
         if record._io is None:
@@ -148,6 +160,8 @@ class CCC:
     def _pack_from(self,record,first):
         if self.leaf.method=="literal":
             return record._io.fragment(first,record.position) if first else _wire(record)
+        if self._device_pack:
+            return memoryview(self.device.pack(record._io,self.workers,first)).cast("I")
         return memoryview(self.leaf._engine.pack(*self._jobs(record),first)).cast("I")
 
     def _controls(self,raw):

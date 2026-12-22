@@ -2,7 +2,6 @@
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from csv import writer
-from hashlib import sha256
 from pathlib import Path
 from resource import getrusage, RUSAGE_SELF
 from socket import gethostname
@@ -151,7 +150,7 @@ def main():
         plan = "cpu"
         if args.library:
             start = now()
-            codec.prepare_mesh(args.library.read_bytes(),ane_rows=args.ane)
+            codec.prepare_mesh(args.library.read_bytes(),ane_rows=args.ane,pack=True)
             ready_ns = now()-start
             plan = f"air+{args.ane}"
         sweep(out,args,codec,stream,plan,ready_ns)

@@ -1,6 +1,6 @@
 // Apple placement of the generic PathPiece-L transitions and inverse.
 // The same lexical predicate and interval grammar remain authoritative.
-// Both GPU functions come from Mesh AIR. No runtime source compilation.
+// All GPU functions come from Mesh AIR. No runtime source compilation.
 using Buffer=id<MTLBuffer>;
 using Pipeline=id<MTLComputePipelineState>;
 using Command=id<MTLCommandBuffer>;
@@ -50,12 +50,17 @@ struct DeviceTimes {
     size_t mixed=0,accelerated=0,scan=0,submissions=0;
 };
 
+struct PackTimes {
+    Clock gpu=0;
+    size_t bytes=0,groups=0,revisited=0;
+};
+
 struct Mesh {
     const Pieces& model;
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    Pipeline choices,expansion;
-    Buffer words,pitch,targets,masks;
+    Pipeline choices,expansion,tiling;
+    Buffer words,pitch,targets,masks,edges,pairs;
     WordRows rows;
     size_t state_count;
     Clock build_gpu=0,build_ane=0;
@@ -68,6 +73,8 @@ struct Mesh {
     Placement layout;
     DeviceTimes times;
     Buffer keys,origins,payload;
+    Buffer source,lengths,counts,ids;
+    PackTimes packing;
     static constexpr size_t tile=65536;
 
     Buffer buffer(size_t n) const {
@@ -85,17 +92,14 @@ struct Mesh {
             throw std::runtime_error("CCC AIR requires 32-lane shuffle groups");
         return p;
     }
-    Command submit(Pipeline p,Buffer input,Buffer aux,Buffer output,size_t n) const {
+    Command submit(Pipeline p,std::initializer_list<Buffer> args,size_t n,size_t width=256) const {
         Command cmd=[queue commandBuffer];
         auto enc=[cmd computeCommandEncoder];
         [enc setComputePipelineState:p];
-        [enc setBuffer:input offset:0 atIndex:0];
-        [enc setBuffer:words offset:0 atIndex:1];
-        [enc setBuffer:pitch offset:0 atIndex:2];
-        [enc setBuffer:aux offset:0 atIndex:3];
-        [enc setBuffer:output offset:0 atIndex:4];
+        size_t slot=0;
+        for (auto arg:args) [enc setBuffer:arg offset:0 atIndex:slot++];
         [enc dispatchThreads:MTLSizeMake(n,1,1)
-            threadsPerThreadgroup:MTLSizeMake(std::min<size_t>(256,p.maxTotalThreadsPerThreadgroup),1,1)];
+            threadsPerThreadgroup:MTLSizeMake(std::min(width,p.maxTotalThreadsPerThreadgroup),1,1)];
         [enc endEncoding];
         [cmd commit];
         return cmd;
@@ -115,6 +119,7 @@ struct Mesh {
             if (!lib) throw std::runtime_error(err.localizedDescription.UTF8String);
             choices=pipeline(lib,@"ccc_choices");
             expansion=pipeline(lib,@"ccc_expand");
+            tiling=pipeline(lib,@"ccc_pack");
             state_count=machine.table.size();
             size_t stride=(p.size()+63)&~size_t(63);
             pitch=buffer(4);
@@ -128,7 +133,10 @@ struct Mesh {
                 w[k]=s.size();
                 for (size_t i=0;i<s.size();++i) w[(1+i)*stride+k]=s[i];
             }
-            Buffer edges=buffer(state_count*256*sizeof(Id));
+            const auto& marks=p.interior_pairs();
+            pairs=buffer(sizeof(marks));
+            std::memcpy(pairs.contents,marks.data(),sizeof(marks));
+            edges=buffer(state_count*256*sizeof(Id));
             auto dst=static_cast<Id*>(edges.contents);
             for (unsigned b=0;b<256;++b) {
                 auto e=machine.root[b];
@@ -144,24 +152,36 @@ struct Mesh {
             }
             targets=buffer(state_count*stride*2);
             masks=buffer(state_count*stride/8);
-            auto cmd=submit(choices,edges,targets,masks,state_count*stride);
+            auto cmd=submit(choices,{edges,words,pitch,targets,masks},state_count*stride);
             completed(cmd);
             build_gpu=Clock(1e9*(cmd.GPUEndTime-cmd.GPUStartTime));
             rows={stride,static_cast<const uint16_t*>(targets.contents),
                          static_cast<const U*>(masks.contents)};
-            if (m) {
-                if (m>tile || m%64) throw invalid_argument("ANE tile needs 64-row units up to 65536");
-                xs.resize(m*16);
-                ys.resize(m*16);
-                uint16_t lower[16*16];
-                for (unsigned i=0;i<16;++i)
-                    for (unsigned j=0;j<16;++j) lower[i*16+j]=f32_to_bf16(j<i);
-                Clock start=uptime();
-                scan=mesh_as4_ane_create_fp16(lower,int(m),16,0,16);
-                if (!scan) throw std::runtime_error("Mesh ANE triangular scan creation failed");
-                build_ane=uptime()-start;
-            }
+            prepare_scan();
         }
+    }
+    // Channels share immutable transitions, vocabulary and pipelines. A
+    // caller can use its own queue and mutable work buffers independently.
+    Mesh(const Mesh& m) : model(m.model), device(m.device), queue([device newCommandQueue]),
+        choices(m.choices),expansion(m.expansion),tiling(m.tiling),words(m.words),
+        pitch(m.pitch),targets(m.targets),masks(m.masks),edges(m.edges),pairs(m.pairs),
+        rows(m.rows),state_count(m.state_count),scan_rows(m.scan_rows) {
+        if (!queue) throw std::runtime_error("cannot make GPU queue");
+        @autoreleasepool { prepare_scan(); }
+    }
+    void prepare_scan() {
+        size_t m=scan_rows;
+        if (!m) return;
+        if (m>tile || m%64) throw invalid_argument("ANE tile needs 64-row units up to 65536");
+        xs.resize(m*16);
+        ys.resize(m*16);
+        uint16_t lower[16*16];
+        for (unsigned i=0;i<16;++i)
+            for (unsigned j=0;j<16;++j) lower[i*16+j]=f32_to_bf16(j<i);
+        Clock start=uptime();
+        scan=mesh_as4_ane_create_fp16(lower,int(m),16,0,16);
+        if (!scan) throw std::runtime_error("Mesh ANE triangular scan creation failed");
+        build_ane=uptime()-start;
     }
     ~Mesh() { if (scan) mesh_as4_ane_destroy(scan); }
 
@@ -224,7 +244,7 @@ struct Mesh {
                         *base++=at;
                         at+=end(j)-start(j);
                     }
-                    cmd=submit(expansion,keys,origins,payload,g*16);
+                    cmd=submit(expansion,{keys,words,pitch,origins,payload},g*16);
                     times.accelerated+=g;
                     ++times.submissions;
                 }
@@ -297,8 +317,19 @@ struct Mesh {
     }
 };
 
+#include "piece_mesh_pack.h"
+
 inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
     py::class_<Mesh>(m,"Cooperative")
+        .def("channel",[](const Mesh& x){return std::make_unique<Mesh>(x);},
+             py::call_guard<py::gil_scoped_release>(),py::keep_alive<0,1>())
+        .def("pack",&mesh_pack)
+        .def_property_readonly("packing",[](Mesh& x){
+            py::gil_scoped_release unlock;
+            std::lock_guard guard(x.work);
+            auto& t=x.packing;
+            return std::make_tuple(t.bytes,t.groups,t.revisited,t.gpu);
+        })
         .def("agreement",&Mesh::agreement,py::call_guard<py::gil_scoped_release>())
         .def_property_readonly("layout",[](const Mesh& x){
             return std::map<std::string,size_t>{
@@ -306,6 +337,7 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
                 {"pair_bytes",x.model.pair_bytes()},
                 {"simd",x.choices.threadExecutionWidth},{"stride",x.rows.stride},
                 {"next_bytes",x.targets.length},{"mask_bytes",x.masks.length},
+                {"byte_edges",x.edges.length},{"interior_bytes",x.pairs.length},
                 {"states",x.state_count},{"gpu_table_ns",x.build_gpu},
                 {"ane_rows",x.scan_rows},{"ane_setup_ns",x.build_ane}};
         })
