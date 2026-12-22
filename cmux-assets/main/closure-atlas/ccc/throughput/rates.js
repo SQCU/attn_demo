@@ -6,6 +6,7 @@ function records([head, ...lines]) {
 }
 const rates = records(ccc_capacity)
 const replays = records(ccc_deadlines)
+const updates = records(ccc_updates)
 const sources = new Map([
   ["text","UTF-8 text"], ["llvm-bc","LLVM bitcode"], ["image","Raw RGB"], ["jpeg","JPEG"],
   ["wav","PCM in WAV"], ["motion","Motion"], ["video","Raw video + PCM"], ["mpeg","MPEG-2 + MP2"]
@@ -37,7 +38,8 @@ function selection(name,phase,route,kind) {
     return {size, first:max("starter_ms"), lead:max("min_lead_ms"), slots:max("min_slots"),
       memory:max("max_ring_bytes"), passes:max("trace_passes"), iterations:max("iterations")}
   })
-  return {point, bySource, reserve}
+  const observed=updates.filter(t=>route==="delivery" && t.kind===kind && t.budget===point.targets_update)
+  return {point, bySource, reserve, observed}
 }
 
 // Between operating points required bandwidth varies as 1 / active weights
@@ -95,7 +97,7 @@ function showRates() {
     return tr
   }
   function update() {
-    const {point:r,bySource,reserve}=selection(...["model","phase","route","source"].map(id=>el(id).value))
+    const {point:r,bySource,reserve,observed}=selection(...["model","phase","route","source"].map(id=>el(id).value))
     active=r
     const rate=fmt(r.targets_s)
     set("batch",fmt(r.contexts)+" × "+fmt(r.length)+" = "+fmt(r.targets_update)+
@@ -113,6 +115,13 @@ function showRates() {
     set("reuse",k ? "Charging the slowest full pass, the smallest adequate cap is "+fmt(k)+" window"+
       (k===1?"":"s")+" of up to "+fmt(r.length)+" targets per document. Shorter tapes contribute only their actual targets." :
       "Even consuming every target from the slowest full pass would supply too few targets per second.")
+    el("observed").hidden=!observed.length
+    if (observed.length) {
+      const times=observed.map(t=>t.first_100_ms)
+      set("observed","In the measured runs, the reader delivered the first 100 updates of this size in "+
+        seconds(Math.min(...times)/1000)+" to "+seconds(Math.max(...times)/1000)+
+        ", including startup. The consumer checked the IDs and scopes immediately, with no model running.")
+    }
     set("cost","The model budget allows "+seconds(r.seconds_update)+". The reader times below average the cost of processing a document across all the targets used from it.")
     el("table").replaceChildren()
     for (const [key,label] of sources) {

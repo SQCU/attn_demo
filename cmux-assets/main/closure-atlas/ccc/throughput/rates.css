@@ -29,6 +29,7 @@ svg circle{fill:var(--input-ink)}
 svg rect{fill:var(--green)}
 figcaption,#reuse{font-size:14px}
 #reuse{color:var(--muted)}
+#observed{border-left:3px solid var(--green);padding-left:12px}
 .scroll{overflow-x:auto;margin-bottom:8px}
 th,td{white-space:nowrap}
 td:nth-child(3){font-weight:400;color:var(--ink)}
