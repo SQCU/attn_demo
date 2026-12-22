@@ -170,7 +170,24 @@ struct WindowBand {
                         auto p=z+2*band.bins[x[1]+k/4];
                         const auto a=vcvtnq_s64_f64(vmulq_n_f64(vld1q_f64(p),s));
                         const auto b=vcvtnq_s64_f64(vmulq_n_f64(vld1q_f64(p+stride),s));
-                        if (!vmaxvq_u32(vreinterpretq_u32_s64(vorrq_s64(a,b)))) continue;
+                        // Append four actual entries together when the
+                        // signed narrowing is exact and every lane owes
+                        // a value. A partial quartet takes the sparse path.
+                        auto l=vmovn_s64(a),r=vmovn_s64(b);
+                        auto fits=vandq_u64(vceqq_s64(a,vmovl_s32(l)),vceqq_s64(b,vmovl_s32(r)));
+                        auto witnesses=vandq_u32(vreinterpretq_u32_u64(fits),
+                                                vreinterpretq_u32_s32(vcombine_s32(l,r)));
+                        if (vminvq_u32(witnesses) && site+k<=UINT32_MAX-3 && values.compact()) {
+                            auto& rows=values.narrow();
+                            size_t at=rows.size();
+                            rows.resize(at+4);
+                            const uint32x4_t delta={0,1,2,3};
+                            const auto lanes=vzip_s32(l,r);
+                            uint32x4x2_t pairs{vaddq_u32(vdupq_n_u32(uint32_t(site+k)),delta),
+                                vreinterpretq_u32_s32(vcombine_s32(lanes.val[0],lanes.val[1]))};
+                            vst2q_u32(reinterpret_cast<uint32_t*>(rows.data()+at),pairs);
+                            continue;
+                        }
                         add(site+k,a[0]); add(site+k+1,b[0]);
                         add(site+k+2,a[1]); add(site+k+3,b[1]);
                     }

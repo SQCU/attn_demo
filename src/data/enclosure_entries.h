@@ -66,7 +66,7 @@ class List {
   std::shared_ptr<const Octets> column;
   bool wide=false;
 
-  void promote() {
+  [[gnu::cold,gnu::noinline]] void promote() {
     full.reserve(pairs.size()+1);
     for (auto p:pairs) full.emplace_back(p.site,p.value);
     std::vector<NarrowEntry>().swap(pairs);
@@ -124,7 +124,7 @@ public:
     if (wide) full.reserve(n);
     else pairs.reserve(n);
   }
-  void push_back(Entry item) {
+  [[gnu::always_inline]] void push_back(Entry item) {
     if (!wide) {
       if (item.site<=UINT32_MAX && item.value==int32_t(item.value)) {
         pairs.emplace_back(uint32_t(item.site),int32_t(item.value));
