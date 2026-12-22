@@ -43,8 +43,10 @@ int main(int argc,char **argv) {
   size_t first=base+4,next=1;
   outs()<<"bitcode\t0\t"<<first<<'\n';
   auto emit=[&](StringRef role,size_t stop,size_t parent) {
-    outs()<<role<<'\t'<<first<<'\t'<<stop<<'\t'<<parent;
-    if (table && *table!=parent) outs()<<'\t'<<*table;
+    outs()<<role<<'\t'<<first<<'\t'<<stop;
+    if (table && *table<parent) outs()<<'\t'<<*table;
+    outs()<<'\t'<<parent;
+    if (table && *table>parent) outs()<<'\t'<<*table;
     outs()<<'\n';
     first=stop;
     return next++;
@@ -87,5 +89,6 @@ int main(int argc,char **argv) {
   }
   if (stack.size()!=1) { errs()<<"incomplete bitstream\n"; return 1; }
   records(base+length);
+  table.reset();
   if (first<bytes.size()) emit("wrapper-tail",bytes.size(),0);
 }
