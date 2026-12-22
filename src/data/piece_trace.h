@@ -29,11 +29,23 @@ inline bool literal_equal(const char* tape,Bytes input) {
 struct Trace {
     struct Match { size_t stop; Id id; };
     vector<Match> winners;
+    std::unique_ptr<Id[]> choice;
     size_t count=0;
 
     template<bool verify,class Pointer>
     bool visit(Pointer tape, Bytes source,const vector<Id>& width) const {
         size_t at=source.size(),left=count;
+        if (choice) {
+            while (at) {
+                Id k=choice[at-1];
+                auto p=tape+(--left)*sizeof(Id);
+                if constexpr (verify) {
+                    if (read_id(p)!=k) return false;
+                } else std::memcpy(p,&k,sizeof(Id));
+                at-=k<256 ? 1 : width[k];
+            }
+            return true;
+        }
         auto literals=[&](size_t start) {
             left-=at-start;
             auto dst=tape+left*sizeof(Id);

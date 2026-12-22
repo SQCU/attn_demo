@@ -107,15 +107,24 @@ struct Trie {
         if (!(word&bit)) return none;
         return links[base[i]+std::popcount(word&(bit-1))];
     }
+    unsigned possible(Bytes s,size_t end) const {
+        unsigned k=(unsigned(uint8_t(s[end-1]))<<8)|uint8_t(s[end-2]);
+        return unsigned(pairs[k>>6]>>(k&63))&1;
+    }
+    // Estimate only the scratch layout. Either choice follows the same
+    // edges and carries the same register across every input byte.
+    bool sparse_trace(Bytes s) const {
+        size_t count=std::min<size_t>(32,s.size());
+        unsigned hits=0;
+        for (size_t i=2;i<=count;++i) hits+=possible(s,i);
+        return hits*sizeof(Trace::Match)<=count*sizeof(Id);
+    }
     // Search the 8 KiB presence plane without following any trie edge.
     // A run without a pair can only have atom winners.
     size_t next_end(Bytes s,size_t i) const {
         i=std::max<size_t>(i,2);
         if (i>s.size()) return i;
-        auto hit=[&](size_t j) {
-            unsigned k=(unsigned(uint8_t(s[j-1]))<<8)|uint8_t(s[j-2]);
-            return unsigned(pairs[k>>6]>>(k&63))&1;
-        };
+        auto hit=[&](size_t j) {return possible(s,j);};
         while (i+3<=s.size()) {
             auto bits=hit(i)|(hit(i+1)<<1)|(hit(i+2)<<2)|(hit(i+3)<<3);
             if (bits) return i+std::countr_zero(bits);
@@ -193,7 +202,7 @@ public:
     // Sealed strings have both endpoints. The same recurrence visits ends
     // for PathPiece-L and starts for MinGram and Land. The online compiler
     // can therefore stay cold until the first request for live actions.
-    template<bool reverse, bool scored, bool digit_ties>
+    template<bool reverse, bool scored, bool digit_ties, bool sparse=false>
     auto path(Bytes s) const {
         const size_t n=s.size(), slots=std::bit_ceil(std::min(n,trie.limit)+1);
         const size_t mask=slots-1;
@@ -203,11 +212,11 @@ public:
         Savings saved;
         if constexpr (!reverse) {
             ring.resize(slots);
-            choice=std::make_unique_for_overwrite<Id[]>(n);
         }
+        if constexpr (!sparse) choice=std::make_unique_for_overwrite<Id[]>(n);
         Cost best{};
         for (size_t i=1;i<=n;++i) {
-            if constexpr (reverse) {
+            if constexpr (sparse) {
                 size_t j=trie.next_end(s,i);
                 saved.skip(j-i);
                 best.count+=j-i;
@@ -241,16 +250,14 @@ public:
                 best=c;
                 selected=k;
             }
-            if constexpr (reverse) {
-                saved.append(atom-best.count);
-                if (selected>=256) trace.winners.emplace_back(i,selected);
-            } else {
-                choice[b]=selected;
-                ring[i&mask]=best;
-            }
+            if constexpr (reverse) saved.append(atom-best.count);
+            else ring[i&mask]=best;
+            if constexpr (!sparse) choice[b]=selected;
+            else if (selected>=256) trace.winners.emplace_back(i,selected);
         }
         if constexpr (reverse) {
             trace.count=best.count;
+            trace.choice=std::move(choice);
             return trace;
         } else {
             vector<Id> out(best.count);
@@ -265,7 +272,9 @@ public:
 
     bool longest_last() const {return last;}
     const vector<Id>& widths() const {return length;}
-    Trace trace(Bytes s) const {return path<true,false,false>(s);}
+    Trace trace(Bytes s) const {
+        return trie.sparse_trace(s) ? path<true,false,false,true>(s) : path<true,false,false>(s);
+    }
     size_t size() const {return words.size();}
     vector<Id> encode(Bytes s, bool digit_ties=false) const {
         if (last) {
