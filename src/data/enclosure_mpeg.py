@@ -1,7 +1,6 @@
 """MPEG-1/2 coded fields at the parser boundary. No sample-domain refit."""
 from struct import Struct
 
-from .enclosure import Description
 from .enclosure_order import Axis, Product, Transfer, native, order
 
 _LAYOUT = Struct("<8Q")
@@ -65,7 +64,7 @@ def _audio_fields(audio,rows):
     return (_AUDIO.pack(count,bits),)
 
 
-def mpeg_fields(data,kind):
+def mpeg_fields(data,kind,declare):
     from _mpeg_syntax import fields
     if kind=="mp2":
         audio,rows,video,first = data,[],(),len(data).to_bytes(8,"little")
@@ -78,8 +77,9 @@ def mpeg_fields(data,kind):
     if kind=="mp2" and not layout:
         raise ValueError("expected MPEG audio Layer II")
     roots = (*video,*_sound(len(audio),layout,len(video)))
+    doc = declare((first,*layout),(),roots)
     body = Transfer(order(roots)).from_sparse(rows)
-    return Description(kind,(first,*layout),(),roots,body)
+    return doc._replace(payload=body)
 
 
 def mpeg_bytes(doc):

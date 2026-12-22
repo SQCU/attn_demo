@@ -142,7 +142,7 @@ class Reader:
         self._can_close = can_close
         self._io = self.header = self.header_end = None
 
-    def _begin(self,doc=None,*,closing=False,on_header=None):
+    def _envelope(self,doc=None,*,closing=False):
         writing = doc is not None or closing
         self._io = io = native().Session(writing,self.retain)
         io.trace_limit,io.trace_last,io.recent = self.trace,self.trace_last,self.recent
@@ -150,9 +150,12 @@ class Reader:
         io.envelope(self.prior is None,self.prior or (),fields,closing,
                     3 if writing else self._version,doc is None or doc.staged,
                     self._can_close)
-        if io.ready and not io.closed:
+
+    def _begin(self,doc=None,*,closing=False,on_header=None):
+        self._envelope(doc,closing=closing)
+        if self._io.ready and not self._io.closed:
             if on_header is not None:
-                on_header(io.wire)
+                on_header(self._io.wire)
             self._body(doc)
 
     def _body(self,doc=None):

@@ -100,7 +100,7 @@ def span_layout(layout):
     return len(layout)==2 and layout[0]==_SPANS
 
 
-def parse_spans(data,kind,spans,*,fields=()):
+def parse_spans(data,kind,spans,*,fields=(),_on_declaration=None):
     """A source can supply an ordered DAG partition of arbitrary file bytes.
 
     Node ordinal is its declared semantic identity. Byte ranges partition the
@@ -118,14 +118,17 @@ def parse_spans(data,kind,spans,*,fields=()):
         raise ValueError("spans disagree with physical extent")
     roots = tuple(_span_root(s.role,s.stop-s.first,i,s.requires)
                   for i,s in enumerate(spans))
+    # A missing permutation means physical order equals declaration order.
+    positions = b"".join((j^v).to_bytes(8,"little") for j,v in enumerate(permutation))
+    doc = Description(kind,(_SPANS,positions.rstrip(b"\0")),fields,roots,())
+    if _on_declaration is not None:
+        _on_declaration(doc)
     body = memoryview(data)
     rows = []
     for section in order(roots).sections:
         span = spans[section.ordinal]
         rows.append(native().byte_changes(body[span.first:span.stop],0))
-    # A missing permutation means physical order equals declaration order.
-    positions = b"".join((j^v).to_bytes(8,"little") for j,v in enumerate(permutation))
-    return Description(kind,(_SPANS,positions.rstrip(b"\0")),fields,roots,tuple(rows))
+    return doc._replace(payload=tuple(rows))
 
 
 def restore_spans(doc):

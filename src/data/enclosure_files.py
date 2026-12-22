@@ -18,7 +18,7 @@ def integer(x):
     return int.from_bytes(x,"little")
 
 
-def _analyze_bytes(data,kind,stride):
+def _analyze_bytes(data,kind,stride,declare):
     n = len(data)
     layout = (number(n,8),)
     roots = ()
@@ -38,11 +38,12 @@ def _analyze_bytes(data,kind,stride):
         if n:
             roots = (Product(kind,(Axis.fixed("site",n),),1,("value",),(127,128),
                              encoding="octet"),)
+    doc = declare(layout,(),roots)
     planes = (native().byte_changes(data,stride),) if n else ()
-    return Description(kind,layout,(),roots,Transfer(order(roots)).from_sparse(planes))
+    return doc._replace(payload=Transfer(order(roots)).from_sparse(planes))
 
 
-def _program(data,kind):
+def _program(data,kind,declare):
     if data[:4]!=kind.upper().encode():
         raise ValueError("guest bytecode magic")
     if kind=="in01":
@@ -53,13 +54,14 @@ def _program(data,kind):
     layout = program.seed.to_bytes(4,"little",signed=True),number(program.ticks,2)
     path = Axis.paths(max(program.rows).bit_length()-1)
     roots = (Product("P",(path,),1,("instruction",),(1<<18,1<<18)),)
+    doc = declare(layout,fields,roots)
     # A port is present exactly when its child site is in the support.
     # Opcode and signed immediate alone remain for the value body.
     records = array("q")
     for p,op in program.ordered():
         records.extend((p-1,(op.arg<<3)|op.op))
     body = Transfer(order(roots)).from_sparse((sparse_rows(memoryview(records).cast("B")),))
-    return Description(kind,layout,fields,roots,body)
+    return doc._replace(payload=body)
 
 
 def _synthesize_program(doc):
@@ -77,9 +79,16 @@ def _synthesize_program(doc):
 
 def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
                  height=0,width=0,lanes=3,frames=0,fps=50,
-                 sites=0,positive=127,negative=128,temporal_rank=0,presentation_law=0,spans=None):
+                 sites=0,positive=127,negative=128,temporal_rank=0,presentation_law=0,spans=None,
+                 _on_declaration=None):
+    def declare(layout,fields,roots):
+        header = Description(kind,layout,fields,roots,())
+        if _on_declaration is not None:
+            _on_declaration(header)
+        return header
+
     if spans is not None:
-        return parse_spans(data,kind,spans)
+        return parse_spans(data,kind,spans,_on_declaration=_on_declaration)
     match kind:
         case "chp":
             from .enclosure_media import AtomTable
@@ -92,9 +101,10 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
                 fields.append(bytes(data[offset:offset+length]))
                 offset += length
             roots = tuple(source.products())
+            doc = declare(layout,tuple(fields),roots)
             transfer = Transfer(order(roots))
             source.transfer(transfer,memoryview(data)[offset:])
-            return Description(kind,layout,tuple(fields),roots,transfer.finish())
+            return doc._replace(payload=transfer.finish())
         case "pc01":
             from .live_guest.prism import LEVELS, PARENTS
             from .live_guest.score import Score, CHANNELS
@@ -105,28 +115,31 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             roots = tuple(Product("P",(ticks,field._replace(first=f,stop=f+1)),1,
                                   ("command",),(1,1) if f==2 else (limit,0),1)
                           for f,limit in enumerate(LEVELS))
+            doc = declare(layout,(),roots)
             pairs = array("q",(x for t,f,v in score.instructions for x in (t*CHANNELS+f,v)))
             source = sparse_rows(memoryview(pairs).cast("B"))
-            return Description(kind,layout,(),roots,Transfer(order(roots)).from_sparse((source,)))
+            return doc._replace(payload=Transfer(order(roots)).from_sparse((source,)))
         case "coefficients":
             roots = (Product("coefficients",(Axis.fixed("site",sites),),1,("value",),
                              (positive,negative)),) if sites else ()
+            doc = declare((),(),roots)
             records = sparse_rows(data)
             if not sites and len(records):
                 raise ValueError("sites are required for a nonempty coefficient field")
-            return Description(kind,(),(),roots,(records,) if sites else ())
+            return doc._replace(payload=(records,) if sites else ())
         case "in01" | "ex01":
-            return _program(data,kind)
+            return _program(data,kind,declare)
         case "mpeg" | "mp2":
             from .enclosure_mpeg import mpeg_fields
-            return mpeg_fields(data,kind)
+            return mpeg_fields(data,kind,declare)
         case "jpeg":
             from _enclosure_jpeg import jpeg_fields
             from .enclosure_media import DCT
             markers,fields,coefficients = jpeg_fields(data)
             roots = tuple(DCT.layout(markers,fields).products())
+            doc = declare((markers,),tuple(fields),roots)
             body = Transfer(order(roots)).from_sparse(coefficients)
-            return Description(kind,(markers,),tuple(fields),roots,body)
+            return doc._replace(payload=body)
         case "pcm" | "wav":
             from .enclosure_pcm import raw_pcm, wave_parts
             if kind=="wav":
@@ -134,9 +147,10 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             else:
                 info,fields,samples = raw_pcm(data,channels,bits,rate),(),data
             roots = tuple(info.products())
+            doc = declare(info.layout(),fields,roots)
             transfer = Transfer(order(roots))
             info.analyze(samples,transfer)
-            return Description(kind,info.layout(),fields,roots,transfer.finish())
+            return doc._replace(payload=transfer.finish())
         case "image" | "video":
             from .enclosure_video import video_parts
             if kind=="image":
@@ -146,14 +160,15 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             info,fields,sound = video_parts(data,height,width,lanes,frames,fps,channels,bits,rate)
             layout = info.layout()[1:4] if kind=="image" else info.layout()
             roots = (*info.products(),*sound.products())
+            doc = declare(layout,fields,roots)
             transfer = Transfer(order(roots))
             info.analyze(data[:info.pixels],transfer)
             sound.analyze(data[info.pixels:],transfer)
-            return Description(kind,layout,fields,roots,transfer.finish())
+            return doc._replace(payload=transfer.finish())
         case "text" | "bytes" | "stack":
             if isinstance(data,str) and kind=="text":
                 data = data.encode("utf-8")
-            return _analyze_bytes(data,kind,stride)
+            return _analyze_bytes(data,kind,stride,declare)
         case _:
             raise ValueError(f"unsupported source format {kind}")
 
