@@ -15,7 +15,13 @@ struct SegmentJob {
         if (model.longest_last()) {
             width=&model.widths();
             trace=model.trace(input);
-        } else if (marked) ids=model.encode(land::mark(input,caps),true);
+        } else if (marked) {
+#ifdef CCC_LAND
+            ids=model.encode(land::mark(input,caps),true);
+#else
+            throw invalid_argument("marked field needs the Land adapter");
+#endif
+        }
         else ids=model.encode(input);
     }
     template<class Word> void write(char* out) const {

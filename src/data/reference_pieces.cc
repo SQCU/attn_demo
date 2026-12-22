@@ -7,6 +7,7 @@
 #include "mesh-as4-ane.h"
 #include "mesh-matrix-codec.h"
 #endif
+#define CCC_LAND
 #include "piece_engine.h"
 
 namespace py = pybind11;
