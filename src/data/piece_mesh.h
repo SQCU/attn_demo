@@ -114,8 +114,7 @@ struct Mesh {
             if (!lib) throw std::runtime_error(err.localizedDescription.UTF8String);
             choices=pipeline(lib,@"ccc_choices");
             expansion=pipeline(lib,@"ccc_expand");
-            const bool inline_width=p.size()<=4096;
-            tiling=pipeline(lib,inline_width ? @"ccc_pack_step" : @"ccc_pack_spans");
+            tiling=pipeline(lib,@"ccc_pack_spans");
             projected.pipe=pipeline(lib,@"ccc_project");
             state_count=machine.table.size();
             size_t stride=(p.size()+63)&~size_t(63);
@@ -153,17 +152,6 @@ struct Mesh {
             auto cmd=compiler.issue(queue,choices,{edges,words,pitch,targets,masks},state_count*stride);
             completed(cmd);
             build_gpu=cmd->end-cmd->begin;
-            // The live action machine has consumed the unmodified edges.
-            // For sealed input, encode (word length - 1) above its 12-bit
-            // winner. A root edge always wins a one-byte atom. Only the
-            // sparse differences can require a nonzero width field.
-            if (inline_width) {
-                for (Id r=1;r<state_count;++r)
-                    machine.changes(r,[&](uint8_t b) {
-                        auto& edge=dst[r*256+b];
-                        edge|=(p.widths()[edge&65535]-1)<<12;
-                    });
-            }
             rows={stride,static_cast<const uint16_t*>(targets.contents),
                          static_cast<const U*>(masks.contents)};
             prepare_scan();
