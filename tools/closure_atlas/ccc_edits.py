@@ -90,7 +90,7 @@ def main():
                     "ids_to_value equal_to_value ids_to_stage equal_to_stage occupied_before "
                     "occupied_after frame_inverse original_sha256 modified_sha256").split())
     observe(table,models,args.scene/"input.jpg","jpeg",("DCT",))
-    observe(table,models,args.scene/"a.mpg","mpeg",("DCT","MV"))
+    observe(table,models,args.scene/"a.mpg","mpeg",("DCT","MV","MP2"))
 
 
 if __name__=="__main__":
