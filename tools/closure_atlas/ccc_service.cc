@@ -28,7 +28,7 @@ struct Series {
          rows(n),windows(n*stride(length)),log(folder+"/"+kind+"-service.tsv") {
         log<<"kind\troute\ttrial\tbatch\tlanes\tdocs\ttargets\tbytes\tids\twall_ns\tcpu_ns"
            <<"\tfirst_ns\tio_ns\tqueue_ns\tparse_ns\tcanonical_ns\tspell_ns\tselect_ns"
-           <<"\tpeak_bytes\tbatch_sha256\trecovered\tcrc_match\tscope_crc_sum\n";
+           <<"\tpeak_bytes\tbatch_sha256\trecovered\tcrc_match\tscope_crc_sum\tlast_worker_ns\tretire_ns\n";
     }
     static Count cpu() {
         timespec ts;
@@ -64,14 +64,22 @@ struct Series {
                     any=true;
                 }
             }
-            if (!any) std::this_thread::yield();
+            if (!any) {
+#if defined(__aarch64__)
+                // Preserve the consumer's scheduling quantum.
+                __asm__ volatile("yield" ::: "memory");
+#else
+                std::this_thread::yield();
+#endif
+            }
         }
         auto wall=clock_ns()-start;
         processor=cpu()-processor;
-        Count recovered=0,agrees=0,scopes=0;
+        Count recovered=0,agrees=0,scopes=0,last=0;
         Count bytes=0,ids=0,io=0,queue=0,parse=0,canon=0,spell=0,pick=0;
         for (size_t i=first;i<first+count;++i) {
             auto& r=rows[i];
+            last=std::max(last,r.finished-start);
             if (route==Route::drain) {
                 recovered+=r.recovered;
                 agrees+=r.ids_crc==crc.at(i);
@@ -95,7 +103,7 @@ struct Series {
                <<(recovered?recovered:(ids?count*targets:0))<<'\t'<<bytes<<'\t'<<ids<<'\t'<<wall<<'\t'<<processor<<'\t'
                <<seen<<'\t'<<io<<'\t'<<queue<<'\t'<<parse<<'\t'<<canon<<'\t'<<spell<<'\t'<<pick<<'\t'
                <<usage.ru_maxrss<<'\t'<<(ids ? digest(w.data(),w.size_bytes()):"")<<'\t'
-               <<recovered<<'\t'<<agrees<<'\t'<<scopes<<'\n';
+               <<recovered<<'\t'<<agrees<<'\t'<<scopes<<'\t'<<last<<'\t'<<wall-last<<'\n';
         }
     }
     void audit() {
