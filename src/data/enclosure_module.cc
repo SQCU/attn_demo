@@ -181,6 +181,13 @@ PYBIND11_MODULE(_enclosure, m) {
       io.run(io.body());
     },py::call_guard<Unlock>())
     .def("read",&feed<uint8_t,&Cursor::read>)
+    .def("read_until",[](Session& io,py::buffer data,size_t start,U first){
+        auto b=data.request();
+        auto input=view<uint8_t>(b);
+        if (start>input.size()) throw invalid_argument("fragment offset");
+        Unlock unlock;
+        return start+io.read_until(input.subspan(start),first);
+    })
     .def_readwrite("recent",&Session::recent)
     .def("take_trace",[](Session& io){ return std::exchange(io.trace,{}); })
     .def_property_readonly("ready",&Session::ready)

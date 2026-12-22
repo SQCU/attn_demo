@@ -15,6 +15,13 @@ binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.f
 suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
 link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
+if [ "${2:-}" = --references ]; then
+    ${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
+        -I"$binding" -I"$includes" "$root/src/data/reference_pieces.cc" \
+        -o "$build/_reference_pieces$suffix"
+    mv "$build/_reference_pieces$suffix" "$out/_reference_pieces$suffix"
+    exit 0
+fi
 ${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" -o "$build/_enclosure$suffix"
 mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"

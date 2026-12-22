@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -178,8 +179,14 @@ struct Cursor {
   }
 
   size_t read(std::span<const uint8_t> input) {
+    return read_until(input,none);
+  }
+  // A leaf reader may need the declared support before expanding its
+  // string. Skip empty sections without taking a digit of a later one.
+  size_t read_until(std::span<const uint8_t> input, U first) {
     size_t n = 0;
     while (!ready() && n < input.size()) {
+      if (first!=none && owner>=first && std::string_view(scope)=="value") break;
       const uint8_t b = input[n++];
       const bool done=digit(b);
       emit(b);

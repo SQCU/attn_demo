@@ -171,14 +171,19 @@ class Reader:
         self._begin(doc)
         return self
 
-    def take(self,data,start):
+    def take(self,data,start,*,stop_before=None):
+        """Stop before a section's first value when a leaf needs its support."""
         if self._io is None:
             self._begin()
         io = self._io
-        end = io.read(data,start)
+        def feed(pos):
+            if stop_before is None or self.header is None:
+                return io.read(data,pos)
+            return io.read_until(data,pos,stop_before)
+        end = feed(start)
         if io.ready and not io.closed and self.header is None:
             self._body()
-            end = io.read(data,end)
+            end = feed(end)
         return end
 
     def read(self,data):

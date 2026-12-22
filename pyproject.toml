@@ -16,6 +16,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+reference-tokenizers = [
+    "tokenizers>=0.21,<0.24",
+    "ctok==1.4.0",
+]
 cuda = [
     "flash-attn-4==4.0.0b16; sys_platform == 'linux'",
     # Torch 2.13's CUDA wheel owns the 13.0 runtime libraries. DCA additionally

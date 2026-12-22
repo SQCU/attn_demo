@@ -1,0 +1,256 @@
+// Shortest paths on declared byte segments. All input bytes are ordinary
+// atoms. Nothing in this module knows how to parse a source or a CL record.
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include "land_markers.h"
+
+namespace py = pybind11;
+namespace {
+using Id = uint32_t;
+using Count = uint64_t;
+using Bytes = std::string_view;
+using std::vector;
+using std::invalid_argument;
+constexpr Id none = std::numeric_limits<Id>::max();
+
+struct Node {
+    vector<std::pair<uint8_t,Id>> next;
+    Id end = none;
+};
+
+struct Trie {
+    vector<Node> nodes;
+    size_t limit = 1;
+    // Byte i is always node i. Most subsequent nodes have few outgoing edges.
+    Trie(const vector<std::string>& words, bool backwards) : nodes(256) {
+        for (Id i=0; i<words.size(); ++i) {
+            const auto &s=words[i];
+            if (s.empty()) throw invalid_argument("empty piece");
+            limit=std::max(limit,s.size());
+            auto byte=[&](size_t j){return uint8_t(s[backwards ? s.size()-1-j : j]);};
+            Id v=byte(0);
+            for (size_t j=1; j<s.size(); ++j) {
+                auto b=byte(j);
+                auto u=child(v,b);
+                if (u==none) {
+                    u=nodes.size();
+                    nodes[v].next.emplace_back(b,u);
+                    nodes.emplace_back();
+                }
+                v=u;
+            }
+            if (nodes[v].end!=none) throw invalid_argument("duplicate piece");
+            nodes[v].end=i;
+        }
+    }
+
+    Id child(Id v, uint8_t b) const {
+        for (auto [c,u] : nodes[v].next) if (b==c) return u;
+        return none;
+    }
+    template<bool reverse, class F>
+    void visit(Bytes s, size_t border, F f) const {
+        size_t max=std::min(limit,reverse ? border : s.size()-border);
+        Id v=none;
+        for (size_t w=1; w<=max; ++w) {
+            auto c=uint8_t(s[reverse ? border-w : border+w-1]);
+            v=w==1 ? Id(c) : child(v,c);
+            if (v==none) break;
+            if (nodes[v].end!=none) f(nodes[v].end,w);
+        }
+    }
+};
+
+struct Cost {
+    size_t count=0;
+    long double score=0;
+};
+
+class Pieces {
+    vector<std::string> words;
+    vector<double> scores;
+    bool last;
+    Trie trie;
+public:
+    Pieces(vector<std::string> w,vector<double> s,bool pathpiece)
+        : words(std::move(w)), scores(std::move(s)), last(pathpiece), trie(words,last) {
+        if (words.size()<256 || words.size()!=scores.size() || words.size()>=none)
+            throw invalid_argument("need all bytes and one score per piece");
+        for (Id i=0;i<256;++i)
+            if (words[i].size()!=1 || uint8_t(words[i][0])!=i)
+                throw invalid_argument("the first 256 pieces must be literal bytes");
+        for (double x:scores) if (!std::isfinite(x))
+            throw invalid_argument("nonfinite token score");
+    }
+
+    // PathPiece builds paths to byte ends. MinGram builds paths from starts.
+    // In each scan a longer local piece wins an exact tie. Count is primary,
+    // so even an arbitrarily large score never buys one more token.
+    template<bool reverse>
+    vector<Id> path(Bytes s) const {
+        const size_t n=s.size(), slots=std::min(n,trie.limit)+1;
+        vector<Cost> ring(slots);
+        vector<Id> choice(n);
+        for (size_t i=1;i<=n;++i) {
+            const size_t b=reverse ? i : n-i;
+            Cost best{i+1,0};
+            trie.visit<reverse>(s,b,[&](Id k,size_t w){
+                Cost c=ring[(i-w)%slots];
+                ++c.count;
+                if (!reverse) c.score+=scores[k];
+                if (c.count<best.count || (c.count==best.count && c.score>=best.score)) {
+                    best=c;
+                    choice[i-1]=k;
+                }
+            });
+            ring[i%slots]=best;
+        }
+        vector<Id> out;
+        out.reserve(ring[n%slots].count);
+        for (size_t i=n;i;) {
+            Id k=choice[i-1];
+            out.push_back(k);
+            i-=words[k].size();
+        }
+        if (reverse) std::reverse(out.begin(),out.end());
+        return out;
+    }
+
+    size_t size() const {return words.size();}
+    vector<Id> encode(Bytes s) const {return last ? path<true>(s) : path<false>(s);}
+
+    std::string decode(Bytes packed) const {
+        if (packed.size()%sizeof(Id)) throw invalid_argument("partial piece ID");
+        std::string out;
+        out.reserve(packed.size()/sizeof(Id));
+        for (size_t i=0;i<packed.size();i+=sizeof(Id)) {
+            Id k;
+            std::memcpy(&k,packed.data()+i,sizeof(k));
+            if (k>=words.size()) throw invalid_argument("unknown piece ID");
+            out+=words[k];
+        }
+        return out;
+    }
+
+    // PathPiece eqs. 2-5. For each occurrence [a,b) account for every
+    // alternative with a break inside it OR a strict covering edge.
+    // The reverse trie also gives suffix distances by relaxing incoming
+    // edges in decreasing order of their right endpoint.
+    void increases(Bytes s,vector<Count>& total) const {
+        if (!last) throw invalid_argument("PathPiece traversal required");
+        const size_t n=s.size();
+        vector<size_t> left(n+1,n+1),right(n+1,n+1);
+        vector<Id> choice(n+1);
+        left[0]=right[n]=0;
+        for (size_t b=1;b<=n;++b)
+            trie.visit<true>(s,b,[&](Id k,size_t w){
+                if (left[b-w]+1<=left[b]) {
+                    left[b]=left[b-w]+1;
+                    choice[b]=k;
+                }
+            });
+        for (size_t b=n;b;--b)
+            trie.visit<true>(s,b,[&](Id,size_t w){
+                right[b-w]=std::min(right[b-w],1+right[b]);
+            });
+        for (size_t b=n;b;) {
+            Id k=choice[b];
+            size_t a=b-words[k].size();
+            if (k>=256) {
+                size_t best=n;
+                for (size_t j=a+1;j<b;++j) best=std::min(best,left[j]+right[j]);
+                for (size_t j=b;j<=std::min(n,a+trie.limit) && best>left[n];++j)
+                    trie.visit<true>(s,j,[&](Id,size_t w){
+                        if (j-w<=a && (j>b || j-w<a))
+                            best=std::min(best,left[j-w]+1+right[j]);
+                    });
+                total[k]+=best-left[n];
+            }
+            b=a;
+        }
+    }
+};
+
+struct Census {
+    vector<Count> counts;
+    std::mutex lock;
+    const Pieces& model;
+    explicit Census(const Pieces& p): counts(p.size()), model(p) {}
+    void observe(Bytes s,bool cost) {
+        std::lock_guard guard(lock);
+        if (cost) model.increases(s,counts);
+        else for (auto k : model.encode(s)) ++counts[k];
+    }
+};
+
+Bytes bytes(py::bytes b) {
+    return {PyBytes_AS_STRING(b.ptr()),size_t(PyBytes_GET_SIZE(b.ptr()))};
+}
+} // namespace
+
+PYBIND11_MODULE(_reference_pieces,m) {
+    m.def("literals",[](py::bytes x){
+        auto s=bytes(x);
+        vector<Id> ids(s.size());
+        {
+            py::gil_scoped_release release;
+            for(size_t i=0;i<s.size();++i) ids[i]=uint8_t(s[i]);
+        }
+        return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
+    });
+    m.def("mark",[](py::bytes x,bool caps){
+        auto s=bytes(x);
+        std::string out;
+        { py::gil_scoped_release release; out=land::mark(s,caps); }
+        return py::bytes(out);
+    });
+    m.def("unmark",[](py::bytes x) {
+        auto s=bytes(x);
+        std::string out;
+        { py::gil_scoped_release release; out=land::unmark(s,0,Bytes::npos).first; }
+        return py::bytes(out);
+    });
+    m.def("unmark_leaf",[](py::bytes x,size_t pos,size_t count){
+        auto s=bytes(x);
+        std::pair<std::string,size_t> out;
+        { py::gil_scoped_release release; out=land::unmark(s,pos,count); }
+        return py::make_tuple(py::bytes(out.first),out.second);
+    });
+    py::class_<Pieces>(m,"Pieces")
+        .def(py::init<vector<std::string>,vector<double>,bool>())
+        .def("encode",[](const Pieces& p,py::bytes x) {
+            auto s=bytes(x);
+            vector<Id> ids;
+            { py::gil_scoped_release unlock; ids=p.encode(s); }
+            return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
+        })
+        .def("decode",[](const Pieces& p,py::bytes x) {
+            auto s=bytes(x);
+            std::string out;
+            { py::gil_scoped_release unlock; out=p.decode(s); }
+            return py::bytes(out);
+        });
+    py::class_<Census>(m,"Census")
+        .def(py::init<const Pieces&>(),py::keep_alive<1,2>())
+        .def_property_readonly("counts",[](Census& c){
+            std::lock_guard guard(c.lock);
+            return c.counts;
+        })
+        .def("observe",[](Census& c,py::bytes x,bool cost) {
+            auto s=bytes(x);
+            py::gil_scoped_release unlock;
+            c.observe(s,cost);
+        });
+}
