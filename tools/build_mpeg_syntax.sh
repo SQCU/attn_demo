@@ -11,7 +11,8 @@ cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/attn-demo-mpeg
 mkdir -p "$cache"
 tgz="$cache/ffmpeg-$tag.tar.xz"
 hash=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
-key=$(cat "$0" "$root/src/data/ffmpeg_syntax.patch" | shasum -a 256 | cut -c1-16)
+key=$({ cat "$0" "$root/src/data/ffmpeg_syntax.patch"; printf '%s\n' "${CCC_CPU_FLAGS:-}"; } |
+      shasum -a 256 | cut -c1-16)
 ff="$cache/$tag-$key-$(uname -m)"
 if [ ! -f "$ff/complete" ]; then
     build=$(mktemp -d "$cache/build.XXXXXX")
@@ -26,10 +27,15 @@ if [ ! -f "$ff/complete" ]; then
     git apply --unidiff-zero "$root/src/data/ffmpeg_syntax.patch"
     # Independent parsing channels enter FFmpeg concurrently. Its global
     # VLC tables rely on ff_thread_once even with one thread per picture.
+    case $(uname -m) in
+        arm64|aarch64) asm=--enable-asm ;;
+        *) asm=--disable-asm ;;
+    esac
     ./configure --disable-everything --disable-autodetect --disable-doc --disable-network \
         --disable-programs --disable-avdevice --disable-avformat --disable-avfilter \
         --disable-swscale --disable-swresample --enable-pthreads --disable-debug \
-        --disable-asm --enable-pic --enable-decoder=mpeg1video,mpeg2video,mp2 --enable-parser=mpegvideo
+        "$asm" --extra-cflags="${CCC_CPU_FLAGS:-}" --optflags=-O3 --enable-pic \
+        --enable-decoder=mpeg1video,mpeg2video,mp2 --enable-parser=mpegvideo
     make -j "${JOBS:-6}" libavcodec/libavcodec.a libavutil/libavutil.a
     touch complete
     cd "$build"
