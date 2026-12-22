@@ -2,6 +2,7 @@
 from array import array
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from queue import SimpleQueue
 from threading import local
 from typing import NamedTuple
 
@@ -118,6 +119,27 @@ class _ChannelPool(ThreadPoolExecutor):
 
     def submit(self,operation,/,*args,**kwargs):
         return super().submit(_dispatch,self._slot,operation,args,kwargs)
+
+    def feed(self,operation,arrivals,emit):
+        """Consume indexed items as their backing pages become available.
+
+        The producer controls the window. No future or channel acquisition
+        per document, and a worker never blocks on an unread file extent.
+        """
+        ready = SimpleQueue()
+        def drain(codec):
+            while (item := ready.get()) is not None:
+                index,value = item
+                emit(index,operation(codec,value))
+        active = [self.submit(drain) for _ in range(self._channels)]
+        try:
+            for item in arrivals:
+                ready.put(item)
+        finally:
+            for _ in active:
+                ready.put(None)
+            for task in as_completed(active):
+                task.result()
 
     def consume(self,operation,items,emit):
         """Process a ready sequence without one Future per document.
@@ -242,7 +264,7 @@ class CCC:
 
     def encode_into(self,doc,emit,*,prior=None):
         """The first call to emit precedes any CL3 body traversal."""
-        record = file_reader(prior).write(doc,on_header=lambda b:emit(self._controls(b)))
+        record = self.canonical(doc,prior=prior,on_header=lambda b:emit(self._controls(b)))
         self._body_into(record,emit)
 
     def _acquire(self,data,kind,disclosure,emit,options):
@@ -281,12 +303,10 @@ class CCC:
         engine = self.device if self.device is not None else self.leaf._engine
         return engine.field(reader._io)
 
-    def canonical(self,doc,*,prior=None):
+    def canonical(self,doc,*,prior=None,on_header=None):
         """Write the declared source, independent of dictionary spelling."""
-        record = file_reader(prior)
-        record._envelope(doc)
-        record._body(doc,device=self.device if self._device_pack else None)
-        return record
+        return file_reader(prior).write(doc,on_header=on_header,
+                                        device=self.device if self._device_pack else None)
 
     def encode(self,doc,*,prior=None):
         return self.pack(self.canonical(doc,prior=prior))

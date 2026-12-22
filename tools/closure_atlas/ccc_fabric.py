@@ -12,7 +12,7 @@ from time import monotonic, perf_counter_ns as now, process_time_ns, sleep
 import sys
 
 from src.data.header import CCC, FabricInput, FileInput, LeafTokenizer
-from .ccc_stream import extents, members
+from .ccc_stream import arrivals, extents, members
 
 
 def start(args,regions):
@@ -102,22 +102,23 @@ def main():
                 def head(fragment):
                     first[i] = now()
                 tapes[i] = c.tokenize(raw[i],args.kind,on_header=head,**items[i].options)
-            tasks = []
+            def receive():
+                nonlocal loaded,delivered
+                for _,size,_,_ in regions:
+                    buf = memoryview(stream.take(size))
+                    delivered = now()-zero
+                    if not loaded:
+                        loaded = delivered
+                    yield buf
             cpu,zero = process_time_ns(),now()
             stream.ready()
-            loaded = 0
-            for offset,size,a,b in regions:
-                view = memoryview(stream.take(size))
-                for j in range(a,b):
-                    pos = items[j].offset-offset
-                    raw[j] = view[pos:pos+items[j].size]
-                    if args.overlap:
-                        tasks.append(pool.submit(encode,j))
-                if not loaded:
-                    loaded = now()-zero
-            delivered = now()-zero
-            for task in tasks:
-                task.result()
+            loaded = delivered = 0
+            incoming = arrivals(items,regions,receive(),raw)
+            if args.overlap:
+                pool.feed(encode,incoming,lambda i,r:None)
+            else:
+                for _ in incoming:
+                    pass
             wall = now()-zero
             row(table,stream,(*key,trial),before,wall,process_time_ns()-cpu,
                 min(first)-zero if args.overlap else loaded,delivered)
@@ -133,7 +134,7 @@ def main():
             pool.consume(record,range(len(items)),restored.__setitem__)
             check.writerows(restored)
             log.flush()
-            del tapes,raw,tasks
+            del tapes,raw
 
 
 if __name__=="__main__":

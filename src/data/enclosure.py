@@ -151,12 +151,12 @@ class Reader:
                     3 if writing else self._version,doc is None or doc.staged,
                     self._can_close)
 
-    def _begin(self,doc=None,*,closing=False,on_header=None):
+    def _begin(self,doc=None,*,closing=False,on_header=None,device=None):
         self._envelope(doc,closing=closing)
         if self._io.ready and not self._io.closed:
             if on_header is not None:
                 on_header(self._io.wire)
-            self._body(doc)
+            self._body(doc,device=device)
 
     def _body(self,doc=None,*,device=None):
         io = self._io
@@ -173,11 +173,11 @@ class Reader:
         else:
             device.sections(io,shape,doc.payload)
 
-    def write(self,doc,*,on_header=None):
+    def write(self,doc,*,on_header=None,device=None):
         """Optionally deliver the committed declaration before encoding the body."""
         if self._io is not None:
             raise ValueError("publication already started")
-        self._begin(doc,on_header=on_header)
+        self._begin(doc,on_header=on_header,device=device)
         return self
 
     def take(self,data,start,*,stop_before=None):
