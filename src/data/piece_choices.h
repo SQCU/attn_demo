@@ -1,0 +1,112 @@
+// Factor grammar fit and lexical consistency. Only a word ending in an
+// interval without a universal reset may require a joint witness search.
+struct LiveRow {
+    vector<U> bits;
+    size_t count=0;
+    bool has(Id i) const {
+        return i/64<bits.size() && ((bits[i/64]>>(i%64))&1);
+    }
+    void set(Id i,bool on) {
+        U bit=U(1)<<(i%64);
+        U& x=bits[i/64];
+        count-=bool(x&bit);
+        if (on) x|=bit;
+        else x&=~bit;
+        count+=on;
+    }
+    void intersect(const LiveRow& other) {
+        count=0;
+        for (size_t i=0;i<bits.size();++i) {
+            bits[i]&=other.bits[i];
+            count+=std::popcount(bits[i]);
+        }
+    }
+};
+
+inline bool consume_word(Bytes word,bool raw,Interval initial,Interval& h,size_t& paid) {
+    for (uint8_t b : word) {
+        auto r=h.consume(b,raw,3);
+        if (r==Interval::invalid) return false;
+        if (r!=Interval::more) {++paid;h=initial;}
+    }
+    return true;
+}
+
+struct ShapeChoices {
+    vector<LiveRow> fits;
+    vector<Id> pending;
+};
+
+struct ActionStore {
+    struct Once {
+        std::once_flag built;
+        LiveRow row;
+    };
+    using Key=std::tuple<bool,U,U,U,U>;
+    const Pieces& pieces;
+    const LastMachine& machine;
+    vector<Once> spelling;
+    std::mutex lock;
+    std::map<Key,std::shared_ptr<const ShapeChoices>> shapes;
+    std::array<unsigned,257> unused{};
+
+    explicit ActionStore(const Pieces& p)
+        : pieces(p),machine(p.frontier()),spelling(machine.table.size()) {
+        std::array<bool,256> used{};
+        for (Id i=256;i<p.size();++i)
+            for (uint8_t b : p.word(i).substr(1)) used[b]=true;
+        for (size_t i=0;i<256;++i) unused[i+1]=unused[i]+!used[i];
+    }
+    bool independent(Interval h,bool raw) const {
+        const U top=std::min<U>(h.hi,raw ? 255 : 127);
+        return h.lo<=top && unused[top+1]>unused[h.lo];
+    }
+    LiveRow canonical(const LastMachine::Position& pos) {
+        auto build=[&](LiveRow& row){
+            row.bits.resize((pieces.size()+63)/64);
+            for (Id i=0;i<pieces.size();++i) {
+                auto s=pos;
+                if (machine.take(s,pieces.word(i))==i) row.set(i,true);
+            }
+        };
+        if (pos.row==none) {
+            LiveRow row;
+            build(row);
+            return row;
+        }
+        auto& slot=spelling[pos.row];
+        std::call_once(slot.built,build,std::ref(slot.row));
+        return slot.row;
+    }
+    std::shared_ptr<const ShapeChoices> digits(bool raw,Interval initial,Interval h) {
+        Key key{raw,initial.lo,initial.hi,h.lo,h.hi};
+        std::lock_guard guard(lock);
+        if (auto i=shapes.find(key);i!=shapes.end()) return i->second;
+        auto out=std::make_shared<ShapeChoices>();
+        auto& masks=out->fits;
+        const size_t words=(pieces.size()+63)/64;
+        masks.resize(pieces.limit()+1);
+        for (auto& m:masks) m.bits.resize(words);
+        for (Id i=0;i<pieces.size();++i) {
+            Interval end=h;
+            size_t paid=0;
+            if (!consume_word(pieces.word(i),raw,initial,end,paid)) continue;
+            masks[paid+(end!=initial)].set(i,true);
+            if (!independent(end,raw)) out->pending.push_back(i);
+        }
+        for (size_t j=1;j<masks.size();++j)
+            for (size_t i=0;i<words;++i) masks[j].bits[i]|=masks[j-1].bits[i];
+        // Only observed scalar intervals need rows. Bound retained space
+        // even when successive declarations use different 64-bit bounds.
+        const size_t capacity=(16u<<20)/(masks.size()*words*sizeof(U)+
+                                         pieces.size()*sizeof(Id)+sizeof(ShapeChoices));
+        if (shapes.size()>capacity) shapes.clear();
+        shapes.emplace(key,out);
+        return out;
+    }
+};
+
+ActionStore& Pieces::actions() const {
+    std::call_once(prepared,[&]{ store=std::make_shared<ActionStore>(*this); });
+    return *store;
+}

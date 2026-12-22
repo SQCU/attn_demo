@@ -94,6 +94,7 @@ struct Cost {
     double score=0;
 };
 
+struct ActionStore;
 class Pieces {
     vector<std::string> words;
     vector<double> scores;
@@ -104,6 +105,8 @@ class Pieces {
     std::array<bool,65536> interior{};
     mutable std::once_flag built;
     mutable std::unique_ptr<LastMachine> machine;
+    mutable std::once_flag prepared;
+    mutable std::shared_ptr<ActionStore> store;
 public:
     Pieces(vector<std::string> w,vector<double> s,bool pathpiece)
         : words(std::move(w)), scores(std::move(s)), last(pathpiece), trie(words,last) {
@@ -128,6 +131,7 @@ public:
         std::call_once(built,[&]{ machine=std::make_unique<LastMachine>(words); });
         return *machine;
     }
+    ActionStore& actions() const;
 
     // Trace in place toward the right end of the buffer. No earlier choice
     // can be overwritten because a piece consumes at least one byte.

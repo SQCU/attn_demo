@@ -1,8 +1,10 @@
 // Exact next actions on an already declared, free CL3 value field.
-// A cursor has its own short-lived cache. A shared dictionary is immutable.
+// Only immutable constraints are shared. No actor history is a table key.
 using enclosure::Interval;
 using enclosure::Session;
 using enclosure::U;
+
+#include "piece_choices.h"
 
 struct Branch {
     LastMachine::Position spelling;
@@ -33,41 +35,24 @@ struct Lengths {
 struct FieldProduct {
     const Pieces& pieces;
     const LastMachine& machine;
+    ActionStore& cache;
     const Interval initial;
     const bool raw;
     std::map<Branch,Lengths> difficult;
-    std::array<bool,256> never_inside{};
-    std::map<std::pair<U,U>,bool> free_digit;
-
     FieldProduct(const Pieces& p,Interval h,bool literal)
-        : pieces(p),machine(p.frontier()),initial(h),raw(literal) {
-        never_inside.fill(true);
-        for (Id i=256;i<p.size();++i)
-            for (uint8_t b : p.word(i).substr(1)) never_inside[b]=false;
-    }
+        : pieces(p),machine(p.frontier()),cache(p.actions()),initial(h),raw(literal) {}
 
     bool step(const Branch& a, Id k, Passage& edge) const {
         if (k>=pieces.size()) return false;
         auto word=pieces.word(k);
         edge={a,0};
-        for (uint8_t b : word) {
-            const auto r=edge.dest.digit.consume(b,raw,3);
-            if (r==Interval::invalid) return false;
-            if (r!=Interval::more) {
-                ++edge.paid;
-                edge.dest.digit=initial;
-            }
-        }
+        if (!consume_word(word,raw,initial,edge.dest.digit,edge.paid)) return false;
         return machine.take(edge.dest.spelling,word)==k;
     }
 
     bool certificate(const Branch& s) {
         auto h=s.digit;
-        auto [i,added]=free_digit.try_emplace({h.lo,h.hi},false);
-        if (added) for (unsigned b=0;b<256;++b) {
-            if (never_inside[b] && h.viable(b,raw)) {i->second=true;break;}
-        }
-        if (i->second) return true;
+        if (cache.independent(h,raw)) return true;
         for (unsigned b=0;b<256;++b)
             if (h.viable(b,raw) && machine.reset(s.spelling,b)) return true;
         return false;
@@ -158,71 +143,35 @@ struct FieldProduct {
     }
 };
 
-struct LiveRow {
-    vector<U> bits;
-    size_t count=0;
-    bool has(Id i) const {
-        return i/64<bits.size() && ((bits[i/64]>>(i%64))&1);
-    }
-    void set(Id i,bool on) {
-        U bit=U(1)<<(i%64);
-        U& x=bits[i/64];
-        count-=bool(x&bit);
-        if (on) x|=bit;
-        else x&=~bit;
-        count+=on;
-    }
-};
-
 // Internal labels identify a reusable choice row. No label, bitset or
 // proof byte enters the caller's tape.
 struct RowPlan {
     struct Condition { Id id; size_t paid; const Lengths* language; };
     vector<Condition> conditional;
     LiveRow interior;
-    size_t plateau=1;
-    vector<std::unique_ptr<LiveRow>> ends;
-    LiveRow periodic;
+    std::shared_ptr<const ShapeChoices> fit;
+    LiveRow adjusted;
 
-    RowPlan(FieldProduct& field,const Branch& from) {
-        const size_t n=field.pieces.size();
-        interior.bits.resize((n+63)/64);
-        for (Id k=0;k<n;++k) {
+    RowPlan(FieldProduct& field,const Branch& from)
+        : fit(field.cache.digits(field.raw,field.initial,from.digit)) {
+        interior=field.cache.canonical(from.spelling);
+        interior.intersect(fit->fits.back());
+        for (Id k:fit->pending) {
+            if (!interior.has(k)) continue;
             Passage e;
-            if (!field.step(from,k,e)) continue;
-            if (field.certificate(e.dest)) {
-                interior.set(k,true);
-                plateau=std::max(plateau,e.paid+(e.dest.digit!=field.initial));
-                continue;
-            }
-            const auto& lengths=field.solve(e.dest);
-            plateau=std::max(plateau,e.paid+lengths.start);
-            if (lengths.yes.size()==lengths.start+1)
-                interior.set(k,lengths.yes.back());
-            else conditional.push_back({k,e.paid,&lengths});
+            field.step(from,k,e);
+            if (!field.certificate(e.dest))
+                conditional.push_back({k,e.paid,&field.solve(e.dest)});
         }
-        ends.resize(plateau);
     }
 
-    const LiveRow& get(FieldProduct& field,const Branch& s,U m) {
-        if (m<plateau) {
-            auto& tail=ends[m];
-            if (!tail) {
-                auto r=std::make_unique<LiveRow>();
-                r->bits.resize(interior.bits.size());
-                for (Id k=0;k<field.pieces.size();++k) {
-                    Passage e;
-                    if (field.step(s,k,e) && field.accepts(e,m)) r->set(k,true);
-                }
-                tail=std::move(r);
-            }
-            return *tail;
-        }
-        if (conditional.empty()) return interior;
-        periodic=interior;
+    const LiveRow& get(U m) {
+        if (m>=fit->fits.size()-1 && conditional.empty()) return interior;
+        adjusted=interior;
+        if (m<fit->fits.size()-1) adjusted.intersect(fit->fits[m]);
         for (auto [k,d,language] : conditional)
-            periodic.set(k,language->live(m-d));
-        return periodic;
+            if (adjusted.has(k)) adjusted.set(k,language->live(m-d));
+        return adjusted;
     }
 };
 
@@ -261,11 +210,11 @@ struct Actions {
         if (current.spelling.row!=none && current.digit==field.initial) {
             auto& ref=common[current.spelling.row];
             if (!ref) {ref=std::make_unique<RowPlan>(field,current);++compiled;}
-            return ref->get(field,current,remaining);
+            return ref->get(remaining);
         }
         auto [i,added]=uncommon.try_emplace(current,field,current);
         compiled+=added;
-        return i->second.get(field,current,remaining);
+        return i->second.get(remaining);
     }
     bool allows(Id k) {
         attached();
