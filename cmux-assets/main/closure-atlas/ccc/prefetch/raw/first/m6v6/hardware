@@ -1,0 +1,3 @@
+machdep.cpu.brand_string: Apple M6
+hw.logicalcpu: 12
+hw.memsize: 17179869184

@@ -1,0 +1,3 @@
+mpeg documents 1024 workers 12 slots 24 vocabulary 1024
+scan reads 1024 startup_ms 486.075 late 0 wait_s 0 wall_s 7.06391
+vary reads 13572 startup_ms 503.08 late 15 wait_s 2.21009 wall_s 154.364
