@@ -26,7 +26,7 @@ theorem pair_inverse (s : Tape) (small : Low s) : (pair s).flatMap expand = s :=
   | case3 a b xs ih =>
     have h := small b (by simp)
     have v : expand (256+128*a+b) = [a,b] := by
-      simp only [expand,if_neg (show ¬ 256+128*a+b < 256 by omega)]
+      simp only [expand,ite_eq_right (show ¬ 256+128*a+b < 256 by omega)]
       have x : (256+128*a+b-256)/128=a := by omega
       have y : (256+128*a+b-256)%128=b := by omega
       rw [x,y]
@@ -37,7 +37,7 @@ theorem pair_inverse (s : Tape) (small : Low s) : (pair s).flatMap expand = s :=
 theorem pair_cost (s : Tape) : (pair s).length = (s.length+1)/2 := by
   induction s using pair.induct with
   | case1 => rfl
-  | case2 x => rfl
+  | case2 x => simp [pair]
   | case3 a b xs ih =>
     rw [pair,List.length_cons,ih,List.length_cons,List.length_cons]
     omega
@@ -99,7 +99,7 @@ theorem chart_literals : ∀ x ∈ chart, x < 256 := by
       · decide
       · decide
       · decide
-      · exact h a (by simp)
+      · exact h x (by simp)
       · exact ih (fun v hv => h v (by simp [hv])) x m
   apply aux
   intro x hx
