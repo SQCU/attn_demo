@@ -68,7 +68,7 @@ struct Profile {
 };
 struct Report {
     fs::path root;
-    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection,continuations,reruns,signals;
+    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection,continuations,reruns,signals,mapping;
     std::map<Bytes,capacity::Model> models;
     Report(fs::path origin,const fs::path& dest,const fs::path& config):root(origin),
       totals(dest/"volumes.tsv","set\tdocs\tdistinct_sources\tsource_bytes\tflat_ids\twire_bytes\tccc_ids\tcontrols\tcompounds\tsites\toccupied\tforced\tstages"),
@@ -84,6 +84,7 @@ struct Report {
       seeds(dest/"windows.tsv","split\tkind\tdocs\tbytes\tids\treplayed\tkeys"),
       continuations(dest/"continuations.tsv","set\tdocs\tprefill_ids\tcontinuation_ids\tfirst_compound\tfirst_control\tcomplete_ids\tcollected_suffix\troles_exact\tbytes_ids_exact"),
       reruns(dest/"reordered.tsv","set\tdraws\tdistinct_ordinals\tmatched_source_ids\tmatched_keys"),
+      mapping(dest/"mapping.tsv","set\tdocs\tunchanged_input\tidentical_ids\tbulk_sha256\tlive_sha256\trole_fingerprints\tbulk_cmp\twrite_s\tread_s"),
       signals(dest/"signals.tsv","set\tdepth\tdocs\tids\tamplitudes\tpcm_squared_error\tpcm_mse\tchannel_pairs\tchange_squared_error\tchange_mse"),
       projection(dest/"motion.tsv","set\tdocs\toccupied_M\tprojected_ids\tindependent_ids\texact_streams") {
         lines(config,[&](const Row& r){
@@ -136,6 +137,29 @@ struct Report {
             other+=p.draw!=live.at(i).draw;
         }
         totals(name,pub.size(),distinct.size(),bytes,flat,wire,ids,controls,compounds,sites,occupied,forced,layers);
+        auto mapped=root/"mapped"/name;
+        if (fs::is_directory(mapped)) {
+            auto a=records(mapped,"pack"),b=records(mapped,"unpack"),c=records(mapped,"live");
+            U physical=0,matched=0,bulk=0,step=0,contexts=0,compared=0;
+            for (const auto& [i,p]:pub) {
+                physical+=p.source==a.at(i).source;
+                matched+=p.same(a.at(i));
+                bulk+=p.same(b.at(i));
+                step+=p.same(c.at(i));
+                contexts+=p.addresses(c.at(i));
+            }
+            lines(mapped/"equality.tsv",[&](const Row& r){
+                if (r[0]!="ordinal") compared+=n(r,4);
+            });
+            auto seconds=[&](const Bytes& mode) {
+                double elapsed=0;
+                lines(mapped/(mode+"-rates.tsv"),[&](const Row& r){
+                    if (r[0]==mode) elapsed=1.e-9*n(r,8);
+                });
+                return elapsed;
+            };
+            mapping(name,pub.size(),physical,matched,bulk,step,contexts,compared,seconds("write"),seconds("read"));
+        }
         auto adir=root/"atoms"/name;
         if (fs::exists(adir)) {
             auto literal=records(adir,"pack"),again=records(adir,"live");
@@ -278,7 +302,7 @@ int main(int argc,char** argv) try {
     if (argc!=4) throw std::invalid_argument("ccc_receipts ROOT OUTPUT CAPACITY_TSV");
     fs::create_directories(argv[2]);
     Report report(argv[1],argv[2],argv[3]);
-    for (auto sub:{"volume","history"}) {
+    for (auto sub:{"volume","history","redeclared"}) {
         std::set<fs::path> dirs;
         for (auto& q:fs::directory_iterator(fs::path(argv[1])/sub))
             if (q.is_directory()) dirs.insert(q.path());
