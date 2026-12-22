@@ -187,7 +187,7 @@ struct Syntax {
 
     void event(const uint8_t *buf,int first,int stop,int x,int y,int w,int h,
                int chroma,int picture,int n,int mode,const int16_t *levels,
-               uint64_t escapes,int mv) {
+               uint64_t occupied,uint64_t escapes,int mv) {
         if (picture!=3 || chroma!=1 || x<0 || x>=w || y<0 || y>=h)
             throw invalid_argument("expected MPEG-1/2 4:2:0 frame pictures");
         if (n>=0) {
@@ -222,7 +222,6 @@ struct Syntax {
         }
         const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
         const auto& inverse=inverse_scan(mode);
-        const U occupied=block_support(levels);
         U block=mb*blocks+n;
         dct.put(block,physical_support(mode,occupied),[&](unsigned x){return levels[inverse[x]];});
         // Escape overrides are exceptionally rare. They do not belong
@@ -278,7 +277,9 @@ struct Parser {
             av_result(advanced);
             i+=advanced;
             if (count) {
-                if (U(count)>length-data.offset || std::memcmp(p,bytes.data()+data.offset,count))
+                if (U(count)>length-data.offset ||
+                    (p!=reinterpret_cast<const uint8_t*>(bytes.data()+data.offset) &&
+                     std::memcmp(p,bytes.data()+data.offset,count)))
                     throw invalid_argument("parser changed MPEG packet order");
                 av_result(av_new_packet(packet,count));
                 std::memcpy(packet->data,p,count);
@@ -303,12 +304,13 @@ struct Parser {
 
 extern "C" void ccc_mpeg_syntax(void *ptr,const uint8_t *buf,int first,int stop,
     int x,int y,int width,int height,int chroma,int picture,int block,int mode,
-    const int16_t *levels,uint64_t escapes,int mv) {
+    const int16_t *levels,uint64_t occupied,uint64_t escapes,int mv) {
     if (!ptr) return;
     auto& data=*static_cast<Syntax*>(ptr);
     if (data.error) return;
     try {
-        data.event(buf,first,stop,x,y,width,height,chroma,picture,block,mode,levels,escapes,mv);
+        data.event(buf,first,stop,x,y,width,height,chroma,picture,block,mode,
+                   levels,occupied,escapes,mv);
     } catch (...) {data.error=std::current_exception();}
 }
 
