@@ -186,7 +186,8 @@ private theorem short_fragments {ps qs : List Tape} {k : Triple} {as : Tape}
   | cons p ps ih =>
     rw [List.flatten_cons] at sub
     have three : p.length ≤ 3 := by
-      by_contra big
+      apply Classical.byContradiction
+      intro big
       have win := (List.take_prefix 4 p).isInfix
       have four : (p.take 4).length = 4 := by rw [List.length_take]; omega
       have m := h p (by simp) (p.take 4) win four
@@ -212,7 +213,7 @@ private theorem charge {r : Row} {qs ps : List Tape} {keys : List Triple}
     have paid := List.length_pos_of_mem hit
     rw [List.length_erase_of_mem hit]
     omega
-  · have sub : ps.flatten <:+: pixels r.1 r.2 := by rw [e,bytes]
+  · have sub : ps.flatten <:+: pixels r.1 r.2 := by simp [e,bytes]
     have := short_fragments (fun a => hit (budget a)) h sub
     rw [List.erase_of_not_mem hit]
     omega
