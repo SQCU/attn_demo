@@ -9,6 +9,8 @@
 <body>
 <header><strong>Closure atlas <small>CL3</small></strong><nav>
   <a href="#playback">Movie &amp; sound</a>
+  <a href="#spatial">Spatial detail</a>
+  <a href="#response">One coefficient</a>
   <a href="witnesses.tsv">Byte ledger ↗</a>
   <a href="../bytes/index.html">CL2 archive ↗</a>
 </nav></header>
@@ -79,21 +81,12 @@
       <div>
         <label for="movie">Joint refinement</label>
         <select id="movie">
-        <option value="cut0" data-image="3" data-motion="3" data-audio="4" data-bytes="359">Level 0</option>
-        <option value="cut1" data-image="12" data-motion="132" data-audio="24" data-bytes="765">Level 1</option>
-        <option value="cut2" data-image="36" data-motion="1476" data-audio="84" data-bytes="4148">Level 2</option>
-        <option value="cut3" data-image="120" data-motion="17863" data-audio="300" data-bytes="40945">Level 3</option>
-        <option value="cut4" data-image="480" data-motion="134816" data-audio="1116" data-bytes="282123">Level 4</option>
-        <option value="cut5" data-image="1878" data-motion="511236" data-audio="4284" data-bytes="1012338">Level 5</option>
-        <option value="cut6" data-image="7330" data-motion="1692389" data-audio="17272" data-bytes="3325900">Level 6</option>
-        <option value="cut7" selected data-image="28297" data-motion="4931525" data-audio="69360" data-bytes="9868284">Level 7</option>
-        <option value="cut8" data-image="105898" data-motion="13889769" data-audio="138239" data-bytes="27832857">Level 8</option>
-        <option value="cut9" data-image="385463" data-motion="41493729" data-audio="276477" data-bytes="81967071">Level 9</option>
-        <option value="cut10" data-image="385463" data-motion="41493729" data-audio="552954" data-bytes="82775011">Level 10</option>
+          <option value="cut7" selected>Level 7</option>
           <option value="time">Preserve frames 53–90</option>
         </select>
         <div id="facts" aria-live="polite"></div>
         <a id="saveMovie" download href="movie/cut7.mp4">Save preview ↓</a>
+        <a id="compareLevel" href="#spatial">Compare this level ↘</a>
       </div>
     </div>
     <p class="fine">At level 9 every RGB pixel is exact. The last pass refines only audio.
@@ -104,6 +97,84 @@
       <a href="movie/common.tsv">Shared addresses ↗</a><a href="movie/prefix-5.cl" download>Level 5 prefix ↓</a>
       <a href="physical/short.cl" download>Complete five-frame record ↓</a>
     </nav>
+    <section id="spatial">
+      <h2>How much image is in a level?</h2>
+      <p>Aphelion · frame 27 of 144 · 0.54 s. The movie starts with one spatial position per channel.
+      Each camera instant still renders at 512 × 320. Compare the uncompressed output at this instant with
+      still encoders given the same source pixels.</p>
+      <div class="between">
+        <label for="spatialLevel">Movie level <output id="depthNumber" for="spatialLevel"></output></label>
+        <select id="reference" aria-label="Comparison image">
+          <option value="dc">Progressive JPEG · first scan</option>
+          <option value="jp2">JPEG 2000 · match grid if possible</option>
+          <option value="source">Source frame</option>
+        </select>
+      </div>
+      <input id="spatialLevel" type="range" min="0" max="9" value="6" step="1">
+      <div class="presets">
+        <button data-level="1">Level 1</button><button data-level="2">Level 2</button>
+        <button data-level="4" data-ref="jp2">First JPEG 2000 grid</button>
+        <button data-level="6" data-ref="dc">JPEG DC grid</button>
+      </div>
+      <div class="figures pair">
+        <figure><img id="movieFrame" alt="CL3 movie frame before preview encoding"><figcaption id="movieSize"></figcaption></figure>
+        <figure><img id="refFrame" alt="Reference decoder output"><figcaption id="refSize"></figcaption></figure>
+      </div>
+      <p id="refNote" class="fine"></p>
+      <div class="allocation" id="allocation" aria-label="Cumulative bytes through this movie cut"></div>
+      <p id="allocationNote" aria-live="polite"></p>
+      <p class="fine">The green bar counts motion value bytes. The remaining bytes carry appearance, sound,
+      placement and framing. The still comparisons align spatial grids only. The movie includes 144 instants and stereo audio.</p>
+      <nav><a href="atoms/grids.tsv">Movie measurements ↗</a><a href="atoms/references.tsv">Reference encoders ↗</a>
+        <a href="atoms/frame.jp2">Original JP2 ↓</a><a href="atoms/progressive.jpg">Progressive JPEG ↓</a>
+        <a href="atoms/dc-only.jpg">First scan with EOI ↓</a></nav>
+    </section>
+    <section id="response">
+      <h2>What one coefficient changes</h2>
+      <p>Choose a blue term. The reader took its level from the saved prefix. The writer then omitted just
+      that address and its value. Both fields run through the same inverse. The map gives the signed
+      difference in blue at frame 27, in 8-bit sample units.</p>
+      <div class="between">
+        <label for="term">Coefficient (y, x)</label>
+        <select id="term"></select>
+      </div>
+      <div class="presets">
+        <button data-term="I-1-1-1">Whole diagonal</button>
+        <button data-term="I-2-2-3">Nested detail</button>
+        <button data-term="I-2-0-2">Left strip</button>
+        <button data-term="I-2-2-0">Upper strip</button>
+        <button data-term="M-2-2-3">Motion</button>
+      </div>
+      <div class="figures triple">
+        <figure><img id="withTerm" alt="Movie level before omission"><figcaption>With term</figcaption></figure>
+        <figure><img id="withoutTerm" alt="Movie level after omission"><figcaption>Without term</figcaption></figure>
+        <figure><svg id="delta" viewBox="0 0 512 320" role="img" aria-label="Signed difference"></svg><figcaption>With − without</figcaption></figure>
+      </div>
+      <p id="footprint" aria-live="polite"></p>
+      <dl id="termData"></dl>
+      <p class="fine" id="traceCaption"></p>
+      <svg id="tracePlot" viewBox="0 0 720 54" role="img" aria-labelledby="traceCaption"></svg>
+      <p class="fine">The map uses green for positive, orange for negative and grey for zero.
+      Quantization of the displayed samples can hide a term. A steady contribution can also round differently
+      as the rest of the movie changes.</p>
+      <nav><a id="saveTerm" download>Edited record ↓</a><a href="atoms/response.tsv">Responses ↗</a>
+        <a href="atoms/geometry.tsv">Parents ↗</a><a href="atoms/cells.tsv">Signed regions ↗</a>
+        <a href="atoms/traces.tsv">All instants ↗</a></nav>
+      <details>
+        <summary>Why the root has a horizontal seam</summary>
+        <p>In this recording the last vertical fold pairs 256 rows with 64 rows using equal weights.
+        A constant grey field of 160 gives 152 and 176 at the root. One vertical contrast restores 160.
+        Separately, a field with a single level-2 contrast has empty earlier levels. The chart names its
+        parents even though their values take no space.</p>
+        <div class="figures triple">
+          <figure><img src="atoms/constant-0.png" alt="Two bands with values 152 and 176"><figcaption>Flat input · L0</figcaption></figure>
+          <figure><img src="atoms/constant-1.png" alt="Uniform grey at 160"><figcaption>Flat input · L1</figcaption></figure>
+          <figure><img src="atoms/one-term-2.png" alt="One contrast in the upper right region"><figcaption>One term · L2</figcaption></figure>
+        </div>
+        <nav><a href="atoms/fields.tsv">Source observations ↗</a><a href="atoms/constant.cl" download>Flat field ↓</a>
+          <a href="atoms/one-term.cl" download>Single contrast ↓</a></nav>
+      </details>
+    </section>
     <h2>Four cuts through one JPEG</h2>
     <p>The placement of each DCT square is available before its values. All components advance together.
     Each caption gives the exclusive byte offset of a complete level.</p>
@@ -132,6 +203,8 @@
   </article>
 </template>
 <script src="prefixes.js"></script>
+<script src="atoms/observations.js"></script>
 <script src="read.js"></script>
+<script src="spatial.js"></script>
 </body>
 </html>

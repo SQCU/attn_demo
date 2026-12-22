@@ -82,3 +82,34 @@ video{display:block;width:100%;height:auto;aspect-ratio:8/5;border-radius:9px;ba
  th,td{padding:6px 4px}
  nav{gap:9px}
 }
+
+#compareLevel{display:block;margin-top:6px}
+#compareLevel[hidden]{display:none}
+#spatial,#response{border-top:1px solid var(--line);margin:28px 0;scroll-margin-top:16px}
+#spatialLevel{width:100%;margin:14px 0 6px}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 15px}
+.presets button{font-size:12px;padding:5px 10px}
+.presets button[aria-pressed=true]{background:var(--green);color:white}
+.figures{display:grid;gap:12px;margin:12px 0 14px}
+.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.triple{grid-template-columns:repeat(3,minmax(0,1fr))}
+figure{margin:0}
+figure img,#delta{width:100%;display:block;aspect-ratio:8/5;border-radius:6px}
+figcaption{font:600 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);margin-top:6px}
+#refFrame.reduced{image-rendering:pixelated}
+#delta text{font:600 28px var(--mono);text-anchor:middle;dominant-baseline:central}
+#allocation{height:9px;overflow:hidden;background:#c7cfca;border-radius:4px;margin:18px 0 10px}
+#allocation div{height:100%;background:var(--green)}
+#allocationNote{font-size:14px;margin-bottom:6px}
+#termData{margin:10px 0 12px}
+#tracePlot{width:100%;border-radius:3px;background:#e8ebe6;margin:0 0 9px}
+#traceCaption{margin-bottom:6px}
+#response details{margin-top:18px}
+@media(max-width:520px){
+  .triple{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .triple figure:last-child{grid-column:1/-1}
+  #termData{grid-template-columns:1fr}
+  #termData dd{text-align:left}
+  .pair{gap:6px}
+  figcaption{font-size:12px}
+}

@@ -1,7 +1,10 @@
 // Display the recorded native reader state. The byte tape is a reference.
 const element = id => document.getElementById(id)
-const [keys, ...lines] = observationTSV.trim().split("\n").map(line => line.split("\t"))
-const rows = lines.map(line => Object.fromEntries(keys.map((k,i) => [k,line[i]])))
+function tsv(text) {
+  const [keys, ...lines] = text.trim().split("\n").map(line => line.split("\t"))
+  return lines.map(line => Object.fromEntries(keys.map((k,i) => [k,line[i]])))
+}
+const rows = tsv(observationTSV)
 const record = element("record"), pos = element("pos")
 const tips = {
   "presence-31": "Each occupied port implies +1. At the second staged cut, three values have committed in two bytes. Switch to the shifted pair at this cut. Only the last level changes.",
@@ -102,17 +105,23 @@ load()
 
 const movie = element("movie"), player = document.querySelector("video")
 const format = x => Number(x).toLocaleString("en-US")
+const grids = tsv(spatialTSV.grids)
+const dimension = row => row.spatialX+" × "+row.spatialY
+movie.replaceChildren(...grids.map(row => new Option("Level "+row.level+" · "+dimension(row),"cut"+row.level)),
+                      movie.querySelector('[value="time"]'))
+movie.value = "cut7"
 function movieFacts() {
-  const row = movie.selectedOptions[0].dataset
   const facts = element("facts")
   facts.replaceChildren()
+  element("compareLevel").hidden = movie.value==="time"
   if (movie.value === "time") {
     facts.textContent = "The edited wire shares 40,948 initial bytes with the full one. All pixels match inside the interval. There are 1,681,514 changed pixel positions elsewhere across the movie."
   } else {
+    const row = grids[movie.selectedIndex]
     const title = document.createElement("strong")
-    title.textContent = format(row.bytes)+" bytes received"
+    title.textContent = format(row.stop)+" bytes received"
     const counts = document.createElement("dl")
-    for (const [k,v] of [["Image values",row.image],["Motion values",row.motion],["Audio values",row.audio]]) {
+    for (const [k,v] of [["Image values",row.I],["Motion values",row.M],["Audio values",row.A]]) {
       const key = document.createElement("dt"), value = document.createElement("dd")
       key.textContent = k
       value.textContent = format(v)
