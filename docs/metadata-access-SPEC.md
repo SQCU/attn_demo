@@ -250,3 +250,11 @@ measurements and conditional results independently.
 > consider how to maximize lut residency of algorithms and minimization of heap and stack automata where code can be implemented entirely in register before focusing too hard on increasing corecount naively
 
 > something approximately 10mib sounds liek exactly the right size for cooperative warpgroups/ cooperative command buffers. or like use the direct AIR emitter path from ~/mesh instead of metal i suppose and schedule across all 3 of cpu simd, mps, ANE concurrently
+
+## Q31 · Time to first IDs and recovered bytes
+
+21 December 2026, Pacific time · [Work in flight](metadata-dictionary-actions.md#8-useful-work-in-flight)
+
+> i'm pretty sure the higher utilization approach is better at some dataset size and parallelizaiton of how many items are tokenized at once
+
+> avoid serialization even for hte idea of 'fair comparison'; the goal for the tokenizer isn't plausibly to be run as slowly as possible given the hardware substrate's highest performing kernel or some strange property like that, instead of minimizing ttft and time to decode tokens back to bytestreams used by conventional nontokenized dtypes

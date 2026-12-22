@@ -541,3 +541,97 @@ command and an outstanding ANE call establish scheduling. Only timestamps
 on the same clock can support claims of overlapping intervals. A host
 call around an ANE evaluation includes its input and output conversion.
 There is no inference of engine occupancy from a host thread count.
+
+## 8. Useful work in flight
+
+[Q31](metadata-access-SPEC.md#q31--time-to-first-ids-and-recovered-bytes)
+changes the unit of the placement decision. Count independent publications
+actually being processed. A large dataset can still expose only one
+dependent prefix at a time. Conversely twelve independent records can
+drive the same machine concurrently, each with a different position,
+header, byte length, number of values, actor and eventual result length.
+There is no cross-record cut or waiting rule in the spelling algebra.
+
+### Earliest handoff
+
+For a complete file, the source adapter first has to produce a declaration.
+Once the CL3 envelope has been written, every one of its bytes is a
+literal control. Its spelling is independent of the first payload byte.
+Issue the complete source-specific declaration at that instant. Count
+this as one useful first fragment, even when the next value leaf cannot
+be settled yet. Timing a constant signature would answer a much easier
+question. A source parser needing a complete input still incurs its
+whole parse latency. On a retained publication the declaration is
+already ready. Returning it need not copy any later byte.
+
+After the declaration, any cut between control bytes, at a leaf
+boundary, or certified by the splice lemma for a value leaf, gives an
+exact fragment. Even the concatenation of fragments used for independent
+jobs must spell exactly the same IDs. For an uncommitted run of `aa`,
+the unknown endpoint still matters. Predicting a legal ID and inferring
+the canonical ID from an open byte string are different operations.
+
+The inverse has three endpoints. Literal piece expansion returns the
+spelling, the verified reader returns declared relations, and source
+synthesis returns the ordinary file or field bytes. The last step can
+include inverse traversal, complement bits and packet reconstruction.
+Issue each completed answer to its consumer as soon as it is ready.
+If consumers need a particular order, key completions by request and
+order only within the dependent stream.
+
+### A parallel forward pass
+
+A cut between adjacent bytes `a,b` is certainly safe if the pair
+`ab` occurs nowhere inside any dictionary piece. This is an 8 KiB
+negative certificate. A hit says only **unknown**. A host can use
+the exact crossing check at the edge of a cooperative tile. Inside
+the tile, lanes seek a certified gap near each nominal cut. If a
+tile cannot certify every cut, leave that whole tile to the same
+unsplit recurrence. In particular, neither a register limit nor the
+end of a SIMD lane can introduce a new boundary in the token language.
+
+For a closed byte machine, one forward lookup per byte gives the
+winner and next state. Keep the state in a register and winners for
+just the lane's bounded interval in threadgroup storage. In reverse,
+write the winners back to the **right** of the same interval. The
+unread endpoint moves left by the piece width and the write cursor
+by one, so this cannot overwrite a future read. Sum the final lane
+counts by a shuffle scan to compact the selected IDs, then widen into
+the final tape, interleaved with the literal controls. No new ID is
+assigned to a tile. The position of every later piece is determined
+by preceding counts. Padding of a device buffer never becomes data.
+
+### Concurrency and the crossover
+
+For a work-conserving stream of independent records let $L$ be the
+mean service time with no queue, $p$ the maximum number of outstanding
+requests and $d_r$ the service demand per record at resource $r$ with
+capacity $c_r$. The idealized stationary rate satisfies
+
+$$
+ \lambda \le \min\{p/L,\ \min_r c_r/d_r\}.
+$$
+
+Use the actual mean in-flight latency in the first term for Little's
+law. The no-queue value is an optimistic bound only when concurrency
+cannot reduce mean service time. Include shared memory traffic,
+command preparation, unavoidably serial parser state, retained output
+and consumer handoff. Increasing $p$ can hide command latency, or make
+allocator and bandwidth costs worse. It cannot reduce the service
+demand of a fixed algorithm by itself.
+
+For two paths with up-front costs $A_i$, pipeline fills $F_i$ and
+stationary completion rates $r_i$, an approximate makespan is
+$A_i+F_i+(n-1)/r_i$. If path 2 has the higher stationary rate,
+it overtakes path 1 when
+
+$$
+ n>1+\frac{A_2+F_2-A_1-F_1}{1/r_1-1/r_2}.
+$$
+
+A slower stationary rate has no such amortization argument.
+Measure the fastest useful schedule of each path separately. Publish
+the arrival, first fragment, completion and last drain observations.
+A pointwise minimum over a sweep is a selection estimate. Confirm a
+promising operating point on another run. Avoid equating a high device
+busy fraction with a short queue or a fast first answer.
