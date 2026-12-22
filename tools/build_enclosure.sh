@@ -17,13 +17,15 @@ link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
 if [ "${2:-}" = --ingress ] || [ "${2:-}" = --fabric ]; then
     if [ "$2" = --fabric ]; then
+        # The client belongs to the bridge on this host. Build for its
+        # native target instead of advertising the standalone I/O minimum.
         lib=${MESH_CLIENT_ROOT:-"$HOME/mesh"}/rdma
         set -- -DCCC_FABRIC -I"$lib" -L"$lib" -Wl,-rpath,"$lib" -lmesh
     else
-        set --
+        set -- -mmacosx-version-min=14.0
     fi
     ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-        -fobjc-arc -mmacosx-version-min=14.0 -framework Metal -framework Foundation \
+        -fobjc-arc -framework Metal -framework Foundation \
         "$@" -I"$binding" -I"$includes" "$root/src/data/enclosure_ingress.mm" \
         -o "$build/_enclosure_ingress$suffix"
     mv "$build/_enclosure_ingress$suffix" "$out/_enclosure_ingress$suffix"
