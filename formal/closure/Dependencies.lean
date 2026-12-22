@@ -3,6 +3,7 @@ import Residual
 import Bounded
 import Composition
 import Cuts
+import Bindings
 
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
@@ -108,3 +109,22 @@ open Closure
 #print axioms Normal.cut_reversal
 #print axioms Normal.cut_exact
 #print axioms Normal.cut_iff
+#print axioms Dictionary.tie_length
+#print axioms Dictionary.same_count
+#print axioms Dictionary.join_cover
+#print axioms Dictionary.fourgram_budget
+#print axioms Dictionary.cut
+#print axioms Dictionary.phase_cover
+#print axioms Dictionary.phase_count
+#print axioms Dictionary.continuous_lower
+#print axioms Dictionary.gibibyte_lower
+#print axioms Dictionary.pair_inverse
+#print axioms Dictionary.pair_cost
+#print axioms Dictionary.pair_alphabet
+#print axioms Dictionary.scatter
+#print axioms Dictionary.chart_literals
+#print axioms Dictionary.binding_cost
+#print axioms Dictionary.binding_alphabet
+#print axioms Dictionary.binding_inverse
+#print axioms Dictionary.separation
+#print axioms Dictionary.family_exists
