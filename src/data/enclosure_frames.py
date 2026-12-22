@@ -9,6 +9,7 @@ canonical frames. File byte order, when observable, belongs in the chart.
 """
 from __future__ import annotations
 
+from functools import lru_cache
 from struct import Struct
 from typing import NamedTuple
 
@@ -91,6 +92,7 @@ def read_spans(lines):
         yield Span(role,int(first),int(stop),tuple(map(int,parents)))
 
 
+@lru_cache(maxsize=1024)
 def _span_root(role,extent,ordinal,requires):
     return Product(role,(Axis.fixed("byte",extent),),1,("value",),(127,128),
                    instance=ordinal,requires=requires,encoding="octet")

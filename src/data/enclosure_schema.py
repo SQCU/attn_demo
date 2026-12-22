@@ -75,6 +75,34 @@ def _write_axes(out,axes,previous):
             out += _series(tuple(x+1 for x in a.links))
 
 
+@lru_cache(maxsize=1024)
+def _root_edit(i,p,q):
+    """One declaration transition. Its key includes the actual predecessor."""
+    out = bytearray()
+    changed = _mask(p.family!=q.family,p.instance!=i,p.requires!=q.requires,
+                    (p.encoding,p.bounds)!=(q.encoding,q.bounds),p.channels!=q.channels,
+                    p.components!=q.components,p.temporal!=q.temporal,p.axes!=q.axes)
+    if changed&1:
+        out += _text(p.family)
+    if changed&2:
+        out += unsigned(p.instance)
+    if changed&4:
+        out += _series(tuple(i-j for j in p.requires))
+    if changed&8:
+        out += _text(p.encoding)+unsigned(p.bounds[0])+unsigned(p.bounds[1])
+    if changed&16:
+        out += unsigned(p.channels)
+    if changed&32:
+        out += unsigned(len(p.components))
+        for c in p.components:
+            out += _text(c)
+    if changed&64:
+        out += unsigned(p.temporal)
+    if changed&128:
+        _write_axes(out,p.axes,q.axes)
+    return changed,bytes(out)
+
+
 @lru_cache(maxsize=128)
 def declaration(roots):
     """Carry adjacent declaration fields. No external defaults or learned table."""
@@ -83,28 +111,9 @@ def declaration(roots):
     out = bytearray()
     q = _EMPTY
     for i,p in enumerate(roots):
-        changed = _mask(p.family!=q.family,p.instance!=i,p.requires!=q.requires,
-                        (p.encoding,p.bounds)!=(q.encoding,q.bounds),p.channels!=q.channels,
-                        p.components!=q.components,p.temporal!=q.temporal,p.axes!=q.axes)
-        masks.append(changed)
-        if changed&1:
-            out += _text(p.family)
-        if changed&2:
-            out += unsigned(p.instance)
-        if changed&4:
-            out += _series(tuple(i-j for j in p.requires))
-        if changed&8:
-            out += _text(p.encoding)+unsigned(p.bounds[0])+unsigned(p.bounds[1])
-        if changed&16:
-            out += unsigned(p.channels)
-        if changed&32:
-            out += unsigned(len(p.components))
-            for c in p.components:
-                out += _text(c)
-        if changed&64:
-            out += unsigned(p.temporal)
-        if changed&128:
-            _write_axes(out,p.axes,q.axes)
+        mask,body = _root_edit(i,p,q)
+        masks.append(mask)
+        out += body
         q = p
     return unsigned(len(roots))+masks+out
 

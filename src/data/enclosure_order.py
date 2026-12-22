@@ -323,36 +323,50 @@ class Order(NamedTuple):
         raise ValueError("no such coefficient in the declared product")
 
 
+@lru_cache(maxsize=1024)
+def _root_sections(p,ordinal,base):
+    """Local shells depend on the product and its resolved entry depth."""
+    sections = []
+    if not p.axes or not 0<=p.temporal<=len(p.axes):
+        raise ValueError("invalid temporal or total support rank")
+    if p.channels<=0 or not p.components or len(set(p.components))!=len(p.components):
+        raise ValueError("missing or duplicated lanes")
+    if len(set(a.name for a in p.axes))!=len(p.axes):
+        raise ValueError("duplicate coordinate name")
+    positive,negative = p.bounds
+    if not (0<=positive<1<<63 and 0<=negative<=1<<63):
+        raise ValueError("value outside the signed 64-bit domain")
+    if (p.encoding not in ("signed","observed","octet") or
+        (p.encoding=="octet" and p.bounds!=(127,128)) or
+        (p.encoding=="signed" and not positive+negative)):
+        raise ValueError("inconsistent scalar declaration")
+    for a in p.axes:
+        a.validate()
+    first = tuple(a.first for a in p.axes)
+    previous = first
+    for d in range(p.levels):
+        end = tuple(a.end(d) for a in p.axes)
+        if end!=previous and all(a<b for a,b in zip(first,end)):
+            sections.append(Section(base+d,ordinal,p,first,end,previous,d))
+        previous = end
+    return tuple(sections)
+
+
+@lru_cache(maxsize=1024)
+def _requires(ordinal,indices):
+    if tuple(sorted(set(indices)))!=indices or any(i<0 or i>=ordinal for i in indices):
+        raise ValueError("prerequisites must be increasing, earlier root ordinals")
+    return indices
+
+
 @lru_cache(maxsize=128)
 def order(roots):
     """Stable root order is the order of the source declaration."""
     sections,levels = [],[]
     for ordinal,p in enumerate(roots):
-        if not p.axes or not 0<=p.temporal<=len(p.axes):
-            raise ValueError("invalid temporal or total support rank")
-        if p.channels<=0 or not p.components or len(set(p.components))!=len(p.components):
-            raise ValueError("missing or duplicated lanes")
-        if len(set(a.name for a in p.axes))!=len(p.axes):
-            raise ValueError("duplicate coordinate name")
-        positive,negative = p.bounds
-        if not (0<=positive<1<<63 and 0<=negative<=1<<63):
-            raise ValueError("value outside the signed 64-bit domain")
-        if (p.encoding not in ("signed","observed","octet") or
-            (p.encoding=="octet" and p.bounds!=(127,128)) or
-            (p.encoding=="signed" and not positive+negative)):
-            raise ValueError("inconsistent scalar declaration")
-        if tuple(sorted(set(p.requires)))!=p.requires or any(i<0 or i>=ordinal for i in p.requires):
-            raise ValueError("prerequisites must be increasing, earlier root ordinals")
-        for a in p.axes:
-            a.validate()
-        base = 1+max((levels[i] for i in p.requires),default=-1)
-        first = tuple(a.first for a in p.axes)
-        previous = first
-        for d in range(p.levels):
-            end = tuple(a.end(d) for a in p.axes)
-            if end!=previous and all(a<b for a,b in zip(first,end)):
-                sections.append(Section(base+d,ordinal,p,first,end,previous,d))
-            previous = end
+        parents = _requires(ordinal,p.requires)
+        base = 1+max((levels[i] for i in parents),default=-1)
+        sections.extend(_root_sections(p,ordinal,base))
         levels.append(sections[-1].depth)
     sections.sort(key=lambda s:(s.depth,s.ordinal))
     return Order(roots,tuple(sections))
