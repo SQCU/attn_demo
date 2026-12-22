@@ -114,7 +114,7 @@ struct Prefetch::Impl {
          pages(r.count/p.contexts+(r.count%p.contexts!=0)),
          control(p,r,s.workers(),population),ring(p.maximum),
          storage(p.maximum*p.contexts*stride(r.targets)),locations(p.maximum*p.contexts),
-         nodes(locations.size()),table(std::bit_ceil(2*nodes.size())),fifo(nodes.size()),
+         nodes(locations.size()),table(p.combine ? std::bit_ceil(2*nodes.size()) : 0),fifo(nodes.size()),
          lanes(p.slots),required(p.prime),demand(p.targets_per_second) {
         if (!population) throw std::invalid_argument("empty source");
         if (p.burst && p.minimum!=p.maximum)

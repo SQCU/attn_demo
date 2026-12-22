@@ -12,7 +12,7 @@ Count clock_ns() {
 }
 size_t Window::offset(size_t length) const {
     const auto n=window.size()/2;
-    if (n>=length || stride(n)!=window.size())
+    if (!n || n>=length || stride(n)!=window.size())
         throw std::invalid_argument("need a complete shifted window of short IDs");
     const size_t first=begin ? begin-1 : choose(seed,length-n);
     if (first>=length-n) throw std::invalid_argument("window outside publication");
@@ -142,6 +142,7 @@ struct Worker {
         const auto length=jobs.total/sizeof(Word);
         const auto n=r.draw.window.size()/2;
         const bool whole=r.keep && r.draw.window.empty();
+        const size_t first=whole ? 0 : r.draw.offset(length);
 
         // Only audits and consumers of successive windows need all IDs.
         // The random-window route writes the intersection after the sealed
@@ -172,7 +173,7 @@ struct Worker {
         // Demand every next ID once, including the ragged last interval.
         // Consume both payloads and addresses with a streaming checksum.
         // The independent audit computes its checksum on the complete tape.
-        if (obs && slot.route==Route::drain) {
+        if (obs && slot.route==Route::drain && !whole) {
             auto crc=[](uint32_t prior,const Word* w,size_t count) {
                 return uint32_t(crc32_z(prior,reinterpret_cast<const Bytef*>(w),count*sizeof(Word)));
             };
@@ -186,10 +187,9 @@ struct Worker {
                 obs->recovered+=width;
             }
         }
-        size_t first=0,targets=0,selected=0;
+        size_t targets=0,selected=0;
         if (!whole) for (const Window* draw=&r.draw;draw;draw=draw->next) {
-            auto start=draw->offset(length);
-            if (!targets) first=start;
+            auto start=draw==&r.draw ? first : draw->offset(length);
             if (!keep) gather(jobs,start,draw->window);
             selected+=keep ? tape.read(start,draw->window) : tape.describe(start,draw->window);
             targets+=draw->window.size()/2;
