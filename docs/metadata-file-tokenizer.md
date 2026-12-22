@@ -1,34 +1,36 @@
 # A byte stream for explicitly declared closures
 
-[Q23, verbatim](metadata-access-SPEC.md#q23--the-byte-contract) · [Review checklist](metadata-canonicalization-checklist.md) · [Measured byte sequences](../reports/2026-12-21-closure-bytes.md) · [Interactive records](../cmux-assets/main/closure-atlas/bytes/index.html)
+[Q23, verbatim](metadata-access-SPEC.md#q23--the-byte-contract) · [Review checklist](metadata-canonicalization-checklist.md) · [Validation](../reports/2026-12-21-cl3.md) · [Move the cut](../cmux-assets/main/closure-atlas/cl3/index.html)
 
-**A publication tells the receiver what exists before supplying what it
-contains.** This applies twice. Give the support of metadata edits before
-the edited octets. Use the resulting declaration to give the support of
-the body before any body values. On the wire a token is one ordinary
-octet. Concatenating the tokens reproduces the wire exactly.
+**A receiver first learns which facts occur in a scope. It then learns
+their values.** Publish the locations of metadata edits before their XOR
+octets. Decode the resulting declaration. For each promised body view,
+publish its placements before its values. A token is one ordinary wire
+octet. Bind any forced answer and execute its continuation without adding
+a token. A single byte can consequently commit several values.
 
 ```text
-source bytes → source parser → explicit header, closure and sparse rows
-                                      ↓
-                             canonical byte writer
-                                      ↓
-           metadata support | metadata values | body support | body values
-                                      ↓
-                               byte reader
-                                      ↓
-         same declaration and rows → optional source synthesis or lookup
+source bytes → source parser → declared chart, fields and sparse rows
+                                           ↓
+             metadata placement | XOR | (placement | values)*
+                                           ↓
+                     same chart, fields and sparse rows
+                                           ↓
+                  optional source inverse or projection
 ```
 
-CL2 supersedes the Morton ordering and joint gap/value spellings for this
-task. [The old implementation note](metadata-file-tokenizer-history.md)
-and [old viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
-are pinned to `4d96daa1`. The continuous model's patch order and saved
-archives are separate interfaces.
+CL3 defaults to one placement pass per joint refinement level in a
+publication. A caller can instead declare one pass for the whole
+publication. The [CL2 record](../reports/2026-12-21-closure-bytes.md)
+is pinned to the older grammar. The [prior file proposal](metadata-file-tokenizer-history.md)
+and [prior viewer](../cmux-assets/main/closure-atlas/frontiers/index.html)
+are historical. The continuous model's patch order has its own contract.
 
 ## One declaration and one order
 
-The source supplies `Description(kind, layout, fields, roots, payload, part)`.
+The source supplies `Description(kind, layout, fields, roots, payload, part, disclosure)`.
+The last two arguments default to `None` and `"staged"`. The grouping is
+public. Choose it before examining private occupancy.
 The first three items preserve the literal source label and two ordered
 vectors of header fields. A field can be a byte string or a declared
 `SparseBytes(extent, bindings)`. The latter stores only nonzero signed
@@ -97,109 +99,160 @@ at most 64 bits. `blob` is `U(byte length)` followed by those bytes.
 
 ```text
 source stream  = frame* EOF
-frame          = u64(header size) u64(body size) header body
+frame          = u64(header size + whole·2^63) u64(body size) header body
 header         = field*                          up to header size
 field          = blob | U(2^63 + extent) U(n) (u64(site) i64(octet))^n
 body           = group*                          up to body size
 group          = u64(section) u64(n) (u64(site) i64(value))^n
 ```
 
-The top length bit distinguishes indexed metadata. Each nonempty body
+In the **frame** length, `whole=0` requests staged disclosure and `whole=1`
+requests whole support. Original unflagged frames use staged disclosure.
+In a **field** length bit 63 distinguishes indexed metadata. Each nonempty body
 section has one group with $n>0$. Group ordinals are local to the given
 interval. Physical group and pair order are free. The inverse emits
 ascending groups and ascending sites. Repeated assignments to one site
 are invalid. If an external permutation is observable, its inverse
 belongs in the source header or address declaration.
 
-**Canonical wire.** These are the bytes of `serialize_many`. The three
-initial bytes `43 4c 02` identify the grammar. They occur once. A standalone
-`serialize(doc)` contains the magic and one record, with its extent fixed
-by that record. A stream adds a separate close byte. No total count, future
-value width, model vocabulary, input-only start or hidden alignment is used.
+**Canonical wire.** The public format identifier `43 4c 03` occurs once.
+`serialize(doc)` writes that identifier and one record. A stream written
+by `serialize_many` adds a separate close. Record boundaries follow from
+the fields. There is no advance body length, total release count, padding
+or learned vocabulary. The sizes on **source frames** stay off this wire.
 
 ```text
-stream      = 43 4c 02 record* 00
-record      = 01 U(field count)
-              support(changed header field ordinals)
-              [ U(typed extent) support(changed octets) ] for changed fields
-              [ nonzero XOR octets ] in the above order
-              support(occupied section ordinals)
-              [ support(occupied sites) ] for occupied sections
-              [ value ] for those sites in the above order
+stream     = 43 4c 03 record* 00
+record     = schedule B(field count)
+             support(changed field ordinals)
+             [ B(typed extent) support(changed octets) ] per changed field
+             [ nonzero XOR octets ] in placement order
+             stage* according to the declared schedule
+schedule   = 02 staged | 01 whole
+stage      = placement [ value ] per occupied site in placement order
+placement  = support(sites)                                  if staged and one section
+           | support(occupied sections) [ support(sites) ]   otherwise
 ```
 
-Use the same typed extent convention as the source frames. The previous
-header is the shared prior, initially empty. Truncate or extend the field
-vector to its declared count. A changed field inherits the overlapping
-prior bytes of its own type, with a zero prior for an extension. Its length
-can change without emitting an octet. Reverting a byte to zero against
-a nonzero prior is an XOR exception. A repeated header with fewer than
-128 fields needs only `01 count 00`. No carried body row is silently
-inherited from the preceding record.
+The previous header is the shared prior, initially empty. Truncate or
+extend the field vector to its new count. A field inherits overlapping
+prior octets of the same storage type, with a zero prior for an extension
+or a type change. Reverting an inherited nonzero octet to zero takes an
+XOR exception. A new length can require zero edits. A repeated six-field
+header uses `02 06 00` under staged disclosure. Body rows have the
+defaults in the current declaration, independent of the preceding body.
 
 The field vector is `UTF8(kind), chart, U(layout count), interval,
-*layout, *fields`. Empty interval bytes mean an independent whole
-observation. Otherwise they are `blob(key) U(first section) U(stop section)`.
-The key is nonempty. The header itself tells the reader which source
-fields must be read before it can place body sites. No kind switch is
-in this grammar.
+*layout, *fields`. An empty interval means a standalone observation.
+Otherwise the field is `blob(key) U(first section) U(stop section)`,
+with a nonempty key. The first four fields are ordinary byte strings.
+The grammar of the chart and interval still uses `U` inside those
+strings. The envelope does not reinterpret their contents as more
+wire-level choices.
+
+**Grouping.** Under `staged` each maximal consecutive group of equal
+`Section.depth` in the published interval forms a stage. All component
+roots at that level share the placement pass. One publicly named section
+can signal absence with its site count. For multiple sections the occupied
+section list uses ordinals relative to the stage start. Under `whole` the
+entire published interval forms one group with an outer occupied-section
+list. Every selected section then has at least one site. An empty chart
+has one empty pass and no body bytes.
+
+### Bounded integers
+
+`B` uses the low digits of minimal unsigned base 128 in a public inclusive
+residual interval $[L,H]$. Start with the domain below. If $L=H$, bind
+that integer without reading or writing anything. If $L>H$, the path
+is impossible. Otherwise a final digit $d<128$ is legal exactly when
+$L\le d\le H$. A continuation byte $128+d$ denotes $d+128q$ with $q>0$.
+The remaining quotient has the bounds
+
+$$
+L'=\max(1,\lceil(L-d)/128\rceil),\qquad H'=\lfloor(H-d)/128\rfloor.
+$$
+
+Reject the byte if the quotient interval is empty. Otherwise repeat the
+same step on that interval, including singleton elimination. Never inspect
+the next field to finish this one. In $[0,128]$ the integer 128 ends at
+`80`. In $[0,256]$ that same byte leaves the live choices `01` and `02`.
+In $[1,2]$ it is impossible. The [common cursor](../src/data/enclosure_cursor.h)
+stores two bounds, a partial answer and a shift. It never enumerates
+the possible integers. See the [proof for one field](../formal/closure/Bounded.lean)
+and [composition for dependent questions](../formal/closure/Composition.lean).
+
+| Question | Initial bounds |
+|---|---|
+| Number of fields | $4$ to $2^{64}-1$ |
+| Typed extent at ordinal $j$ | Upper bound $2^{63}-1$ for $j<4$, otherwise $2^{64}-1$. Lower bound 1 for a zero prior tag or $j=1,2$, otherwise 0 |
+| Exception count in a domain of size $N$ | $L$ to $N$, with $L$ below |
+| Gap | 0 to the available slack |
+| Run length minus one | 0 to the remaining live count minus one when there is a choice |
+| Value rank | 0 to the declared alphabet size minus one |
+
+The fixed signature, version, publication/close tag, nonzero XOR and raw
+octets are literal bytes. The full tag of an indexed field is $2^{63}$
+plus its extent. The first four strings, the chart and any source-specific
+syntax must still be valid. In particular, interval viability on a header
+digit alone cannot certify a valid UTF-8 name or a consistent chart.
 
 ### The four uses of support
 
-[One native operation](../src/data/enclosure_changes.h) describes a subset
-of $[0,N)$ at all four occurrences of `support`. Emit nothing for $N=0$.
-Otherwise emit `U(K)` for its cardinality. Carry `next=0` and `left=K`.
-For each maximal occupied run in order, let `free=N-next-left`.
+[One native operation](../src/data/enclosure_changes.h) describes an
+ordered subset of $[0,N)$. Start with `B(L,N,K)` for its cardinality.
+The lower bound depends on what the receiver already knows.
 
-1. When `free` is positive, write the run's gap from `next` as `U`.
-   Otherwise the gap is forced to zero.
-2. When `gap < free` and `left > 1`, write `U(run length − 1)`. Otherwise
-   all remaining live sites are forced into this run.
-3. Decrement `left` by the run length. If more remain, set `next` to the
-   run's exclusive end plus one. The mandatory unoccupied separator has
-   already been paid for.
+| Support | $L$ |
+|---|---|
+| Changed fields | 0 |
+| Edited octets of a selected field | 1 when its complete typed extent is unchanged, otherwise 0 |
+| Occupied sections in a group | 0 |
+| Occupied sites in a section | 1 if selected by the outer list, 0 if named directly by the schedule |
 
-No binary mask, dense coordinate list or token per absent site is made.
-For $r$ runs, placement uses at most $1+2r$ integers. A fully occupied
-interval costs one count, as does the empty subset of a nonempty interval.
-An unoccupied section never gets a body record. A count can repeat a
-fact already known from the enclosing support. If an occupied section
-has capacity one, `K=1` is forced, and CL2 still writes `01`. The
-[bytecode examples](../reports/2026-12-21-closure-bytes.md#can-a-canonical-stream-repeat-an-already-known-fact)
-identify the exact offsets.
+Carry `next=0` and `left=K`. For each maximal occupied run in order,
+let `free=N-next-left`.
+
+1. Write the gap from `next` using `B(0, free, gap)`.
+2. If `gap < free` and `left > 1`, write `B(0, left-1, run length − 1)`.
+   Otherwise the entire remaining count falls in this run.
+3. Decrease `left` by the run length. If more remain, set `next` to the
+   exclusive end plus one. The mandatory separator is already accounted for.
+
+There are at most $1+2r$ integer questions for $r$ runs. No binary mask
+or entry per absent site is made. The selected singleton's count is
+silent. An optional singleton still requires `00` or `01`. For a
+[one-byte field changing from V to W](../cmux-assets/main/closure-atlas/cl3/metadata.tsv),
+the second header after its schedule tag is `06 01 04 01 | 01`.
+The final `01` is the XOR. A second copy of the count would have repeated
+a known fact.
 
 ### Values
 
-A `signed` site uses the rank of its value in `+1, −1, +2, −2, …` with
-alternatives outside the declared positive and negative bounds removed.
-Write that rank as `U`. An `observed` site admits a measured zero first and
-shifts the remaining ranks by one. If only one alternative is legal, its
-value needs no bytes. An `octet` site is a nonzero signed byte written
-verbatim. Literal zero octets are recovered by the address and extent.
-A byte `00` can be a perfectly informative rank. It is never needed to
-fill an unoccupied address.
+A `signed` site uses the zero-based rank of its value in
+`+1, −1, +2, −2, …` with alternatives outside its asymmetric bounds
+removed. An `observed` site admits a measured zero first. Write the
+rank as `B`. A one-element alphabet commits the value on placement
+without a digit. An `octet` site is a nonzero signed byte written verbatim.
+An absent position in that byte relation has its declared default.
+The byte `00` may be an informative gap, count or value rank.
 
-[The annotated 105-byte example](../cmux-assets/main/closure-atlas/bytes/records/meter.txt)
+[The annotated CL3 meter](../cmux-assets/main/closure-atlas/cl3/meters/meter.txt)
 declares one billion metadata addresses and one billion reading sites.
-The four occupied readings are $(0,3),(1,-1),(5,-2),(6,1)$.
+Its four occupied readings are $(0,3),(1,-1),(5,-2),(6,1)$.
 
 | Byte interval | Information then available |
 |---|---|
-| $[0,34)$ | Header edit support, including metadata sites 3 and 999,999,999 |
-| $[34,95)$ | Header XOR values and the complete domain declaration |
-| $[95,101)$ | `01 04 00 01 02 01` gives section 0, four sites, runs $[0,2)$ and $[5,7)$ |
-| $[101,105)$ | `04 01 03 00` gives the four values in that order |
+| $[0,33)$ | Metadata support, including indexed sites 3 and 999,999,999 |
+| $[33,94)$ | XOR values and complete declaration |
+| $[94,99)$ | `04 00 01 02 01` places runs $[0,2)$ and $[5,7)$ |
+| $[99,103)$ | `04 01 03 00` gives the four values |
 
-A second version changes the first reading to 240,000. Its 107 bytes agree
-through byte offset 101 exclusive. Reversing the input pairs changes no byte.
-Removing a site changes the support. Silence before its list has finished
-makes no assertion about the missing data.
-
-The [physical source frames](../cmux-assets/main/closure-atlas/bytes/publication/replay.txt)
-reverse the indexed header pairs as well as body pairs. Another pair uses an
-identical 97-byte `observed` header. An empty body support costs `00`.
-Recording zero at site 5 costs `01 01 05 00`. Three of those bytes
-establish placement. The last one chooses the value.
+[Reversing the input pairs](../cmux-assets/main/closure-atlas/cl3/meters/records.tsv)
+leaves the spelling unchanged. Changing the first value to 240,000
+preserves the prefix through byte 99 exclusive. On the `observed`
+chart a measurement of zero at site 5 has body `01 05 00`. Absence
+everywhere would have body `00`. A pause before the last rank leaves
+that measurement unresolved.
 
 ### Declaration encoding
 
@@ -226,48 +279,65 @@ or its public prior.
 
 ## Canonicality and continuation
 
-The [checked laws and native examples](../reports/2026-12-21-closure-laws.md)
-specify the domain of each claim below. A valid completion preserves all
-earlier bytes on replay. A pending question alone cannot guarantee that
-such a completion exists. The [normal form derivation](../reports/2026-12-21-closure-normal-forms.md)
-shows how a changed grammar could infer entailed counts, exclude dead
-prefixes and withhold later occupancy. CL2 retains its existing spelling.
-
-For a fixed source equivalence, declaration, named grouping and prior,
-maximal runs and the forced-step rule give exactly one sequence of supports.
-Each remaining value has a unique spelling. Induction on changed fields,
-then sections, then publications proves uniqueness and the round trip
+Fix a public state $\Gamma$ including the grammar, prior, chart,
+arrival groups, schedule, tie breaks and promised observations. Let
+$C$ normalize physical presentation, $E$ encode and $D$ decode. For
+legal normalized CL3 documents $x$, an arbitrary following tape $r$
+and an admitted CL3 word $w$ the two directions are
 
 $$
-D(E(F))=C(F),\qquad E(D(W))=W
+D_\Gamma(E_\Gamma(x)\Vert r)=(x,r),\qquad
+D_\Gamma(w)=(x,r)\ \Longrightarrow\ w=E_\Gamma(x)\Vert r.
 $$
 
-for valid source frames $F$ and canonical streams $W$. $C$ sorts the
-unobservable physical permutations. Canonical input frames round-trip
-literally. The inverse of a projected source is the stated projection.
-These claims do not make independent refits of different windows commute.
+On source frames the recovered presentation is $C(x)$. Thus physical
+permutations of independent pairs converge while distinct declared
+observations stay distinct. For any valid completion, replay preserves
+every earlier byte, even a prefix ending inside an integer. The
+[composition theorem](../formal/closure/Composition.lean) proves this
+for live finite question programs. The [native evidence](../reports/2026-12-21-cl3.md)
+checks the implementation separately. CL2 imports carry `"whole"` and
+re-encode as CL3. Preserving the original CL2 file requires retaining
+its own bytes.
 
-A `ReleaseWriter` appends the record for the newly released facts. Its
-`ReleaseReader` accepts arbitrary transport fragments, including a cut
-inside a varint. Only complete publications advance the inherited header.
-A complete release exposes all support before any of its values. A
-single-release coarse value cut therefore already discloses the finer
-support. Use separate `Part` intervals when those decisions should themselves
-remain in the future. Active keys can interleave. Within a key intervals
-start at zero and extend the known prefix exactly, with an unchanged
-declaration. A stream can close only when all named observations finish.
+For exact disclosure of $U_d$, the observation through level $d$, the
+complete visible prefix $P_d$ must satisfy
 
-`Assembly.publish` returns the lower set received so far. Rendering a
-baseline is an explicit choice to fill still-unsupplied detail for display.
-`assemble` yields completed objects. The renderer never receives a
-partially read integer. Arbitrary overlapping revisions need the parser to
-supply a new version or a canonical ownership decision.
+$$
+P_d(x)=P_d(y)\quad\Longleftrightarrow\quad U_d(x)=U_d(y).
+$$
 
-Several levels may share a physical cut when placement entails their
-values. The [port presence example](../reports/2026-12-21-closure-laws.md#a-cut-can-have-more-than-one-meaning)
-has three views at one offset. Pass a level to the projection when the
-receiver may know more. Use separate publications when later support
-must remain undisclosed.
+Under `staged` and the fixed public declaration the first $d$ levels
+can be parsed independently of any later choices. Repeating the same
+observations yields the same bytes through that cut. Include the header,
+external lengths, timing and all other available side information in a
+source-level claim. A header that reports private future occupancy can
+defeat the property even with a correct staged body.
+
+With `whole`, projection through an earlier level remains available.
+Independent finer placements can already be known. In the
+[seven-port language](../cmux-assets/main/closure-atlas/cl3/partitions.tsv)
+the two possible root observations give two staged prefixes and 128
+whole-support prefixes at the first level. Readability alone would miss
+that difference. Logical cuts can coincide if every fact between them
+is forced. Use a view index for a projection within a disclosed group.
+
+### Three boundaries
+
+* **Acquisition.** An analysis can fit all available samples together.
+  A subsequent release may use a different chart from a single joint
+  fit. Neither commutation of fits nor one token per sample is assumed.
+* **Publication.** `ReleaseWriter.publish` commits an observation or
+  `Part`. Within its interval the schedule still determines the groups.
+  Named intervals start at zero and continue from the previous stop
+  without a gap, overlap or chart change. Independent keys can interleave.
+  Only complete records advance the inherited header. Close is possible
+  once every active key has finished.
+* **Transport.** `ReleaseReader.read` accepts arbitrary fragments. A
+  pause inside a field has no semantic effect. `Assembly.publish` gives
+  the visible prefix for a key. `assemble` yields finished observations.
+  `baseline()` explicitly fills unresolved sections for a display. The
+  live reader itself keeps pending support distinct from an empty set.
 
 ## Live lookup without the tape
 
@@ -277,6 +347,24 @@ is the actual preceding suffix, up to three octets without padding.
 cursor that consumes the next byte. Accessing it on a fresh reader starts
 the read. It returns `None` at the end of the current record. On a live
 stream inspect `stream.current.question` for the next record while open.
+
+`reader.next_bytes` is the set of viable next octets of this primitive.
+It is empty at a completed record. It is exact for the free sparse body
+under a valid chart. A source adapter may impose additional restrictions,
+for example a valid guest opcode or an allowed parent relationship.
+Those restrictions and header syntax need their own continuation language.
+The compact bounds are used directly in the hot path. The cursor enumerates
+octets only when an observer asks for this property.
+
+`reader.stages` includes every group whose placements are public. Each
+`Stage(first,stop,start,support_end,end)` records half-open section and
+byte ranges relative to this publication. `end` stays `None` until the
+values commit. `support_end` on the reader names the first group only.
+Use `known_sections` for the extent visible to `runs` and `support_counts`.
+`value_spans()` iterates committed section intervals without placement bytes.
+The default release reader discards its input tape. For an observer that
+needs the exact received digits, `ReleaseReader(retain=True)` lets a saved
+reference to the current cursor expose that publication's `wire`.
 
 | Scope | Operation | Owner and anchor available so far |
 |---|---|---|
@@ -293,8 +381,8 @@ run start. `digit` counts bytes already taken within this integer. Missing
 ordinals are `None`. For a value, `reader.header.sections[q.owner]`
 resolves a record-local ordinal through the declared interval to its
 original product. Its `context(q.anchor)` is available before reading
-the rank. The [two prefix traces](../cmux-assets/main/closure-atlas/bytes/steps.tsv)
-give every question before and after the first differing byte. These
+the rank. The [prefix traces](../cmux-assets/main/closure-atlas/cl3/suspensions.tsv)
+give the question and number of choices at each byte. These
 diagnostic names are derived from the prefix and never enter the wire.
 
 At each committed value the [observer](../src/data/enclosure_neighborhoods.py)
@@ -309,58 +397,83 @@ reusable. The safe ordinary prefix ends at the first different byte.
 
 ## Use the reader
 
+From a checkout on a worker with Python headers and C++20, build the
+core. The binding uses pybind11 headers, including those supplied by
+Torch when present. After the build, the general byte reader runs with
+standard Python and the core extension alone.
+
 ```sh
 work=$(mktemp -d)
 export PY=python3
 sh tools/build_enclosure.sh "$work/core" --core
 export PYTHONPATH="$work/core:$PWD"
-root=cmux-assets/main/closure-atlas/bytes/records
-"$PY" -S -m tools.enclosure unpack "$root/mixed.cl" "$work/decoded.frames"
-"$PY" -S -m tools.enclosure pack "$work/decoded.frames" "$work/again.cl"
-cmp "$root/mixed.cl" "$work/again.cl"
-"$PY" -S -m tools.enclosure inspect "$root/meter.cl" --keys
-head -c 101 "$root/meter.cl" | "$PY" -S -m tools.enclosure prefix -
-head -c 103 "$root/changed.cl" | "$PY" -S -m tools.enclosure prefix -
+root=cmux-assets/main/closure-atlas
+"$PY" -S -m tools.enclosure pack "$root/bytes/records/mixed.frames" "$work/mixed.cl"
+"$PY" -S -m tools.enclosure unpack "$work/mixed.cl" "$work/returned.frames"
+cmp "$root/bytes/records/mixed.frames" "$work/returned.frames"
+"$PY" -S -m tools.enclosure pack "$work/returned.frames" "$work/again.cl"
+cmp "$work/mixed.cl" "$work/again.cl"
+"$PY" -S -m tools.enclosure inspect "$root/cl3/meters/meter.cl" --keys
+head -c 69 "$root/cl3/presence-31-staged.cl" | "$PY" -S -m tools.enclosure prefix -
+head -c 75 "$root/cl3/implicit-whole.cl" | "$PY" -S -m tools.enclosure prefix -
 ```
 
-The core build needs a C++20 compiler, Python headers and pybind11 headers.
-The general reader runs with standard Python and the core extension alone.
-Omit `--core` to build the separate JPEG adapter. Source-specific sampled
-field analysis and synthesis use the existing tensor transforms. These do
-not participate in the canonical byte grammar.
+The first prefix has two committed levels and asks for a count from
+zero to four. The second prefix has already selected three occupied
+sections. It skips the singleton root count, so the next question is
+the site count for section 1 with choices `01` and `02`.
 
-The [reproduction](../reports/2026-12-21-closure-bytes.md#how-to-reproduce-the-observations)
-also shows how to provide an independently parsed span table. The [MP4
-sample ranges](../cmux-assets/main/closure-atlas/bytes/01/track/spans.tsv)
-and [LLVM spans](../cmux-assets/main/closure-atlas/bytes/llvm/spans.tsv)
-use exactly the same format. A receiver can recover the original
-physical order with `decode --spans` and the standalone publication alone.
+For source bytes, omit `--core` to build the JPEG adapter too.
+Sampled-field analysis and synthesis use the existing tensor transforms.
+All source-specific parsing, synthesis and span definitions stay outside
+the common writer. The CLI accepts `encode KIND SOURCE OUTPUT` with
+`--disclosure staged` or `--disclosure whole` and the source parameters.
+`decode INPUT OUTPUT` applies the corresponding inverse.
 
 ```python
 from src.data.header import (
     Assembly, ReleaseReader, ReleaseWriter, analyze_file, decode_tokens,
-    detokenize, file_prefix, file_reader, parse_spans, restore_spans, serialize,
+    detokenize, file_prefix, file_reader, serialize, tokenize,
 )
 
-doc = analyze_file(jpeg_bytes, "jpeg")
-record = doc.encode()
-wire = record.wire
-support = file_reader().read(wire[:record.support_end])
-occupied = support.runs(0)
-pending = support.question
-counts = support.support_counts(0)
+wire = tokenize(jpeg_bytes, "jpeg")
 original = detokenize(wire)
+pcm_wire = tokenize(raw_pcm, "pcm", bits=16, channels=2, rate=48000)
+restored_pcm = detokenize(pcm_wire)
+ir_wire = tokenize(assembly_dump, "llvm-ir", spans=declared_spans)
+same_dump = detokenize(ir_wire, spans=True)
 
-ir = parse_spans(assembly_dump, "llvm-ir", declared_spans)
-same_dump = restore_spans(decode_tokens(serialize(ir)))
-
-tx, rx, view = ReleaseWriter(), ReleaseReader(), Assembly()
-for first, stop in released_sections:
-    part = doc.interval(b"photo", first, stop)
-    received, = rx.read(tx.publish(part).wire)
-    prefix = view.publish(received)
-    coarse = prefix.baseline()
-list(rx.read(tx.finish().wire))
+doc = analyze_file(jpeg_bytes, "jpeg")
+tx = doc.encode()
+first = tx.stages[0]
+rx = file_reader().read(tx.wire[:first.support_end])
+occupied = rx.runs(first.first)
+pending = rx.question, rx.next_bytes
+rx.read(tx.wire[first.support_end:first.end])
+outer = file_prefix(rx)
+recovered = rx.read(tx.wire[first.end:]).complete()
+replayed = serialize(recovered)
 ```
 
-[Reproduction commands, byte ledgers and measured limitations](../reports/2026-12-21-closure-bytes.md)
+`decode_tokens` returns the declared description. The exact wire inverse
+re-encodes that description. Rendering a projection and independently
+analyzing its samples can yield new coefficients. A span source supplies
+its ordered semantic partitions at parse time. `--spans FILE` on encode
+and `--spans` on decode select the physical permutation inverse. See the
+[MP4 sample ranges](../cmux-assets/main/closure-atlas/bytes/01/track/spans.tsv)
+and [LLVM ranges](../cmux-assets/main/closure-atlas/bytes/llvm/spans.tsv).
+
+A release transports only the new interval. This example publishes the
+same chart by joint level. A transport fragment can end at any digit.
+
+```python
+writer, receiver, assembly = ReleaseWriter(), ReleaseReader(), Assembly()
+for stage in tx.stages:
+    part = doc.interval(b"photo", stage.first, stage.stop)
+    chunk = writer.publish(part).wire
+    received, = receiver.read(chunk)
+    visible = assembly.publish(received)
+list(receiver.read(writer.finish().wire))
+```
+
+[Validation cases, proof scope and replay commands](../reports/2026-12-21-cl3.md)
