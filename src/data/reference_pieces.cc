@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -301,21 +302,38 @@ PYBIND11_MODULE(_reference_pieces,m) {
             py::gil_scoped_release unlock;
             a.read(data,nullptr);
         })
-        .def("profile",[](Actions& a,py::buffer ids,bool full) {
+        .def("profile",[](Actions& a,py::buffer ids,bool full,bool overlap) -> py::tuple {
             auto buffer=ids.request();
             auto data=id_view(buffer);
-            py::gil_scoped_release unlock;
             U forced=0,alternatives=0,peak=0;
+            U compared=0,omitted=0,extra=0;
             double bits=0;
+            std::unordered_set<const LiveRow*> seen;
             auto visit=[&](Id,const LiveRow& row){
                 forced+=row.count==1;
                 alternatives+=row.count;
                 peak=std::max<U>(peak,row.count);
                 bits+=std::log2(double(row.count));
+                if (!overlap) return;
+                // On the interior plateau every occurrence has the same
+                // predicates. Keep all boundary and periodic observations.
+                if (a.remaining>a.field.pieces.limit() && a.field.difficult.empty()
+                    && !seen.emplace(&row).second) return;
+                ++compared;
+                for (Id k=0;k<a.field.pieces.size();++k) {
+                    bool member=a.allows(k);
+                    omitted+=member && !row.has(k);
+                    extra+=!member && row.has(k);
+                }
             };
-            size_t n=full ? a.read(data,visit,true) : a.read(data,nullptr,true);
-            return std::make_tuple(n,forced,alternatives,peak,bits);
-        },py::arg("ids"),py::arg("full")=true);
+            size_t n;
+            {
+                py::gil_scoped_release unlock;
+                n=full ? a.read(data,visit,true) : a.read(data,nullptr,true);
+            }
+            if (overlap) return py::make_tuple(n,forced,alternatives,peak,bits,compared,omitted,extra);
+            return py::make_tuple(n,forced,alternatives,peak,bits);
+        },py::arg("ids"),py::arg("full")=true,py::arg("overlap")=false);
     m.def("literals",[](py::bytes x){
         auto s=bytes(x);
         vector<Id> ids(s.size());

@@ -10,7 +10,7 @@ from .ccc_rates import sources
 from .ccc_report import digest
 
 
-def profile(codec, ids, full):
+def profile(codec, ids, full, overlap=False):
     # Expansion provides the literal controls. Only the real CL3 reader knows
     # how many to take. The decision cursor receives just the declaration,
     # the preceding support and the chosen IDs in order.
@@ -18,6 +18,7 @@ def profile(codec, ids, full):
     reader = file_reader()
     i = leaves = values = forced = alternatives = peak = plans = periods = ns = 0
     bits = 0.
+    compared = omitted = extra = 0
     while reader.question is not None:
         at = reader.position
         end = reader.take(raw,at,stop_before=0)
@@ -26,7 +27,7 @@ def profile(codec, ids, full):
             break
         t = perf_counter_ns()
         leaf = codec.actions(reader)
-        n,f,a,p,b = leaf.profile(ids[i:],full)
+        n,f,a,p,b,*counts = leaf.profile(ids[i:],full,overlap)
         ns += perf_counter_ns()-t
         i += n
         values += n
@@ -37,17 +38,23 @@ def profile(codec, ids, full):
         alternatives += a
         peak = max(peak,p)
         bits += b
+        if overlap:
+            compared += counts[0]
+            omitted += counts[1]
+            extra += counts[2]
         if not leaf.complete:
             raise EOFError("action capture stopped inside an occupied value section")
     return (leaves,values,i,ns,plans,periods,
             *((forced,alternatives,peak,bits) if full else ("",)*4),
-            digest(reader.complete().render()),digest(codec.pack(reader)))
+            digest(reader.complete().render()),digest(codec.pack(reader)),
+            *((compared,omitted,extra) if overlap else ()))
 
 
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("atlas",type=Path)
     cli.add_argument("group")
+    cli.add_argument("--overlap",action="store_true")
     args = cli.parse_args()
     with (args.atlas/"ccc/pathpiece.ccv").open("rb") as f:
         codec = CCC(LeafTokenizer.load(f))
@@ -58,14 +65,15 @@ def main():
     out.writerow(("group source kind method query compile_ns states uncached "
                   "source_sha256 id_sha256 leaves value_ids total_ids cursor_ns "
                   "plans periods forced alternatives peak uniform_bits "
-                  "inverse_sha256 replay_sha256").split())
+                  "inverse_sha256 replay_sha256").split()+
+                 (["compared","omitted","extra"] if args.overlap else []))
     for src,kind,options in sources(args.atlas,args.group):
         raw = src.read_bytes()
         ids = codec.pack(analyze_file(raw,kind,**options).encode())
-        for full in (False,True):
+        for full in ((True,) if args.overlap else (False,True)):
             out.writerow((args.group,src.name,kind,codec.leaf.method,
                           "row" if full else "member",start,states,uncached,
-                          digest(raw),digest(ids),*profile(codec,ids,full)))
+                          digest(raw),digest(ids),*profile(codec,ids,full,args.overlap)))
             sys.stdout.flush()
 
 
