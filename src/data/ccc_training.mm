@@ -169,6 +169,23 @@ struct Worker {
             at=stop;
         }
         if (obs) obs->spelled=clock_ns();
+        // Demand every next ID once, including the ragged last interval.
+        // Consume both payloads and addresses with a streaming checksum.
+        // The independent audit computes its checksum on the complete tape.
+        if (obs && slot.route==Route::drain) {
+            auto crc=[](uint32_t prior,const Word* w,size_t count) {
+                return uint32_t(crc32_z(prior,reinterpret_cast<const Bytef*>(w),count*sizeof(Word)));
+            };
+            obs->ids_crc=crc(0,tape.ids.data(),1);
+            for (size_t i=0;i<length-1;i+=n) {
+                auto width=std::min(n,length-i-1);
+                auto slice=r.window.first(stride(width));
+                tape.read(i,slice);
+                obs->ids_crc=crc(obs->ids_crc,slice.data()+1,width);
+                obs->scope_crc=crc(obs->scope_crc,slice.data()+width+1,width);
+                obs->recovered+=width;
+            }
+        }
         auto selected=tape.describe(first,r.window);
         if (keep) std::copy_n(tape.ids.data()+first,n+1,r.window.data());
         if (obs) {
@@ -183,6 +200,8 @@ struct Worker {
             if (slot.route==Route::audit) {
                 // Widen only in the separate audit for comparison to
                 // the conventional immutable 32-bit receipts.
+                obs->ids_crc=uint32_t(crc32_z(0,reinterpret_cast<const Bytef*>(tape.ids.data()),
+                                              length*sizeof(Word)));
                 wide.assign(tape.ids.begin(),tape.ids.end());
                 obs->source=digest(p.data(),p.size());
                 obs->original=member.hash;

@@ -17,6 +17,8 @@ constexpr size_t stride(size_t predictions) {return 2*predictions+1;}
 struct Receipt {
     Count offered=0,loaded=0,started=0,parsed=0,canonical=0,spelled=0,selected=0,finished=0;
     Count bytes=0,wire=0,ids=0,controls=0,motion=0,motion_targets=0,first=0,targets=0;
+    Count recovered=0;
+    uint32_t ids_crc=0,scope_crc=0;
     std::string source,original,hash;
 };
 // The tape stores one run per change of inherited scope, never one
@@ -38,7 +40,7 @@ struct Request {
     Count begin=0;
     Tape* keep=nullptr;
 };
-enum class Route {audit,resident,stream,load,window};
+enum class Route {audit,resident,stream,load,window,drain};
 struct FileSet {
     std::string kind,manifest,source;
 };

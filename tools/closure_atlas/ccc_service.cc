@@ -19,6 +19,7 @@ struct Series {
     std::vector<Receipt> rows;
     Words windows;
     std::ofstream log;
+    std::vector<uint32_t> crc;
 
     Series(std::string name,std::string path,Service& pool,size_t width,size_t slots,
            size_t length,size_t omit,size_t count)
@@ -27,7 +28,7 @@ struct Series {
          rows(n),windows(n*stride(length)),log(folder+"/"+kind+"-service.tsv") {
         log<<"kind\troute\ttrial\tbatch\tlanes\tdocs\ttargets\tbytes\tids\twall_ns\tcpu_ns"
            <<"\tfirst_ns\tio_ns\tqueue_ns\tparse_ns\tcanonical_ns\tspell_ns\tselect_ns"
-           <<"\tpeak_bytes\tbatch_sha256\n";
+           <<"\tpeak_bytes\tbatch_sha256\trecovered\tcrc_match\tscope_crc_sum\n";
     }
     static Count cpu() {
         timespec ts;
@@ -67,9 +68,15 @@ struct Series {
         }
         auto wall=clock_ns()-start;
         processor=cpu()-processor;
+        Count recovered=0,agrees=0,scopes=0;
         Count bytes=0,ids=0,io=0,queue=0,parse=0,canon=0,spell=0,pick=0;
         for (size_t i=first;i<first+count;++i) {
             auto& r=rows[i];
+            if (route==Route::drain) {
+                recovered+=r.recovered;
+                agrees+=r.ids_crc==crc.at(i);
+                scopes+=r.scope_crc;
+            }
             ids+=r.ids;bytes+=r.bytes;
             io+=r.loaded-r.offered;
             if (r.started) {
@@ -85,9 +92,10 @@ struct Series {
             getrusage(RUSAGE_SELF,&usage);
             auto w=slice(first,count);
             log<<kind<<'\t'<<label<<'\t'<<trial<<'\t'<<ordinal<<'\t'<<lanes<<'\t'<<count<<'\t'
-               <<(ids?count*targets:0)<<'\t'<<bytes<<'\t'<<ids<<'\t'<<wall<<'\t'<<processor<<'\t'
+               <<(recovered?recovered:(ids?count*targets:0))<<'\t'<<bytes<<'\t'<<ids<<'\t'<<wall<<'\t'<<processor<<'\t'
                <<seen<<'\t'<<io<<'\t'<<queue<<'\t'<<parse<<'\t'<<canon<<'\t'<<spell<<'\t'<<pick<<'\t'
-               <<usage.ru_maxrss<<'\t'<<(ids ? digest(w.data(),w.size_bytes()):"")<<'\n';
+               <<usage.ru_maxrss<<'\t'<<(ids ? digest(w.data(),w.size_bytes()):"")<<'\t'
+               <<recovered<<'\t'<<agrees<<'\t'<<scopes<<'\n';
         }
     }
     void audit() {
@@ -98,6 +106,7 @@ struct Series {
         for (size_t i=0;i<n;++i) {
             auto& r=rows[i];
             auto w=slice(i);
+            crc.push_back(r.ids_crc);
             receipts<<service.name(0,i)<<'\t'<<r.bytes<<'\t'<<r.wire<<'\t'<<r.ids<<'\t'
                     <<r.controls<<'\t'<<r.motion<<'\t'<<r.first<<'\t'<<r.targets<<'\t'
                     <<r.motion_targets<<'\t'<<digest(w.data(),w.size_bytes())<<'\t'
@@ -111,8 +120,9 @@ struct Series {
         audit();
         if (!trials) return;
         measure(Route::load,"ingress",0,-1,0,n);
-        measure(Route::window,"sample",0,-1,0,n);
         for (unsigned trial=0;trial<trials;++trial) {
+            measure(Route::drain,"drain",trial,-1,0,n);
+            measure(Route::window,"sample",trial,-1,0,n);
             for (unsigned j=0;j<2;++j) {
                 bool hot=(trial+j)%2;
                 auto route=hot?Route::resident:Route::stream;
@@ -120,7 +130,7 @@ struct Series {
                 for (auto width:widths) {
                     int ordinal=0;
                     for (size_t i=warm;i+width<=n;i+=width)
-                        measure(route,hot?"ready":"fresh",trial,ordinal++,i,width);
+                        measure(hot?route:Route::window,hot?"ready":"fresh",trial,ordinal++,i,width);
                 }
                 log.flush();
             }
