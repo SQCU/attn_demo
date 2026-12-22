@@ -59,7 +59,7 @@ def phase_rows(folder):
                     return round(median(int(r[k]) for r in data)/1e6,6)
                 cores = median(int(r["cpu_ns"])/int(r["wall_ns"]) for r in data)
                 yield (kind,experiment,run,phase,len(data),duration("wall_ns"),round(cores,4),
-                       duration("first_ns"),duration("first_done_ns"),int(data[0]["batches"]),data[0]["plan"],width,"")
+                       duration("first_ns"),duration("first_done_ns"),int(data[0]["batches"]),data[0]["plan"],width,"local")
         remote = [("ingress",ingress),("forward",forward),("released",released),("round",roundtrip)]
         if width==2:
             remote.extend((p,ingress+"-phases") for p in ("parse","canonical","spell","inverse"))
