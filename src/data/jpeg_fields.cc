@@ -24,6 +24,7 @@ using Geometry = std::vector<std::pair<U,U>>;
 // MCU strip. Neither omitted coefficients nor skipped blocks are stored.
 struct InputBlocks {
   const Plane& suffix;
+  size_t bytes;
   struct Component {
     std::vector<FrequencyWriter> rows;
     void flush() {
@@ -48,7 +49,15 @@ struct InputBlocks {
     auto& input=*static_cast<InputBlocks*>(context);
     if (unsigned(c)>=input.parts.size()) input.parts.resize(c+1);
     auto& dst=input.parts[c];
-    while (dst.rows.size()<=unsigned(row)) dst.rows.emplace_back(input.suffix);
+    while (dst.rows.size()<=unsigned(row)) {
+      auto& line=dst.rows.emplace_back(input.suffix);
+      // A reserve hint for the primary stream only. Its sum depends
+      // on coded bytes, never on the declared grid or empty extent.
+      if (dst.rows.size()==1) {
+        for (unsigned j=0;j<FrequencyMap::bands;++j)
+          line.columns[j]->entries.reserve(input.bytes*(line.width[j]+4)/160);
+      }
+    }
     if (!row && dst.rows.size()>1 && !(block%pitch)) dst.flush();
     if (support) dst.rows[row].put(block,support,[&](unsigned x){return v[x];});
   }
@@ -132,7 +141,7 @@ struct Image {
 
 Image unpack(std::string_view data,const Plane& suffix) {
   Ranges markers;
-  InputBlocks input{suffix,{}};
+  InputBlocks input{suffix,data.size(),{}};
   const JPEGData jpg = parse(data,JPEG_READ_ALL,&markers,&input);
   Image img{octets(jpg.marker_order),{},{}};
   size_t m = 0, extra = 0;

@@ -31,37 +31,106 @@
 +          return;
 +        }
 +      }
-@@ -588,1 +605,1 @@
+@@ -582,0 +600,35 @@
++// One table per selected AC codebook. Resolve a prefix only when
++// the symbol and its signed magnitude both fit in the visible bits.
++// No entry consumes an end marker, a zero run or the next block.
++struct VisibleAC {
++  int16_t value;
++  uint8_t bits, run;
++};
++struct PairAC {
++  VisibleAC first, second;
++};
++static constexpr unsigned kLook = 12;
++static VisibleAC Visible(const HuffmanTableEntry* table, unsigned key, unsigned n) {
++  const unsigned peek = key << (kLook - n);
++  auto entry = table[peek >> (kLook - 8)];
++  if (!entry.bits || entry.bits > n || entry.bits > 8) return {};
++  const unsigned b = entry.value & 15;
++  if (entry.value >= 256 || !b || entry.bits + b > n || b >= kJpegDCAlphabetSize)
++    return {};
++  const unsigned tail = n - entry.bits - b;
++  const unsigned data = (key >> tail) & ((1u << b) - 1);
++  return {int16_t(HuffExtend(data, b)), uint8_t(entry.bits + b), uint8_t(entry.value >> 4)};
++}
++static void Lookahead(const HuffmanTableEntry* table, std::vector<PairAC>* dest) {
++  if (!dest->empty()) return;
++  dest->resize(1u << kLook);
++  for (unsigned key = 0; key < dest->size(); ++key) {
++    auto& pair = (*dest)[key];
++    pair.first = Visible(table, key, kLook);
++    if (pair.first.bits && pair.first.bits + 2 <= kLook) {
++      const unsigned n = kLook - pair.first.bits;
++      pair.second = Visible(table, key & ((1u << n) - 1), n);
++    }
++  }
++}
++
+@@ -588,1 +640,1 @@
 -                    coeff_t* coeffs) {
-+                    coeff_t* coeffs, uint64_t* occupied) {
-@@ -607,0 +625,1 @@
++                    coeff_t* coeffs, uint64_t* occupied, const PairAC* quick) {
+@@ -607,0 +660,1 @@
 +    *occupied = uint64_t(dc_coeff != 0);
-@@ -652,0 +671,1 @@
+@@ -626,0 +680,22 @@
++    if (quick) {
++      br->FillBitWindow();
++      const auto pair = quick[(br->val_ >> (br->bits_left_ - kLook)) & ((1u << kLook) - 1)];
++      const auto& a = pair.first;
++      if (a.bits && k + a.run <= Se) {
++        k += a.run;
++        auto j = kJPEGNaturalOrder[k];
++        coeffs[j] = a.value;
++        *occupied |= uint64_t(1) << j;
++        br->bits_left_ -= a.bits;
++        *num_zero_runs = 0;
++        const auto& b = pair.second;
++        if (b.bits && k + b.run < Se) {
++          k += 1 + b.run;
++          j = kJPEGNaturalOrder[k];
++          coeffs[j] = b.value;
++          *occupied |= uint64_t(1) << j;
++          br->bits_left_ -= b.bits;
++        }
++        continue;
++      }
++    }
+@@ -652,0 +728,1 @@
 +      *occupied |= uint64_t(1) << kJPEGNaturalOrder[k];
-@@ -932,1 +951,3 @@
+@@ -847,0 +924,8 @@
++  std::vector<PairAC> lookup[4];
++  if (jpg->direct_blocks) {
++    for (size_t i = 0; i < scan_info->num_components; ++i) {
++      unsigned ac = scan_info->components[i].ac_tbl_idx;
++      if (ac >= 4) return false;
++      Lookahead(&ac_huff_lut[ac * kJpegHuffmanLutSize], &lookup[ac]);
++    }
++  }
+@@ -932,1 +1016,3 @@
 -            coeff_t* coeffs = &c->coeffs[block_idx * kDCTBlockSize];
 +            coeff_t local[kDCTBlockSize];
 +            uint64_t occupied = 0;
 +            coeff_t* coeffs = jpg->direct_blocks ? local : &c->coeffs[block_idx * kDCTBlockSize];
-@@ -936,1 +957,1 @@
+@@ -936,1 +1022,2 @@
 -                                  &last_dc_coeff[si->comp_idx], coeffs)) {
-+                                  &last_dc_coeff[si->comp_idx], coeffs, &occupied)) {
-@@ -938,0 +960,4 @@
++                                  &last_dc_coeff[si->comp_idx], coeffs, &occupied,
++                                  jpg->direct_blocks ? lookup[si->ac_tbl_idx].data() : nullptr)) {
+@@ -938,0 +1026,4 @@
 +              if (jpg->direct_blocks) {
 +                jpg->put_block(jpg->block_host, si->comp_idx, block_idx, iy,
 +                               c->width_in_blocks, coeffs, occupied);
 +              }
-@@ -1019,2 +1044,3 @@
+@@ -1019,2 +1110,3 @@
 -bool ReadJpeg(const uint8_t* data, const size_t len, JpegReadMode mode,
 -              JPEGData* jpg) {
 +bool ReadFields(const uint8_t* data, const size_t len, JpegReadMode mode,
 +                JPEGData* jpg,
 +                std::vector<std::pair<size_t, size_t>>* metadata) {
-@@ -1053,0 +1080,1 @@
+@@ -1053,0 +1146,1 @@
 +    const size_t begin = pos;
-@@ -1059,0 +1087,1 @@
+@@ -1059,0 +1153,1 @@
 +        jpg->direct_blocks = !is_progressive;
-@@ -1081,2 +1109,6 @@
+@@ -1081,2 +1175,6 @@
 -          ok = ProcessScan(data, len, dc_huff_lut, ac_huff_lut,
 -                           scan_progression, is_progressive, &pos, jpg);
 +          if (metadata) {
@@ -70,7 +139,7 @@
 +          } else {
 +            ok = ProcessSOS(data, len, &pos, jpg);
 +          }
-@@ -1125,0 +1158,5 @@
+@@ -1125,0 +1224,5 @@
 +    if (metadata) {
 +      size_t end = pos;
 +      if (marker == 0xda) end = begin + (size_t(data[begin]) << 8) + data[begin+1];
