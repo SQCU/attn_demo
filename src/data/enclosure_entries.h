@@ -15,6 +15,9 @@ struct Entry {
 struct NarrowEntry {
   uint32_t site;
   int32_t value;
+  // Resized ranges are written in full by the producing pass.
+  NarrowEntry() noexcept {}
+  NarrowEntry(uint32_t at,int32_t v) noexcept:site(at),value(v) {}
   operator Entry() const {return {site,value};}
   bool operator==(const NarrowEntry&) const = default;
 };

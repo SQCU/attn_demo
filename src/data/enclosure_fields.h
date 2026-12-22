@@ -399,6 +399,62 @@ struct Session : Cursor {
           auto stop=dst+out.size();
           auto pos=incoming;
           const auto* end=pos+available;
+          auto four=[&](const uint8_t* heads,U& base) {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+            if constexpr (!several) {
+              if (stop-dst<16 || end-pos<16) return false;
+              uint64_t words;
+              std::memcpy(&words,heads,8);
+              // Four terminal gaps, each followed by one to four ranks.
+              if (words&0xfc80fc80fc80fc80ull) return false;
+              auto codes=vld1q_u8(pos);
+              if (vmaxvq_u8(codes)>=128) return false;
+              constexpr U ones=0x0001000100010001ull;
+              U lengths=words>>8 & (3*ones);
+              unsigned key=unsigned((lengths*0x0001000400100040ull)>>48);
+              unsigned n=4+unsigned((lengths*ones)>>48);
+              // Inclusive prefix of (gap+1). Each lane fits 16 bits.
+              // Site i is base+i-1 plus the prefix at the run of i.
+              U prefix=((words&(127*ones))+ones)*ones;
+              auto run_gaps=vcreate_u8(prefix);
+              static constexpr auto shuffle=[] {
+                std::array<std::array<uint8_t,32>,256> table{};
+                for (unsigned k=0;k<256;++k) {
+                  size_t j=0;
+                  for (unsigned r=0;r<4;++r)
+                    for (unsigned w=1+((k>>(2*r))&3);w;--w) {
+                      table[k][j++]=2*r;
+                      table[k][j++]=2*r+1;
+                    }
+                }
+                return table;
+              }();
+              auto emit=[&](unsigned i,uint8x8_t digits) {
+                auto indices=vld1q_u8(shuffle[key].data()+i*2);
+                auto gaps=vreinterpretq_u16_u8(vqtbl1q_u8(vcombine_u8(run_gaps,run_gaps),indices));
+                auto x=vmovl_u8(digits);
+                auto sign=vsubq_u16(vdupq_n_u16(0),vandq_u16(x,vdupq_n_u16(1)));
+                auto a=vaddq_u16(vshrq_n_u16(x,1),vdupq_n_u16(1));
+                auto values=vreinterpretq_s16_u16(vsubq_u16(veorq_u16(a,sign),sign));
+                auto write=[&](unsigned j,uint16x4_t gap,int16x4_t v) {
+                  constexpr uint32x4_t offset={0,1,2,3};
+                  auto start=vaddq_u32(offset,vdupq_n_u32(uint32_t(base)+j-1));
+                  uint32x4x2_t rows{vaddw_u16(start,gap),vreinterpretq_u32_s32(vmovl_s16(v))};
+                  vst2q_u32(reinterpret_cast<uint32_t*>(dst+j),rows);
+                };
+                write(i,vget_low_u16(gaps),vget_low_s16(values));
+                if (i+4<n) write(i+4,vget_high_u16(gaps),vget_high_s16(values));
+              };
+              emit(0,vget_low_u8(codes));
+              if (n>8) emit(8,vget_high_u8(codes));
+              dst+=n;
+              pos+=n;
+              base+=n+(prefix>>48);
+              return true;
+            }
+#endif
+            return false;
+          };
           if (!mask.visit([&](Run run) {
             U site=run.first;
 #if defined(__aarch64__) && defined(__AARCH64EL__)
@@ -450,7 +506,7 @@ struct Session : Cursor {
               }
             }
             return true;
-          })) return false;
+          },four)) return false;
           advance_terminals(pos);
           return true;
         };

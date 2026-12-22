@@ -31,7 +31,7 @@ struct Support {
   Bytes pairs;
   bool defer=false;
 
-  template<class F> bool visit(F consume) const {
+  template<class F,class Batch=std::nullptr_t> bool visit(F consume,Batch four=nullptr) const {
     if (pairs.empty()) {
       for (auto r:runs) if (!consume(r)) return false;
       return true;
@@ -44,6 +44,12 @@ struct Support {
       if constexpr (requires { consume.eight(p,next); }) {
         if (end-p>=16 && consume.eight(p,next)) {
           p+=14;
+          continue;
+        }
+      }
+      if constexpr (requires { four(p,next); }) {
+        if (end-p>=8 && four(p,next)) {
+          p+=6;
           continue;
         }
       }
