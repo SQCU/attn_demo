@@ -37,7 +37,7 @@ int main(int argc,char** argv) try {
         "ccc_codec flat|unflat|encode|decode|live|prefix|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
         "Little-endian uint32 IDs. Use - for the input of live or prefix to read stdin.\n"
         "beam takes an ID input and writes IDs. Append BASE Y0 X0 Y1 X1 [LOW_BITS_TO_DROP].\n"
-        "Encoder parameters: stack STRIDE, llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ,\n"
+        "Encoder parameters: stack STRIDE [PARENTS], llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ,\n"
         "pcm CHANNELS BITS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
     View op=argv[1];
     Codec codec(argv[2]);
@@ -57,7 +57,10 @@ int main(int argc,char** argv) try {
                 return natural(argv[i]);
             };
             if (kind=="chp") {m.temporal=take(6);m.law=take(7);}
-            else if (kind=="stack") m.stride=take(6);
+            else if (kind=="stack") {
+                m.stride=take(6);
+                if (argc>7) m.activations(argv[7]);
+            }
             else if (kind=="image" || kind=="video" || kind=="motion") {
                 m.width=take(6);m.height=take(7);
                 if (kind=="image" && argc>8) m.bits=take(8);

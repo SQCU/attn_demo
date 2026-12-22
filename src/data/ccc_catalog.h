@@ -39,7 +39,39 @@ struct Member {
     U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0,stride=0,channels=0,bits=0,temporal=0,law=0;
     std::vector<Span> spans;
     Bytes permutation;
+    Index parents;
 
+    // The capture adapter supplies one plus each parent index, or
+    // zero for an outer activation. Its order groups equal depths.
+    void activations(View links) {
+        parents.clear();
+        while (!links.empty()) {
+            auto stop=links.find(',');
+            parents.push_back(natural(links.substr(0,stop)));
+            if (stop==View::npos) break;
+            links.remove_prefix(stop+1);
+        }
+    }
+    enclosure::Axis activation_axis() const {
+        Index depths,ends;
+        for (U j=0;j<parents.size();++j) {
+            U p=parents[j];
+            if (p>j) throw std::invalid_argument("non-prior activation");
+            U d=p?depths[p-1]+1:0;
+            if (d+1<ends.size()) throw std::invalid_argument("unordered activation layers");
+            if (d==ends.size()) ends.push_back(j+1);
+            else ends.back()=j+1;
+            depths.push_back(d);
+        }
+        return {"activation",std::move(ends),"linked",0,0,parents};
+    }
+    std::vector<Product> span_roots() const {
+        std::vector<Product> roots;
+        roots.reserve(spans.size());
+        for (auto& s:spans)
+            roots.push_back(Product::octets(s.name,s.stop-s.first,roots.size(),s.parents));
+        return roots;
+    }
     void chart(const std::filesystem::path& file) {
         std::ifstream input(file);
         Bytes line;
@@ -78,7 +110,7 @@ struct Member {
             return doc;
         }
         if (kind=="stack") {
-            if (!stride) throw invalid_argument("supply the snapshot stride");
+            if (!stride || stride>UINT32_MAX) throw invalid_argument("supply the snapshot stride");
             U count=size/stride,tail=size%stride;
             std::vector<Product> roots;
             auto add=[&](U first,U stop,U width) {
@@ -86,21 +118,23 @@ struct Member {
                           {"byte",{stride},"fixed",0,width}};
                 roots.push_back({"stack",std::move(axes),1,{"xor"},127,128,1,0,{},"octet"});
             };
-            if (count) add(0,count,stride);
+            if (!parents.empty()) {
+                if (!count || tail || stride%parents.size())
+                    throw invalid_argument("incomplete activation layout");
+                Axes axes{{"snapshot",{count},"chain"},activation_axis(),
+                          Axis::fixed("byte",stride/parents.size())};
+                roots.push_back({"stack",std::move(axes),1,{"xor"},127,128,1,0,{},"octet"});
+            } else if (count) add(0,count,stride);
             if (tail) add(count,count+1,tail);
             Parsed doc(kind,{le(size,8),le(stride,4)},std::move(roots));
             auto all=byte_source(octet_view(src),stride,pin);
-            if (!tail && count) doc.assign(0,all);
+            if (!tail && count && parents.empty()) doc.assign(0,all);
             else for (U i=0;i<doc.chart.roots.size();++i) doc.assign(i,doc.plane(i).gather(all));
             return doc;
         }
         if (kind=="llvm-bc" || !spans.empty()) {
             if (spans.empty() && size) throw invalid_argument("need a source span partition");
-            std::vector<Product> roots;
-            roots.reserve(spans.size());
-            for (auto& s:spans)
-                roots.push_back(Product::octets(s.name,s.stop-s.first,roots.size(),s.parents));
-            Parsed doc(kind,{"\1",permutation},std::move(roots));
+            Parsed doc(kind,{"\1",permutation},span_roots());
             for (U i=0;i<spans.size();++i) {
                 const auto& s=spans[i];
                 doc.assign(i,byte_source(octet_view(src.substr(s.first,s.stop-s.first)),0,pin));
@@ -158,6 +192,7 @@ struct Catalog {
             item.temporal=number("temporal_rank");
             item.law=number("presentation_law");
             item.stride=number("stride");
+            item.activations(get("activation_parents"));
             item.bits=number("bits");
             item.channels=number("channels");
             if (!get("chart").empty()) item.chart(path.parent_path()/get("chart"));

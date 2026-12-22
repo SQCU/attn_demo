@@ -48,12 +48,14 @@ inline Bytes restore_source(const Parsed& doc) {
         if (!stride) throw invalid_argument("zero stack stride");
         Bytes out;
         for (U j=0;j<doc.chart.roots.size();++j) {
-            auto width=doc.chart.sections.at(doc.chart.slots[j].front()).frontier.size;
+            U width=0;
+            for (U k:doc.chart.slots[j]) width+=doc.chart.sections.at(k).frontier.size;
             if (!width || width>n-out.size()) throw invalid_argument("inconsistent stack extent");
             auto at=out.size();
             out.resize(at+width);
             auto* dst=reinterpret_cast<uint8_t*>(out.data()+at);
-            restore_into(*doc.column(j),dst,width,stride);
+            auto rows=doc.chart.slots[j].size()==1 ? doc.column(j):doc.plane(j).scatter(doc.columns(j));
+            restore_into(*rows,dst,width,stride);
             if (at) {
                 if (width>stride || at<stride) throw invalid_argument("invalid partial snapshot");
                 for (U k=0;k<width;++k) dst[k]^=out[at-stride+k];
