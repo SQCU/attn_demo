@@ -3,6 +3,7 @@
 #pragma once
 #include "enclosure_cursor.h"
 #include "enclosure_block.h"
+#include "enclosure_source.h"
 #include <memory>
 
 namespace enclosure {
@@ -30,14 +31,24 @@ struct Octets {
   struct Slice { uint32_t site,at; };
   std::vector<Slice> slices;
   Bytes values;
+  Storage owner;
+  std::string_view borrowed;
 
-  size_t size() const {return values.size();}
+  void capture(const uint8_t* start,size_t n,const Storage& pin) {
+    auto p=reinterpret_cast<const char*>(start);
+    if (pin && n>=4096) {
+      owner=pin;
+      borrowed={p,n};
+    } else values.assign(p,n);
+  }
+  std::string_view body() const {return owner ? borrowed : std::string_view(values);}
+  size_t size() const {return body().size();}
   Entry operator[](size_t i) const {return at(i);}
 
   Entry at(size_t i) const {
     auto it=std::upper_bound(slices.begin(),slices.end(),i,
                            [](size_t k,Slice s){return k<s.at;})-1;
-    return {it->site+i-it->at,int8_t(values[i])};
+    return {it->site+i-it->at,int8_t(body()[i])};
   }
   template<class Emit> void offsets(size_t total,Emit put) const {
     for (size_t j=0;j<slices.size();++j) {
@@ -46,7 +57,7 @@ struct Octets {
       put(site,start,stop-start);
     }
   }
-  template<class Emit> void each(Emit put) const {offsets(values.size(),put);}
+  template<class Emit> void each(Emit put) const {offsets(size(),put);}
 };
 
 class List {
@@ -86,7 +97,7 @@ public:
   auto& narrow() {return pairs;}
   void take(Octets&& x) {column=std::make_shared<const Octets>(std::move(x));}
   const NarrowEntry* narrow_data() const {return pairs.data();}
-  size_t size() const {return column ? column->values.size() : wide ? full.size() : pairs.size();}
+  size_t size() const {return column ? column->size() : wide ? full.size() : pairs.size();}
   bool empty() const {return !size();}
   Entry operator[](size_t i) const {
     if (column) return column->at(i);
@@ -160,7 +171,7 @@ public:
     if (column) {
       column->each([&](U site,size_t start,size_t n) {
         for (size_t i=0;i<n;++i) {
-          Entry item{site+i,int8_t(column->values[start+i])};
+          Entry item{site+i,int8_t(column->body()[start+i])};
           std::memcpy(dst,&item,sizeof(item));
           dst+=sizeof(item);
         }

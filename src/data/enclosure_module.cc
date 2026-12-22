@@ -79,9 +79,28 @@ Rows relation(py::buffer data) {
   return result;
 }
 
+// Read-only memoryview alone is insufficient. Its underlying allocation
+// could be a mutable bytearray. Share only known immutable owners.
+Storage pin(py::buffer data) {
+  auto* base=PyMemoryView_Check(data.ptr()) ? PyMemoryView_GET_BASE(data.ptr()) : data.ptr();
+  if (!base) return {};
+  if (PyBytes_Check(base)) {
+    Py_INCREF(base);
+    return Storage(base,[](PyObject* p) {
+      if (PyGILState_Check()) {Py_DECREF(p); return;}
+      py::gil_scoped_acquire lock;
+      Py_DECREF(p);
+    });
+  }
+  py::handle h(base);
+  if (py::isinstance<ImmutableSource>(h))
+    return py::cast<std::shared_ptr<ImmutableSource>>(h);
+  return {};
+}
+
 // A byte inherits the previous byte in its lane, or zero for a plain
 // byte field and the first snapshot. The exception list alone is sparse.
-Rows byte_source(std::span<const uint8_t> x,size_t stride) {
+Rows byte_source(std::span<const uint8_t> x,size_t stride,const Storage& owner) {
   auto r=std::make_shared<Relation>();
   auto& a=r->entries;
   auto delta=[&](size_t j) {return int8_t(x[j]^(stride && j>=stride ? x[j-stride] : 0));};
@@ -93,7 +112,7 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride) {
   Octets col;
   if (!stride && !std::memchr(x.data(),0,x.size())) {
     col.slices.push_back({0,0});
-    col.values.assign(reinterpret_cast<const char*>(x.data()),x.size());
+    col.capture(x.data(),x.size(),owner);
     a.take(std::move(col));
     return r;
   }
@@ -118,8 +137,9 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride) {
 Rows byte_changes(py::buffer data, size_t stride) {
   auto b=data.request();
   auto x=view<uint8_t>(b);
+  Storage owner=stride || x.size()<4096 ? Storage() : pin(data);
   Unlock unlock;
-  return byte_source(x,stride);
+  return byte_source(x,stride,owner);
 }
 
 // The parser has already committed the schedule, including the physical
@@ -127,12 +147,13 @@ Rows byte_changes(py::buffer data, size_t stride) {
 Sections byte_spans(py::buffer data,const Intervals& spans) {
   auto b=data.request();
   auto x=view<uint8_t>(b);
+  Storage owner=pin(data);
   Unlock unlock;
   Sections out;
   out.reserve(spans.size());
   for (auto [lo,hi]:spans) {
     if (lo>hi || hi>x.size()) throw invalid_argument("range outside source");
-    out.push_back(byte_source(x.subspan(lo,hi-lo),0));
+    out.push_back(byte_source(x.subspan(lo,hi-lo),0,owner));
   }
   return out;
 }
@@ -143,7 +164,7 @@ void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
     col->each([&](size_t pos,size_t at,size_t n) {
       if (pos>count || n>count-pos) throw invalid_argument("octet run outside source");
       if (pos>next) std::memset(out+next,0,pos-next);
-      std::memcpy(out+pos,col->values.data()+at,n);
+      std::memcpy(out+pos,col->body().data()+at,n);
       next=pos+n;
     });
     if (count>next) std::memset(out+next,0,count-next);
@@ -212,6 +233,11 @@ size_t feed(Session& io, py::buffer data, size_t start) {
   auto b = data.request();
   auto input = view<T>(b);
   if (start > input.size()) throw invalid_argument("fragment offset");
+  struct Release {
+    Session& s;
+    ~Release() {s.fragment_owner.reset();}
+  } drop{io};
+  if (!io.retain && input.size()-start>=4096) io.fragment_owner=pin(data);
   Unlock unlock;
   return start+(io.*Feed)(input.subspan(start));
 }

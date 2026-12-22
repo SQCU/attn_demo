@@ -11,13 +11,14 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "enclosure_source.h"
 
 namespace py=pybind11;
 namespace {
 using Unlock=py::gil_scoped_release;
 using U=uint64_t;
 
-struct Slab {
+struct Slab : enclosure::ImmutableSource {
     id<MTLBuffer> memory=nil;
     id<MTLIOCommandBuffer> pending=nil;
     size_t bytes;
@@ -80,7 +81,8 @@ struct FileInput {
 } // namespace
 
 PYBIND11_MODULE(_enclosure_ingress,m) {
-    py::class_<Slab,Source>(m,"Slab",py::buffer_protocol())
+    py::class_<enclosure::ImmutableSource,std::shared_ptr<enclosure::ImmutableSource>>(m,"_ImmutableSource");
+    py::class_<Slab,Source,enclosure::ImmutableSource>(m,"Slab",py::buffer_protocol())
         .def_buffer(&Slab::view)
         .def("wait",&Slab::wait,py::call_guard<Unlock>());
     py::class_<FileInput>(m,"FileInput")

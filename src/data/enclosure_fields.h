@@ -89,6 +89,7 @@ inline Rows xor_fields(const List& before,const List& diff,U n) {
 
 struct Session : Cursor {
   using Cursor::Cursor;
+  Storage fragment_owner;
   Fields base, fields;
   Sections rows;
   Shape shape;
@@ -134,7 +135,7 @@ struct Session : Cursor {
       stored(none,a);
       if (leaf==splices.end() || leaf->first!=j) stored(j,b);
       else {
-        visit(j,offset,std::string_view(leaf->second->values));
+        visit(j,offset,leaf->second->body());
         offset=b;
         ++leaf;
       }
@@ -320,7 +321,7 @@ struct Session : Cursor {
         prepared->columns[j].write<true>(*this,list,extent);
       } else if (retain && encoding==2 && list.octets()) {
         splices.emplace_back(j,list.owned_octets());
-        auto& values=list.octets()->values;
+        auto values=list.octets()->body();
         const auto tail=std::min<size_t>(values.size(),3);
         octets+=values.size()-tail;
         for (size_t i=values.size()-tail;i<values.size();++i) observe(uint8_t(values[i]));
@@ -374,7 +375,7 @@ struct Session : Cursor {
           col.slices.push_back({uint32_t(r.first),uint32_t(at)});
           at+=r.count;
         }
-        col.values.assign(reinterpret_cast<const char*>(incoming),mask.size);
+        col.capture(incoming,mask.size,fragment_owner);
         list.take(std::move(col));
         advance_terminals(incoming+mask.size);
         co_return;
