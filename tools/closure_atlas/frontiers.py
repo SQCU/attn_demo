@@ -58,21 +58,19 @@ def chart(ledger,scene,doc,reader):
 def measure(root,scene):
     d = root/"frontiers"
     d.mkdir(exist_ok=True)
-    tagged = ReleaseReader()
-    complete = tagged.current
-    full, = tape(root/"pub/full.cl.gz",tagged)
-    published = ReleaseWriter().publish(full)
-    raw = memoryview(published.wire)
+    full, = tape(root/"pub/full.cl.gz",ReleaseReader())
+    # Compare the full and edited observations under one current grammar.
+    # Both the tape and every offset come from this same publication.
+    complete = full.encode()
+    raw = memoryview(complete.wire)
     ids = raw
-    del published
     rgb = torch.from_file(str(root/"recovered.rgb"),dtype=torch.uint8,size=FRAMES*WIDTH*HEIGHT*3)
     pcm = torch.from_file(str(root/"recovered.s16"),dtype=torch.uint8,size=FRAMES*STEP*4)
     plan = full.plan
-    # Only the original tape provides the cut offsets. The receiver sees
-    # successive contiguous byte intervals, including the original header.
+    # The receiver sees successive contiguous intervals including the header.
     edges = tuple(plan.cuts(full.payload,complete.cuts))
     print("first release",sha256(ids.cast("B")).hexdigest(),"digits",len(ids),flush=True)
-    del complete,tagged
+    del complete
     with ExitStack() as stack:
         stages = table(stack,d/"stages.tsv",
             "scene depth bytes ids sites windowCells binCount yCount xCount image motion audio "

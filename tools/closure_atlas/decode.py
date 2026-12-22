@@ -22,6 +22,11 @@ def table(file):
     return writer(file,delimiter="\t",lineterminator="\n")
 
 
+def control_bytes(reader,end):
+    """Metadata and placement through a completed support or section cut."""
+    return reader.header_end+sum(s.support_end-s.start for s in reader.stages if s.support_end<=end)
+
+
 def event_rows(doc,read,ids,offset=0):
     """Committed endpoints of occupied sections, in the actual tape's coordinates."""
     for event,name in coefficient_events(doc,read):
@@ -40,21 +45,22 @@ def still(src,dest):
     levels = ["dc","two","four"]
     with dest.with_suffix(".jpeg.tsv").open("w") as f:
         out = table(f)
-        out.writerow(("kind","endID","wireBytes","sites","digits"))
-        out.writerow(("metadata and first support",header.octets,header.octets,0,header.octets))
+        out.writerow(("kind","endID","wireBytes","sites","digits","header"))
+        out.writerow(("metadata and first support",header.octets,header.octets,0,header.octets,header.octets))
         # A cut is over the complete stage across all component roots.
         previous = header.octets
         for depth,cut in doc.plan.cuts(doc.payload,received.cuts):
             n = sum(len(r) for s,r in zip(doc.plan.sections,doc.payload,strict=True) if s.depth==depth)
             size = 1<<depth
-            out.writerow((f"DCT through {size}×{size}",cut.octets,cut.octets,n,cut.octets-previous))
+            out.writerow((f"DCT through {size}×{size}",cut.octets,cut.octets,n,cut.octets-previous,
+                          control_bytes(received,cut.octets)))
             previous = cut.octets
             if depth<3 and dest.name=="full":
                 receiver = file_reader(retain=False).read(memoryview(ids)[:cut.octets])
                 coarse = file_prefix(receiver).baseline().select(through=depth)
                 (dest.parent/(levels[depth]+".jpg")).write_bytes(jpeg_preview(coarse))
         end = received.cuts[-1]
-        out.writerow(("end",end.octets,end.octets,0,end.octets-cut.octets))
+        out.writerow(("end",end.octets,end.octets,0,end.octets-cut.octets,control_bytes(received,end.octets)))
     with dest.with_suffix(".dct.tsv").open("w") as f:
         out = table(f)
         out.writerow(("section","start","stop","site","value","IDs","address"))
@@ -79,7 +85,7 @@ def movie(src,dest):
           dest.with_suffix(".s16").open("wb") as sound, dest.with_suffix(".tsv").open("w") as ledger,
           dest.with_suffix(".events.tsv").open("w") as traces):
         stats,events = table(ledger),table(traces)
-        stats.writerow(("start","frames","samples","startID","endID","firstSupportEnd","wireBytes",
+        stats.writerow(("start","frames","samples","startID","endID","header","wireBytes",
                         "fields","changes","octets","edits","image","motion","sound"))
         events.writerow(("startFrame","section","start","stop","site","value","IDs","address"))
         while block := incoming.read(1<<20):
@@ -101,12 +107,13 @@ def movie(src,dest):
                     sites[section.family] += len(r)
                 h = cursor.header_counts
                 end = ids+cursor.position
+                control = control_bytes(cursor,cursor.position)
                 stats.writerow((instants,info.frames,info.audio_frames,ids,end,
-                                cursor.support_end,cursor.position,h.fields,h.changed,h.octets,h.edits,
+                                control,cursor.position,h.fields,h.changed,h.octets,h.edits,
                                 sites["I"],sites["M"],sites["A"]))
                 events.writerows((instants,*row) for row in event_rows(doc,cursor,cursor.wire,ids))
                 ids = end
-                header_digits += cursor.header_end+sum(s.support_end-s.start for s in cursor.stages)
+                header_digits += control
                 wire += cursor.position
                 count += 1
                 instants += info.frames

@@ -104,7 +104,7 @@ def main():
             else:
                 ledger = rows(d/(key+".jpeg.tsv"))
                 end = ledger[-1]
-            stats.writerow(("jpeg",key,int(end["endID"]),ledger[0]["digits"],end["wireBytes"],
+            stats.writerow(("jpeg",key,int(end["endID"]),end["header"],end["wireBytes"],
                             *changes,"","",digest(file),"-"))
         for key in SELECTIONS:
             stem = d/key
