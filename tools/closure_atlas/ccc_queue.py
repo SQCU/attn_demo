@@ -87,12 +87,12 @@ def simultaneous(results):
 
 
 def observe(pool,files,kind):
+    def process(codec,path):
+        return deliver(codec,path,kind)
+    rows = [None]*len(files)
     cpu = process_time_ns()
     zero = now()
-    tasks = [pool.submit(deliver,path,kind) for path in files]
-    # Every result is available on its own completion. The worker immediately
-    # takes another request, even while other publications remain open.
-    rows = [task.result() for task in as_completed(tasks)]
+    pool.consume(process,files,rows.__setitem__)
     wall = now()-zero
     cpu = process_time_ns()-cpu
     rows = [r._replace(**{name:getattr(r,name)-zero for name in

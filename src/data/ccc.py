@@ -1,6 +1,7 @@
 """Closure collapsing codec. Only the spelling *inside* a value section varies."""
 from array import array
-from concurrent.futures import ThreadPoolExecutor
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import local
 from typing import NamedTuple
 
@@ -109,6 +110,7 @@ class _ChannelPool(ThreadPoolExecutor):
     """One mutable channel per active thread. No lock on the data path."""
     def __init__(self,channels):
         self._slot = slot = local()
+        self._channels = len(channels)
         available = iter(channels)
         def acquire():
             slot.codec = next(available)
@@ -116,6 +118,25 @@ class _ChannelPool(ThreadPoolExecutor):
 
     def submit(self,operation,/,*args,**kwargs):
         return super().submit(_dispatch,self._slot,operation,args,kwargs)
+
+    def consume(self,operation,items,emit):
+        """Process a ready sequence without one Future per document.
+
+        Each free channel calls operation(codec,items[index]) and delivers
+        emit(index,result) on that same worker before taking more work.
+        Keep items immutable during the call. The sink can run concurrently.
+        """
+        ready = deque(range(len(items)))
+        def drain(codec):
+            while True:
+                try:
+                    index = ready.popleft()
+                except IndexError:
+                    return
+                emit(index,operation(codec,items[index]))
+        active = [self.submit(drain) for _ in range(min(self._channels,len(ready)))]
+        for task in as_completed(active):
+            task.result()
 
 
 class CCC:
