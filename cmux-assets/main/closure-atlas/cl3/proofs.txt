@@ -24,6 +24,7 @@ Stages
 Branches
 Residual
 Bounded
+Composition
 'Closure.permutation_iff' depends on axioms: [propext, Quot.sound]
 'Closure.idempotent' depends on axioms: [propext, Quot.sound]
 'Closure.physical_pairs' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -108,3 +109,12 @@ Bounded
 'Closure.Normal.safe_quotient' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Closure.Normal.branching_iff' depends on axioms: [propext, Quot.sound]
 'Closure.Normal.bounded_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.front_spell' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.field_free' depends on axioms: [propext, Quot.sound]
+'Closure.Normal.field_spell' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.compose_ask' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.local_global' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.reversal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.reemit' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.real_choice' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.local_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
