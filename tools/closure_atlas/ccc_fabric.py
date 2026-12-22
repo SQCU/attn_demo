@@ -69,7 +69,7 @@ def main():
                       help="one uninterrupted stream through the inverse, with bounded live outputs")
     cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
     args = cli.parse_args()
-    items = list(members(args.folder,args.tapes))
+    items = list(members(args.folder,args.kind,None if args.continuous else args.tapes,charts=not args.send))
     host,_,device = args.plan.partition("@")
     lanes,workers = map(int,host.split("x"))
     warm = items[:2*lanes]
@@ -137,7 +137,7 @@ def main():
         # Warm all channels from the transport itself. The receiver needs
         # no local copy of any source document, even for the first trial.
         def exercise(c,i):
-            c.detokenize(c.tokenize(raw[i],args.kind,**items[i].options))
+            c.detokenize(c.tokenize(raw[i],items[i].kind,**items[i].options))
         stream.ready()
         pool.feed(exercise,arrivals(items,prelude,receive(prelude,[]),raw),lambda j,r:None)
         raw[:len(warm)] = [None]*len(warm)
@@ -146,13 +146,12 @@ def main():
             # A worker consumes the actual arriving view through both
             # directions. No output from the first item waits for the last.
             regions = parts[0][2]
-            paths = [(args.folder/item.file,item.options) for item in items]
             def process(codec,item):
-                return deliver(codec,item,args.kind,same_bytes)
+                return deliver(codec,item,same_bytes)
             def inbound(stamp):
                 for i,k in arrivals(items,regions,receive(regions,stamp),raw):
                     page,raw[k] = raw[k],None
-                    yield i,(paths[k],page,stamp[-1])
+                    yield i,(items[k],page,stamp[-1])
             for trial in range(args.repeat):
                 stamp = []
                 results = [None]*len(items)
@@ -174,7 +173,7 @@ def main():
                 def head(fragment):
                     first[i] = now()
                     headers[i] = fragment
-                return c.tokenize(raw[i],args.kind,on_header=head,**items[i].options)
+                return c.tokenize(raw[i],items[i].kind,on_header=head,**items[i].options)
             def handoff(i,ids):
                 # Same publication boundary as the local delivery clock.
                 # Release the original view and the whole tape on this worker.
@@ -203,7 +202,7 @@ def main():
                 # The receiver has the original source spans in Metal slabs.
                 method = codec.leaf.method+("-u16" if codec.id_bytes==2 else "")
                 tag = (args.kind,method,args.plan,"cpu",trial,part)
-                observe(pool,raw[a:b],items[a:b],args.kind,tag,args.budget<<20,True,phases,check)
+                observe(pool,raw[a:b],items[a:b],tag,args.budget<<20,True,phases,check)
                 raw[a:b] = [None]*(b-a)
                 out.flush()
                 log.flush()

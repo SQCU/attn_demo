@@ -1,7 +1,7 @@
 """Measure release acquisition, canonical bytes, ID production and replay.
 
-The source file is the concatenation of the original manifest members in
-manifest order. There is no framing or recoding of the enclosed bytes.
+The manifest addresses original file bytes, packed consecutively by
+default. Sparse selections can jump forwards and backwards in the file.
 Only the producer uses physical offsets. Inverse calls receive just IDs.
 """
 from argparse import ArgumentParser
@@ -57,7 +57,7 @@ class Tally:
                         self.first,self.complete,usage.ru_maxrss,usage.ru_majflt))
 
 
-def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None,delivery=0):
+def observe(pool,views,items,key,budget,split,table,receipts,source=None,delivery=0):
     totals = {}
     headers = [None]*len(items)
     prefix = [0]*len(items)
@@ -73,7 +73,7 @@ def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None,de
             headers[i] = fragment
         if started is not None:
             started[i] = now()
-        return codec.tokenize(views[i],kind,on_header=early,**items[i].options)
+        return codec.tokenize(views[i],items[i].kind,on_header=early,**items[i].options)
 
     def handoff(i,ids):
         # This is an uninterrupted run with a bounded consumer. Its tape
@@ -120,7 +120,7 @@ def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None,de
     forward = "spell" if split else "stream" if source else "forward"
     for a,b in windows(items,budget):
         if split:
-            parsed = stage("parse",lambda c,i:analyze_file(views[i],kind,**items[i].options))
+            parsed = stage("parse",lambda c,i:analyze_file(views[i],items[i].kind,**items[i].options))
             sealed = stage("canonical",lambda c,i:c.canonical(parsed[i-a]))
             del parsed
             tapes = stage(forward,lambda c,i:c.pack(sealed[i-a]))
@@ -176,7 +176,7 @@ def main():
         args.depth = 6 if args.overlap else 12
     if args.budget is None:
         args.budget = 1536 if args.overlap else 6144
-    items = list(members(args.folder,args.tapes))
+    items = list(members(args.folder,args.kind,args.tapes))
     extent = args.extent<<20
     with args.dictionary.open("rb") as f:
         leaf = LeafTokenizer.load(f)
@@ -211,7 +211,7 @@ def main():
                 if args.ane is not None:
                     expansion = "gpu+"+str(args.ane)
             def warm(c,i):
-                ids = c.tokenize(prelude[i],args.kind,**items[i].options)
+                ids = c.tokenize(prelude[i],items[i].kind,**items[i].options)
                 c.detokenize(ids)
             with codec.pool(lanes,device_requests=int(device or 0)) as pool:
                 group = items[:2*lanes]
@@ -221,7 +221,7 @@ def main():
                 for trial in range(args.repeat):
                     method = leaf.method+'-u16' if codec.id_bytes==2 else leaf.method
                     tag = args.kind,method,plan,expansion,trial
-                    observe(pool,views,items,args.kind,tag,args.budget<<20,args.split,table,receipts,
+                    observe(pool,views,items,tag,args.budget<<20,args.split,table,receipts,
                             source,2*lanes if args.delivery else 0)
                     sys.stdout.flush()
                     log.flush()

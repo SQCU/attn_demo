@@ -1,28 +1,30 @@
 """Physical source extents and residence. No field parsing or token decisions."""
 from csv import DictReader
+from pathlib import Path
 from time import perf_counter_ns as now
 from typing import NamedTuple
 
 from src.data.header import read_spans
 
 
-def bind(folder,row):
+def annotations(folder,row):
     # The input is a parseable with a declared chart. Only the forward
     # half receives the chart. The inverse has just the token tape.
     options = {}
-    if "chart" in row:
+    if row.get("chart"):
         with (folder/row["chart"]).open() as f:
             options["spans"] = tuple(read_spans(f))
-    if "stride" in row:
+    if row.get("stride"):
         options["stride"] = int(row["stride"])
-    if "frames" in row:
+    if row.get("frames"):
         options.update((k,int(row[k])) for k in ("width","height","fps","rate","frames"))
         options.update(channels=2,bits=16)
-    return folder/row["file"],options
+    return options
 
 
 class Item(NamedTuple):
-    file: str
+    path: Path
+    kind: str
     offset: int
     size: int
     options: dict
@@ -30,17 +32,30 @@ class Item(NamedTuple):
     tokens: str
     count: int
 
+    @property
+    def file(self):
+        return self.path.name
 
-def members(folder,tapes):
-    with tapes.open() as f:
-        ref = {r["file"]:r for r in DictReader(f,delimiter="\t")}
+
+def members(folder,kind,tapes=None,*,charts=True):
+    """The manifest supplies the release order and the address of each source.
+    Omitted offsets mean the next physical byte. Omitted kinds inherit the
+    bundle kind. Neither an offset nor a neighbor becomes part of a tape.
+    """
+    ref = {}
+    if tapes:
+        with tapes.open() as f:
+            ref = {r["file"]:r for r in DictReader(f,delimiter="\t")}
     first = 0
     with (folder/"sources.tsv").open() as f:
         for row in DictReader(f,delimiter="\t"):
-            path,options = bind(folder,row)
+            path = folder/row["file"]
+            first = int(row.get("physical_offset") or first)
             length = int(row["physical_bytes"])
-            r = ref[path.name]
-            yield Item(path.name,first,length,options,row["source_sha256"],r["id_sha256"],int(r["ids"]))
+            r = ref[path.name] if tapes else {}
+            options = annotations(folder,row) if charts else {}
+            yield Item(path,row.get("source_kind") or kind,first,length,options,
+                       row["source_sha256"],r.get("id_sha256",""),int(r.get("ids",0)))
             first += length
 
 
@@ -94,22 +109,14 @@ def receive(file,items,regions,depth):
 
 class Stream:
     """A single file handle and pooled allocations persist across passes."""
-    def __init__(self,path,manifest,extent,depth,capacity):
+    def __init__(self,path,extent,depth,capacity):
         from src.data.header import FileInput, same_bytes
         self.file = FileInput(str(path),capacity)
         self.equal = same_bytes
         self.extent,self.depth = extent,depth
-        self.directory = {}
-        pos = 0
-        for r in manifest:
-            n = int(r["physical_bytes"])
-            self.directory[r["file"]] = (pos,n)
-            pos += n
 
     def start(self,files):
-        self.items = [Item(path.name,*self.directory[path.name],options,"","",0)
-                      for path,options in files]
-        self.regions = list(extents(self.items,self.extent))
+        self.regions = list(extents(files,self.extent))
         self.before = self.file.allocations
 
     def releases(self,files):
@@ -123,9 +130,9 @@ class Stream:
             self.moved += (j!=k)
             offset,_,first,stop = self.regions[j]
             for i in range(first,stop):
-                item = self.items[i]
+                item = files[i]
                 start = item.offset-offset
-                yield i,(files[i],page[start:start+item.size],self.last-age)
+                yield i,(item,page[start:start+item.size],self.last-age)
             stamp = now()
 
     def summary(self,start):

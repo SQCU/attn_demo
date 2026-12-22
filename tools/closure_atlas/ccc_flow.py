@@ -7,7 +7,7 @@ without these hooks. In receipt mode no hooks or clocks are installed.
 from argparse import ArgumentParser
 from collections import Counter
 from concurrent.futures import as_completed
-from csv import DictReader, writer
+from csv import writer
 from hashlib import sha256
 from pathlib import Path
 from threading import local
@@ -16,7 +16,7 @@ import sys
 
 from src.data.header import CCC, Description, LeafTokenizer, Transfer, analyze_file, file_reader
 from .ccc_queue import deliver
-from .ccc_ingress import bind, Stream
+from .ccc_ingress import members, Stream
 
 
 def install(stream=None):
@@ -66,7 +66,7 @@ def install(stream=None):
         active.stack = []
         active.enabled = True
         try:
-            row = deliver(channel,path,source_kind,stream.equal if stream else None)
+            row = deliver(channel,path,stream.equal if stream else None)
         finally:
             active.enabled = False
         device = channel.device
@@ -77,9 +77,7 @@ def install(stream=None):
             counters.update(current-active.previous)
             active.previous = current
         return row,active.totals,counters
-    def observe(pool,files,kind,pending):
-        nonlocal source_kind
-        source_kind = kind
+    def observe(pool,files,pending):
         results = [None]*len(files)
         if stream:
             stream.start(files)
@@ -110,13 +108,12 @@ def install(stream=None):
             totals[k+"_wall_ns"] = phases[k]
             totals[k+"_cpu_ns"] = phases[k+"_cpu"]
         return totals
-    source_kind = None
     return observe
 
 
-def receipts(pool,paths,kind,output):
+def receipts(pool,paths,output):
     def record(codec,item):
-        path,options = item
+        path,kind,options = item.path,item.kind,item.options
         raw = path.read_bytes()
         early = []
         ids = codec.tokenize(raw,kind,on_header=early.append,**options)
@@ -143,10 +140,8 @@ def main():
     cli.add_argument("--host-expand",action="store_true")
     cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
     args = cli.parse_args()
-    with (args.corpus/"sources.tsv").open() as f:
-        manifest = list(DictReader(f,delimiter="\t"))
-    files = [bind(args.corpus,r) for r in manifest]
-    stream = Stream(args.stream,manifest,2<<20,6,128<<20) if args.stream and not args.receipts else None
+    files = list(members(args.corpus,args.kind))
+    stream = Stream(args.stream,2<<20,6,128<<20) if args.stream and not args.receipts else None
     with args.dictionary.open("rb") as f:
         leaf = LeafTokenizer.load(f)
     if args.automaton:
@@ -164,19 +159,19 @@ def main():
             codec.prepare_mesh(args.library.read_bytes(),ane_rows=None if args.host_expand else 256,pack=True)
         with codec.pool(requests,device_requests=int(devices or 0)) as pool:
             if args.receipts:
-                receipts(pool,files,args.kind,output)
+                receipts(pool,files,output)
                 return
             warm = files[:2*requests]
             if stream:
                 stream.start(warm)
-                pool.feed(lambda c,item:deliver(c,item,args.kind,stream.equal),
+                pool.feed(lambda c,item:deliver(c,item,stream.equal),
                           stream.releases(warm),lambda i,r:None,pending=2*requests)
             else:
-                for task in as_completed([pool.submit(deliver,p,args.kind) for p in warm]):
+                for task in as_completed([pool.submit(deliver,p) for p in warm]):
                     task.result()
             if first:
                 observe = install(stream)
-            totals = observe(pool,files,args.kind,2*requests)
+            totals = observe(pool,files,2*requests)
             totals.update(id_bytes=codec.id_bytes,input="metal" if stream else "file",
                           expansion="host" if args.host_expand or not devices else "gpu+256")
             if first:

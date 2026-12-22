@@ -1,6 +1,6 @@
 """One continuously replenished queue, from conventional source to IDs and back."""
 from argparse import ArgumentParser
-from csv import DictReader, writer
+from csv import writer
 from math import ceil
 from pathlib import Path
 from resource import RUSAGE_SELF, getrusage
@@ -9,7 +9,7 @@ from time import perf_counter_ns as now, process_time_ns
 from typing import NamedTuple
 
 from src.data.header import CCC, LeafTokenizer
-from .ccc_ingress import Stream, bind
+from .ccc_ingress import Stream, members
 
 
 class Delivery(NamedTuple):
@@ -39,10 +39,10 @@ class Delivery(NamedTuple):
                                 for name in ("enter","start","first","tape","done")})
 
 
-def deliver(codec,item,kind,equal=None):
+def deliver(codec,item,equal=None):
     if equal:
         item,data,enter = item
-    path,options = item
+    path,kind,options = item.path,item.kind,item.options
     if equal is None:
         enter = now()
         data = path.read_bytes()
@@ -95,9 +95,9 @@ def simultaneous(results):
     return both
 
 
-def observe(pool,files,kind,stream=None,pending=0):
+def observe(pool,files,stream=None,pending=0):
     def process(codec,path):
-        return deliver(codec,path,kind,stream.equal if stream else None)
+        return deliver(codec,path,stream.equal if stream else None)
     if stream:
         stream.start(files)
     rows = [None]*len(files)
@@ -128,7 +128,7 @@ def observe(pool,files,kind,stream=None,pending=0):
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("corpus",type=Path)
-    cli.add_argument("kind",choices=("wav","mpeg","jpeg","text","stack","llvm-bc","video"))
+    cli.add_argument("kind",choices=("wav","mpeg","jpeg","text","stack","llvm-bc","video","mixed"))
     cli.add_argument("trace",type=Path)
     cli.add_argument("--dictionary",type=Path)
     cli.add_argument("--library",type=Path)
@@ -136,7 +136,7 @@ def main():
     cli.add_argument("--plans",nargs="+",required=True,help="requests x workers @ AIR channels")
     cli.add_argument("--rotate",type=int,default=0)
     cli.add_argument("--repeat",type=int,default=1)
-    cli.add_argument("--stream",type=Path,help="concatenated original files in manifest order")
+    cli.add_argument("--stream",type=Path,help="source file addressed by the manifest")
     cli.add_argument("--extent",type=int,default=2,help="target size in MiB, whole files")
     cli.add_argument("--depth",type=int,default=6,help="concurrent extent requests")
     cli.add_argument("--reuse",type=int,default=128,help="idle Metal cache in MiB")
@@ -146,13 +146,11 @@ def main():
     if args.telemetry:
         from .ccc_traffic import Traffic
         counters = Traffic(args.telemetry)
-    with (args.corpus/"sources.tsv").open() as f:
-        source = list(DictReader(f,delimiter="\t"))
-    paths = [bind(args.corpus,r) for r in source]
-    stream = Stream(args.stream,source,args.extent<<20,args.depth,args.reuse<<20) if args.stream else None
+    paths = list(members(args.corpus,args.kind))
+    stream = Stream(args.stream,args.extent<<20,args.depth,args.reuse<<20) if args.stream else None
     fields = "extents allocated reused idle_bytes read_wait_ns last_arrival_ns moved".split() if stream else []
-    distinct = len(set(r["source_sha256"] for r in source))
-    minimum = min(int(r["physical_bytes"]) for r in source)
+    distinct = len({r.source for r in paths})
+    minimum = min(r.size for r in paths)
     leaf = LeafTokenizer()
     if args.dictionary:
         with args.dictionary.open("rb") as f:
@@ -182,7 +180,7 @@ def main():
                 # Warm work contributes no samples or counts to the clock.
                 group = paths[:2*requests]
                 def warm(c,item):
-                    deliver(c,item,args.kind,stream.equal if stream else None)
+                    deliver(c,item,stream.equal if stream else None)
                 if stream:
                     stream.start(group)
                     pool.feed(warm,stream.releases(group),lambda i,r:None,pending=2*requests)
@@ -193,7 +191,7 @@ def main():
                     key = (args.kind,leaf.method,plan,expand,trial)
                     if args.telemetry:
                         counters.begin()
-                    values,rows = observe(pool,paths[pos:]+paths[:pos],args.kind,stream,2*requests)
+                    values,rows = observe(pool,paths[pos:]+paths[:pos],stream,2*requests)
                     if args.telemetry:
                         counters.finish(key,values[12])
                     trace.writerows((*key,*r) for r in rows)
