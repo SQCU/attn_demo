@@ -149,10 +149,31 @@
 +++ b/dec/jpeg_data_writer.cc
 @@ -7,0 +8,1 @@
 +#include <bit>
-@@ -508,1 +509,1 @@
+@@ -508,1 +509,22 @@
 -bool EncodeDCTBlockSequential(const coeff_t* coeffs,
++// Resolve common sequential AC words once per selected source table.
++// A zero table entry defers to the full writer. At entry the accumulator
++// has at least 17 free bits, so a short spelling needs just one insertion.
++static void PrepareAC(const HuffmanCodeTable& tab, std::vector<uint32_t>* words) {
++  if (!words->empty()) return;
++  words->resize(16*128);
++  for (unsigned r = 0; r < 16; ++r) {
++    for (int v = -64; v < 64; ++v) {
++      if (!v) continue;
++      const unsigned b = std::bit_width(unsigned(v < 0 ? -v : v));
++      const auto code = r*16 + b;
++      const unsigned n = tab.depth[code];
++      if (!n || n+b > 17) continue;
++      const unsigned low = unsigned(v - (v < 0)) & ((1u << b)-1);
++      const unsigned value = (unsigned(tab.code[code]) << b) | low;
++      (*words)[r*128+unsigned(v+64)] = (value << 5) | (n+b);
++    }
++  }
++}
++
 +bool EncodeDCTBlockSequential(const coeff_t* coeffs, uint64_t occupied,
-@@ -527,11 +528,18 @@
++                              const uint32_t* words,
+@@ -527,11 +549,27 @@
 -  WriteBits(bw, dc_huff.depth[dc_nbits], dc_huff.code[dc_nbits]);
 -  if (dc_nbits > 0) {
 -    WriteBits(bw, dc_nbits, temp2 & ((1u << dc_nbits) - 1));
@@ -182,18 +203,36 @@
 +    int r = k - next;
 +    next = k + 1;
 +    temp = coeffs[kJPEGNaturalOrder[k]];
-@@ -551,3 +559,1 @@
++    if (r < 16 && unsigned(temp + 64) < 128) {
++      const uint32_t bits = words[r*128+unsigned(temp+64)];
++      if (bits) {
++        bw->put_bits -= bits & 31;
++        bw->put_buffer |= uint64_t(bits >> 5) << bw->put_bits;
++        if (bw->put_bits <= 16) DischargeBitBuffer(bw);
++        continue;
++      }
++    }
+@@ -551,3 +589,1 @@
 -    WriteBits(bw, ac_huff.depth[symbol], ac_huff.code[symbol]);
 -    WriteBits(bw, ac_nbits, temp2 & ((1 << ac_nbits) - 1));
 -    r = 0;
 +    emit(ac_huff, symbol, ac_nbits, temp2);
-@@ -554,0 +561,1 @@
+@@ -554,0 +591,1 @@
 +  int r = 64 - next;
-@@ -829,1 +836,2 @@
+@@ -790,0 +828,8 @@
++  std::vector<uint32_t> quick[4];
++  if (kMode == 0) {
++    for (size_t i = 0; i < scan_info.num_components; ++i) {
++      unsigned ac = scan_info.components[i].ac_tbl_idx;
++      if (ac >= 4) return SerializationStatus::ERROR;
++      PrepareAC(state->ac_huff_table[ac], &quick[ac]);
++    }
++  }
+@@ -829,1 +874,2 @@
 -            const coeff_t* coeffs = &c.coeffs[block_idx << 6];
 +            coeff_t local[kDCTBlockSize];
 +            const coeff_t* coeffs = jpg.direct_blocks ? local : &c.coeffs[block_idx << 6];
-@@ -832,1 +840,10 @@
+@@ -832,1 +878,11 @@
 -              ok = EncodeDCTBlockSequential(coeffs, dc_huff, ac_huff,
 +              uint64_t occupied = 0;
 +              if (jpg.direct_blocks) {
@@ -204,4 +243,5 @@
 +                for (int k = 1; k < 64; ++k)
 +                  if (coeffs[kJPEGNaturalOrder[k]]) occupied |= uint64_t(1) << k;
 +              }
-+              ok = EncodeDCTBlockSequential(coeffs, occupied, dc_huff, ac_huff,
++              ok = EncodeDCTBlockSequential(coeffs, occupied, quick[si.ac_tbl_idx].data(),
++                                            dc_huff, ac_huff,
