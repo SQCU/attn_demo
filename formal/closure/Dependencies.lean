@@ -5,7 +5,7 @@ import Composition
 import Cuts
 import Bindings
 import Actions
-import Reachability
+import Continuations
 
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
@@ -152,3 +152,12 @@ open Closure
 #print axioms ID.resume
 #print axioms ID.reachable
 #print axioms ID.witness
+
+#print axioms ID.Bellman.expansion
+#print axioms ID.Bellman.shortest
+#print axioms ID.Bellman.bounded
+#print axioms ID.Bellman.book
+#print axioms ID.terminal
+#print axioms ID.partition
+#print axioms ID.positive
+#print axioms ID.conditional
