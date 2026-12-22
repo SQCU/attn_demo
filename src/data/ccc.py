@@ -224,19 +224,23 @@ class CCC:
         record = file_reader(prior).write(doc,on_header=lambda b:emit(self._controls(b)))
         self._body_into(record,emit)
 
+    def _acquire(self,data,kind,disclosure,emit,options):
+        from .enclosure_files import analyze_file
+        record = file_reader()
+        def declare(header):
+            record._envelope(header._replace(disclosure=disclosure))
+            if emit is not None:
+                emit(self._controls(record._io.wire))
+        doc = analyze_file(data,kind,_on_declaration=declare,**options)._replace(disclosure=disclosure)
+        record._body(doc)
+        return record
+
     def tokenize_into(self,data,kind,emit,*,disclosure="staged",**options):
         """Emit the declaration when known. On success fragments concatenate to tokenize().
 
         If acquisition fails later the receiver must discard the open publication.
         """
-        from .enclosure_files import analyze_file
-        record = file_reader()
-        def declare(header):
-            record._envelope(header._replace(disclosure=disclosure))
-            emit(self._controls(record._io.wire))
-        doc = analyze_file(data,kind,_on_declaration=declare,**options)._replace(disclosure=disclosure)
-        record._body(doc)
-        self._body_into(record,emit)
+        self._body_into(self._acquire(data,kind,disclosure,emit,options),emit)
 
     def expand(self,ids):
         """Literal piece expansion before marker inversion and CL verification."""
@@ -328,10 +332,9 @@ class CCC:
     def decode(self,ids,*,prior=None):
         return self.unpack(ids,prior=prior).complete()
 
-    def tokenize(self,data,kind,*,disclosure="staged",**options):
-        from .enclosure_files import analyze_file
-        doc = analyze_file(data,kind,**options)
-        return self.encode(doc._replace(disclosure=disclosure))
+    def tokenize(self,data,kind,*,disclosure="staged",on_header=None,**options):
+        """Return one contiguous tape. on_header receives its early prefix, if requested."""
+        return self.pack(self._acquire(data,kind,disclosure,on_header,options))
 
     def detokenize(self,ids,*,spans=False):
         from .enclosure_frames import restore_spans
