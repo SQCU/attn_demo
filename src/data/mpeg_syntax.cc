@@ -6,6 +6,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include "enclosure_order.h"
+#include "enclosure_block.h"
 #include <cstring>
 #include <limits>
 #include <string_view>
@@ -30,19 +31,37 @@ constexpr U slots=mv_slots+blocks;
 
 struct Bits {
     Bytes data;
-    U used=0;
+    U used=0,pending=0;
     void put(unsigned k,unsigned code) {
-        while (k) {
-            unsigned room=8-(used&7),n=std::min(room,k);
-            if (room==8) data.push_back(0);
-            k-=n;
-            data.back()|=char(((code>>k)&((1u<<n)-1))<<(room-n));
-            used+=n;
+        // At most 31 residual bits + 32 incoming bits. Keep low bits only
+        // (also for negative signed amplitudes passed as unsigned codes).
+        unsigned available=(used&31)+k;
+        pending=(pending<<k)|(U(code)&((U(1)<<k)-1));
+        used+=k;
+        if (available>=32) {
+            uint32_t word=uint32_t(pending>>(available-32));
+            if constexpr (std::endian::native==std::endian::little) word=__builtin_bswap32(word);
+            data.append(reinterpret_cast<const char*>(&word),4);
         }
+    }
+    void finish() {
+        unsigned k=used&31;
+        if (!k) return;
+        auto word=uint32_t(pending<<(32-k));
+        if constexpr (std::endian::native==std::endian::little) word=__builtin_bswap32(word);
+        data.append(reinterpret_cast<const char*>(&word),(k+7)/8);
     }
     void copy(View s,U first,U stop) {
         if (first>stop || stop>s.size()*8)
             throw invalid_argument("MPEG syntax span outside input");
+        while (stop-first>=32) {
+            uint32_t word;
+            std::memcpy(&word,s.data()+(first>>3),4);
+            if constexpr (std::endian::native==std::endian::little) word=__builtin_bswap32(word);
+            unsigned k=32-(first&7);
+            put(k,word);
+            first+=k;
+        }
         while (first<stop) {
             unsigned available=8-(first&7);
             unsigned n=std::min<U>(available,stop-first);
@@ -114,6 +133,18 @@ int symbol(unsigned run,unsigned magnitude) {
     return magnitude<41 ? index[run][magnitude] : -1;
 }
 
+const auto& inverse_scan(int mode) {
+    static const auto lut=[]{
+        std::array<std::array<uint8_t,64>,2> inverse;
+        for (unsigned j=0;j<64;++j) {
+            inverse[0][ff_zigzag_direct[j]]=j;
+            inverse[1][ff_alternate_vertical_scan[j]]=j;
+        }
+        return inverse;
+    }();
+    return lut[(mode&4)!=0];
+}
+
 struct Syntax {
     U pictures=0,width=0,height=0,offset=0,last=0,slot=0,macroblock=UINT64_MAX;
     unsigned version=0;
@@ -160,13 +191,22 @@ struct Syntax {
             return;
         }
         const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
-        int previous=(mode&3)==1 ? -1 : 0;
-        for (int i=0;i<64;++i) if (int value=levels[i]) {
-            U where=(mb*blocks+n)*64+scan[i];
-            dct.entries.push_back({where,value});
-            if (i>previous && ((escapes>>i)&1) && symbol(i-previous-1,std::abs(value))>=0)
-                unusual.entries.push_back({where,1});
-            previous=i;
+        const auto& inverse=inverse_scan(mode);
+        const U occupied=block_support(levels);
+        U physical=0;
+        for (U m=occupied;m;m&=m-1) physical|=U(1)<<scan[std::countr_zero(m)];
+        // The parser has already ordered the blocks. Reorder only these 64
+        // local slots so the output relation requires no clip-wide sort.
+        for (;physical;physical&=physical-1) {
+            unsigned local=std::countr_zero(physical),i=inverse[local];
+            U where=(mb*blocks+n)*64+local;
+            dct.entries.push_back({where,levels[i]});
+            if ((escapes>>i)&1) {
+                auto before=occupied&((U(1)<<i)-1);
+                unsigned start=std::max<unsigned>((mode&3)!=1,std::bit_width(before));
+                if (i>=start && symbol(i-start,std::abs(levels[i]))>=0)
+                    unusual.entries.push_back({where,1});
+            }
         }
     }
 };
@@ -259,8 +299,7 @@ void write_motion(Bits& bits,unsigned f,int val) {
     }
 }
 
-void write_block(Bits& bits,int mode,int n,const int *values,U escapes,bool mpeg1) {
-    const auto *scan=mode&4 ? ff_alternate_vertical_scan : ff_zigzag_direct;
+void write_block(Bits& bits,int mode,int n,const int *values,U present,U escapes,bool mpeg1) {
     int selector=mode&3;
     if (!selector || mode>7 || (mpeg1 && mode>2)) throw invalid_argument("MPEG transform mode");
     const auto *codes=selector==3 ? ff_mpeg2_vlc_table : ff_mpeg1_vlc_table;
@@ -278,10 +317,12 @@ void write_block(Bits& bits,int mode,int n,const int *values,U escapes,bool mpeg
         bits.put(2,2|(values[0]<0));
         previous=0;
     }
-    for (int i=previous+1;i<64;++i) if (int v=values[scan[i]]) {
+    if (previous==0) present&=~U(1);
+    for (;present;present&=present-1) {
+        int i=std::countr_zero(present),v=values[i];
         int run=i-previous-1;
         int code=symbol(run,std::abs(v));
-        if (code>=0 && !((escapes>>scan[i])&1)) {
+        if (code>=0 && !((escapes>>i)&1)) {
             vlc(code);
             bits.put(1,v<0);
         } else {
@@ -325,6 +366,7 @@ Film parse(const Bytes& input) {
     Syntax t;
     Parser parser;
     parser.walk(t,s.video);
+    t.syntax.finish();
     Layout h{t.pictures,t.height,t.width,t.syntax.used,s.mux.size(),s.audio.size(),t.offset,t.version};
     return {h,std::move(s.mux),std::move(s.audio),std::move(t.syntax.data),
             {t.layout.finish(),t.motion.finish(),t.dct.finish(),t.unusual.finish()}};
@@ -351,19 +393,24 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Se
         } else {
             int block=slot-mv_slots;
             U start=(mb*blocks+block)*64;
-            int values[64]{};
-            U escapes=0;
+            const auto& inverse=inverse_scan(mode);
+            int values[64];
+            values[0]=0;
+            U present=0,escapes=0;
             while (!dct.done() && dct.rows[dct.next].site<start+64) {
                 U coord=dct.rows[dct.next].site;
                 if (coord<start) throw invalid_argument("unplaced transform coefficient");
-                values[coord-start]=dct.read(coord,-2048,2047);
-                if (extra.read(coord,1,1)) escapes|=U(1)<<(coord-start);
+                unsigned i=inverse[coord-start];
+                values[i]=dct.read(coord,-2048,2047);
+                if (values[i]) present|=U(1)<<i;
+                if (extra.read(coord,1,1)) escapes|=U(1)<<i;
             }
-            write_block(video,mode,block,values,escapes,h[7]==1);
+            write_block(video,mode,block,values,present,escapes,h[7]==1);
         }
     }
     if (!mv.done() || !dct.done() || !extra.done()) throw invalid_argument("unused MPEG operands");
     video.copy(syntax,used,h[3]);
+    video.finish();
     if (video.used%8 || video.data.size()!=h[6])
         throw invalid_argument("coded fields disagree with original packet boundaries");
     if (mux.empty()) return std::move(video.data);

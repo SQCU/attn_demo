@@ -5,6 +5,7 @@
 #include <brunsli/jpeg_data_reader.h>
 #include <brunsli/jpeg_data_writer.h>
 #include "enclosure_fields.h"
+#include "enclosure_block.h"
 
 namespace py = pybind11;
 using namespace enclosure;
@@ -88,8 +89,11 @@ Image unpack(const Bytes& data) {
   }
   for (const auto& c : jpg.components) {
     auto plane = std::make_shared<Relation>();
-    for (size_t i = 0; i < c.coeffs.size(); ++i) {
-      if (c.coeffs[i]) plane->entries.push_back({i,c.coeffs[i]});
+    for (size_t base=0;base<c.coeffs.size();base+=64) {
+      for (auto present=block_support(c.coeffs.data()+base);present;present&=present-1) {
+        size_t i=base+std::countr_zero(present);
+        plane->entries.push_back({i,c.coeffs[i]});
+      }
     }
     img.rows.push_back(std::move(plane));
   }

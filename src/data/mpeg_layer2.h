@@ -130,6 +130,7 @@ struct Layer2 {
         if (inverse && rows.size()!=4) throw invalid_argument("MP2 row count");
         if (size>UINT64_MAX/8) throw invalid_argument("MP2 byte length");
         while (position()<8*size) frame(size);
+        output.finish();
         if (inverse) for (size_t j=0;j<4;++j)
             if (cursor[j]!=rows[j]->entries.size()) throw invalid_argument("unused MP2 operands");
     }
