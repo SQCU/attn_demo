@@ -60,7 +60,7 @@ struct Member {
         for (size_t j=0;j<ids.size();++j) {
             auto& s=spans[ids[j]];
             if (s.first!=p || s.stop<=p) throw std::invalid_argument("spans must partition the file");
-            for (auto j:s.parents) if (j>=ids[i]) throw std::invalid_argument("non-prior span prerequisite");
+            for (auto parent:s.parents) if (parent>=ids[j]) throw std::invalid_argument("non-prior span prerequisite");
             p=s.stop;
             permutation+=enclosure::le(ids[j]^j,8);
         }
