@@ -143,36 +143,23 @@ public:
     }
     ActionStore& actions() const;
 
-    // Trace in place toward the right end of the buffer. No earlier choice
-    // can be overwritten because a piece consumes at least one byte.
-    vector<Id> path_last(Bytes s) const {
-        auto choices=std::make_unique_for_overwrite<Id[]>(s.size());
-        frontier().winners(s,choices.get());
-        size_t pos=s.size();
-        for (size_t end=pos; end;) {
-            Id k=choices[end-1];
-            end-=k<256 ? 1 : length[k];
-            choices[--pos]=k;
-        }
-        return {choices.get()+pos,choices.get()+s.size()};
-    }
-
-    // MinGram visits starts in decreasing order. Count is primary, so
-    // even an arbitrarily large score never buys one more token.
-    template<bool scored, bool digit_ties>
-    vector<Id> path_first(Bytes s) const {
+    // Sealed strings have both endpoints. The same recurrence visits ends
+    // for PathPiece-L and starts for MinGram and Land. The online compiler
+    // can therefore stay cold until the first request for live actions.
+    template<bool reverse, bool scored, bool digit_ties>
+    vector<Id> path(Bytes s) const {
         const size_t n=s.size(), slots=std::bit_ceil(std::min(n,trie.limit)+1);
         const size_t mask=slots-1;
         vector<Cost> ring(slots);
         auto choice=std::make_unique_for_overwrite<Id[]>(n);
         Cost best{};
         for (size_t i=1;i<=n;++i) {
-            const size_t b=n-i,wmax=std::min(i,trie.limit);
+            const size_t b=reverse ? i-1 : n-i,wmax=std::min(i,trie.limit);
             Id v=uint8_t(s[b]),selected=v;
             ++best.count;
             if constexpr (scored) best.score+=scores[v];
             for (size_t w=2; w<=wmax; ++w) {
-                v=trie.child(v,uint8_t(s[b+w-1]));
+                v=trie.child(v,uint8_t(s[reverse ? i-w : b+w-1]));
                 if (v==none) break;
                 Id k=trie.nodes[v].end;
                 if (k==none) continue;
@@ -193,21 +180,20 @@ public:
             choice[b]=selected;
             ring[i&mask]=best;
         }
-        vector<Id> out;
-        out.reserve(best.count);
-        for (size_t i=0;i<n;) {
-            Id k=choice[i];
-            out.push_back(k);
-            i+=k<256 ? 1 : length[k];
+        vector<Id> out(best.count);
+        for (size_t i=n,j=0; i; ++j) {
+            Id k=choice[reverse ? i-1 : n-i];
+            out[reverse ? best.count-1-j : j]=k;
+            i-=k<256 ? 1 : length[k];
         }
         return out;
     }
 
     size_t size() const {return words.size();}
     vector<Id> encode(Bytes s, bool digit_ties=false) const {
-        if (last) return path_last(s);
-        if (integral_ties) return digit_ties ? path_first<false,true>(s) : path_first<false,false>(s);
-        return digit_ties ? path_first<true,true>(s) : path_first<true,false>(s);
+        if (last) return path<true,false,false>(s);
+        if (integral_ties) return digit_ties ? path<false,false,true>(s) : path<false,false,false>(s);
+        return digit_ties ? path<false,true,true>(s) : path<false,true,false>(s);
     }
 
     Bytes word(Id i) const {return words.at(i);}
@@ -215,10 +201,12 @@ public:
     bool splittable() const {return integral_ties;}
     bool crossed(Bytes s, size_t cut) const {
         if (!interior[(unsigned(uint8_t(s[cut-1]))<<8)+uint8_t(s[cut])]) return false;
-        const Trie& f=last ? frontier().forward : trie;
-        for (size_t d=1; d<f.limit && d<=cut; ++d) {
+        const size_t reach=last ? s.size()-cut : cut;
+        for (size_t d=1; d<trie.limit && d<=reach; ++d) {
             bool hit=false;
-            f.visit<false>(s,cut-d,[&](Id,size_t w){ hit|=w>d; });
+            auto visit=[&](Id,size_t w){ hit|=w>d; };
+            if (last) trie.visit<true>(s,cut+d,visit);
+            else trie.visit<false>(s,cut-d,visit);
             if (hit) return true;
         }
         return false;

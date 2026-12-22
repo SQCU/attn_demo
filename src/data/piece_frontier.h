@@ -131,17 +131,4 @@ struct LastMachine {
         return true;
     }
 
-    void winners(Bytes input, Id* out) const {
-        if (!uncached) {
-            Id r=0;
-            for (uint8_t b : input) {
-                const auto edge=table[r][b];
-                r=edge.next;
-                *out++=edge.winner;
-            }
-        } else {
-            Position p;
-            for (uint8_t b : input) *out++=take(p,b);
-        }
-    }
 };
