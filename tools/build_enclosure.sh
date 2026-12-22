@@ -15,6 +15,14 @@ binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.f
 suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
 link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
+if [ "${2:-}" = --ingress ]; then
+    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+        -fobjc-arc -mmacosx-version-min=14.0 -framework Metal -framework Foundation \
+        -I"$binding" -I"$includes" "$root/src/data/enclosure_ingress.mm" \
+        -o "$build/_enclosure_ingress$suffix"
+    mv "$build/_enclosure_ingress$suffix" "$out/_enclosure_ingress$suffix"
+    exit 0
+fi
 if [ "${2:-}" = --references ] || [ "${2:-}" = --mesh ]; then
     if [ "$2" = --mesh ]; then
         mesh=${MESH_ROOT:-"$HOME/mesh"}

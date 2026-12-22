@@ -123,7 +123,7 @@ def wave_parts(data):
             if info.stride != stride or (len(raw) < n and n != 0xffffffff):
                 raise ValueError("invalid PCM extent")
             fields = data[4:8],before,fmt,data[end:i],data[i+4:i+8],data[i+8+n:]
-            return info,fields,raw
+            return info,tuple(map(bytes,fields)),raw
         i += 8+n+(n&1)
     raise ValueError("missing WAVE format or data chunk")
 

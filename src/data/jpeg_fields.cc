@@ -19,7 +19,7 @@ namespace {
 using namespace brunsli;
 using Geometry = std::vector<std::pair<U,U>>;
 
-JPEGData parse(const Bytes& bytes, JpegReadMode mode, Ranges* ranges) {
+JPEGData parse(std::string_view bytes, JpegReadMode mode, Ranges* ranges) {
   JPEGData jpg;
   if (!ReadFields(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(),
                   mode, &jpg, ranges)) {
@@ -54,7 +54,7 @@ struct Image {
   std::vector<Sections> rows;
 };
 
-Image unpack(const Bytes& data,const Plane& suffix) {
+Image unpack(std::string_view data,const Plane& suffix) {
   Ranges markers;
   const JPEGData jpg = parse(data,JPEG_READ_ALL,&markers);
   Image img{octets(jpg.marker_order),{},{}};
@@ -68,7 +68,7 @@ Image unpack(const Bytes& data,const Plane& suffix) {
         img.fields.push_back(octets(jpg.tail_data));
       } else {
         const size_t skip = start == end ? 0 : 2;
-        img.fields.push_back(data.substr(start+skip,end-start-skip));
+        img.fields.emplace_back(data.substr(start+skip,end-start-skip));
       }
     }
   }
@@ -161,9 +161,13 @@ Bytes pack(const Bytes& order, const Headers& fields, const std::vector<Sections
 PYBIND11_MODULE(_enclosure_jpeg, m) {
   // Register the core's shared Relation holder before returning any rows.
   py::module_::import("_enclosure");
-  m.def("jpeg_fields",[](const Bytes& data,const Plane& suffix){
+  m.def("jpeg_fields",[](py::buffer data,const Plane& suffix){
+    auto b=data.request();
+    if (b.ndim!=1 || b.itemsize!=1 || b.strides[0]!=1)
+      throw invalid_argument("expected a contiguous JPEG buffer");
     Image img;
-    { py::gil_scoped_release unlock; img = unpack(data,suffix); }
+    { py::gil_scoped_release unlock;
+      img = unpack({static_cast<const char*>(b.ptr),size_t(b.size)},suffix); }
     py::list fields;
     for (const auto& body : img.fields) fields.append(py::bytes(body));
     return py::make_tuple(py::bytes(img.order),fields,img.rows);

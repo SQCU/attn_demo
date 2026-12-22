@@ -386,7 +386,7 @@ struct Film {
     Rows overrides;
 };
 
-Film parse(const Bytes& input,const Plane& suffix) {
+Film parse(View input,const Plane& suffix) {
     Streams s;
     if (input.starts_with(View("\0\0\1\xba",4))) s.packets(input,false);
     else s.video=input;
@@ -464,9 +464,13 @@ Bytes restore(const Layout& h,Bytes mux,Bytes audio,const Bytes& syntax,const Ro
 PYBIND11_MODULE(_mpeg_syntax,m) {
     py::module_::import("_enclosure");
     bind_layer2(m);
-    m.def("fields",[](const Bytes& s,const Plane& suffix) {
+    m.def("fields",[](py::buffer s,const Plane& suffix) {
+        auto b=s.request();
+        if (b.ndim!=1 || b.itemsize!=1 || b.strides[0]!=1)
+            throw invalid_argument("expected a contiguous MPEG buffer");
         Film r;
-        {py::gil_scoped_release unlock; r=parse(s,suffix);}
+        {py::gil_scoped_release unlock;
+         r=parse({static_cast<const char*>(b.ptr),size_t(b.size)},suffix);}
         py::list rows;
         rows.append(r.action);
         rows.append(r.motion);
