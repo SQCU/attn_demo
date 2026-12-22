@@ -17,8 +17,8 @@ def visible(rx):
     header = rx.metadata_runs() if rx.metadata_support_end is not None else None
     body = None
     if rx.support_end is not None:
-        body = tuple((rx.runs(i),rx.support_counts(i)) for i in range(len(rx.header.sections)))
-    return (rx.question,rx.position,rx.serial,rx.partial_integer,rx.metadata_support_end,header,
+        body = tuple((rx.runs(i),rx.support_counts(i)) for i in range(rx.known_sections))
+    return (rx.question,rx.next_bytes,rx.stages,rx.position,rx.serial,rx.partial_integer,rx.metadata_support_end,header,
             rx.header_end,rx.header,rx.support_end,body,rx.cuts,rx.events,tuple(engram_keys(rx)))
 
 
@@ -78,39 +78,18 @@ def histories(docs,ledger):
     return prefixes
 
 
-def forced(name,original,owner,history,record):
-    # Record actual suspensions, including the causal input immediately before
-    # the count. Offsets are local to this publication.
-    tx, rx = ReleaseWriter(), ReleaseReader()
-    for doc in history:
-        list(rx.read(tx.publish(doc).wire))
-    wire = tx.publish(original).wire
+def suspensions(name,doc,history,record):
+    """Record each actual public question and digit, including omissions by position."""
+    tx,rx = ReleaseWriter(),ReleaseReader()
+    for before in history:
+        list(rx.read(tx.publish(before).wire))
+    wire = tx.publish(doc).wire
     cursor = rx.current
-    for j in range(len(wire)):
-        q = cursor.question
-        if (q.scope,q.owner)==owner and q.operation=="count":
-            record.writerow((name,q.scope,q.owner,j,wire[:j].hex(),wire[j:j+1].hex(),
-                             wire[j+1:].hex()))
+    for j,b in enumerate(wire):
+        pending = cursor.question
+        record.writerow((name,j,*pending,len(cursor.next_bytes),f"{b:02x}",
+                         int(b not in cursor.next_bytes)))
         list(rx.read(wire[j:j+1]))
-
-
-def open_integer(name,wire,ledger):
-    # At this position the section is known to be occupied and has capacity
-    # one. A continuation bit imposes a lower bound of 128 on a minimal integer.
-    rx = file_reader()
-    for j in range(len(wire)):
-        q = rx.question
-        if (q.scope,q.operation,q.owner)==("sites","count",0):
-            capacity = rx.header.sections[q.owner].shape[0]
-            for lead in (wire[j],128):
-                suspended = file_reader().read(wire[:j]+bytes([lead]))
-                next_q = suspended.question
-                minimum = lead if lead<128 else 128+(lead%128)
-                ledger.writerow((name,j,capacity,format(lead,"02x"),minimum,int(suspended.partial_integer),
-                                 next_q.scope,next_q.operation,next_q.digit,
-                                 int(0<minimum<=capacity)))
-            return
-        rx.read(wire[j:j+1])
 
 
 def occupancy(guest):
@@ -145,11 +124,13 @@ def publish(src,out):
              for n in ("meter","changed","measured","silent")}
     for n in ("implicit","shuffled"):
         wires[n] = (src/"operands"/(n+".wire")).read_bytes()
-    docs = {n:decode_tokens(b) for n,b in wires.items()}
+    docs = {n:decode_tokens(b)._replace(disclosure="staged") for n,b in wires.items()}
     with (out/"fragments.tsv").open("w") as f:
         rows = table(f,"name bytes splits stateErrors keyErrors inverseErrors replayErrors")
-        for n,b in wires.items():
-            rows.writerow(fragments(n,b,docs[n]))
+        for n,doc in docs.items():
+            for mode in ("staged","whole"):
+                source = doc._replace(disclosure=mode)
+                rows.writerow(fragments(n+"/"+mode,serialize(source),source))
     with (out/"schedules.tsv").open("w") as f:
         prefixes = histories({"I":docs["implicit"],"S":docs["shuffled"]},
                             table(f,"order inverseErrors replayErrors viewErrors closeErrors"))
@@ -157,14 +138,13 @@ def publish(src,out):
         rows = table(f,"history continuations committedSpellings")
         for path,(n,forms) in sorted(prefixes.items()):
             rows.writerow(("".join(path),n,len(forms)))
-    with (out/"forced.tsv").open("w") as f, (out/"progress.tsv").open("w") as g:
-        rows = table(f,"name scope owner offset precedingBytes count followingBytes")
-        progress = table(g,"name offset capacity lead minCount pending nextScope nextOp nextDigit feasibleCount")
-        for n in ("implicit","shuffled"):
-            forced(n,docs[n],("sites",0),(),rows)
-            open_integer(n,wires[n],progress)
-        meter = docs["meter"]
-        forced("unit-V-to-W",meter._replace(layout=(b"W",)),("edits",4),(meter,),rows)
+    with (out/"suspensions.tsv").open("w") as f:
+        rows = table(f,"name offset scope operation owner anchor digit choices taken choiceErrors")
+        for name in ("implicit","shuffled"):
+            for mode in ("staged","whole"):
+                suspensions(name+"/"+mode,docs[name]._replace(disclosure=mode),(),rows)
+        meter = docs["meter"]._replace(disclosure="whole")
+        suspensions("unit-V-to-W",meter._replace(layout=(b"W",)),(meter,),rows)
     with (out/"disclosure.tsv").open("w") as f:
         rows = table(f,"name depth cut expected visible directErrors projectionErrors stagedCut stagedErrors")
         disclose("instructions",docs["implicit"],rows)

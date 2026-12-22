@@ -22,7 +22,7 @@ def observations(src):
         for meta,doc in zip(DictReader(index,delimiter="\t"),parse_frames(f),strict=True):
             yield "frames/"+meta["name"],doc
     for path in sorted((src/"operands").glob("*.wire")):
-        yield "operands/"+path.stem,decode_tokens(path.read_bytes())
+        yield "operands/"+path.stem,decode_tokens(path.read_bytes())._replace(disclosure="staged")
 
 
 def physical(doc, wire):
@@ -66,15 +66,22 @@ def alternative(doc):
 
 
 def transitions(doc,record):
-    meta_end,header_end,end = record.metadata_support_end, record.header_end,record.support_end
+    meta_end,header_end = record.metadata_support_end, record.header_end
     tape = record.wire
     rx = file_reader(retain=False).read(tape[:meta_end])
     wrong_meta = rx.metadata_runs()!=record.metadata_runs()
     rx.read(tape[meta_end:header_end])
     wrong_header = rx.header!=doc._replace(payload=())
-    rx.read(tape[header_end:end])
-    wrong_count = sum(rx.support_counts(j).occupied!=len(row) for j,row in enumerate(doc.payload))
-    observed = rx.read(tape[end:]).complete()
+    wrong_count = 0
+    start = header_end
+    wire = memoryview(tape)
+    for s in record.stages:
+        rx.read(wire[start:s.support_end])
+        wrong_count += rx.known_sections!=s.stop
+        wrong_count += sum(rx.support_counts(j).occupied!=len(doc.payload[j])
+                           for j in range(s.first,s.stop))
+        start = s.support_end
+    observed = rx.read(wire[start:]).complete()
     # All kind labels in this corpus are nonempty ASCII. Change a metadata
     # octet without changing any field extent or edit address.
     label = doc.kind[0].swapcase()+doc.kind[1:]
@@ -87,7 +94,10 @@ def transitions(doc,record):
     variant = alternative(doc)
     if variant is not None:
         other = variant.encode()
-        changed_value = int(other.wire[:other.support_end]!=tape[:end] or other.wire==tape)
+        alternative_wire = memoryview(other.wire)
+        changed_value = int(alternative_wire==wire or any(
+            wire[a.start:a.support_end]!=alternative_wire[b.start:b.support_end]
+            for a,b in zip(record.stages,other.stages,strict=True)))
     return (int(wrong_meta),int(wrong_header),wrong_count,int(observed!=doc),
             int(serialize(observed)!=tape),changed_header,changed_value)
 
@@ -152,7 +162,7 @@ def publish(src,out):
                     "metaSupportErrors headerErrors occupancyErrors inverseErrors replayErrors "
                     "metaInterventionErrors valueInterventionErrors finishErrors")
         views = table(g,"name depth directErrors projectionErrors stagedErrors editedStageErrors meetErrors "
-                       "idempotenceErrors sharedHistoryErrors wholeSupportDifferences")
+                       "idempotenceErrors sharedHistoryErrors progressivePrefixErrors")
         for name,doc in observations(src):
             record = doc.encode()
             ops.writerow((name,doc.kind,*physical(doc,record.wire),*edges(doc),

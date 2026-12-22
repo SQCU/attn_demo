@@ -81,7 +81,7 @@ def compare(meter,name,answer,ledger,examples):
 
 def publish(src,out):
     out.mkdir(parents=True,exist_ok=True)
-    meter = decode_tokens((src/"records"/"meter.cl").read_bytes())
+    meter = decode_tokens((src/"records"/"meter.cl").read_bytes())._replace(disclosure="staged")
     with (out/"restrictions.tsv").open("w") as f, (out/"neighborhoods.tsv").open("w") as g:
         ledger = table(f,"source views orderedPairs meetErrors joinErrors sharedSites "
                        "semanticErrors enclosureErrors suffixChanges sameSuffixAfterDivergence")

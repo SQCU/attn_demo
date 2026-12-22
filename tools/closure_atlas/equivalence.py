@@ -111,7 +111,7 @@ def evaluate(meter, prior, ledger):
 
 def publish(src, out):
     out.mkdir(parents=True,exist_ok=True)
-    meter = decode_tokens((src/"records"/"meter.cl").read_bytes())
+    meter = decode_tokens((src/"records"/"meter.cl").read_bytes())._replace(disclosure="staged")
     with (out/"classes.tsv").open("w") as classes, (out/"equivalence.tsv").open("w") as report:
         ledger = table(classes,"prior law edits readings presentations spellings parseErrors inverseErrors replayErrors")
         totals = table(report,"scope classes multiplePresentations sourceStrings byteStrings splits merges "
