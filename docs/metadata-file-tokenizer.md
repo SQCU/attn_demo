@@ -327,6 +327,10 @@ is forced. Use a view index for a projection within a disclosed group.
 
 ### Three boundaries
 
+The [Aphelion resolution study](../reports/2026-12-21-closure-resolution.md)
+separates spatial grid size, temporal extent, actual byte allocation
+and the signed action of a single coefficient at a cut.
+
 * **Acquisition.** An analysis can fit all available samples together.
   A subsequent release may use a different chart from a single joint
   fit. Neither commutation of fits nor one token per sample is assumed.
