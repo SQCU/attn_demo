@@ -400,6 +400,7 @@ Film parse(View input,const Plane& suffix) {
     Parser parser;
     parser.walk(t,s.video);
     t.syntax.finish();
+    t.dct.seal();
     Layout h{t.pictures,t.height,t.width,t.syntax.used,s.mux.size(),s.audio.size(),t.offset,t.version};
     return {h,std::move(s.mux),std::move(s.audio),std::move(t.syntax.data),
             t.layout,t.motion,std::move(t.dct.columns),t.unusual};
