@@ -94,8 +94,10 @@ struct Report {
         });
     }
     void rates(const fs::path& dir,const Bytes& name) {
-        for (Bytes mode:{"flat-write","flat-read","write","read","live"}) {
-            auto path=dir/(mode+"-rates.tsv");
+        for (Bytes mode:{"flat-write","flat-read","write","read","live",
+                         "flat-pack","flat-unpack","pack","unpack"}) {
+            auto mapped=root/"mapped"/name;
+            auto path=(!mode.starts_with("flat-") && fs::is_directory(mapped)?mapped:dir)/(mode+"-rates.tsv");
             if (!fs::exists(path)) continue;
             lines(path,[&](const Row& r) {
                 if (r[0]=="operation" || n(r,5)<1000 || n(r,6)<(1<<20)) return;

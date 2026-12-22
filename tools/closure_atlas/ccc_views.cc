@@ -276,17 +276,156 @@ void layers(const char* dict,const fs::path& dir,U lanes,U seed,const char* move
              <<"#motion\tordinal\trows\tprojected_ids\tindependent_ids\tequal\n";
     for (auto& record:records) std::cout<<record;
 }
+
+// A uniform draw of a publication ordinal induces an exact conditional
+// distribution on next IDs. Compress unary runs in the prefix tree.
+// The branches are an observation of a corpus, never a mask supplied
+// to the reader. Each document contributes its actual pre-action scope.
+struct Fork {
+    U at,start,count;
+    struct Edge {
+        Word id;
+        U start,count;
+        std::optional<U> next;
+    };
+    std::vector<Edge> children;
+};
+
+void alternatives(const char* dict,U lanes,const std::vector<Ids>& tapes) {
+    Codec codec(dict);
+    enclosure::configure_spectral_workers();
+    const size_t n=tapes.size();
+    if (!n) throw std::invalid_argument("no publications");
+    Index order(n);
+    std::iota(order.begin(),order.end(),0);
+    std::sort(order.begin(),order.end(),[&](U a,U b) {
+        auto x=tapes[a],y=tapes[b];
+        auto rel=std::lexicographical_compare_three_way(x.begin(),x.end(),y.begin(),y.end());
+        return rel<0 || (rel==0 && a<b);
+    });
+    std::vector<Fork> tree;
+    auto group=[&](U first,U stop,U from)->std::optional<U> {
+        if (stop-first<=1) return {};
+        auto lo=tapes[order[first]],hi=tapes[order[stop-1]];
+        auto at=std::ranges::mismatch(lo.subspan(from),hi.subspan(from)).in1-lo.begin();
+        auto k=U(at);
+        if (k==lo.size() && k==hi.size()) return {};
+        if (k==lo.size() || k==hi.size()) throw std::invalid_argument("proper terminal prefix");
+        auto index=tree.size();
+        tree.push_back({k,first,stop-first,{}});
+        return index;
+    };
+    auto root=group(0,n,0);
+    for (U f=0;f<tree.size();++f) {
+        auto [at,first,count,unused]=tree[f];
+        for (U j=first,k;j<first+count;j=k) {
+            auto id=tapes[order[j]][at];
+            for (k=j+1;k<first+count && tapes[order[k]][at]==id;++k) {}
+            auto next=group(j,k,at+1);
+            tree[f].children.push_back({id,j,k-j,next});
+        }
+    }
+
+    // Keep only one address observation per branching event in a path.
+    // A reader sees exactly the prefix, with no file label, length, or
+    // branch counts. It has to close on the actual IDs it received.
+    struct Path {
+        std::vector<Word> scope;
+        U multiplicity=0;
+        long double bits=0;
+        Bytes hash;
+    };
+    std::vector<Path> paths(n);
+    files::visit(lanes,n,[&](U j) {
+        Receiver rx(codec);
+        auto ordinal=order[j];
+        auto ids=tapes[ordinal];
+        auto& p=paths[j];
+        U start=0;
+        p.multiplicity=n;
+        for (auto f=root;f;) {
+            const auto& fork=tree[*f];
+            if (fork.at>start) rx.feed(ids.subspan(start,fork.at-start));
+            p.scope.push_back(rx.scope());
+            auto id=ids[fork.at];
+            rx.push(id);
+            start=fork.at+1;
+            auto e=std::lower_bound(fork.children.begin(),fork.children.end(),id,
+                                    [](auto& child,Word word){return child.id<word;});
+            p.bits+=std::log2((long double)fork.count/e->count);
+            p.multiplicity=e->count;
+            f=e->next;
+        }
+        for (auto id:ids.subspan(start)) rx.push(id);
+        auto raw=enclosure::restore_source(rx.finish());
+        p.hash=digest(raw.data(),raw.size());
+    });
+    std::cout<<std::setprecision(15)
+             <<"#edge\tfork\tprefix\tprior\tchoices\tscope\tnext_id\tafter\twitness\tchild\n"
+             <<"#leaf\tordinal\tlength\tmultiplicity\tchoices\tbits\tsource_sha256\n"
+             <<"#support\tdraws\tdistinct\tforks\tedges\tcontrol_forks\tvalue_forks\tcompound_edges"
+               "\tmax_shared_prefix\tscope_observations\tscope_disagreement\tbits_per_draw\tmax_abs_bits_error\n";
+    Index level(n);
+    U controls=0,compound=0,maximum=0,disagree=0,edges=0,witnesses=0;
+    for (U f=0;f<tree.size();++f) {
+        auto& u=tree[f];
+        auto role=paths[u.start].scope.at(level[u.start]);
+        controls+=role<4;
+        maximum=std::max(maximum,u.at);
+        witnesses+=u.count;
+        for (U i=u.start;i<u.start+u.count;++i) disagree+=role!=paths[i].scope.at(level[i]++);
+        for (auto& e:u.children) {
+            ++edges;
+            compound+=e.id>=256;
+            std::cout<<"edge\t"<<f<<'\t'<<u.at<<'\t'<<u.count<<'\t'<<u.children.size()<<'\t'<<role
+                     <<'\t'<<e.id<<'\t'<<e.count<<'\t'<<order[e.start]<<'\t'
+                     <<(e.next?std::to_string(*e.next):"-")<<'\n';
+        }
+    }
+    long double sum=0,error=0;
+    for (U j=0;j<n;++j) {
+        auto& p=paths[j];
+        sum+=p.bits;
+        error=std::max(error,std::abs(p.bits-std::log2((long double)n/p.multiplicity)));
+        std::cout<<"leaf\t"<<order[j]<<'\t'<<tapes[order[j]].size()<<'\t'<<p.multiplicity
+                 <<'\t'<<p.scope.size()<<'\t'<<p.bits<<'\t'<<p.hash<<'\n';
+    }
+    std::cout<<"support\t"<<n<<'\t'<<1+edges-tree.size()<<'\t'<<tree.size()<<'\t'<<edges
+             <<'\t'<<controls<<'\t'<<tree.size()-controls<<'\t'<<compound<<'\t'<<maximum
+             <<'\t'<<witnesses<<'\t'<<disagree<<'\t'<<sum/n<<'\t'<<error<<'\n';
+}
+void catalogue(const char* dict,U lanes,const fs::path& dir) {
+    Tapes archive(dir);
+    std::vector<Ids> tapes;
+    for (U i=0;i<archive.size();++i) tapes.push_back(archive.ids(i));
+    alternatives(dict,lanes,tapes);
+}
+void publications(const char* dict,U lanes,std::span<char*> files) {
+    std::vector<std::unique_ptr<ccc::files::Map>> maps;
+    std::vector<Ids> tapes;
+    for (auto path:files) {
+        auto& map=*maps.emplace_back(std::make_unique<ccc::files::Map>(path));
+        if (map.size%sizeof(Word)) throw std::invalid_argument("partial ID");
+        tapes.emplace_back(reinterpret_cast<const Word*>(map.p),map.size/sizeof(Word));
+    }
+    alternatives(dict,lanes,tapes);
+}
+
 } // namespace
 
 int main(int argc,char** argv) try {
     if (argc==6 && ccc::View(argv[1])=="compare")
         compare(argv[2],argv[3],argv[4],ccc::natural(argv[5]));
+    else if (argc==5 && ccc::View(argv[1])=="forks")
+        catalogue(argv[2],ccc::natural(argv[4]),argv[3]);
+    else if (argc>=5 && ccc::View(argv[1])=="branches")
+        publications(argv[2],ccc::natural(argv[3]),std::span(argv+4,argc-4));
     else if (argc==5 && ccc::View(argv[1])=="fields")
         signals(argv[2],argv[3],ccc::natural(argv[4]));
     else if ((argc==6 || argc==7) && ccc::View(argv[1])=="cuts")
         layers(argv[2],argv[3],ccc::natural(argv[4]),ccc::natural(argv[5]),argc==7?argv[6]:nullptr);
     else throw std::invalid_argument(
-        "ccc_views compare ORIGINAL_INDEX ORIGINAL_BYTES VOLUME LANES | fields DICT VOLUME LANES | cuts DICT VOLUME LANES SEED [MOTION_VOLUME]");
+        "ccc_views compare ORIGINAL_INDEX ORIGINAL_BYTES VOLUME LANES | forks DICT VOLUME LANES | branches DICT LANES FILES... | fields DICT VOLUME LANES | cuts DICT VOLUME LANES SEED [MOTION_VOLUME]");
     if (!std::cout.flush()) throw std::runtime_error("incomplete observations");
     return 0;
 } catch (const std::exception& e) {

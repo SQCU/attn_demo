@@ -30,6 +30,7 @@ Dictionary
 Bindings
 Actions
 Reachability
+Continuations
 'Closure.permutation_iff' depends on axioms: [propext, Quot.sound]
 'Closure.idempotent' depends on axioms: [propext, Quot.sound]
 'Closure.physical_pairs' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -168,3 +169,11 @@ Reachability
 'Closure.ID.resume' depends on axioms: [propext, Quot.sound]
 'Closure.ID.reachable' depends on axioms: [propext]
 'Closure.ID.witness' depends on axioms: [propext]
+'Closure.ID.Bellman.expansion' depends on axioms: [propext, Quot.sound]
+'Closure.ID.Bellman.shortest' depends on axioms: [propext, Quot.sound]
+'Closure.ID.Bellman.bounded' depends on axioms: [propext, Quot.sound]
+'Closure.ID.Bellman.book' depends on axioms: [propext, Quot.sound]
+'Closure.ID.terminal' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.ID.partition' depends on axioms: [propext]
+'Closure.ID.positive' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.ID.conditional' depends on axioms: [propext, Classical.choice, Quot.sound]
