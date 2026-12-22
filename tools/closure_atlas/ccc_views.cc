@@ -5,6 +5,8 @@
 #include "ccc_codec.h"
 #include "enclosure_region.h"
 #include "enclosure_restore.h"
+#include "enclosure_windows.h"
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 
@@ -88,6 +90,79 @@ struct Field {
         return {y0,x0,y1,x1};
     }
 };
+
+// Measure the original signed PCM and the change of RGB between
+// successive polls. Neither measurement feeds back into acquisition.
+struct Signal {
+    U depth,cut,amplitudes=0,pairs=0;
+    long double audio_error=0,delta_error=0;
+    Signal(U n,U k):depth(n),cut(k) {}
+    void sound(View left,View right,U frames,U channels,U bits,U tail) {
+        auto accumulate=[&]<unsigned width>() {
+            amplitudes=frames*channels;
+            const U before=left.size()-tail-amplitudes*width;
+            auto x=enclosure::octet_view(left.substr(before,amplitudes*width));
+            auto y=enclosure::octet_view(right.substr(before,amplitudes*width));
+            for (U j=0;j<x.size();j+=width) {
+                double e=double(enclosure::sample<width>(x.data()+j))-enclosure::sample<width>(y.data()+j);
+                audio_error+=e*e;
+            }
+        };
+        switch (bits) {
+            case 8: return accumulate.template operator()<1>();
+            case 16: return accumulate.template operator()<2>();
+            case 24: return accumulate.template operator()<3>();
+            case 32: return accumulate.template operator()<4>();
+            default: throw std::invalid_argument("unsupported PCM precision");
+        }
+    }
+    void observe(const Parsed& doc,View before) {
+        Bytes after=enclosure::restore_source(doc);
+        if (after.size()!=before.size()) throw std::invalid_argument("inconsistent field size");
+        auto get=[&](U i){return enclosure::word(doc.layout(i),0,4);};
+        if (doc.kind()=="video") {
+            Field geom(doc);
+            U pitch=geom.h*geom.w*geom.c;
+            auto x=enclosure::octet_view(before),y=enclosure::octet_view(after);
+            U sum=0;
+            for (U k=pitch;k<geom.size();++k) {
+                int e=(x[k]-x[k-pitch])-(y[k]-y[k-pitch]);
+                sum+=e*e;
+            }
+            pairs=geom.size()-pitch;
+            delta_error=sum;
+            if (get(6)) sound(before,after,get(6),enclosure::word(doc.metadata(0),0,4),
+                              enclosure::word(doc.metadata(1),0,4),0);
+        } else if (doc.kind()=="wav" || doc.kind()=="pcm") {
+            sound(before,after,get(0),get(1),get(2),doc.kind()=="wav"?doc.metadata(5).size():0);
+        } else throw std::invalid_argument("need video or integer audio");
+    }
+};
+void signals(const char* dict,const fs::path& dir,U lanes) {
+    Codec codec(dict);
+    enclosure::configure_spectral_workers();
+    Tapes archive(dir);
+    Sources source(dir/"unpack");
+    std::vector<std::vector<Signal>> records(archive.size());
+    files::visit(lanes,records.size(),[&](size_t i) {
+        Receiver rx(codec);
+        U n=0;
+        for (Word id:archive.ids(i)) {
+            ++n;
+            rx.push(id);
+            if (!rx.at_layer()) continue;
+            auto stop=rx.completed();
+            auto d=stop?rx.declaration().section(stop-1).depth:0;
+            auto& row=records[i].emplace_back(d,n);
+            row.observe(rx.done()?rx.finish():rx.view(),source[i]);
+        }
+        if (!rx.done()) throw std::invalid_argument("incomplete signal");
+    });
+    std::cout<<"ordinal\tdepth\tids\tamplitudes\tpcm_sse\tpairs\tdelta_sse\n"<<std::setprecision(18);
+    for (U i=0;i<records.size();++i) for (auto& r:records[i])
+        std::cout<<i<<'\t'<<r.depth<<'\t'<<r.cut<<'\t'<<r.amplitudes<<'\t'<<r.audio_error
+                 <<'\t'<<r.pairs<<'\t'<<r.delta_error<<'\n';
+}
 
 struct Prefix {
     U stop,sections,rows,depth,appearance=0,motion=0,audio=0;
@@ -206,10 +281,12 @@ void layers(const char* dict,const fs::path& dir,U lanes,U seed,const char* move
 int main(int argc,char** argv) try {
     if (argc==6 && ccc::View(argv[1])=="compare")
         compare(argv[2],argv[3],argv[4],ccc::natural(argv[5]));
+    else if (argc==5 && ccc::View(argv[1])=="fields")
+        signals(argv[2],argv[3],ccc::natural(argv[4]));
     else if ((argc==6 || argc==7) && ccc::View(argv[1])=="cuts")
         layers(argv[2],argv[3],ccc::natural(argv[4]),ccc::natural(argv[5]),argc==7?argv[6]:nullptr);
     else throw std::invalid_argument(
-        "ccc_views compare ORIGINAL_INDEX ORIGINAL_BYTES VOLUME LANES | cuts DICT VOLUME LANES SEED [MOTION_VOLUME]");
+        "ccc_views compare ORIGINAL_INDEX ORIGINAL_BYTES VOLUME LANES | fields DICT VOLUME LANES | cuts DICT VOLUME LANES SEED [MOTION_VOLUME]");
     if (!std::cout.flush()) throw std::runtime_error("incomplete observations");
     return 0;
 } catch (const std::exception& e) {

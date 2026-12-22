@@ -68,7 +68,7 @@ struct Profile {
 };
 struct Report {
     fs::path root;
-    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection,continuations,reruns;
+    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection,continuations,reruns,signals;
     std::map<Bytes,capacity::Model> models;
     Report(fs::path origin,const fs::path& dest,const fs::path& config):root(origin),
       totals(dest/"volumes.tsv","set\tdocs\tdistinct_sources\tsource_bytes\tflat_ids\twire_bytes\tccc_ids\tcontrols\tcompounds\tsites\toccupied\tforced\tstages"),
@@ -84,6 +84,7 @@ struct Report {
       seeds(dest/"windows.tsv","split\tkind\tdocs\tbytes\tids\treplayed\tkeys"),
       continuations(dest/"continuations.tsv","set\tdocs\tprefill_ids\tcontinuation_ids\tfirst_compound\tfirst_control\tcomplete_ids\tcollected_suffix\troles_exact\tbytes_ids_exact"),
       reruns(dest/"reordered.tsv","set\tdraws\tdistinct_ordinals\tmatched_source_ids\tmatched_keys"),
+      signals(dest/"signals.tsv","set\tdepth\tdocs\tids\tamplitudes\tpcm_squared_error\tpcm_mse\tchannel_pairs\tchange_squared_error\tchange_mse"),
       projection(dest/"motion.tsv","set\tdocs\toccupied_M\tprojected_ids\tindependent_ids\texact_streams") {
         lines(config,[&](const Row& r){
             if (r.front()!="name")
@@ -148,6 +149,24 @@ struct Report {
             atoms(name,literal.size(),length,same,k,c);
         }
         const auto obs=root/"measure"/name;
+        if (fs::exists(obs/"signals.tsv.gz")) {
+            std::map<U,std::pair<Profile,Profile>> traces;
+            lines(obs/"signals.tsv.gz",[&](const Row& r) {
+                if (r[0]=="ordinal") return;
+                auto& [pcm,delta]=traces[n(r,2)];
+                ++pcm.count;
+                pcm.ids+=n(r,3);
+                pcm.area+=n(r,4);
+                pcm.energy+=number(r,5);
+                delta.area+=n(r,6);
+                delta.energy+=number(r,7);
+            });
+            for (auto& [d,z]:traces) {
+                auto& [pcm,delta]=z;
+                signals(name,d,pcm.count,pcm.ids,pcm.area,pcm.energy,pcm.area?pcm.energy/pcm.area:0,
+                        delta.area,delta.energy,delta.area?delta.energy/delta.area:0);
+            }
+        }
         auto resumed=records(obs,"resumed");
         U prefill=0,suffix=0,compound=0,control=0,whole=0,exact_roles=0,remaining=0,correct=0;
         lines(obs/"continuations.tsv.gz",[&](const Row& r) {
