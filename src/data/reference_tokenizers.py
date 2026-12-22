@@ -76,30 +76,30 @@ class LeafTokenizer:
     def marked(self):
         return self.method in ("land","land47")
 
-    def encode(self,data):
+    def encode(self,data,*,compact=False):
         """The result is a contiguous read-only array of unsigned IDs."""
         data = bytes(data)
         if self._engine is None:
             return memoryview(data)
-        return memoryview(self._engine.encode(data)).cast("I")
+        return memoryview(self._engine.encode(data,False,compact)).cast("H" if compact else "I")
 
     def decode(self,ids,*,workers=0):
         if self._engine is None:
             if isinstance(ids,(bytes,bytearray)) or isinstance(ids,memoryview) and ids.format=="B":
                 return bytes(ids)
             return array("B",ids).tobytes()
-        packed = ids if isinstance(ids,memoryview) and ids.format=="I" else array("I",ids)
+        packed = ids if isinstance(ids,memoryview) and ids.format in ("I","H") else array("I",ids)
         if isinstance(packed,memoryview) and (packed.ndim!=1 or not packed.c_contiguous):
-            packed = packed.tobytes()
+            packed = memoryview(packed.tobytes()).cast(packed.format)
         return self._engine.decode(packed,workers)
 
-    def encode_text(self,text):
+    def encode_text(self,text,*,compact=False):
         raw = text.encode("utf-8") if isinstance(text,str) else bytes(text)
         if self.marked:
             from _reference_pieces import mark
             raw = mark(raw,self.method=="land")
-            return memoryview(self._engine.encode(raw,True)).cast("I")
-        return self.encode(raw)
+            return memoryview(self._engine.encode(raw,True,compact)).cast("H" if compact else "I")
+        return self.encode(raw,compact=compact)
 
     def decode_text(self,ids):
         raw = self.decode(ids)

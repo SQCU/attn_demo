@@ -64,7 +64,7 @@ def _wire(record):
 
 
 def _ids(ids):
-    if isinstance(ids,memoryview) and ids.format=="I" and ids.c_contiguous and ids.ndim==1:
+    if isinstance(ids,memoryview) and ids.format in ("I","H") and ids.c_contiguous and ids.ndim==1:
         return ids
     return memoryview(array("I",ids))
 
@@ -189,8 +189,15 @@ class _ChannelPool(ThreadPoolExecutor):
 
 class CCC:
     """Use a shared leaf vocabulary at both ends. Literal mode is byte-for-byte CL3."""
-    def __init__(self,leaf=None,*,workers=0):
+    def __init__(self,leaf=None,*,workers=0,id_bytes=None):
         self.leaf = LeafTokenizer() if leaf is None else leaf
+        literal = self.leaf.method=="literal"
+        if id_bytes is None:
+            id_bytes = 1 if literal else 4
+        widths = (1,) if literal else (2,4)
+        if id_bytes not in widths or len(self.leaf)>1<<(8*id_bytes):
+            raise ValueError("ID width cannot represent this leaf vocabulary")
+        self.id_bytes = id_bytes
         self.workers = workers
         self.device = None
         self._device_pack = self._device_expansion = False
@@ -212,7 +219,7 @@ class CCC:
 
     def channel(self):
         """Own an independent work queue while sharing all immutable dictionary tables."""
-        other = CCC(self.leaf,workers=self.workers)
+        other = CCC(self.leaf,workers=self.workers,id_bytes=self.id_bytes)
         if self.device is not None:
             other.device = self.device.channel()
             other._device_pack = self._device_pack
@@ -232,7 +239,7 @@ class CCC:
         if not 0<=device_requests<=requests or device_requests and self.device is None:
             raise ValueError("each requested device slot needs a prepared channel")
         channels = [self.channel() for _ in range(device_requests)]
-        channels.extend(CCC(self.leaf,workers=self.workers) for _ in range(requests-device_requests))
+        channels.extend(CCC(self.leaf,workers=self.workers,id_bytes=self.id_bytes) for _ in range(requests-device_requests))
         return _ChannelPool(channels)
 
     def _jobs(self,record):
@@ -254,7 +261,7 @@ class CCC:
                 ids = self._controls(wire[a:b])
             else:
                 encode = self.leaf.encode_text if _text(sections[j]) else self.leaf.encode
-                ids = encode(wire[a:b])
+                ids = encode(wire[a:b],compact=self.id_bytes==2)
             yield Segment(role,a,b,j,ids)
 
     def pack(self,record):
@@ -264,15 +271,27 @@ class CCC:
     def _pack_from(self,record,first):
         if self.leaf.method=="literal":
             return record._io.fragment(first,record.position) if first else _wire(record)
-        if self._device_pack:
-            return memoryview(self.device.pack(record._io,self.workers,first)).cast("I")
-        return memoryview(self.leaf._engine.pack(*self._jobs(record),first)).cast("I")
+        engine = self.device if self._device_pack else self.leaf._engine
+        args = (record._io,self.workers) if self._device_pack else self._jobs(record)
+        if self.id_bytes==2:
+            return memoryview(engine.pack16(*args,first)).cast("H")
+        return memoryview(engine.pack(*args,first)).cast("I")
 
     def _controls(self,raw):
         if self.leaf.method=="literal":
             return raw
         from _reference_pieces import literals
-        return memoryview(literals(raw)).cast("I")
+        compact = self.id_bytes==2
+        return memoryview(literals(raw,compact)).cast("H" if compact else "I")
+
+    @staticmethod
+    def ids32(ids):
+        """Widen a short tape only for a consumer requiring native uint32 IDs."""
+        ids = _ids(ids)
+        if ids.format=="H":
+            from _reference_pieces import ids32
+            return memoryview(ids32(ids)).cast("I")
+        return ids
 
     def _body_into(self,record,emit):
         if record.position>record.header_end:
@@ -314,7 +333,7 @@ class CCC:
     def expand(self,ids,*,_index=False):
         """Literal piece expansion before marker inversion and CL verification."""
         if self.device is not None and self._device_expansion:
-            return self.device.expand(_ids(ids),_index)
+            return self.device.expand(self.ids32(ids),_index)
         if _index:
             return self.leaf._engine.decode(ids,self.workers,True)
         return self.leaf.decode(ids,workers=self.workers)
@@ -356,7 +375,10 @@ class CCC:
         if self.leaf.method=="literal":
             reader.read(self.leaf.decode(ids))._require_complete()
             return reader
-        ids = _ids(ids)
+        # The optional device inverse has uint32 input. Keep the very
+        # same storage through its replay proof. Host expansion reads
+        # either native representation directly.
+        ids = self.ids32(ids) if self._device_expansion else _ids(ids)
         indexed = (not retain and self.leaf.method=="pathpiece" and
                    isinstance(ids.obj,bytes) and len(ids)>=4096)
         expanded = self.expand(ids,_index=indexed)
@@ -364,7 +386,7 @@ class CCC:
         end = _Expansion(self.leaf.marked).take(reader,raw,0)
         reader._require_complete()
         wire = None if retain else expanded
-        if end!=len(raw) or self._verify(reader,ids.cast("B"),expanded=wire)!=ids.nbytes:
+        if end!=len(raw) or self._verify(reader,ids,expanded=wire)!=ids.nbytes:
             raise ValueError("noncanonical CCC token sequence")
         return reader
 
@@ -391,7 +413,7 @@ class CCC:
         carry = b""
         expand = _Expansion(self.leaf.marked)
         for part in fragments:
-            ids = _ids(part)
+            ids = self.ids32(part)
             pending.extend(ids.cast("B"))
             raw = carry+self.expand(ids)
             consumed = pos = 0

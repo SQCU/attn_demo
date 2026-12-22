@@ -61,6 +61,7 @@ def main():
     mode.add_argument("--overlap",action="store_true")
     mode.add_argument("--continuous",action="store_true",
                       help="one uninterrupted stream through the inverse, with bounded live outputs")
+    cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
     args = cli.parse_args()
     items = list(members(args.folder,args.tapes))
     host,_,device = args.plan.partition("@")
@@ -77,6 +78,8 @@ def main():
                     "submit_ns credit_ns receive_ns wall_ns cpu_ns first_ns last_ns").split())
     role = "send" if args.send else "receive"
     plan = "continuous-"+args.plan if args.continuous else args.plan if args.overlap else "transport"
+    if args.id_bytes==2 and (args.overlap or args.continuous):
+        plan += "-u16"
     key = (args.kind,role,plan,args.extent,args.depth)
     if args.send:
         file = FileInput(str(args.source))
@@ -95,7 +98,7 @@ def main():
         return
 
     with args.dictionary.open("rb") as f:
-        codec = CCC(LeafTokenizer.load(f),workers=workers)
+        codec = CCC(LeafTokenizer.load(f),workers=workers,id_bytes=args.id_bytes)
     if device:
         codec.prepare_mesh(args.library.read_bytes(),pack=True)
     with codec.pool(lanes,device_requests=int(device or 0)) as pool, args.receipts.open("w") as log:
@@ -169,7 +172,7 @@ def main():
             def record(c,i):
                 ids = tapes[i-a]
                 decoded = c.detokenize(ids)
-                s,t = sha256(raw[i]).hexdigest(),sha256(ids).hexdigest()
+                s,t = sha256(raw[i]).hexdigest(),sha256(CCC.ids32(ids) if ids.itemsize==2 else ids).hexdigest()
                 return (trial,items[i].file,len(raw[i]),len(ids),s,t,int(s==items[i].source),
                         int(t==items[i].tokens),int(sha256(decoded).hexdigest()==s),
                         int(ids[:len(headers[i])]==headers[i]))

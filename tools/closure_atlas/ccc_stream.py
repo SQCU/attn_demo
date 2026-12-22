@@ -98,13 +98,14 @@ def observe(pool,views,items,kind,key,budget,split,table,receipts,source=None,de
         head = headers[i]
         h = "" if split else int(ids[:len(head)]==head)
         source = sha256(views[i]).hexdigest()
-        digest = sha256(ids).hexdigest()
+        physical = sha256(ids).hexdigest()
+        digest = sha256(CCC.ids32(ids)).hexdigest() if ids.itemsize==2 else physical
         row = (items[i].file,len(views[i]),len(ids),source,digest,
                h,int(source==items[i].source),int(digest==items[i].tokens),
                int(sha256(restored[i-a]).hexdigest()==source))
         if delivery:
-            return (*row,*offered[i],int(offered[i][3]==len(ids)))
-        return row
+            row = (*row,*offered[i],int(offered[i][3]==len(ids)))
+        return (*row,ids.itemsize,physical)
 
     forward = "spell" if split else "stream" if source else "forward"
     for a,b in windows(items,budget):
@@ -157,6 +158,7 @@ def main():
     cli.add_argument("--depth",type=int,help="in-flight extents, 6 with overlap and 12 for resident input")
     cli.add_argument("--reuse",type=int,default=384,help="idle MiB retained across overlapping windows")
     cli.add_argument("--budget",type=int,help="MiB held for inverse, 1536 with overlap and 6144 for resident input")
+    cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
     args = cli.parse_args()
     if args.extent is None:
         args.extent = 2 if args.overlap else 8
@@ -191,11 +193,11 @@ def main():
         fields = key+"file bytes ids source_sha256 tape_sha256 header source tape restored".split()
         if args.delivery:
             fields += "start_ns prefix_ns offered_ns offered_ids prefix_equal count_equal".split()
-        receipts.writerow(fields)
+        receipts.writerow(fields+['id_bytes','physical_tape_sha256'])
         for plan in args.plans:
             host,_,device = plan.partition("@")
             lanes,workers = map(int,host.split("x"))
-            codec = CCC(leaf,workers=workers)
+            codec = CCC(leaf,workers=workers,id_bytes=args.id_bytes)
             expansion = "cpu"
             if device:
                 codec.prepare_mesh(args.library.read_bytes(),ane_rows=args.ane,pack=True)
@@ -210,7 +212,8 @@ def main():
                 pool.consume(warm,range(len(group)),lambda i,r:None)
                 del prelude
                 for trial in range(args.repeat):
-                    tag = args.kind,leaf.method,plan,expansion,trial
+                    method = leaf.method+'-u16' if codec.id_bytes==2 else leaf.method
+                    tag = args.kind,method,plan,expansion,trial
                     observe(pool,views,items,args.kind,tag,args.budget<<20,args.split,table,receipts,
                             source,2*lanes if args.delivery else 0)
                     sys.stdout.flush()

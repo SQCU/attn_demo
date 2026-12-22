@@ -448,8 +448,8 @@ public:
                             out+=embedded ? vgetq_lane_u8(bytes,15) : length[k];
                         }
                     };
-                    if (trie.limit<16) emit.operator()<true>();
-                    else emit.operator()<false>();
+                    if (trie.limit<16) emit.template operator()<true>();
+                    else emit.template operator()<false>();
                     dst=reinterpret_cast<char*>(out);
                     ids.remove_prefix(16*sizeof(Word));
                     continue;

@@ -141,6 +141,7 @@ def main():
     cli.add_argument("--depth",type=int,default=6,help="concurrent extent requests")
     cli.add_argument("--reuse",type=int,default=128,help="idle Metal cache in MiB")
     cli.add_argument("--telemetry",type=Path,help="matching hardware observations from local Mesh")
+    cli.add_argument("--id-bytes",type=int,choices=[2,4],help="storage per dictionary ID")
     args = cli.parse_args()
     if args.telemetry:
         from .ccc_traffic import Traffic
@@ -170,7 +171,7 @@ def main():
             concurrency,_,slots = plan.partition("@")
             requests,workers = map(int,concurrency.split("x"))
             devices = int(slots or 0)
-            codec = CCC(leaf,workers=workers)
+            codec = CCC(leaf,workers=workers,id_bytes=args.id_bytes)
             expand = "cpu"
             if devices:
                 codec.prepare_mesh(args.library.read_bytes(),ane_rows=args.ane,pack=True)
