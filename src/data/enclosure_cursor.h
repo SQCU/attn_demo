@@ -150,9 +150,11 @@ struct Cursor {
   }
   // A suspension is a request for more input. Continue directly through
   // the same Field while a caller has supplied the next digit.
+  bool at_cut() const {
+    return stop_before!=none && owner>=stop_before && std::string_view(scope)=="value";
+  }
   bool fill() {
-    if (stop_before!=none && owner>=stop_before && std::string_view(scope)=="value")
-      return false;
+    if (at_cut()) return false;
     while (available) {
       const uint8_t b=*incoming++;
       --available;
@@ -170,16 +172,25 @@ struct Cursor {
     U anchor;
     Interval allowed;
     bool await_ready() const {
-      io.literal = raw;
-      io.domain = allowed;
-      io.shift = 0;
-      io.partial = 0;
       if (allowed.lo>allowed.hi || (io.writing && !allowed.contains(answer)))
         throw invalid_argument("answer outside field domain");
       if (!raw && io.version>=3 && allowed.forced()) {
         io.partial=allowed.lo;
         return true;
       }
+      // A terminal digit in this fragment never needs a suspended interval.
+      if (!io.writing && io.available && !io.at_cut() && (raw || *io.incoming<128)) {
+        uint8_t b=*io.incoming++;
+        --io.available;
+        if (!allowed.contains(b)) throw invalid_argument("digit outside field domain");
+        io.observe(b);
+        io.partial=b;
+        return true;
+      }
+      io.literal = raw;
+      io.domain = allowed;
+      io.shift = 0;
+      io.partial = 0;
       if (!io.writing) return io.fill();
       U n=answer;
       while (true) {
