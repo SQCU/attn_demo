@@ -114,7 +114,7 @@ struct Mesh {
             if (!lib) throw std::runtime_error(err.localizedDescription.UTF8String);
             choices=pipeline(lib,@"ccc_choices");
             expansion=pipeline(lib,@"ccc_expand");
-            tiling=pipeline(lib,@"ccc_pack");
+            tiling=pipeline(lib,@"ccc_pack_spans");
             projected.pipe=pipeline(lib,@"ccc_project");
             state_count=machine.table.size();
             size_t stride=(p.size()+63)&~size_t(63);

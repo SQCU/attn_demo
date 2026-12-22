@@ -33,16 +33,20 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
             auto& t=tiles[i];
             t.first=n;
             auto& s=job.input;
+            const auto src=s.data();
+            const auto base=x.packing.bytes;
             while (s.size()>=span && n<capacity) {
                 size_t last=span;
                 if (last!=s.size())
                     while (last>=minimum && x.model.crossed(s,last)) --last;
                 if (last<minimum) break;
-                std::memcpy(data+span*n,s.data(),last);
+                // 23 bits of address within the 8 MiB input and 9 bits
+                // of length less one. No padding between certified cuts.
+                size[n++]=Id((x.packing.bytes<<9)|(last-1));
                 s.remove_prefix(last);
-                size[n++]=last;
                 x.packing.bytes+=last;
             }
+            if (x.packing.bytes>base) std::memcpy(data+base,src,x.packing.bytes-base);
             t.stop=n;
         }
         x.packing.groups=n;
@@ -71,7 +75,7 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
         auto& job=work.jobs[j];
         t.offset=work.total;
         for (size_t k=t.first;k<t.stop;++k) {
-            if (count[k]>sizes[k]) throw invalid_argument("invalid packed tile length");
+            if (count[k]>(sizes[k]&511)+1) throw invalid_argument("invalid packed tile length");
             work.total+=count[k]*sizeof(Id);
         }
         job.offset=work.total;
@@ -87,11 +91,20 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
             char* dest=out+t.offset;
             for (size_t k=t.first;k<t.stop;++k) {
                 const auto* src=ids+k*span;
-                for (size_t i=0;i<count[k];++i) {
+                const size_t length=count[k];
+                size_t i=0;
+                for (;i+16<=length;i+=16) {
+                    auto x=vld1q_u16_x2(src+i);
+                    const uint32x4x4_t ids{vmovl_u16(vget_low_u16(x.val[0])),
+                        vmovl_high_u16(x.val[0]),vmovl_u16(vget_low_u16(x.val[1])),
+                        vmovl_high_u16(x.val[1])};
+                    std::memcpy(dest+sizeof(Id)*i,&ids,sizeof(ids));
+                }
+                for (;i<length;++i) {
                     Id v=src[i];
                     std::memcpy(dest+sizeof(Id)*i,&v,sizeof(Id));
                 }
-                dest+=count[k]*sizeof(Id);
+                dest+=length*sizeof(Id);
             }
             work.jobs[j].write(out);
         });

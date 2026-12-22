@@ -92,7 +92,7 @@ def pack():
     A failed proof contributes no boundary. A suffix minimum transfers
     its interval to the preceding owner before any trace is written.
     """
-    b = _SSABuilder("ccc_pack",[
+    b = _SSABuilder("ccc_pack_spans",[
         ("data",byte,R),("edges",word,R),("interior",word,R),("length",word,R),
         ("widths",byte,R),("counts",word,W),("tokens",half,W)],1,128,need_tg=True)
     data,edges,pairs,length,widths,counts,tokens = (p.value for p in b.params)
@@ -105,9 +105,10 @@ def pack():
     z = lambda x:b.emit(Op.ZEXT,word,x)
     row = b.emit(Op.LSHR,word,b.tid,u(5))
     lane = mask(b.tid,31)
-    base = b.imul(row,u(512))
+    descriptor = b.ptr_load(length,row)
+    base = b.emit(Op.LSHR,word,descriptor,u(9))
     scratch = b.imul(sub(b.lid,lane),u(16))
-    n = b.ptr_load(length,row)
+    n = b.iadd(mask(descriptor,511),u(1))
     nominal = b.imul(lane,u(16))
 
     def probe(j,acc):
@@ -164,7 +165,7 @@ def pack():
     include = sub(stop,first)
     prefix,total = scan(b,include,u(0),(1,2,4,8,16))
     b.if_then(eq(lane,0),lambda:b.ptr_store(counts,row,total))
-    output = b.iadd(base,prefix)
+    output = b.iadd(b.imul(row,u(512)),prefix)
 
     def write(j,acc):
         key = b.ptr_load(trace,b.iadd(scratch,j))
