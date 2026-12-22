@@ -635,3 +635,39 @@ the arrival, first fragment, completion and last drain observations.
 A pointwise minimum over a sweep is a selection estimate. Confirm a
 promising operating point on another run. Avoid equating a high device
 busy fraction with a short queue or a fast first answer.
+
+## 9. Moving a declaration earlier
+
+Write a parse result as $(H,V)$. Whenever the parser can finish $H$
+before it lowers $V$, it can hand the header to the **same** CL3
+writer at that point. Header emission uses only the declaration, prior
+and release law. Later lowering and spelling of the body cannot
+change those IDs. This does not allow guessing an unknown layout.
+For PCM the dimensions and RIFF metadata can be available before
+any transform. For compressed scans, the syntax and its complement
+may have to be read to the end first. A cancelled or invalid input
+can leave a fragment incomplete. Commit only on ordinary reader
+completion.
+
+There is an algebraic shortcut in the lowering step as well. Consider
+a plane whose declared disjoint sections have a common full product
+prefix. Suppose membership of each suffix coordinate is the same on
+each repetition $g$ of that prefix. Let $B$ be the physical stride,
+including lanes, and $b_j$ the number of ranks contributed per
+repetition to section $j$. Then
+
+$$
+  gB+i \longleftrightarrow (j,gb_j+r_j(i)).
+$$
+
+This follows by counting the earlier identical repetitions in the
+ordinary section rank. Compute the local map once with the declared
+frontier's own inverse on the first repetition. Full identity needs
+no map. If $B\le64$, a single 64-bit mask can merge **occupied** local
+slots of multiple sections on export. Visit only repetitions actually
+present, and empty that mask by clearing its low set bit. For the
+standard $8\times8$ spectral square the successive widths per block
+are $1,3,12,48$. No other dimensions of the file occur in that
+lookup table. For larger, overlapping or irregular local charts use
+the original general rank walk. This changes neither the parser's
+choice of products nor the order of the serialized wire.
