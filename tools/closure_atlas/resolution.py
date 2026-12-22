@@ -11,8 +11,9 @@ from pathlib import Path
 from struct import unpack_from
 
 from PIL import Image, features
+import torch
 
-from src.data.header import Transfer, Video, file_prefix, file_reader
+from src.data.header import Transfer, Video, analyze_file, file_prefix, file_reader
 from .equivalence import table
 from .subjects import STILL
 
@@ -75,6 +76,12 @@ def controls(frame,out):
                           "progressive.jpg",info,"dc-only.png",*im.size,digest(im.tobytes())))
 
 
+def still_comparison(source,info):
+    picture = analyze_file(source,"image",height=info.height,width=info.width,lanes=info.lanes)
+    for level in range(len(picture.plan.sections)):
+        yield picture.select(through=level).render()
+
+
 def compare(root,film,out):
     """A level is a boundary of one reader, not a new fit to a small image."""
     out.mkdir(parents=True,exist_ok=True)
@@ -83,7 +90,8 @@ def compare(root,film,out):
         cuts = list(DictReader(f,delimiter="\t"))
     with (film/"full.cl").open("rb") as wire,(out/"grids.tsv").open("w") as f:
         ledger = table(f,"level stop spatialX spatialY windows bins I M A availableI availableM "
-                         "frame frameSHA256 equalFrame sameCut output")
+                         "frame frameSHA256 equalFrame sameCut output iBytes mBytes aBytes controlBytes "
+                         "stillDifferentSamples stillMaxAbs")
         info = None
         for cut in cuts:
             depth,stop = int(cut["depth"]),int(cut["bytes"])
@@ -100,13 +108,16 @@ def compare(root,film,out):
                 frame = Image.frombytes("RGB",shape,source)
                 frame.save(out/"source.png")
                 controls(frame,out)
+                stills = still_comparison(source,info)
             capacity = dict(I=0,M=0,A=0)
             occupied = capacity.copy()
+            digits = capacity.copy()
             ends = {}
-            for section,row in zip(doc.sections,visible.visible):
+            for section,row,(a,b) in zip(doc.sections,visible.visible,rx.value_spans()):
                 family = section.family
                 capacity[family] += section.shape[0]
                 occupied[family] += len(row)
+                digits[family] += b-a
                 if family=="M":
                     for axis,n in zip(section.product.axes,section.end,strict=True):
                         ends[axis.name] = max(ends.get(axis.name,0),n)
@@ -114,11 +125,17 @@ def compare(root,film,out):
             rgb = info.synthesize(Transfer(doc.plan,doc.payload))
             data = rgb[STILL*size:(STILL+1)*size]
             del rgb
+            # Hold the input instant, spatial transform and cut fixed. Compare
+            # joint motion synthesis with a fit to that instant alone.
+            still = next(stills,source)
+            delta = (torch.frombuffer(bytearray(still),dtype=torch.uint8).short()-
+                     torch.frombuffer(bytearray(data),dtype=torch.uint8)).abs()
             name = f"movie-{depth}.png"
             Image.frombytes("RGB",shape,data).save(out/name)
             ledger.writerow((depth,stop,ends["x"],ends["y"],ends["time"],ends["bin"],
                              *occupied.values(),capacity["I"],capacity["M"],STILL,
-                             digest(data),int(data==source),int(rx.stages[-1].end==stop),name))
+                             digest(data),int(data==source),int(rx.stages[-1].end==stop),name,
+                             *digits.values(),stop-sum(digits.values()),int(delta.count_nonzero()),int(delta.max())))
             f.flush()
 
 
