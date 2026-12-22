@@ -12,7 +12,7 @@ from src.data.header import (
 from tools.enclosure_releases import groups, present
 from tools.enclosure_walk import example
 from .equivalence import table
-from .subjects import WIDTH, HEIGHT, FRAMES, HZ, FPS
+from .subjects import WIDTH, HEIGHT, FRAMES, HZ, FPS, source_files
 
 
 def span_source(path,labels,kind):
@@ -78,23 +78,11 @@ def scenes(folder,out,ffmpeg,schedules):
 
 
 def sources(folder,out):
-    short = folder/"bytes/short"
     llvm = folder/"bytes/llvm"
-    image = dict(height=HEIGHT,width=WIDTH)
-    audio = dict(channels=2,bits=16,rate=HZ)
     out.mkdir(parents=True,exist_ok=True)
     with (out/"sources.tsv").open("w") as f:
         ledger = files(f)
-        for name,kind,options in (
-            (short/"source.txt","text",{}),
-            (short/"image.rgb","image",image),
-            (short/"short.pcm","pcm",audio),
-            (folder/"01/full.wav","wav",{}),
-            (short/"short.av","video",dict(**image,**audio,frames=5,fps=FPS)),
-            (llvm/"score.bin","pc01",{}),
-            # LLVM trace record from perform_score_module, six i32s and sixteen i8s.
-            (llvm/"score.states","stack",dict(stride=6*4+16)),
-        ):
+        for name,kind,options in source_files(folder):
             data = name.read_bytes()
             observe(ledger,name.name,kind,data,tokenize(data,kind,**options))
         guest = example()

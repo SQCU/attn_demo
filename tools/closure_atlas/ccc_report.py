@@ -76,8 +76,11 @@ def ledger(stream):
 
 
 def main():
+    from tools.enclosure import parameters, source_options
     cli = ArgumentParser(description=__doc__)
+    source_options(cli)
     cli.add_argument("models",type=Path,help="directory of .ccv dictionaries (empty for literal only)")
+    cli.add_argument("--atlas",type=Path,help="closure atlas directory with the raw acquisition files")
     cli.add_argument("--file",nargs=2,metavar=("KIND","SOURCE"),action="append",default=[])
     cli.add_argument("--annotated",nargs=3,metavar=("KIND","SOURCE","SPANS"),action="append",default=[])
     cli.add_argument("--save",type=Path,help="optional directory of recovered physical bytes")
@@ -92,7 +95,11 @@ def main():
             with open(labels[0],encoding="utf-8") as f:
                 spans = tuple(read_spans(f))
         src = Path(path)
-        observe(table,models,src.name,kind,src.read_bytes(),spans=spans,save=args.save)
+        observe(table,models,src.name,kind,src.read_bytes(),spans=spans,save=args.save,**parameters(args))
+    if args.atlas:
+        from .subjects import source_files
+        for src,kind,options in source_files(args.atlas):
+            observe(table,models,src.name,kind,src.read_bytes(),save=args.save,**options)
 
 
 if __name__=="__main__":

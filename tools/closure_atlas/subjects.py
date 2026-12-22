@@ -10,6 +10,22 @@ PCM = STEP*2*2
 SELECTIONS = ("full","a","b")
 
 
+def source_files(folder):
+    """The atlas acquisition contract, including the raw fields without headers."""
+    short = folder/"bytes/short"
+    llvm = folder/"bytes/llvm"
+    image = dict(height=HEIGHT,width=WIDTH)
+    audio = dict(channels=2,bits=16,rate=HZ)
+    yield short/"source.txt","text",{}
+    yield short/"image.rgb","image",image
+    yield short/"short.pcm","pcm",audio
+    yield folder/"01/full.wav","wav",{}
+    yield short/"short.av","video",dict(**image,**audio,frames=5,fps=FPS)
+    yield llvm/"score.bin","pc01",{}
+    # perform_score_module emits six i32s and sixteen i8s per record.
+    yield llvm/"score.states","stack",dict(stride=6*4+16)
+
+
 class Subject(NamedTuple):
     name: str
     rect: tuple             # top, left, bottom, right
