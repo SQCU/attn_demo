@@ -263,9 +263,9 @@ class CCC:
     def encode(self,doc,*,prior=None):
         return self.pack(file_reader(prior).write(doc))
 
-    def _verify(self,reader,packed,offset=0):
+    def _verify(self,reader,packed,offset=0,expanded=None):
         """Compare in place, one segment at a time. Return the byte offset."""
-        return self.leaf._engine.verify(*self._jobs(reader),packed,offset)
+        return self.leaf._engine.verify(*self._jobs(reader),packed,offset,expanded)
 
     def unpack(self,ids,*,prior=None):
         """Read exactly one record. The chart identifies every string role.
@@ -273,15 +273,19 @@ class CCC:
         A fused alias of a control, a cross-section piece or a different
         segmentation of the same bytes is outside the canonical language.
         """
-        reader = file_reader(prior)
+        return self._read(ids,prior,True)
+
+    def _read(self,ids,prior,retain):
+        reader = file_reader(prior,retain=retain)
         if self.leaf.method=="literal":
-            reader.read(self.leaf.decode(ids)).complete()
+            reader.read(self.leaf.decode(ids))._require_complete()
             return reader
         ids = _ids(ids)
         raw = self.expand(ids)
         end = _Expansion(self.leaf.marked).take(reader,raw,0)
-        reader.complete()
-        if end!=len(raw) or self._verify(reader,ids.cast("B"))!=ids.nbytes:
+        reader._require_complete()
+        wire = None if retain else raw
+        if end!=len(raw) or self._verify(reader,ids.cast("B"),expanded=wire)!=ids.nbytes:
             raise ValueError("noncanonical CCC token sequence")
         return reader
 
@@ -330,7 +334,9 @@ class CCC:
             raise EOFError("incomplete CCC stream")
 
     def decode(self,ids,*,prior=None):
-        return self.unpack(ids,prior=prior).complete()
+        # Text with case markers has a different expansion from the CL3
+        # wire. In every other case verify against the existing byte buffer.
+        return self._read(ids,prior,self.leaf.marked).complete()
 
     def tokenize(self,data,kind,*,disclosure="staged",on_header=None,**options):
         """Return one contiguous tape. on_header receives its early prefix, if requested."""

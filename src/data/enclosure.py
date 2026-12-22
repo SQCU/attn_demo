@@ -194,11 +194,14 @@ class Reader:
             raise ValueError("trailing data after publication")
         return self
 
-    def complete(self):
+    def _require_complete(self):
         if self._io is None or not self._io.ready:
             raise EOFError("incomplete publication")
         if self._io.closed:
             raise ValueError("expected a publication, got end of stream")
+
+    def complete(self):
+        self._require_complete()
         return self.header._replace(payload=tuple(self._io.rows))
 
     @property

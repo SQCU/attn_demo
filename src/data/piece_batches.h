@@ -38,10 +38,9 @@ struct Spelling {
     size_t lanes=1;
 
     void divide(const Pieces& p, const enclosure::Session& record,
-                const vector<size_t>& text, size_t workers, size_t first) {
-        if (!record.ready() || !record.retain || record.wire.size()!=record.octets)
-            throw invalid_argument("need a complete retained publication");
-        const Bytes wire=record.wire;
+                const vector<size_t>& text, size_t workers, size_t first,Bytes wire) {
+        if (!record.ready() || wire.size()!=record.octets)
+            throw invalid_argument("need the complete publication bytes");
         const size_t tile=grain(wire.size(),workers);
         if (tile<wire.size()) lanes=concurrency(workers);
         auto cut=[&](Bytes s,bool control,bool marked=false) {
@@ -79,8 +78,8 @@ struct Spelling {
         }
     }
     void prepare(const Pieces& p,const enclosure::Session& record,
-                 const vector<size_t>& text,bool caps,size_t workers,size_t first=0) {
-        divide(p,record,text,workers,first);
+                 const vector<size_t>& text,bool caps,size_t workers,size_t first,Bytes wire) {
+        divide(p,record,text,workers,first,wire);
         distribute(jobs.size(),lanes,[&](size_t j){ jobs[j].encode(p,caps); });
         place();
     }
@@ -91,7 +90,7 @@ py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
     Spelling result;
     {
         py::gil_scoped_release unlock;
-        result.prepare(p,record,text,caps,workers,first);
+        result.prepare(p,record,text,caps,workers,first,record.wire);
     }
     auto b=allocate_result(result.total);
     auto* data=PyBytes_AS_STRING(b.ptr());
@@ -103,12 +102,20 @@ py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
 }
 
 size_t verify_tape(const Pieces& p,const enclosure::Session& record,
-                   const vector<size_t>& text,bool caps,size_t workers,py::buffer ids,size_t off) {
+                   const vector<size_t>& text,bool caps,size_t workers,py::buffer ids,size_t off,
+                   py::object expanded) {
     auto buf=ids.request();
     auto bytes=id_view(buf);
+    // The caller keeps this immutable expansion alive through the comparison.
+    // A reader returning only the physical result need not copy it to Session.
+    Bytes wire=record.wire;
+    if (!expanded.is_none()) {
+        if (!PyBytes_Check(expanded.ptr())) throw invalid_argument("expected immutable wire");
+        wire={PyBytes_AS_STRING(expanded.ptr()),size_t(PyBytes_GET_SIZE(expanded.ptr()))};
+    }
     py::gil_scoped_release unlock;
     Spelling result;
-    result.prepare(p,record,text,caps,workers);
+    result.prepare(p,record,text,caps,workers,0,wire);
     if (off>bytes.size() || result.total>bytes.size()-off)
         throw invalid_argument("short CCC token sequence");
     distribute(result.jobs.size(),result.lanes,[&](size_t j) {

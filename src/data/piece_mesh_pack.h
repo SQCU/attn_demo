@@ -9,7 +9,7 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
     std::lock_guard guard(x.work);
     x.packing={};
     Spelling work;
-    work.divide(x.model,record,{},workers,first);
+    work.divide(x.model,record,{},workers,first,record.wire);
     vector<TileRange> tiles(work.jobs.size());
     // At most 8 MiB of source per queue. Larger records keep the remaining
     // domains on their native CPU lanes, without another command fence.
