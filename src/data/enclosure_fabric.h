@@ -53,6 +53,7 @@ struct Fabric {
             throw std::invalid_argument("invalid Mesh transfer window");
         require(std::min(mesh_reached(nullptr,0,&self),0),"Mesh identity");
         first=local.allocate(sender?depth+1:depth*capacity,sender?depth*capacity:depth+1,&base);
+        if (!sender) std::memset(base,0,U(depth+1)*page);
         packet.resize(capacity);
     }
 
@@ -141,7 +142,10 @@ struct Fabric {
             auto issue=[&](unsigned i) {
                 auto cmd=[input.queue commandBuffer];
                 const auto [offset,len]=batches[i];
-                auto buf=static_cast<char*>(base)+U(i%depth)*capacity*page;
+                auto buf=static_cast<char*>(base)+U((sequence+i)%depth)*capacity*page;
+                // Only len bytes are valid. Keep any hardware page padding
+                // clear on reuse, including the tail after a longer packet.
+                if (auto tail=len%page) std::memset(buf+len,0,page-tail);
                 [cmd loadBytes:buf size:len sourceHandle:input.file sourceHandleOffset:offset];
                 issued[i%depth]=cmd;
                 [cmd commit];

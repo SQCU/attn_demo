@@ -6,6 +6,7 @@
 #include <pybind11/stl.h>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string>
