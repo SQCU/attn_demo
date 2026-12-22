@@ -7,7 +7,7 @@ from argparse import ArgumentParser
 from collections import defaultdict
 from csv import DictReader
 from io import BytesIO
-from itertools import product
+from itertools import groupby, islice, product
 from pathlib import Path
 
 from src.data.header import (
@@ -127,20 +127,65 @@ def port_space(guest,radix,mode,forms,observed,views,edges):
     edges.writerow((name,mode,*language(next(iter(headers)),forms.values())))
 
 
+def next_octets(rx):
+    """Coalesce the live digits of the current native suspension for display."""
+    ranges = []
+    for _,group in groupby(enumerate(rx.next_bytes),lambda pair:pair[1]-pair[0]):
+        first,*rest = (b for _,b in group)
+        ranges.append(f"{first:02x}"+(f"–{rest[-1]:02x}" if rest else ""))
+    return " ".join(ranges) or "-"
+
+
+def trace_ports(ledger,name,mode,tx):
+    """Record complete placements and committed values, advancing one byte per row.
+
+    The seven cells belong to the small recorded chart. No display code
+    is involved in decoding the wire or predicting its next question.
+    """
+    tape = tx.wire
+    start = tx.header_end
+    rx = file_reader(trace=None).read(tape[:start])
+    for stop in range(start,len(tape)+1):
+        if stop>start:
+            rx.read(tape[stop-1:stop])
+        cells = [["?"]*s.shape[0] for s in rx.header.sections]
+        for j in range(rx.known_sections):
+            cells[j] = ["."]*len(cells[j])
+            for a,b in rx.runs(j):
+                cells[j][a:b] = ["*"]*(b-a)
+        for e in rx.events:
+            cells[e.section][e.site] = str(e.value)
+        q = rx.question
+        ledger.writerow((name,mode,start,stop-start,tape[start:].hex(" "),
+                         *((",".join(level)) for level in cells),bytes(rx.serial).hex(" "),
+                         sum(s.end is not None for s in rx.stages),
+                         sum(e.start==e.stop for e in rx.events),
+                         q.scope if q else "-",q.operation if q else "-",
+                         q.owner if q else "-",q.anchor if q and q.anchor is not None else "-",
+                         next_octets(rx)))
+
+
 def witnesses(out,programs,meter,ref):
-    with (out/"witnesses.tsv").open("w") as f:
+    with (out/"witnesses.tsv").open("w") as f,(out/"prefixes.js").open("w") as snapshots:
+        # Numeric cells and fixed labels only. Keep the ledger readable on file://.
+        snapshots.write("const observationTSV = `")
+        ledger = table(snapshots,"name mode header offset body root middle leaves serial stages "
+                                 "silent scope operation owner anchor choices")
         records = table(f,"name mode fragment formalHex nativeHex stages inverseErrors spellingErrors")
         flags = occupancy(programs["implicit"])
         shifted = flags._replace(payload=(*flags.payload[:2],sparse_rows(pairs(((1,1),(2,1))))))
+        measured = next(islice(port_docs(programs["implicit"],True),214,None))
         for mode in ("staged","whole"):
             examples = [(k,v,ref["instructions",mode][0]) for k,v in programs.items()]
             for code,doc in ((31,flags),(55,shifted)):
                 examples.append((f"presence-{code}",doc,ref["presence",mode][code]))
+            examples.append(("measured-214",measured,ref["measured",mode][214]))
             for name,doc,form in examples:
                 doc = doc._replace(disclosure=mode)
                 tx = doc.encode()
                 tape = tx.wire
                 (out/f"{name}-{mode}.cl").write_bytes(tape)
+                trace_ports(ledger,name,mode,tx)
                 body = tape[tx.header_end:]
                 cuts = ",".join(str(s.end) for s in tx.stages)
                 records.writerow((name,mode,"body",form.hex(),body.hex(),cuts,
@@ -159,6 +204,7 @@ def witnesses(out,programs,meter,ref):
             form = ref["unit",mode][0]
             records.writerow(("unit-V-to-W",mode,"header",form.hex(),native.hex(),pub.header_end,
                               int(observed!=changed or not rx.closed),int(native!=form)))
+        snapshots.write("`\n")
 
 
 def divergence(src,programs,out):

@@ -10,7 +10,7 @@ from io import BytesIO
 from pathlib import Path
 
 from src.data.header import (
-    Assembly, ReleaseReader, ReleaseWriter, decode_tokens, file_prefix, file_reader,
+    Assembly, ReleaseReader, ReleaseWriter, coefficient_matches, decode_tokens, file_prefix, file_reader,
     frame_parts, parse_frames, serialize, sparse_rows,
 )
 from .equivalence import PAIR, table
@@ -65,7 +65,15 @@ def alternative(doc):
                 return doc._replace(payload=doc.payload[:j]+(sparse_rows(data),)+doc.payload[j+1:])
 
 
-def transitions(doc,record):
+def locality(ledger,name,edit,record,other,expected,shared):
+    """Compare the typed join with the declared effect of one intervention."""
+    prefix,counts,_ = coefficient_matches(record,other,record.wire,other.wire,shared_history=True)
+    total = tuple(map(sum,zip(*counts))) if counts else (0,)*12
+    ledger.writerow((name,edit,prefix,*total,int(total[:3]!=expected),
+                     int(total[4]!=shared),int(edit=="truncate" and total[3]!=shared)))
+
+
+def transitions(name,doc,record,neighborhoods):
     meta_end,header_end = record.metadata_support_end, record.header_end
     tape = record.wire
     rx = file_reader(retain=False).read(tape[:meta_end])
@@ -95,6 +103,8 @@ def transitions(doc,record):
     if variant is not None:
         other = variant.encode()
         alternative_wire = memoryview(other.wire)
+        n = sum(map(len,doc.payload))
+        locality(neighborhoods,name,"replace",record,other,(n,n,n),n-1)
         changed_value = int(alternative_wire==wire or any(
             wire[a.start:a.support_end]!=alternative_wire[b.start:b.support_end]
             for a,b in zip(record.stages,other.stages,strict=True)))
@@ -108,7 +118,7 @@ def edges(doc):
     return len(reqs),sum(a>=b for a,b in reqs)
 
 
-def cuts(name,doc,record,ledger):
+def cuts(name,doc,record,ledger,neighborhoods):
     """Compare a requested view to both publication schedules.
 
     Remove the last occupied stage and compare every earlier commitment
@@ -125,6 +135,8 @@ def cuts(name,doc,record,ledger):
     changed = doc.select(through=last-1)
     altered = changed.encode()
     revised = altered.wire
+    kept = sum(map(len,changed.payload))
+    locality(neighborhoods,name,"truncate",record,altered,(sum(map(len,doc.payload)),kept,kept),kept)
     through = doc.plan.cuts(doc.payload,record.cuts)
     other = changed.plan.cuts(changed.payload,altered.cuts)
     prefix_errors = 0
@@ -157,16 +169,19 @@ def cuts(name,doc,record,ledger):
 
 def publish(src,out):
     out.mkdir(parents=True,exist_ok=True)
-    with (out/"operands.tsv").open("w") as f, (out/"cuts.tsv").open("w") as g:
+    with ((out/"operands.tsv").open("w") as f,(out/"cuts.tsv").open("w") as g,
+          (out/"locality.tsv").open("w") as h):
         ops = table(f,"name kind presentations parseErrors spellingErrors edges latePrerequisites "
                     "metaSupportErrors headerErrors occupancyErrors inverseErrors replayErrors "
                     "metaInterventionErrors valueInterventionErrors finishErrors")
         views = table(g,"name depth directErrors projectionErrors stagedErrors editedStageErrors meetErrors "
                        "idempotenceErrors sharedHistoryErrors progressivePrefixErrors")
+        neighborhoods = table(h,"name edit commonBytes left right common inPrefix equalValue equalDigits "
+                              "enclosure serial2 serial3 serial4 mixed prior3 joinErrors valueErrors prefixErrors")
         for name,doc in observations(src):
             record = doc.encode()
             ops.writerow((name,doc.kind,*physical(doc,record.wire),*edges(doc),
-                          *transitions(doc,record),cuts(name,doc,record,views)))
+                          *transitions(name,doc,record,neighborhoods),cuts(name,doc,record,views,neighborhoods)))
             f.flush()
             g.flush()
 
