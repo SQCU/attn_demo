@@ -31,3 +31,4 @@ link_reader ccc_codec "$out/ccc_codec.o"
 link_reader ccc_volume "$out/ccc_codec.o"
 link_reader ccc_views "$out/ccc_codec.o"
 link_reader ccc_releases "$out/ccc_codec.o"
+link_reader ccc_rules

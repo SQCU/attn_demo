@@ -19,7 +19,9 @@ void extract(const fs::path& pack,U i,const fs::path& out) {
     write(out,input[i]);
 }
 void file(U i,View raw,View key) {
-    std::cout<<"file\t"<<i<<'\t'<<raw.size()<<'\t'<<digest(raw.data(),raw.size())<<'\t'<<key<<'\n';
+    std::cout<<"file\t"<<i<<'\t'<<raw.size()<<'\t'<<digest(raw.data(),raw.size());
+    if (!key.empty()) std::cout<<'\t'<<key;
+    std::cout<<'\n';
 }
 
 // Exercise the same two shared embedding tables on both sides. Dyadic

@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <unordered_set>
 #include <stdexcept>
 #include <string>
@@ -228,8 +229,9 @@ public:
     // Sealed strings have both endpoints. The same recurrence visits ends
     // for PathPiece-L and starts for MinGram and Land. The online compiler
     // can therefore stay cold until the first request for live actions.
-    template<bool reverse, bool scored, bool digit_ties, bool sparse=false>
-    auto path(Bytes s) const {
+    template<bool reverse, bool scored, bool digit_ties, bool sparse=false,
+             class Observer=std::nullptr_t>
+    auto path(Bytes s,Observer observe=nullptr) const {
         const size_t n=s.size(), slots=std::bit_ceil(std::min(n,trie.limit)+1);
         const size_t mask=slots-1;
         vector<Cost> ring;
@@ -263,6 +265,11 @@ public:
                 else {
                     c=ring[(i-w)&mask];
                     ++c.count;
+                }
+                if constexpr (!std::is_same_v<Observer,std::nullptr_t>) {
+                    Cost candidate=c;
+                    if constexpr (scored) candidate.score+=scores[k];
+                    observe(b,selected,best,k,candidate);
                 }
                 if (c.count>best.count) continue;
                 if constexpr (scored) c.score+=scores[k];
