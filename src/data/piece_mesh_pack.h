@@ -74,8 +74,16 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
             const auto base=x.packing.bytes;
             while (s.size()>=span && n<capacity) {
                 size_t last=span;
-                if (last!=s.size())
-                    while (last>=minimum && x.model.crossed(s,last)) --last;
+                if (last!=s.size()) {
+                    // A pair absent from every word proves the cut in one
+                    // lookup. Look for that certificate within the spare
+                    // sixteen bytes before consulting the full trie.
+                    while (last>=span-16 && x.model.possible_pair(s,last)) --last;
+                    if (last<span-16) {
+                        last=span;
+                        while (last>=minimum && x.model.crossed(s,last)) --last;
+                    }
+                }
                 if (last<minimum) break;
                 // 23 bits of address within the 8 MiB input and 9 bits
                 // of length less one. No padding between certified cuts.

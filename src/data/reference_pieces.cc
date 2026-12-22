@@ -323,9 +323,12 @@ public:
     size_t limit() const {return trie.limit;}
     bool splittable() const {return integral_ties;}
     const auto& interior_pairs() const {return interior;}
-    bool crossed(Bytes s, size_t cut) const {
+    bool possible_pair(Bytes s,size_t cut) const {
         auto b=uint8_t(s[cut]);
-        if (!((interior[uint8_t(s[cut-1])*4+(b>>6)]>>(b&63))&1)) return false;
+        return (interior[uint8_t(s[cut-1])*4+(b>>6)]>>(b&63))&1;
+    }
+    bool crossed(Bytes s, size_t cut) const {
+        if (!possible_pair(s,cut)) return false;
         const size_t reach=last ? s.size()-cut : cut;
         for (size_t d=1; d<trie.limit && d<=reach; ++d) {
             bool hit=false;
