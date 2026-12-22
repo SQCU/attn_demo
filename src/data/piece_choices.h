@@ -57,10 +57,12 @@ struct ActionStore {
     std::mutex lock;
     std::map<Key,std::shared_ptr<const ShapeChoices>> shapes;
     std::array<unsigned,257> unused{};
+    std::array<vector<Id>,256> starts;
 
     explicit ActionStore(const Pieces& p)
         : pieces(p),machine(p.frontier()),spelling(machine.table.size()) {
         std::array<bool,256> used{};
+        for (Id i=0;i<p.size();++i) starts[uint8_t(p.word(i)[0])].push_back(i);
         for (Id i=256;i<p.size();++i)
             for (uint8_t b : p.word(i).substr(1)) used[b]=true;
         for (size_t i=0;i<256;++i) unused[i+1]=unused[i]+!used[i];
@@ -77,11 +79,16 @@ struct ActionStore {
             return row; // intersect computes the count
         }
         auto build=[&](LiveRow& row){
-            row.bits.resize((pieces.size()+63)/64);
-            for (Id i=0;i<pieces.size();++i) {
+            row.bits.assign((pieces.size()+63)/64,UINT64_MAX);
+            if (pieces.size()%64) row.bits.back()=(U(1)<<(pieces.size()%64))-1;
+            row.count=pieces.size();
+            auto decide=[&](Id i) {
                 auto s=pos;
-                if (machine.take(s,pieces.word(i))==i) row.set(i,true);
-            }
+                if (machine.take(s,pieces.word(i))!=i) row.set(i,false);
+            };
+            if (pos.row==none)
+                for (Id i=0;i<pieces.size();++i) decide(i);
+            else machine.changes(pos.row,[&](uint8_t b){ for (Id i:starts[b]) decide(i); });
         };
         if (pos.row==none) {
             LiveRow row;
@@ -108,8 +115,11 @@ struct ActionStore {
             masks[paid+(end!=initial)].set(i,true);
             if (!independent(end,raw)) out->pending.push_back(i);
         }
-        for (size_t j=1;j<masks.size();++j)
+        for (size_t j=1;j<masks.size();++j) {
+            // Each word belongs to precisely one minimum completion count.
+            masks[j].count+=masks[j-1].count;
             for (size_t i=0;i<words;++i) masks[j].bits[i]|=masks[j-1].bits[i];
+        }
         // Only observed scalar intervals need rows. Bound retained space
         // even when successive declarations use different 64-bit bounds.
         const size_t capacity=(16u<<20)/(masks.size()*words*sizeof(U)+

@@ -130,8 +130,18 @@ struct Mesh {
             }
             Buffer edges=buffer(state_count*256*sizeof(Id));
             auto dst=static_cast<Id*>(edges.contents);
-            for (auto& row:machine.table)
-                for (auto e:row) *dst++=(e.next<<16)|e.winner;
+            for (unsigned b=0;b<256;++b) {
+                auto e=machine.root[b];
+                dst[b]=(e.next<<16)|e.winner;
+            }
+            for (Id r=1;r<state_count;++r) {
+                Id* row=dst+r*256;
+                std::memcpy(row,dst,256*sizeof(Id));
+                machine.changes(r,[&](uint8_t b){
+                    auto e=machine.edge(r,b);
+                    row[b]=(e.next<<16)|e.winner;
+                });
+            }
             targets=buffer(state_count*stride*2);
             masks=buffer(state_count*stride/8);
             auto cmd=submit(choices,edges,targets,masks,state_count*stride);
@@ -159,7 +169,7 @@ struct Mesh {
     // state reached by each legal action and the cooperative predicate bit.
     auto agreement() const {
         const auto& machine=model.frontier();
-        size_t viable=0,different=0,masked=0;
+        size_t viable=0,different=0,masked=0,overrides=0;
         for (Id r=0;r<state_count;++r) for (Id k=0;k<model.size();++k) {
             auto pos=LastMachine::Position{r,{}};
             bool ok=machine.take(pos,model.word(k))==k;
@@ -167,8 +177,10 @@ struct Mesh {
             viable+=ok;
             different+=rows.target[i]!=(ok ? pos.row : UINT16_MAX);
             masked+=((rows.bits[i/64]>>(i%64))&1)!=ok;
+            overrides+=rows.target[i]!=rows.target[k];
         }
-        return std::make_tuple(state_count*model.size(),viable,different,masked);
+        return std::make_tuple(state_count*model.size(),viable,different,masked,overrides,
+                               machine.exceptions.size(),machine.payload());
     }
 
     void reserve(size_t n,size_t bytes) {

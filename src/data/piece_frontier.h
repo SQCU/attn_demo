@@ -7,7 +7,13 @@ struct LastMachine {
         Id next, winner;
         bool operator==(const Edge&) const = default;
     };
-    using Row = std::array<Edge,256>;
+    // Inherit all byte transitions from row zero. A bit set here means
+    // an old suffix changes the answer. Its rank selects one exception.
+    struct Row {
+        std::array<uint64_t,4> different{};
+        Id first;
+        uint8_t before[4];
+    };
     struct Position {
         Id row = 0;
         Fringe unlisted;
@@ -16,14 +22,31 @@ struct LastMachine {
 
     Trie forward;
     vector<int> tail;
+    std::array<Edge,256> root;
     vector<Row> table;
+    vector<Edge> exceptions;
     vector<Fringe> states;
     std::map<Fringe,Id> index;
     size_t uncached = 0;
 
     // Only the amount of precomputation is bounded. The same transition
     // operates on a literal fringe when an entry was not interned.
-    static constexpr size_t rows = (16u<<20)/sizeof(Row);
+    static constexpr size_t rows = (16u<<20)/(256*sizeof(Edge));
+    size_t payload() const {
+        return sizeof(root)+table.size()*sizeof(Row)+exceptions.size()*sizeof(Edge);
+    }
+    Edge edge(Id row,uint8_t b) const {
+        auto& t=table[row];
+        unsigned group=b>>6;
+        uint64_t mask=t.different[group],bit=uint64_t(1)<<(b&63);
+        if (!(mask&bit)) return root[b];
+        return exceptions[t.first+t.before[group]+std::popcount(mask&(bit-1))];
+    }
+    template<class F> void changes(Id row,F f) const {
+        for (unsigned j=0;j<4;++j)
+            for (auto u=table[row].different[j];u;u&=u-1)
+                f(uint8_t(j*64+std::countr_zero(u)));
+    }
     explicit LastMachine(const vector<std::string>& words) :
         forward(words,false), tail(forward.nodes.size(),0) {
         // If the old start would need a larger count than a fresh tiling
@@ -45,25 +68,38 @@ struct LastMachine {
         }
         intern({});
         for (Id r=0; r<states.size(); ++r) {
-            Row edges;
-            if (r) edges=table.front();
-            std::array<bool,256> changed{};
-            if (!r) changed.fill(true);
+            Row edges{};
+            edges.first=exceptions.size();
+            std::array<uint64_t,4> changed{};
+            if (!r) changed.fill(UINT64_MAX);
             for (auto [prefix,offset] : states[r])
-                for (auto [b,node] : forward.nodes[prefix].next) changed[b]=true;
+                for (auto [b,node] : forward.nodes[prefix].next)
+                    changed[b>>6]|=uint64_t(1)<<(b&63);
             Fringe next;
-            for (unsigned b=0; b<256; ++b) if (changed[b]) {
-                Id winner=advance(states[r],uint8_t(b),next);
-                Id dest=intern(next);
-                edges[b]={dest,winner};
-                uncached+=dest==none;
+            for (unsigned j=0;j<4;++j) {
+                edges.before[j]=exceptions.size()-edges.first;
+                for (auto u=changed[j];u;u&=u-1) {
+                    unsigned bit=std::countr_zero(u);
+                    uint8_t b=j*64+bit;
+                    Id winner=advance(states[r],b,next);
+                    auto result=Edge{intern(next),winner};
+                    if (!r) root[b]=result;
+                    else if (result!=root[b]) {
+                        edges.different[j]|=uint64_t(1)<<bit;
+                        exceptions.push_back(result);
+                    }
+                    uncached+=result.next==none;
+                }
             }
             table.emplace_back(edges);
         }
         if (!uncached) {
             index.clear();
             states.clear();
+            states.shrink_to_fit();
         }
+        table.shrink_to_fit();
+        exceptions.shrink_to_fit();
     }
 
     Id intern(const Fringe& q) {
@@ -101,10 +137,10 @@ struct LastMachine {
 
     Id take(Position& p, uint8_t b) const {
         if (p.row!=none) {
-            const auto edge=table[p.row][b];
-            if (edge.next!=none) {
-                p.row=edge.next;
-                return edge.winner;
+            const auto transition=edge(p.row,b);
+            if (transition.next!=none) {
+                p.row=transition.next;
+                return transition.winner;
             }
         }
         Fringe out;
@@ -125,7 +161,10 @@ struct LastMachine {
     }
 
     bool reset(const Position& p, uint8_t b) const {
-        if (p.row!=none && table[p.row][b].next!=none) return table[p.row][b]==table[0][b];
+        if (p.row!=none) {
+            auto e=edge(p.row,b);
+            if (e.next!=none) return e==root[b];
+        }
         for (auto [u,a] : p.row==none ? p.unlisted : states[p.row])
             if (forward.child(u,b)!=none) return false;
         return true;

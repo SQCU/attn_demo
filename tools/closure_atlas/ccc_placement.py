@@ -70,7 +70,8 @@ def main():
             total = perf_counter_ns()-start
             if j==0:
                 plans.writerow(("group","compiler_ns","prepare_ns",*layout,
-                                "comparisons","canonical","destination_changes","mask_changes"))
+                                "comparisons","canonical","destination_changes","mask_changes",
+                                "id_overrides","byte_overrides","byte_lut_bytes"))
             plans.writerow((args.group,compile_ns,total,*layout.values(),*codec.device.agreement()))
             log.flush()
             run(table,codec,args.atlas,args.group,args.repetitions)
