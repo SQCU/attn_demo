@@ -73,6 +73,27 @@ struct Plane {
         throw invalid_argument("source row outside axis product");
       if (identity) return {src};
       for (size_t j=0;j<parts.size();++j) out.push_back(std::make_shared<Relation>());
+      if (src->entries.compact() && std::has_single_bit(stride) && src->entries.size()>=4096) {
+        const auto* a=src->entries.narrow_data();
+        unsigned shift=std::countr_zero(stride), mask=unsigned(stride-1);
+        std::array<size_t,65> counts[4]{};
+        for (size_t i=0;i<src->entries.size();++i)
+          ++counts[i&3][local[a[i].site&mask].part];
+        NarrowEntry* cursor[64];
+        uint32_t widths[64];
+        for (size_t j=0;j<parts.size();++j) {
+          auto& entries=out[j]->entries.narrow();
+          entries.resize(counts[0][j]+counts[1][j]+counts[2][j]+counts[3][j]);
+          cursor[j]=entries.data();
+          widths[j]=uint32_t(inverse[j].size());
+        }
+        for (size_t i=0;i<src->entries.size();++i) {
+          auto [site,v]=a[i];
+          auto [s,r]=local[site&mask];
+          if (s!=64) *cursor[s]++={(site>>shift)*widths[s]+r,v};
+        }
+        return out;
+      }
       if (src->entries.size()>=4096) {
         // Count occupied ranks only. Four interleaved counters break the
         // read-modify-write chain on a dominant frequency band.
@@ -114,42 +135,56 @@ struct Plane {
     }
     // Merge only occupied repetitions. A bit names a local position whose
     // payload has actually arrived, and a real zero can occupy that position.
-    struct Head {
-      List::Cursor it;
-      List::Cursor end;
-      const uint8_t* position;
-      U width,block;
-    };
-    std::vector<Head> heads;
-    U first=UINT64_MAX;
-    for (size_t j=0;j<src.size();++j) if (!src[j]->entries.empty()) {
-      auto& a=src[j]->entries;
-      U n=inverse[j].size(),g=a.front().site/n;
-      first=std::min(first,g);
-      heads.push_back({a.begin(),a.end(),inverse[j].data(),n,g});
-    }
-    I values[64];
-    while (first!=UINT64_MAX) {
-      U mask=0,block=first;
-      first=UINT64_MAX;
-      for (auto& h:heads) {
-        if (h.block==block) {
-          U start=block*h.width;
-          do {
-            unsigned x=h.position[h.it->site-start];
-            if ((mask>>x)&1) throw invalid_argument("duplicate occupied site");
-            mask|=U(1)<<x;
-            values[x]=h.it++->value;
-          } while (h.it!=h.end && h.it->site-start<h.width);
-          h.block=h.it==h.end ? UINT64_MAX : h.it->site/h.width;
+    const bool small=extent-1<=UINT32_MAX &&
+        std::ranges::all_of(src,[](const auto& row){return row->entries.compact();});
+    auto merge=[&]<bool narrow>() {
+      using It=std::conditional_t<narrow,const NarrowEntry*,List::Cursor>;
+      struct Head {
+        It it,end;
+        const uint8_t* position;
+        U width,block;
+      };
+      std::vector<Head> heads;
+      U first=UINT64_MAX;
+      for (size_t j=0;j<src.size();++j) if (!src[j]->entries.empty()) {
+        auto& a=src[j]->entries;
+        U n=inverse[j].size(),g=a.front().site/n;
+        first=std::min(first,g);
+        if constexpr (narrow)
+          heads.push_back({a.narrow_data(),a.narrow_data()+a.size(),inverse[j].data(),n,g});
+        else
+          heads.push_back({a.begin(),a.end(),inverse[j].data(),n,g});
+      }
+      using Value=std::conditional_t<narrow,int32_t,I>;
+      Value values[64];
+      size_t cursor=0;
+      if constexpr (narrow) out.entries.narrow().resize(total);
+      while (first!=UINT64_MAX) {
+        U mask=0,block=first;
+        first=UINT64_MAX;
+        for (auto& h:heads) {
+          if (h.block==block) {
+            U start=block*h.width;
+            do {
+              unsigned x=h.position[h.it->site-start];
+              if ((mask>>x)&1) throw invalid_argument("duplicate occupied site");
+              mask|=U(1)<<x;
+              values[x]=h.it++->value;
+            } while (h.it!=h.end && h.it->site-start<h.width);
+            h.block=h.it==h.end ? UINT64_MAX : h.it->site/h.width;
+          }
+          first=std::min(first,h.block);
         }
-        first=std::min(first,h.block);
+        for (;mask;mask&=mask-1) {
+          unsigned x=std::countr_zero(mask);
+          if constexpr (narrow)
+            out.entries.narrow()[cursor++]={uint32_t(block*stride+x),values[x]};
+          else out.entries.emplace_back(block*stride+x,values[x]);
+        }
       }
-      for (;mask;mask&=mask-1) {
-        unsigned x=std::countr_zero(mask);
-        out.entries.emplace_back(block*stride+x,values[x]);
-      }
-    }
+    };
+    if (small) merge.template operator()<true>();
+    else merge.template operator()<false>();
     auto result=std::make_shared<Relation>();
     result->entries.swap(out.entries);
     return result;

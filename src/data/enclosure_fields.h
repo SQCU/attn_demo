@@ -168,8 +168,10 @@ struct Session : Cursor {
           const auto* prior=std::get_if<Bytes>(&inherited);
           if (writing) {
             const auto& s=std::get<Bytes>(value);
-            for (U k=0;k<n;++k)
-              if (s[k]!=(prior && k<prior->size() ? (*prior)[k] : 0)) delta.append(k);
+            delta.size=changed_runs(reinterpret_cast<const uint8_t*>(s.data()),n,
+                prior ? reinterpret_cast<const uint8_t*>(prior->data()) : nullptr,
+                0,prior ? prior->size() : 0,
+                [&](size_t k,size_t len){delta.runs.push_back({k,len});});
           } else {
             if (!prior) value=Bytes{};
             std::get<Bytes>(value).resize(n);
@@ -228,7 +230,7 @@ struct Session : Cursor {
     within("sites",j);
     if (writing) {
       const auto& entries=rows[j]->entries;
-      if (retain && !trace_limit && version==3 && entries.size()>=64) {
+      if (retain && !trace_limit && version==3 && (entries.size()>=64 || entries.octets())) {
         mask.size=co_await number(entries.size(),"count",{lower,extent});
         if (prepared && prepared->columns[j].tags) {
           prepared->ready();
@@ -281,6 +283,10 @@ struct Session : Cursor {
       // No address or trace consumer requires a second walk over runs.
       if (prepared && prepared->columns[j].tags) {
         prepared->columns[j].write<true>(*this,list,extent);
+      } else if (retain && encoding==2 && list.octets()) {
+        auto start=wire.size();
+        wire.append(list.octets()->values);
+        emitted(start,wire.size());
       } else if (retain && list.size()>=64 && (encoding==2 || last)) {
         const size_t width=encoding==2 ? 1 : (std::bit_width(last)+6)/7;
         // Reserve output space for a strip of occupied values only. The
@@ -290,17 +296,16 @@ struct Session : Cursor {
           wire.resize(start+count*width);
           char* dest=wire.data()+start;
           list.visit([&](const auto& items) {
-            const auto* it=items.data()+first;
-            const auto* stop=it+count;
             if (encoding==2) {
-              for (;it!=stop;++it) {
-                if (!it->value || it->value < -128 || it->value>127)
+              for (size_t i=first;i<first+count;++i) {
+                auto v=items[i].value;
+                if (!v || v < -128 || v>127)
                   throw invalid_argument("invalid byte");
-                *dest++=char(it->value);
+                *dest++=char(v);
               }
             } else {
-              for (;it!=stop;++it)
-                spell_to(rank_of(it->value),{0,last},false,[&](uint8_t b){*dest++=char(b);});
+              for (size_t i=first;i<first+count;++i)
+                spell_to(rank_of(items[i].value),{0,last},false,[&](uint8_t b){*dest++=char(b);});
             }
           });
           emitted(start,dest-wire.data());
@@ -319,6 +324,59 @@ struct Session : Cursor {
       }
       co_return;
     }
+    const bool batch=!writing && collect_values && !trace_limit && (encoding==2 || last);
+    auto& mask=masks[j];
+    if (batch && !at_cut() && available>=mask.size && mask.size>=16 &&
+        mask.runs.back().stop()-1<=UINT32_MAX && mask.size<=UINT32_MAX) {
+      if (encoding==2 && mask.size>=2*mask.runs.size()) {
+        if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
+        Octets col;
+        col.slices.reserve(mask.runs.size());
+        size_t at=0;
+        for (auto r:mask.runs) {
+          col.slices.push_back({uint32_t(r.first),uint32_t(at)});
+          at+=r.count;
+        }
+        col.values.assign(reinterpret_cast<const char*>(incoming),mask.size);
+        list.take(std::move(col));
+        advance_terminals(incoming+mask.size);
+        co_return;
+      }
+      if (!observe_zero && p>=64 && m>=64 && encoding!=2) {
+        // A one-byte rank in this alphabet is an interleaved sign and
+        // magnitude. Consume the whole sealed stretch without a suspension
+        // per site. If the input ends or a quotient needs its full cursor,
+        // no part of this speculative traversal has been published.
+        auto& out=list.narrow();
+        out.reserve(mask.size);
+        auto take=[&]() {
+          auto pos=incoming;
+          const auto* end=pos+available;
+          for (auto run:mask.runs) {
+            for (U site=run.first;site<run.stop();++site) {
+              if (pos==end) return false;
+              uint32_t b=*pos;
+              if (b<128) {
+                int v=1+int(b>>1);
+                out.emplace_back(uint32_t(site),(b&1) ? -v : v);
+                ++pos;
+              } else {
+                if (end-pos<4) return false;
+                U rank;
+                unsigned n=continued(pos,last,rank);
+                if (!n) return false;
+                out.emplace_back(uint32_t(site),int32_t(alphabet.at(rank)));
+                pos+=n;
+              }
+            }
+          }
+          advance_terminals(pos);
+          return true;
+        };
+        if (take()) co_return;
+        out.clear();
+      }
+    }
     if (!writing && collect_values) {
       // One input byte per occupied octet, irrespective of the declared
       // ambient extent. A partial fragment need not fund future arrivals.
@@ -329,7 +387,6 @@ struct Session : Cursor {
     // No intervening observer needs the three-byte history until a trace,
     // a nonterminal digit or a pause. Accumulate only contiguous terminals
     // whose rank is within this section's declared bounds.
-    const bool batch=!writing && collect_values && !trace_limit && (encoding==2 || last);
     size_t buffered=0;
     U i=0;
     for (auto span : masks[j].runs) {

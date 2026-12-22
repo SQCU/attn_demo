@@ -2,6 +2,8 @@
 // and indexing semantics always use the complete 64-bit pair.
 #pragma once
 #include "enclosure_cursor.h"
+#include "enclosure_block.h"
+#include <memory>
 
 namespace enclosure {
 struct Entry {
@@ -16,9 +18,41 @@ struct NarrowEntry {
   bool operator==(const NarrowEntry&) const = default;
 };
 
+struct Run {
+  U first, count;
+  U stop() const { return first+count; }
+};
+
+// A byte string can already be a column of accepted values. Record
+// only the breaks in placement. Each slice maps a logical start site
+// to its offset among the literals. No entry per byte or per hole.
+struct Octets {
+  struct Slice { uint32_t site,at; };
+  std::vector<Slice> slices;
+  Bytes values;
+
+  size_t size() const {return values.size();}
+  Entry operator[](size_t i) const {return at(i);}
+
+  Entry at(size_t i) const {
+    auto it=std::upper_bound(slices.begin(),slices.end(),i,
+                           [](size_t k,Slice s){return k<s.at;})-1;
+    return {it->site+i-it->at,int8_t(values[i])};
+  }
+  template<class Emit> void offsets(size_t total,Emit put) const {
+    for (size_t j=0;j<slices.size();++j) {
+      auto [site,start]=slices[j];
+      size_t stop=j+1==slices.size() ? total : slices[j+1].at;
+      put(site,start,stop-start);
+    }
+  }
+  template<class Emit> void each(Emit put) const {offsets(values.size(),put);}
+};
+
 class List {
   std::vector<NarrowEntry> pairs;
   std::vector<Entry> full;
+  std::shared_ptr<const Octets> column;
   bool wide=false;
 
   void promote() {
@@ -45,21 +79,32 @@ public:
 
   Cursor begin() const {return {this,0};}
   Cursor end() const {return {this,size()};}
-  bool compact() const {return !wide;}
+  bool compact() const {return !wide && !column;}
+  const Octets* octets() const {return column.get();}
+  // Called by bulk operations that have established both bounds.
+  auto& narrow() {return pairs;}
+  void take(Octets&& x) {column=std::make_shared<const Octets>(std::move(x));}
   const NarrowEntry* narrow_data() const {return pairs.data();}
-  size_t size() const {return wide ? full.size() : pairs.size();}
+  size_t size() const {return column ? column->values.size() : wide ? full.size() : pairs.size();}
   bool empty() const {return !size();}
   Entry operator[](size_t i) const {
+    if (column) return column->at(i);
     return wide ? full[i] : Entry(pairs[i]);
   }
   Entry front() const {return (*this)[0];}
   Entry back() const {return (*this)[size()-1];}
   bool operator==(const List& b) const {
+    if (column || b.column) {
+      if (size()!=b.size()) return false;
+      for (size_t i=0;i<size();++i) if ((*this)[i]!=b[i]) return false;
+      return true;
+    }
     if (wide==b.wide) return wide ? full==b.full : pairs==b.pairs;
     return false; // A promoted list retains at least one out-of-range pair.
   }
   void swap(List& other) {
     std::swap(wide,other.wide);
+    column.swap(other.column);
     pairs.swap(other.pairs);
     full.swap(other.full);
   }
@@ -89,6 +134,15 @@ public:
     else sort(pairs);
   }
   size_t seek(size_t first,U site) const {
+    if (column) {
+      auto end=size();
+      while (first<end) {
+        auto mid=first+(end-first)/2;
+        if (column->at(mid).site<site) first=mid+1;
+        else end=mid;
+      }
+      return first;
+    }
     auto offset=[&](const auto& a) {
       return std::lower_bound(a.begin()+first,a.end(),site,
           [](auto e,U k){return e.site<k;})-a.begin();
@@ -96,12 +150,21 @@ public:
     return wide ? offset(full) : offset(pairs);
   }
   template<class F> void visit(F f) const {
-    if (wide) f(full);
+    if (column) f(*column);
+    else if (wide) f(full);
     else f(pairs);
   }
   void packed(char* dst) const {
     if (empty()) return;
-    if (wide) {
+    if (column) {
+      column->each([&](U site,size_t start,size_t n) {
+        for (size_t i=0;i<n;++i) {
+          Entry item{site+i,int8_t(column->values[start+i])};
+          std::memcpy(dst,&item,sizeof(item));
+          dst+=sizeof(item);
+        }
+      });
+    } else if (wide) {
       std::memcpy(dst,full.data(),full.size()*sizeof(Entry));
     } else {
       for (auto row:pairs) {

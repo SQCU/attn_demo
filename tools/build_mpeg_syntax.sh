@@ -41,6 +41,6 @@ binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.f
 suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
 link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
-${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
+${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" -iquote "$ff" "$root/src/data/mpeg_syntax.cc" \
     "$ff/libavcodec/libavcodec.a" "$ff/libavutil/libavutil.a" -o "$out/_mpeg_syntax$suffix"

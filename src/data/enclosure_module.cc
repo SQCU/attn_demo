@@ -55,19 +55,70 @@ Rows relation(py::buffer data) {
 
 // A byte inherits the previous byte in its lane, or zero for a plain
 // byte field and the first snapshot. The exception list alone is sparse.
-Rows byte_changes(py::buffer data, size_t stride) {
-  auto b = data.request();
-  auto x = view<uint8_t>(b);
-  Unlock unlock;
-  auto r = std::make_shared<Relation>();
-  // Size a plain octet span from its actual nonzeros. A dense packet
-  // otherwise leaves geometric vector capacity in every retained span.
-  if (!stride) r->entries.reserve(x.size()-std::count(x.begin(),x.end(),uint8_t(0)));
-  for (size_t j = 0; j < x.size(); ++j) {
-    const uint8_t d = x[j] ^ (stride && j >= stride ? x[j-stride] : 0);
-    if (d) r->entries.push_back({j,int8_t(d)});
+Rows byte_source(std::span<const uint8_t> x,size_t stride) {
+  auto r=std::make_shared<Relation>();
+  auto& a=r->entries;
+  auto delta=[&](size_t j) {return int8_t(x[j]^(stride && j>=stride ? x[j-stride] : 0));};
+  if (x.size()<16 || x.size()>UINT32_MAX) {
+    for (size_t i=0;i<x.size();++i)
+      if (auto d=delta(i)) a.emplace_back(i,d);
+    return r;
+  }
+  Octets col;
+  size_t at=0;
+  size_t k=changed_runs(x.data(),x.size(),x.data(),stride,stride ? x.size() : 0,
+    [&](size_t start,size_t count) {
+      col.slices.push_back({uint32_t(start),uint32_t(at)});
+      at+=count;
+    });
+  if (!k) return r;
+  // Keep the cheaper of one compact pair per site or one pair per
+  // run and its actual literal bytes. Neither allocation depends on holes.
+  if (k<2*col.slices.size()) {
+    auto& out=a.narrow();
+    out.reserve(k);
+    col.offsets(k,[&](size_t pos,size_t,size_t n) {
+      for (size_t j=pos;j<pos+n;++j) out.emplace_back(uint32_t(j),delta(j));
+    });
+  } else {
+    col.values.reserve(k);
+    col.offsets(k,[&](size_t pos,size_t,size_t n) {
+      if (!stride) col.values.append(reinterpret_cast<const char*>(x.data()+pos),n);
+      else for (size_t j=pos;j<pos+n;++j) col.values.push_back(char(delta(j)));
+    });
+    a.take(std::move(col));
   }
   return r;
+}
+
+Rows byte_changes(py::buffer data, size_t stride) {
+  auto b=data.request();
+  auto x=view<uint8_t>(b);
+  Unlock unlock;
+  return byte_source(x,stride);
+}
+
+void restore_into(const Relation& r,uint8_t* out,size_t count,size_t stride) {
+  if (auto* col=r.entries.octets()) {
+    size_t next=0;
+    col->each([&](size_t pos,size_t at,size_t n) {
+      if (pos>count || n>count-pos) throw invalid_argument("octet run outside source");
+      if (pos>next) std::memset(out+next,0,pos-next);
+      std::memcpy(out+pos,col->values.data()+at,n);
+      next=pos+n;
+    });
+    if (count>next) std::memset(out+next,0,count-next);
+  } else {
+    if (count) std::memset(out,0,count);
+    r.entries.visit([&](const auto& entries) {
+      for (size_t i=0;i<entries.size();++i) {
+        auto [j,v]=entries[i];
+        if (j>=count) throw invalid_argument("octet outside source");
+        out[j]=uint8_t(v);
+      }
+    });
+  }
+  if (stride) for (size_t j=stride;j<count;++j) out[j]^=out[j-stride];
 }
 
 py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {
@@ -76,12 +127,7 @@ py::bytes restore_bytes(const Relation& r, size_t count, size_t stride) {
   auto out = reinterpret_cast<uint8_t*>(PyBytes_AS_STRING(result.ptr()));
   {
     Unlock unlock;
-    auto it = r.entries.begin();
-    for (size_t j = 0; j < count; ++j) {
-      uint8_t value = stride && j >= stride ? out[j-stride] : 0;
-      if (it != r.entries.end() && it->site == j) value ^= uint8_t((it++)->value);
-      out[j] = value;
-    }
+    restore_into(r,out,count,stride);
   }
   return result;
 }

@@ -56,7 +56,7 @@ bt="$build/brotli-1.2.0/c"
 (cd "$br/enc" && git apply --unidiff-zero "$root/src/data/jpeg_markers.patch")
 cd "$build"
 ${CC:-cc} -O3 -fPIC -fvisibility=hidden -I"$bt/include" -c "$bt"/common/*.c "$bt"/dec/*.c
-${CXX:-c++} -std=c++20 -O3 -fPIC -fvisibility=hidden $link \
+${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" -I"$br/include" -I"$bt/include" \
     "$root/src/data/jpeg_fields.cc" \
     "$br"/enc/jpeg_data_reader.cc "$br"/enc/jpeg_huffman_decode.cc \

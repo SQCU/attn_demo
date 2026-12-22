@@ -21,10 +21,6 @@ struct Alternatives {
 // A mask is a sorted set of maximal intervals. No allocation depends on the
 // largest absent ordinal. The same language describes changes of header
 // fields, octets within them, occupied sections and sites within sections.
-struct Run {
-  U first, count;
-  U stop() const { return first+count; }
-};
 struct Support {
   std::vector<Run> runs;
   U size = 0;
@@ -36,20 +32,12 @@ struct Support {
   static void emit_heads(const List& a,U extent,size_t start,size_t stop,
                          const Cursor& io,Put put) {
     const size_t n=a.size();
-    size_t i=start;
-    if (i) while (i<stop && a[i].site==a[i-1].site+1) ++i;
-    while (i<stop) {
-      U s=a[i].site;
-      if (s>=extent || (i && s<=a[i-1].site))
-        throw invalid_argument("unordered or out-of-bounds support");
-      U base=i ? a[i-1].site+2 : 0, gap=s-base;
+    auto emit=[&](size_t i,U s,U base,U count) {
       const U left=n-i, free=extent-base-left;
-      if (s>extent-left) throw invalid_argument("occupied sites beyond section");
-      const U displacement=s-i;
-      size_t end=i+1;
-      while (end<n && a[end].site-end==displacement) ++end;
+      if (s>=extent || s<base || left>extent || s>extent-left)
+        throw invalid_argument("unordered or out-of-bounds support");
       if (free) {
-        U extra=end-i-1;
+        U gap=s-base,extra=count-1;
         if (gap<free && left>1 && (gap|extra)<128) {
           put(uint8_t(gap));
           put(uint8_t(extra));
@@ -58,8 +46,28 @@ struct Support {
           if (gap<free && left>1) io.spell_to(extra,{0,left-1},false,put);
         }
       }
-      i=end;
+    };
+    if (const auto* col=a.octets()) {
+      U base=0;
+      col->each([&](U s,size_t i,size_t count) {
+        if (i>=start && i<stop) emit(i,s,base,count);
+        base=s+count+1;
+      });
+      return;
     }
+    auto scan=[&](const auto& entries) {
+      size_t i=start;
+      if (i) while (i<stop && entries[i].site==U(entries[i-1].site)+1) ++i;
+      while (i<stop) {
+        U s=entries[i].site;
+        const U displacement=s-i;
+        size_t end=i+1;
+        while (end<n && U(entries[end].site)-end==displacement) ++end;
+        emit(i,s,i ? U(entries[i-1].site)+2 : 0,end-i);
+        i=end;
+      }
+    };
+    a.visit(scan);
   }
 
   static void write_heads(const List& a,U extent,Cursor& io) {
