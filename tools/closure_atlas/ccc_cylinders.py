@@ -72,7 +72,7 @@ def main():
         ns = perf_counter_ns()-t
         choices = tuple(live(mask))
         out.writerow(("direct",n,"",len(choices),"","",",".join(map(str,choices)),
-                      "","",pending.periods,ns,"","","",""))
+                      "","",pending.periods,ns,"","","","-"))
 
 
 if __name__ == "__main__":
