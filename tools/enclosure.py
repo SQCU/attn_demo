@@ -1,11 +1,12 @@
 """Encode, inspect, or synthesize a file. "-" is stdin or stdout."""
 from argparse import ArgumentParser
+from array import array
 from contextlib import nullcontext
 from pathlib import Path
 import sys
 
-from src.data.header import (CCC, LeafTokenizer, coefficient_events, deserialize_many, frame_parts,
-                             parse_frames, serialize_many, decode_tokens, engram_keys,
+from src.data.header import (CCC, LeafTokenizer, coefficient_events, frame_parts,
+                             parse_frames, decode_tokens, engram_keys,
                              file_prefix, file_reader, land_leaf, leaf_spans, train_leaf)
 
 
@@ -58,15 +59,38 @@ def summary(doc, encoded):
     print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
 
 
-def transcode(args):
+def id_bytes(ids):
+    if sys.byteorder=="little" or isinstance(ids,bytes):
+        return ids
+    packed = array("I",ids)
+    packed.byteswap()
+    return packed
+
+
+def id_fragments(source,ccc):
+    """Physical writes can stop even inside a little-endian ID."""
+    tail = b""
+    while data:=source.read1(65536):
+        if ccc.leaf.method=="literal":
+            yield data
+            continue
+        data = tail+data
+        n = len(data) & ~3
+        tail = data[n:]
+        yield id_bytes(memoryview(data)[:n].cast("I"))
+    if tail:
+        raise EOFError("partial uint32 ID")
+
+
+def transcode(args,ccc):
     source = nullcontext(sys.stdin.buffer) if args.source=="-" else open(args.source,"rb")
     output = nullcontext(sys.stdout.buffer) if args.output=="-" else open(args.output,"wb")
     with source as src, output as dst:
         if args.action=="pack":
-            for chunk in serialize_many(parse_frames(src)):
-                dst.write(chunk)
+            for chunk in ccc.encode_many(parse_frames(src)):
+                dst.write(id_bytes(chunk))
         else:
-            for doc in deserialize_many(iter(lambda:src.read1(65536),b"")):
+            for doc in ccc.decode_many(id_fragments(src,ccc)):
                 for chunk in frame_parts(doc):
                     dst.write(chunk)
 
@@ -160,6 +184,7 @@ def main():
                      help="publish support per joint level or for the whole record")
     for action in ("pack","unpack"):
         p = cmd.add_parser(action,help="convert between declared source frames and wire bytes")
+        p.add_argument("--leaf",type=Path,help="CCC vocabulary for packed little-endian uint32 IDs")
         p.add_argument("source")
         p.add_argument("output")
     enc.add_argument("--spans",type=Path,help="ordered rows of role, first, stop and prerequisite ordinals (TSV)")
@@ -192,7 +217,7 @@ def main():
         with args.leaf.open("rb") as f:
             ccc = CCC(LeafTokenizer.load(f))
     if args.action in ("pack","unpack"):
-        return transcode(args)
+        return transcode(args,ccc)
     if args.action=="prefix" and args.key is not None:
         from src.data.header import Assembly, ReleaseReader
         key = args.key.encode()
@@ -226,7 +251,7 @@ def main():
         ids = ccc.pack(encoded)
         if args.leaf:
             print(f"{len(ids)} CCC IDs",file=sys.stderr)
-        save(args.output,ids)
+        save(args.output,id_bytes(ids))
         return
     if args.action=="prefix":
         reader = file_reader(retain=False).read(data)
@@ -237,7 +262,8 @@ def main():
             doc = view.baseline()
             save(args.output,render(doc,doc.kind=="jpeg"))
         return
-    publication = ccc.unpack(memoryview(data).cast("I")) if args.leaf else None
+    publication = (ccc.unpack(id_bytes(memoryview(data).cast("I")))
+                   if ccc.leaf.method!="literal" else None)
     if args.action in ("decode","project"):
         doc = publication.complete() if publication else decode_tokens(data)
         if beam:=request(args):
@@ -246,7 +272,7 @@ def main():
         if args.through is not None or args.family:
             doc = doc.select(through=args.through,families=args.family)
         if args.action=="project":
-            save(args.output,ccc.encode(doc))
+            save(args.output,id_bytes(ccc.encode(doc)))
         elif args.spans:
             from src.data.header import restore_spans
             save(args.output,restore_spans(doc))
