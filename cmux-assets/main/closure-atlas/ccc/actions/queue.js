@@ -58,17 +58,18 @@
     ]],
     ['Whole local operations', [
       ['ready:forward','Resident bytes → IDs'],
-      ['through:stream','Metal reads → IDs'],
+      ['through:stream','File → retained IDs'],
+      ['delivery:delivery','File → released IDs'],
       ['ready:inverse','IDs → source bytes']
     ]],
-    ['Two Macs over Mesh RDMA', [
+    ['Two Macs over direct Mesh', [
       ['mesh:ingress','Receive source bytes'],
       ['mesh:forward','Remote reads → IDs'],
-      ['mesh:round','Remote round trip']
+      ['mesh:round','Through inverse on receiver']
     ]]
   ]
   function phases(source) {
-    const local = new Map(timings.filter(t => t.kind === source.kind)
+    const local = new Map(timings.filter(t => t.kind === source.kind && t.id_bytes === source.width)
       .map(t => [t.experiment + ':' + t.phase, t]))
     const unit = find('unit').value
     const value = t => unit === 'rate' ? source.physical / (t.ms * 1e6) : t[unit]
@@ -86,9 +87,11 @@
       return `<h3>${title}</h3>` + bars.join('')
     }).join('')
     const r = local.get('ready:forward')
-    const s = local.get('through:stream')
+    const s = local.get('delivery:delivery')
     const f = local.get('mesh:forward')
-    find('phaseNote').textContent = `The first declaration and complete tape arrived at ${ms(r.first)} and ${ms(r.ready)} ms from memory, ${ms(s.first)} and ${ms(s.ready)} ms with Metal reads. The remote forward used ${f.windows} window${f.windows === 1 ? '' : 's'} and delivered its first declaration at ${ms(f.first)} ms. Each row links to the individual runs.`
+    const rate = t => num(source.ids / (1e6 * t.ms), 2)
+    const plan = t => t.plan.split('x')[0]
+    find('phaseNote').textContent = `From memory, ${plan(r)} channels produced ${rate(r)} billion IDs/s. With continuous file reads, ${plan(s)} channels delivered ${rate(s)} billion IDs/s. The first prefix arrived at ${ms(s.first)} ms and the first complete tape at ${ms(s.ready)} ms. The ${source.width * 8}-bit remote forward used ${plan(f)} channels and ${f.windows} window${f.windows === 1 ? '' : 's'}. Each bar links to the individual runs.`
   }
 
   function show() {
@@ -99,7 +102,7 @@
     const jobs = group.reduce((n, r) => n+r.returned, 0)
     const changes = group.reduce((n, r) => n+r.changed, 0)
     find('corpus').textContent =
-      `${num(first.physical / 1e9, 3)} GB → ${num(first.ids / 1e9, 3)} billion ${first.width * 8}-bit IDs per queue`
+      `${num(first.physical / 1e9, 3)} GB → ${num(first.ids / 1e9, 3)} billion ${first.width * 8}-bit IDs · ${num(first.ids * first.width / 1e9, 3)} GB per tape set`
     phases(first)
     find('deliveries').textContent =
       `${num(changes)} discrepancies in ${num(jobs)} round trips across ${group.length} measured schedule${group.length === 1 ? '' : 's'}.`

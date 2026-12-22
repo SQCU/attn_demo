@@ -15,7 +15,7 @@
 <main>
 <h1>From bytes to tokens and back</h1>
 <p>Each run follows 1,024 different files through CCC and PathPiece-L. Read the cost of loading, parsing and writing the tokens separately, then compare complete queues.</p>
-<div class="pick">
+<div class="pick" id="inputs">
 <label>Physical source
 <select id="source">
 <option value="text">UTF-8 source bundles</option>
@@ -25,6 +25,13 @@
 <option value="video">Raw RGB24 and stereo PCM</option>
 <option value="llvm-bc">LLVM bitcode and span charts</option>
 <option value="stack">Stack machine histories</option>
+</select></label>
+<label>Round trip and ID storage
+<select id="route">
+<option value="short">Metal file stream · 16-bit</option>
+<option value="stream">Metal file stream · 32-bit</option>
+<option value="files">Individual files · 32-bit</option>
+<option value="earlier">File reference · 32-bit</option>
 </select></label>
 <label>Show measurements in
 <select id="unit">
@@ -39,20 +46,15 @@
 <div id="clocks" aria-live="polite"></div>
 <p class="key" id="phaseNote"></p>
 <details><summary>Where the clocks start and stop</summary>
-<p>The two reads load the same source into shared Metal storage before separate experiments. Pages can already be cached. Parse, serialize and spell are isolated wall times, each starting with the previous result in memory. The resident forward produces the entire ID tape from ready bytes. The file forward starts before the first I/O request. The inverse starts at the IDs and ends at literal source bytes. Hashing runs separately.</p>
-<p>The Mesh receiver takes data from its paired sender over the existing direct link. Receive times start before the first request and stop before parsing. The forward sums active intervals across retained windows. The continuous round trip also compares and releases the result of every request. These measurements include waiting for arrivals. They cannot be added to the file times.</p>
+<p>Each group uses the selected ID width. The individual file and reference settings below change only the round-trip schedules. The two reads load the same source into shared Metal storage before separate experiments. Pages can already be cached. Parse, serialize and spell are isolated wall times, each starting with the previous result in memory. The resident forward produces the entire ID tape from ready bytes. The file forward starts before the first I/O request. The inverse starts at the IDs and ends at literal source bytes. Hashing runs separately.</p>
+<p>Retained IDs stay live through an independently timed inverse. Released IDs are handed off in one continuous pass. The sink checks the first fragment and records the ID count. Complete digest comparisons use a separate pass. The 16-bit run and 32-bit run preserve the same logical IDs. They come from different revisions and schedules. Their total times include those differences.</p>
+<p>The Mesh receiver takes data from its paired sender over the existing direct link and gathers the incoming pages once. Both the tokens and restored bytes stay with the receiver. Receive times start before the first request and stop before parsing. The forward sums active intervals across retained windows. The continuous round trip also compares and releases the result of every request. These measurements include waiting for arrivals. They cannot be added to the file times.</p>
 <p>Source GB/s uses the original physical byte count for every row. For serialization and spelling it measures work per source byte, independent of the size of the intermediate string. CPU cores equal process CPU time divided by elapsed time. Mesh rows count only the receiving process.</p>
 </details>
 </section>
 <section id="schedules">
-<h2>Continuous round trips</h2>
+<div class="phaseTop"><h2>Continuous round trips</h2><a href="#inputs">Change source or ID width ↑</a></div>
 <div class="pick">
-<label>Read and dispatch
-<select id="route">
-<option value="stream">Shared Metal file stream</option>
-<option value="files">Individual files</option>
-<option value="earlier">Individual files · reference</option>
-</select></label>
 <label>Compare schedules by
 <select id="metric">
 <option value="seconds">Time to drain the queue</option>
@@ -65,11 +67,12 @@
 <option value="inverse_p95_ms">95th percentile decode</option>
 <option value="inverse_p99_ms">99th percentile decode</option>
 </select></label>
+<p id="scheduleNote" class="key"></p>
 </div>
 <div id="deliveries"></div>
 <div class="grid headings"><span>Requests × workers</span><span id="primary"></span><span>CPU cores used</span></div>
 <div id="routes" aria-label="Choose a measured schedule"></div>
-<p class="key" id="scheduleNote"></p>
+
 <div id="detail" aria-live="polite"></div>
 </section>
 <div class="cols">
@@ -104,7 +107,9 @@
 </section>
 <nav><a href="signs2.tsv">Recorded decisions ↗</a><a href="documents/ffmpeg.tsv">Media reads ↗</a>
 <a href="documents/bulk4.tsv">Reference queues ↗</a><a href="documents/summary.tsv">Queue measurements ↗</a>
-<a href="documents/placements.tsv">Tape identity ↗</a></nav>
+<a href="documents/placements.tsv">Tape identity ↗</a>
+<a href="documents/columns-edges.tsv">Verifier edges ↗</a>
+<a href="documents/leaf-mix-2.tsv">Mixed JPEG scans ↗</a></nav>
 </main>
 <script src="data.js"></script>
 <script src="queue.js"></script>

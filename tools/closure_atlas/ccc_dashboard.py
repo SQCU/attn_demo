@@ -22,15 +22,23 @@ def table(name, entries):
 # Acquisition, the three isolated operations and the overlapped forward
 # are separate experiments. Never infer one by subtracting two others.
 PHASES = (
-    ("text", "inkParse", "inkReady", "inkThrough", "direct61", "direct53", "direct78"),
-    ("jpeg", "syntax", "encode", "pipe", "direct64", "direct56", "direct77"),
-    ("mpeg", "syntax", "encode", "pipe", "direct65", "direct57", "direct73"),
-    ("wav", "syntax", "encode", "pipe", "direct63", "direct55", "direct71"),
-    ("video", "fieldAvParse", "fieldAvReady", "fieldAvThrough", "direct68", "direct60", "direct76"),
-    ("llvm-bc", "fieldModParse", "fieldModReady", "fieldModThrough", "direct66", "direct58", "direct74"),
-    ("stack", "fieldStkParse", "fieldStkReady", "fieldStkThrough", "direct67", "direct59", "direct75"),
+    (2, "text", "pieceSplitText", "shortColumns", "shortColumnFile", "shortColumnFile", "direct86", "direct88", "direct84"),
+    (2, "jpeg", "pieceSplitAV", "pieceReadyAV", "shortColumnAV", "shortColumnAV", "direct91", "direct97", "direct77"),
+    (2, "mpeg", "pieceSplitAV", "pieceReadyAV", "shortColumnAV", "shortColumnAV", "direct92", "direct98", "direct73"),
+    (2, "wav", "pieceSplitWav", "pieceReadyWav", "shortColumnWav", "shortColumnWav", "direct90", "direct96", "direct71"),
+    (2, "video", "pieceSplitVideo", "pieceReadyVideo", "shortColumnVideo", "shortColumnVideo", "direct95", "direct101", "direct76"),
+    (2, "llvm-bc", "pieceSplitLLVM", "pieceReadyLLVM", "shortColumnLLVM", "shortColumnLLVM", "direct93", "direct99", "direct74"),
+    (2, "stack", "pieceSplitStack", "pieceReadyStack", "shortColumnStack", "shortColumnStack", "direct94", "direct100", "direct75"),
+    (4, "text", "inkParse", "inkReady", "inkThrough", "dequeueText", "direct61", "direct53", "direct78"),
+    (4, "jpeg", "syntax", "encode", "pipe", "lastMedia", "direct64", "direct56", "direct77"),
+    (4, "mpeg", "syntax", "encode", "pipe", "lastMedia", "direct65", "direct57", "direct73"),
+    (4, "wav", "syntax", "encode", "pipe", "lastMedia", "direct63", "direct55", "direct71"),
+    (4, "video", "fieldAvParse", "fieldAvReady", "fieldAvThrough", "lastVideo", "direct68", "direct60", "direct76"),
+    (4, "llvm-bc", "fieldModParse", "fieldModReady", "fieldModThrough", "dequeueLLVM", "direct66", "direct58", "direct74"),
+    (4, "stack", "fieldStkParse", "fieldStkReady", "fieldStkThrough", "dequeueStack", "direct67", "direct59", "direct75"),
 )
 QUEUES = {
+    "short": ("wordText","wordMedia","wordStack","wordLLVM","wordField"),
     "stream": ("queueText","queueMedia","stackFeed","queueLLVM","queueFilm"),
     "files": ("bulk6","bulk7","stackPair","llvmFinal","videoFinal"),
     "earlier": ("bulk4","bulk5","stackRef","llvmRef","videoRef"),
@@ -39,19 +47,19 @@ QUEUES = {
 
 def phase_rows(folder):
     directory = folder/"documents"
-    yield ("kind","experiment","run","phase","samples","ms","cpu","first","ready","windows","plan")
-    for kind,split,ready,through,forward,roundtrip,ingress in PHASES:
-        for experiment,run in (("split",split),("ready",ready),("through",through)):
+    yield ("kind","experiment","run","phase","samples","ms","cpu","first","ready","windows","plan","id_bytes")
+    for width,kind,split,ready,through,delivery,forward,roundtrip,ingress in PHASES:
+        for experiment,run in (("split",split),("ready",ready),("through",through),("delivery",delivery)):
             phases = defaultdict(list)
             for r in rows(directory,run):
-                if r["kind"]==kind:
+                if r["kind"]==kind and (r["phase"]=="delivery")==(experiment=="delivery"):
                     phases[r["phase"]].append(r)
             for phase,data in phases.items():
                 def duration(k):
                     return round(median(int(r[k]) for r in data)/1e6,6)
                 cores = median(int(r["cpu_ns"])/int(r["wall_ns"]) for r in data)
                 yield (kind,experiment,run,phase,len(data),duration("wall_ns"),round(cores,4),
-                       duration("first_ns"),duration("first_done_ns"),int(data[0]["batches"]),data[0]["plan"])
+                       duration("first_ns"),duration("first_done_ns"),int(data[0]["batches"]),data[0]["plan"],width)
         for phase,run in (("ingress",ingress),("forward",forward),("round",roundtrip)):
             # A trial can have several retention windows. Count receiver
             # time once per window and keep the first observation only.
@@ -63,7 +71,7 @@ def phase_rows(folder):
                      int(group[0]["first_ns"]),len(group)) for group in trials.values()]
             yield (kind,"mesh",run,phase,len(sums),round(median(t for t,*_ in sums)/1e6,6),
                    round(median(c/t for t,c,_,_ in sums),4),round(median(a for _,_,a,_ in sums)/1e6,6),
-                   0,sums[0][-1],trials["0"][0]["plan"])
+                   0,sums[0][-1],trials["0"][0]["plan"],width)
 
 
 def choices(folder):

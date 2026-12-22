@@ -86,3 +86,9 @@ details{margin:0 0 24px}
  .replicas{font-size:11px}
 }
 @media(pointer:coarse){select,.clock a,summary{min-height:44px}select{font-size:16px}}
+#inputs{grid-template-columns:repeat(3,minmax(0,1fr))}
+#schedules .pick{border-top:0;align-items:center;padding-top:0}
+#scheduleNote{margin:0}
+@media(max-width:760px){
+ #inputs{grid-template-columns:minmax(0,1fr)}
+}
