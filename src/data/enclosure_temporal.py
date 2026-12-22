@@ -94,6 +94,20 @@ class Lattice(NamedTuple):
                 yield Product(family,(t,f._replace(first=lo,stop=hi),*space),
                               channels,("real","imag"),bounds,1)
 
+    def _short(self,data,pieces,inverse):
+        """Lower local DFTs through width four straight into the declared bands."""
+        from .dataset_service import cpu_tensor_byte_view
+        from .finite_axes import _one_window
+        for first,count,n in self.groups():
+            strip = data.narrow(0,first*self.span,count*n).contiguous()
+            carrier = _carrier(n,self.rate).contiguous()
+            phase = _one_window(n,self.rate,data.dtype,data.device,1 if inverse else -1)
+            bins = _bins(n).tolist()
+            bands = [(cpu_tensor_byte_view(piece).view,bins[lo:hi])
+                     for piece,(_,lo,hi) in zip(pieces,self.bands(),strict=True) if hi<=n]
+            native().short_window(cpu_tensor_byte_view(strip).view,cpu_tensor_byte_view(phase).view,
+                                  cpu_tensor_byte_view(carrier).view,count,first,bands,inverse)
+
     def spectra(self,x,carrier,pcm):
         # Transform strips have shape (time, *support, channel). The local
         # dense FFT is bounded by the analysis strip, never a mask of sites.
@@ -118,11 +132,20 @@ class Lattice(NamedTuple):
     def write(self,transfer,products,start,samples,scale,appearance=None,*,pcm=None):
         import torch
         from .dataset_service import cpu_tensor_byte_view
-        pieces = self.spectra(samples,appearance is not None,pcm)
         shape = samples.shape[1:] if pcm is None else (pcm.channels,)
-        for count,lo,hi in self.bands():
-            local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
-            z = local[0].contiguous() if len(local)==1 else torch.cat(local)
+        short = appearance is not None and self.span<=4
+        if short:
+            pieces = [torch.empty((count,hi-lo,prod(shape)),dtype=torch.complex128)
+                      for count,lo,hi in self.bands()]
+            self._short(samples,pieces,False)
+        else:
+            pieces = self.spectra(samples,appearance is not None,pcm)
+        for j,(count,lo,hi) in enumerate(self.bands()):
+            if short:
+                z = pieces[j]
+            else:
+                local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
+                z = local[0].contiguous() if len(local)==1 else torch.cat(local)
             view = cpu_tensor_byte_view(z)
             band = _band(count,lo,hi,shape)
             band.rotate(view.view,False)
@@ -155,6 +178,9 @@ class Lattice(NamedTuple):
                                  dtype=torch.float64)
         else:
             result = bytearray(self.length*pcm.stride)
+        if positions is None and base is not None and self.span<=4:
+            self._short(result,pieces,True)
+            return result
         for first,count,n in self.groups():
             ranks = [v.narrow(0,first,count) for v in pieces if v.size(0)>first]
             ordered = ranks[0] if len(ranks)==1 else torch.cat(ranks,1)

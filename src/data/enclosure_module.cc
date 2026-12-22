@@ -7,6 +7,7 @@
 #include "enclosure_neighborhoods.h"
 #include "enclosure_windows.h"
 #include "enclosure_spatial.h"
+#include "enclosure_short.h"
 
 namespace py = pybind11;
 using namespace enclosure;
@@ -294,6 +295,20 @@ PYBIND11_MODULE(_enclosure, m) {
       }
     });
 
+  m.def("short_window",[](py::buffer input,py::buffer phase,py::buffer carrier,
+                           U count,U first,const std::vector<std::pair<py::buffer,Index>>& bands,
+                           bool inverse) {
+    auto a=input.request(inverse),b=phase.request(),c=carrier.request();
+    auto data=band_view(a);
+    ShortWindow window(band_view(b),band_view(c),data.size(),count,first);
+    std::vector<py::buffer_info> views;
+    for (auto& [bytes,indices]:bands) {
+      views.push_back(bytes.request(!inverse));
+      window.bind(band_view(views.back()),indices);
+    }
+    Unlock unlock;
+    window.apply(data.data(),inverse);
+  });
   m.def("constant_frames",[](py::buffer data,U size) {
     auto b=data.request();
     auto x=view<uint8_t>(b);
