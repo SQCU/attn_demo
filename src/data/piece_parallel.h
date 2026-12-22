@@ -63,6 +63,20 @@ inline Id read_id(const char* data) {
     return value;
 }
 
+// Little-endian uint32 IDs deinterleave into one byte vector and three
+// high planes. All-zero high planes certify sixteen literal expansions.
+template<bool write>
+inline bool literal_group(const char* src,char* dst) {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+    auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(src));
+    if (vmaxvq_u8(vorrq_u8(q.val[1],vorrq_u8(q.val[2],q.val[3])))) return false;
+    if constexpr (write) vst1q_u8(reinterpret_cast<uint8_t*>(dst),q.val[0]);
+    return true;
+#else
+    return false;
+#endif
+}
+
 inline void widen(char* dst, Bytes s) {
     for (size_t j=0; j<s.size(); ++j) {
         Id id=uint8_t(s[j]);

@@ -27,6 +27,9 @@
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
 #endif
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+#include <arm_neon.h>
+#endif
 
 namespace py = pybind11;
 namespace {
@@ -214,22 +217,37 @@ public:
 
     size_t expanded_length(Bytes ids) const {
         size_t n=ids.size()/sizeof(Id);
-        for (size_t i=0; i<ids.size(); i+=sizeof(Id)) {
-            Id k=read_id(ids.data()+i);
-            if (k>=length.size()) throw invalid_argument("unknown piece ID");
-            if (k>=256) n+=length[k]-1;
+        for (size_t i=0; i<ids.size();) {
+            size_t stop=std::min(ids.size(),i+16*sizeof(Id));
+            if (stop-i==16*sizeof(Id) && literal_group<false>(ids.data()+i,nullptr)) {
+                i=stop;
+                continue;
+            }
+            for (;i<stop;i+=sizeof(Id)) {
+                Id k=read_id(ids.data()+i);
+                if (k>=length.size()) throw invalid_argument("unknown piece ID");
+                if (k>=256) n+=length[k]-1;
+            }
         }
         return n;
     }
 
     void expand(char* dst, Bytes ids) const {
-        for (size_t i=0; i<ids.size(); i+=sizeof(Id)) {
-            Id k=read_id(ids.data()+i);
-            if (k<256) *dst++=char(k);
-            else {
-                size_t n=length[k];
-                std::memcpy(dst,words[k].data(),n);
-                dst+=n;
+        for (size_t i=0; i<ids.size();) {
+            size_t stop=std::min(ids.size(),i+16*sizeof(Id));
+            if (stop-i==16*sizeof(Id) && literal_group<true>(ids.data()+i,dst)) {
+                i=stop;
+                dst+=16;
+                continue;
+            }
+            for (;i<stop;i+=sizeof(Id)) {
+                Id k=read_id(ids.data()+i);
+                if (k<256) *dst++=char(k);
+                else {
+                    size_t n=length[k];
+                    std::memcpy(dst,words[k].data(),n);
+                    dst+=n;
+                }
             }
         }
     }
