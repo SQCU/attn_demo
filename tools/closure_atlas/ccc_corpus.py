@@ -1,0 +1,154 @@
+"""Prepare source files outside the service clocks. No token or CL3 inputs."""
+from argparse import ArgumentParser
+from concurrent.futures import ThreadPoolExecutor
+from csv import writer
+from hashlib import file_digest
+from itertools import permutations
+from pathlib import Path
+from random import Random
+from struct import pack_into
+from subprocess import run
+import sys
+
+from .subjects import WIDTH, HEIGHT, PCM, RGB, FRAMES, SCENES
+
+
+def readings(atlas,name):
+    for j in range(1,len(SCENES)+1):
+        yield atlas/f"{j:02}"/name
+
+
+def audio(args):
+    clips = []
+    for src in readings(args.atlas,"full.wav"):
+        raw = src.read_bytes()
+        offset = raw.index(b"data")+8
+        header = bytearray(raw[:offset])
+        half = PCM*(FRAMES//2)
+        pack_into("<I",header,4,len(header)-8+4*half)
+        pack_into("<I",header,offset-4,4*half)
+        clips.extend((raw[offset:offset+half],raw[offset+half:offset+2*half]))
+
+    arrangements = list(permutations(range(len(clips)),4))
+    Random(20261222).shuffle(arrangements)
+    def render(path,rng,j):
+        parts = arrangements[j]
+        path.write_bytes(b"".join((header,*(clips[j] for j in parts))))
+        return parts
+    return render
+
+
+def movies(args):
+    # Segment at random-access pictures. Re-mux three clips per document.
+    # No re-encoding of either video or audio in the corpus builder.
+    clips = []
+    for j,src in enumerate(readings(args.atlas,"full.mpg")):
+        pattern = f"segment{j}-"
+        run([args.ffmpeg,"-nostdin","-loglevel","error","-y","-i",src,
+             "-map","0:v","-map","0:a","-c","copy","-f","segment",
+             "-segment_time","0.96","-segment_format","vob","-reset_timestamps","1",
+             args.output/(pattern+"%02d.mpg")],check=True)
+        clips.extend(sorted(args.output.glob(pattern+"*.mpg")))
+
+    arrangements = list(permutations(clips,3))
+    Random(20261222).shuffle(arrangements)
+    def render(path,rng,j):
+        parts = arrangements[j]
+        playlist = "ffconcat version 1.0\n"+"".join(
+            f"file 'file:{p.resolve()}'\n" for p in parts)
+        run([args.ffmpeg,"-nostdin","-loglevel","error","-y","-f","concat",
+             "-protocol_whitelist","file,pipe","-safe","0","-i","pipe:0",
+             "-map","0:v","-map","0:a","-c","copy","-f","vob",path],
+            input=playlist.encode(),check=True)
+        return [p.stem for p in parts]
+    return render
+
+
+def sheets(args):
+    # Original RGB pixels from scene.cpp. The tokenizer only receives the
+    # resulting JPEG files. It never sees these pixels or their arrangement.
+    from PIL import Image
+    cells = []
+    for scene in range(1,len(SCENES)+1):
+        raw = args.output/f"scene-{scene}.rgb"
+        run([args.scene,str(scene),"20","8",raw,"/dev/null"],check=True)
+        with raw.open("rb") as source:
+            cells.extend(Image.frombytes("RGB",(WIDTH,HEIGHT),source.read(RGB)) for _ in range(8))
+    cols,rows = 5,4
+    def render(path,rng,index):
+        slots = rng.sample(range(len(cells)),cols*rows)
+        image = Image.new("RGB",(cols*WIDTH,rows*HEIGHT))
+        for j,key in enumerate(slots):
+            image.paste(cells[key],(j%cols*WIDTH,j//cols*HEIGHT))
+        image.save(path,format="JPEG",quality=98,subsampling=0)
+        return slots
+    return render
+
+
+def bundles(args):
+    # Keep each complete UTF-8 source module, including the final newline.
+    names = sorted(p for p in args.text.rglob("*") if p.suffix in (".py",".md",".h",".cc",".cpp"))
+    parts = [p.read_bytes() for p in names]
+    for p in parts:
+        p.decode("utf-8")
+    def render(path,rng,index):
+        pick = []
+        size = 0
+        for slot in rng.sample(range(len(parts)),len(parts)):
+            pick.append(slot)
+            size += len(parts[slot])
+            if size>=5<<18:
+                break
+        path.write_bytes(b"\n".join(parts[j] for j in pick))
+        return pick
+    with (args.output/"modules.tsv").open("w") as f:
+        for j,path in enumerate(names):
+            print(j,path.relative_to(args.text),sep="\t",file=f)
+    return render
+
+
+def main():
+    cli = ArgumentParser(description=__doc__)
+    cli.add_argument("atlas",type=Path)
+    cli.add_argument("kind",choices=("jpeg","mpeg","wav","text"))
+    cli.add_argument("output",type=Path)
+    cli.add_argument("--ffmpeg",type=Path)
+    cli.add_argument("--scene",type=Path)
+    cli.add_argument("--text",type=Path)
+    cli.add_argument("--count",type=int,default=1024)
+    cli.add_argument("--jobs",type=int,default=4)
+    args = cli.parse_args()
+    args.output.mkdir(parents=True,exist_ok=True)
+    render = dict(wav=audio,mpeg=movies,jpeg=sheets,text=bundles)[args.kind](args)
+    suffix = dict(wav="wav",jpeg="jpg",mpeg="mpg",text="txt")[args.kind]
+
+    def produce(j):
+        path = args.output/f"{j:05}.{suffix}"
+        rng = Random(20261222+j)
+        # Regenerate a more substantial composition for short source clips.
+        for attempt in range(12):
+            parts = render(path,rng,j+attempt*args.count)
+            size = path.stat().st_size
+            if size>=1<<20:
+                break
+        else:
+            raise ValueError(f"{path} cannot meet the declared physical extent")
+        with path.open("rb") as f:
+            return (path.name,size,file_digest(f,"sha256").hexdigest(),",".join(map(str,parts)))
+
+    with (args.output/"sources.tsv").open("w") as f, ThreadPoolExecutor(args.jobs) as pool:
+        ledger = writer(f,delimiter="\t",lineterminator="\n")
+        ledger.writerow(("file","physical_bytes","source_sha256","parts"))
+        seen = set()
+        total = 0
+        for j,row in enumerate(pool.map(produce,range(args.count))):
+            ledger.writerow(row)
+            total += row[1]
+            seen.add(row[2])
+            if (j+1)%128==0:
+                f.flush()
+                print(args.kind,j+1,len(seen),total,file=sys.stderr,flush=True)
+
+
+if __name__=="__main__":
+    main()
