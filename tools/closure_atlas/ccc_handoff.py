@@ -17,7 +17,7 @@ def handoff(codec,source,kind,options):
     done = now()
     at,header,tensor = chunks[0]
     packed = b"".join(chunk for _,chunk,_ in chunks)
-    ids = memoryview(packed).cast(header.format)
+    ids = memoryview(packed).cast(memoryview(header).format)
     inverse = now()
     data = codec.detokenize(ids)
     end = now()
