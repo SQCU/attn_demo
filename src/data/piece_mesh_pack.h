@@ -13,9 +13,9 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
     vector<TileRange> tiles(work.jobs.size());
     // At most 8 MiB of source per queue. Larger records keep the remaining
     // domains on their native CPU lanes, without another command fence.
-    constexpr size_t span=512,minimum=497;
+    constexpr size_t span=512,minimum=256;
     size_t capacity=0;
-    for (const auto& job:work.jobs) if (!job.controls) capacity+=job.input.size()/minimum;
+    for (const auto& job:work.jobs) if (!job.controls) capacity+=job.input.size()/496;
     capacity=std::min<size_t>(capacity,16384);
     size_t n=0;
     @autoreleasepool {
@@ -66,20 +66,11 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
     auto count=static_cast<Id*>(x.counts.contents);
     auto ids=static_cast<uint16_t*>(x.ids.contents);
     auto sizes=static_cast<Id*>(x.lengths.contents);
-    auto data=static_cast<const char*>(x.source.contents);
     for (size_t j=0;j<work.jobs.size();++j) {
         auto& t=tiles[j];
         auto& job=work.jobs[j];
         t.offset=work.total;
         for (size_t k=t.first;k<t.stop;++k) {
-            if (count[k]>>16) {
-                // One interior boundary was not certified. Reconsider that
-                // interval alone. Both outer boundaries were already proved.
-                ++x.packing.revisited;
-                auto path=x.model.encode(Bytes(data+k*span,sizes[k]));
-                std::copy(path.begin(),path.end(),ids+k*span);
-                count[k]=path.size();
-            }
             if (count[k]>sizes[k]) throw invalid_argument("invalid packed tile length");
             work.total+=count[k]*sizeof(Id);
         }

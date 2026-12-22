@@ -86,17 +86,16 @@ def scan(b,count,offset,steps):
 
 
 def pack():
-    """A 32-lane group takes one certified 497..512-byte interval.
+    """A 32-lane group takes one certified outer interval of up to 512 bytes.
 
-    The host checks both outer cuts. Interior cuts move at most 15 bytes
-    right. A failed certificate marks the whole group for exact host work.
-    All lanes own nonempty intervals, including the last, even on failure.
+    A lane may certify an interior cut anywhere in its sixteen-byte cell.
+    A failed proof contributes no boundary. A suffix minimum transfers
+    its interval to the preceding owner before any trace is written.
     """
     b = _SSABuilder("ccc_pack",[
         ("data",byte,R),("edges",word,R),("interior",word,R),("length",word,R),
         ("widths",byte,R),("counts",word,W),("tokens",half,W)],1,128,need_tg=True)
     data,edges,pairs,length,widths,counts,tokens = (p.value for p in b.params)
-    cuts = b.alloc_shared("cuts",word,128)
     trace = b.alloc_shared("trace",half,128*16)
     sub = lambda x,y:b.emit(Op.SUB,word,x,y)
     mask = lambda x,k:b.emit(Op.AND,word,x,u(k))
@@ -123,15 +122,16 @@ def pack():
         more = b.emit(Op.AND,bit,more,eq(hit,1))
         return select(more,nxt,u(0)),(j,hit)
 
-    # Lane zero needs no probe. Its harmless read at 1 is discarded.
-    probe_at = select(eq(lane,0),u(1),nominal)
-    at,uncertain = b.for_loop(probe_at,(u(0),u(0)),probe,lambda j:lt(u(0),j))
-    start = select(eq(lane,0),u(0),at)
-    failure = select(eq(lane,0),u(0),b.imul(uncertain,u(65536)))
-    b.ptr_store(cuts,b.lid,start)
-    b.emit(Op.BARRIER,None)
-    neighbor = select(eq(lane,31),b.lid,b.iadd(b.lid,u(1)))
-    stop = select(eq(lane,31),n,b.ptr_load(cuts,neighbor))
+    probe_at = select(lt(nominal,n),nominal,u(0))
+    at,uncertain = b.for_loop(probe_at,(n,u(1)),probe,lambda j:lt(u(0),j))
+    minimum = lambda x,y:select(lt(x,y),x,y)
+    cut = select(eq(lane,0),u(0),select(eq(uncertain,0),at,n))
+    stop,least = n,cut
+    for delta in (1,2,4,8,16):
+        other = shuffle(b,least,delta)
+        stop = select(eq(mask(lane,delta),0),minimum(stop,other),stop)
+        least = minimum(least,other)
+    start = minimum(cut,stop)
 
     def forward(j,acc):
         x = z(b.ptr_load(data,b.iadd(base,j)))
@@ -148,10 +148,10 @@ def pack():
         return sub(j,z(b.ptr_load(widths,z(key)))),(dest,)
 
     first, = b.for_loop(stop,(stop,),reverse,lambda j:lt(start,j))
-    include = b.iadd(sub(stop,first),failure)
+    include = sub(stop,first)
     prefix,total = scan(b,include,u(0),(1,2,4,8,16))
     b.if_then(eq(lane,0),lambda:b.ptr_store(counts,row,total))
-    output = b.iadd(base,mask(prefix,65535))
+    output = b.iadd(base,prefix)
 
     def write(j,acc):
         key = b.ptr_load(trace,b.iadd(scratch,j))
