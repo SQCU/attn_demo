@@ -3,6 +3,7 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <thread>
 
@@ -36,7 +37,7 @@ struct Regulator {
     const Lookahead plan;
     const Replay replay;
     const unsigned workers;
-    const size_t population;
+    const size_t population,period;
     const double log_miss;
     size_t depth;
     double estimate=0,reads_s=0;
@@ -44,14 +45,14 @@ struct Regulator {
     Count busy=0,residence=0,targets=0;
     unsigned surplus=0;
     Regulator(Lookahead p,Replay r,unsigned w,size_t n):plan(p),replay(r),workers(w),
-        population(n),
+        population(n),period(n/std::gcd(n,r.step)),
         log_miss(n>1 ? std::log1p(-1./n) : 0.),depth(p.minimum) {delays.reserve(4*p.slots);}
 
     // In H planned draws, a uniform population of N files gives
     // N(1-(1-1/N)^H) different documents on average. For manifest order
     // this count is exact. A sliding queue has different edge effects.
     double distinct(size_t h) const {
-        if (replay.order==Replay::manifest) return std::min(population,h);
+        if (replay.order==Replay::manifest) return std::min(period,h);
         return population==1 ? 1 : -double(population)*std::expm1(h*log_miss);
     }
     size_t desired(Count demand,Count p95) const {
@@ -60,7 +61,7 @@ struct Regulator {
         if (intervals>=plan.maximum) return plan.maximum;
         size_t low=std::max(plan.minimum,1+size_t(intervals)),high=plan.maximum;
         double need=1.1*demand/(reads_s*replay.targets);
-        if (!plan.combine || need<=1 || (replay.order==Replay::manifest && replay.count<=population))
+        if (!plan.combine || need<=1 || (replay.order==Replay::manifest && replay.count<=period))
             return low;
         // One page in use, Q sealed requests can't acquire new draws.
         // Estimate the smallest remaining horizon supporting the rate.
@@ -188,11 +189,11 @@ struct Prefetch::Impl {
         auto count=std::min<Count>(plan.contexts,replay.count-first);
         auto width=stride(replay.targets);
         auto dest=std::span(storage).subspan(base*width,count*width);
-        page.value={replay.first+first,dest,std::span(locations).subspan(base,count),
+        page.value={replay.ordinal(first),dest,std::span(locations).subspan(base,count),
                     clock_ns(),0,0,0,depth,control.estimate,control.reads_s};
         page.outstanding=count;
         for (Count i=0;i<count;++i) {
-            auto pos=page.value.first+i;
+            auto pos=replay.ordinal(first+i);
             auto& draw=nodes[base+i];
             static_cast<Window&>(draw)={replay.position(pos),dest.subspan(i*width,width)};
             draw.document=replay.document(pos,population);
@@ -264,7 +265,8 @@ Prefetch::Prefetch(Service& service,Replay replay,Lookahead plan) {
     if (!plan.slots || plan.base>=service.slots() || plan.slots>service.slots()-plan.base ||
         !plan.minimum || plan.maximum<plan.minimum || !plan.contexts || !replay.targets ||
         !plan.prime || plan.prime>plan.maximum ||
-        replay.first>(Count(1)<<63) || replay.count>(Count(1)<<63)-replay.first ||
+        !replay.step || replay.first>(Count(1)<<63) ||
+        replay.count>((Count(1)<<63)-replay.first)/replay.step ||
         replay.targets>=SIZE_MAX/2 || plan.maximum>SIZE_MAX/plan.contexts/stride(replay.targets)/sizeof(Word))
         throw std::invalid_argument("invalid source interval, context or prefetch depth");
     impl=std::make_unique<Impl>(service,replay,plan);
@@ -279,7 +281,7 @@ bool Prefetch::done() const {
 }
 Count Prefetch::cursor() const {
     auto j=impl->retired.load(std::memory_order_relaxed);
-    return impl->replay.first+std::min(impl->replay.count,j*impl->plan.contexts);
+    return impl->replay.ordinal(std::min(impl->replay.count,j*impl->plan.contexts));
 }
 void Prefetch::rate(Count rate) {impl->demand.store(rate,std::memory_order_relaxed);}
 const Delivery* Prefetch::poll() const {

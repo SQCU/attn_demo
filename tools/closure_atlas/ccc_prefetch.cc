@@ -24,16 +24,20 @@ struct Case {
     Lookahead plan{};
     vector<Pace> phases;
     Count restart,notice;
+    size_t parts=1;
+    string lane="all";
     Case(const string& line,Service& service) {
         std::istringstream in(line);
         string order,schedule;
         plan.slots=service.slots();
         if (!(in>>name>>draws.seed>>order>>draws.first>>draws.count>>draws.targets
                 >>plan.contexts>>plan.minimum>>plan.maximum>>plan.combine>>schedule>>restart
-                >>plan.prime>>notice) ||
+                >>plan.prime>>notice>>parts>>lane) ||
             draws.count==0 || plan.contexts==0) throw std::invalid_argument("invalid prefetch row "+line);
         if (order=="manifest") draws.order=Replay::manifest;
         else if (order!="uniform") throw std::invalid_argument("unknown draw order "+order);
+        if (lane!="all") draws=draws.partition(std::stoull(lane),parts);
+        if (!parts || !draws.count) throw std::invalid_argument("empty reader partition");
         std::istringstream changes(schedule);
         string entry;
         while (std::getline(changes,entry,',')) {
@@ -74,6 +78,10 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
     vector<Page> pages;
     pages.reserve(1+(replay.count-1)/plan.contexts);
     Digest values,identities;
+    // Optional reference digests in the order each independent reader
+    // would see. The unpartitioned digest still covers the original order.
+    auto parts=row.lane=="all" && row.parts>1 ? row.parts : 0;
+    vector<Digest> part_values(parts),part_identities(parts);
     Reads io,used;
     Count restart=0,total_wait=0,late=0,holds=0;
     size_t phase=0;
@@ -108,6 +116,12 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
                 p->estimated_targets_s,p->estimated_reads_s,plan.targets_per_second});
             identities.append(p->locations.data(),p->locations.size_bytes());
             values.append(p->words.data(),p->words.size_bytes());
+            if (parts) for (size_t j=0;j<n;++j) {
+                auto part=(p->first+j-row.draws.first)%parts;
+                auto width=stride(replay.targets);
+                part_identities[part].append(&p->locations[j],sizeof(Location));
+                part_values[part].append(&p->words[j*width],width*sizeof(Word));
+            }
             // Only missing input shifts the deadline. Absolute deadlines
             // keep timer coalescing from quietly reducing the requested rate.
             due=(i && rate ? due+wait : taken)+hold;
@@ -124,7 +138,7 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
         auto actual=queue.close();
         io.requests+=actual.requests;
         io.bytes+=actual.bytes;
-        replay.count-=next-replay.first;
+        replay.count-=(next-replay.first)/replay.step;
         replay.first=next;
     }
     auto wall=clock_ns()-start;
@@ -139,6 +153,14 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
        <<'\t'<<usage.ru_maxrss<<'\t'<<restart<<'\t'<<identities.finish()<<'\t'<<values.finish()
        <<'\t'<<pages.front().taken<<std::endl;
     record(folder,row.name,pages);
+    if (parts) {
+        std::ofstream expected(folder+"/"+row.name+"-parts.tsv");
+        expected<<"lane\tcontexts\tdraw_sha256\toutput_sha256\n";
+        for (size_t i=0;i<parts;++i)
+            expected<<i<<'\t'<<row.draws.partition(i,parts).count<<'\t'
+                    <<part_identities[i].finish()<<'\t'<<part_values[i].finish()<<'\n';
+        if (!expected) throw std::runtime_error("writing lane receipts");
+    }
     if (!out) throw std::runtime_error("writing prefetch summary");
     std::cout<<row.name<<" reads "<<io.requests<<" startup_ms "<<pages.front().taken*1.e-6
              <<" late "<<late<<" wait_s "<<total_wait*1.e-9<<" wall_s "<<wall*1.e-9<<std::endl;

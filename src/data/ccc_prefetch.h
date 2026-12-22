@@ -1,5 +1,6 @@
 #pragma once
 #include "ccc_reader.h"
+#include <stdexcept>
 
 namespace ccc {
 // Replay names an immutable source within the Service, plus a draw interval.
@@ -9,6 +10,18 @@ struct Replay {
     Count seed,first,count;
     size_t targets;
     enum Order {uniform,manifest} order=uniform;
+    Count step=1;
+    Count ordinal(Count local) const {return first+local*step;}
+    // Lane r owns logical indices r, r+m, r+2m, ... in the parent.
+    Replay partition(Count r,Count m) const {
+        if (!m || r>=m || !step || step>UINT64_MAX/m || r>(UINT64_MAX-first)/step)
+            throw std::invalid_argument("invalid replay partition");
+        auto lane=*this;
+        lane.first=ordinal(r);
+        lane.step=step*m;
+        lane.count=r<count ? 1+(count-r-1)/m : 0;
+        return lane;
+    }
     size_t document(Count ordinal,size_t population) const {
         return order==manifest ? ordinal%population : choose(seed+2*ordinal,population);
     }
