@@ -157,6 +157,18 @@ struct WindowBand {
                 if (v) values.emplace_back(pos,v);
             };
 #if defined(__aarch64__)
+            if (geometry.components==2 && c==3) {
+                for (U k=0;k<width;k+=6,p+=6) {
+                    const auto z=vld2q_f64(p);
+                    const auto a=vcvtnq_s64_f64(vmulq_n_f64(z.val[0],s));
+                    const auto b=vcvtnq_s64_f64(vmulq_n_f64(z.val[1],s));
+                    const auto d=vcvtnq_s64_f64(vmulq_n_f64(vld1q_f64(p+4),s));
+                    if (!vmaxvq_u32(vreinterpretq_u32_s64(vorrq_s64(vorrq_s64(a,b),d)))) continue;
+                    add(site+k,a[0]); add(site+k+1,a[1]); add(site+k+2,d[0]);
+                    add(site+k+3,b[0]); add(site+k+4,b[1]); add(site+k+5,d[1]);
+                }
+                return;
+            }
             if (geometry.components==2 && c==2) {
                 for (U k=0;k<width;k+=4,p+=4) {
                     const auto z=vld2q_f64(p);
@@ -190,6 +202,11 @@ struct WindowBand {
                     U offset;
                     if (components==2 && c==2) offset=(k&~U(3))|((k&1)<<1)|((k&2)>>1);
                     else if (components==1) offset=2*k+geometry.part;
+                    else if (c==3) {
+                        constexpr unsigned at[]={0,2,4,1,3,5};
+                        offset=k-(k%6)+at[k%6];
+                    }
+                    else if (c==1) offset=k;
                     else offset=2*(k/(2*c)*c+k%c)+(k/c)%2;
                     p[offset]=e.value*unit;
                 } while (cursor<rows.size() && rows[cursor].site-first<width);

@@ -13,9 +13,7 @@ from .enclosure_pcm import LE32, PCM, raw_pcm
 from .enclosure_temporal import Lattice, MOTION_RATE, store
 from .finite_axes import INVERSE_SQRT2
 
-# Bound transient time-frequency planes by source elements. A whole
-# strip in y keeps the t,f,y,x frontier in canonical order on input.
-WORK = (32<<20)//8
+WORK = (4<<20)//8
 IMAGE_SCALE = 16
 
 

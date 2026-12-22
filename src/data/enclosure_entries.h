@@ -139,8 +139,43 @@ public:
   void order() {
     auto sort=[](auto& a) {
       auto earlier=[](const auto& x,const auto& y){return x.site<y.site;};
-      if (!std::is_sorted(a.begin(),a.end(),earlier))
-        std::sort(a.begin(),a.end(),earlier);
+      auto end=std::is_sorted_until(a.begin(),a.end(),earlier);
+      if (end==a.end()) return;
+      // Acquisition strips are sorted individually. Their ranks usually
+      // interleave at a change of temporal or frequency coordinate. Move
+      // the contiguous spans between crossings as units. For arbitrary
+      // unordered input abandon the merge before it costs a full sort.
+      auto merge=[&] {
+        using It=decltype(end);
+        struct Part {It begin,end;};
+        auto follows=[](const Part& x,const Part& y){return y.begin->site<x.begin->site;};
+        std::vector<Part> heap;
+        size_t budget=a.size()/64;
+        for (It it=a.begin();it!=a.end();) {
+          if (heap.size()>=budget) return false;
+          heap.push_back({it,end});
+          it=end;
+          end=std::is_sorted_until(it,a.end(),earlier);
+        }
+        std::make_heap(heap.begin(),heap.end(),follows);
+        std::remove_reference_t<decltype(a)> joined;
+        joined.reserve(a.size());
+        while (!heap.empty()) {
+          if (!budget--) return false;
+          std::pop_heap(heap.begin(),heap.end(),follows);
+          auto [p,z]=heap.back();
+          heap.pop_back();
+          auto next=heap.empty() ? z : std::lower_bound(p+1,z,*heap.front().begin,earlier);
+          joined.insert(joined.end(),p,next);
+          if (next!=z) {
+            heap.push_back({next,z});
+            std::push_heap(heap.begin(),heap.end(),follows);
+          }
+        }
+        a.swap(joined);
+        return true;
+      };
+      if (!merge()) std::sort(a.begin(),a.end(),earlier);
     };
     if (wide) sort(full);
     else sort(pairs);
