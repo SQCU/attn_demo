@@ -1,13 +1,19 @@
 // D_i is the shortest count and S_i=i-D_i. In a window of 16
-// ends, 0 <= S_i-S_j <= (i-j)+15 <= 30. Low bytes suffice.
-// The youngest lane holds S_i. Append only after settling that end.
+// ends, 0 <= S_i-S_j <= (i-j)+15 <= 30. Each single gain is in
+// [0,15]. Hold sixteen successive gains as nibbles in one register.
 struct Savings {
-    unsigned __int128 low=0;
+    uint64_t low=0;
     size_t candidate(size_t atom,size_t w) const {
-        const uint8_t delta=uint8_t(low)-uint8_t(low>>(8*(w-1)));
-        return atom-(w-1)+delta;
+        if (w==2) return atom-1+(low&15);
+        // Sum just the youngest w-1 gains. Even the full 15-term
+        // prefix fits a byte, so multiplication has no byte carries.
+        constexpr uint64_t odd=0x0f0f0f0f0f0f0f0full;
+        uint64_t x=low<<(4*(17-w));
+        x=(x&odd)+((x>>4)&odd);
+        return atom-(w-1)+((x*0x0101010101010101ull)>>56);
     }
-    void append(size_t n) { low=(low<<8)|uint8_t(n); }
+    void append(size_t gain) { low=(low<<4)|gain; }
+    void skip(size_t n) { low=n>=16 ? 0 : low<<(4*n); }
 };
 
 inline bool literal_equal(const char* tape,Bytes input) {

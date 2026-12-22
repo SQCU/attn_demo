@@ -100,6 +100,23 @@ struct Trie {
         if (!(word&bit)) return none;
         return links[base[i]+std::popcount(word&(bit-1))];
     }
+    // Search the 8 KiB presence plane without following any trie edge.
+    // A run without a pair can only have atom winners.
+    size_t next_end(Bytes s,size_t i) const {
+        i=std::max<size_t>(i,2);
+        if (i>s.size()) return i;
+        auto hit=[&](size_t j) {
+            unsigned k=(unsigned(uint8_t(s[j-1]))<<8)|uint8_t(s[j-2]);
+            return unsigned(pairs[k>>6]>>(k&63))&1;
+        };
+        while (i+3<=s.size()) {
+            auto bits=hit(i)|(hit(i+1)<<1)|(hit(i+2)<<2)|(hit(i+3)<<3);
+            if (bits) return i+std::countr_zero(bits);
+            i+=4;
+        }
+        while (i<=s.size() && !hit(i)) ++i;
+        return i;
+    }
     template<bool reverse, class F>
     void visit(Bytes s, size_t border, F f) const {
         size_t max=std::min(limit,reverse ? border : s.size()-border);
@@ -183,6 +200,13 @@ public:
         }
         Cost best{};
         for (size_t i=1;i<=n;++i) {
+            if constexpr (reverse) {
+                size_t j=trie.next_end(s,i);
+                saved.skip(j-i);
+                best.count+=j-i;
+                i=j;
+                if (j>n) break;
+            }
             const size_t b=reverse ? i-1 : n-i,wmax=std::min(i,trie.limit);
             Id v=uint8_t(s[b]),selected=v;
             const size_t atom=++best.count;
@@ -211,8 +235,8 @@ public:
                 selected=k;
             }
             if constexpr (reverse) {
-                saved.append(i-best.count);
-                if (selected>=256) trace.winners.push_back({i,selected});
+                saved.append(atom-best.count);
+                if (selected>=256) trace.winners.emplace_back(i,selected);
             } else {
                 choice[b]=selected;
                 ring[i&mask]=best;
