@@ -158,7 +158,7 @@ class Reader:
                 on_header(self._io.wire)
             self._body(doc)
 
-    def _body(self,doc=None):
+    def _body(self,doc=None,*,device=None):
         io = self._io
         self.header_end = io.octets
         if doc is None:
@@ -168,7 +168,10 @@ class Reader:
             self.header = doc._replace(payload=())
         shape = tuple((*s.shape,("signed","observed","octet").index(s.product.encoding),s.depth)
                       for s in self.header.sections)
-        io.sections(shape,doc.payload if doc is not None else ())
+        if device is None:
+            io.sections(shape,doc.payload if doc is not None else ())
+        else:
+            device.sections(io,shape,doc.payload)
 
     def write(self,doc,*,on_header=None):
         """Optionally deliver the committed declaration before encoding the body."""

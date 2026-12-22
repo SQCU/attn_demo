@@ -94,10 +94,11 @@ def install():
             "physical","ids","header_equal","exact","device","gpu_bytes",
             "gpu_groups","recuts","gpu_pack_ns","gpu_blocks","ane_blocks")}
         totals.update(wall_ns=wall,cpu_ns=cpu,service_ns=sum(r.done-r.start for r in rows))
-        for k in ("commands","index_ns","cpu_ns","join_ns","gpu_ns","ane_ns","overlap_ns"):
+        for k in ("commands","index_ns","cpu_ns","join_ns","gpu_ns","ane_ns","overlap_ns",
+                  "project_ns","project_occupied"):
             totals["device_"+k] = hardware[k]
         # Cumulative rebindings and packet issues include channel warmup.
-        for k in ("pack","expand","pack_bind","expand_bind"):
+        for k in ("pack","expand","project","pack_bind","expand_bind","project_bind"):
             totals["lifetime_"+k] = hardware[k]
         for k in methods.values():
             totals[k+"_wall_ns"] = phases[k]

@@ -36,6 +36,38 @@ inline const List& bindings(const Meta& f) {
   return empty;
 }
 
+// A sealed device projection supplies two byte fragments per 32 occupied
+// sites. The regular stage traversal still owns the count, every boundary,
+// and the order in which the two fragments become visible.
+struct PreparedField {
+  const uint32_t* tags=nullptr;
+  const char* heads=nullptr;
+  const char* ranks=nullptr;
+  template<bool values>
+  void write(Cursor& io,const List& list,U extent) const {
+    auto& w=io.wire;
+    const auto start=w.size();
+    for (size_t j=0;j*32<list.size();++j) {
+      auto tag=tags[j];
+      if constexpr (values) {
+        w.append(ranks+j*96,(tag>>8)&255);
+      } else {
+        if (tag>>22) throw invalid_argument("invalid occupied site or value");
+        if (tag>>16) {
+          Support::emit_heads(list,extent,j*32,std::min(list.size(),(j+1)*32),io,
+                              [&](uint8_t x){w.push_back(char(x));});
+        } else if (tag&255) w.append(heads+j*64,tag&255);
+      }
+    }
+    io.emitted(start,w.size());
+  }
+};
+
+struct PreparedBody {
+  std::vector<PreparedField> columns;
+  virtual void ready()=0;
+};
+
 inline Rows xor_fields(const List& before,const List& diff,U n) {
   auto result=std::make_shared<Relation>();
   auto i=before.begin(),j=diff.begin();
@@ -190,7 +222,7 @@ struct Session : Cursor {
     return mask;
   }
 
-  Flow sites(U j,U lower) {
+  Flow sites(U j,U lower,PreparedBody* prepared) {
     auto& mask=masks[j];
     const U extent=std::get<0>(shape[j]);
     within("sites",j);
@@ -198,7 +230,10 @@ struct Session : Cursor {
       const auto& entries=rows[j]->entries;
       if (retain && !trace_limit && version==3 && entries.size()>=64) {
         mask.size=co_await number(entries.size(),"count",{lower,extent});
-        Support::write_heads(entries,extent,*this);
+        if (prepared && prepared->columns[j].tags) {
+          prepared->ready();
+          prepared->columns[j].write<false>(*this,entries,extent);
+        } else Support::write_heads(entries,extent,*this);
         co_return;
       }
       if (entries.size()>=4096) {
@@ -212,11 +247,11 @@ struct Session : Cursor {
     co_await mask.transfer(*this,extent,lower);
   }
 
-  Flow placement(U first,U stop) {
+  Flow placement(U first,U stop,PreparedBody* prepared) {
     // A publicly named single section can signal absence with its own
     // count. Only an already occupied parent entails a positive count.
     if (staged && stop-first==1) {
-      co_await sites(first,0);
+      co_await sites(first,0,prepared);
       co_return;
     }
     Support occupied;
@@ -225,10 +260,10 @@ struct Session : Cursor {
     within("sections",first);
     co_await occupied.transfer(*this,stop-first);
     for (auto run : occupied.runs)
-      for (U j=run.first;j<run.stop();++j) co_await sites(first+j,1);
+      for (U j=run.first;j<run.stop();++j) co_await sites(first+j,1,prepared);
   }
 
-  Flow values(U j) {
+  Flow values(U j,PreparedBody* prepared) {
     const auto& [extent,p,m,encoding,depth]=shape[j];
     const Alternatives alphabet{p,m};
     const bool observe_zero=encoding==1;
@@ -244,7 +279,9 @@ struct Session : Cursor {
     if (writing && !trace_limit) {
       // Placement has already established list order and cardinality.
       // No address or trace consumer requires a second walk over runs.
-      if (retain && list.size()>=64 && (encoding==2 || last)) {
+      if (prepared && prepared->columns[j].tags) {
+        prepared->columns[j].write<true>(*this,list,extent);
+      } else if (retain && list.size()>=64 && (encoding==2 || last)) {
         const size_t width=encoding==2 ? 1 : (std::bit_width(last)+6)/7;
         // Reserve output space for a strip of occupied values only. The
         // high bound on width limits transient slack to 16 KiB.
@@ -333,7 +370,7 @@ struct Session : Cursor {
     if (buffered) advance_terminals(incoming+buffered);
   }
 
-  Flow body() {
+  Flow body(PreparedBody* prepared=nullptr) {
     masks.resize(shape.size());
     if (writing) {
       if (rows.size()!=shape.size()) throw invalid_argument("section count");
@@ -350,12 +387,12 @@ struct Session : Cursor {
         while (stop<shape.size() && std::get<4>(shape[stop])==std::get<4>(shape[first])) ++stop;
       }
       const U start=octets;
-      co_await placement(first,stop);
+      co_await placement(first,stop,prepared);
       stages.push_back({first,stop,start,octets,0});
       known_sections=stop;
       published.emplace_back(shape.size(),octets); // support marker, outside section ordinals
       for (U j=first;j<stop;++j) {
-        if (masks[j].size) co_await values(j);
+        if (masks[j].size) co_await values(j,prepared);
         complete_sections=j+1;
         published.emplace_back(j,octets);
       }

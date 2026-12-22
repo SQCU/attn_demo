@@ -253,7 +253,7 @@ class CCC:
             if emit is not None:
                 emit(self._controls(record._io.wire))
         doc = analyze_file(data,kind,_on_declaration=declare,**options)._replace(disclosure=disclosure)
-        record._body(doc)
+        record._body(doc,device=self.device if self._device_pack else None)
         return record
 
     def tokenize_into(self,data,kind,emit,*,disclosure="staged",**options):

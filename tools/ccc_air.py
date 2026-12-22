@@ -1,7 +1,7 @@
 """Build CCC's integer GPU kernels with Mesh's direct binary AIR emitter.
 
 Run once at build time. All counts, words and tables are runtime buffers.
-The host dispatches a multiple of 32 lanes in the two kernels.
+The host dispatches all operations in multiples of 32 lanes.
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -162,6 +162,107 @@ def pack():
     return b.build()
 
 
+def project():
+    """Lower a declared sparse relation. Work is indexed by occupied rank.
+
+    A SIMD group emits the two compact strings for 32 entries. The tag
+    combines their lengths and the need for an exceptional run boundary.
+    Source offsets and shape come from the existing CL3 writer.
+    """
+    b = _SSABuilder("ccc_project",[
+        ("entries",word,R),("shape",word,R),("tags",word,W),
+        ("support",byte,W),("values",byte,W)],1,256)
+    pairs,info,tags,support,values = (p.value for p in b.params)
+    add = b.iadd
+    sub = lambda x,y:b.emit(Op.SUB,word,x,y)
+    mul = b.imul
+    lt = lambda x,y:b.emit(Op.ICMP_ULT,bit,x,y)
+    eq = lambda x,y:b.emit(Op.ICMP_EQ,bit,x,y)
+    choose = lambda c,x,y:b.emit(Op.SELECT,word,c,x,y)
+    both = lambda c,d:b.emit(Op.AND,bit,c,d)
+    either = lambda c,d:b.emit(Op.OR,bit,c,d)
+    flag = lambda c:b.emit(Op.ZEXT,word,c)
+    mask = lambda x,k:b.emit(Op.AND,word,x,u(k))
+    shr = lambda x,k:b.emit(Op.LSHR,word,x,u(k))
+    low = lambda x:b.emit(Op.TRUNC,byte,x)
+    minimum = lambda a,c:choose(lt(a,c),a,c)
+    row = shr(b.tid,5)
+    lane = mask(b.tid,31)
+    # One shape descriptor for eight consecutive SIMD groups.
+    desc = mul(shr(b.tid,8),u(8))
+    first,k,extent,positive,negative,kind,hi = (
+        b.ptr_load(info,add(desc,u(j))) for j in range(7))
+    local = sub(b.tid,first)
+    live = lt(local,k)
+    last = sub(k,u(1))
+    i = minimum(local,last)
+    at = lambda x:mul(add(first,x),u(2))
+    site = lambda x:b.ptr_load(pairs,at(x))
+    s = site(i)
+    v = b.ptr_load(pairs,add(at(i),u(1)))
+    zero = eq(i,u(0))
+    prev = site(choose(zero,u(0),sub(i,u(1))))
+    ordered = either(zero,lt(prev,s))
+    enough = lt(s,add(sub(extent,k),add(i,u(1))))
+    base = choose(zero,u(0),add(prev,u(2)))
+    gap = sub(s,base)
+    left = sub(k,i)
+    free = sub(sub(extent,base),left)
+    head = either(zero,lt(add(prev,u(1)),s))
+    give_gap = both(both(live,head),lt(u(0),free))
+    give_len = both(give_gap,both(lt(gap,free),lt(u(1),left)))
+    # Contiguous until the displacement changes. The first 128 following
+    # positions decide every one-digit length. All probes stay in the
+    # source relation, even for inactive lanes in the last group.
+    def same(d):
+        j = add(i,d)
+        return both(lt(j,k),eq(site(minimum(j,last)),add(s,d)))
+    long_run = both(give_len,same(u(128)))
+    extra = u(0)
+    for step in (64,32,16,8,4,2,1):
+        trial = add(extra,u(step))
+        extra = choose(same(trial),trial,extra)
+    retry = either(long_run,both(give_gap,lt(u(127),gap)))
+
+    # Alternatives::index and the continued quotient stop law. Rank
+    # zero is real in the observed alphabet. Octets are literal.
+    neg = lt(u(0x7fffffff),v)
+    magnitude = choose(neg,sub(u(0),v),v)
+    raw = eq(kind,u(2))
+    observed = eq(kind,u(1))
+    nonzero = lt(u(0),magnitude)
+    below = lt(magnitude,add(choose(neg,negative,positive),u(1)))
+    admissible = both(below,either(nonzero,observed))
+    valid = both(both(ordered,enough),admissible)
+    error = both(live,eq(flag(valid),u(0)))
+    a = sub(magnitude,u(1))
+    rank = add(a,choose(neg,minimum(magnitude,positive),minimum(a,negative)))
+    rank = choose(nonzero,add(rank,flag(observed)),u(0))
+    rank = choose(raw,v,rank)
+    cont = both(eq(flag(raw),u(0)),lt(u(127),rank))
+    two = both(cont,lt(add(mask(rank,127),u(255)),hi))
+    three = both(both(two,lt(u(16383),rank)),lt(add(mask(rank,16383),u(32767)),hi))
+    width = choose(live,add(u(1),add(flag(two),flag(three))),u(0))
+    lengths = add(add(flag(give_gap),flag(give_len)),mul(width,u(256)))
+    meta = add(mul(flag(retry),u(65536)),mul(flag(error),u(1<<22)))
+    prefix,total = scan(b,add(lengths,meta),u(0),(1,2,4,8,16))
+    b.if_then(eq(lane,u(0)),lambda:b.ptr_store(tags,row,total))
+    p = add(mul(row,u(64)),mask(prefix,255))
+    q = add(mul(row,u(96)),mask(shr(prefix,8),255))
+    b.if_then(give_gap,lambda:b.ptr_store(support,p,low(gap)))
+    b.if_then(give_len,lambda:b.ptr_store(support,add(p,u(1)),low(extra)))
+    def first_byte():
+        digit = choose(cont,add(mask(rank,127),u(128)),rank)
+        b.ptr_store(values,q,low(digit))
+    def second_byte():
+        digit = add(mask(shr(rank,7),127),choose(lt(u(16383),rank),u(128),u(0)))
+        b.ptr_store(values,add(q,u(1)),low(digit))
+    b.if_then(live,first_byte)
+    b.if_then(both(live,two),second_byte)
+    b.if_then(both(live,three),lambda:b.ptr_store(values,add(q,u(2)),low(shr(rank,14))))
+    return b.build()
+
+
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("silicon",help="Mesh capability key, e.g. apple_m6")
@@ -170,7 +271,7 @@ def main():
     caps = load_air_caps(silicon_key=args.silicon)
     if caps["apple_silicon_capability"]!=args.silicon:
         raise ValueError(f"Mesh has no AIR capability for {args.silicon}")
-    program = SSAModule((choices(),expand(),pack()))
+    program = SSAModule((choices(),expand(),pack(),project()))
     args.output.write_bytes(emit_air_metallib(program,caps,cache_dir=None))
 
 

@@ -9,6 +9,7 @@ using Clock=uint64_t;
 inline Clock uptime() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
 #include "piece_commands.h"
+#include "piece_project.h"
 
 struct Placement {
     // One row for each mixed block. Atom-only blocks need no descriptor.
@@ -57,6 +58,7 @@ struct Mesh {
     id<MTLDevice> device;
     id<MTL4CommandQueue> queue;
     Packet spelling,unpack;
+    Projection projected;
     Pipeline choices,expansion,tiling;
     Buffer words,pitch,targets,masks,edges,pairs;
     WordRows rows;
@@ -111,6 +113,7 @@ struct Mesh {
             choices=pipeline(lib,@"ccc_choices");
             expansion=pipeline(lib,@"ccc_expand");
             tiling=pipeline(lib,@"ccc_pack");
+            projected.pipe=pipeline(lib,@"ccc_project");
             state_count=machine.table.size();
             size_t stride=(p.size()+63)&~size_t(63);
             pitch=buffer(4);
@@ -159,6 +162,7 @@ struct Mesh {
         pitch(m.pitch),targets(m.targets),masks(m.masks),edges(m.edges),pairs(m.pairs),
         rows(m.rows),state_count(m.state_count),scan_rows(m.scan_rows) {
         if (!queue) throw std::runtime_error("cannot make GPU queue");
+        projected.pipe=m.projected.pipe;
         @autoreleasepool { prepare_scan(); }
     }
     void prepare_scan() {
@@ -316,6 +320,16 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
         .def("channel",[](const Mesh& x){return std::make_unique<Mesh>(x);},
              py::call_guard<py::gil_scoped_release>(),py::keep_alive<0,1>())
         .def("pack",&mesh_pack)
+        .def("sections",[](Mesh& x,Session& io,enclosure::Shape shape,enclosure::Sections rows) {
+            py::gil_scoped_release unlock;
+            std::lock_guard guard(x.work);
+            @autoreleasepool {
+                io.shape=std::move(shape);
+                io.rows=std::move(rows);
+                io.published.clear();
+                x.projected.produce(x.device,x.queue,io);
+            }
+        })
         .def_property_readonly("packing",[](Mesh& x){
             py::gil_scoped_release unlock;
             std::lock_guard guard(x.work);
@@ -338,6 +352,7 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
             std::lock_guard guard(x.work);
             return std::map<std::string,size_t>{
                 {"pack",x.spelling.submitted},{"expand",x.unpack.submitted},
+                {"project",x.projected.packet.submitted},{"project_bind",x.projected.packet.rebounds},
                 {"pack_bind",x.spelling.rebounds},{"expand_bind",x.unpack.rebounds}};
         })
         .def_property_readonly("last",[](Mesh& x){
@@ -346,6 +361,7 @@ inline void mesh_bind(py::module_& m,py::class_<Pieces>& p) {
             auto& t=x.times;
             return std::map<std::string,size_t>{
                 {"mixed",t.mixed},{"gpu_blocks",t.accelerated},{"ane_blocks",t.scan},
+                {"project_ns",x.projected.gpu},{"project_occupied",x.projected.occupied},
                 {"commands",t.submissions},{"index_ns",t.index},{"join_ns",t.join},
                 {"cpu_ns",t.cpu},{"ane_ns",t.ane},{"gpu_ns",t.gpu},{"overlap_ns",t.together}};
         })
