@@ -105,13 +105,15 @@ void measure(const Run& run,const Grid& grid,const Decoder& net,const Arrays& p,
     std::ofstream out(run.file(".tsv"));
     out<<"rank\trow\tcolumn\tmode\tkind\tsample\tcontexts\tlength\tlayers\tparameters\t"
           "prefill_ns\tgraph_ns\tforward_ns\tbackward_ns\tnoise_ns\tce\tlocal2\tmean2\t"
-          "tp_ns\ttp_bytes\tdp_ns\tdp_bytes\tpeak\trss\tsha256\n";
+          "tp_ns\ttp_bytes\tdp_ns\tdp_bytes\tpeak\trss\tsha256\ttp_sent\tdp_sent\tshared_sent\n";
     out<<std::setprecision(10);
     auto one=[&](size_t k,int sample,bool warm) {
         mx::reset_peak_memory();
         auto w=archive.batch(k,sample);
         auto local=std::span<const Word>(w).subspan(n*grid.row*stride(c.length),n*stride(c.length));
         Batch b(local,n,c.length);
+        auto st=transport(grid.features).sent(),sr=transport(grid.replicas).sent(),
+             sa=transport(grid.all).sent();
         auto t0=transport(grid.features).metrics(),r0=transport(grid.replicas).metrics();
         Count pre=0,graph=0,fwd=0,bwd=0,stats=0;
         float loss=0,local2=0,mean2=0;
@@ -150,7 +152,8 @@ void measure(const Run& run,const Grid& grid,const Decoder& net,const Arrays& p,
            <<c.length<<'\t'<<c.model.depth<<'\t'<<net.parameters()<<'\t'<<pre<<'\t'<<graph<<'\t'
            <<fwd<<'\t'<<bwd<<'\t'<<stats<<'\t'<<loss<<'\t'<<local2<<'\t'<<mean2<<'\t'
            <<t[2]-t0[2]<<'\t'<<t[1]-t0[1]<<'\t'<<r[2]-r0[2]<<'\t'<<r[1]-r0[1]<<'\t'
-           <<mx::get_peak_memory()<<'\t'<<rss()<<'\t'<<sha(w)<<std::endl;
+           <<mx::get_peak_memory()<<'\t'<<rss()<<'\t'<<sha(w)<<'\t'<<transport(grid.features).sent()-st<<'\t'
+           <<transport(grid.replicas).sent()-sr<<'\t'<<transport(grid.all).sent()-sa<<std::endl;
         if (!grid.rank) std::cout<<archive.files[k].first<<' '<<(warm?-1:sample)<<" ce "<<loss
             <<" ms "<<pre*1e-6<<' '<<fwd*1e-6<<' '<<bwd*1e-6<<' '<<stats*1e-6<<std::endl;
     };
@@ -177,6 +180,8 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
     Arrays bucket;
     mx::reset_peak_memory();
     auto before=transport(grid.features).metrics(),replica=transport(grid.replicas).metrics();
+    auto st=transport(grid.features).sent(),sr=transport(grid.replicas).sent(),
+         sa=transport(grid.all).sent();
     auto shared=transport(grid.all).metrics();
     const auto start=clock_ns();
     feed.start();
@@ -231,7 +236,7 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
     std::ofstream out(run.file(".tsv"));
     out<<"rank\trow\tcolumn\tmode\titeration\tupdate\tcontexts\tlength\tlayers\tparameters\t"
           "credit_ns\tinput_ns\tslack_ns\tencode_ns\tsubmit_ns\telapsed_ns\t"
-          "ce\tlocal2\tmean2\thead_delta2\twall_ns\ttp_ns\ttp_bytes\tdp_ns\tdp_bytes\tshared_ns\tshared_bytes\tpeak\trss\tsha256\n"
+          "ce\tlocal2\tmean2\thead_delta2\twall_ns\ttp_ns\ttp_bytes\tdp_ns\tdp_bytes\tshared_ns\tshared_bytes\tpeak\trss\tsha256\ttp_sent\tdp_sent\tshared_sent\n"
        <<std::setprecision(10);
     for (int i=0;i<steps;++i) {
         auto& a=log[i];
@@ -245,7 +250,9 @@ void continuous(const Run& run,const Grid& grid,const Decoder& net,Arrays p,int 
            <<'\t'<<metric(2)<<'\t'<<metric(3)<<'\t'<<end-start<<'\t'<<after[2]-before[2]
            <<'\t'<<after[1]-before[1]<<'\t'<<replicas[2]-replica[2]<<'\t'
            <<replicas[1]-replica[1]<<'\t'<<tables[2]-shared[2]<<'\t'<<tables[1]-shared[1]<<'\t'<<peak<<'\t'<<memory<<'\t'
-           <<sha(std::span<const Word>(samples).subspan(frame*i,frame))<<'\n';
+           <<sha(std::span<const Word>(samples).subspan(frame*i,frame))<<'\t'
+           <<transport(grid.features).sent()-st<<'\t'<<transport(grid.replicas).sent()-sr<<'\t'
+           <<transport(grid.all).sent()-sa<<'\n';
     }
     std::cout<<steps<<" physical batches "<<run.count<<" optimizer steps "<<(end-start)*1e-9
              <<" s, loss "<<log.front().result[0].item<float>()<<" -> "

@@ -4,6 +4,7 @@
 // Each destination interval has ONE reduction tree, then the same tree in
 // reverse. No workspaces sized by the training set or the number of updates.
 #pragma once
+#include "tensor_cycle.h"
 #include <mlx/backend/cpu/encoder.h>
 #include <mlx/distributed/distributed_impl.h>
 #include <Accelerate/Accelerate.h>
@@ -64,8 +65,8 @@ struct Transfer {
     std::vector<iovec> slices;
     size_t first = 0;
     bool active() const { return first < slices.size(); }
-    void add(float *p, size_t n) {
-        if (n) slices.push_back({p,n*sizeof(float)});
+    template<class T> void add(T* p, size_t n) {
+        if (n) slices.push_back({p,n*sizeof(T)});
     }
     void reset() { first=0; slices.clear(); }
     size_t advance(int fd, bool send) {
@@ -132,6 +133,7 @@ struct Stage {
 };
 class TensorGroup final : public ds::detail::GroupImpl {
     int rank_, count_;
+    FeatureCycle cycle;
     std::vector<Link> links;
     std::vector<Stage> stages;
     std::vector<pollfd> polls;
@@ -253,6 +255,20 @@ public:
         return mx::to_stream(s,mx::Device::cpu);
     }
     void all_sum(const mx::array& input,mx::array& output,mx::Stream stream) override {
+        if(input.dtype()==mx::bfloat16) {
+            auto *a=input.data<uint16_t>();
+            auto *b=output.data<uint16_t>();
+            auto& enc=mx::cpu::get_command_encoder(stream);
+            enc.set_input_array(input);
+            enc.set_output_array(output);
+            enc.dispatch([a,b,this,n=input.size()] {
+                auto start=Clock::now();
+                cycle.sum(a,b,n,links,[&]{exchange();});
+                ++calls; reduced+=n*sizeof(uint16_t);
+                nanos+=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
+            });
+            return;
+        }
         if(input.dtype()!=mx::float32) throw std::runtime_error("tensor sum uses float32");
         auto *src=input.data<float>();
         auto *dst=output.data<float>();
@@ -286,6 +302,15 @@ public:
             memcpy(dst+rank()*chunk,src,chunk*sizeof(float));
             reduce(dst,n,Phase::Gather);
         });
+    }
+    void prepare_cycle(const std::vector<int>& peers) {
+        cycle.prepare(rank_,peers);
+        for (auto& t:links) {t.up.slices.reserve(4);t.down.slices.reserve(4);}
+    }
+    uint64_t sent() const {
+        uint64_t n=0;
+        for (auto& link:links) n+=link.sent;
+        return n;
     }
     std::vector<uint64_t> metrics() const {
         size_t words=scratch.capacity();

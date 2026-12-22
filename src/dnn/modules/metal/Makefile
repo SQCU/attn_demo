@@ -7,6 +7,6 @@ FLAGS = -std=c++20 -O3 -DNDEBUG -fvisibility=hidden -I$(PYINC) -I$(NB)/include -
 all: $(BUILD)/_tensor_group.so
 $(BUILD)/nanobind.o: $(NB)/src/nb_combined.cpp
 	clang++ $(FLAGS) -c $< -o $@
-$(BUILD)/_tensor_group.so: tensor_group.cpp tensor_group.h tensor_mesh.h $(BUILD)/nanobind.o
+$(BUILD)/_tensor_group.so: tensor_group.cpp tensor_group.h tensor_mesh.h tensor_cycle.h $(BUILD)/nanobind.o
 	clang++ $(FLAGS) -DNB_DOMAIN=mlx $(filter-out %.h,$^) -bundle -undefined dynamic_lookup -L$(MLX)/lib -lmlx -Wl,-rpath,$(MLX)/lib -framework Accelerate -o $@.tmp
 	mv $@.tmp $@

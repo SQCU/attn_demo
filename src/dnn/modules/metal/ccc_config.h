@@ -23,6 +23,7 @@ struct Config {
     uint64_t seed;
     std::string dictionary;
     std::vector<Source> sources;
+    bool cycle;
 };
 Config configure(const std::string& path);
 } // namespace training

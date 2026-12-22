@@ -38,7 +38,7 @@ Config configure(const std::string& path) {
             [opt[@"learning_rate"] floatValue],[opt[@"accumulate"] intValue],
             s(@"predictions"),s(@"contexts"),s(@"documents"),s(@"warm_files"),
             s(@"active_batches"),s(@"threads"),s(@"ahead"),
-            [source[@"seed"] unsignedLongLongValue],[source[@"vocabulary"] UTF8String],{}
+            [source[@"seed"] unsignedLongLongValue],[source[@"vocabulary"] UTF8String],{},[links[@"feature_cycle"] boolValue]
         };
         for (NSArray* r in links[@"rows"]) {
             auto& row=cfg.grid.emplace_back();
