@@ -41,6 +41,7 @@ using std::invalid_argument;
 constexpr Id none = std::numeric_limits<Id>::max();
 
 #include "piece_parallel.h"
+#include "piece_trace.h"
 
 struct Node {
     vector<std::pair<uint8_t,Id>> next;
@@ -51,11 +52,12 @@ struct Trie {
     vector<Node> nodes;
     // Most match walks end after the atom or a pair. Index the second
     // byte directly and keep the less common tails sparse.
-    std::array<Id,65536> pair;
+    std::array<uint64_t,1024> pairs{};
+    std::array<Id,1024> base{};
+    vector<Id> links;
     size_t limit = 1;
     // Byte i is always node i. Most subsequent nodes have few outgoing edges.
     Trie(const vector<std::string>& words, bool backwards) : nodes(256) {
-        pair.fill(none);
         for (Id i=0; i<words.size(); ++i) {
             const auto &s=words[i];
             if (s.empty()) throw invalid_argument("empty piece");
@@ -64,11 +66,10 @@ struct Trie {
             Id v=byte(0);
             for (size_t j=1; j<s.size(); ++j) {
                 auto b=byte(j);
-                auto u=child(v,b);
+                auto u=successor(v,b);
                 if (u==none) {
                     u=nodes.size();
                     nodes[v].next.emplace_back(b,u);
-                    if (v<256) pair[(v<<8)|b]=u;
                     nodes.emplace_back();
                 }
                 v=u;
@@ -76,12 +77,28 @@ struct Trie {
             if (nodes[v].end!=none) throw invalid_argument("duplicate piece");
             nodes[v].end=i;
         }
+        for (Id v=0;v<256;++v) {
+            auto& edges=nodes[v].next;
+            std::sort(edges.begin(),edges.end());
+            for (auto [b,u] : edges) {
+                pairs[v*4+(b>>6)]|=uint64_t(1)<<(b&63);
+                links.push_back(u);
+            }
+        }
+        for (size_t i=1;i<pairs.size();++i)
+            base[i]=base[i-1]+std::popcount(pairs[i-1]);
     }
 
-    Id child(Id v, uint8_t b) const {
-        if (v<256) return pair[(v<<8)|b];
+    Id successor(Id v, uint8_t b) const {
         for (auto [c,u] : nodes[v].next) if (b==c) return u;
         return none;
+    }
+    Id child(Id v,uint8_t b) const {
+        if (v>=256) return successor(v,b);
+        Id i=(v<<2)+(b>>6);
+        uint64_t word=pairs[i],bit=uint64_t(1)<<(b&63);
+        if (!(word&bit)) return none;
+        return links[base[i]+std::popcount(word&(bit-1))];
     }
     template<bool reverse, class F>
     void visit(Bytes s, size_t border, F f) const {
@@ -113,7 +130,7 @@ class Pieces {
     vector<Id> length;
     vector<uint8_t> numeric;
     bool integral_ties = true;
-    std::array<bool,65536> interior{};
+    std::array<uint64_t,1024> interior{};
     mutable std::once_flag built;
     mutable std::unique_ptr<LastMachine> machine;
     mutable std::once_flag prepared;
@@ -134,9 +151,12 @@ public:
             length.push_back(s.size());
             numeric.push_back(std::all_of(s.begin(),s.end(),
                 [](uint8_t x){return x>='0' && x<='9';}));
-            for (size_t j=1; j<s.size(); ++j)
-                interior[(unsigned(uint8_t(s[j-1]))<<8)+uint8_t(s[j])]=true;
+            for (size_t j=1; j<s.size(); ++j) {
+                auto b=uint8_t(s[j]);
+                interior[uint8_t(s[j-1])*4+(b>>6)]|=uint64_t(1)<<(b&63);
+            }
         }
+        if (last && trie.limit>16) throw invalid_argument("PathPiece width exceeds 16");
     }
 
     const LastMachine& frontier() const {
@@ -150,24 +170,34 @@ public:
     // for PathPiece-L and starts for MinGram and Land. The online compiler
     // can therefore stay cold until the first request for live actions.
     template<bool reverse, bool scored, bool digit_ties>
-    vector<Id> path(Bytes s) const {
+    auto path(Bytes s) const {
         const size_t n=s.size(), slots=std::bit_ceil(std::min(n,trie.limit)+1);
         const size_t mask=slots-1;
-        vector<Cost> ring(slots);
-        auto choice=std::make_unique_for_overwrite<Id[]>(n);
+        vector<Cost> ring;
+        std::unique_ptr<Id[]> choice;
+        Trace trace;
+        Savings saved;
+        if constexpr (!reverse) {
+            ring.resize(slots);
+            choice=std::make_unique_for_overwrite<Id[]>(n);
+        }
         Cost best{};
         for (size_t i=1;i<=n;++i) {
             const size_t b=reverse ? i-1 : n-i,wmax=std::min(i,trie.limit);
             Id v=uint8_t(s[b]),selected=v;
-            ++best.count;
+            const size_t atom=++best.count;
             if constexpr (scored) best.score+=scores[v];
             for (size_t w=2; w<=wmax; ++w) {
                 v=trie.child(v,uint8_t(s[reverse ? i-w : b+w-1]));
                 if (v==none) break;
                 Id k=trie.nodes[v].end;
                 if (k==none) continue;
-                Cost c=ring[(i-w)&mask];
-                ++c.count;
+                Cost c;
+                if constexpr (reverse) c.count=saved.candidate(atom,w);
+                else {
+                    c=ring[(i-w)&mask];
+                    ++c.count;
+                }
                 if (c.count>best.count) continue;
                 if constexpr (scored) c.score+=scores[k];
                 // ctok visits longest first and replaces a tied all-digit
@@ -180,21 +210,39 @@ public:
                 best=c;
                 selected=k;
             }
-            choice[b]=selected;
-            ring[i&mask]=best;
+            if constexpr (reverse) {
+                saved.append(i-best.count);
+                if (selected>=256) trace.winners.push_back({i,selected});
+            } else {
+                choice[b]=selected;
+                ring[i&mask]=best;
+            }
         }
-        vector<Id> out(best.count);
-        for (size_t i=n,j=0; i; ++j) {
-            Id k=choice[reverse ? i-1 : n-i];
-            out[reverse ? best.count-1-j : j]=k;
-            i-=k<256 ? 1 : length[k];
+        if constexpr (reverse) {
+            trace.count=best.count;
+            return trace;
+        } else {
+            vector<Id> out(best.count);
+            for (size_t i=n,j=0; i; ++j) {
+                Id k=choice[n-i];
+                out[j]=k;
+                i-=k<256 ? 1 : length[k];
+            }
+            return out;
         }
-        return out;
     }
 
+    bool longest_last() const {return last;}
+    const vector<Id>& widths() const {return length;}
+    Trace trace(Bytes s) const {return path<true,false,false>(s);}
     size_t size() const {return words.size();}
     vector<Id> encode(Bytes s, bool digit_ties=false) const {
-        if (last) return path<true,false,false>(s);
+        if (last) {
+            auto links=trace(s);
+            vector<Id> out(links.count);
+            links.visit<false>(reinterpret_cast<char*>(out.data()),s,length);
+            return out;
+        }
         if (integral_ties) return digit_ties ? path<false,false,true>(s) : path<false,false,false>(s);
         return digit_ties ? path<false,true,true>(s) : path<false,true,false>(s);
     }
@@ -203,7 +251,8 @@ public:
     size_t limit() const {return trie.limit;}
     bool splittable() const {return integral_ties;}
     bool crossed(Bytes s, size_t cut) const {
-        if (!interior[(unsigned(uint8_t(s[cut-1]))<<8)+uint8_t(s[cut])]) return false;
+        auto b=uint8_t(s[cut]);
+        if (!((interior[uint8_t(s[cut-1])*4+(b>>6)]>>(b&63))&1)) return false;
         const size_t reach=last ? s.size()-cut : cut;
         for (size_t d=1; d<trie.limit && d<=reach; ++d) {
             bool hit=false;

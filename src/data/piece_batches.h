@@ -6,26 +6,29 @@ struct SegmentJob {
     size_t offset=0;
     bool controls, marked;
     vector<Id> ids;
+    Trace trace;
+    const vector<Id>* width=nullptr;
     SegmentJob(Bytes s,bool literal,bool text) : input(s),controls(literal),marked(text) {}
-    size_t size() const {return controls ? input.size() : ids.size();}
+    size_t size() const {return controls ? input.size() : width ? trace.count : ids.size();}
     void encode(const Pieces& model,bool caps) {
         if (controls) return;
-        if (marked) ids=model.encode(land::mark(input,caps),true);
+        if (model.longest_last()) {
+            width=&model.widths();
+            trace=model.trace(input);
+        } else if (marked) ids=model.encode(land::mark(input,caps),true);
         else ids=model.encode(input);
     }
     void write(char* out) const {
         char* p=out+offset;
         if (controls) widen(p,input);
+        else if (width) trace.visit<false>(p,input,*width);
         else std::memcpy(p,ids.data(),ids.size()*sizeof(Id));
     }
     bool same(const char* tape) const {
         const char* p=tape+offset;
-        if (!controls) return std::memcmp(p,ids.data(),ids.size()*sizeof(Id))==0;
-        for (uint8_t b : input) {
-            if (read_id(p)!=b) return false;
-            p+=sizeof(Id);
-        }
-        return true;
+        if (controls) return literal_equal(p,input);
+        if (width) return trace.visit<true>(p,input,*width);
+        return std::memcmp(p,ids.data(),ids.size()*sizeof(Id))==0;
     }
 };
 
