@@ -99,7 +99,7 @@ public:
     // In each scan a longer local piece wins an exact tie. Count is primary,
     // so even an arbitrarily large score never buys one more token.
     template<bool reverse>
-    vector<Id> path(Bytes s) const {
+    vector<Id> path(Bytes s, bool digit_ties=false) const {
         const size_t n=s.size(), slots=std::min(n,trie.limit)+1;
         vector<Cost> ring(slots);
         vector<Id> choice(n);
@@ -110,6 +110,12 @@ public:
                 Cost c=ring[(i-w)%slots];
                 ++c.count;
                 if (!reverse) c.score+=scores[k];
+                // ctok visits longest first and replaces a tied all-digit
+                // winner with the next shorter candidate. We visit shortest
+                // first. Ignore a longer digit string on such a tie.
+                bool tie=c.count==best.count && c.score==best.score;
+                if (tie && digit_ties && std::all_of(words[k].begin(),words[k].end(),
+                    [](uint8_t x){return x>='0' && x<='9';})) return;
                 if (c.count<best.count || (c.count==best.count && c.score>=best.score)) {
                     best=c;
                     choice[i-1]=k;
@@ -129,7 +135,9 @@ public:
     }
 
     size_t size() const {return words.size();}
-    vector<Id> encode(Bytes s) const {return last ? path<true>(s) : path<false>(s);}
+    vector<Id> encode(Bytes s, bool digit_ties=false) const {
+        return last ? path<true>(s) : path<false>(s,digit_ties);
+    }
 
     std::string decode(Bytes packed) const {
         if (packed.size()%sizeof(Id)) throw invalid_argument("partial piece ID");
@@ -230,12 +238,12 @@ PYBIND11_MODULE(_reference_pieces,m) {
     });
     py::class_<Pieces>(m,"Pieces")
         .def(py::init<vector<std::string>,vector<double>,bool>())
-        .def("encode",[](const Pieces& p,py::bytes x) {
+        .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties) {
             auto s=bytes(x);
             vector<Id> ids;
-            { py::gil_scoped_release unlock; ids=p.encode(s); }
+            { py::gil_scoped_release unlock; ids=p.encode(s,digit_ties); }
             return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
-        })
+        },py::arg("value"),py::arg("digit_ties")=false)
         .def("decode",[](const Pieces& p,py::bytes x) {
             auto s=bytes(x);
             std::string out;

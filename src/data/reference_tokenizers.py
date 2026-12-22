@@ -83,6 +83,7 @@ class LeafTokenizer:
         if self.marked:
             from _reference_pieces import mark
             raw = mark(raw,self.method=="land")
+            return memoryview(self._engine.encode(raw,True)).cast("I")
         return self.encode(raw)
 
     def decode_text(self,ids):

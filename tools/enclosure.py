@@ -241,10 +241,9 @@ def main():
             doc = view.baseline()
             save(args.output,render(doc,doc.kind=="jpeg"))
         return
-    if args.leaf:
-        data = ccc.unpack(memoryview(data).cast("I")).wire
+    publication = ccc.unpack(memoryview(data).cast("I")) if args.leaf else None
     if args.action in ("decode","project"):
-        doc = decode_tokens(data)
+        doc = publication.complete() if publication else decode_tokens(data)
         if beam:=request(args):
             from src.data.header import restrict_file
             doc = restrict_file(doc,beam,base=args.base,drop=args.drop)
@@ -258,7 +257,7 @@ def main():
         else:
             save(args.output,render(doc,args.jpeg_preview))
         return
-    reader = file_reader(trace=args.events,retain=False).read(data)
+    reader = file_reader(trace=args.events,retain=False).read(publication.wire if publication else data)
     doc = reader.complete()
     summary(doc,reader)
     for s in reader.stages:

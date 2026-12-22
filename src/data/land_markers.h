@@ -120,7 +120,12 @@ inline std::pair<std::string,size_t> unmark(View s,size_t i,size_t count) {
             continue;
         }
         size_t j=i;
-        uint32_t c=scalar(s,i);
+        // Adjacent octet leaves may end and begin with unrelated partial
+        // UTF-8 sequences. Only an explicit case marker can change width.
+        auto window=s;
+        if (!one && !all && count-out.size()<s.size()-i)
+            window=s.substr(0,i+(count-out.size()));
+        uint32_t c=scalar(window,i);
         last_word=kind(c)==word;
         if ((one || all) && last_word) put(out,Py_UNICODE_TOUPPER(c));
         else out.append(s.substr(j,i-j));

@@ -13,6 +13,14 @@ class LeafSpan(NamedTuple):
     text: bool
 
 
+class Segment(NamedTuple):
+    """Wire range and token spelling. A control has no leaf ordinal."""
+    first: int
+    stop: int
+    ordinal: int | None
+    ids: memoryview
+
+
 def _text(section):
     return section.family=="text" and section.product.encoding=="octet"
 
@@ -29,24 +37,38 @@ class CCC:
     def __init__(self,leaf=None):
         self.leaf = LeafTokenizer() if leaf is None else leaf
 
-    def pack(self,record):
-        """Accept the committed native writer or a retaining reader."""
+    def segments(self,record):
+        """Emit the controls and individual sealed leaves in publication order."""
         wire = record.wire
         if len(wire)!=record.position or record.question is not None:
             raise ValueError("need a complete retained publication")
-        if self.leaf.method=="literal":
-            return wire
-        from _reference_pieces import literals
-        out = bytearray()
+        literal = self.leaf.method=="literal"
+        if not literal:
+            from _reference_pieces import literals
+        def control(a,b):
+            ids = memoryview(wire)[a:b] if literal else memoryview(literals(wire[a:b])).cast("I")
+            return Segment(a,b,None,ids)
         pos = 0
         for j,a,b,text in leaf_spans(record):
             if pos!=a:
-                out.extend(literals(wire[pos:a]))
+                yield control(pos,a)
             encode = self.leaf.encode_text if text else self.leaf.encode
-            out.extend(encode(wire[a:b]).cast("B"))
+            ids = memoryview(wire)[a:b] if literal else encode(wire[a:b])
+            yield Segment(a,b,j,ids)
             pos = b
         if pos<len(wire):
-            out.extend(literals(wire[pos:]))
+            yield control(pos,len(wire))
+
+    def pack(self,record):
+        """Accept the committed native writer or a retaining reader."""
+        if self.leaf.method=="literal":
+            wire = record.wire
+            if len(wire)!=record.position or record.question is not None:
+                raise ValueError("need a complete retained publication")
+            return wire
+        out = bytearray()
+        for segment in self.segments(record):
+            out.extend(segment.ids.cast("B"))
         return memoryview(bytes(out)).cast("I")
 
     def encode(self,doc,*,prior=None):
