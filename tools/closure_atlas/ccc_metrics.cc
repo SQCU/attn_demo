@@ -410,6 +410,18 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
     }
 }
 
+// An offline atlas opened with file:// cannot fetch its own TSV files.
+// Carry the two original tables verbatim so the viewer has no second
+// implementation of the planner or dependency on a local server.
+void atlas() {
+    ofstream out("summary/curves.js");
+    for (string table:{"capacity","deadlines"}) {
+        istringstream in(read("summary/"+table+".tsv"));
+        out<<"const ccc_"<<table<<" = [\n";
+        for (string line;getline(in,line);) out<<quoted(line)<<",\n";
+        out<<"];\n";
+    }
+}
 }
 int main(int argc,char** argv) try {
     if (argc>=7 && string_view(argv[1])=="--plan" && (argc-4)%3==0) {
@@ -434,6 +446,7 @@ int main(int argc,char** argv) try {
     supply();
     arrival_diagnostics();
     predict(jobs,traces());
+    atlas();
 } catch (const exception& e) {
     cerr<<e.what()<<'\n';
     return 1;
