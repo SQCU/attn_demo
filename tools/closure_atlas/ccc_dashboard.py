@@ -37,6 +37,17 @@ PHASES = (
     (4, "llvm-bc", "fieldModParse", "fieldModReady", "fieldModThrough", "dequeueLLVM", "direct66", "direct58", "direct74", "direct115"),
     (4, "stack", "fieldStkParse", "fieldStkReady", "fieldStkThrough", "dequeueStack", "direct67", "direct59", "direct75", "direct116"),
 )
+# The same registered send ring can also accept live, resident buffers.
+# The three columns were measured separately on the same direct pair.
+RESIDENT = {
+    "text": ("direct136","direct138","direct146"),
+    "wav": ("direct152","direct158","direct164"),
+    "jpeg": ("direct153","direct159","direct165"),
+    "mpeg": ("direct154","direct160","direct166"),
+    "llvm-bc": ("direct155","direct161","direct167"),
+    "stack": ("direct156","direct162","direct168"),
+    "video": ("direct157","direct163","direct169"),
+}
 QUEUES = {
     "short": ("wordText","wordMedia","wordStack","wordLLVM","wordField"),
     "stream": ("queueText","queueMedia","stackFeed","queueLLVM","queueFilm"),
@@ -63,7 +74,11 @@ def phase_rows(folder):
         remote = [("ingress",ingress),("forward",forward),("released",released),("round",roundtrip)]
         if width==2:
             remote.extend((p,ingress+"-phases") for p in ("parse","canonical","spell","inverse"))
-        for phase,run in remote:
+        streams = [("mesh",phase,run) for phase,run in remote]
+        if width==2:
+            for phase,run in zip(("ingress","released","round"),RESIDENT[kind]):
+                streams.append(("resident",phase,run))
+        for experiment,phase,run in streams:
             # A trial can have several retention windows. Count receiver
             # time once per window and keep the first observation only.
             trials = defaultdict(list)
@@ -84,7 +99,7 @@ def phase_rows(folder):
             first_tape = round(median(ready_ns.values())/1e6,6) if ready_ns else 0
             example = trials["0"][0]
             direction = f'{sender} → {example["machine"]}' if "role" in example else example["machine"]
-            yield (kind,"mesh",run,phase,len(sums),round(median(t for t,*_ in sums)/1e6,6),
+            yield (kind,experiment,run,phase,len(sums),round(median(t for t,*_ in sums)/1e6,6),
                    round(median(c/t for t,c,_,_ in sums),4),round(median(a for _,_,a,_ in sums)/1e6,6),
                    first_tape,sums[0][-1],example["plan"],width,direction)
 

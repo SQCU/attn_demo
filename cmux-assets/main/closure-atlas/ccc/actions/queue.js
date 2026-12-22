@@ -81,6 +81,11 @@
       ['mesh:spell','Spell dictionary IDs'],
       ['mesh:inverse','IDs → source bytes']
     ]])
+    if (local.has('resident:ingress')) groups.push(['Sender starts with bytes in memory · ' + local.get('resident:ingress').direction, [
+      ['resident:ingress','Receive source bytes'],
+      ['resident:released','Remote → released IDs'],
+      ['resident:round','Through inverse on receiver']
+    ]])
     const unit = find('unit').value
     const value = t => unit === 'rate' ? source.physical / (t.ms * 1e6) : t[unit]
     const display = t => unit === 'ms' ? ms(t.ms) + ' ms'
@@ -91,7 +96,7 @@
       const bars = group.map(([key,label]) => {
         const t = local.get(key)
         return `<div class="clock"><a href="documents/${t.run}.tsv">${label}</a>`
-          + ruler(value(t) / max * 100, display(t), key.startsWith('mesh:') ? 'mesh' : '')
+          + ruler(value(t) / max * 100, display(t), t.direction !== 'local' ? 'mesh' : '')
           + `<span class="replicas">${t.samples} runs</span></div>`
       })
       return `<h3>${title}</h3>` + bars.join('')
@@ -100,9 +105,11 @@
     const s = local.get('delivery:delivery')
     const f = local.get('mesh:forward')
     const h = local.get('mesh:released')
+    const u = local.get('resident:released')
     const rate = t => num(source.ids / (1e6 * t.ms), 2)
+    const live = u ? ` With resident input on the sender, the receiver delivered ${rate(u)} billion IDs/s. Its first tape took ${ms(u.ready)} ms.` : ''
     const plan = t => t.plan.split('x')[0]
-    find('phaseNote').textContent = `From memory, ${plan(r)} channels produced ${rate(r)} billion IDs/s. With continuous file reads, ${plan(s)} channels delivered ${rate(s)} billion IDs/s. The first prefix arrived at ${ms(s.first)} ms and the first complete tape at ${ms(s.ready)} ms. Over Mesh, ${plan(f)} channels delivered ${rate(h)} billion IDs/s in one pass. The first complete tape arrived at ${ms(h.ready)} ms. The separate retained run used ${f.windows} window${f.windows === 1 ? '' : 's'}. Each bar links to the individual runs.`
+    find('phaseNote').textContent = `From memory, ${plan(r)} channels produced ${rate(r)} billion IDs/s. With continuous file reads, ${plan(s)} channels delivered ${rate(s)} billion IDs/s. The first prefix arrived at ${ms(s.first)} ms and the first complete tape at ${ms(s.ready)} ms. Over Mesh from a file, ${plan(f)} channels delivered ${rate(h)} billion IDs/s in one pass. The first complete tape arrived at ${ms(h.ready)} ms.${live} The separate retained run used ${f.windows} window${f.windows === 1 ? '' : 's'}. Each bar links to the individual runs.`
   }
 
   function show() {
