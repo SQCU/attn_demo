@@ -1,4 +1,5 @@
 import Stages
+import Bounded
 
 /-! Enumerate two finite observation spaces using the proved spelling
 functions. The ordinal gives a base-radix label at each successive port,
@@ -31,3 +32,11 @@ def main : IO Unit := do
         if r.isEmpty then none else some (j,r))
       emitRow (if radix=2 then "presence" else "measured") i
         (body chart occupied) (stages chart 0 xs)
+  -- One occupied site. Both disclosure policies write one presence byte.
+  -- The following scalar is the bounded rank in the declared alphabet.
+  for hi in [0,1,126,127,128,129,254,255,256,16384,2^21,2^63-1,2^64-1] do
+    let ranks := if hi ≤ 256 then List.range (hi+1) else
+      [0,127,128,255,256,hi-1,hi]
+    for n in ranks do
+      let word := 1 :: bounded 0 hi (digits n)
+      emitRow s!"rank-{hi}" n word word
