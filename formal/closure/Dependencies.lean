@@ -1,5 +1,6 @@
 import Stages
 import Residual
+import Bounded
 
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
@@ -88,3 +89,6 @@ open Closure
 #print axioms Normal.staged_program
 #print axioms Normal.moved_ports
 #print axioms Normal.moved_disclosure
+#print axioms Normal.safe_quotient
+#print axioms Normal.branching_iff
+#print axioms Normal.bounded_eq
