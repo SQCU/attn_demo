@@ -43,6 +43,9 @@ def bind(folder,row):
             options["spans"] = tuple(read_spans(f))
     if "stride" in row:
         options["stride"] = int(row["stride"])
+    if "frames" in row:
+        options.update((k,int(row[k])) for k in ("width","height","fps","rate","frames"))
+        options.update(channels=2,bits=16)
     return folder/row["file"],options
 
 
@@ -128,7 +131,7 @@ def observe(pool,files,kind):
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("corpus",type=Path)
-    cli.add_argument("kind",choices=("wav","mpeg","jpeg","text","stack","llvm-bc"))
+    cli.add_argument("kind",choices=("wav","mpeg","jpeg","text","stack","llvm-bc","video"))
     cli.add_argument("trace",type=Path)
     cli.add_argument("--dictionary",type=Path)
     cli.add_argument("--library",type=Path)

@@ -38,15 +38,38 @@ def audio(args):
     return render
 
 
+def performances(args):
+    for j in range(len(SCENES)):
+        rgb = args.output/f"take{j}.rgb"
+        pcm = args.output/f"take{j}.s16"
+        run([args.scene,str(j+1),"0",str(FRAMES),rgb,pcm],check=True)
+        yield j,rgb,pcm
+
+
+def recordings(args):
+    # Contiguous, synchronized releases. The first one is the whole
+    # RGB24 and signed PCM strip for that example, without a file codec.
+    files = list(performances(args))
+    cuts = [(i,t,n) for i,_,_ in files for n in range(3,8) for t in range(FRAMES-n+1)]
+    Random(20261222).shuffle(cuts)
+    def render(path,rng,j):
+        i,t,n = cuts[j]
+        _,rgb,pcm = files[i]
+        with rgb.open("rb") as video,pcm.open("rb") as audio,path.open("wb") as out:
+            video.seek(t*RGB)
+            audio.seek(t*PCM)
+            out.write(video.read(n*RGB))
+            out.write(audio.read(n*PCM))
+        return i+1,t,n
+    return render
+
+
 def movies(args):
     # Render the ten original performances once. Closed GOPs and a declared
     # VBV make the short clips independently usable by a program-stream muxer.
     # Re-mux three clips per document, keeping their coded operands intact.
     clips = []
-    rgb = args.output/"scene.rgb"
-    pcm = args.output/"scene.s16"
-    for j in range(len(SCENES)):
-        run([args.scene,str(j+1),"0",str(FRAMES),rgb,pcm],check=True)
+    for j,rgb,pcm in performances(args):
         pattern = f"segment{j}-"
         run([args.ffmpeg,"-nostdin","-loglevel","error","-y",
              "-f","rawvideo","-pix_fmt","rgb24","-s",f"{WIDTH}x{HEIGHT}",
@@ -153,7 +176,7 @@ def programs(args):
 def main():
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("atlas",type=Path)
-    cli.add_argument("kind",choices=("jpeg","mpeg","wav","text","programs"))
+    cli.add_argument("kind",choices=("jpeg","mpeg","wav","text","video","programs"))
     cli.add_argument("output",type=Path)
     cli.add_argument("--ffmpeg",type=Path)
     cli.add_argument("--scene",type=Path)
@@ -165,8 +188,8 @@ def main():
     args.output.mkdir(parents=True,exist_ok=True)
     if args.kind=="programs":
         return programs(args)
-    render = dict(wav=audio,mpeg=movies,jpeg=sheets,text=bundles)[args.kind](args)
-    suffix = dict(wav="wav",jpeg="jpg",mpeg="mpg",text="txt")[args.kind]
+    render = dict(wav=audio,mpeg=movies,jpeg=sheets,text=bundles,video=recordings)[args.kind](args)
+    suffix = dict(wav="wav",jpeg="jpg",mpeg="mpg",text="txt",video="av")[args.kind]
 
     def produce(j):
         path = args.output/f"{j:05}.{suffix}"
@@ -180,11 +203,13 @@ def main():
         else:
             raise ValueError(f"{path} cannot meet the declared physical extent")
         with path.open("rb") as f:
-            return (path.name,size,file_digest(f,"sha256").hexdigest(),",".join(map(str,parts)))
+            extra = (WIDTH,HEIGHT,FPS,HZ,parts[-1]) if args.kind=="video" else ()
+            return (path.name,size,file_digest(f,"sha256").hexdigest(),",".join(map(str,parts)),*extra)
 
     with (args.output/"sources.tsv").open("w") as f, ThreadPoolExecutor(args.jobs) as pool:
         ledger = writer(f,delimiter="\t",lineterminator="\n")
-        ledger.writerow(("file","physical_bytes","source_sha256","parts"))
+        fields = ("width","height","fps","rate","frames") if args.kind=="video" else ()
+        ledger.writerow(("file","physical_bytes","source_sha256","parts",*fields))
         seen = set()
         total = 0
         for j,row in enumerate(pool.map(produce,range(args.count))):
