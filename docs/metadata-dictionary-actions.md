@@ -1035,6 +1035,32 @@ scattered arrivals into an owned slab before crediting the slot.
 These page numbers and credits never enter the CL3 wire. The receiver
 can call the same `serve` on the result.
 
+`FabricInput.publish(buffers)` serves an existing source in memory.
+The caller supplies a sequence of nonempty contiguous byte spans and
+keeps the contents stable through return. For example, a running
+interpreter can supply buffers containing the releases it just closed.
+The caller need not open a file. The sender retains the buffers through
+the last credit in that batch. Each occupied extent takes one copy
+directly into a free registered slot. The result is the sum of timed
+copy intervals in ns. The method releases the Python lock during
+copying, submission and credit waits. It shares the same endpoint,
+page descriptors, credits and receiver as `pump(file,regions)`, which
+can load into registered storage directly.
+
+The endpoints agree on the ordered lengths of the transport extents
+before each batch. In the [working example](../tools/closure_atlas/ccc_fabric.py)
+each side has the manifest, calls `ready()`, and runs its side of the
+exchange concurrently. The sender calls `publish(buffers)` once. The
+receiver calls `take(n)` once per agreed length. Each returned slab can
+outlive the slot credit. A round trip can finish on the receiver with
+only its IDs after the last source alias goes away. A producer with
+bounded memory can issue successive batches of independent records,
+releasing each group of source buffers after its own credits return.
+The [measured example](../reports/2026-12-22-ccc-actions.md#starting-the-sender-with-bytes-in-memory)
+holds a repeatable corpus on the sender to isolate transfer costs.
+The [disjoint selection](../reports/2026-12-22-ccc-actions.md#reading-only-requested-documents)
+gives explicit offsets and kinds to exercise one queue across formats.
+
 ### What is actually measured
 
 Let $B$ be the physical bytes in completed requests, $W$ the complete

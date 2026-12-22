@@ -15,9 +15,12 @@ direction and 348.59 ms in the other. The local queue through the
 checked inverse took 271.83 ms. These are different measurements.
 The text result uses a 1,024-entry PathPiece-L dictionary and
 16-bit ID storage. It describes this particular corpus and vocabulary.
+With the source already in sender memory the receiving Mac got
+all IDs in 322.81 and 341.27 ms in a later five-pass series.
 
 - [Compare isolated costs and end-to-end service](#from-source-to-tokens-on-one-mac)
 - [Follow actual documents over the direct link](#continuous-tokens-from-a-second-mac)
+- [Start from a resident producer](#starting-the-sender-with-bytes-in-memory)
 - [Which requested ranges actually cross the link?](#reading-only-requested-documents)
 - [Read the earlier independent measurements](#separate-clocks-for-the-same-bytes)
 - [Inspect continuous queues](#one-stream-through-the-verified-inverse)
@@ -229,6 +232,90 @@ inverse receipts][direct88-receipts.tsv.gz] record direct byte
 equality after restoration. All the recorded comparisons agreed.
 The physical storage path, process load and window sizes differ
 between these hosts and the local grid. Use the isolated receiver timings to separate these effects.
+
+## Starting the sender with bytes in memory
+
+The receiver can now measure delivery from a **resident producer**.
+`FabricInput.publish(buffers)` accepts ordinary contiguous byte spans.
+The producer retains the buffers and copies each span once into
+registered pages as credits permit. The same ring issues the same page writes as
+the direct file route. The receiver gathers the scattered pages once.
+The memory route includes both copies, descriptor submission, the
+existing bridge and receiver work. File reads have stopped before
+this clock starts. The file producer `FabricInput.pump` issues Metal I/O
+straight into registered pages while previous transfers are active.
+
+The [runner](../tools/closure_atlas/ccc_fabric.py) preloads each corpus
+to supply real bytes to this resident source. The first two time
+columns refer to the split job. Its prior load has one observation. The copy column
+sums the sender copy intervals per pass, already inside the transport
+measurement. The other three times
+are elapsed **receiver** milliseconds, for separately run queues on
+the same original 1,024 documents. Ingress stops before any parsing.
+Release runs through the final ID. Inverse queue runs from the first
+request through the final checked reconstruction. Each text direction
+has three split passes and five each for release and inverse. The other
+rows have two per mode. The benchmark holds an entire input set for
+repeatability. A live application only needs the next submitted batch.
+The two selection rows use the [disjoint intervals](#reading-only-requested-documents).
+
+| Source | Direction | Prior load ms | Copy ms | Ingress ms | Ingress GB/s | Release ms | Inverse queue ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Text | 3 → 5 | [410.484][direct136-resident] | 52.904 | [342.03][direct136] | 4.040 | [322.81][direct138] | [340.08][direct146] |
+| Text | 5 → 3 | [409.679][direct137-resident] | 52.743 | [357.35][direct137] | 3.867 | [341.27][direct139] | [367.49][direct147] |
+| WAVE | 3 → 5 | [337.457][direct152-resident] | 43.547 | [282.92][direct152] | 4.003 | [1,942.58][direct158] | [3,662.25][direct164] |
+| JPEG | 5 → 3 | [805.021][direct153-resident] | 126.616 | [686.52][direct153] | 3.956 | [4,216.83][direct159] | [8,402.96][direct165] |
+| MPEG + MP2 | 5 → 3 | [906.585][direct154-resident] | 127.000 | [744.64][direct154] | 3.925 | [5,746.10][direct160] | [11,190.37][direct166] |
+| LLVM bitcode | 3 → 5 | [445.243][direct155-resident] | 58.297 | [376.54][direct155] | 4.020 | [505.65][direct161] | [1,373.69][direct167] |
+| Stack | 3 → 5 | [776.987][direct156-resident] | 93.326 | [630.24][direct156] | 4.164 | [615.43][direct162] | [633.34][direct168] |
+| RGB24 + PCM | 5 → 3 | [816.172][direct157-resident] | 113.593 | [653.65][direct157] | 3.864 | [5,496.23][direct163] | [11,604.54][direct169] |
+| First selection | 3 → 5 | [210.609][direct142-resident] | 64.970 | [422.65][direct142] | 3.944 | [680.82][direct144] | [1,407.48][direct148] |
+| Second selection | 5 → 3 | [79.436][direct143-resident] | 113.121 | [612.29][direct143] | 3.892 | [3,562.43][direct145] | [7,083.37][direct149] |
+
+The file route can hide its reads behind delivery. With the same
+`3b16ceab` build and five more file passes per direction, text took
+[324.51 ms][direct140] and [347.56 ms][direct141] to the last ID.
+The resident route took [322.81 ms][direct138] and [341.27 ms][direct139].
+In the first direction that means 4.28 GB of source or 2.48 billion
+IDs per second, with a median interval of 0.707 ms from the last
+received extent to the last ID. The independently run [file ingress][direct150]
+and [reverse ingress][direct151] measured 324.48 and 365.48 ms.
+Separate runs can give a shorter release time than ingress alone.
+They have different host load and may group extents differently at
+window boundaries. The earlier 336.80 and 348.59 ms remain in the original
+grid. Variation in load time limits the conclusions we can draw about
+small differences. The prior text load varied from [39.72 ms][direct147-resident]
+to [410.48 ms][direct136-resident] with no change to the file.
+
+The split receiver called the actual operations in order after obtaining
+each window's bytes. For [text][direct136-phases], parse, CL3 write,
+spelling and inverse took 25.14, 16.59, 107.56 and 203.62 ms. For
+[MPEG][direct154-phases] the values were 5,214.90, 1,389.88, 469.92
+and 5,706.17 ms. The [reverse text][direct137-phases],
+[WAVE][direct152-phases], [JPEG][direct153-phases],
+[LLVM][direct155-phases], [stack][direct156-phases] and
+[raw video][direct157-phases] records have the same columns.
+Rate differences on the complete forward mainly reflect what the
+receiver does with those bytes.
+
+The eight single-kind rows gave 18,432 matching source, normalized ID
+and inverse digests in the split jobs, 22,528 prefix and count matches
+at release, and 22,528 matching prefixes and returns in the continuous
+inverse jobs. The two disjoint [selections](#reading-only-requested-documents)
+added 4,096 per mode. Independent file runs added 6,144 split records
+and 10,240 releases. Every observed comparison agreed. The per-file
+receipts share each run's stem with suffix `-receipts.tsv.gz`. See
+[split][direct136-receipts.tsv.gz], [release][direct138-receipts.tsv.gz]
+and [through inverse][direct146-receipts.tsv.gz] for the exact
+measurements at each handoff.
+
+To reproduce, add `--resident "$D/send-times.tsv"` on both sides of
+the [direct invocation](#reproducing-the-measurements), with a separate
+path per invocation. The sender writes the prior load and copy ledger.
+It keeps each requested span intact regardless of completion order. The
+receiver writes the same receipts as before. For an actual live
+producer, submit the in-memory buffers themselves, as described in
+[the physical interface](../docs/metadata-dictionary-actions.md#14-physical-arrival-and-semantic-release).
 
 ## What crosses each boundary
 
@@ -1831,6 +1918,62 @@ follows from this measurement.
 [direct102-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct102-receipts.tsv.gz
 [direct86-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct86-receipts.tsv.gz
 [direct88-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct88-receipts.tsv.gz
+[direct136-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct136-resident.tsv
+[direct136]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct136.tsv
+[direct138]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct138.tsv
+[direct146]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct146.tsv
+[direct137-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct137-resident.tsv
+[direct137]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct137.tsv
+[direct139]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct139.tsv
+[direct147]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct147.tsv
+[direct152-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct152-resident.tsv
+[direct152]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct152.tsv
+[direct158]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct158.tsv
+[direct164]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct164.tsv
+[direct153-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct153-resident.tsv
+[direct153]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct153.tsv
+[direct159]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct159.tsv
+[direct165]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct165.tsv
+[direct154-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct154-resident.tsv
+[direct154]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct154.tsv
+[direct160]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct160.tsv
+[direct166]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct166.tsv
+[direct155-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct155-resident.tsv
+[direct155]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct155.tsv
+[direct161]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct161.tsv
+[direct167]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct167.tsv
+[direct156-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct156-resident.tsv
+[direct156]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct156.tsv
+[direct162]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct162.tsv
+[direct168]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct168.tsv
+[direct157-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct157-resident.tsv
+[direct157]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct157.tsv
+[direct163]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct163.tsv
+[direct169]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct169.tsv
+[direct142-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct142-resident.tsv
+[direct142]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct142.tsv
+[direct144]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct144.tsv
+[direct148]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct148.tsv
+[direct143-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct143-resident.tsv
+[direct143]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct143.tsv
+[direct145]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct145.tsv
+[direct149]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct149.tsv
+[direct140]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct140.tsv
+[direct141]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct141.tsv
+[direct150]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct150.tsv
+[direct151]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct151.tsv
+[direct147-resident]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct147-resident.tsv
+[direct136-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct136-phases.tsv
+[direct154-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct154-phases.tsv
+[direct137-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct137-phases.tsv
+[direct152-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct152-phases.tsv
+[direct153-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct153-phases.tsv
+[direct155-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct155-phases.tsv
+[direct156-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct156-phases.tsv
+[direct157-phases]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct157-phases.tsv
+[direct136-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct136-receipts.tsv.gz
+[direct138-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct138-receipts.tsv.gz
+[direct146-receipts.tsv.gz]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/direct146-receipts.tsv.gz
 [text]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/text.tsv
 [text-tapes]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/text-tapes.tsv
 [jpeg]: ../cmux-assets/main/closure-atlas/ccc/actions/documents/jpeg.tsv
