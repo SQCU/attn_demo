@@ -349,8 +349,9 @@ PYBIND11_MODULE(_reference_pieces,m) {
             const auto& a=p.frontier();
             return std::make_pair(a.table.size(),a.uncached);
         })
-        .def("actions",[](const Pieces& p,U n) {
-            return std::make_unique<Actions>(p,n,Interval{0,255},true);
+        .def("actions",[](const Pieces& p,U n,uint8_t lo,uint8_t hi) {
+            if (lo>hi) throw invalid_argument("empty byte alphabet");
+            return std::make_unique<Actions>(p,n,Interval{lo,hi},true);
         },py::keep_alive<0,1>())
         .def("field",[](const Pieces& p,Session& r){
             return std::make_unique<Actions>(p,r);

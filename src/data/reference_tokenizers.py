@@ -67,10 +67,10 @@ class LeafTokenizer:
             raise ValueError("live dictionary actions require PathPiece-L")
         return self._engine.compile_last()
 
-    def actions(self,byte_count):
-        """Canonical decision cursor for one arbitrary unmarked string of known length."""
+    def actions(self,byte_count,*,alphabet=(0,255)):
+        """A known number of unmarked bytes, each in the declared closed interval."""
         self.compile_actions()
-        return self._engine.actions(byte_count)
+        return self._engine.actions(byte_count,*alphabet)
 
     @property
     def marked(self):
