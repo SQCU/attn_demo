@@ -31,7 +31,7 @@ def messages(stream,models):
         for codec in models:
             model = codec.leaf
             ids = model.encode_text(text)
-            count,oracle = "",""
+            count,oracle = "","-"
             if model.marked:
                 count,tokens = land_message(text,"3.0" if model.method=="land" else "4.7")
                 oracle = repr(tokens)
@@ -50,7 +50,7 @@ def paths(stream):
             weights = (0.,)*len(extra)
             for trial in (weights,(-5.,-1.)) if method=="mingram" and len(extra)==2 else (weights,):
                 model = LeafTokenizer(method,atoms+extra,(-8.,)*256+trial)
-                inc = model.census([data],increases=True)[256:] if method=="pathpiece" else ""
+                inc = model.census([data],increases=True)[256:] if method=="pathpiece" else "-"
                 table.writerow((data.decode(),method,repr(extra),trial,
                                 words(model,model.encode(data)),inc))
 
