@@ -32,16 +32,24 @@ struct Pages {
     explicit Pages(U capacity):limit(capacity) {}
 
     Buffer take(id<MTLDevice> device,size_t n) {
+        // Cache buckets are physical sizes. A read still requests and
+        // exposes only the exact byte span assigned by the source.
+        const auto target=limit && n<=limit && n<=SIZE_MAX-65535 ? (n+65535)&~size_t(65535) : n;
         {
             std::lock_guard lock(mutex);
             auto best=idle.end();
+            size_t smallest=SIZE_MAX;
             for (auto p=idle.begin();p!=idle.end();++p) {
-                size_t size=[*p length];
-                if (size>=n && (best==idle.end() || [*best length]>size)) best=p;
+                const size_t size=[*p length];
+                if (size>=n && size<smallest) {
+                    best=p;
+                    smallest=size;
+                    if (size==target) break;
+                }
             }
             if (best!=idle.end()) {
                 Buffer b=*best;
-                bytes-=b.length;
+                bytes-=smallest;
                 *best=idle.back();
                 idle.pop_back();
                 ++reused;
@@ -49,9 +57,7 @@ struct Pages {
             }
             ++fresh;
         }
-        // Bucket reusable regions, never the byte extent of a view or IO.
-        size_t size=limit && n<=limit && n<=SIZE_MAX-65535 ? (n+65535)&~size_t(65535) : n;
-        return [device newBufferWithLength:size options:MTLResourceStorageModeShared];
+        return [device newBufferWithLength:target options:MTLResourceStorageModeShared];
     }
     void put(Buffer b) {
         std::lock_guard lock(mutex);
@@ -91,7 +97,12 @@ struct Slab : enclosure::ImmutableSource {
         }
     }
     py::buffer_info view() {
-        { Unlock unlocked; wait(); }
+        // read() already waited before handing out this slab. Only a
+        // still-pending submit() must give up the lock while waiting.
+        if (pending && pending.status!=MTLIOStatusComplete) {
+            Unlock unlocked;
+            wait();
+        }
         return py::buffer_info(memory.contents,1,"B",1,{bytes},{1},true);
     }
 };

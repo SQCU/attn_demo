@@ -2,7 +2,7 @@
 from array import array
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from queue import Queue, SimpleQueue
+from queue import SimpleQueue
 from threading import local
 from typing import NamedTuple
 
@@ -126,10 +126,16 @@ class _ChannelPool(ThreadPoolExecutor):
         The producer controls the window. No future or channel acquisition
         per document, and a worker never blocks on an unread file extent.
         """
-        ready = Queue(pending) if pending else SimpleQueue()
+        ready = SimpleQueue()
+        # A dequeue releases one place in the producer's window. There
+        # is no task completion ledger or join on individual documents.
+        # For an unbounded producer no receipt queue is needed.
+        taken = SimpleQueue() if pending>0 else None
         errors = deque()
         def drain(codec):
             while (item := ready.get()) is not None:
+                if taken is not None:
+                    taken.put(None)
                 # Keep draining issued items if a consumer fails. Otherwise
                 # the producer could be blocked putting a final sentinel.
                 if errors:
@@ -142,8 +148,17 @@ class _ChannelPool(ThreadPoolExecutor):
                     errors.append(error)
         active = [self.submit(drain) for _ in range(self._channels)]
         try:
-            for item in arrivals:
-                ready.put(item)
+            if taken is None:
+                for item in arrivals:
+                    ready.put(item)
+            else:
+                free = pending
+                for item in arrivals:
+                    if free:
+                        free -= 1
+                    else:
+                        taken.get()
+                    ready.put(item)
         finally:
             for _ in active:
                 ready.put(None)
