@@ -17,6 +17,16 @@ struct Savings {
 };
 
 inline bool literal_equal(const char* tape,Bytes input) {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+    while (input.size()>=16) {
+        auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(tape));
+        auto x=veorq_u8(q.val[0],vld1q_u8(reinterpret_cast<const uint8_t*>(input.data())));
+        auto m=vorrq_u8(vorrq_u8(x,q.val[1]),vorrq_u8(q.val[2],q.val[3]));
+        if (vmaxvq_u8(m)) return false;
+        input.remove_prefix(16);
+        tape+=16*sizeof(Id);
+    }
+#endif
     for (uint8_t b : input) {
         if (read_id(tape)!=b) return false;
         tape+=sizeof(Id);

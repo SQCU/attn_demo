@@ -63,6 +63,16 @@ inline Id read_id(const char* data) {
     return value;
 }
 
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+// One bit every nibble, in ID order. All three high planes participate,
+// including for out-of-range IDs that cannot be shortened to uint16.
+inline uint64_t compounds(uint8x16x4_t q) {
+    auto high=vorrq_u8(q.val[1],vorrq_u8(q.val[2],q.val[3]));
+    auto nz=vreinterpretq_u16_u8(vcgtq_u8(high,vdupq_n_u8(0)));
+    return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(nz,4)),0)&0x1111111111111111ull;
+}
+#endif
+
 // Little-endian uint32 IDs deinterleave into one byte vector and three
 // high planes. All-zero high planes certify sixteen literal expansions.
 template<bool write>

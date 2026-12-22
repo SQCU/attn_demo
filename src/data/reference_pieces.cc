@@ -178,6 +178,9 @@ class Pieces {
     bool last;
     Trie trie;
     vector<Id> length;
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+    vector<std::array<uint8_t,16>> short_words;
+#endif
     vector<uint8_t> numeric;
     bool integral_ties = true;
     std::array<uint64_t,1024> interior{};
@@ -207,6 +210,13 @@ public:
             }
         }
         if (last && trie.limit>16) throw invalid_argument("PathPiece width exceeds 16");
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+        if (trie.limit<=16 && words.size()<=UINT16_MAX) {
+            short_words.resize(words.size()-256);
+            for (size_t i=256;i<words.size();++i)
+                std::memcpy(short_words[i-256].data(),words[i].data(),length[i]);
+        }
+#endif
     }
 
     const LastMachine& frontier() const {
@@ -327,22 +337,50 @@ public:
 
     size_t expanded_length(Bytes ids) const {
         size_t n=ids.size()/sizeof(Id);
-        for (size_t i=0; i<ids.size();) {
-            size_t stop=std::min(ids.size(),i+16*sizeof(Id));
-            if (stop-i==16*sizeof(Id) && literal_group<false>(ids.data()+i,nullptr)) {
-                i=stop;
-                continue;
-            }
-            for (;i<stop;i+=sizeof(Id)) {
-                Id k=read_id(ids.data()+i);
-                if (k>=length.size()) throw invalid_argument("unknown piece ID");
-                n+=length[k]-1;
+        auto pay=[&](size_t i) {
+            Id k=read_id(ids.data()+i);
+            if (k>=length.size()) throw invalid_argument("unknown piece ID");
+            n+=length[k]-1;
+        };
+        size_t i=0;
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+        for (;i+16*sizeof(Id)<=ids.size();i+=16*sizeof(Id)) {
+            auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()+i));
+            for (auto m=compounds(q);m;m&=m-1) {
+                // Each nibble covers four bytes, exactly one uint32 ID.
+                pay(i+std::countr_zero(m));
             }
         }
+#endif
+        for (;i<ids.size();i+=sizeof(Id)) pay(i);
         return n;
     }
 
     void expand(char* dst, Bytes ids) const {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+        if (!short_words.empty()) {
+            static constexpr uint8_t order[32]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
+                                               16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31};
+            // Each following ID guarantees at least one private output
+            // byte. Only make full SIMD stores when this job owns the
+            // next 15 bytes too. The final fragment writes exact widths.
+            while (ids.size()>=31*sizeof(Id)) {
+                auto q=vld4q_u8(reinterpret_cast<const uint8_t*>(ids.data()));
+                auto out=reinterpret_cast<uint8_t*>(dst);
+                vst1q_u8(out,q.val[0]);
+                for (auto m=compounds(q);m;m&=m-1) {
+                    unsigned i=std::countr_zero(m);
+                    Id k=read_id(ids.data()+i);
+                    unsigned j=i/sizeof(Id);
+                    vst1q_u8(out+j,vld1q_u8(short_words[k-256].data()));
+                    out+=length[k]-1;
+                    if (j<15) vst1q_u8(out+j+1,vqtbl1q_u8(q.val[0],vld1q_u8(order+j+1)));
+                }
+                dst=reinterpret_cast<char*>(out+16);
+                ids.remove_prefix(16*sizeof(Id));
+            }
+        }
+#endif
         for (size_t i=0; i<ids.size();) {
             size_t stop=std::min(ids.size(),i+16*sizeof(Id));
             if (stop-i==16*sizeof(Id) && literal_group<true>(ids.data()+i,dst)) {
