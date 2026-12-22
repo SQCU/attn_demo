@@ -199,6 +199,9 @@ vector<Scenario> scenarios(const path& file) {
     rows(file,[&](Row& r) {
         Model m{val(r,"parameters"),val(r,"active"),val(r,"peak_tflops"),val(r,"utilization"),
                 stoull(r.at("length")),stoull(r.at("iterations")),val(r,"batch_scale")};
+        if (!m.length || !m.iterations || !(m.projected()>0) || !(m.targets_s(6)>0)
+            || !isfinite(m.projected()) || !isfinite(m.targets_s(6)))
+            throw invalid_argument("need a positive batch, context, horizon and throughput in "+r.at("name"));
         result.push_back({r.at("name"),m,stoi(r.at("deadlines"))!=0});
     });
     return result;
@@ -469,11 +472,11 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
 }
 
 // An offline atlas opened with file:// cannot fetch its own TSV files.
-// Carry the two original tables verbatim so the viewer has no second
+// Carry the original tables verbatim so the viewer has no second
 // implementation of the planner or dependency on a local server.
 void atlas() {
     ofstream out("summary/curves.js");
-    for (string table:{"capacity","deadlines"}) {
+    for (string table:{"capacity","deadlines","updates"}) {
         istringstream in(read("summary/"+table+".tsv"));
         out<<"const ccc_"<<table<<" = [\n";
         for (string line;getline(in,line);) out<<quoted(line)<<",\n";

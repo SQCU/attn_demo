@@ -248,10 +248,14 @@ int main(int argc,char** argv) try {
     ccc::FileSet files{argv[1],argv[2],argv[3]};
     unsigned lanes=std::stoul(argv[6]),depth=std::stoul(argv[7]),trials=std::stoul(argv[11]);
     unsigned length=std::stoul(argv[8]),warm=std::stoul(argv[9]),count=std::stoul(argv[10]);
+    if (!length || !count) throw std::invalid_argument("empty context or header period");
     std::vector<size_t> widths;
     bool trace=argc==13 && std::string_view(argv[12])=="--arrivals";
     ccc::Count budget=argc==14 && std::string_view(argv[12])=="--deliver" ? std::stoull(argv[13]) : 0;
-    if (!trace && !budget) for (int i=12;i<argc;++i) widths.push_back(std::stoul(argv[i]));
+    if (!trace && !budget) for (int i=12;i<argc;++i) {
+        if (auto width=std::stoul(argv[i])) widths.push_back(width);
+        else throw std::invalid_argument("empty request");
+    }
     auto begin=ccc::clock_ns();
     ccc::Service pool({files},argv[4],lanes,depth,trials>0 && !trace && !budget);
     std::cout<<files.kind<<" start_ns "<<ccc::clock_ns()-begin<<" vocabulary "<<pool.vocabulary()<<std::endl;
