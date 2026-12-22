@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CL3 · One byte at a time</title>
+<link rel="stylesheet" href="read.css">
+</head>
+<body>
+<header><strong>Closure atlas <small>CL3</small></strong><nav>
+  <a href="witnesses.tsv">Byte ledger ↗</a>
+  <a href="../bytes/index.html">CL2 archive ↗</a>
+</nav></header>
+<main>
+  <h1>One byte at a time</h1>
+  <p>Seven ports, three levels. The left reader receives placement and values at each level.
+  The right reader receives all placements before any values. Move both readers by the same number of body bytes.</p>
+  <div class="controls">
+    <div class="between">
+      <label for="record">Observation</label>
+      <select id="record">
+        <option value="presence-31">Presence · left pair</option>
+        <option value="presence-55">Presence · shifted pair</option>
+        <option value="measured-214">Measured zero and +1</option>
+        <option value="implicit">Instructions · implicit PCs</option>
+        <option value="shuffled">Instructions · shuffled PCs</option>
+      </select>
+    </div>
+    <div class="seek">
+      <button id="back" aria-label="Undo one byte">−</button>
+      <input type="range" min="0" max="5" value="2" id="pos" aria-label="Body bytes received">
+      <button id="advance" aria-label="Take one byte">+</button>
+      <output for="pos" id="counter"></output>
+    </div>
+    <div class="between" id="jumps"><span>Jump to a staged cut</span><div id="levels"></div></div>
+  </div>
+  <div class="legend">
+    <span><b class="held">?</b> Group pending</span>
+    <span><b class="empty">·</b> Absent</span>
+    <span><b class="placed">◇</b> Value pending</span>
+    <span><b class="value">0</b> Value committed</span>
+  </div>
+  <section id="compare" aria-live="polite"></section>
+  <p id="tip"></p>
+  <details>
+    <summary>How to read a cut</summary>
+    <p>Both start just after their own public header, which includes a different schedule tag.
+    The byte strip shows the full reference body. Faded digits have yet to arrive.
+    Click a digit to stop just after it. The grid shows what the native placement and value APIs publish.
+    A partly received support can already constrain a group marked <code>?</code>.</p>
+    <p>Numbers in cells are decimal. Bytes and next-byte ranges are hexadecimal. The last three bytes include the end of the header when necessary.
+    A silent value is already determined by the declared alphabet and placement. It advances the enclosure without appending a digit.</p>
+    <p>Each position is a <a href="prefixes.js">recorded native reader state</a>.
+    The page only selects rows. <a href="../../../../docs/metadata-file-tokenizer.md">Read the grammar ↗</a></p>
+  </details>
+  <h2>What a complete level reveals</h2>
+  <p>For presence alone, vary all seven ports independently. At a level boundary count distinct visible views and distinct byte prefixes. Every staged view has one prefix, and every staged prefix has one view.</p>
+  <table>
+    <thead><tr><th>Level</th><th>Views</th><th>Staged prefixes</th><th>Whole prefixes</th></tr></thead>
+    <tbody>
+      <tr><th>0</th><td>2</td><td>2</td><td>128</td></tr>
+      <tr><th>1</th><td>8</td><td>8</td><td>128</td></tr>
+      <tr><th>2</th><td>128</td><td>128</td><td>128</td></tr>
+    </tbody>
+  </table>
+  <p>The whole-support reader can project the outer view, but the received bytes also distinguish fine placements. Its first complete level already separates all 128 cases.</p>
+  <nav>
+    <a href="partitions.tsv">Cut classes ↗</a><a href="residuals.tsv">All live choices ↗</a>
+    <a href="metadata.tsv">Header edits ↗</a><a href="locality.tsv">Locality ↗</a>
+    <a href="../../../../reports/2026-12-21-cl3.md">Validation report ↗</a>
+  </nav>
+</main>
+<template id="pane">
+  <article>
+    <div class="between"><h2></h2><a download>Save .cl ↓</a></div>
+    <div class="bytes"></div>
+    <div class="caption"></div>
+    <div class="cells"></div>
+    <dl>
+      <dt>Next field</dt><dd class="next"></dd>
+      <dt>Live bytes</dt><dd class="choices"></dd>
+      <dt>Last three</dt><dd class="serial"></dd>
+      <dt>Silent values</dt><dd class="silent"></dd>
+    </dl>
+  </article>
+</template>
+<script src="prefixes.js"></script>
+<script src="read.js"></script>
+</body>
+</html>
