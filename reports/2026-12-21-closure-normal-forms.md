@@ -229,9 +229,16 @@ staged support           01 | 02 | 02 00 01  01 | 02 | 02 01 01
 The whole support reveals which pair was chosen before the first value
 cut. The two staged bodies agree through `01 02` and the next count.
 Keeping only the first two stages now removes the distinction itself.
+In a uniform draw between these two alternatives the first whole-support
+cut reveals one bit about the final placement. The staged cut through
+level 1 reveals zero bits about it. This follows from the two partitions
+without a fitted probability model.
 
 [Stages](../formal/closure/Stages.lean) proves concatenation, exact
 disclosure and both concrete inverses for this public schedule.
+`moved_ports` derives the four strings above. `moved_disclosure` proves
+the two directions of the cut criterion for the staged pair and refutes
+the criterion for the whole-support pair.
 The presence body ends its stages after 1, 2 and 5 bytes. The signed
 body ends them after 2, 5 and 10 bytes. These counts exclude headers.
 The existing CL2 `Part` publications with headers already demonstrate
@@ -253,7 +260,7 @@ shared context to match.
 The result is canonical relative to the public question order, disclosure
 schedule and surviving digit labels. It establishes no global optimum over
 other code trees. The [Lean 4.34.0 build](../cmux-assets/main/closure-atlas/laws/normal-forms.txt)
-at `274516a8` on M6v8 checks the original 40 dependency entries and 39
+at `6685a7cb` on M6v8 checks the original 40 dependency entries and 41
 additional ones. Run `sh formal/closure/build.sh` to reproduce the audit.
 Only `propext`, `Classical.choice` and `Quot.sound` occur. The proofs
 concern the mathematical reader and writer. They do not certify a native

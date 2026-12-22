@@ -1,4 +1,4 @@
-Revision 274516a8c1571ecddede1c95b4fac6a213cdd7e0
+Revision 6685a7cb3db39636f5fd8b6eff8d9cfc93063845
 M6v8
 Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)
 Wire
@@ -104,3 +104,5 @@ Residual
 'Closure.Normal.instruction_cuts' depends on axioms: [propext, Quot.sound]
 'Closure.Normal.presence_fiber' depends on axioms: [propext, Classical.choice, Quot.sound]
 'Closure.Normal.staged_program' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Normal.moved_ports' depends on axioms: [propext, Quot.sound]
+'Closure.Normal.moved_disclosure' depends on axioms: [propext, Quot.sound]
