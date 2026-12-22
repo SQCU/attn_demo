@@ -75,19 +75,20 @@ variable {L : Type} {p : Program L} {xs ys : List (Fact L)} {a b : List Part}
 
 /-- A residual reader of an ordinary productive byte dialogue recovers
 all facts, leaving an arbitrary further ID stream untouched in expansion. -/
-theorem lift_read (h : Normal.Live p) (e : Emits p xs (wire a))
+theorem lift_read (h : Closure.Live p) (e : Emits p xs (wire a))
     {suffix : List (Fin V)} {r : Tape} :
     reads p (expandTape d.word (ids d a ++ suffix)) ys r ↔
       xs = ys ∧ expandTape d.word suffix = r := by
   rw [expandTape,List.flatMap_append]
   have w := undo d a
+  unfold expandTape at w
   rw [w]
   exact reversal h e
 
 /-- A publication cannot finish in the middle of another canonical
 publication in the same environment. Even the empty expansion has a
 unique spelling. No transport extent is required by the ID dialogue. -/
-theorem separate (h : Normal.Live p) (x : Emits p xs (wire a)) (y : Emits p ys (wire b))
+theorem separate (h : Closure.Live p) (x : Emits p xs (wire a)) (y : Emits p ys (wire b))
     {tail : List (Fin V)} (join : ids d a ++ tail = ids d b) :
     xs = ys ∧ tail = [] := by
   have r : reads p (expandTape d.word (ids d a ++ tail)) ys [] := by
@@ -114,7 +115,9 @@ theorem pushes {S : Type} (step : S → Nat → S) (s : S) (t : List (Fin V)) :
   induction t generalizing s with
   | nil => rfl
   | cons i t ih =>
-    rw [List.foldl_cons,ih,expandTape,List.flatMap_cons,List.foldl_append]
+    rw [List.foldl_cons,ih]
+    unfold expandTape
+    rw [List.flatMap_cons,List.foldl_append]
     rfl
 
 theorem resume {S : Type} (step : S → Nat → S) (initial : S)
@@ -143,13 +146,13 @@ theorem reachable {legal : List Part → Prop} (ok : legal a)
   | nil => trivial
   | cons i rest ih =>
     have split : ids d a = left ++ [i] ++ rest := by simpa using cut
-    exact ⟨covers left i ⟨a,ok,rest,split⟩,ih split⟩
+    exact ⟨covers left i ⟨a,ok,rest,split.symm⟩,ih split⟩
 
 theorem witness {legal : List Part → Prop} {u : List (Fin V)} {i : Fin V}
     (live : admits d legal u i) :
     ∃ b rest, legal b ∧ ids d b = u ++ [i] ++ rest ∧
       follows (admits d legal) (u ++ [i]) rest := by
   obtain ⟨b,ok,rest,cut⟩ := live
-  exact ⟨b,rest,ok,cut,reachable d ok (fun _ _ h => h) cut⟩
+  exact ⟨b,rest,ok,cut.symm,reachable d ok (fun _ _ h => h) cut.symm⟩
 
 end Closure.ID
