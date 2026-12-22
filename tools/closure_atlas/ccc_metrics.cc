@@ -379,6 +379,46 @@ void deliveries(Curves& curves) {
     }
 }
 
+// A longer read can serve consecutive contexts with one shared boundary ID.
+// Keep the measured rate independent of any particular model scenario.
+void reads() {
+    auto out=output("reads","kind\ttargets_per_read\tdocuments\tinput_bytes\tuseful_targets"
+        "\tsame_tapes\tmatched_windows\ttrials\tmatched_passes\tmean_seconds\tMB_s"
+        "\ttargets_s\tmin_targets_s\tmax_targets_s\tbytes_per_target");
+    for (auto& k:media) {
+        map<string,Row> reference;
+        rows("native/"+k+"-native.tsv.gz",[&](Row r){reference[r.at("file")]=r;});
+        for (size_t n:{length,2*length,3*length}) {
+            auto root=n==length?"ordered/"+k:"reads/"+to_string(n)+"/"+k;
+            if (!exists(root+"-service.tsv.gz")) continue;
+            auto data=read((n==length?"native/"+k:root)+".windows.gz");
+            auto expected=ccc::digest(data.data(),data.size());
+            size_t docs=0,same=0,windows=0,passes=0;
+            uint64_t bytes=0;
+            rows(root+"-native.tsv.gz",[&](Row& r){
+                auto& ref=reference.at(r.at("file"));
+                same+=ref.at("tape_sha256")==r.at("tape_sha256")
+                    && ref.at("source_sha256")==r.at("source_sha256") && ref.at("ids")==r.at("ids");
+                auto block=string_view(data).substr(docs*stride(n)*sizeof(Word),stride(n)*sizeof(Word));
+                windows+=r.at("window_sha256")==ccc::digest(block.data(),block.size());
+                bytes+=stoull(r.at("bytes"));
+                ++docs;
+            });
+            Series durations;
+            rows(root+"-service.tsv.gz",[&](Row& r){
+                if (r.at("route")!="sample") return;
+                durations.push_back(val(r,"wall_ns")*1e-9);
+                passes+=r.at("batch_sha256")==expected && stoull(r.at("targets"))==docs*n;
+            });
+            Supply s{bytes,docs*n,mean(durations)};
+            out<<k<<'\t'<<n<<'\t'<<docs<<'\t'<<bytes<<'\t'<<s.targets<<'\t'<<same<<'\t'
+               <<windows<<'\t'<<durations.size()<<'\t'<<passes<<'\t'<<s.seconds<<'\t'
+               <<s.bytes_s()*1e-6<<'\t'<<s.targets_s()<<'\t'<<s.targets/quantile(durations,1.)
+               <<'\t'<<s.targets/quantile(durations,0.)<<'\t'<<s.bytes_per_target()<<'\n';
+        }
+    }
+}
+
 void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,double>& weights={}) {
     const vector<pair<string,double>> phases{{"train",6.},{"prefill",2.},{"backward",4.}};
     map<pair<string,string>,Mixture> mix;
@@ -430,7 +470,7 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
                 if (mode=="drain" && phase!="backward") {
                     // Bound partial reuse with the measured cost of actually
                     // consuming the entire tape, including the final residue.
-                    for (uint64_t w:{1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192}) {
+                    for (uint64_t w:{1,2,3,4,8,16,32,64,128,256,512,1024,2048,4096,8192}) {
                         auto count=trial.front().available(w*m.length);
                         Supply limited{service.bytes,count,service.seconds};
                         auto r=evaluate(m,limited,cost);
@@ -476,7 +516,7 @@ void predict(const vector<Scenario>& jobs,const Curves& curves,const map<string,
 // implementation of the planner or dependency on a local server.
 void atlas() {
     ofstream out("summary/curves.js");
-    for (string table:{"capacity","deadlines","updates"}) {
+    for (string table:{"capacity","deadlines","updates","reads"}) {
         istringstream in(read("summary/"+table+".tsv"));
         out<<"const ccc_"<<table<<" = [\n";
         for (string line;getline(in,line);) out<<quoted(line)<<",\n";
@@ -508,6 +548,7 @@ int main(int argc,char** argv) try {
     arrival_diagnostics();
     auto curves=traces();
     deliveries(curves);
+    reads();
     predict(jobs,curves);
     atlas();
 } catch (const exception& e) {
