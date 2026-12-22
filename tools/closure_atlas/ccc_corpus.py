@@ -10,7 +10,7 @@ from struct import pack_into
 from subprocess import run
 import sys
 
-from .subjects import WIDTH, HEIGHT, PCM, RGB, FRAMES, SCENES
+from .subjects import WIDTH, HEIGHT, PCM, RGB, FRAMES, SCENES, HZ, FPS
 
 
 def readings(atlas,name):
@@ -39,13 +39,22 @@ def audio(args):
 
 
 def movies(args):
-    # Segment at random-access pictures. Re-mux three clips per document.
-    # No re-encoding of either video or audio in the corpus builder.
+    # Render the ten original performances once. Closed GOPs and a declared
+    # VBV make the short clips independently usable by a program-stream muxer.
+    # Re-mux three clips per document, keeping their coded operands intact.
     clips = []
-    for j,src in enumerate(readings(args.atlas,"full.mpg")):
+    rgb = args.output/"scene.rgb"
+    pcm = args.output/"scene.s16"
+    for j in range(len(SCENES)):
+        run([args.scene,str(j+1),"0",str(FRAMES),rgb,pcm],check=True)
         pattern = f"segment{j}-"
-        run([args.ffmpeg,"-nostdin","-loglevel","error","-y","-i",src,
-             "-map","0:v","-map","0:a","-c","copy","-f","segment",
+        run([args.ffmpeg,"-nostdin","-loglevel","error","-y",
+             "-f","rawvideo","-pix_fmt","rgb24","-s",f"{WIDTH}x{HEIGHT}",
+             "-framerate",str(FPS),"-i",rgb,"-f","s16le","-ar",str(HZ),"-ac","2","-i",pcm,
+             "-map","0:v","-map","1:a","-c:v","mpeg2video","-pix_fmt","yuv420p",
+             "-q:v","2","-g","12","-bf","0","-sc_threshold","1000000000","-flags:v","+cgop",
+             "-threads:v","3","-maxrate:v","36M","-bufsize:v","4M","-c:a","mp2","-b:a","256k",
+             "-f","segment","-segment_format_options","muxrate=48000000",
              "-segment_time","0.96","-segment_format","vob","-reset_timestamps","1",
              args.output/(pattern+"%02d.mpg")],check=True)
         clips.extend(sorted(args.output.glob(pattern+"*.mpg")))
@@ -58,7 +67,7 @@ def movies(args):
             f"file 'file:{p.resolve()}'\n" for p in parts)
         run([args.ffmpeg,"-nostdin","-loglevel","error","-y","-f","concat",
              "-protocol_whitelist","file,pipe","-safe","0","-i","pipe:0",
-             "-map","0:v","-map","0:a","-c","copy","-f","vob",path],
+             "-map","0:v","-map","0:a","-c","copy","-muxrate","48M","-f","vob",path],
             input=playlist.encode(),check=True)
         return [p.stem for p in parts]
     return render
