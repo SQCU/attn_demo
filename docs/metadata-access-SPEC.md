@@ -258,3 +258,9 @@ measurements and conditional results independently.
 > i'm pretty sure the higher utilization approach is better at some dataset size and parallelizaiton of how many items are tokenized at once
 
 > avoid serialization even for hte idea of 'fair comparison'; the goal for the tokenizer isn't plausibly to be run as slowly as possible given the hardware substrate's highest performing kernel or some strange property like that, instead of minimizing ttft and time to decode tokens back to bytestreams used by conventional nontokenized dtypes
+
+## Q32 · Scale of a latency observation
+
+22 December 2026, Pacific time · [Document queues](metadata-dictionary-actions.md#11-document-queues)
+
+> instead of trying to measure tiny profiles that mostly measure import time try to measure latency at the thousand documents in/out scale, e.g. never measure less than 1mb of tokenization or detokenization

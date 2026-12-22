@@ -705,3 +705,36 @@ width. This coalesces memory operations without adding a site. For sparse
 export, seek the first occupied rank once and copy only the entries in
 that run. In particular an arbitrarily large gap in rank space costs no
 loop through its individual coordinates.
+
+## 11. Document queues
+
+The measurement unit here is a warm queue of at least 1,024 documents.
+Use at least a MiB of physical source per document as well. Supply
+independent documents immediately. In each request the source declaration
+can be observed before the rest of the ID tape. Keep it as a view of the
+prefix when a consumer needs one complete ID buffer. Offer that buffer
+directly to the inverse when ready. Different requests can be at any
+of those stages at the same time. The inverse receives the dictionary
+and IDs alone. Compare the recovered physical bytes to the input after
+the return. The entire corpus need never fit in RAM as tokens.
+
+For document $i$ let $s_i$ be the time its source bytes are available
+to a worker, $h_i$ its first published declaration, $b_i$ its complete
+ID tape and $e_i$ its ordinary output bytes. The individual service
+intervals are $h_i-s_i$, $b_i-s_i$ and $e_i-b_i$. Report their
+distributions over the full workload. With common starting time $t_0$,
+report the actual first answer, first MiB delivered, completion quantiles
+and final drain. Time to the first MiB is the first event time such that
+the cumulative delivered bytes reach $2^{20}$. Count each ID exactly
+once, even when the complete tape also contains the early declaration.
+ID storage bytes, physical source bytes and occupied token counts use
+different units. Include I/O and scheduling in the queue stopwatch,
+isolating the parser, transform and reader service intervals from file
+acquisition. Initialization and the warmup are outside the stopwatch.
+
+Let $S_i=[s_i,b_i)$, $D_i=[b_i,e_i)$. Overlap is measured by the
+length of the intersection of their **unions** across documents.
+The integrals of the two instantaneous active request counts instead
+give $\sum_i|S_i|$ and $\sum_i|D_i|$. Neither sum is elapsed time.
+This distinction matters when many decoded documents are already
+available before the last input has been tokenized.
