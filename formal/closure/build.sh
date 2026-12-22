@@ -17,7 +17,7 @@ export LEAN_PATH="$work"
 for module in Wire Support Positions Views Dialogue Section Body Metadata Stream \
               Publication Read Recorded Reader Scalars Receiver Envelope Inverse \
               NormalForm CountScope NextDigit ReducedRecords Stages Branches Residual Bounded Composition Cuts \
-              Dictionary Bindings Actions
+              Dictionary Bindings Actions Reachability
 do
     "$lean" -j1 -DwarningAsError=true -o "$work/$module.olean" "$module.lean"
     printf '%s\n' "$module"
