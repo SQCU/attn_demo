@@ -19,6 +19,53 @@ def table(name, entries):
     print("];")
 
 
+# Acquisition, the three isolated operations and the overlapped forward
+# are separate experiments. Never infer one by subtracting two others.
+PHASES = (
+    ("text", "inkParse", "inkReady", "inkThrough", "direct61", "direct53"),
+    ("jpeg", "syntax", "encode", "pipe", "direct64", "direct56"),
+    ("mpeg", "syntax", "encode", "pipe", "direct65", "direct57"),
+    ("wav", "syntax", "encode", "pipe", "direct63", "direct55"),
+    ("video", "fieldAvParse", "fieldAvReady", "fieldAvThrough", "direct68", "direct60"),
+    ("llvm-bc", "fieldModParse", "fieldModReady", "fieldModThrough", "direct66", "direct58"),
+    ("stack", "fieldStkParse", "fieldStkReady", "fieldStkThrough", "direct67", "direct59"),
+)
+QUEUES = {
+    "stream": ("queueText","queueMedia","stackFeed","queueLLVM","queueFilm"),
+    "files": ("bulk6","bulk7","stackPair","llvmFinal","videoFinal"),
+    "earlier": ("bulk4","bulk5","stackRef","llvmRef","videoRef"),
+}
+
+
+def phase_rows(folder):
+    directory = folder/"documents"
+    yield ("kind","experiment","run","phase","samples","ms","cpu","first","ready","windows","plan")
+    for kind,split,ready,through,forward,roundtrip in PHASES:
+        for experiment,run in (("split",split),("ready",ready),("through",through)):
+            phases = defaultdict(list)
+            for r in rows(directory,run):
+                if r["kind"]==kind:
+                    phases[r["phase"]].append(r)
+            for phase,data in phases.items():
+                def duration(k):
+                    return round(median(int(r[k]) for r in data)/1e6,6)
+                cores = median(int(r["cpu_ns"])/int(r["wall_ns"]) for r in data)
+                yield (kind,experiment,run,phase,len(data),duration("wall_ns"),round(cores,4),
+                       duration("first_ns"),duration("first_done_ns"),int(data[0]["batches"]),data[0]["plan"])
+        for phase,run in (("forward",forward),("round",roundtrip)):
+            # A trial can have several retention windows. Count receiver
+            # time once per window and keep the first observation only.
+            trials = defaultdict(list)
+            for r in rows(directory,run):
+                if r["role"]=="receive":
+                    trials[r["trial"]].append(r)
+            sums = [(sum(int(r["wall_ns"]) for r in group),sum(int(r["cpu_ns"]) for r in group),
+                     int(group[0]["first_ns"]),len(group)) for group in trials.values()]
+            yield (kind,"mesh",run,phase,len(sums),round(median(t for t,*_ in sums)/1e6,6),
+                   round(median(c/t for t,c,_,_ in sums),4),round(median(a for _,_,a,_ in sums)/1e6,6),
+                   0,sums[0][-1],trials["0"][0]["plan"])
+
+
 def choices(folder):
     for r in rows(folder,"signs2"):
         if r["domain"]=="CL3":
@@ -41,13 +88,10 @@ def values(row):
 
 
 def describe(key,group):
-    # The unit of replication is a machine. Percentiles are within one
-    # complete queue. Never treat the concatenation as a new faster node.
-    machines = defaultdict(list)
-    for r in group:
-        machines[r["machine"]].append(values(r))
-    per_node = [tuple(map(median,zip(*v))) for v in machines.values()]
-    estimates = tuple(round(median(series),6) for series in zip(*per_node))
+    # Each trial processes the entire corpus on one machine. Compute
+    # percentiles within each queue, then pool trials like the report.
+    machines = {r["machine"] for r in group}
+    estimates = tuple(round(median(series),6) for series in zip(*map(values,group)))
     nearest = min(group,key=lambda r:abs(values(r)[0]-estimates[0]))
     docs = sum(int(r["docs"]) for r in group)
     changes = sum(int(r["docs"])-int(r["headers"])+int(r["docs"])-int(r["exact"]) for r in group)
@@ -78,7 +122,10 @@ def report(folder,runs):
                 if k in samples:
                     times[samples[k]].append((r["file"],*(round(int(r[name])/1e6,4)
                          for name in ("start","first","tape","done"))))
-    headings = LABELS+METRICS+["example_machine","example_trial"]
+    headings = LABELS+METRICS+["example_machine","example_trial","route"]
+    for i,r in enumerate(results):
+        route = next((k for k,runs in QUEUES.items() if r[0] in runs),r[0])
+        results[i] = (*r,route)
     return headings,results,[(key,*item) for key in sorted(times)
                              for item in sorted(times[key],key=lambda r:r[1])[:12]]
 
@@ -86,15 +133,21 @@ def report(folder,runs):
 if __name__=="__main__":
     cli = ArgumentParser(description=__doc__)
     cli.add_argument("folder",type=Path)
-    cli.add_argument("--runs",nargs="+",default=("bulk4","bulk5"))
+    cli.add_argument("--runs",nargs="+",default=[r for names in QUEUES.values() for r in names])
     cli.add_argument("--tsv",type=Path)
+    cli.add_argument("--phases",type=Path)
     args = cli.parse_args()
+    phases = list(phase_rows(args.folder))
     columns,results,spans = report(args.folder,args.runs)
     if args.tsv:
         with args.tsv.open("w",encoding="utf-8") as f:
             out = writer(f,delimiter="\t",lineterminator="\n")
             out.writerow(columns)
             out.writerows(results)
+    if args.phases:
+        with args.phases.open("w",encoding="utf-8") as f:
+            writer(f,delimiter="\t",lineterminator="\n").writerows(phases)
+    table("clocks",phases)
     table("measurements",[columns,*results])
     table("deliveries",spans)
     table("choices",choices(args.folder))

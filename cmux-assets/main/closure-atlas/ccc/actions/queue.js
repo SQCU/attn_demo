@@ -46,15 +46,68 @@
     timeline(r)
   }
 
+  const timings = clocks.slice(1).map(cells =>
+    Object.fromEntries(cells.map((v, j) => [clocks[0][j], v])))
+  const sections = [
+    ['One operation at a time', [
+      ['split:mtlio','Load for separate operations'],
+      ['ready:mtlio','Load for resident forward'],
+      ['split:parse','Parse source'],
+      ['split:canonical','Write canonical bytes'],
+      ['split:spell','Spell dictionary IDs']
+    ]],
+    ['Whole local operations', [
+      ['ready:forward','Resident bytes → IDs'],
+      ['through:stream','Metal reads → IDs'],
+      ['ready:inverse','IDs → source bytes']
+    ]],
+    ['Two Macs over Mesh RDMA', [
+      ['mesh:forward','Remote reads → IDs'],
+      ['mesh:round','Remote round trip']
+    ]]
+  ]
+  function phases(source) {
+    const local = new Map(timings.filter(t => t.kind === source.kind)
+      .map(t => [t.experiment + ':' + t.phase, t]))
+    const unit = find('unit').value
+    const value = t => unit === 'rate' ? source.physical / (t.ms * 1e6) : t[unit]
+    const display = t => unit === 'ms' ? ms(t.ms) + ' ms'
+      : unit === 'cpu' ? num(t.cpu, 2) + ' cores' : num(value(t), 3) + ' GB/s'
+    const max = unit === 'cpu' ? 12 : Math.max(...sections.flatMap(([,group]) =>
+      group.map(([key]) => value(local.get(key)))))
+    find('clocks').innerHTML = sections.map(([title,group]) => {
+      const bars = group.map(([key,label]) => {
+        const t = local.get(key)
+        return `<div class="clock"><a href="documents/${t.run}.tsv">${label}</a>`
+          + ruler(value(t) / max * 100, display(t), key.startsWith('mesh:') ? 'mesh' : '')
+          + `<span class="replicas">${t.samples} runs</span></div>`
+      })
+      return `<h3>${title}</h3>` + bars.join('')
+    }).join('')
+    const r = local.get('ready:forward')
+    const s = local.get('through:stream')
+    const f = local.get('mesh:forward')
+    find('phaseNote').textContent = `The first declaration and complete tape arrived at ${ms(r.first)} and ${ms(r.ready)} ms from memory, ${ms(s.first)} and ${ms(s.ready)} ms with Metal reads. The remote forward used ${f.windows} window${f.windows === 1 ? '' : 's'} and delivered its first declaration at ${ms(f.first)} ms. Each row links to the individual runs.`
+  }
+
   function show() {
     const metric = find('metric').value
-    const group = rows.filter(r => r.kind === find('source').value).sort((a, b) => a[metric] - b[metric])
+    const group = rows.filter(r => r.kind === find('source').value && r.route === find('route').value).sort((a, b) => a[metric] - b[metric])
     const first = group[0]
     const max = group[group.length - 1][metric]
     const jobs = group.reduce((n, r) => n+r.returned, 0)
     const changes = group.reduce((n, r) => n+r.changed, 0)
     find('corpus').textContent =
-      `${num(first.physical / 2**30, 2)} GiB → ${num(first.ids / 1e9, 3)} billion ${first.width * 8}-bit IDs per queue · ${num(changes)} discrepancies in ${num(jobs)} round trips`
+      `${num(first.physical / 1e9, 3)} GB → ${num(first.ids / 1e9, 3)} billion ${first.width * 8}-bit IDs per queue`
+    phases(first)
+    find('deliveries').textContent =
+      `${num(changes)} discrepancies in ${num(jobs)} round trips across ${group.length} measured schedule${group.length === 1 ? '' : 's'}.`
+    const range = key => {
+      const counts = group.map(r => r[key])
+      return Math.min(...counts) === Math.max(...counts) ? counts[0] : Math.min(...counts) + '–' + Math.max(...counts)
+    }
+    find('scheduleNote').textContent =
+      `Medians over ${range('trials')} runs per schedule on ${range('machines')} Macs. Each run processes all 1,024 files on one Mac. Choose a row for request times.`
     find('primary').textContent = find('metric').selectedOptions[0].label
     find('routes').replaceChildren(...group.map(r => {
       const button = document.createElement('button')
@@ -96,7 +149,7 @@
   count.value = '3'
   count.onchange = populate
   first.onchange = spell
-  for (const key of ['source', 'metric']) {
+  for (const key of ['source', 'metric', 'route', 'unit']) {
     const menu = find(key)
     if (Array.from(menu.options).some(o => o.value === query.get(key))) menu.value = query.get(key)
     menu.onchange = show
