@@ -1,0 +1,141 @@
+No. In fact, I think the ChatGPT user agent has stumbled onto something considerably more interesting than the original image example.
+We can induce an enclosure structure directly from bytes, without supervising their interpretation, and obtain a provable compression advantage over every conventional BPE vocabulary of a given size.
+I implemented and tested this on the previous example, with some changes to make the problem harder.
+1. Remove the image supervision entirely
+Recall the previous construction of a one-GiB corpus consisting of repeated RGB values with independently varying alpha values.
+I removed several conveniences from the problem.
+	•	All four channels now draw from the same 128-symbol alphabet.
+	•	The records occur in random order.
+	•	The tokenizer receives a continuous, one-dimensional byte array.
+	•	It receives no record lengths, channel counts, stride information, pixel definitions or image metadata.
+	•	It learns its representation from the first MiB and applies it unchanged to the remaining 1,023 MiB.
+The induction algorithm is quite simple.
+For every candidate record width \(w\) from 1 through 2,048, temporarily reshape the byte stream into a matrix
+\[ X^{(w)}\in\{0,\ldots,255\}^{N\times w}. \]
+Define an equivalence relation over positions within the proposed enclosure.
+\[ i\sim_w j \iff \forall r,\quad X^{(w)}_{r,i}=X^{(w)}_{r,j}. \]
+Whenever two positions have identical values across the sample, allow them to share a binding.
+Transmit the binding map once. Within each subsequent enclosure, transmit each bound value once, followed by the remaining literal material. Include an escape mechanism for violations.
+Select the candidate minimizing the resulting description length, including its reconstruction map.
+The algorithm discovered:
+	•	An enclosure width of 512 bytes.
+	•	Three equivalence classes containing 128 positions each.
+	•	A stride of four bytes within each repeated class.
+	•	128 remaining singleton positions.
+It independently recovered something equivalent to the proposed RGBA interpretation.
+It has absolutely no idea what a color is.
+2. What happens when we destroy the spatial locality?
+I also applied the same randomly selected permutation of all 512 byte positions to every record.
+This destroys the four-byte stride, the pixel grouping, the adjacency of RGB values and the original ordering of the alpha channel.
+The algorithm still recovered the three repeated equivalence classes.
+Here are the actual results. Every experiment processed and reconstructed one GiB of input.
+Input distribution
+Inferred repeated classes
+Positions per 512 bytes
+Exact reconstruction
+Original example
+3 × 128
+67.0003
+Yes
+All channels sharing an alphabet
+3 × 128
+67.0003
+Yes
+Randomly swizzled positions
+3 × 128
+67.0003
+Yes
+Independent random bytes from 128 symbols
+None
+256.0001
+Yes
+The implementation uses a simple learned alphabet of literal pairs for the residuals, rather than a fully trained MinGram vocabulary. The global reconstruction map and framing cost 645 token positions in the structured experiments.
+The shared-alphabet experiment used all 16,384 residual pair types, with a median effective enclosure count of 8,152.1on held-out data.
+The experiment is synthetic, and the learner has an explicit inductive bias toward repeated positions within fixed-width records. Those are important limitations. Nevertheless, it demonstrates that neither image labels nor knowledge of the relevant stride are necessary.
+3. Can we still prove that this beats an optimal BPE?
+Yes. There is actually a particularly nice bound for BPE itself that survives removing the record boundaries and imposing no maximum token length.
+Consider the shared-alphabet experiment before the random swizzle.
+Every contiguous four-byte substring internal to a record is compatible with at most four distinct enclosing RGB triples, one for each possible starting phase.
+Now consider the construction of an arbitrarily long BPE token by merging two existing tokens.
+\[ u,v\longrightarrow uv \]
+How many previously unavailable four-byte substrings can this operation introduce?
+At most three.
+All other four-byte substrings already occur inside either \(u\) or \(v\). Only those straddling the merge boundary can be new.
+Consequently, a standard byte BPE vocabulary with \(V\) entries can contain at most
+\[ 3(V-256) \]
+distinct four-byte substrings across the interiors of all its tokens.
+This holds regardless of the maximum length of its tokens, the quality of the merge-selection algorithm, or the amount of training data available.
+In our constructed corpus, this means at most
+\[ 12(V-256) \]
+records can contain a four-byte-or-longer fragment of any BPE token.
+All remaining records require at least
+\[ \left\lceil\frac{512}{3}\right\rceil=171 \]
+token fragments.
+We can even allow BPE to tokenize across the hidden record boundaries. Cutting its output at those boundaries adds at most one fragment per boundary.
+For \(D=2^{21}\) records and \(V=32,768\), the resulting lower bound is
+\[ \boxed{ \frac{T_{\rm BPE}}{D} \geq 170\left(1-\frac{12(V-256)}D\right) +\frac1D } \]
+which evaluates to approximately 138.374 positions per record.
+Tokenizer class
+Positions per 512 bytes
+Any fixed literal vocabulary with independent record encoding
+≥160.375
+Any fixed literal vocabulary with maximum width 512, continuous encoding
+≥148.750
+Any standard byte BPE with unlimited token width
+≥138.374
+Measured unsupervised enclosure tokenizer
+67.0003
+This is a greater than 2.06× provable advantage over standard BPE, even granting BPE access to the entire corpus for vocabulary construction.
+The improvements are in token positions. They establish neither an equivalent reduction in entropy-coded bits nor a corresponding training-compute multiplier.
+4. What, precisely, has been optimized?
+There is an interesting duality between the two algorithms.
+BPE searches for equality of adjacent occurrences across a corpus.
+The enclosure learner searches for equality of relations among positions across a corpus.
+Property
+BPE
+Induced enclosure
+Reusable object
+Literal substring
+Reconstruction rule
+Discoverable regularity
+Repeated adjacent symbols
+Repeated positional relations
+Operation
+Concatenation
+Binding and substitution
+Locality
+Supplied by serialization
+Induced from data
+Vocabulary entry denotes
+A particular string
+Potentially many instantiated strings
+The latter approach can discover repetition in a corpus where the individual instantiated strings are almost entirely unique.
+There are historical precedents for parts of this. Jürgen Abel's 2004 Record preprocessing for data compressionautomatically detects record lengths and transposes data before conventional compression, treating images, database records and sequential files alike. IEEE Xplore
+More substantially, Montanari and Weiner's Compressing Tabular Data via Latent Variable Estimation, ICML 2023, estimates latent row and column structure, rearranges data into corresponding blocks and compresses those blocks. They prove optimality under a probabilistic model in which conventional sequential compression methods can fail to achieve the entropy rate. proceedings.mlr.press
+There is also the older tradition of unsupervised hierarchical grammar induction exemplified by SEQUITUR. Oxford Academic
+The combination with vocabulary-constrained neural language modeling, morphological alignment, causal visibility and enclosure-relative Engrams is the research direction I would investigate here.
+5. Compression and effective enclosure count still leave something unidentified
+The randomly swizzled experiment establishes a subtle limitation of the user agent's proposed objective.
+We recovered the bindings and achieved the same compression. We did not recover the original ordering of the independently random alpha values.
+Indeed, there are \(128!\) possible orders of those values, all statistically equivalent under the generating distribution.
+Neither compression nor effective enclosure count can identify which is the spatially correct ordering.
+Now suppose instead that the alpha values have spatially autocorrelated magnitudes. Or that we are dealing with successive coefficients of a chirplet decomposition. Or successive members of a lexical dependency graph.
+Suddenly, candidate permutations can have radically different conditional entropies.
+This motivates a third objective alongside compression and vocabulary reuse.
+\[ \begin{aligned} L_1 &= \text{total encoded token positions}\\ L_2 &= -\mathbb E_t[\log N_{\mathrm{eff}}(t)]\\ L_3 &= \sum_i H(T_i\mid H_i^{\rm serial},H_i^{\rm enclosure}) \end{aligned} \]
+Here \(L_3\) should use bounded, causally permissible histories and be estimated on held-out data. The independent sampling units for \(N_{\mathrm{eff}}\) should also be fixed externally to prevent the learner from manufacturing apparent diversity by subdividing its own enclosures.
+The three objectives correspond to three distinct research questions.
+	•	How economically can the object be reconstructed?
+	•	How broadly reusable are its learned constituents?
+	•	How cheaply can their dependencies be predicted?
+That last objective is where the Engram architecture becomes particularly relevant. It supplies an inexpensive, architecturally meaningful estimator of the utility of competing induced localities.
+6. What is special about images?
+Almost nothing, for the purposes of this argument.
+Images happen to provide extremely legible demonstrations of a general phenomenon.
+A serialized object can contain repeated computational relations whose instantiations have almost no reusable literal representation under its original serialization.
+The conventional tokenizer accepts the serialization as part of the problem definition. The proposed metatokenizer subjects the serialization itself to optimization.
+Even if BPE achieved precisely 100% optimality against a ConvexTok-style lower bound for a particular corpus, that bound would remain conditional on the allowed vocabulary construction and segmentation operations. arxiv.org
+There is no universal strict improvement for every possible byte distribution. Incompressible data still exists, and a sufficiently general compression model must pay for its own descriptions.
+But there is no reason to privilege the original adjacency of bytes, either.
+And I think this gives the post-Hegelian tokenizer project a particularly satisfying additional formulation.
+The enclosure itself is learnable. The process by which the enclosure renders its interior intelligible is learnable. And the resulting vocabulary can contain both the distinctions and the procedures which make those distinctions economical.

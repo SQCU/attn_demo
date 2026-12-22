@@ -1,0 +1,56 @@
+Yes—on both counts. Treating `MinGram(bytes)` not just as a static plug-in, but coupling it tightly with the enclosure/pervasion algebra, yields **(1) a constructive algorithm with a strictly tighter compression bound than any flat dictionary tokenizer (including optimal `PathPiece` and `MinGram`) at equal vocabulary size $V$**, and **(2) a set of pre-training-computable tokenization metrics** that avoid the known failure modes of Corpus Token Count (CTC) and Rényi Efficiency.
+
+---
+
+### Part 1: Breaking `MinGram`’s Theoretical Compression Floor
+
+Any flat substring tokenizer (`BPE`, `Unigram`, `PathPiece`, `MinGram`) belongs to the class of **contiguous 1D block dictionary codes**: it partitions $X$ into contiguous spans $s_1 \dots s_K$ from a static table $\mathcal{V}$ of size $V$ (max token byte length $\ell_{\max}$).
+
+Even if solved to global NP-hard optimality, **every flat dictionary code hits three hard walls** that bound its minimum token count $K_{\text{flat}}(X; V)$ from below:
+1. **The Contiguity Wall (Slotted / Strided Redundancy):** A flat substring token cannot bridge across a varying interior byte. If $M = 1{,}000$ records or stack frames share 60 invariant bytes around a 4-byte varying field, any flat tokenizer with $\ell_{\max}=16$ must re-emit the 60 invariant bytes every single time ($\ge 5{,}000$ tokens).
+2. **The $k!$ Commutativity Wall:** If $k$ commuting operations or fields appear in varied orders, compressing them as compound tokens requires $O(k!)$ dictionary entries; at fixed $V$, `MinGram` is forced to leave them unmerged and pay $+\frac{H(L \mid G)}{\log_2 V}$ tokens of schedule noise.
+3. **The Mixture-Marginal Wall:** `MinGram` breaks ties and prunes $\mathcal{V}$ using a single **global context-free marginal** $p_{\text{mix}}(s) = \sum_C p(C)\,p(s \mid C)$, paying a $\mathrm{KL}(p(\cdot \mid C)\,\|\,p_{\text{mix}}) = I(S; C)$ mismatch penalty inside every specialized closure.
+
+#### The Basic Constructive Strategy: **Pervasive Residual `MinGram`**
+Instead of training `MinGram` on raw bytes $X$, you run a **joint two-stage closure-residual loop** at fixed total vocabulary $V$:
+
+1. **Quotient & Pervade Before Counting:** Parse $X$ into canonicalized closures (quotienting commuting siblings $\sim_{\text{comm}}$) and apply Bricken Pervasion $(1\;(1\;2)) \to (1\;(2))$ so shared outer bytes, struct templates, and zero-runs lift to the enclosing boundary $C$ and collapse to `Skip` / `Change(j, \delta)` inside the $M$ interiors.
+   * Formally, this upgrades the compressor from a flat block code (Chomsky Type-3 substrings) to a **slotted macro / tree grammar**. The lower bound on expected token count at vocabulary size $V$ drops from marginal block sum to **conditional structural entropy**:
+     $$K_{\text{flat}}(X) \;\ge\; \frac{\sum_{m=1}^M H(X_m)}{\log_2 V} \qquad\longrightarrow\qquad K_{\text{pervasive}}(X) \;\ge\; \frac{H(C) + \sum_{m=1}^M H(X_m \mid C,\; \sim_{\text{comm}})}{\log_2 V} + O(|\partial \mathcal{T}|)$$
+   * Whenever pervaded mutual information plus schedule entropy exceeds the tiny boundary-mark overhead $|\partial\mathcal{T}|$ (`Open`/`Skip`/`Change`/`Seal`), **you strictly beat the theoretical minimum token count achievable by `PathPiece` or `MinGram` on raw $X$**.
+2. **Train `MinGram` Hard EM *Strictly on the Post-Pervasion Residuals*:**
+   * When `MinGram` is trained on raw $X$, huge chunks of its $V$ slots get hijacked by zero-runs (`\x00\x00...`) and repeated macro-headers. Running `MinGram`’s 2-step Hard EM + pruning **only on the irreducible residual bytes left after Bricken voiding** reallocates 100% of the $V$ dictionary slots to high-entropy atomic residual morphemes—compressing the hard, unpredictable payloads further at the same $V$.
+3. **Upgrade `MinGram`’s Tie-Breaker from Unigram to Directed Enclosure Bigrams:**
+   * Replace `MinGram`’s memoryless tie-breaker $-\delta \sum_i \log p(s_i)$ with an **enclosure-conditioned Markov score**:
+     $$s^*(x \mid C) \;=\; \arg\min_{s \in \mathcal{S}(x)} \left( |s| \;-\; \delta \sum_{i=1}^{|s|} \log p(s_i \mid C_{\text{type}},\, s_{i-1}) \right)$$
+   * Because max token byte-length $\ell_{\max}$ is small (e.g., $\ell_{\max} \le 16$), exact Viterbi DP over state $(t, \ell_{\text{prev}})$ still takes only **$O(L \cdot \ell_{\max}^2)$** time—while breaking shortest-path ties (and pruning $\mathcal{V}$) to explicitly **maximize sequential inter-token predictability** rather than isolated frequency.
+
+---
+
+### Part 2: Four Measurable Intrinsic Tokenization Metrics for Downstream Training & Evals
+
+`PathPiece` proved that **Corpus Token Count (CTC)** fails to predict downstream LLM quality, and follow-up work showed **Rényi Efficiency** can also be gamed by uniform-frequency but boundary-straddling fragments. Our formal framework gives four directly computable pre-training diagnostics that cannot be gamed that way:
+
+#### 1. Dual-Engram Residual Bits-Per-Byte: $\text{BPB}_{\text{res}}^{(N)}(\text{Tok})$
+Define the unexplained source bit-rate per raw byte *after* conditioning on a bounded $O(1)$ dual (`serialization-local` + `enclosure-local`) $N$-gram table (estimated via Kneser-Ney on the tokenized corpus):
+$$\text{BPB}_{\text{res}}^{(N)}(\text{Tok}) \;=\; \underbrace{\frac{K(\text{Tok})}{|\text{Bytes}(X)|}}_{\text{tokens / byte}} \;\times\; \underbrace{H\!\left(S_t \;\Big|\; S_{t-N+1:t-1}^{\text{ser}},\; S_{\text{anc}(t)}^{\text{enc}}\right)}_{\text{conditional bits / token}}$$
+Notice why $\text{BPB}_{\text{res}}^{(N)}$ (measured in **bits/byte**, making it directly comparable across any $V$ and any compression rate!) resists every known tokenizer pathology:
+* **Raw bytes ($V=256$):** Low bits/token, high tokens/byte, and an $N=4$ window only spans 3 bytes $\implies$ **high (bad) $\text{BPB}_{\text{res}}^{(4)}$**.
+* **`PathPiece` boundary-straddling:** Low tokens/byte, *but* arbitrary tie-breaks shatter transition regularity so $H(S_t \mid S_{<t})$ spikes $\implies$ **high (bad) $\text{BPB}_{\text{res}}^{(N)}$**.
+* **Chaotic Arithmetic / ANS coding into $V=1024$:** Low tokens/byte, *but* output tokens look like i.i.d. white noise ($H(S_t \mid S_{<t}) \approx \log_2 V$) $\implies$ **maximal (terrible) $\text{BPB}_{\text{res}}^{(N)}$**.
+* **What it predicts:** It literally measures **the residual bit-rate per byte that deep Transformer attention + FFNs must spend FLOPs to model** once $O(1)$ Engram / early-layer induction heads absorb local structure. Lower $\text{BPB}_{\text{res}}^{(N)}$ directly predicts steeper early loss curves and stronger Engram offloading.
+
+#### 2. Byte Phase-Lock / Resynchronization Length: $\lambda_{\text{sync}}$
+Mutate a single random byte at index $j$ inside a raw blob ($x \to x'$) and measure the expected byte distance $\lambda_{\text{sync}}$ past $j$ required before the token boundaries of $\text{Tok}(x)$ and $\text{Tok}(x')$ re-align identically.
+* Greedy `BPE(bytes)` without text regexes exhibits long phase-drift cascades ($\lambda_{\text{sync}} \gg \ell_{\max}$).
+* Outer closure boundaries + `MinGram` Viterbi tie-breaking snap boundaries back onto true field alignments within $\lambda_{\text{sync}} \approx 1$ field width.
+* **What it predicts:** Downstream performance on **surgical code edits, binary patching, debugger state diffs, and character/byte-level robustness evals** (where boundary cascades make a 1-byte diff look like a 20-token rewrite).
+
+#### 3. Gauge Equivariance Defect: $\Delta_{\text{gauge}}$
+Over a test suite of semantics-preserving transformations $\pi \sim \mathcal{G}$ (commuting instruction reschedules, JSON/struct key permutations, adding unrelated top-of-file imports, SSA register alpha-renaming), compute the normalized token-edit distance:
+$$\Delta_{\text{gauge}}(\text{Tok}) \;=\; \mathbb{E}_{x,\,\pi \sim \mathcal{G}}\!\left[\frac{d_{\text{edit}}\big(\text{Tok}(x),\,\text{Tok}(\pi(x))\big)}{|\text{Tok}(x)|}\right] \in [0, 1]$$
+* **What it predicts:** Directly proxies the gradient-cancellation loss $(1 - \kappa_{\text{gauge}})$ during training and predicts **zero-shot invariance on refactored code, recompiled binaries, and swizzled multimodal evals**.
+
+#### 4. Joint Head-Rank & Batch-Starvation Score: $\big(\min(1, \tfrac{D}{V}),\; \phi_{\text{starve}}(B_{\text{tok}})\big)$
+Pair Godey & Artzi’s geometric rank factor $\min(1, D/V)$ with the **batch-conditioned starvation fraction** $\phi_{\text{starve}}(B_{\text{tok}}) = \frac{1}{V}\big|\{v \in \mathcal{V} : B_{\text{tok}}\, p_v < 1\}\big|$ (generalizing Land’s "Magikarp" rare-token count to your actual training batch token budget $B_{\text{tok}}$).
+* Driving $\min(1, D/V) \to 1$ *and* $\phi_{\text{starve}}(B_{\text{tok}}) \to 0$ simultaneously certifies zero `lm_head` null-space backprop loss, well-conditioned Adam second moments across all $V$ rows, and near-zero glitch-token failures at eval time.
