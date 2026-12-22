@@ -359,7 +359,7 @@ PYBIND11_MODULE(_enclosure, m) {
   });
 
   py::class_<WindowBand>(m,"WindowBand")
-    .def(py::init<U,U,U,U,U,double>())
+    .def(py::init<U,U,U,U,U,double,Index>())
     .def("rotate",[](const WindowBand& band,py::buffer buffer,bool inverse) {
       auto b=buffer.request(true);
       Unlock unlock;

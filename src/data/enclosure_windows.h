@@ -84,14 +84,17 @@ inline Index fold_order(U count) {
 struct WindowBand {
     U count,low,high,channels,pitch;
     double unit;
-    Index physical;
+    Index physical,bins;
 
-    WindowBand(U n,U lo,U hi,U width,U c,double half)
-        : count(n),low(lo),high(hi),channels(c),unit(half) {
+    WindowBand(U n,U lo,U hi,U width,U c,double half,Index permutation)
+        : count(n),low(lo),high(hi),channels(c),unit(half),bins(std::move(permutation)) {
         if (!n || lo>=hi || !c || !width || width%c || width>UINT64_MAX/2/(hi-lo)/n)
             throw invalid_argument("invalid temporal strip");
         pitch=(hi-lo)*width*2;
         physical=fold_order(n);
+        if (!bins.empty() && (lo || width!=c || bins.size()!=hi ||
+                              *std::max_element(bins.begin(),bins.end())>=hi))
+            throw invalid_argument("invalid local Fourier layout");
     }
     void extent(size_t n) const {
         if (n!=pitch*count) throw invalid_argument("temporal band size");
@@ -150,12 +153,37 @@ struct WindowBand {
         List& values;
 
         void leaf(const Index& x,U site,U width) {
-            auto p=geometry.locate(x);
             const double s=geometry.scale;
-            const U c=geometry.band.channels;
+            const auto& band=geometry.band;
+            const U c=band.channels;
             auto add=[&](U pos,I v) {
                 if (v) values.emplace_back(pos,v);
             };
+            // An uncut FFT can stay in [window, lane, natural bin]
+            // storage. The window fold commutes with this permutation.
+            if (!band.bins.empty()) {
+                auto z=geometry.data+band.physical[x[0]]*band.pitch;
+                const U stride=2*band.high;
+#if defined(__aarch64__)
+                if (c==2) {
+                    for (U k=0;k<width;k+=4) {
+                        auto p=z+2*band.bins[x[1]+k/4];
+                        const auto a=vcvtnq_s64_f64(vmulq_n_f64(vld1q_f64(p),s));
+                        const auto b=vcvtnq_s64_f64(vmulq_n_f64(vld1q_f64(p+stride),s));
+                        if (!vmaxvq_u32(vreinterpretq_u32_s64(vorrq_s64(a,b)))) continue;
+                        add(site+k,a[0]); add(site+k+1,b[0]);
+                        add(site+k+2,a[1]); add(site+k+3,b[1]);
+                    }
+                    return;
+                }
+#endif
+                for (U k=0,i=x[1];k<width;k+=2*c,++i)
+                    for (U q=0;q<2;++q)
+                        for (U j=0;j<c;++j)
+                            add(site+k+q*c+j,I(std::nearbyint(s*z[j*stride+2*band.bins[i]+q])));
+                return;
+            }
+            auto p=geometry.locate(x);
 #if defined(__aarch64__)
             if (geometry.components==2 && c==3) {
                 for (U k=0;k<width;k+=6,p+=6) {
@@ -191,10 +219,28 @@ struct WindowBand {
         const Frontier::Strip& strip;
         const Layout& geometry;
         void leaf(const Index& x,U first,U width) {
-            auto p=geometry.locate(x);
-            const U c=geometry.band.channels;
+            const auto& band=geometry.band;
+            const U c=band.channels;
             const U components=geometry.components;
             const double unit=1./geometry.scale;
+            if (!band.bins.empty()) {
+                auto z=geometry.data+band.physical[x[0]]*band.pitch;
+                source.visit([&](const auto& rows) {
+                    auto place=[&](auto lanes) {
+                        do {
+                            auto e=rows[cursor++];
+                            U k=e.site-first;
+                            U bin=band.bins[x[1]+k/(2*lanes)];
+                            z[2*(bin+band.high*(k%lanes))+(k/lanes)%2]=e.value*unit;
+                        } while (cursor<rows.size() && rows[cursor].site-first<width);
+                    };
+                    if (c==2) place(std::integral_constant<unsigned,2>{});
+                    else if (c==1) place(std::integral_constant<unsigned,1>{});
+                    else place(c);
+                });
+                return;
+            }
+            auto p=geometry.locate(x);
             source.visit([&](const auto& rows) {
                 do {
                     auto e=rows[cursor++];
@@ -222,6 +268,8 @@ struct WindowBand {
             bool(to)==bool(from) || f.lanes%channels)
             throw invalid_argument("invalid window strip");
         const U components=f.lanes/channels;
+        if (!bins.empty() && (components!=2 || shape.size()!=2))
+            throw invalid_argument("incomplete local Fourier product");
         U cells=pitch/(high-low)/2/channels;
         for (size_t j=2;j<shape.size();++j) {
             if (!shape[j] || cells%shape[j]) throw invalid_argument("spatial strip shape");

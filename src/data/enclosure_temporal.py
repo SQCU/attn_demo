@@ -39,8 +39,9 @@ def _carrier(n,rate):
 
 
 @lru_cache(maxsize=128)
-def _band(count,lo,hi,shape):
-    return native().WindowBand(count,lo,hi,prod(shape),shape[-1],INVERSE_SQRT2)
+def _band(count,lo,hi,shape,planar):
+    bins = _bins(hi).tolist() if planar else ()
+    return native().WindowBand(count,lo,hi,prod(shape),shape[-1],INVERSE_SQRT2,bins)
 
 
 class Lattice(NamedTuple):
@@ -108,7 +109,7 @@ class Lattice(NamedTuple):
             native().short_window(cpu_tensor_byte_view(strip).view,cpu_tensor_byte_view(phase).view,
                                   cpu_tensor_byte_view(carrier).view,count,first,bands,inverse)
 
-    def spectra(self,x,carrier,pcm):
+    def spectra(self,x,carrier,pcm,planar):
         # Transform strips have shape (time, *support, channel). The local
         # dense FFT is bounded by the analysis strip, never a mask of sites.
         import torch
@@ -120,7 +121,11 @@ class Lattice(NamedTuple):
             else:
                 z = torch.empty((count,pcm.channels,n),dtype=torch.complex128)
                 pcm.mix(x,first*self.span,z,False)
-                spectrum = torch.fft.fft(z,norm="ortho").transpose(1,2)
+                spectrum = torch.fft.fft(z,norm="ortho")
+                if planar:
+                    pieces.append(spectrum)
+                    continue
+                spectrum = spectrum.transpose(1,2)
             if carrier:
                 g = _carrier(n,self.rate)
                 a = spectrum[:,0].real/g[0].real
@@ -133,21 +138,22 @@ class Lattice(NamedTuple):
         import torch
         from .dataset_service import cpu_tensor_byte_view
         shape = samples.shape[1:] if pcm is None else (pcm.channels,)
+        planar = pcm is not None and self.length%self.span==0
         short = appearance is not None and self.span<=4
         if short:
             pieces = [torch.empty((count,hi-lo,prod(shape)),dtype=torch.complex128)
                       for count,lo,hi in self.bands()]
             self._short(samples,pieces,False)
         else:
-            pieces = self.spectra(samples,appearance is not None,pcm)
+            pieces = self.spectra(samples,appearance is not None,pcm,planar)
         for j,(count,lo,hi) in enumerate(self.bands()):
-            if short:
+            if short or planar:
                 z = pieces[j]
             else:
                 local = [s[:,lo:hi] for s in pieces if s.size(1)>=hi]
                 z = local[0].contiguous() if len(local)==1 else torch.cat(local)
             view = cpu_tensor_byte_view(z)
-            band = _band(count,lo,hi,shape)
+            band = _band(count,lo,hi,shape,planar)
             band.rotate(view.view,False)
             if appearance is not None and not lo:
                 # Row zero is the smooth pivot in both physical and logical order.
@@ -161,11 +167,13 @@ class Lattice(NamedTuple):
     def read(self,transfer,products,start,shape,scale,base=None,positions=None,*,pcm=None):
         import torch
         from .dataset_service import cpu_tensor_byte_view
+        planar = pcm is not None and self.length%self.span==0
         pieces = []
         for count,lo,hi in self.bands():
-            z = torch.zeros((count,hi-lo,prod(shape)),dtype=torch.complex128)
+            dims = (count,prod(shape),hi) if planar else (count,hi-lo,prod(shape))
+            z = torch.zeros(dims,dtype=torch.complex128)
             view = cpu_tensor_byte_view(z)
-            band = _band(count,lo,hi,shape)
+            band = _band(count,lo,hi,shape,planar)
             for p in products:
                 if lo<=p.axes[1].first<hi and transfer.occupied(p):
                     transfer.window(band,p,start,shape,view.view,scale)
@@ -178,6 +186,9 @@ class Lattice(NamedTuple):
                                  dtype=torch.float64)
         else:
             result = bytearray(self.length*pcm.stride)
+            if planar:
+                pcm.mix(result,0,torch.fft.ifft(pieces[0],norm="ortho"),True)
+                return bytes(result)
         if positions is None and base is not None and self.span<=4:
             self._short(result,pieces,True)
             return result
