@@ -59,6 +59,8 @@ struct Observation {
 struct Record {
     U ordinal=0,draw=0,start=0,source=0,ids=0,compounds=0,wire=0,controls=0,
       sites=0,occupied=0,forced=0,depths=0,offset=0,reads=0,work=0;
+    U split=0,role=0,target=0;
+    bool exact=false;
     Bytes raw_hash,id_hash;
     Observation addresses;
     std::vector<Layer> cuts;
@@ -99,6 +101,7 @@ struct Record {
 struct Operation {
     View mode,kind;
     bool encode,flat,live,materialize,measure;
+    U seed;
     const Codec& codec;
     Payload& dst;
 };
@@ -147,14 +150,39 @@ struct Lane final:RangeConsumer {
                 }
             } else {
                 Receiver receiver(codec);
-                if (op.live) {
+                Tape canonical,actual;
+                const bool resume=op.mode=="resume";
+                if (resume) {
+                    // Bulk prefill stops on an arbitrary ID boundary.
+                    // No chart, role, future token or leaf offset is passed.
+                    if (ids.size()<2) throw std::invalid_argument("missing continuation");
+                    rec.split=1+choose(random_word(op.seed)+rec.draw,ids.size()-1);
+                    receiver.feed(ids.first(rec.split));
+                    for (auto id:ids.first(rec.split).last(std::min<U>(2,rec.split)))
+                        rec.addresses.suffix.receive(0,id);
+                    for (U j=rec.split;j<ids.size();++j) {
+                        auto scope=receiver.scope();
+                        if (j==rec.split) {rec.role=scope;rec.target=ids[j];}
+                        actual.mark(j+1,scope);
+                        receiver.push(ids[j]);
+                        rec.addresses.consume(scope,ids[j]);
+                    }
+                } else if (op.live) {
                     for (auto id:ids) {
                         auto scope=receiver.scope();
                         receiver.push(id);
                         rec.addresses.consume(scope,id);
                     }
                 } else receiver.feed(ids);
-                auto doc=receiver.finish(&info);
+                auto doc=receiver.finish(&info,resume?&canonical:nullptr);
+                if (resume) {
+                    Tape expected;
+                    for (auto r:canonical.runs)
+                        if (r.stop>rec.split) expected.mark(r.stop,r.scope);
+                    rec.exact=actual.runs.size()==expected.runs.size() &&
+                        std::equal(actual.runs.begin(),actual.runs.end(),expected.runs.begin(),
+                                   [](auto a,auto b){return a.scope==b.scope && a.stop==b.stop;});
+                }
                 out=enclosure::restore_source(doc);
             }
             rec.work=clock_ns()-timing.started;
@@ -188,12 +216,13 @@ Index ordering(U n,U seed,U draws) {
 int main(int argc,char** argv) try {
     using namespace ccc;
     if (argc<9 || argc>10) throw std::invalid_argument(
-        "ccc_volume pack|unpack|live|read|write|flat-pack|flat-unpack|flat-read|flat-write "
+        "ccc_volume pack|unpack|live|read|write|audit|resume|flat-pack|flat-unpack|flat-read|flat-write "
         "KIND|- DICT INDEX DATA OUT LANES SEED [DRAWS]");
     View mode=argv[1],kind=argv[2];
     const bool flat=mode.starts_with("flat-");
     auto verb=mode.substr(flat?5:0);
-    bool encode=verb=="pack" || verb=="write",live=verb=="live";
+    bool audit=mode=="audit",resume=mode=="resume";
+    bool encode=audit || verb=="pack" || verb=="write",live=verb=="live" || resume;
     bool measure=verb=="read" || verb=="write";
     if (!encode && verb!="unpack" && verb!="read" && !(live && !flat))
         throw std::invalid_argument("unknown operation");
@@ -202,8 +231,9 @@ int main(int argc,char** argv) try {
     fs::path dir=argv[6];
     fs::create_directories(dir);
     Codec codec(argv[3]);
-    Payload output(dir/(encode?"tapes.u16":"sources.bin"),!measure && !live);
-    Operation op{mode,kind,encode,flat,live,!measure && !live,measure,codec,output};
+    bool save=!measure && !live && !audit;
+    Payload output(dir/(encode?"tapes.u16":"sources.bin"),save);
+    Operation op{mode,kind,encode,flat,live,save,measure,seed,codec,output};
     unsigned capacity=std::min<U>(64,workers*2);
     std::vector<Lane> lanes;
     for (unsigned i=0;i<capacity;++i) lanes.emplace_back(op);
@@ -241,6 +271,14 @@ int main(int argc,char** argv) try {
     getrusage(RUSAGE_SELF,&r);
 
     std::ofstream rows(dir/"records.tsv"),cuts(dir/"layers.tsv"),index,stats(dir/"rates.tsv");
+    if (resume) {
+        std::ofstream seams(dir/"continuations.tsv");
+        seams<<"draw\tordinal\tprefill\tremaining\tpre_action_scope\tnext_id\texact_suffix_roles\n";
+        for (auto& r:log)
+            seams<<r.draw<<'\t'<<r.ordinal<<'\t'<<r.split<<'\t'<<r.ids-r.split<<'\t'
+                 <<r.role<<'\t'<<r.target<<'\t'<<r.exact<<'\n';
+        if (!seams.flush()) throw std::runtime_error("incomplete continuation ledger");
+    }
     if (op.materialize) {
         index.open(dir/"index.tsv");
         index<<"file\tphysical_offset\tphysical_bytes\n";

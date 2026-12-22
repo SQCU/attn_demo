@@ -125,22 +125,22 @@ void compose(const Codec& codec,const char* dst,std::span<char*> inputs,bool int
 
 void read(const Codec& codec,const char* source,const fs::path& dir) {
     fs::create_directories(dir);
-    std::ifstream input;
-    if (View(source)!="-") {
-        input.open(source,std::ios::binary);
-        if (!input) throw std::runtime_error("no input");
-    }
-    std::istream& stream=input.is_open()?static_cast<std::istream&>(input):std::cin;
+    int input=View(source)=="-"?STDIN_FILENO : ::open(source,O_RDONLY);
+    if (input<0) throw std::runtime_error("no input");
     ReleaseReader rx(codec);
     Lookups lookups;
     Assembly assembly;
     Accounting a;
     U ordinal=0,delivered=0,first=0;
     std::array<Word,8191> transport;
+    auto* buffer=reinterpret_cast<char*>(transport.data());
+    U pending=0;
     for (;;) {
-        stream.read(reinterpret_cast<char*>(transport.data()),sizeof(transport));
-        auto bytes=stream.gcount();
-        if (bytes%2) throw std::invalid_argument("partial ID");
+        auto received=::read(input,buffer+pending,sizeof(transport)-pending);
+        if (received<0 && errno==EINTR) continue;
+        if (received<0) throw std::runtime_error("input error");
+        if (!received) break;
+        U bytes=received+pending;
         for (U j=0;j<U(bytes)/2;++j) {
             Word id=transport[j];
             auto role=rx.cursor().scope();
@@ -156,9 +156,11 @@ void read(const Codec& codec,const char* source,const fs::path& dir) {
                 file(delivered++,raw,key);
             }
         }
-        if (!stream) break;
+        pending=bytes%2;
+        if (pending) buffer[0]=buffer[bytes-1];
     }
-    if (!stream.eof() || !rx.closed()) throw std::invalid_argument("no complete stream close");
+    if (input!=STDIN_FILENO) ::close(input);
+    if (pending || !rx.closed()) throw std::invalid_argument("no complete stream close");
     lookups.report();
 }
 } // namespace
