@@ -11,10 +11,10 @@ def branch (r : Language) (b : Nat) : Language := fun suffix => r (b::suffix)
 
 def other (r : Language) (b : Nat) := ∃ c tail, c ≠ b ∧ r (c::tail)
 
+open Classical in
 /-- A mathematical specification of the emitted digits on a legal path.
 Membership is a premise. This function never licenses a malformed path.
 An implementation needs an effective domain such as the integer interval. -/
-open Classical in
 noncomputable def spell (r : Language) : Tape → Tape
   | [] => []
   | b::xs =>
@@ -75,7 +75,7 @@ legal witness at exactly the same emitted prefix. -/
 theorem branches (r : Language) : Branching (image r) := by
   rintro p b t ⟨x,hx,eq⟩
   induction x generalizing r p with
-  | nil => simp at eq
+  | nil => cases p <;> cases eq
   | cons c xs ih =>
     by_cases alt : other r c
     · rw [spell] at eq
