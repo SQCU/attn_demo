@@ -176,15 +176,12 @@ class Reader:
         if self._io is None:
             self._begin()
         io = self._io
-        def feed(pos):
-            if stop_before is None or self.header is None:
-                return io.read(data,pos)
-            return io.read_until(data,pos,stop_before)
-        end = feed(start)
-        if io.ready and not io.closed and self.header is None:
+        if self.header is None:
+            start = io.read(data,start)
+            if not io.ready or io.closed:
+                return start
             self._body()
-            end = feed(end)
-        return end
+        return io.read(data,start) if stop_before is None else io.read_until(data,start,stop_before)
 
     def read(self,data):
         if self.take(data,0)!=len(data):
@@ -356,12 +353,17 @@ class ReleaseWriter:
         self.active = {}
         self.closed = False
 
-    def publish(self,doc):
+    def write(self,doc):
+        """Keep section cuts for callers spelling the leaves separately."""
         if self.closed:
             raise ValueError("stream is closed")
         tx = file_reader(self.prior).write(doc)
         _advance(self.active,doc)
         self.prior = header_fields(doc)
+        return tx
+
+    def publish(self,doc):
+        tx = self.write(doc)
         return Publication(tx.wire,tx.header_end,tx.support_end,tx.stages)
 
     def finish(self):
@@ -380,6 +382,20 @@ class ReleaseReader:
         self.current = file_reader(**self.observation)
         self.active = {}
 
+    def commit(self):
+        """Advance a complete native publication, including a stream terminator."""
+        rx = self.current
+        if rx._io.closed:
+            if self.active:
+                raise ValueError("incomplete observations at close")
+            self.current = None
+            return None
+        doc = rx.complete()
+        _advance(self.active,doc)
+        self.current = file_reader(tuple(rx._io.fields),history=rx,
+                                   can_close=not self.active,**self.observation)
+        return doc
+
     def read(self,data):
         pos = 0
         while pos<len(data):
@@ -388,15 +404,8 @@ class ReleaseReader:
                 raise ValueError("data after stream close")
             pos = rx.take(data,pos)
             if rx._io.ready:
-                if rx._io.closed:
-                    if self.active:
-                        raise ValueError("incomplete observations at close")
-                    self.current = None
-                else:
-                    doc = rx.complete()
-                    _advance(self.active,doc)
-                    self.current = file_reader(tuple(rx._io.fields),history=rx,
-                                               can_close=not self.active,**self.observation)
+                doc = self.commit()
+                if doc is not None:
                     yield doc
 
     @property

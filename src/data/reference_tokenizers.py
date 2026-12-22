@@ -74,7 +74,9 @@ class LeafTokenizer:
 
     def decode(self,ids):
         if self._engine is None:
-            return bytes(ids) if isinstance(ids,(bytes,bytearray)) else array("B",ids).tobytes()
+            if isinstance(ids,(bytes,bytearray)) or isinstance(ids,memoryview) and ids.format=="B":
+                return bytes(ids)
+            return array("B",ids).tobytes()
         packed = ids if isinstance(ids,memoryview) and ids.format=="I" else array("I",ids)
         return self._engine.decode(packed.tobytes())
 

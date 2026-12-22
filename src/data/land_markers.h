@@ -39,8 +39,10 @@ inline void put(std::string& out,uint32_t c) {
 }
 
 inline Kind kind(uint32_t c) {
-    if (c>0x10ffff || (c>=0x2e80 && c<=0x9fff) || (c>=0xac00 && c<=0xd7ff)
-        || (c>=0x20000 && c<=0x323af)) return other;
+    if (c>=0x10000 || (c>=0x3400 && c<=0x4dbf) || (c>=0x4e00 && c<=0x9fff)
+        || (c>=0xf900 && c<=0xfaff) || (c>=0xac00 && c<=0xd7a3)
+        || c==0x3005 || c==0x3006 || (c>=0x3031 && c<=0x3035)
+        || c==0x303b || c==0x303c) return other;
     if (Py_UNICODE_ISALPHA(c)) return word;
     if (c>32 && c<127 && !(c>='0' && c<='9')) return punct;
     return other;
@@ -49,12 +51,13 @@ inline Kind kind(uint32_t c) {
 inline std::string mark(View s,bool capscode) {
     std::string out;
     out.reserve(s.size());
-    bool space=false;
+    bool space=false,apostrophe=false;
     for (size_t i=0;i<s.size();) {
         size_t a=i;
         auto c=scalar(s,i);
         auto role=kind(c);
         if (role==other) {
+            apostrophe=false;
             if (uint8_t(s[a])>=bow && uint8_t(s[a])<=escape) out+=char(escape);
             out.append(s.substr(a,i-a));
             continue;
@@ -75,7 +78,11 @@ inline std::string mark(View s,bool capscode) {
             if (kind(c)!=role) break;
             i=next;
         }
-        bool left=role==word || (a && s[a-1]==' ');
+        auto run=s.substr(a,i-a);
+        bool contracted=apostrophe && (run=="s" || run=="t" || run=="d" ||
+                         run=="m" || run=="ll" || run=="re" || run=="ve");
+        apostrophe=run=="'";
+        bool left=(role==word && !contracted) || (a && s[a-1]==' ');
         bool right=role==word || (i<s.size() && s[i]==' ');
         if (space && left) out.pop_back();  // the unique inter-run space
         space=false;
@@ -96,49 +103,63 @@ inline std::string mark(View s,bool capscode) {
     return out;
 }
 
-// Return the byte position after one leaf. Its expanded size, when known,
-// comes from the ordinary octet support, never from a second size field.
-inline std::pair<std::string,size_t> unmark(View s,size_t i,size_t count) {
+// One marked leaf may span arbitrarily many transport fragments. Its
+// decoded byte count is known from the support. Never allocate that count
+// on faith. Leave at most one UTF-8 prefix or open escape to the caller.
+struct Unmarker {
+    size_t count;
     std::string out;
-    bool end=false,one=false,all=false,last_word=false;
-    if (i>s.size()) throw std::invalid_argument("string offset");
-    while (i<s.size() && out.size()<count) {
-        uint8_t b=s[i];
-        if (b==shift || b==caps) {
-            one=b==shift; all=b==caps; ++i; continue;
+    bool end=false,one=false,all=false,last_word=false,done=false;
+    explicit Unmarker(size_t n):count(n) {}
+
+    size_t read(View s,size_t i) {
+        if (done || i>s.size()) throw std::invalid_argument("string offset");
+        while (i<s.size() && out.size()<count) {
+            uint8_t b=s[i];
+            if (b==shift || b==caps) {
+                one=b==shift; all=b==caps; ++i; continue;
+            }
+            if (b==bow) {
+                if (end) out+=' ';
+                end=false; ++i; continue;
+            }
+            if (b==eow) {end=true; one=all=false; ++i; continue;}
+            end=false;
+            if (b==escape) {
+                if (i+1==s.size()) {
+                    if (count!=View::npos) return i;
+                    throw std::invalid_argument("open byte escape");
+                }
+                out+=s[i+1]; i+=2;
+                last_word=false;
+                continue;
+            }
+            // A raw leaf may end in an incomplete UTF-8 sequence. Only an
+            // explicit case marker can change the decoded scalar's width.
+            size_t left=count-out.size();
+            size_t width=b<194 || b>244 ? 1 : b<224 ? 2 : b<240 ? 3 : 4;
+            if (count!=View::npos && width>s.size()-i && (one || all || width<=left))
+                return i;
+            auto window=s;
+            if (!one && !all && left<s.size()-i) window=s.substr(0,i+left);
+            size_t j=i;
+            uint32_t c=scalar(window,i);
+            last_word=kind(c)==word;
+            if ((one || all) && last_word) put(out,Py_UNICODE_TOUPPER(c));
+            else out.append(s.substr(j,i-j));
+            one=false;
         }
-        if (b==bow) {
-            if (end) out+=' ';
-            end=false; ++i; continue;
+        if (count!=View::npos) {
+            if (out.size()<count) return i;
+            if (out.size()>count) throw std::invalid_argument("overlong marked leaf");
+            if (last_word) {
+                if (i==s.size()) return i;
+                if (uint8_t(s[i])!=eow) throw std::invalid_argument("missing end of word");
+                ++i;
+            }
         }
-        if (b==eow) {end=true; one=all=false; ++i; continue;}
-        end=false;
-        if (b==escape) {
-            if (++i==s.size()) throw std::invalid_argument("open byte escape");
-            out+=s[i++];
-            last_word=false;
-            continue;
-        }
-        size_t j=i;
-        // Adjacent octet leaves may end and begin with unrelated partial
-        // UTF-8 sequences. Only an explicit case marker can change width.
-        auto window=s;
-        if (!one && !all && count-out.size()<s.size()-i)
-            window=s.substr(0,i+(count-out.size()));
-        uint32_t c=scalar(window,i);
-        last_word=kind(c)==word;
-        if ((one || all) && last_word) put(out,Py_UNICODE_TOUPPER(c));
-        else out.append(s.substr(j,i-j));
-        one=false;
+        done=true;
+        return i;
     }
-    if (count!=View::npos) {
-        if (out.size()!=count) throw std::invalid_argument("incomplete marked leaf");
-        if (last_word) {
-            if (i==s.size() || uint8_t(s[i])!=eow)
-                throw std::invalid_argument("missing end of word");
-            ++i;
-        }
-    }
-    return {std::move(out),i};
-}
+};
 } // namespace land

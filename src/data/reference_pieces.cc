@@ -226,16 +226,19 @@ PYBIND11_MODULE(_reference_pieces,m) {
     });
     m.def("unmark",[](py::bytes x) {
         auto s=bytes(x);
-        std::string out;
-        { py::gil_scoped_release release; out=land::unmark(s,0,Bytes::npos).first; }
-        return py::bytes(out);
+        land::Unmarker reader(Bytes::npos);
+        { py::gil_scoped_release release; reader.read(s,0); }
+        return py::bytes(reader.out);
     });
-    m.def("unmark_leaf",[](py::bytes x,size_t pos,size_t count){
-        auto s=bytes(x);
-        std::pair<std::string,size_t> out;
-        { py::gil_scoped_release release; out=land::unmark(s,pos,count); }
-        return py::make_tuple(py::bytes(out.first),out.second);
-    });
+    py::class_<land::Unmarker>(m,"Unmarker")
+        .def(py::init<size_t>())
+        .def("read",[](land::Unmarker& reader,py::bytes x,size_t pos) {
+            auto s=bytes(x);
+            size_t at;
+            { py::gil_scoped_release release; at=reader.read(s,pos); }
+            if (!reader.done) return py::make_tuple(at,py::object(py::none()));
+            return py::make_tuple(at,py::object(py::bytes(reader.out)));
+        });
     py::class_<Pieces>(m,"Pieces")
         .def(py::init<vector<std::string>,vector<double>,bool>())
         .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties) {
