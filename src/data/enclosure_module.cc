@@ -3,7 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <cstring>
-#include "enclosure_order.h"
+#include "enclosure_plane.h"
 #include "enclosure_neighborhoods.h"
 
 namespace py = pybind11;
@@ -127,16 +127,6 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("rank",&Frontier::rank)
     .def("address",&Frontier::address)
     .def("project",&Frontier::project,py::call_guard<Unlock>())
-    .def("import_rows",[](const Frontier& f,const Relation& r,const Index& shape) {
-      if (shape.size()!=f.end.size() || std::ranges::find(shape,0)!=shape.end())
-        throw invalid_argument("invalid source extent");
-      return f.import_rows(r,shape);
-    },py::call_guard<Unlock>())
-    .def("export_rows",[](const Frontier& f,const Relation& r,const Index& shape,Collector& c) {
-      if (shape.size()!=f.end.size()) throw invalid_argument("source rank");
-      Frontier::Export visitor{{r.entries},shape,c.entries};
-      f.run(visitor);
-    },py::call_guard<Unlock>())
     .def("transfer",[](const Frontier& f,const Index& offset,const Index& shape,
                        py::buffer buffer,Collector* to,const Relation* from,bool observed) {
       if (offset.size()!=f.end.size() || bool(to)==bool(from))
@@ -156,6 +146,11 @@ PYBIND11_MODULE(_enclosure, m) {
         f.run(visitor);
       }
     });
+
+  py::class_<Plane>(m,"Plane")
+    .def(py::init<Index,std::vector<Frontier>>())
+    .def("gather",&Plane::gather,py::call_guard<Unlock>())
+    .def("scatter",&Plane::scatter,py::call_guard<Unlock>());
 
   py::class_<Session>(m,"Session")
     .def(py::init<bool,bool>())

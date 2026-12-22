@@ -358,6 +358,16 @@ def order(roots):
     return Order(roots,tuple(sections))
 
 
+@lru_cache(maxsize=128)
+def _sparse_planes(plan):
+    """One projection per source plane. Several roots can address the same plane."""
+    slots = {p.plane:[] for p in plan.roots}
+    for j,s in enumerate(plan.sections):
+        slots[s.product.plane].append(j)
+    return tuple((native().Plane(shape,tuple(plan.sections[j].frontier for j in indices)),
+                  tuple(indices)) for (_,_,shape),indices in slots.items())
+
+
 class Transfer:
     """Bind acquisition or synthesis once. Iterate strips in any physical order."""
     def __init__(self,plan,rows=None):
@@ -393,20 +403,12 @@ class Transfer:
                                       r if self.reading else None,product.encoding=="observed")
 
     def from_sparse(self,planes):
-        keys = dict.fromkeys(p.plane for p in self.plan.roots)
-        inputs = dict(zip(keys,planes,strict=True))
-        return tuple(s.frontier.import_rows(inputs[s.product.plane],s.product.plane[2])
-                     for s in self.plan.sections)
+        rows = [None]*len(self.plan.sections)
+        for (plane,indices),source in zip(_sparse_planes(self.plan),planes,strict=True):
+            for index,row in zip(indices,plane.gather(source),strict=True):
+                rows[index] = row
+        return tuple(rows)
 
     def to_sparse(self):
-        # Several disjoint roots may have different alphabets or support
-        # extents while addressing the very same strided source relation.
-        outputs = {}
-        for p in self.plan.roots:
-            if p.plane not in outputs:
-                outputs[p.plane] = native().Collector()
-            for s,r in self.parts[p]:
-                if r:
-                    s.frontier.export_rows(r,p.plane[2],outputs[p.plane])
-        for c in outputs.values():
-            yield c.finish()
+        for plane,indices in _sparse_planes(self.plan):
+            yield plane.scatter(tuple(self.rows[j] for j in indices))
