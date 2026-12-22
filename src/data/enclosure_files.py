@@ -117,9 +117,9 @@ def analyze_file(data, kind, *, stride=1,channels=1,bits=16,rate=44100,
             return Description(kind,(),(),roots,(records,) if sites else ())
         case "in01" | "ex01":
             return _program(data,kind)
-        case "mpeg":
+        case "mpeg" | "mp2":
             from .enclosure_mpeg import mpeg_fields
-            return mpeg_fields(data)
+            return mpeg_fields(data,kind)
         case "jpeg":
             from _enclosure_jpeg import jpeg_fields
             from .enclosure_media import DCT
@@ -174,7 +174,7 @@ def synthesize_file(doc):
             return bytes(doc.payload[0].packed()) if doc.payload else b""
         case "in01" | "ex01":
             return _synthesize_program(doc)
-        case "mpeg":
+        case "mpeg" | "mp2":
             from .enclosure_mpeg import mpeg_bytes
             return mpeg_bytes(doc)
         case "jpeg":
