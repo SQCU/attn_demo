@@ -104,7 +104,7 @@ Storage pin(py::buffer data) {
 }
 
 #if defined(__aarch64__) && defined(__AARCH64EL__)
-// One 2 KiB table for each native byte tap. Fill positions belong
+// One 2 KiB table shared by all eight-byte selections. Fill positions belong
 // only to the store overlap, never to the logical set of witnesses.
 constexpr auto selects=[] {
   std::array<std::array<uint8_t,8>,256> table{};
@@ -167,15 +167,25 @@ Rows byte_source(std::span<const uint8_t> x,size_t stride,const Storage& owner) 
     [&](size_t base,Witness w,unsigned width,size_t at) {
       auto heads=w.bits&~((w.bits<<1)|previous);
       previous=w.bits>>(width-1);
+      if (!w.bits) return;
+      if (col.values.size()-at<64) col.values.resize(std::max(at+64,col.values.size()*2));
+      auto* dest=reinterpret_cast<uint8_t*>(col.values.data())+at;
+      if (heads==w.bits) {
+        // Each new witness starts a run. Ranking and gathering are the
+        // same walk, including an isolated last bit continued next word.
+        for (;heads;heads&=heads-1) {
+          auto site=base+std::countr_zero(heads);
+          col.slices.push_back({uint32_t(site),uint32_t(at++)});
+          *dest++=uint8_t(delta(site));
+        }
+        return;
+      }
       while (heads) {
         auto bit=heads&-heads;
         auto offset=at+std::popcount(w.bits&(bit-1));
         col.slices.push_back({uint32_t(base+std::countr_zero(heads)),uint32_t(offset)});
         heads&=heads-1;
       }
-      if (!w.bits) return;
-      if (col.values.size()-at<64) col.values.resize(std::max(at+64,col.values.size()*2));
-      auto* dest=reinterpret_cast<uint8_t*>(col.values.data())+at;
 #if defined(__aarch64__) && defined(__AARCH64EL__)
       if (width==64 && w.count>=8) {
         collect_word(dest,x.data()+base,stride && base>=stride ? x.data()+base-stride : nullptr,w.bits);
