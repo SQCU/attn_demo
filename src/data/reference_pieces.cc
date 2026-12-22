@@ -24,6 +24,13 @@
 #include <vector>
 #include "land_markers.h"
 #include "enclosure_fields.h"
+#ifdef CCC_MESH
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#include <time.h>
+#include "mesh-as4-ane.h"
+#include "mesh-matrix-codec.h"
+#endif
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
 #endif
@@ -366,6 +373,9 @@ public:
 
 #include "piece_batches.h"
 #include "piece_actions.h"
+#ifdef CCC_MESH
+#include "piece_mesh.h"
+#endif
 
 struct Census {
     vector<Count> counts;
@@ -464,7 +474,11 @@ PYBIND11_MODULE(_reference_pieces,m) {
             if (!reader.done) return py::make_tuple(at,py::object(py::none()));
             return py::make_tuple(at,py::object(py::bytes(reader.out)));
         });
-    py::class_<Pieces>(m,"Pieces")
+    auto engine=py::class_<Pieces>(m,"Pieces");
+#ifdef CCC_MESH
+    mesh_bind(m,engine);
+#endif
+    engine
         .def(py::init<vector<std::string>,vector<double>,bool>())
         .def("compile_last",[](const Pieces& p){
             py::gil_scoped_release unlock;

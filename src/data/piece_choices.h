@@ -1,5 +1,13 @@
 // Factor grammar fit and lexical consistency. Only a word ending in an
 // interval without a universal reset may require a joint witness search.
+// A device can materialize a complete spelling transition per ID.
+// The owner keeps both immutable views alive for each bound cursor.
+struct WordRows {
+    size_t stride;
+    const uint16_t* target;
+    const U* bits;
+};
+
 struct LiveRow {
     vector<U> bits;
     size_t count=0;
@@ -61,7 +69,13 @@ struct ActionStore {
         const U top=std::min<U>(h.hi,raw ? 255 : 127);
         return h.lo<=top && unused[top+1]>unused[h.lo];
     }
-    LiveRow canonical(const LastMachine::Position& pos) {
+    LiveRow canonical(const LastMachine::Position& pos,const WordRows* fast) {
+        if (fast) {
+            const U* p=fast->bits+pos.row*(fast->stride/64);
+            LiveRow row;
+            row.bits.assign(p,p+fast->stride/64);
+            return row; // intersect computes the count
+        }
         auto build=[&](LiveRow& row){
             row.bits.resize((pieces.size()+63)/64);
             for (Id i=0;i<pieces.size();++i) {

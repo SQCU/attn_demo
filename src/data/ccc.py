@@ -104,6 +104,18 @@ class CCC:
     def __init__(self,leaf=None,*,workers=0):
         self.leaf = LeafTokenizer() if leaf is None else leaf
         self.workers = workers
+        self.device = None
+
+    def prepare_mesh(self,library,*,ane_rows=0):
+        """Bind direct AIR word transitions and optionally an ANE scan tile.
+
+        The library is the compiled output of tools/ccc_air.py. Feed trusted
+        kernel bytes, never the byte stream being tokenized. A zero tile uses
+        the GPU and CPU only. One device context owns one reusable workspace.
+        """
+        self.leaf.compile_actions()
+        self.device = self.leaf._engine.cooperate(library,ane_rows)
+        return self.device.layout
 
     def _jobs(self,record):
         if record._io is None:
@@ -137,6 +149,8 @@ class CCC:
 
     def expand(self,ids):
         """Literal piece expansion before marker inversion and CL verification."""
+        if self.device is not None:
+            return self.device.expand(_ids(ids))
         return self.leaf.decode(ids,workers=self.workers)
 
     def actions(self,reader):
@@ -148,7 +162,8 @@ class CCC:
         self.leaf.compile_actions()
         if reader.header is None:
             raise ValueError("supply the public declaration and the section support first")
-        return self.leaf._engine.field(reader._io)
+        engine = self.device if self.device is not None else self.leaf._engine
+        return engine.field(reader._io)
 
     def encode(self,doc,*,prior=None):
         return self.pack(file_reader(prior).write(doc))

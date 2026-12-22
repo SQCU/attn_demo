@@ -38,6 +38,7 @@ struct FieldProduct {
     ActionStore& cache;
     const Interval initial;
     const bool raw;
+    const WordRows* table=nullptr;
     std::map<Branch,Lengths> difficult;
     FieldProduct(const Pieces& p,Interval h,bool literal)
         : pieces(p),machine(p.frontier()),cache(p.actions()),initial(h),raw(literal) {}
@@ -47,6 +48,12 @@ struct FieldProduct {
         auto word=pieces.word(k);
         edge={a,0};
         if (!consume_word(word,raw,initial,edge.dest.digit,edge.paid)) return false;
+        if (table) {
+            auto q=table->target[a.spelling.row*table->stride+k];
+            if (q==UINT16_MAX) return false;
+            edge.dest.spelling.row=q;
+            return true;
+        }
         return machine.take(edge.dest.spelling,word)==k;
     }
 
@@ -154,7 +161,7 @@ struct RowPlan {
 
     RowPlan(FieldProduct& field,const Branch& from)
         : fit(field.cache.digits(field.raw,field.initial,from.digit)) {
-        interior=field.cache.canonical(from.spelling);
+        interior=field.cache.canonical(from.spelling,field.table);
         interior.intersect(fit->fits.back());
         for (Id k:fit->pending) {
             if (!interior.has(k)) continue;

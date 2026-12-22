@@ -112,18 +112,22 @@ size_t verify_tape(const Pieces& p,const enclosure::Session& record,
 
 // Use a stable ID source throughout the length scan and the write. Most
 // callers already own an immutable packed byte string through a memoryview.
-py::bytes expand_tape(const Pieces& p,py::buffer ids,size_t workers) {
-    auto buf=ids.request();
+inline Bytes stable_ids(const py::buffer_info& buf,py::buffer ids,std::string& saved) {
     auto bytes=id_view(buf);
     if (bytes.size()%sizeof(Id)) throw invalid_argument("partial piece ID");
     const bool stable=PyBytes_Check(ids.ptr()) ||
         (PyMemoryView_Check(ids.ptr()) && PyMemoryView_GET_BASE(ids.ptr()) &&
          PyBytes_Check(PyMemoryView_GET_BASE(ids.ptr())));
-    std::string saved;
     if (!stable) {
         saved.assign(bytes);
         bytes=saved;
     }
+    return bytes;
+}
+py::bytes expand_tape(const Pieces& p,py::buffer ids,size_t workers) {
+    auto buf=ids.request();
+    std::string saved;
+    auto bytes=stable_ids(buf,ids,saved);
     const size_t tile=grain(bytes.size()/sizeof(Id),workers)*sizeof(Id);
     const size_t runs=(bytes.size()+tile-1)/tile;
     vector<size_t> offsets(runs+1);

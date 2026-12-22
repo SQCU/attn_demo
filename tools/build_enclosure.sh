@@ -15,10 +15,20 @@ binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.f
 suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
 link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
-if [ "${2:-}" = --references ]; then
-    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+if [ "${2:-}" = --references ] || [ "${2:-}" = --mesh ]; then
+    if [ "$2" = --mesh ]; then
+        mesh=${MESH_ROOT:-"$HOME/mesh"}
+        PYTHONPATH="$mesh/compiler/mesh_compiler${PYTHONPATH:+:$PYTHONPATH}" \
+            "$py" "$root/tools/ccc_air.py" "${MESH_SILICON:-apple_m6}" "$build/ccc.metallib"
+        set -- -x objective-c++ -DCCC_MESH -fobjc-arc -I"$mesh/rdma" \
+            "$mesh/rdma/mesh-as4-ane.mm" -framework Foundation -framework IOSurface -framework Metal
+    else
+        set --
+    fi
+    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link "$@" \
         -I"$binding" -I"$includes" "$root/src/data/reference_pieces.cc" \
         -o "$build/_reference_pieces$suffix"
+    if [ -f "$build/ccc.metallib" ]; then mv "$build/ccc.metallib" "$out/ccc.metallib"; fi
     mv "$build/_reference_pieces$suffix" "$out/_reference_pieces$suffix"
     exit 0
 fi
