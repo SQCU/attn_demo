@@ -281,8 +281,15 @@ class CCC:
         engine = self.device if self.device is not None else self.leaf._engine
         return engine.field(reader._io)
 
+    def canonical(self,doc,*,prior=None):
+        """Write the declared source, independent of dictionary spelling."""
+        record = file_reader(prior)
+        record._envelope(doc)
+        record._body(doc,device=self.device if self._device_pack else None)
+        return record
+
     def encode(self,doc,*,prior=None):
-        return self.pack(file_reader(prior).write(doc))
+        return self.pack(self.canonical(doc,prior=prior))
 
     def _verify(self,reader,packed,offset=0,expanded=None):
         """Compare in place, one segment at a time. Return the byte offset."""
