@@ -24,9 +24,11 @@ if [ ! -f "$ff/complete" ]; then
     tar -xf "$tgz" -C "$build"
     cd "$build/ffmpeg-$tag"
     git apply --unidiff-zero "$root/src/data/ffmpeg_syntax.patch"
+    # Independent parsing channels enter FFmpeg concurrently. Its global
+    # VLC tables rely on ff_thread_once even with one thread per picture.
     ./configure --disable-everything --disable-autodetect --disable-doc --disable-network \
         --disable-programs --disable-avdevice --disable-avformat --disable-avfilter \
-        --disable-swscale --disable-swresample --disable-pthreads --disable-debug \
+        --disable-swscale --disable-swresample --enable-pthreads --disable-debug \
         --disable-asm --enable-pic --enable-decoder=mpeg1video,mpeg2video,mp2 --enable-parser=mpegvideo
     make -j "${JOBS:-6}" libavcodec/libavcodec.a libavutil/libavutil.a
     touch complete
