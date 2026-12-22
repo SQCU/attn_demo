@@ -7,7 +7,7 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 
 from src.data.header import (
-    Span, decode_tokens, detokenize, file_reader, serialize, tokenize,
+    read_spans, decode_tokens, detokenize, file_reader, serialize, tokenize,
 )
 from tools.enclosure_releases import groups, present
 from tools.enclosure_walk import example
@@ -17,10 +17,7 @@ from .subjects import WIDTH, HEIGHT, FRAMES, HZ, FPS
 
 def span_source(path,labels,kind):
     with labels.open() as f:
-        spans = []
-        for line in f:
-            name,lo,hi,*pred = line.rstrip("\n").split("\t")
-            spans.append(Span(name,int(lo),int(hi),tuple(map(int,pred))))
+        spans = tuple(read_spans(f))
     raw = path.read_bytes()
     return raw,tokenize(raw,kind,spans=spans)
 

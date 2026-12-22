@@ -81,6 +81,13 @@ class Span(NamedTuple):
     requires: tuple[int,...] = ()
 
 
+def read_spans(lines):
+    """Source-authored TSV. Physical positions are half-open byte ranges."""
+    for line in lines:
+        role,first,stop,*parents = line.rstrip("\n").split("\t")
+        yield Span(role,int(first),int(stop),tuple(map(int,parents)))
+
+
 def parse_spans(data,kind,spans,*,fields=()):
     """A source can supply an ordered DAG partition of arbitrary file bytes.
 

@@ -216,13 +216,9 @@ def main():
         from src.data.header import analyze_file
         declared = None
         if args.spans:
-            from src.data.header import Span
-            def spans():
-                with args.spans.open(encoding="utf-8") as f:
-                    for line in f:
-                        role,a,b,*parents = line.rstrip("\n").split("\t")
-                        yield Span(role,int(a),int(b),tuple(map(int,parents)))
-            declared = spans()
+            from src.data.header import read_spans
+            with args.spans.open(encoding="utf-8") as f:
+                declared = tuple(read_spans(f))
         doc = analyze_file(data,args.kind,spans=declared,**parameters(args))
         doc = doc._replace(disclosure=args.disclosure)
         encoded = doc.encode()
