@@ -79,6 +79,9 @@ struct Source {
 };
 struct alignas(128) Slot {
     std::atomic<bool> finished=false;
+    // Contending consumers may inspect a slot while another lane claims
+    // and recycles it. Only this scheduling hint is read before ownership.
+    std::atomic<Count> offered{0};
     std::shared_ptr<Page> staging,page;
     std::exception_ptr error;
     const Source* source;
@@ -258,8 +261,17 @@ struct Service::Engine {
             }
             if (stop.load(std::memory_order_acquire)) break;
             idle=0;
+            // Reusing a low bit must never let newer work starve an older
+            // document. Consider ready slots only, so a late read cannot
+            // prevent useful work on any other slot.
             unsigned i=std::countr_zero(jobs);
-            if (!ready.compare_exchange_weak(jobs,jobs&(jobs-1),std::memory_order_acquire,
+            Count oldest=slots[i].offered.load(std::memory_order_relaxed);
+            for (uint64_t left=jobs&(jobs-1);left;left&=left-1) {
+                unsigned j=std::countr_zero(left);
+                auto age=slots[j].offered.load(std::memory_order_relaxed);
+                if (age<oldest) {oldest=age;i=j;}
+            }
+            if (!ready.compare_exchange_weak(jobs,jobs&~(uint64_t(1)<<i),std::memory_order_acquire,
                                              std::memory_order_relaxed)) continue;
             auto& slot=slots[i];
             @autoreleasepool {
@@ -288,8 +300,10 @@ struct Service::Engine {
         slot.source=&s;
         slot.req=req;
         slot.route=route;
+        Count offered=clock_ns();
+        slot.offered.store(offered,std::memory_order_relaxed);
         if (req.receipt) {
-            req.receipt->offered=clock_ns();
+            req.receipt->offered=offered;
             req.receipt->bytes=item.size;
         }
         if (route==Route::resident || route==Route::load) slot.page=s.resident.at(req.document);
