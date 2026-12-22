@@ -14,7 +14,8 @@ class LeafSpan(NamedTuple):
 
 
 class Segment(NamedTuple):
-    """Wire range and token spelling. A control has no leaf ordinal."""
+    """An observed wire interval. Roles are inferred from the existing cursor."""
+    role: str
     first: int
     stop: int
     ordinal: int | None
@@ -25,13 +26,30 @@ def _text(section):
     return section.family=="text" and section.product.encoding=="octet"
 
 
+def _schedule(record):
+    """Use the native writer's cuts. An empty interval never contributes an ID."""
+    if record.header is None:
+        yield "close",None,0,record.position
+        return
+    yield "header_support",None,0,record.metadata_support_end
+    if record.metadata_support_end!=record.header_end:
+        yield "header_values",None,record.metadata_support_end,record.header_end
+    spans = iter(record.value_spans())
+    for stage in record.stages:
+        if stage.start!=stage.support_end:
+            yield "support",None,stage.start,stage.support_end
+        for j in range(stage.first,stage.stop):
+            a,b = next(spans)
+            if a!=b:
+                yield "value",j,a,b
+
+
 def leaf_spans(record):
     """Nonempty value strings. All intervening bytes are literal CCC controls."""
-    if record.header is None:
-        return
-    for j,(section,(a,b)) in enumerate(zip(record.header.sections,record.value_spans(),strict=True)):
-        if a!=b:
-            yield LeafSpan(j,a,b,_text(section))
+    sections = record.header.sections if record.header else ()
+    for _,j,a,b in _schedule(record):
+        if j is not None:
+            yield LeafSpan(j,a,b,_text(sections[j]))
 
 
 def _wire(record):
@@ -92,19 +110,16 @@ class CCC:
         literal = self.leaf.method=="literal"
         if not literal:
             from _reference_pieces import literals
-        def control(a,b):
-            ids = memoryview(wire)[a:b] if literal else memoryview(literals(wire[a:b])).cast("I")
-            return Segment(a,b,None,ids)
-        pos = 0
-        for j,a,b,text in leaf_spans(record):
-            if pos!=a:
-                yield control(pos,a)
-            encode = self.leaf.encode_text if text else self.leaf.encode
-            ids = memoryview(wire)[a:b] if literal else encode(wire[a:b])
-            yield Segment(a,b,j,ids)
-            pos = b
-        if pos<len(wire):
-            yield control(pos,len(wire))
+        sections = record.header.sections if record.header else ()
+        for role,j,a,b in _schedule(record):
+            if literal:
+                ids = memoryview(wire)[a:b]
+            elif j is None:
+                ids = memoryview(literals(wire[a:b])).cast("I")
+            else:
+                encode = self.leaf.encode_text if _text(sections[j]) else self.leaf.encode
+                ids = encode(wire[a:b])
+            yield Segment(role,a,b,j,ids)
 
     def pack(self,record):
         """Accept the committed native writer or a retaining reader."""

@@ -26,7 +26,7 @@ def spellings(codec,record,ids):
     wire = record.wire
     controls,values = bytearray(),sha256()
     seen = pos = 0
-    for a,b,j,pieces in codec.segments(record):
+    for _,a,b,j,pieces in codec.segments(record):
         chunk = tokens[pos:pos+len(pieces)]
         seen += chunk.cast("B")!=pieces.cast("B")
         pos += len(chunk)

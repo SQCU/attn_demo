@@ -29,7 +29,7 @@ def spelling(codec,record,j,cut):
     pre = start = sizes = 0
     control = bytearray()
     other = {}
-    for a,b,k,ids in codec.segments(record):
+    for _,a,b,k,ids in codec.segments(record):
         if a<cut:
             # A stage starts between sections or inside literal controls.
             pre += len(ids) if b<=cut else cut-a
