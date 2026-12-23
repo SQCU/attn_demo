@@ -165,6 +165,8 @@ bool fields_equal(const enclosure::Fields& a,const enclosure::Fields& b) {
     return true;
 }
 
+#include "ccc_questions.h"
+
 struct Publication {
     Words ids,controls;
     vector<U> offsets;
@@ -179,7 +181,9 @@ struct Publication {
         return count;
     }
     U labelErrors=0,inverseErrors=0,replayErrors=0;
-    Publication(const Pieces& p,const Session& tx,const Checker& check,Checker::Data* metrics) {
+    Publication(const Pieces& p,const Session& tx,const Checker& check,
+                const enclosure::Declaration& chart,Checker::Data* metrics=nullptr,
+                Questions* observed=nullptr) {
         Spelling layout;
         layout.prepare<Id>(p,tx,{},false,1,0,tx.wire);
         ids.resize(layout.total/sizeof(Id));
@@ -211,13 +215,12 @@ struct Publication {
         tx.fragments(tx.wire,[&](U,U start,Bytes s){
             inverseErrors+=Bytes(raw).substr(start,s.size())!=s;
         });
-        // The source chart is conditioning information at this interface.
-        // Compare the decoded envelope before using the supplied shape.
+        // Only the received declaration can supply the shape to the reader.
         Session rx(false,false);
         rx.run(rx.envelope(true,false));
         auto n=rx.read(bytes(raw));
         inverseErrors+=!rx.ready() || !fields_equal(rx.fields,tx.fields);
-        rx.shape=tx.shape;
+        rx.shape=observed->recover(chart,tx,rx.fields,layout,raw);
         rx.run(rx.body());
         raw.append("\x9f\x69");
         inverseErrors+=n+rx.read(bytes(raw).subspan(n))!=raw.size()-2 || !rx.ready();
@@ -285,7 +288,7 @@ struct Change {
                     for (size_t k=1;k<a.size();++k) changed.push_back(a[k]);
                 } else if (a.empty()) changed.push_back({0,*change});
                 tx.run(tx.body());
-                Publication next(model,tx,check,nullptr);
+                Publication next(model,tx,check,chart);
                 const auto collateral=next.other_leaves(base,j);
                 details.aliases+=collateral;
                 if (place) {
@@ -320,6 +323,7 @@ struct Result {
     U inverse=0,controls=0,replay=0;
     std::optional<Order> order;
     std::optional<Change> edit;
+    Questions observed;
     Result(size_t n,string kind):role(kind),status("unobserved"),cost(n) {}
     void record(Table& out,Table& pairs,const Input& row,U size) const {
         std::ostringstream data;
@@ -349,6 +353,8 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
     Table rows(dir/"sources.tsv","source\tordinal\tkind\tbytes\tpath\tstatus\tnote\tleaf_bytes\tleaf_ids\tcompound_types\tcompound_uses\tmatching_compounds\tcount_ties\tscore_matters\twidth_matters\tlocal_errors\tinverse_errors\troots\tprerequisites\tsections\tjoint_roots\tempty_sections\tsites\tpresent\tstage_errors\tliteral_errors\tassessed_sections\tvalue_edits\tplacement_edits\tprefix_pairs\tvalue_errors\tsupport_errors\tprefix_errors\treplay_errors");
     Table pairs(dir/"sections.tsv","source\tordinal\tkind\tfamily\troot\tdepth\tsection\tsites\toccupied\tprior_ids\tvalue\tplacement\tchanged_other_leaves\tprefix_errors");
     Table usage(dir/"vocabulary.tsv","source\tpath\toffered\tobserved\tused_literals\tused_compounds\tcompounds");
+    Table wire(dir/"questions.tsv","source\tordinal\tkind\trole\tscopes\tsites\tpresent\truns\tsilent_counts\tsilent_gaps\tsilent_lengths\tsilent_ranks\tbounded_integers\timplied_tails\trequired_octets\tdifferent_octets\tfirst_difference");
+    Table charts(dir/"declarations.tsv","source\tordinal\tkind\troots\tproduct_overrides\tproduct_defaults\taxis_overrides\taxis_defaults\tstages\texpanded_octets\tchart_errors\tboundary_errors");
     Table coverage(dir/"population.tsv","source\tordinal\tkind\tbytes\tsame_physical_as\tflat\tccc");
     // Group by exact content only for the distinct-input denominator.
     // Identical ranges may have different declarations and remain separate
@@ -402,7 +408,7 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
                         r.order.emplace(source);
                         Session tx(true,true);
                         source.encode(tx);
-                        Publication pub(p,tx,checker,&r.cost);
+                        Publication pub(p,tx,checker,source.chart,&r.cost,&r.observed);
                         r.inverse=pub.inverseErrors;
                         r.controls=pub.labelErrors;
                         r.replay=pub.replayErrors;
@@ -436,6 +442,7 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
                 auto& r=result[k][j];
                 r.record(rows,pairs,all[k],k<catalog.items.size()?catalog.items[k].size:0);
                 if (r.status!="observed") continue;
+                if (j) r.observed.record(wire,charts,all[k]);
                 ++count;
                 for (Id i=0;i<p.size();++i) selected[i]=selected[i]||r.cost.used[i];
             }
