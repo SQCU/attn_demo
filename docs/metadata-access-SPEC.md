@@ -415,3 +415,47 @@ committing the proposed word to the CL3 reader.
 > write this verbatim to the repo as documentation. moving on: the user keeps asking about basic qualifications about the tokenizer. it's lamost like they're asking if the tokenizer is completely closed as a topic and can be 'frozen' as an implementation whose source code never changes again without particular and explicit sanction, with all uses explciitly through parametric configuration and optimization over its parametric vocabulary mappings or whatever. what are the barriers to the total closure of this topic forever?
 >
 > if there are any algorithmic properties of the tokenizer which are not ready for an implementation freeze right now i want them laid out in another 5 sentence prospectus
+
+## Q46 · Where does the next value get its address?
+
+22 December 2026, Pacific time · [Original OCaml description](metadata-bidirectional-ocaml.md#a-question-determines-its-answer-type) · [CL3 order](metadata-file-tokenizer.md#the-four-uses-of-support) · [ID replay](../formal/closure/Reachability.lean#L123-L150)
+
+> "1. Rejection-free autoregressive generation still requires exact identification of every permissible next ID and termination at every document prefix." why are you sayting this with `still`
+>
+> why is this extra constraint required for sampling
+>
+> what was the analytical work earlier about this? actually hold on a second. *what state* is involved in tokenization and sampling here anyways? what is the data structural source which gives the tokenizer license to prohibit further values? what was the topic hte user kept hammering home earlier about iterative decodability by the canonicalization of the order in which sparsity-metadata-bytes vs value bytes are put into a bytestream and/or token stream which compresses those bytes?
+
+The [shared program](../formal/closure/Dialogue.lean) asks a question and
+continues with its answer. In a declared stage with prefix state $\Gamma$,
+the sparse record has the dependent type
+
+$$
+\sum_{S\in\mathcal S(\Gamma)}\ \prod_{a\in S}^{\text{declared order}} V(\Gamma,S,a).
+$$
+
+Choosing the support $S$ determines which value questions exist. Header
+edits give addresses to XOR bytes. Within each [joint depth](../src/data/enclosure_fields.h#L570-L599),
+occupied sections and their runs give addresses to scalar answers. An
+empty support needs no values. A singleton value domain answers itself.
+An unanswered question stays pending through a transport pause.
+
+For a free value section the [native reader](../src/data/piece_actions.h#L199-L207) initializes
+`remaining` from the current section's decoded support. It subtracts the
+number of scalars completed by a word. After the last one, control
+returns to the enclosing program. Neither an extra address nor a
+per-section stop decision is needed. A future depth supplies its own
+placement when reached. [At a protected cut](metadata-file-tokenizer.md#canonicality-and-continuation)
+two sources with the same disclosed facts must have the same prefix,
+including placement bytes and dictionary boundaries. Otherwise even the
+length of a gap can reveal finer support.
+
+The [spelling state](metadata-action-factorization.md#follow-three-physical-bytes)
+adds a different constraint. For two occupied octets, the values
+`128 1` are legal and have the single ID `518`. Committing atom `128`
+rules out atom `1` as the canonical finish. An unconstrained GPT can
+assign probability to the two-ID spelling too.
+[An exact live set](metadata-canonical-actions.md#which-prefixes-are-live)
+serves a policy that preserves every canonical continuation and excludes
+dead ends. The [prefill law](../formal/closure/Reachability.lean#L123-L130)
+only needs replay of the IDs actually supplied.
