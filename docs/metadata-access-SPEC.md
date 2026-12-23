@@ -404,3 +404,14 @@ committing the proposed word to the CL3 reader.
 22 December 2026, Pacific time · [Two lookups for the exact live set](metadata-action-factorization.md)
 
 > "Placement has already said which sites need values. Before choosing the next ID, the reader asks whether appending it leaves any canonical way to finish that value section. For two occupied bytes, after atom 128, proposing atom 1 fails because the same bytes 128 1 must be written as the single ID 518. " can you describe the data flow you're working through more literally, so that we can describe a formally equivalent but less bloated or recursive-opcount-depth sounding appraoch which is strictly identical in functional behavior
+
+[Verbatim answer and ML-like pseudocode](../CCC.md)
+
+## Q45 · What can be frozen?
+
+22 December 2026, Pacific time · [Five-sentence prospectus](ccc-freeze.md)
+
+> "We can therefore express the equivalent operation in ML-like pseudocode..."
+> write this verbatim to the repo as documentation. moving on: the user keeps asking about basic qualifications about the tokenizer. it's lamost like they're asking if the tokenizer is completely closed as a topic and can be 'frozen' as an implementation whose source code never changes again without particular and explicit sanction, with all uses explciitly through parametric configuration and optimization over its parametric vocabulary mappings or whatever. what are the barriers to the total closure of this topic forever?
+>
+> if there are any algorithmic properties of the tokenizer which are not ready for an implementation freeze right now i want them laid out in another 5 sentence prospectus

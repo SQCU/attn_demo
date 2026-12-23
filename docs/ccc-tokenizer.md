@@ -1,5 +1,7 @@
 # CCC · Closure collapsing codec
 
+[Verbatim data flow and ML-like pseudocode](../CCC.md) · [What can be frozen?](ccc-freeze.md)
+
 [Same words, live choices and both inverse laws](../reports/2026-12-22-ccc-retie.md) · [Native longest-last example](#inspect-the-live-value-choices)
 
 [Byte recovery, literal omission and causal replay](../reports/2026-12-22-ccc-laws.md) · [How to reproduce the measurements](../reports/2026-12-22-ccc-laws.md#reproduction)

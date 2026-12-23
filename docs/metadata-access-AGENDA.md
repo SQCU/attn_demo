@@ -10,6 +10,9 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q45 · What can be frozen?](ccc-freeze.md) separates typed replay,
+whole-document generation and recovery of a generated file.
+
 [Q44 · Follow a value through the reader](metadata-action-factorization.md)
 derives an exact intersection of two bitsets for the retied word table.
 A known ID needs just its own transition and a remaining-count threshold.
