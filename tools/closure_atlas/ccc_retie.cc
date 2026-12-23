@@ -238,7 +238,7 @@ void pairs(const fs::path& path,uint8_t method) {
 }
 
 void populations(const Book& book,const fs::path& out) {
-    Table cases(out/"partitions.tsv","domain\tanswers\ttilings\tmultiple_minima\tchanged_paths\tscored_value_ids\tlast_value_ids\tnonminimal\twrong_tiling\twrong_controls\tcollisions\tcompleted\twrong_source\twrong_retoked\tunreadable\treason");
+    Table cases(out/"partitions.tsv","domain\tanswers\ttilings\tmultiple_minima\tchanged_paths\tscored_value_ids\tlast_value_ids\tnonminimal\twrong_tiling\twrong_controls\tcollisions\tcompleted\twrong_source\twrong_retokenized\tunreadable\treason");
     Table live(out/"actions.tsv","domain\tvocabulary\tinitial_choices\topen_prefixes\tcandidate_ids\tlive_ids\tmissing\textra\twrong_stop\tlonger_aliases\ttied_aliases\twrong_push\twrong_feed\twrong_resume");
     for (auto domain:{Domain{"octets",2,255,true},Domain{"rank47",3,47},Domain{"rank11",4,11},
                       Domain{"rank257",2,257},Domain{"forced",4,1}})
@@ -269,7 +269,7 @@ U layer_changes(const Accounting& a,const Accounting& b) {
 
 void panel(const Book& book,const fs::path& input,const fs::path& out) {
     files::Ranges sources(input,"-","collection");
-    Table report(out/"sources.tsv","source\tkind\tbytes\tscored_ids\tlast_ids\tchanged_ids\twrong_length\twrong_expansion\tchanged_layers\twrong_controls\tvalue_rows\tmasked_targets\tcompounds\twrong_compounds\twindows\twrong_window_words\twrong_gather_account\twrong_retoked\twrong_physical");
+    Table report(out/"sources.tsv","source\tkind\tbytes\tscored_ids\tlast_ids\tchanged_ids\twrong_length\twrong_expansion\tchanged_layers\twrong_controls\tvalue_rows\tmasked_targets\tcompounds\twrong_compounds\twindows\twrong_window_words\twrong_gather_account\twrong_retokenized\twrong_physical\tfile_reparse_id_differences");
     for (U j=0;j<sources.size();++j) {
         auto& member=sources.index.items.at(j);
         auto bytes=sources[j];
@@ -314,7 +314,8 @@ void panel(const Book& book,const fs::path& input,const fs::path& out) {
                old.ids.size()!=ids.size(),book.scored.expand(old.ids)!=book.last.expand(ids),layer_changes(a,b),
                controls,rows,masked,compounds,compounds!=b.compounds,draws.size(),wrong,
                layer_changes(b,c)+(b.compounds!=c.compounds)+!partial.ids.empty(),
-               differences(ids,rebuilt.ids),file!=bytes);
+               differences(ids,rebuilt.ids),file!=bytes,
+               differences(ids,book.last.encode(member.parse(file,{})).ids));
     }
 }
 
@@ -349,6 +350,113 @@ void witnesses(const Book& book,const fs::path& out) {
     }
 }
 
+
+// Hold the first byte fixed and vary every possible answer for the
+// second, including absence. Only the first experiment licenses a word
+// which spans both answers. All three restore the identical source.
+void cuts(const Codec& codec,const fs::path& out) {
+    Table table(out/"cuts.tsv","declaration\tsecond_byte\tcases\tfirst_value_choices\tfirst_value_id\tprefix_ids\tprefix_forms\taccepted_crossing\twrong_view\twrong_bytes");
+    for (string mode:{"one-leaf","two-depths","two-releases"}) {
+        Member member;
+        member.size=2;
+        member.source_kind=mode=="one-leaf"?"bytes":"spans";
+        if (mode!="one-leaf") {
+            member.spans={{"outside",0,1,{}},{"inside",1,2,{0}}};
+            member.bind_spans();
+        }
+        struct Group {U n=0,choices=0,id=0,cut=0,crossed=0,bad_view=0,bad_file=0;};
+        std::map<string,Group> groups;
+        std::set<Words> prefixes;
+        for (U b=0;b<256;++b) {
+            string raw{char(128),char(b)};
+            auto doc=member.parse(raw,{});
+            auto& g=groups[b==0?"absent":b==1?"1":b==3?"3":"other-present"];
+            ++g.n;
+            const bool released=mode=="two-releases";
+            ReleaseWriter writer(codec);
+            Accounting a;
+            auto tx=writer.publish(released?doc.interval("bytes",0,1):doc,&a);
+            const auto& layer=a.layers.front();
+            auto first=layer.values;
+            auto cut=first+1;
+            g.id=tx.ids[first]; g.cut=cut;
+            prefixes.emplace(tx.ids.begin(),tx.ids.begin()+cut);
+            ReleaseReader rx(codec);
+            Assembly join;
+            std::optional<Parsed> file;
+            auto receive=[&](Ids ids) {
+                for (auto id:ids) if (auto x=rx.push(id)) file=join.take(std::move(*x));
+            };
+            receive(Ids(tx.ids).first(first));
+            auto row=rx.value_choices();
+            g.choices=0;
+            for (U w:row) g.choices+=std::popcount(w);
+            if (mode!="one-leaf") {
+                // Try an actual pair rather than inferring rejection from
+                // the mask. The valid first byte must still work afterwards.
+                Word pair=codec.flat(string{char(128),char(1)}).at(0);
+                g.crossed+=has(row,pair);
+                try {rx.push(pair);++g.crossed;} catch (const std::invalid_argument&) {}
+            }
+            receive(Ids(tx.ids).subspan(first,1));
+            if (mode=="two-depths") {
+                g.bad_view+=!rx.cursor().at_layer() ||
+                            enclosure::restore_source(rx.cursor().view())!=string{char(128),0};
+            }
+            if (released) g.bad_view+=file.has_value() || cut!=tx.ids.size();
+            receive(Ids(tx.ids).subspan(cut));
+            if (released) receive(writer.publish(doc.interval("bytes",1,2)).ids);
+            receive(writer.finish().ids);
+            g.bad_file+=!rx.closed() || !file || enclosure::restore_source(*file)!=raw;
+        }
+        for (auto& [b,g]:groups)
+            table(mode,b,g.n,g.choices,g.id,g.cut,prefixes.size(),g.crossed,g.bad_view,g.bad_file);
+    }
+}
+
+// Keep one public placement, discard the template's entire value tail.
+// Select real actions from only the prefix and a counter. Replay compares
+// complete choice sets, not just the chosen ID or its normalizer.
+void generate(const Codec& codec,const fs::path& out) {
+    Table table(out/"generated.tsv","counter\tchoice_counts\tdrawn_ids\tphysical_octets\twrong_rows\twrong_ids");
+    Member member;
+    member.source_kind="bytes";
+    member.size=4;
+    Accounting a;
+    auto tape=codec.encode(member.parse(string{1,0,1,1},{}),&a);
+    tape.ids.resize(a.layers.at(0).values);
+    for (U seed=0;seed<16;++seed) {
+        Receiver rx(codec);
+        rx.feed(tape.ids);
+        std::vector<Words> rows;
+        Words selected,counts;
+        while (!rx.done()) {
+            auto mask=rx.value_choices();
+            auto& live=rows.emplace_back();
+            for (U id=0;id<codec.size();++id) if (has(mask,id)) live.push_back(Word(id));
+            counts.push_back(Word(live.size()));
+            auto k=live.at(choose(4*seed+selected.size(),live.size()));
+            selected.push_back(k);
+            rx.push(k);
+        }
+        auto raw=enclosure::restore_source(rx.finish());
+        auto actual=codec.encode(member.parse(raw,{}));
+        auto given=tape.ids;
+        given.insert(given.end(),selected.begin(),selected.end());
+        U wrong=0;
+        for (U i=0;i<selected.size();++i) {
+            Receiver replay(codec);
+            replay.feed(Ids(given).first(tape.ids.size()+i));
+            auto mask=replay.value_choices();
+            Words live;
+            for (U id=0;id<codec.size();++id) if (has(mask,id)) live.push_back(Word(id));
+            wrong+=live!=rows[i];
+        }
+        table(seed,show(counts),show(selected),show(enclosure::octet_view(raw)),
+              wrong,differences(given,actual.ids));
+    }
+}
+
 } // namespace retie
 int main(int argc,char** argv) try {
     if (argc!=5) throw std::invalid_argument("usage: ccc_retie SCORED.CCV LAST.CCV SOURCES.TSV OUT");
@@ -358,6 +466,8 @@ int main(int argc,char** argv) try {
     retie::Book book(argv[1],argv[2]);
     retie::populations(book,out);
     retie::witnesses(book,out);
+    retie::cuts(book.last,out);
+    retie::generate(book.last,out);
     retie::panel(book,argv[3],out);
     return 0;
 } catch (const std::exception& e) {
