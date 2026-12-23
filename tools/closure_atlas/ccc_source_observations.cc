@@ -168,23 +168,43 @@ bool fields_equal(const enclosure::Fields& a,const enclosure::Fields& b) {
 struct Publication {
     Words ids,controls;
     vector<U> offsets;
+    vector<std::pair<size_t,size_t>> spans;
+    U other_leaves(const Publication& original,size_t changed) const {
+        U count=0;
+        for (size_t j=0;j<spans.size();++j) if (j!=changed) {
+            const auto [a,n]=spans[j];
+            const auto [b,m]=original.spans[j];
+            count+=n!=m || !std::equal(ids.begin()+a,ids.begin()+a+n,original.ids.begin()+b);
+        }
+        return count;
+    }
     U labelErrors=0,inverseErrors=0;
     Publication(const Pieces& p,const Session& tx,const Checker& check,Checker::Data* metrics) {
         Spelling layout;
         layout.prepare<Id>(p,tx,{},false,1,0,tx.wire);
         ids.resize(layout.total/sizeof(Id));
         size_t offset=0;
-        offsets.push_back(0);
+        spans.resize(tx.shape.size());
         for (auto& job:layout.jobs) {
             job.write<Id>(reinterpret_cast<char*>(ids.data()));
             auto block=std::span<const Id>(ids).subspan(job.offset/sizeof(Id),job.size());
             if (job.controls) {
                 for (size_t k=0;k<block.size();++k) labelErrors+=block[k]!=uint8_t(job.input[k]);
                 controls.insert(controls.end(),block.begin(),block.end());
-            } else if (metrics) check.examine(job.input,block,*metrics);
-            offset+=job.input.size();
-            while (offsets.size()<tx.stages.size() && offset==tx.stages[offsets.size()][2])
-                offsets.push_back(job.offset/sizeof(Id)+block.size());
+            } else {
+                auto& s=spans.at(job.owner);
+                if (!s.second) s.first=job.offset/sizeof(Id);
+                s.second+=block.size();
+                if (metrics) check.examine(job.input,block,*metrics);
+            }
+            const auto stop=offset+job.input.size();
+            while (offsets.size()<tx.stages.size() && tx.stages[offsets.size()][2]<=stop) {
+                auto pos=tx.stages[offsets.size()][2];
+                auto n=pos==stop?block.size():pos-offset;
+                labelErrors+=pos<offset || (!job.controls && pos!=stop && pos!=offset);
+                offsets.push_back(job.offset/sizeof(Id)+n);
+            }
+            offset=stop;
         }
         if (!metrics) return;
         auto raw=expand(p,ids);
@@ -206,51 +226,77 @@ struct Publication {
     }
 };
 
+struct Intervention {
+    string family;
+    U root,depth,section,sites,present,before;
+    string value,support;
+    U aliases=0,leaks=0;
+};
+
 struct Change {
-    string subject="-";
+    vector<Intervention> sections;
     U value=0,support=0,outer=0,badValue=0,badSupport=0,leaks=0;
     Change(const enclosure::Declaration& chart,const Session& orig,const Publication& base,
            const Checker& check,const Pieces& model) {
-        for (size_t j=orig.rows.size();j--;) {
-            const auto& a=orig.rows[j]->entries;
-            if (a.empty()) continue;
-            const auto [n,p,m,mode,d]=orig.shape.at(j);
-            auto v=a[0].value;
-            if (!v || v==INT64_MIN || (v>0 && U(v)>m) || (v<0 && U(-v)>p)) continue;
-            subject=chart.roots.at(chart.sections[j].root).family;
-            size_t stage=0;
+        size_t stage=0;
+        for (size_t j=0;j<orig.rows.size();++j) {
             while (orig.stages.at(stage)[1]<=j) ++stage;
-            for (bool drop:{false,true}) {
+            const auto& a=orig.rows[j]->entries;
+            const auto [n,p,m,mode,d]=orig.shape.at(j);
+            const auto r=chart.sections[j].root;
+            auto& details=sections.emplace_back(Intervention{
+                chart.roots.at(r).family,r,d,j,n,a.size(),base.offsets.at(stage),
+                a.empty()?"absent":"forced","unavailable"});
+            // Change just the first value where possible. Signed,
+            // one-sided, observed-zero and nonzero octet alphabets differ.
+            const auto old=a.empty()?0:a[0].value;
+            std::optional<enclosure::I> change;
+            if (p && (a.empty() || old!=1)) change=1;
+            else if (m && (a.empty() || old!=-1)) change=-1;
+            else if (mode==1 && (a.empty() || old!=0)) change=0;
+            else if (p>=2) change=2;
+            else if (m>=2) change=-2;
+            for (bool place:{false,true}) {
+                if (!n || (!place && (!change || a.empty())) ||
+                    (place && a.empty() && !change)) continue;
                 Session tx(true,true);
                 tx.fields=orig.fields;
                 tx.run(tx.envelope(true,false));
                 tx.shape=orig.shape;
                 tx.rows=orig.rows;
                 tx.rows[j]=std::make_shared<enclosure::Relation>();
-                if (!drop) {
-                    auto& changed=tx.rows[j]->entries;
+                auto& changed=tx.rows[j]->entries;
+                if (!place) {
                     changed.reserve(a.size());
-                    changed.push_back({a[0].site,-v});
+                    changed.push_back({a[0].site,*change});
                     for (size_t k=1;k<a.size();++k) changed.push_back(a[k]);
-                }
+                } else if (a.empty()) changed.push_back({0,*change});
                 tx.run(tx.body());
                 Publication next(model,tx,check,nullptr);
-                if (drop) {
+                const auto collateral=next.other_leaves(base,j);
+                details.aliases+=collateral;
+                if (place) {
                     ++support;
-                    badSupport+=next.controls==base.controls ||
-                        tx.masks[j].size!=0 || next.labelErrors!=0;
+                    bool bad=next.controls==base.controls || tx.masks[j].size!=U(a.empty()) ||
+                             (!a.empty() && next.spans[j].second!=0) || next.labelErrors || collateral;
+                    badSupport+=bad;
+                    details.support=bad?"error":a.empty()?"insert":"remove";
                 } else {
                     ++value;
-                    badValue+=next.controls!=base.controls || next.ids==base.ids || next.labelErrors!=0;
+                    bool bad=next.controls!=base.controls || next.ids==base.ids ||
+                             next.labelErrors || collateral;
+                    badValue+=bad;
+                    details.value=bad?"error":"changed";
                 }
                 if (stage) {
                     ++outer;
-                    size_t prefix=base.offsets.at(stage);
-                    leaks+=prefix!=next.offsets.at(stage) || next.ids.size()<prefix ||
-                           !std::equal(base.ids.begin(),base.ids.begin()+prefix,next.ids.begin());
+                    size_t prefix=details.before;
+                    bool bad=prefix!=next.offsets.at(stage) || next.ids.size()<prefix ||
+                             !std::equal(base.ids.begin(),base.ids.begin()+prefix,next.ids.begin());
+                    leaks+=bad;
+                    details.leaks+=bad;
                 }
             }
-            break;
         }
     }
 };
@@ -262,7 +308,7 @@ struct Result {
     std::optional<Order> order;
     std::optional<Change> edit;
     Result(size_t n,string kind):role(kind),status("unobserved"),cost(n) {}
-    void record(Table& out,const Input& row,U size) const {
+    void record(Table& out,Table& pairs,const Input& row,U size) const {
         std::ostringstream data;
         if (status=="observed") {
             data<<cost.positions<<'\t'<<cost.ids<<'\t'<<cost.selected()<<'\t'<<cost.compounds
@@ -274,8 +320,11 @@ struct Result {
             auto& b=*edit;
             data<<'\t'<<a.roots<<'\t'<<a.edges<<'\t'<<a.sections<<'\t'<<a.multiaxis<<'\t'
                 <<a.empty<<'\t'<<a.capacity<<'\t'<<a.occupied<<'\t'<<a.errors<<'\t'<<controls<<'\t'
-                <<b.subject<<'\t'<<b.value<<'\t'<<b.support<<'\t'<<b.outer<<'\t'<<b.badValue
+                <<b.sections.size()<<'\t'<<b.value<<'\t'<<b.support<<'\t'<<b.outer<<'\t'<<b.badValue
                 <<'\t'<<b.badSupport<<'\t'<<b.leaks;
+            for (auto& z:b.sections)
+                pairs(row.label,row.ordinal,row.kind,z.family,z.root,z.depth,z.section,z.sites,z.present,
+                      z.before,z.value,z.support,z.aliases,z.leaks);
         } else for (int j=0;j<16;++j) data<<"\t-";
         out(row.label,row.ordinal,row.kind,size,role,status,detail.empty()?"-":detail,data.str());
     }
@@ -283,7 +332,8 @@ struct Result {
 
 void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
     fs::create_directories(dir);
-    Table rows(dir/"sources.tsv","source\tordinal\tkind\tbytes\tpath\tstatus\tnote\tleaf_bytes\tleaf_ids\tcompound_types\tcompound_uses\tmatching_compounds\tcount_ties\tscore_matters\twidth_matters\tlocal_errors\tinverse_errors\troots\tprerequisites\tsections\tjoint_roots\tempty_sections\tsites\tpresent\tstage_errors\tliteral_errors\tintervention_root\tvalue_edits\tsection_removals\tprefix_pairs\tvalue_errors\tsupport_errors\tprefix_errors");
+    Table rows(dir/"sources.tsv","source\tordinal\tkind\tbytes\tpath\tstatus\tnote\tleaf_bytes\tleaf_ids\tcompound_types\tcompound_uses\tmatching_compounds\tcount_ties\tscore_matters\twidth_matters\tlocal_errors\tinverse_errors\troots\tprerequisites\tsections\tjoint_roots\tempty_sections\tsites\tpresent\tstage_errors\tliteral_errors\tassessed_sections\tvalue_edits\tplacement_edits\tprefix_pairs\tvalue_errors\tsupport_errors\tprefix_errors");
+    Table pairs(dir/"sections.tsv","source\tordinal\tkind\tfamily\troot\tdepth\tsection\tsites\toccupied\tprior_ids\tvalue\tplacement\tchanged_other_leaves\tprefix_errors");
     Table usage(dir/"vocabulary.tsv","source\tpath\toffered\tobserved\tused_literals\tused_compounds\tcompounds");
     Lexicon lex("mingram",vocab);
     Pieces p(lex.word,lex.logp,false);
@@ -347,7 +397,7 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
             U count=0;
             for (size_t k=0;k<all.size();++k) {
                 auto& r=result[k][j];
-                r.record(rows,all[k],k<catalog.items.size()?catalog.items[k].size:0);
+                r.record(rows,pairs,all[k],k<catalog.items.size()?catalog.items[k].size:0);
                 if (r.status!="observed") continue;
                 ++count;
                 for (Id i=0;i<p.size();++i) selected[i]=selected[i]||r.cost.used[i];
