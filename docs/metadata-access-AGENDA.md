@@ -10,6 +10,10 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q49 · When a metadata byte has no local interpretation](metadata-total-decoding.md)
+distinguishes a total reader, strict canonicality and how far a changed
+answer can affect the rest of the document.
+
 [Q48 · Metadata consumers](ccc-tokenizer.md#who-consumes-the-metadata)
 traces two valid placements and one impossible gap through the same
 next-ID distribution.

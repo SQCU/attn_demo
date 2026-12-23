@@ -139,6 +139,8 @@ A plain GPT can score the next ID after a malformed sequence inside its
 context window. A model that consults a live structural address needs a
 defined response when that address no longer exists, or its domain ends
 there. The strict CCC reader can reject a path independently of the GPT.
+The [proposed total reader](metadata-total-decoding.md) works through
+what can be recovered even when the gap is `02`.
 
 ### Exactly what is equal
 

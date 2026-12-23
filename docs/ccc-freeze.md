@@ -2,7 +2,7 @@
 
 [Question 45](metadata-access-SPEC.md#q45--what-can-be-frozen) · 22 December 2026, Pacific time · Native revision `e37a1368`
 
-I would freeze the [shared sparse reader and writer](ccc-tokenizer.md#the-part-that-stays-fixed) for declared records now, keeping the prior, declared release cuts, dictionary and tie rule as explicit inputs.
+I would freeze the [canonical mapping](ccc-tokenizer.md#the-part-that-stays-fixed) for declared records with the prior, release cuts, dictionary and tie rule as inputs, and leave [decoding of arbitrary generated strings](metadata-total-decoding.md) open.
 
 **Ordinary GPT sampling** needs no tokenizer mask, and [exact support for next IDs and legal stops](metadata-canonical-actions.md#which-prefixes-are-live) follows only if the sampler must both preserve every canonical continuation and exclude every dead end.
 The [native reader](../src/data/ccc_codec.h#L95-L98) exposes this optional next-ID set for longest-last value sections after placement, leaving headers, placement itself and scored MinGram outside its scope.

@@ -476,3 +476,13 @@ only needs replay of the IDs actually supplied.
 >
 > The next byte belongs to the next outstanding question of the enclosing grammar, if one exists."
 > put another way, a gpt that emits rogue tokens every once in a while will emit topological documents which are mangled instead of unparseable or result in invalid tokenizer states, just like how a gpt that emits json can output unparseable schema with typos or syntax errors, which doesn't change anything about the gpt's formal correctness as an autoregressive posterior function?
+
+## Q49 · Should any sequence be fatal to detokenization?
+
+22 December 2026, Pacific time · [Total reading and local interpretation](metadata-total-decoding.md)
+
+> "A changed byte can also make the CCC reader reject the stream." what does this mean? what is a 'rejected stream' and what behavior should we demand from a ccctokenizer? i would be extremely unhappy if the ccctokenizer had ERROR bytestream sequences rather than MOSTLYCORRECTTHENGARBLED bytestream sequences.
+> " The third and fourth produce invalid CCC syntax."
+> should there be invalid CCC syntax at all? discuss
+>
+> i think the unary forms logic earleir suggests that a badly posed metadata token does not require a rewirting rule "..." -> {crash the prorgam instead of detokenizing something}
