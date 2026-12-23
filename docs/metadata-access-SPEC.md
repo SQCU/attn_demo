@@ -392,3 +392,9 @@ Item 6 proposed fixing the MinGram word expansions and the declared
 leaf cuts, then choosing longest-last among all shortest tilings to
 make incremental admission tractable. The [derivation](metadata-canonical-actions.md#what-is-optional-and-what-is-forced)
 specifies the two inverse laws and the boundary of a spelling decision.
+
+> what does a forbidden proposal mean here exactly? like what point in a data flow is being 'forbidden'...?
+
+[The next-ID trace](../reports/2026-12-22-ccc-retie.md#where-a-candidate-id-is-checked)
+locates this decision between reading the outstanding question and
+committing the proposed word to the CL3 reader.
