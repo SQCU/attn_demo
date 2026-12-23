@@ -1,0 +1,5 @@
+schedule	input	documents	parts	ids	header_controls	header_payload	part_controls	matching_sources	matching_parts	same_additive_rows	same_mixed_keys
+compose	file	25	25	53491468	952	8566	13165319	25	25	1	1
+compose	pipe	25	25	53491468	952	8566	13165319	25	25	1	1
+interleave	file	25	685	53570463	10465	78048	13244314	25	685	1	1
+interleave	pipe	25	685	53570463	10465	78048	13244314	25	685	1	1
