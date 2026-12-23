@@ -212,6 +212,7 @@ void words(const Codec& book,const fs::path& out) {
         }
     }
 }
+#include "ccc_physical.h"
 } // namespace observations
 
 int main(int argc,char** argv) {
@@ -224,5 +225,6 @@ int main(int argc,char** argv) {
         const ccc::Codec book(argv[1]);
         observations::meters(book,argv[2],argv[3]);
         observations::words(book,argv[3]);
+        observations::physical::enumerate(book,argv[3]);
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
