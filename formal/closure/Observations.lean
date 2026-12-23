@@ -113,4 +113,104 @@ theorem sample_subset (sample : X → Prop) (ref : X → List I) (p : List I) (a
     branch (fun x : Subtype sample => ref x.val) p a → branch ref p a := by
   cases a <;> rintro ⟨x,h⟩ <;> exact ⟨x.val,h⟩
 
+/-! An independent calculation of forced high digits from the *original*
+integer domain. The recorder uses this at every continuation, separately
+from the changing quotient in the production cursor. -/
+def marked (ds : Tape) := ds.map fun d => 128+d
+
+def assemble : Tape → Nat → Nat
+  | [], q => q
+  | d::ds, q => d + 128 * assemble ds q
+
+private theorem assemble_ge (ds : Tape) (q : Nat) : q ≤ assemble ds q := by
+  induction ds with
+  | nil => exact Nat.le_refl _
+  | cons _ _ ih => rw [assemble]; omega
+
+private theorem assemble_eq (ds : Tape) (q : Nat) :
+    assemble ds q = assemble ds 0 + 128 ^ ds.length * q := by
+  induction ds with
+  | nil => simp [assemble]
+  | cons d ds ih =>
+    simp only [assemble, List.length_cons, Nat.pow_succ]
+    rw [ih, Nat.mul_add, Nat.mul_comm (128^ds.length) 128, Nat.mul_assoc]
+    omega
+
+theorem residue_lt (ds : Tape) (small : ∀ d ∈ ds, d < 128) :
+    assemble ds 0 < 128 ^ ds.length := by
+  induction ds with
+  | nil => simp [assemble]
+  | cons d ds ih =>
+    have h := small d (by simp)
+    have t := ih (fun e he => small e (by simp [he]))
+    rw [assemble, List.length_cons, Nat.pow_succ]
+    omega
+
+private theorem word_marked (ds : Tape) (small : ∀ d ∈ ds, d < 128)
+    (lo hi : Nat) (pos : ds ≠ [] ∨ 0 < lo) (t : Tape) :
+    word lo hi (marked ds ++ t) ↔
+      ∃ q, 1 ≤ q ∧ lo ≤ assemble ds q ∧ assemble ds q ≤ hi ∧ t = digits q := by
+  induction ds generalizing lo hi with
+  | nil =>
+    have h : 0 < lo := pos.resolve_left (by simp)
+    simp only [marked, List.map_nil, List.nil_append, word, assemble]
+    exact exists_congr fun q => by constructor
+                                   · rintro ⟨a,b,e⟩; exact ⟨by omega,a,b,e⟩
+                                   · rintro ⟨_,a,b,e⟩; exact ⟨a,b,e⟩
+  | cons d ds ih =>
+    have h := small d (by simp)
+    have sub := ih (fun e he => small e (by simp [he])) (lowerQ lo d) (upperQ hi d)
+      (.inr (by unfold lowerQ; omega))
+    change word lo hi ((128+d)::(marked ds ++ t)) ↔ _
+    rw [continuation h,sub]
+    apply exists_congr
+    intro q
+    have le := assemble_ge ds q
+    have eq := quotient (lo:=lo) (hi:=hi) (q:=assemble ds q) h
+    rw [assemble]
+    constructor
+    · rintro ⟨a,b,c,e⟩
+      exact ⟨a,(eq.mp ⟨b,c⟩).2.1,(eq.mp ⟨b,c⟩).2.2,e⟩
+    · rintro ⟨a,b,c,e⟩
+      have f := eq.mpr ⟨by omega,b,c⟩
+      exact ⟨a,f.1,f.2,e⟩
+
+/-- A nonempty sequence of low digits with continuation marks leaves
+positive quotients. A lower bound ≤ 128 is then automatically met. -/
+theorem residual_interval (ds : Tape) (small : ∀ d ∈ ds, d < 128) (used : ds ≠ [])
+    {lo hi : Nat} (low : lo ≤ 128) (t : Tape) :
+    word lo hi (marked ds ++ t) ↔ word 1 ((hi - assemble ds 0)/128^ds.length) t := by
+  rw [word_marked ds small lo hi (.inl used)]
+  unfold word
+  apply exists_congr
+  intro q
+  have m : 128 ≤ 128^ds.length := by
+    cases ds with
+    | nil => contradiction
+    | cons _ ds =>
+      have pos : 0 < 128^ds.length := Nat.pow_pos (by decide)
+      rw [List.length_cons, Nat.pow_succ]
+      omega
+  rw [Nat.le_div_iff_mul_le (by omega : 0 < 128^ds.length), Nat.mul_comm q,
+      assemble_eq ds q]
+  by_cases h : 1 ≤ q
+  · have le := Nat.mul_le_mul_left (128^ds.length) h
+    rw [Nat.mul_one] at le
+    omega
+  · simp [h]
+
+theorem implied_tail_iff (ds : Tape) (small : ∀ d ∈ ds, d < 128) (used : ds ≠ [])
+    {lo hi b : Nat} (low : lo ≤ 128) {t : Tape}
+    (legal : word lo hi (marked ds ++ b::t)) :
+    ¬other (fun w => word lo hi (marked ds ++ w)) b ↔
+      (hi - assemble ds 0)/128^ds.length = 1 := by
+  have eq : (fun w => word lo hi (marked ds ++ w)) =
+      word 1 ((hi - assemble ds 0)/128^ds.length) := by
+    funext w
+    exact propext (residual_interval ds small used low w)
+  have suffix := (residual_interval ds small used low _).mp legal
+  rw [eq,branching_iff suffix]
+  obtain ⟨q,a,c,_⟩ := suffix
+  omega
+
 end Closure.Observation
