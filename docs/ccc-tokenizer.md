@@ -139,8 +139,8 @@ A plain GPT can score the next ID after a malformed sequence inside its
 context window. A model that consults a live structural address needs a
 defined response when that address no longer exists, or its domain ends
 there. The strict CCC reader can reject a path independently of the GPT.
-The [proposed total reader](metadata-total-decoding.md) works through
-what can be recovered even when the gap is `02`.
+The [total byte reader](metadata-total-decoding.md) preserves the literal
+pair and resumes at the next independent question when the gap is `02`.
 
 ### Exactly what is equal
 
@@ -491,7 +491,7 @@ with (atlas / "ccc/mingram.ccv").open("rb") as f:
     leaf = LeafTokenizer.load(f)
 source = (atlas / "01/input.jpg").read_bytes()
 ids = tokenize(source, "jpeg", leaf=leaf)
-same_file = detokenize(ids, leaf=leaf)
+same_file = detokenize(ids, leaf=leaf).render()
 record = analyze_file(source, "jpeg").encode()
 for piece in CCC(leaf).segments(record):
     print(piece.role, piece.ordinal, piece.first, piece.stop, len(piece.ids))

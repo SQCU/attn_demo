@@ -1,0 +1,14 @@
+source	ordinal	kind	decisions	shifted	literal_controls	value_starts	continuation_starts	compounds	windows	prefill_cuts	wrong_role	wrong_anchor	wrong_tape_scope	wrong_shifted	wrong_history	wrong_state	crossings	wrong_stop	first_wrong_id
+source.txt	0	text	14300	14299	64	14236	0	0	14	15	0	0	0	0	0	0	0	0	-
+input.jpg	0	jpeg	136577	136576	50793	85784	5099	0	134	135	0	0	0	0	0	0	0	0	-
+five.mpg	0	mpeg	203688	203687	96173	107515	859	0	199	200	0	0	0	0	0	0	0	0	-
+full.wav	0	wav	1602651	1602650	242	1602409	1049455	0	1566	1567	0	0	0	0	0	0	0	0	-
+short.pcm	0	pcm	52116	52115	147	51969	32770	0	51	52	0	0	0	0	0	0	0	0	-
+image.rgb	0	image	600662	600661	102728	497934	122908	0	587	588	0	0	0	0	0	0	0	0	-
+short.av	0	video	2402686	2402685	290957	2111729	625492	0	2347	2348	0	0	0	0	0	0	0	0	-
+short.av	0	motion	1751154	1751153	192529	1558625	470459	0	1711	1712	0	0	0	0	0	0	0	0	-
+frame_000_atoms_128_fsq_8.chp	0	chp	4548	4547	600	3948	0	0	5	6	0	0	0	0	0	0	0	0	-
+score.bc	0	llvm-bc	37870	37869	7540	30330	0	0	37	38	0	0	0	0	0	0	0	0	-
+score.ll	0	llvm-ir	125252	125251	12090	113162	0	0	123	124	0	0	0	0	0	0	0	0	-
+add.ex01.stack	0	vm-stack	2086	2085	1926	160	0	0	3	4	0	0	0	0	0	0	0	0	-
+score.states	0	stack	19642	19641	12144	7498	0	0	20	21	0	0	0	0	0	0	0	0	-

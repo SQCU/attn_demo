@@ -510,3 +510,7 @@ only needs replay of the IDs actually supplied.
 > "I’m changing the byte reader in attn_demo. It reads CCC bytes and returns the data and the closure information it can establish."
 > define the tokenize function and detokenize funciton in the same header. call them tokenize nad detokenize. write a simple e2e tester which puts random bytes into tokenize then detokenizes them. random bytes must autoencode through ccc tokenizer.
 > e2e test generating random bites, slicing them at the middle, adding or deleting a 0-16 number of random bytes, concatenating, then detokenizing. we expect partial matching instead of 0% matching of bytes in -> corrupting ccc bytes -> bytes out.
+>
+> " That preserves bytes but doesn’t recover their original addresses." who c ares + who asked
+>
+> exactly. so lets move on and asnwer the basic qualification questiosn about the tokenizer's implementation and suitability instead of inventing new goals or challenges beyond those necessary for qualification

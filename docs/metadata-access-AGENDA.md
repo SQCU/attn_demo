@@ -10,6 +10,10 @@ or schedule implementation work.
 
 ## Where to resume
 
+[CCC qualification](../reports/2026-12-22-ccc-total.md) records the
+literal byte pair, the midpoint edits, and the results for omission,
+causal order and actual source coverage.
+
 [Q49–50 · Total detokenization](metadata-total-decoding.md)
 specifies bounded authority, local unenclosure and literal replay.
 

@@ -491,11 +491,11 @@ from src.data.header import (
 )
 
 wire = tokenize(jpeg_bytes, "jpeg")
-original = detokenize(wire)
+original = detokenize(wire).render()
 pcm_wire = tokenize(raw_pcm, "pcm", bits=16, channels=2, rate=48000)
-restored_pcm = detokenize(pcm_wire)
+restored_pcm = detokenize(pcm_wire).render()
 ir_wire = tokenize(assembly_dump, "llvm-ir", spans=declared_spans)
-same_dump = detokenize(ir_wire)
+same_dump = detokenize(ir_wire).render()
 
 doc = analyze_file(jpeg_bytes, "jpeg")
 tx = doc.encode()

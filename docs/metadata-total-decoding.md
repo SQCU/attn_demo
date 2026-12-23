@@ -4,18 +4,25 @@
 [Five-site body](metadata-file-tokenizer.md#a-five-byte-llvm-span) ·
 [Unary reductions](metadata-virtual-insertion.md#read-the-reductions-in-both-directions)
 
-**Specification, 22 December 2026.** Fix the leaf vocabulary, its expansion
-and the initial environment. Every finite tape, including the empty tape
-and every prefix of a sampled continuation, has an observation.
+**Specification, 22 December 2026.** [Implementation](../src/data/ccc_tokenizer.h) ·
+[End-to-end results](../reports/2026-12-22-ccc-total.md)
 
-$$
+Let $V=\{0,\ldots,255\}$. The input to `tokenize` is an untyped byte
+string with its supplied closure description. The default description
+is one byte field, or no products for the empty source. The output
+is a CL3 byte string. The inverse takes those bytes alone.
+
+$
 D:V^*\longrightarrow \mathrm{StructuredObservations}
-$$
+$
 
-Literal mode takes $V$ to be the 256 octets. A dictionary action can
-supply several octets. Each occurrence retains its original ID. Nothing
-in this contract requires a proposal mask, a retry, a repair model, a
-search for plausible bytes or an external file parser.
+`detokenize` returns the recovered data and surviving closure information
+for every finite byte string, including the empty string and prefixes.
+The observation keeps physical output separate from literal replay.
+For ordinary bytes and declared spans, `outer` exposes the untyped bytes
+and half-open closure ranges. Bytes outside surviving ranges are literal.
+For coefficient sources the observation holds the chart and sparse rows.
+The caller can request synthesis of the corresponding file separately.
 
 ## What a boundary can authorize
 
@@ -76,11 +83,9 @@ span takes no claim about their type. A declaration alone never funds
 allocation or iteration over an arbitrary alleged extent. Represent
 an unsupported expansion literally and keep the original input.
 
-Count these steps in the expanded grammar. A single dictionary ID can
-answer several questions. One question can span several IDs. Changing
-the segmentation of the same expansion must leave the structure alone.
-The caller can split a transport fragment at any ID without supplying
-an enclosure boundary.
+Count these steps at the CCC question that failed. A question can
+span multiple bytes. The caller can split the input after any byte
+without supplying an enclosure boundary.
 
 For example, withdrawing a site count leaves no payload to ask for at
 that section. A sibling already named by its parent can still ask for
@@ -89,7 +94,7 @@ stream can still ask for its next publication tag using its last
 committed environment. A failed tag discharges that stream. A literal
 tail cannot start a new stream by accidentally spelling a signature.
 This predicts shallow structure on uniform random input. It imposes
-no distribution on sampled IDs inside an already admitted document.
+no distribution on bytes inside an already admitted document.
 
 ### One failed address
 
@@ -134,7 +139,8 @@ $$
 P(D(E(x)))=x,\qquad W(D(t))=t\quad(t\in V^*).
 $$
 
-The second equation is action replay. In the
+The second equation replays the actual bytes. An optional dictionary
+outside this interface can preserve its original spelling too. In the
 [retied book](metadata-action-factorization.md#follow-three-physical-bytes)
 `[518]` and `[128, 1]` expand to the same two bytes. Only the first is
 the canonical spelling for that value section. Each must replay as
@@ -149,3 +155,38 @@ them without rewriting committed bindings. A literal suffix has no
 unbounded continuation. Physical rendering, external syntax and
 executable semantics have separate domains. No extra markers are added
 to a canonical tape.
+
+
+## Calling the byte pair
+
+The C++ [header](../src/data/ccc_tokenizer.h) defines `tokenize` and
+`detokenize` together. `outer_bytes(detokenize(wire))` requests a flat
+byte source and its surviving closures. Python uses the same native
+reader via [src.data.header](../src/data/header.py).
+
+```python
+from src.data.header import tokenize, detokenize, Detokenizer
+
+wire = tokenize(b"A\x00B")
+seen = detokenize(wire)
+outer = seen.outer()
+data, closures = outer.data, outer.closures
+again = Detokenizer().feed(wire[:5]).feed(wire[5:]).finish()
+```
+
+`seen.replay()` returns the input. `seen.records` holds the surviving
+declarations, sparse rows and lifted terms. `seen.pending` is the next
+open question. A complete publication can still be followed by another
+publication. `seen.project()` asks for a complete declared record.
+`seen.render()` requests physical bytes. This explicit projection replaces
+the earlier implicit file rendering by the Python `detokenize` call.
+
+The reader starts with 64 MiB of declaration expansion credit by default,
+configurable with `credit`. It accounts for header and chart expansion,
+including inherited products and their levels. Overall process memory
+also includes the supplied tape and observed rows. Exhausting the allowance lifts the affected
+declaration. A sparse field’s site extent incurs no such expansion.
+`outer(limit=...)` separately bounds dense byte output, defaulting to
+64 MiB. It returns `None` for other bases or larger requests. A forced
+value is represented by its support runs and a constant until an explicit
+row projection asks to expand it.
