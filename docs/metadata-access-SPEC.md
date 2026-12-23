@@ -336,3 +336,13 @@ measurements and conditional results independently.
 > 3: do we have a runnable tokenizer which demonstrates each of the rewriting ruels needed to represent closure-causally-ordered canonicalizations like those for 'coarse to fine' coding of chirplets, wavelets, & closures in bytecode?
 > 4: have we demonstrated serialization and deserialization of candidate training data volumes in terms of each of 2, 3?
 > 5: what of the historical datasetkinds in attn_demo, e.g. arbitrary retrieval orderings from the collection of 'natural images of motion' used in previous attn_demo eras for measuring epsilon-zero tree coding coefficient truncation autoencoders? (6: the new tokenizer should literally replace the coefficient truncation autoencoder role that the older experiments would have served, blah blah blah allowing 7: uniform use of engram-embeddings across all data modalities in omnimodality 'pretraining' data? 8: uniform causal decodability of closure collapsing causal tokens from autoregressive gpts over their full data distribution & iid generalization to continuations over unseen documents? 8. is a reachabiltiy / representabiltiy problem that must be demonstrated conclusively, e.g. that all tokenized media must be autoregressively decodable without special harness tricks like special image tokens or special llvm bytecode tokens or special 'this is for audio' tokens that escape the tokenization vocabulary entirely)
+
+## Q39 · One reader for original and generated material
+
+22 December 2026, Pacific time
+
+> what are hte original mpegs we're recovering right now? is it only the astra-written demo loops or is it samples drawn from all the kinds of reference data used in the attn_demo history...?
+>
+> " went through separate PNG, RGB, audio-window, video-window, and coefficient paths." canonicalizing all data loaders to use the same uniform shared functional core is now a pretty clear requirement for this codebase. older data loaders can coexist but only as different loader and serialization functions which share the same interfaces with the same performance guarantees as the current loader work
+>
+> procedurally generated videos as tokenization inputs are fine; the 'natural images' of reference audio and motion data are there as a backstop against tokenization work co-evolving into a weird corner of 'only able to represent data with the exact same symmetries or invariatns as the simple procedural programs used for the first test datasets', which is a *real* problem that *can* happen if data loading is not canonicalized
