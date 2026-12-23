@@ -134,6 +134,8 @@ async function choose(key) {
   el('outline').hidden=!beam
   el('region').setAttribute('aria-pressed',String(beam))
   el('uniform').setAttribute('aria-pressed',String(!beam))
+  el('wholePath').setAttribute('aria-pressed',String(next===full))
+  el('partPath').setAttribute('aria-pressed',String(beam))
   outline()
   show(tick)
   if (playing) start()
@@ -159,6 +161,13 @@ function select(key) { choose(key).catch(error) }
 el('cut').oninput=()=>select(el('cut').value)
 el('uniform').onclick=()=>select(el('cut').value)
 el('region').onclick=()=>select('beam')
+function navigate(key) {
+  if (key!=='beam') el('cut').value=key
+  select(key)
+  el('screen').scrollIntoView({block:'center'})
+}
+el('wholePath').onclick=()=>navigate('9')
+el('partPath').onclick=()=>navigate('beam')
 el('edge').onchange=outline
 el('tick').oninput=()=>{play(false);show(+el('tick').value)}
 el('run').onclick=()=>play(!playing)

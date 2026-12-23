@@ -53,6 +53,24 @@ Playback runs at 50 Hz with stereo PCM at 48 kHz.</p>
 <div class="note">Counts compare every RGB channel and PCM sample across all seven polls.
 The center is the half-open rectangle x ∈ [128, 384), y ∈ [80, 240).
 The outline is a display overlay. Audio follows the right panel.</div>
+<section id="fork">
+  <h2>One prefix, two continuations</h2>
+  <p>Depth 5 ends after 57,623 IDs. Both streams then say that all seven
+  depth-6 sections are occupied. The reader now needs the number of sites
+  in the first section. Choose a recorded answer to play its continuation.</p>
+  <div class="shared"><span>Shared through ID 57,624</span>
+    <code>… 570 234 187 611 545 <strong>7</strong></code></div>
+  <div class="answers">
+    <button id="wholePath"><span>Complete capture</span><code><b>154</b> 41</code>
+      <span>5,274 sites</span></button>
+    <button id="partPath"><span>Protected center</span><code><b>185</b> 12</code>
+      <span>1,593 sites</span></button>
+  </div>
+  <p class="note">Each count uses two ordinary byte IDs. The high bit requests the next digit.
+  The first count is (154 − 128) + 128 × 41. The second is (185 − 128) + 128 × 12.
+  These are the two observed continuations in <a href="forks/pair.tsv">this pair</a>.
+  A different input could give a different answer.</p>
+</section>
 <h2>Replay the actual IDs</h2>
 <p>The left side uses a complete CCC–MinGram tape. The right side uses a literal
 prefix or a new tape with the exterior detail omitted above depth 5. A prefix

@@ -47,3 +47,5 @@ done
 echo ']' >>"$out/clip.js"
 cp "$tape" "$out/recording.u16"
 cp "$tmp/beam" "$out/selection.u16"
+
+"$b/ccc_views" branches "$dict" 2 "$out/recording.u16" "$out/selection.u16" >"$out/pair.tsv"

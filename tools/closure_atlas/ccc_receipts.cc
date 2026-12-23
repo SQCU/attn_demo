@@ -68,7 +68,7 @@ struct Profile {
 };
 struct Report {
     fs::path root;
-    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,projection,continuations,reruns,signals,mapping;
+    Table totals,equality,atoms,rules,grammar,throughput,budget,frontier,beams,draws,seeds,continuations,reruns,mapping,signals,projection,conditional;
     std::map<Bytes,capacity::Model> models;
     Report(fs::path origin,const fs::path& dest,const fs::path& config):root(origin),
       totals(dest/"volumes.tsv","set\tdocs\tdistinct_sources\tsource_bytes\tflat_ids\twire_bytes\tccc_ids\tcontrols\tcompounds\tsites\toccupied\tforced\tstages"),
@@ -86,12 +86,104 @@ struct Report {
       reruns(dest/"reordered.tsv","set\tdraws\tdistinct_ordinals\tmatched_source_ids\tmatched_keys"),
       mapping(dest/"mapping.tsv","set\tdocs\tunchanged_input\tidentical_ids\tbulk_sha256\tlive_sha256\trole_fingerprints\tbulk_cmp\twrite_s\tread_s"),
       signals(dest/"signals.tsv","set\tdepth\tdocs\tids\tamplitudes\tpcm_squared_error\tpcm_mse\tchannel_pairs\tchange_squared_error\tchange_mse"),
-      projection(dest/"motion.tsv","set\tdocs\toccupied_M\tprojected_ids\tindependent_ids\texact_streams") {
+      projection(dest/"motion.tsv","set\tdocs\toccupied_M\tprojected_ids\tindependent_ids\texact_streams"),
+      conditional(dest/"conditional.tsv","set\tspelling\tdraws\tdistinct\trestored\tforks\tedges\tcontrol_forks\tvalue_forks\tcompound_edges\tmax_shared_prefix\tscope_observations\tscope_disagreement\tbits_per_draw\tmax_abs_bits_error") {
         lines(config,[&](const Row& r){
             if (r.front()!="name")
                 models[Bytes(r[0])]={number(r,2),number(r,3),number(r,4),number(r,5),
                                      n(r,6),n(r,7),number(r,8)};
         });
+    }
+    // Each leaf's physical hash is joined by ordinal, independently of
+    // prefix sorting, scheduling, or the scope observed at any fork.
+    void branches(const Bytes& name,const Bytes& method,
+                  const std::map<U,Bytes>& hashes,const fs::path& path) {
+        if (!fs::exists(path)) return;
+        U sources=0;
+        lines(path,[&](const Row& r){
+            if (r[0]=="leaf") sources+=hashes.at(n(r,2))==r[6];
+            if (r[0]=="support")
+                conditional(name,method,n(r,2),n(r,3),sources,n(r,4),n(r,5),n(r,6),n(r,7),
+                            n(r,8),n(r,9),n(r,10),n(r,11),r[11],r[12]);
+        });
+    }
+    struct Feed {
+        std::map<U,Bytes> files;
+        std::vector<std::vector<Bytes>> parts;
+        Bytes vectors,mixed;
+        U ids=0,header_control=0,header_payload=0,controls=0;
+        explicit Feed(const fs::path& path) {
+            lines(path,[&](const Row& r) {
+                if (r[0]=="part") {
+                    parts.emplace_back(r.begin(),r.end());
+                    header_control+=n(r,8);
+                    header_payload+=n(r,9);
+                    controls+=n(r,10);
+                } else if (r[0]=="file") {
+                    files[n(r,r.size()>4?5:2)]=r[3];
+                } else if (r[0]=="lookups") {
+                    ids=n(r,2);
+                    vectors=r[2];
+                    mixed=r[3];
+                }
+            });
+        }
+    };
+    void streams(const fs::path& dest) {
+        Table transport(dest/"streams.tsv","schedule\tinput\tdocuments\tparts\tids\theader_controls\theader_payload\tpart_controls\tmatching_sources\tmatching_parts\tsame_additive_rows\tsame_mixed_keys");
+        auto mix=root/"streams/mix";
+        std::map<U,Bytes> hashes;
+        lines(mix/"manifest.tsv",[&](const Row& r){
+            if (r[0]!="ordinal") hashes[n(r,1)]=r[2];
+        });
+        branches("mixed","mingram",hashes,root/"forks/mixed.tsv");
+        for (Bytes m:{"compose","interleave"}) {
+            auto region=[&](const Bytes& dir) {
+                return mix/(m+"-"+dir+".tsv"+(m=="compose"?".gz":""));
+            };
+            Feed sender(region("write"));
+            auto compare=[&](View source,const Feed& x) {
+                U count=0,parts=0;
+                for (auto& [i,h]:x.files) count+=hashes.at(i)==h;
+                for (U j=0;j<x.parts.size();++j) parts+=sender.parts.at(j)==x.parts[j];
+                transport(m,source,x.files.size(),x.parts.size(),x.ids,x.header_control,x.header_payload,
+                          x.controls,count,parts,x.ids==sender.ids && sender.vectors==x.vectors,
+                          x.ids==sender.ids && sender.mixed==x.mixed);
+            };
+            compare("file",Feed(region("read")));
+            compare("pipe",Feed(root/"fragment/mix"/(m+"-pipe.tsv")));
+        }
+        auto clip=root/"clip/clip.tsv";
+        if (fs::exists(clip)) {
+            hashes.clear();
+            lines(clip,[&](const Row& r){
+                if (r[0]=="9") hashes[0]=r[4];
+                if (r[0]=="beam") hashes[1]=r[4];
+            });
+            branches("clip","mingram",hashes,root/"forks/pair.tsv");
+        }
+        Table arrivals(dest/"arrivals.tsv","schedule\tcaptures\tpolls\tbytes\treleases\tmin_polls\tmax_polls\tM\tcontrols\tids_with_close\trgb_matches\tpcm_matches");
+        struct Arrangement {
+            U captures=0,polls=0,bytes=0,releases=0,min=UINT64_MAX,max=0,m=0,controls=0,ids=0,rgb=0,pcm=0;
+        };
+        std::map<Bytes,Arrangement> by;
+        lines(root/"arrivals/releases.tsv",[&](const Row& r){
+            if (r[0]=="scene") return;
+            auto& a=by[Bytes(r[1])];
+            ++a.releases;
+            a.polls+=n(r,5);a.bytes+=n(r,6);a.m+=n(r,12);a.controls+=n(r,8);
+            a.min=std::min(a.min,n(r,5));a.max=std::max(a.max,n(r,5));
+        });
+        lines(root/"arrivals/channels.tsv",[&](const Row& r){
+            if (r[0]=="scene") return;
+            auto& a=by.at(Bytes(r[1]));
+            ++a.captures;
+            a.ids+=n(r,11);
+            a.rgb+=n(r,4)==n(r,5) && r[6]==r[7];
+            a.pcm+=n(r,4)==n(r,6) && r[8]==r[9];
+        });
+        for (auto& [k,a]:by)
+            arrivals(k,a.captures,a.polls,a.bytes,a.releases,a.min,a.max,a.m,a.controls,a.ids,a.rgb,a.pcm);
     }
     void rates(const fs::path& dir,const Bytes& name) {
         for (Bytes mode:{"flat-write","flat-read","write","read","live",
@@ -139,6 +231,10 @@ struct Report {
             other+=p.draw!=live.at(i).draw;
         }
         totals(name,pub.size(),distinct.size(),bytes,flat,wire,ids,controls,compounds,sites,occupied,forced,layers);
+        std::map<U,Bytes> source;
+        for (auto& [i,x]:pub) source[i]=x.source;
+        branches(name,"mingram",source,root/"forks"/(name+".tsv.gz"));
+        branches(name,"atoms",source,root/"forks"/(name+"-atoms.tsv.gz"));
         auto mapped=root/"mapped"/name;
         if (fs::is_directory(mapped)) {
             auto a=records(mapped,"pack"),b=records(mapped,"unpack"),c=records(mapped,"live");
@@ -304,6 +400,7 @@ int main(int argc,char** argv) try {
     if (argc!=4) throw std::invalid_argument("ccc_receipts ROOT OUTPUT CAPACITY_TSV");
     fs::create_directories(argv[2]);
     Report report(argv[1],argv[2],argv[3]);
+    report.streams(argv[2]);
     for (auto sub:{"volume","history","redeclared"}) {
         std::set<fs::path> dirs;
         for (auto& q:fs::directory_iterator(fs::path(argv[1])/sub))
