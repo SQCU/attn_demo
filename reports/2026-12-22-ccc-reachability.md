@@ -9,6 +9,10 @@ MinGram comparison recovered the same bytes. Replacing the value
 dictionary with the 256 byte atoms also recovered them. No GPT was
 trained or sampled.
 
+The [MPEG inputs](#which-mpegs) all came from ten generated performances.
+The [historical films](#reusing-the-historical-data) entered this run as
+stills, short observation windows and archived coefficient tables.
+
 There are two different senses of “can generate”. Every legal finite
 publication has an autoregressive path through this vocabulary, including
 after any ID prefix of that publication. An arbitrary draw can still go
@@ -98,6 +102,42 @@ have values, and exposing JPEG and MPEG coefficients plus the coding
 syntax can cost more positions than spelling the compressed file as a
 string. There is no uniform compression win.
 
+### Which MPEGs
+
+The [source manifest](../cmux-assets/main/closure-atlas/ccc/actions/documents/mpeg.tsv)
+has 1,024 distinct hashes and 1,024 distinct ordered triples. All draw
+on the same **30 segments from ten performances**, 28.8 seconds of
+underlying animation. The [scene renderer](../tools/closure_atlas/scene.cpp)
+performs each 144-poll loop at 50 Hz with stereo sound at 48 kHz.
+The [publisher](../tools/closure_atlas/ccc_publish.cc) makes three
+0.96-second segments per performance with MPEG-2 video and Layer II
+audio. It remuxes each ordered triple into a program stream by packet
+copy. “Original” here is that file, including systems bytes, immediately
+before tokenization. The comparison says nothing about reversing the
+initial conversion of the RGB and PCM into MPEG.
+
+Five edits draw on one performance each, 215 on two and 804 on three.
+Both halves of the manifest contain all 30 segments. A split at file 512
+can hold out an edit while exposing every one of its segments. A study
+of transfer to new footage must separate the underlying works before
+any cutting or composition.
+
+[00000.mpg](../cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example/00000.mpg) plays the first
+third of *Facet drive*, the last third of *Daybreak local*, then its
+first third. The [7,350,507 IDs](../cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example/00000.u16)
+decode to [the recovered program stream](../cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example/recovered.mpg).
+The two bulk inverses and the one-ID reader all match the same
+3,225,600 input bytes by direct comparison and [SHA-256](../cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example/identity.tsv).
+FFmpeg decoded [144 pictures and 138,240 stereo sample pairs](../cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example/streams.framehash)
+from the recovered file. The [browser preview](../cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example/preview.mp4)
+is a separate H.264/AAC transcode of this recovery.
+
+```sh
+M=cmux-assets/main/closure-atlas/ccc/reachability/mpeg-example
+"$B/ccc_codec" --u16 live "$D" - "$B/recovered.mpg" < "$M/00000.u16"
+cmp "$M/00000.mpg" "$B/recovered.mpg"
+```
+
 ### What the comparison actually did
 
 1. The native publisher read each pack in a seeded permutation. It
@@ -121,8 +161,8 @@ string. There is no uniform compression win.
    again from the restored physical bytes. The [final build reruns][verify]
    check all sixteen primary packs on the optimized inverse.
 
-Only the small [worked example][play] ships its actual ID files in this
-report. The large temporary pack files stay outside the repository.
+The [worked example][play] and the [MPEG edit](#which-mpegs) ship
+actual ID files. The large temporary pack files stay outside the repository.
 The retained catalogues, hashes, per-layer offsets and observations allow
 the reductions to be repeated without moving the source media.
 
