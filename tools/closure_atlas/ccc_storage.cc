@@ -212,6 +212,78 @@ void words(const Codec& book,const fs::path& out) {
         }
     }
 }
+
+// The same physical bytes under two declarations. The stack declares
+// inheritance from the preceding snapshot. For ordinary bytes the
+// default is always zero. Input storage and the required final physical
+// output are outside the three allocation observations.
+void snapshots(const Codec& book,const fs::path& out) {
+    Table table(out/"snapshots.tsv","source\tvariant\tbytes\tsnapshots\texpected_entries\tobserved_entries\tentry_differences\tpayload_octets\tplacement_ids\tvalue_ids\tids\tparse_bytes\tparse_largest\tencode_bytes\tencode_largest\tdecode_bytes\tdecode_largest\twrong_recovered_entries\twrong_file");
+    constexpr U stride=1024;
+    for (U n:{1,4,16,64}) {
+        const U count=n*1024;
+        string raw(count*stride,0);
+        for (string pattern:{"empty","repeat","clear"}) {
+            constexpr array<U,4> sites{0,1,5,6};
+            constexpr array<unsigned char,4> samples{1,168,128,1};
+            if (pattern=="repeat") {
+                for (U i=0;i<count;++i) for (U j=0;j<4;++j)
+                    raw[i*stride+sites[j]]=char(samples[j]);
+            }
+            if (pattern=="clear") raw[(count-1)*stride+sites[2]]=0;
+            for (bool stack:{true,false}) {
+                ccc::Member m;
+                m.source_kind=stack?"stack":"bytes";
+                m.size=raw.size();
+                if (stack) m.stride=stride;
+                requests::Counter parse,encode,decode;
+                auto observed=[&] {
+                    requests::Interval capture(parse);
+                    return m.parse(raw,{});
+                }();
+                U owed=pattern=="empty"?0:stack?4+(pattern=="clear"):4*count-(pattern=="clear");
+                auto& row=observed.body.at(0)->entries;
+                U offsets=0,wrong=0;
+                auto expect=[&](U i,U j) {
+                    wrong+=offsets>=row.size() || row[offsets].site!=stride*i+sites[j] ||
+                           uint8_t(row[offsets].value)!=samples[j];
+                    ++offsets;
+                };
+                if (pattern!="empty") {
+                    for (U i=0;i<(stack?1:count);++i) for (U j=0;j<4;++j) {
+                        if (!stack && pattern=="clear" && i==count-1 && j==2) continue;
+                        expect(i,j);
+                    }
+                    if (stack && pattern=="clear") expect(count-1,2);
+                }
+                wrong+=offsets!=owed || row.size()!=owed;
+                Accounting info;
+                Tape tape;
+                {
+                    requests::Interval capture(encode);
+                    tape=book.encode(observed,&info);
+                }
+                auto received=[&] {
+                    requests::Interval capture(decode);
+                    Receiver r(book);
+                    for (auto id:tape.ids) r.push(id);
+                    return r.finish();
+                }();
+                auto& layer=info.layers.at(0);
+                auto payload=book.expand(Ids(tape.ids).subspan(layer.values));
+                wrong+=payload.size()!=owed || info.layers.size()!=1 || layer.occupied!=owed;
+                for (U k=0;k<std::min(payload.size(),row.size());++k)
+                    wrong+=uint8_t(payload[k])!=uint8_t(row[k].value);
+                table(m.source_kind,pattern,raw.size(),count,owed,row.size(),wrong,payload.size(),
+                      layer.values-layer.start,layer.end-layer.values,tape.ids.size(),
+                      parse.requested,parse.largest,encode.requested,encode.largest,
+                      decode.requested,decode.largest,row!=received.body.at(0)->entries,
+                      enclosure::restore_source(received)!=raw);
+            }
+        }
+    }
+}
+
 #include "ccc_physical.h"
 } // namespace observations
 
@@ -225,6 +297,7 @@ int main(int argc,char** argv) {
         const ccc::Codec book(argv[1]);
         observations::meters(book,argv[2],argv[3]);
         observations::words(book,argv[3]);
+        observations::snapshots(book,argv[3]);
         observations::physical::enumerate(book,argv[3]);
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
