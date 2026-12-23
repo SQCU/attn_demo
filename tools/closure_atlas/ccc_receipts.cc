@@ -120,7 +120,7 @@ struct Report {
                     header_payload+=n(r,9);
                     controls+=n(r,10);
                 } else if (r[0]=="file") {
-                    files[n(r,r.size()>4?5:2)]=r[3];
+                    files[n(r,r.size()>4 && !r[4].empty()?5:2)]=r[3];
                 } else if (r[0]=="lookups") {
                     ids=n(r,2);
                     vectors=r[2];
