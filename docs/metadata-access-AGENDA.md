@@ -10,6 +10,10 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q44 · Follow a value through the reader](metadata-action-factorization.md)
+derives an exact intersection of two bitsets for the retied word table.
+A known ID needs just its own transition and a remaining-count threshold.
+
 [Q43 · Keep the words and change the tie rule](../reports/2026-12-22-ccc-retie.md)
 connects the longest-last recognizer to the native CCC receiver. It
 compares the live choices with every completing witness in finite

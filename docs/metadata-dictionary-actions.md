@@ -1,5 +1,10 @@
 # Dictionary tokens as actions in CCC
 
+[The retied 1,024-word book](metadata-action-factorization.md) admits a
+simpler exact decision than the general construction in section 4.
+The derivation follows one file through sparse placement and proves
+when a lookup and a count comparison suffice.
+
 The [shared native reader](../src/data/ccc_reader.h) and its
 [Mesh transport](../src/data/ccc_mesh.mm) supersede the Python input
 drivers in this historical record. The original measurement commands

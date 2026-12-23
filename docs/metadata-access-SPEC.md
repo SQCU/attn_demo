@@ -398,3 +398,9 @@ specifies the two inverse laws and the boundary of a spelling decision.
 [The next-ID trace](../reports/2026-12-22-ccc-retie.md#where-a-candidate-id-is-checked)
 locates this decision between reading the outstanding question and
 committing the proposed word to the CL3 reader.
+
+## Q44 · What data flows through the decision?
+
+22 December 2026, Pacific time · [Two lookups for the exact live set](metadata-action-factorization.md)
+
+> "Placement has already said which sites need values. Before choosing the next ID, the reader asks whether appending it leaves any canonical way to finish that value section. For two occupied bytes, after atom 128, proposing atom 1 fails because the same bytes 128 1 must be written as the single ID 518. " can you describe the data flow you're working through more literally, so that we can describe a formally equivalent but less bloated or recursive-opcount-depth sounding appraoch which is strictly identical in functional behavior
