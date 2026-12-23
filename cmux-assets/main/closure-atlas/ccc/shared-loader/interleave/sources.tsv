@@ -1,0 +1,4 @@
+label	kind	manifest	blob
+acquisitions	declared	../oldobs/acquisitions.tsv	../oldobs/acquisitions.bin
+float	declared	windows/sound.tsv	windows/acquisitions.bin
+video	declared	windows/motion.tsv	windows/acquisitions.bin
