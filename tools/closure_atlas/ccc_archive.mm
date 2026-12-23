@@ -2,6 +2,9 @@
 // window acquisitions. No catalog parser or image library in the ID reader.
 #import <Foundation/Foundation.h>
 #include "ccc_files.h"
+#include "ccc_producer.h"
+#include "ccc_integrity.h"
+#include <iomanip>
 #include <png.h>
 #include <iostream>
 
@@ -214,11 +217,130 @@ void observations(const fs::path& source,const fs::path& windows,const fs::path&
         throw std::runtime_error("short acquisition publication");
     std::cout<<text(descriptor[@"identity"])<<" tables and windows "<<count<<" bytes "<<raw.tellp()<<'\n';
 }
+// A new capture at each historical instant, keyed by the source digest.
+// The Matroska input stays outside the publication. Each output is a
+// distinct physical acquisition, with its own manifest and SHA-256.
+struct Anchor {
+    fs::path media;
+    Bytes hash;
+    U ordinal,w,h,frames;
+    double start;
+};
+struct Channel {
+    Bytes name;
+    std::ofstream table,raw;
+    Channel(const fs::path& out,Bytes kind):name(std::move(kind)),
+        table(out/(name+".tsv")),raw(out/(name+".bin"),std::ios::binary) {
+        table<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tkind\twidth\theight\tframes"
+                "\tfps\tfps_den\tchannels\tbits\trate\tmedia_sha256\tanchor\ttimestamp_s\n"
+             <<std::setprecision(15);
+    }
+    void append(const fs::path& base,const Anchor& a) {
+        auto path=base.string()+"."+name;
+        Map data(path);
+        auto begin=raw.tellp();
+        Digest id;
+        auto add=[&](View bytes) {
+            id.append(bytes.data(),bytes.size());
+            raw.write(bytes.data(),bytes.size());
+        };
+        add(data.part(0,data.size));
+        bool av=name=="video",binary32=name=="f32le";
+        if (av) {
+            Map sound(base.string()+".s16");
+            if (data.size!=a.frames*a.w*a.h*3 || sound.size!=a.frames*2002*4)
+                throw std::invalid_argument("capture does not cover its declared polls");
+            add(sound.part(0,sound.size));
+        }
+        table<<a.ordinal<<'.'<<name<<'\t'<<begin<<'\t'<<raw.tellp()-begin<<'\t'<<id.finish()<<'\t'<<name;
+        if (av) table<<'\t'<<a.w<<'\t'<<a.h<<'\t'<<a.frames<<"\t24000\t1001\t2\t16\t48000";
+        else if (binary32) table<<"\t\t\t\t\t\t2\t32\t48000";
+        else table<<"\t\t\t\t\t\t\t\t";
+        table<<'\t'<<a.hash<<'\t'<<a.ordinal<<'\t'<<a.start<<'\n';
+        if (!table || !raw) throw std::runtime_error("short publication");
+        fs::remove(path);
+        if (av) fs::remove(base.string()+".s16");
+    }
+};
+void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<char*> films) {
+    auto data=metadata(catalog);
+    if (text(data[@"format"])!="attn_demo_immutable_raster_catalog_v3")
+        throw std::invalid_argument("need a v3 catalogue");
+    if (!fs::create_directories(out)) throw std::invalid_argument("use a fresh destination");
+    auto ff=std::getenv("FFMPEG");
+    if (!ff) throw std::invalid_argument("supply FFMPEG");
+    std::vector<Anchor> windows;
+    std::ofstream sources(out/"parents.tsv");
+    sources<<"dataset\tcatalog_sha256\tmedia_sha256\tmedia_bytes\tanchors\n";
+    Map manifest(catalog);
+    auto chart=digest(manifest.p,manifest.size);
+    for (auto file:films) {
+        Map media(file);
+        auto hash=digest(media.p,media.size);
+        auto at=windows.size();
+        for (NSDictionary* m in data[@"members"]) {
+            NSDictionary* p=m[@"provenance"];
+            if (text(p[@"media_sha256"])!=hash) continue;
+            NSNumber* t=p[@"decoded_pts_seconds"]?:p[@"requested_timestamp_seconds"];
+            if (!t) throw std::invalid_argument("missing film timestamp");
+            auto i=number(m[@"ordinal"]);
+            windows.push_back({file,hash,i,number(m[@"width"]),number(m[@"height"]),3+choose(20261222+i,5),t.doubleValue});
+        }
+        if (windows.size()==at) throw std::invalid_argument("no verified anchors in "+Bytes(file));
+        sources<<text(data[@"dataset_identity"])<<'\t'<<chart<<'\t'<<hash<<'\t'<<media.size<<'\t'<<windows.size()-at<<'\n';
+        // Verify the capture clock once per work, independently of the
+        // raw byte count. All six measured works share this rational clock.
+        auto info=out/(hash+".framecrc");
+        files::command({ff,"-nostdin","-loglevel","error","-threads","2","-i",file,"-map","0:v:0",
+                        "-frames:v","1","-fps_mode","passthrough","-f","framecrc",info.string()});
+        std::ifstream meta(info);
+        Bytes line;
+        bool native=false;
+        while (std::getline(meta,line)) native|=line=="#tb 0: 1001/24000";
+        if (!native) throw std::invalid_argument("expected 24000/1001 fps at source");
+    }
+    if (!sources.flush()) throw std::runtime_error("incomplete parent identity");
+    std::vector<Channel> channels;
+    for (auto name:{"mpeg","jpeg","video","wav","f32le"}) channels.emplace_back(out,name);
+    // Temporary files are bounded by the acquisition group. Only the
+    // catalogue writer serializes offsets. No calls to ffmpeg on draws.
+    const U group=std::max<U>(jobs*4,1);
+    auto file=[&](U i) {return out/std::to_string(i);};
+    for (U first=0;first<windows.size();first+=group) {
+        U count=std::min<U>(group,windows.size()-first);
+        files::visit(jobs,count,[&](size_t local) {
+            U i=first+local;
+            auto& w=windows[i];
+            auto base=file(i).string();
+            const auto duration=std::to_string(w.frames*1001./24000);
+            files::command({ff,"-nostdin","-loglevel","error","-filter_threads","1","-threads","2",
+                "-ss",std::to_string(w.start),"-i",w.media.string(),
+                "-map","0:v:0","-map","0:a:0","-t","1.501500","-c:v","mpeg2video",
+                "-pix_fmt","yuv420p","-q:v","3","-bf","2","-g","12","-threads:v","3",
+                "-maxrate:v","36M","-bufsize:v","4M","-ar","48000","-ac","2",
+                "-c:a","mp2","-b:a","192k","-muxrate","48M","-f","vob",base+".mpeg",
+                "-map","0:v:0","-frames:v","1","-c:v","mjpeg","-q:v","3","-threads:v","1",
+                "-pix_fmt","yuvj420p","-f","mjpeg",base+".jpeg",
+                "-map","0:v:0","-frames:v",std::to_string(w.frames),"-fps_mode","passthrough",
+                "-threads:v","1","-pix_fmt","rgb24","-f","rawvideo",base+".video",
+                "-map","0:a:0","-t",duration,"-ar","48000","-ac","2","-f","s16le",base+".s16",
+                "-map","0:a:0","-t","1.501500","-ar","48000","-ac","2","-f","wav",base+".wav",
+                "-map","0:a:0","-t","1.501500","-ar","48000","-ac","2","-f","f32le",base+".f32le"});
+        });
+        for (U i=first;i<first+count;++i) for (auto& c:channels) c.append(file(i),windows[i]);
+        std::cout<<"published "<<first+count<<"/"<<windows.size()<<" anchors"<<std::endl;
+    }
+    for (auto& c:channels) if (!c.table.flush() || !c.raw.flush()) throw std::runtime_error("short capture");
+}
 } // namespace
 
 int main(int argc,char** argv) try {
     @autoreleasepool {
-        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS");
+        if (argc>=6 && View(argv[1])=="references") {
+            references(argv[2],argv[3],natural(argv[4]),{argv+5,size_t(argc-5)});
+            return 0;
+        }
+        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS MOVIE...");
         if (View(argv[1])=="raster" && natural(argv[4])) raster(argv[2],argv[3],natural(argv[4]));
         else if (View(argv[1])=="acquisitions") observations(argv[2],argv[4],argv[3]);
         else throw std::invalid_argument("unknown acquisition");
