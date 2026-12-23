@@ -55,13 +55,15 @@ reconstructs a file decides separately whether it has a suitable object.
    payload, if any. Do no write. In particular, neither clipping nor
    wrapping the address is allowed. A failed value loses only that
    value's interpretation when its end is determined.
-3. An impossible digit ends that attempted question immediately. No
-   future byte extends the failed digit or satisfies a debt invented
-   from it. Resume the next independently determined question. If the
-   next boundary or its environment depended on the failed answer,
-   drop that dependent continuation. The remaining bytes are ordinary
-   unenclosed material. No search for a signature, replacement length,
-   candidate tree or intended address is permitted.
+3. An impossible digit ends that attempted question immediately. Lift
+   its literal term one enclosure. No future byte extends the failed
+   digit or satisfies a debt invented from it. A parent skips uses
+   whose premises the child failed to establish. Its next independent
+   question gets the **next** input. If this too is incompatible, apply
+   the same rule again. Never try the same byte at successively shallower
+   depths. At the exterior concatenate literals. No search for a
+   signature, replacement length, candidate tree or intended address
+   is permitted.
 4. Independently supplied frames start fresh. Preserve earlier releases
    and facts whose premises remain established. A closed stream can
    have a literal tail. A genuine live prefix stays resumable. In every
@@ -73,6 +75,21 @@ authority over subsequent bytes. Returning those bytes as a literal
 span takes no claim about their type. A declaration alone never funds
 allocation or iteration over an arbitrary alleged extent. Represent
 an unsupported expansion literally and keep the original input.
+
+Count these steps in the expanded grammar. A single dictionary ID can
+answer several questions. One question can span several IDs. Changing
+the segmentation of the same expansion must leave the structure alone.
+The caller can split a transport fragment at any ID without supplying
+an enclosure boundary.
+
+For example, withdrawing a site count leaves no payload to ask for at
+that section. A sibling already named by its parent can still ask for
+its own count. A failed declaration leaves no body. The surrounding
+stream can still ask for its next publication tag using its last
+committed environment. A failed tag discharges that stream. A literal
+tail cannot start a new stream by accidentally spelling a signature.
+This predicts shallow structure on uniform random input. It imposes
+no distribution on sampled IDs inside an already admitted document.
 
 ### One failed address
 
