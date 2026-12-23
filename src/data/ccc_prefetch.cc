@@ -1,4 +1,5 @@
 #include "ccc_prefetch.h"
+#include <cstring>
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -95,6 +96,7 @@ struct Prefetch::Impl {
     std::vector<Page> ring;
     Words storage;
     std::vector<Location> locations;
+    std::vector<size_t> ends;
     std::vector<Node> nodes;
     std::vector<Node*> table,fifo;
     std::vector<Lane> lanes;
@@ -114,7 +116,7 @@ struct Prefetch::Impl {
          pages(r.count/p.contexts+(r.count%p.contexts!=0)),
          control(p,r,s.workers(),population),ring(p.maximum),
          storage(p.maximum*p.contexts*stride(r.targets)),locations(p.maximum*p.contexts),
-         nodes(locations.size()),table(p.combine ? std::bit_ceil(2*nodes.size()) : 0),fifo(nodes.size()),
+         ends(locations.size()),nodes(locations.size()),table(p.combine ? std::bit_ceil(2*nodes.size()) : 0),fifo(nodes.size()),
          lanes(p.slots),required(p.prime),demand(p.targets_per_second) {
         if (!population) throw std::invalid_argument("empty source");
         if (p.burst && p.minimum!=p.maximum)
@@ -164,7 +166,8 @@ struct Prefetch::Impl {
         auto width=stride(replay.targets);
         auto dest=std::span(storage).subspan(base*width,count*width);
         page.value={replay.ordinal(first),dest,std::span(locations).subspan(base,count),
-                    clock_ns(),0,0,0,depth,control.estimate,control.reads_s};
+                    clock_ns(),0,0,0,depth,control.estimate,control.reads_s,
+                    std::span(ends).subspan(base,count)};
         page.outstanding=count;
         for (Count i=0;i<count;++i) {
             auto pos=replay.ordinal(first+i);
@@ -186,6 +189,22 @@ struct Prefetch::Impl {
         reads.bytes+=lane.receipt.bytes;
         active|=uint64_t(1)<<i;
     }
+    // A single pass over context ends. Fixed-width pages stay in place.
+    // Only an observed short draw can create a hole needing a move.
+    void seal(Delivery& page) {
+        size_t base=page.locations.data()-locations.data();
+        auto capacity=stride(replay.targets);
+        auto* data=storage.data()+base*capacity;
+        size_t used=0;
+        for (size_t j=0;j<page.locations.size();++j) {
+            auto n=ends[base+j];
+            if (used!=j*capacity)
+                std::memmove(data+used,data+j*capacity,n*sizeof(Word));
+            used+=n;
+            ends[base+j]=used;
+        }
+        page.words=page.words.first(used);
+    }
     bool complete(unsigned i) {
         auto bit=uint64_t(1)<<i;
         active&=~bit;
@@ -200,9 +219,12 @@ struct Prefetch::Impl {
         ++head->page->value.requests;
         head->page->value.source_bytes+=r.bytes;
         for (const Node* draw=head;draw;draw=static_cast<const Node*>(draw->next)) {
-            *draw->location={draw->document,draw->offset(r.ids)};
+            auto [first,width]=draw->interval(r.ids);
+            *draw->location={draw->document,first};
+            ends[draw->location-locations.data()]=stride(width);
             auto& page=*draw->page;
             if (!--page.outstanding) {
+                seal(page.value);
                 page.value.ready_ns=clock_ns();
                 page.published.store(true,std::memory_order_release);
                 // The initial reserve can be large. Visit each ordered

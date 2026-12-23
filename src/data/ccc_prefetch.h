@@ -98,12 +98,18 @@ struct Location {Count document,first;};
 struct Reads {Count requests=0,bytes=0;};
 struct Delivery {
     Count first;                          // absolute logical draw
-    std::span<const Word> words;          // stride(targets) per draw
+    std::span<const Word> words;          // packed [n+1 IDs][n roles] per draw
     std::span<const Location> locations;  // document and offset for each
     Count issued_ns,ready_ns;
     Count requests,source_bytes;          // charged to the earliest user
     Count depth;
     double estimated_targets_s,estimated_reads_s;
+    std::span<const size_t> ends;         // exclusive word offsets within this page
+    size_t predictions() const {return (words.size()-locations.size())/2;}
+    std::span<const Word> window(size_t i) const {
+        auto from=i?ends[i-1]:0;
+        return words.subspan(from,ends[i]-from);
+    }
 };
 
 // One background issuer, independent Metal and tokenization workers, one

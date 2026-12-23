@@ -1,6 +1,7 @@
 // Wall clocks for a persistent training source. An audit pass, one Metal
 // load, repeated sustained supply and closed batches share the same engine.
 #include "ccc_stream.h"
+#include "ccc_integrity.h"
 #include <zlib.h>
 #include <algorithm>
 #include <array>
@@ -77,7 +78,7 @@ struct Series {
         }
         auto wall=clock_ns()-start;
         processor=cpu()-processor;
-        Count recovered=0,agrees=0,scopes=0,last=0;
+        Count recovered=0,agrees=0,scopes=0,last=0,selected=0;
         Count bytes=0,ids=0,io=0,queue=0,parse=0,canon=0,spell=0,pick=0;
         for (size_t i=first;i<first+count;++i) {
             auto& r=rows[i];
@@ -93,7 +94,7 @@ struct Series {
                         <<r.offered-start<<'\t'<<r.loaded-start<<'\t'<<r.started-start<<'\t'
                         <<r.parsed-start<<'\t'<<r.canonical-start<<'\t'<<r.spelled-start<<'\t'
                         <<r.finished-start<<'\t'<<wall<<'\n';
-            ids+=r.ids;bytes+=r.bytes;
+            ids+=r.ids;bytes+=r.bytes;selected+=r.targets;
             io+=r.loaded-r.offered;
             if (r.started) {
                 queue+=r.started-r.loaded;
@@ -106,22 +107,28 @@ struct Series {
         if (route!=Route::audit) {
             rusage usage{};
             getrusage(RUSAGE_SELF,&usage);
-            auto w=slice(first,count);
+            Digest sum;
+            if (ids) for (size_t i=first;i<first+count;++i) {
+                auto w=slice(i).first(stride(std::min<Count>(targets,rows[i].ids-1)));
+                sum.append(w.data(),w.size_bytes());
+            }
             log<<kind<<'\t'<<label<<'\t'<<trial<<'\t'<<ordinal<<'\t'<<lanes<<'\t'<<count<<'\t'
-               <<(recovered?recovered:(ids?count*targets:0))<<'\t'<<bytes<<'\t'<<ids<<'\t'<<wall<<'\t'<<processor<<'\t'
+               <<selected<<'\t'<<bytes<<'\t'<<ids<<'\t'<<wall<<'\t'<<processor<<'\t'
                <<seen<<'\t'<<io<<'\t'<<queue<<'\t'<<parse<<'\t'<<canon<<'\t'<<spell<<'\t'<<pick<<'\t'
-               <<usage.ru_maxrss<<'\t'<<(ids ? digest(w.data(),w.size_bytes()):"")<<'\t'
+               <<usage.ru_maxrss<<'\t'<<(ids ? sum.finish():"")<<'\t'
                <<recovered<<'\t'<<agrees<<'\t'<<scopes<<'\t'<<last<<'\t'<<wall-last<<'\n';
         }
     }
     void audit() {
         measure(Route::audit,"audit",0,0,0,n);
+        std::ofstream out(folder+"/"+kind+".windows",std::ios::binary);
         std::ofstream receipts(folder+"/"+kind+"-native.tsv");
         receipts<<"file\tbytes\tcl3\tids\tcontrols\tmotion\tstart\ttargets\tmotion_targets"
                 <<"\twindow_sha256\tsource_sha256\ttape_sha256\tsource\tset\tordinal\tlabel\tkind\tsplit\tpublished\tidentity_match\n";
         for (size_t i=0;i<n;++i) {
             auto& r=rows[i];
-            auto w=slice(i);
+            auto w=slice(i).first(stride(r.targets));
+            out.write(reinterpret_cast<const char*>(w.data()),w.size_bytes());
             crc.push_back(r.ids_crc);
             auto origin=service.origin(0,i);
             receipts<<origin.name<<'\t'<<r.bytes<<'\t'<<r.wire<<'\t'<<r.ids<<'\t'
@@ -132,8 +139,6 @@ struct Series {
                     <<origin.kind<<'\t'<<origin.split<<'\t'<<origin.published<<'\t'
                     <<((origin.published?r.hash:r.source)==r.original)<<'\n';
         }
-        std::ofstream out(folder+"/"+kind+".windows",std::ios::binary);
-        out.write(reinterpret_cast<char*>(windows.data()),windows.size()*sizeof(Word));
         if (!out || !receipts) throw std::runtime_error("could not publish native contexts");
     }
     // Hand actual shifted contexts to a separate consumer. The consumer

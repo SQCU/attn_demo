@@ -14,13 +14,13 @@ Count clock_ns() {
     using namespace std::chrono;
     return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
 }
-size_t Window::offset(size_t length) const {
-    const auto n=window.size()/2;
-    if (!n || n>=length || stride(n)!=window.size())
-        throw std::invalid_argument("need a complete shifted window of short IDs");
-    const size_t first=begin ? begin-1 : choose(seed,length-n);
-    if (first>=length-n) throw std::invalid_argument("window outside publication");
-    return first;
+Window::Interval Window::interval(size_t length) const {
+    const auto limit=window.size()/2;
+    if (!limit || stride(limit)!=window.size() || length<2 || begin>=length)
+        throw std::invalid_argument("need a shifted interval within this document");
+    const auto n=std::min(limit,length-1);
+    const auto first=begin ? size_t(begin-1) : choose(seed,length-n);
+    return {first,std::min(n,length-first-1)};
 }
 void Tape::mark(size_t stop,Word scope,bool motion) {
     if (stop==(runs.empty()?0:runs.back().stop)) return;
@@ -169,8 +169,9 @@ struct Worker {
         }
         if (obs && drain) {
             if (n) {
-                obs->first=r.draw.offset(length);
-                obs->motion_targets=tape.read(obs->first,r.draw.window);
+                auto [first,width]=r.draw.interval(length);
+                obs->first=first;
+                obs->motion_targets=tape.read(first,r.draw.window.first(stride(width)));
             }
             obs->selected=clock_ns();
             obs->targets=obs->recovered;
@@ -317,8 +318,8 @@ struct Service::Engine {
                 if (slot.gather()) {
                     Count bytes=0;
                     for (const auto* draw=&slot.req.draw;draw;draw=draw->next) {
-                        auto start=draw->offset(item.size/sizeof(Word));
-                        auto size=(draw->window.size()/2+1)*sizeof(Word);
+                        auto [start,width]=draw->interval(item.size/sizeof(Word));
+                        auto size=(width+1)*sizeof(Word);
                         [cmd loadBytes:draw->window.data() size:size sourceHandle:input.file
                              sourceHandleOffset:item.offset+start*sizeof(Word)];
                         bytes+=size;

@@ -52,7 +52,10 @@ struct Window {
     // All selected intervals refer to this same immutable publication.
     // Keep the chain and output storage stable through take().
     const Window* next=nullptr;
-    size_t offset(size_t length) const;
+    // The destination is a capacity. A short document consumes only its
+    // own predictions. No part of the following document fills the tail.
+    struct Interval {size_t first,targets;};
+    Interval interval(size_t length) const;
 };
 // A single law for source gathers, whole tapes and indexed range loads.
 // select() only has to populate a chosen interval and return its moving
@@ -61,10 +64,10 @@ template<class Select>
 void select_windows(const Window* draws,size_t length,Receipt* obs,Select select) {
     Count targets=0,motion=0;
     for (auto draw=draws;draw;draw=draw->next) {
-        auto start=draw->offset(length);
+        auto [start,width]=draw->interval(length);
         if (obs && draw==draws) obs->first=start;
-        motion+=select(start,draw->window);
-        targets+=draw->window.size()/2;
+        motion+=select(start,draw->window.first(stride(width)));
+        targets+=width;
     }
     if (obs) {
         obs->selected=clock_ns();
