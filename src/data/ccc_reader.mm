@@ -4,7 +4,10 @@
 #include "enclosure_file.h"
 #include "ccc_codec.h"
 #include "ccc_integrity.h"
+#include <atomic>
+#include <bit>
 #include <chrono>
+#include <thread>
 
 namespace ccc {
 Count clock_ns() {
