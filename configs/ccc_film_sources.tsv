@@ -1,0 +1,6 @@
+label	kind	manifest	blob
+jpeg	declared	jpeg.tsv	jpeg.bin
+mpeg	declared	mpeg.tsv	mpeg.bin
+wav	declared	wav.tsv	wav.bin
+f32le	declared	f32le.tsv	f32le.bin
+video	declared	video.tsv	video.bin
