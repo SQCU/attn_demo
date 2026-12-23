@@ -112,12 +112,12 @@ theorem live_iff (ok : Octets → Prop) (p : List (Fin V)) :
   constructor
   · rintro ⟨y,legal,live⟩
     have h := (r.split p (t.path y) y (fun _ => True)).mp ⟨live,rfl⟩
-    exact ⟨_,legal,_,h.2⟩
+    exact ⟨_,legal,_,h.2.symm⟩
   · rintro ⟨x,legal,q,eq⟩
     have bytes := t.expansion x
-    rw [eq, List.flatMap_append] at bytes
-    refine ⟨q.flatMap t.text, bytes.symm ▸ legal, ?_⟩
-    exact ((r.split p q _ (fun _ => True)).mpr ⟨trivial,by rw [bytes,eq]⟩).1
+    rw [← eq, List.flatMap_append] at bytes
+    refine ⟨q.flatMap t.text, by rw [bytes]; exact legal, ?_⟩
+    exact ((r.split p q (q.flatMap t.text) (fun _ => True)).mpr ⟨trivial,by rw [bytes,eq]⟩).1
 
 /-- At a grammar end there is exactly one suffix to try, the empty one. -/
 theorem close_iff (p : List (Fin V)) :
