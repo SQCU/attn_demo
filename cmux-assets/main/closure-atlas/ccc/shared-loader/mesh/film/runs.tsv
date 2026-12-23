@@ -1,0 +1,2 @@
+name	contexts	targets	pages	reads	bytes	discarded_reads	discarded_bytes	first_ns	hold_ns	late	wait_ns	wall_ns	targets_s	ring_bytes	peak_bytes	restart_cursor	draw_sha256	output_sha256	start_ns	short_contexts	page_ends_sha256
+fresh	1024	1048576	16	1024	5313963059	0	0	2646905875	0	0	0	43143607709	24304.3188941	786816	5713412096	0	c295257b8b0c32ba14eda06e69dff9311664e5aace8e1f9ed7897e48ee89d4c8	da210820b2c097c78ec9f03a0c4b9c43eac2d08ee6bf52da59ffe0dc3a69ef96	2646971792	0	b1ce8456d5fc597ddb0c86bf204de9326f426f4f4d77fe4783e1c25d4373730e
