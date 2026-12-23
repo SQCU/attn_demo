@@ -502,7 +502,9 @@ void metadata(const fs::path& source,Report& out) {
     }
 }
 
-void run(const fs::path& atlas,const fs::path& vocab,const fs::path& dir) {
+#include "ccc_word_pairs.h"
+
+void run(const fs::path& atlas,const fs::path& vocab,const fs::path& reference,const fs::path& dir) {
     fs::create_directories(dir);
     Report out(dir);
     metadata(atlas/"unit-staged.cl",out);
@@ -532,6 +534,7 @@ void run(const fs::path& atlas,const fs::path& vocab,const fs::path& dir) {
     for (auto mode:{"literal","mingram","equal-pairs","scored-pairs"}) {
         Lexicon dict(mode,vocab);
         Pieces model(dict.word,dict.logp,false);
+        if (dict.name=="mingram") WordPairs(dict,model,reference).report(dir);
         for (auto& c:charts) for (bool staged:{true,false})
             for (bool flat:{false,true}) {
                 if (flat && dict.name=="literal") continue;
@@ -542,10 +545,10 @@ void run(const fs::path& atlas,const fs::path& vocab,const fs::path& dir) {
 } // namespace observations
 
 int main(int argc,char** argv) {
-    if (argc!=4) {
-        std::cerr<<"usage: ccc_observations CL3_ATLAS_DIRECTORY MINGRAM.CCV OUTPUT_DIRECTORY\n";
+    if (argc!=5) {
+        std::cerr<<"usage: ccc_observations CL3_ATLAS_DIRECTORY MINGRAM.CCV OCTET_VIEWS.TSV OUTPUT_DIRECTORY\n";
         return 2;
     }
-    try {observations::run(argv[1],argv[2],argv[3]);}
+    try {observations::run(argv[1],argv[2],argv[3],argv[4]);}
     catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
