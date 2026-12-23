@@ -93,6 +93,7 @@ struct Metrics {
     U wrong_placement=0,collisions=0,rows=0,legal=0,missing=0,extra=0,stops=0,wrong_end=0;
     U wrong_source=0,wrong_replay=0,longer=0,equal=0,bad_push=0,bad_feed=0,bad_resume=0;
     U rejected=0,accepted=0,moved=0;
+    U no_tiling=0,no_minimum=0,tie_only=0;
     U unreadable=0;
     string reason;
 };
@@ -102,6 +103,9 @@ struct Family {
     Domain domain;
     Words head;
     std::map<Words,Node> reference;
+    // For losing paths remember whether each edge has any shortest
+    // witness. A winning witness for the same edge takes precedence.
+    std::map<Words,std::map<Word,bool>> competing;
     std::vector<Words> aliases;
     Metrics m;
     void enter(U x) {
@@ -132,7 +136,13 @@ struct Family {
         m.collisions+=stop.has_value();
         stop=x;
         for (size_t i=1;i<all.size();++i) {
-            if (all[i].size()==winner.size()) ++m.equal; else ++m.longer;
+            const bool shortest=all[i].size()==winner.size();
+            if (shortest) ++m.equal; else ++m.longer;
+            prefix.clear();
+            for (Word k:all[i]) {
+                competing[prefix][k]|=shortest;
+                prefix.push_back(k);
+            }
             aliases.emplace_back(std::move(all[i]));
         }
     }
@@ -147,6 +157,16 @@ struct Family {
         m.wrong_end+=rx.done()!=expected.source.has_value();
         if (!expected.next.empty() || !row.empty()) {
             ++m.rows;
+            // Partition prefix/ID pairs, rather than counting how many
+            // complete losing paths happen to contain a given edge.
+            U longer=0,tied=0;
+            if (auto it=competing.find(path);it!=competing.end())
+                for (auto [id,shortest]:it->second) if (!expected.next.contains(id)) {
+                    if (shortest) ++tied; else ++longer;
+                }
+            m.no_tiling+=book.last.size()-expected.next.size()-longer-tied;
+            m.no_minimum+=longer;
+            m.tie_only+=tied;
             for (U k=0;k<book.last.size();++k) {
                 bool ok=expected.next.contains(Word(k)),live=has(row,Word(k));
                 m.legal+=ok;
@@ -228,7 +248,7 @@ struct Family {
               m.wrong_source,m.wrong_replay,m.unreadable,m.reason.empty()?"-":m.reason);
         live(domain.name,book.last.size(),n.next.size(),m.rows,m.rows*book.last.size(),m.legal,
              m.missing,m.extra,m.wrong_end,m.longer,m.equal,m.bad_push,m.bad_feed,m.bad_resume,
-             m.rejected,m.accepted,m.moved);
+             m.rejected,m.accepted,m.moved,m.no_tiling,m.no_minimum,m.tie_only);
     }
 };
 
@@ -251,7 +271,7 @@ void pairs(const fs::path& path,uint8_t method) {
 
 void populations(const Book& book,const fs::path& out) {
     Table cases(out/"partitions.tsv","domain\tanswers\ttilings\tmultiple_minima\tchanged_paths\tscored_value_ids\tlast_value_ids\tnonminimal\twrong_tiling\twrong_controls\tcollisions\tcompleted\twrong_source\twrong_retokenized\tunreadable\treason");
-    Table live(out/"actions.tsv","domain\tvocabulary\tinitial_choices\topen_prefixes\tcandidate_ids\tlive_ids\tmissing\textra\twrong_stop\tlonger_aliases\ttied_aliases\twrong_push\twrong_feed\twrong_resume\trejected_ids\taccepted_forbidden\tmoved_on_rejection");
+    Table live(out/"actions.tsv","domain\tvocabulary\tinitial_choices\topen_prefixes\tcandidate_ids\tlive_ids\tmissing\textra\twrong_stop\tlonger_aliases\ttied_aliases\twrong_push\twrong_feed\twrong_resume\trejected_ids\taccepted_forbidden\tmoved_on_rejection\tno_valid_tiling\tonly_longer_tilings\tonly_losing_minima");
     for (auto domain:{Domain{"octets",2,255,true},Domain{"rank47",3,47},Domain{"rank11",4,11},
                       Domain{"rank257",2,257},Domain{"forced",4,1}})
         Family{book,domain}.measure(cases,live);
@@ -504,6 +524,37 @@ void generate(const Codec& codec,const fs::path& out) {
     }
 }
 
+// Trace the boundary between a suggested ID and the committed prefix.
+// The template contributes only a declaration and a placement.
+void proposals(const Codec& codec,const fs::path& out) {
+    Table log(out/"proposals.tsv","occupied\tcommitted_values\tcandidate\tword\tavailable\tconsumed\tvalue_bytes_before\tvalue_bytes_after\tsite_before\tsite_after\trestored_octets");
+    auto step=[&](U count,Words prefix,Word id) {
+        Member member;
+        member.source_kind="bytes";
+        member.size=count;
+        Accounting a;
+        auto tape=codec.encode(member.parse(string(count,1),{}),&a);
+        U head=a.layers[0].values;
+        Receiver rx(codec);
+        rx.feed(Ids(tape.ids).first(head));
+        rx.feed(prefix);
+        auto at=rx.anchor().value();
+        U before=rx.bytes()-head;
+        bool offered=has(rx.value_choices(),id),accepted=true;
+        try {rx.push(id);} catch (const std::invalid_argument&) {accepted=false;}
+        auto next=rx.anchor();
+        auto after=rx.bytes()-head;
+        auto file=rx.done()?show(enclosure::octet_view(enclosure::restore_source(rx.finish()))):"-";
+        log(count,show(prefix),id,show(enclosure::octet_view(codec.word(id))),offered,accepted,
+            before,after,at.site,next?std::to_string(next->site):"done",file);
+    };
+    step(2,{},518);
+    for (Word k:{0,1,2,3,399}) step(2,{128},k);
+    step(3,{128},399);
+    step(3,{355},36);
+    step(3,{46},729);
+}
+
 } // namespace retie
 int main(int argc,char** argv) try {
     if (argc!=5) throw std::invalid_argument("usage: ccc_retie SCORED.CCV LAST.CCV SOURCES.TSV OUT");
@@ -511,6 +562,7 @@ int main(int argc,char** argv) try {
     fs::path out=argv[4];
     fs::create_directories(out);
     retie::Book book(argv[1],argv[2]);
+    retie::proposals(book.last,out);
     retie::vocabulary(book,out);
     retie::populations(book,out);
     retie::witnesses(book,out);
