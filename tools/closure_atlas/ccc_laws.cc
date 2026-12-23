@@ -276,11 +276,13 @@ void survey(const Codec& codec,const ccc::files::Ranges& panel,const fs::path& o
                               population,files,sparse,causal);
     }
 }
+#include "ccc_contrasts.h"
 } // namespace observations
 
 int main(int argc,char** argv) {
-    if (argc!=5) {
-        std::cerr<<"usage: ccc_laws MINGRAM.CCV|- SOURCES.TSV OUT WORKERS\n";
+    bool pairs=argc==6 && std::string_view(argv[5])=="--contrasts";
+    if (argc!=5 && !pairs) {
+        std::cerr<<"usage: ccc_laws MINGRAM.CCV|- SOURCES.TSV OUT WORKERS [--contrasts]\n";
         return 2;
     }
     try {
@@ -288,6 +290,9 @@ int main(int argc,char** argv) {
         const ccc::Codec codec(argv[1]);
         const ccc::files::Ranges inputs(argv[2],"-","collection");
         std::filesystem::create_directories(argv[3]);
-        observations::survey(codec,inputs,argv[3],ccc::natural(argv[4]));
+        auto workers=ccc::natural(argv[4]);
+        if (!workers) throw std::invalid_argument("provide workers");
+        if (pairs) observations::contrasts(codec,inputs,argv[3],workers);
+        else observations::survey(codec,inputs,argv[3],workers);
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
