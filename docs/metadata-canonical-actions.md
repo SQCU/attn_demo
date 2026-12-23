@@ -68,8 +68,8 @@ remaining extent. All these calculations use the actual word entries
 and the [writer's comparison](../src/data/piece_engine.h). They are
 distinct from the [measured reader behavior](../reports/2026-12-22-ccc-laws.md#what-happens-on-a-generated-alternative).
 The incremental reader consumed the 513 alternate two-atom paths. Its
-strict close rejected every one. Expansion equality alone gives no
-permission to retire an action history.
+strict close rejected every one. Both raw ID sequences expand to the
+same bytes. Only one survives the strict decoder.
 
 ## The second inverse fixes the complete language
 
@@ -247,7 +247,7 @@ canonical support.
 ## Proof record
 
 [Lean 4.34.0 output](../cmux-assets/main/closure-atlas/ccc/laws/canonical-proof.txt)
-from `sh formal/closure/build.sh` includes the eight
+from `sh formal/closure/build.sh` at `46457dc1` includes the eight
 declarations from `Canonical.lean`. The parameterized result concerns
 the [suffix recurrence](../formal/closure/Continuations.lean) on a
 fixed unmarked dictionary. A previous-piece score requires the previous
