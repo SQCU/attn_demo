@@ -2,6 +2,7 @@
 // of the declaration, each sparse layer and the complete publication.
 #include "ccc_catalog.h"
 #include "ccc_codec.h"
+#include "ccc_tokenizer.h"
 #include "enclosure_restore.h"
 #include "enclosure_region.h"
 #include <filesystem>
@@ -41,6 +42,60 @@ void report(const Accounting& info) {
 
 int main(int argc,char** argv) try {
     using namespace ccc;
+
+    // Literal CCC byte interface. The only input to the inverse is the
+    // wire. A caller may deliver the very same wire in smaller fragments.
+    if (argc>=2 && std::string_view(argv[1])=="tokenize") {
+        if (argc!=4 && argc!=6) throw std::invalid_argument("ccc_codec tokenize INPUT OUTPUT [SOURCE SPANS.tsv]");
+        auto source=read(argv[2]);
+        Bytes wire;
+        if (argc==4) wire=enclosure::tokenize(source);
+        else {
+            Member m;
+            m.size=source.size();
+            m.source_kind=argv[4];
+            m.chart(argv[5]);
+            wire=enclosure::tokenize(m.parse(source,{}));
+        }
+        write(argv[3],wire.data(),wire.size());
+        return 0;
+    }
+    if (argc>=2 && std::string_view(argv[1])=="detokenize") {
+        if (argc!=4 && argc!=5) throw std::invalid_argument("ccc_codec detokenize WIRE OUTPUT [FRAGMENT_BYTES]");
+        auto wire=read(argv[2]);
+        auto split=argc==5?natural(argv[4]):wire.size();
+        enclosure::Detokenizer reader;
+        if (split) for (U i=0;i<wire.size();i+=std::min<U>(split,wire.size()-i))
+            reader.feed(View(wire).substr(i,split));
+        auto result=split?std::move(reader).finish():enclosure::detokenize(wire);
+        auto outer=enclosure::outer_bytes(result);
+        constexpr U none=enclosure::Cursor::none;
+        auto index=[](U x){return x==enclosure::Cursor::none?"-":std::to_string(x);};
+        std::cout<<"form\trecord\tspace\tfirst\tstop\towner\tanchor\tquestion\tpayload\tend\tparents\n";
+        auto term=[&](View form,U r,const enclosure::LiteralTerm& t) {
+            std::cout<<form<<'\t'<<index(r)<<"\twire\t"<<t.first<<'\t'<<t.stop<<'\t'
+                <<index(t.owner)<<'\t'<<index(t.anchor)<<'\t'<<t.scope<<'.'<<t.question
+                <<'\t'<<index(t.payload)<<'\t'<<index(t.end)<<"\t-\n";
+        };
+        for (U r=0;r<result.records.size();++r) {
+            const auto& rec=result.records[r];
+            std::cout<<"record\t"<<r<<"\twire\t"<<rec.start<<'\t'<<rec.stop<<"\t-\t-\t"
+                 <<(rec.intact()?"bound":rec.ended?"partial":"open")<<"\t-\t-\t-\n";
+            for (auto& t:rec.lifted) term("lift",r,t);
+        }
+        if (result.pending) term("pending",none,*result.pending);
+        if (!result.tail().empty()) std::cout<<"literal\t-\twire\t"<<result.exterior<<'\t'<<wire.size()<<"\t-\t-\t-\t-\t-\t-\n";
+        if (!outer) throw std::invalid_argument("this projection needs a physical byte-span source within the output budget");
+        for (auto& c:outer->closures) {
+            std::cout<<"closure\t"<<c.record<<"\touter\t"<<c.first<<'\t'<<c.stop<<'\t'
+                <<c.root<<"\t-\t-\t-\t-\t";
+            if (c.parents.empty()) std::cout<<'-';
+            for (U i=0;i<c.parents.size();++i) std::cout<<(i?",":"")<<c.parents[i];
+            std::cout<<'\n';
+        }
+        write(argv[3],outer->bytes.data(),outer->bytes.size());
+        return 0;
+    }
     const bool compact=argc>1 && View(argv[1])=="--u16";
     if (compact) {--argc; ++argv;}
     if (argc==4 && View(argv[1])=="retie") {
