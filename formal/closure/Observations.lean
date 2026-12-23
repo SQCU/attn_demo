@@ -71,15 +71,15 @@ private theorem earlier {p q : List I} (ok : viable ref (p ++ q)) : viable ref p
   exact ⟨x,(List.prefix_append p q).trans h⟩
 
 /-- A legal suffix cannot become inaccessible by an earlier omission. -/
-theorem follow (rows : Rows ref measured offers) (p q : List I) (start : Walk offers p)
+theorem follow (rows : Rows ref measured offers) (p q : List I) (walked : Walk offers p)
     (ok : viable ref (p ++ q)) : Walk offers (p ++ q) := by
   induction q generalizing p with
-  | nil => simpa using start
+  | nil => simpa using walked
   | cons i t ih =>
     have rest : viable ref (p ++ [i] ++ t) := by simpa using ok
     have curr := earlier ok
     have next := (rows.agreement _ (rows.coverage _ curr) curr (some i)).mpr (earlier rest)
-    simpa using ih (p ++ [i]) (.advance start next) rest
+    simpa using ih (p ++ [i]) (.advance walked next) rest
 
 /-- Only reference prefixes need to be measured. A first spurious edge
 would itself leave a reference prefix, where the comparison sees it. -/
@@ -104,7 +104,7 @@ theorem terminals_iff (start : Nonempty X) (rows : Rows ref measured offers) (p 
   · rintro ⟨h,stop⟩
     exact (rows.agreement _ (rows.coverage _ h) h none).mp stop
   · rintro ⟨x,h⟩
-    have ok : viable ref p := ⟨x,by rw [h]⟩
+    have ok : viable ref p := ⟨x,[],by simp [h]⟩
     exact ⟨ok,(rows.agreement _ (rows.coverage _ ok) ok none).mpr ⟨x,h⟩⟩
 
 /-- The successors seen in a corpus form a lower bound on the required
