@@ -24,6 +24,7 @@ struct Alternatives {
 struct Support {
   std::vector<Run> runs;
   U size = 0;
+  U detached=Cursor::none; // final pointer with an independent payload
   // Keep completed pairs in their original two bytes when the only
   // consumer is the subsequent value field. A high digit cannot start
   // a terminal pair. In this private cursor it points to one ordinary
@@ -219,6 +220,15 @@ struct Support {
     if (!runs.empty() && site == runs.back().stop()) ++runs.back().count;
     else runs.push_back({site,1});
     ++size;
+  }
+
+  // Only the final gap can have a failed pointer with a known one-value
+  // body. An invalid count or length grants no new payload slots.
+  void lift(const Cursor& io,Unenclose u) {
+    if (std::string_view(io.question)!="gap") return;
+    U due=size;
+    for (auto run:runs) due-=run.count;
+    if (due==1) detached=u.term;
   }
 
   // Given k remaining sites, if the remaining suffix has length k it is

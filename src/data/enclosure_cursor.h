@@ -22,6 +22,37 @@ using I = int64_t;
 using Bytes = std::string;
 using Headers = std::vector<Bytes>;
 using std::invalid_argument;
+
+// A literal answer which could not bind. Offsets address the expanded
+// tape. A pointer can lose its referent while retaining a payload span.
+struct LiteralTerm {
+  const char *scope, *question;
+  U owner,anchor,first,stop;
+  U payload=UINT64_MAX,end=UINT64_MAX;
+};
+
+// Only observational reads install this effect. A failed answer returns
+// control to its enclosing question. It has no numeric default.
+struct Unenclose { size_t term; };
+struct ReadEffects {
+  U origin=0,begin=0;
+  bool detached=false;
+  std::vector<LiteralTerm> terms;
+
+  // Untrusted declarations may request expansion without supplying any
+  // corresponding bytes. Charge only actual declaration work. Sparse
+  // site extents and the cardinalities of implicit runs are never charged.
+  struct Exhausted {};
+  struct Allowance {
+    U left;
+    void take(U n,U unit=1) {
+      if (n>left/unit) throw Exhausted{};
+      left-=n*unit;
+    }
+  };
+  Allowance allowance;
+  explicit ReadEffects(U credit):allowance{credit} {}
+};
 struct Flow {
   struct promise_type;
   using Handle = std::coroutine_handle<promise_type>;
@@ -96,6 +127,7 @@ struct Cursor {
   // These names and ordinals are never serialized.
   const char *scope="stream", *question=nullptr;
   U owner=none, anchor=none;
+  ReadEffects* effects=nullptr;
 
   void within(const char *name,U ordinal=none) {
     scope=name;
@@ -202,7 +234,13 @@ struct Cursor {
   // completes the number without peeking into the following field.
   bool digit(uint8_t b) {
     const auto step=domain.consume(b,literal,version);
-    if (step==Interval::invalid) throw invalid_argument("digit outside field domain");
+    if (step==Interval::invalid) {
+      if (!effects) throw invalid_argument("digit outside field domain");
+      effects->terms.push_back({scope,question,owner,anchor,
+          effects->origin+effects->begin,effects->origin+octets+1});
+      effects->detached=true;
+      return true;
+    }
     if (step==Interval::last) {
       partial |= U(b)<<shift;
       return true;
@@ -247,6 +285,11 @@ struct Cursor {
     U anchor;
     Interval allowed;
     bool await_ready() const {
+      if (io.effects) {
+        io.effects->begin=io.octets;
+        io.question=question;
+        io.anchor=anchor;
+      }
       if (allowed.lo>allowed.hi || (io.writing && !allowed.contains(answer)))
         throw invalid_argument("answer outside field domain");
       if (!raw && io.version>=3 && allowed.forced()) {
@@ -258,7 +301,7 @@ struct Cursor {
         return true;
       }
       // A terminal digit in this fragment never needs a suspended interval.
-      if (io.available && !io.at_cut() && (raw || *io.incoming<128)) {
+      if (!io.effects && io.available && !io.at_cut() && (raw || *io.incoming<128)) {
         uint8_t b=*io.incoming++;
         --io.available;
         if (!allowed.contains(b)) throw invalid_argument("digit outside field domain");
@@ -277,7 +320,13 @@ struct Cursor {
       io.question=question;
       io.anchor=anchor;
     }
-    U await_resume() const noexcept { return io.partial; }
+    U await_resume() const {
+      // Deliver the effect inside the coroutine in both the suspended
+      // and inline cases. fill() has consumed the incompatible byte once.
+      if (io.effects && std::exchange(io.effects->detached,false))
+        throw Unenclose{io.effects->terms.size()-1};
+      return io.partial;
+    }
   };
   Field number(U value,const char* name,Interval allowed,U start=none) {
     return {*this,value,false,name,start,allowed};

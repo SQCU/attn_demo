@@ -172,6 +172,11 @@ struct Session : Cursor {
     if (closed) co_return;
     within("header");
     const U count = co_await number(fields.size(),"count",{4,UINT64_MAX});
+    if (effects) {
+      effects->allowance.take(count,2*sizeof(Meta)+sizeof(Support)+sizeof(Rows));
+      for (const auto& f:base)
+        if (auto p=std::get_if<Bytes>(&f)) effects->allowance.take(p->size());
+    }
     if (!writing) fields = base;
     fields.resize(count);
     base.resize(count);
@@ -218,10 +223,16 @@ struct Session : Cursor {
                 [&](size_t k,size_t len){delta.runs.push_back({k,len});});
           } else {
             if (!prior) value=Bytes{};
-            std::get<Bytes>(value).resize(n);
+            auto& current=std::get<Bytes>(value);
+            if (effects && n>current.size()) effects->allowance.take(n-current.size());
+            current.resize(n);
           }
         }
-        co_await delta.transfer(*this,n,size==old);
+        try {
+          co_await delta.transfer(*this,n,size==old);
+        } catch (Unenclose u) {
+          delta.lift(*this,u);
+        }
         header_counts[3] += delta.size;
         header_counts[4] += size!=old;
       }
@@ -237,16 +248,25 @@ struct Session : Cursor {
         auto* s=std::get_if<Bytes>(&value);
         size_t pos=0;
         within("header",j);
-        for (auto span : edits[i++].runs) {
+        const auto& edit=edits[i++];
+        for (auto span : edit.runs) {
           for (U k=span.first;k<span.stop();++k) {
             const uint8_t before = prior && k<prior->size() ? (*prior)[k] : 0;
-            uint8_t change = co_await byte(!writing ? 0 : s ? uint8_t((*s)[k])^before
-                                                          : uint8_t(update->entries[pos++].value),"xor",{1,255},k);
+            uint8_t change;
+            try {
+              change=co_await byte(!writing ? 0 : s ? uint8_t((*s)[k])^before
+                                              : uint8_t(update->entries[pos++].value),"xor",{1,255},k);
+            } catch (Unenclose) {continue;}
             if (!writing) {
               if (s) (*s)[k]=char(change^before);
               else update->entries.push_back({k,int8_t(change)});
             }
           }
+        }
+        if (edit.detached!=none) {
+          effects->terms[edit.detached].payload=effects->origin+octets;
+          try {co_await byte(0,"xor",{1,255});} catch (Unenclose) {}
+          effects->terms[edit.detached].end=effects->origin+octets;
         }
         if (!s && !writing) {
           auto& [n,rows]=std::get<Indexed>(value);
@@ -292,9 +312,13 @@ struct Session : Cursor {
       for (auto e : entries) mask.append(e.site);
     }
     const auto& [n,p,m,kind,depth]=shape[j];
-    const bool defer=!retain && !trace_limit && collect_values && n<=UINT32_MAX &&
+    const bool defer=!effects && !retain && !trace_limit && collect_values && n<=UINT32_MAX &&
                      (kind==2 || (kind==0 && p>=64 && m>=64));
-    co_await mask.transfer(*this,extent,lower,defer);
+    try {
+      co_await mask.transfer(*this,extent,lower,defer);
+    } catch (Unenclose u) {
+      mask.lift(*this,u);
+    }
   }
 
   Flow placement(U first,U stop,PreparedBody* prepared) {
@@ -308,7 +332,8 @@ struct Session : Cursor {
     if (writing) for (U j=first;j<stop;++j)
       if (!rows[j]->entries.empty()) occupied.append(j-first);
     within("sections",first);
-    co_await occupied.transfer(*this,stop-first);
+    try {co_await occupied.transfer(*this,stop-first);}
+    catch (Unenclose) {} // only independently named children survive
     for (auto run : occupied.runs)
       for (U j=run.first;j<run.stop();++j) co_await sites(first+j,1,prepared);
   }
@@ -376,7 +401,16 @@ struct Session : Cursor {
     }
     const bool batch=!writing && collect_values && !trace_limit && (encoding==2 || last);
     auto& mask=masks[j];
-    if (batch && !at_cut() && available>=mask.size && mask.size>=16 &&
+    if (effects && encoding!=2 && !last) {
+      // Each run already entails its one possible value. Keep it as
+      // a run even if the announced cardinality is enormous.
+      if (mask.detached!=none) {
+        auto& term=effects->terms[mask.detached];
+        term.payload=term.end=effects->origin+octets;
+      }
+      co_return;
+    }
+    if (batch && !effects && !at_cut() && available>=mask.size && mask.size>=16 &&
         (extent<=UINT32_MAX || mask.runs.back().stop()-1<=UINT32_MAX) && mask.size<=UINT32_MAX) {
       if (encoding==2) {
         if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
@@ -536,7 +570,7 @@ struct Session : Cursor {
             ++buffered;
             continue;
           }
-          if (encoding!=2 && b>=128) {
+          if (!effects && encoding!=2 && b>=128) {
             U rank;
             if (unsigned n=continued(incoming+buffered,incoming+available,last,rank)) {
               list.emplace_back(site,value(rank));
@@ -551,20 +585,32 @@ struct Session : Cursor {
         }
         const U begin=octets;
         I v=writing ? list[i].value : 0;
-        if (encoding==2) {
-          if (v < -128 || v>127) throw invalid_argument("invalid byte");
-          v=int8_t(co_await byte(uint8_t(v),"octet",{1,255},site));
-        } else {
-          U rank=writing ? rank_of(v) : 0;
-          if (last) rank=co_await number(rank,"rank",{0,last},site);
-          v=value(rank);
-        }
+        try {
+          if (encoding==2) {
+            if (v < -128 || v>127) throw invalid_argument("invalid byte");
+            v=int8_t(co_await byte(uint8_t(v),"octet",{1,255},site));
+          } else {
+            U rank=writing ? rank_of(v) : 0;
+            if (last) rank=co_await number(rank,"rank",{0,last},site);
+            v=value(rank);
+          }
+        } catch (Unenclose) {continue;}
         if (!writing && collect_values) list.push_back({site,v});
         if (trace_limit && (trace_last ? i+1==masks[j].size : i<trace_limit))
           trace.emplace_back(j,begin,octets,site,v,recent);
       }
     }
     if (buffered) advance_terminals(incoming+buffered);
+    if (mask.detached!=none) {
+      // The pointer no longer authorizes a scatter. Its one bounded
+      // value still belongs to this literal tuple, even across reads.
+      effects->terms[mask.detached].payload=effects->origin+octets;
+      try {
+        if (encoding==2) co_await byte(0,"octet",{1,255});
+        else co_await number(0,"rank",{0,last});
+      } catch (Unenclose) {}
+      effects->terms[mask.detached].end=effects->origin+octets;
+    }
   }
 
   Flow body(PreparedBody* prepared=nullptr) {
