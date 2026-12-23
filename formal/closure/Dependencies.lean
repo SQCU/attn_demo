@@ -3,6 +3,7 @@ import Residual
 import Bounded
 import Composition
 import Cuts
+import Observations
 import Bindings
 import Actions
 import Continuations
@@ -10,6 +11,13 @@ import Continuations
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
 open Closure
+
+#print axioms Observation.representatives_iff
+#print axioms Observation.at_cut
+#print axioms Observation.follow
+#print axioms Observation.paths_iff
+#print axioms Observation.terminals_iff
+#print axioms Observation.sample_subset
 
 #print axioms permutation_iff
 #print axioms idempotent
