@@ -3,6 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <cstring>
+#include "ccc_tokenizer.h"
 #include "enclosure_plane.h"
 #include "enclosure_octets.h"
 #include "enclosure_neighborhoods.h"
@@ -159,14 +160,18 @@ py::bytes restore_spans(const Sections& rows,const Index& sizes) {
   return result;
 }
 
-py::list fields(const Session& io) {
+std::optional<U> ordinal(U x) {return x==Cursor::none?std::optional<U>{}:x;}
+
+py::list meta_fields(const Fields& fields) {
   py::list out;
-  for (const auto& f : io.fields) {
+  for (const auto& f : fields) {
     if (auto s=std::get_if<Bytes>(&f)) out.append(py::bytes(*s));
     else out.append(py::cast(std::get<Indexed>(f)));
   }
   return out;
 }
+
+py::list fields(const Session& io) {return meta_fields(io.fields);}
 
 template<class T, auto Feed>
 size_t feed(Session& io, py::buffer data, size_t start) {
@@ -202,6 +207,88 @@ PYBIND11_MODULE(_enclosure, m) {
     .def("__eq__",[](const Relation& a, const Relation& b){
       return a.entries == b.entries;
     },py::call_guard<Unlock>());
+
+
+  py::class_<LiteralTerm>(m,"Term")
+    .def_readonly("scope",&LiteralTerm::scope)
+    .def_readonly("question",&LiteralTerm::question)
+    .def_readonly("first",&LiteralTerm::first)
+    .def_readonly("stop",&LiteralTerm::stop)
+    .def_property_readonly("owner",[](const LiteralTerm& t){return ordinal(t.owner);})
+    .def_property_readonly("anchor",[](const LiteralTerm& t){return ordinal(t.anchor);})
+    .def_property_readonly("payload",[](const LiteralTerm& t){return ordinal(t.payload);})
+    .def_property_readonly("end",[](const LiteralTerm& t){return ordinal(t.end);});
+  py::class_<ByteClosure>(m,"ByteClosure")
+    .def_readonly("record",&ByteClosure::record)
+    .def_readonly("root",&ByteClosure::root)
+    .def_readonly("first",&ByteClosure::first)
+    .def_readonly("stop",&ByteClosure::stop)
+    .def_readonly("parents",&ByteClosure::parents);
+  py::class_<OuterBytes>(m,"OuterBytes")
+    .def_property_readonly("data",[](const OuterBytes& o){return py::bytes(o.bytes);})
+    .def_readonly("closures",&OuterBytes::closures);
+  py::class_<ObservedRecord>(m,"ObservedRecord")
+    .def_readonly("start",&ObservedRecord::start)
+    .def_readonly("stop",&ObservedRecord::stop)
+    .def_readonly("header_end",&ObservedRecord::header_end)
+    .def_readonly("staged",&ObservedRecord::staged)
+    .def_readonly("ended",&ObservedRecord::ended)
+    .def_readonly("known",&ObservedRecord::known)
+    .def_readonly("completed",&ObservedRecord::completed)
+    .def_readonly("lifted",&ObservedRecord::lifted)
+    .def_readonly("stages",&ObservedRecord::stages)
+    .def_property_readonly("intact",&ObservedRecord::intact)
+    .def_property_readonly("fields",[](const ObservedRecord& x){
+      return x.doc?meta_fields(x.doc->fields):py::list();
+    })
+    .def_property_readonly("rows",[](const ObservedRecord& x){
+      return x.doc?x.doc->body:Sections{};
+    })
+    .def("implicit",&ObservedRecord::implicit)
+    .def("project_rows",[](const ObservedRecord& x,U limit){
+      return x.project(limit).body;
+    },py::call_guard<Unlock>())
+    .def("placement",[](const ObservedRecord& x,U j){
+      const auto& s=x.support.at(j);
+      py::list runs;
+      for (auto r:s.runs) runs.append(py::make_tuple(r.first,r.count));
+      return py::make_tuple(s.size,runs,s.unbound);
+    });
+  py::class_<Observation>(m,"Observation")
+    .def_readonly("pending",&Observation::pending)
+    .def_readonly("closed",&Observation::closed)
+    .def_property_readonly("wire",[](const Observation& o){return py::bytes(o.wire);})
+    .def_property_readonly("tail",[](const Observation& o){return py::bytes(o.tail().data(),o.tail().size());})
+    .def_property_readonly("records",[](py::object self){
+      auto& records=self.cast<Observation&>().records;
+      py::tuple items(records.size());
+      for (U i=0;i<records.size();++i)
+        items[i]=py::cast(&records[i],py::return_value_policy::reference_internal,self);
+      return items;
+    })
+    .def("outer",&outer_bytes,py::arg("limit")=Detokenizer::default_credit,py::call_guard<Unlock>());
+  py::class_<Detokenizer>(m,"Detokenizer")
+    .def(py::init<U>(),py::arg("credit")=Detokenizer::default_credit)
+    .def("feed",[](Detokenizer& reader,py::buffer data){
+      auto b=data.request();
+      auto bytes=view<uint8_t>(b);
+      Unlock unlock;
+      reader.feed({reinterpret_cast<const char*>(bytes.data()),bytes.size()});
+    })
+    .def("finish",[](Detokenizer& reader){return std::move(reader).finish();},py::call_guard<Unlock>());
+  m.def("tokenize",[](py::buffer data){
+    auto b=data.request();
+    auto src=view<uint8_t>(b);
+    Bytes raw;
+    {Unlock unlock;raw=tokenize(View(reinterpret_cast<const char*>(src.data()),src.size()));}
+    return py::bytes(raw);
+  });
+  m.def("detokenize",[](py::buffer data,U credit){
+    auto b=data.request();
+    auto wire=view<uint8_t>(b);
+    Unlock unlock;
+    return detokenize(View(reinterpret_cast<const char*>(wire.data()),wire.size()),credit);
+  },py::arg("wire"),py::arg("credit")=Detokenizer::default_credit);
 
   py::class_<Collector>(m,"Collector")
     .def(py::init<>())
