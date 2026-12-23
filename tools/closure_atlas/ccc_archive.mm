@@ -233,7 +233,7 @@ struct Channel {
     Channel(const fs::path& out,Bytes kind):name(std::move(kind)),
         table(out/(name+".tsv")),raw(out/(name+".bin"),std::ios::binary) {
         table<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tkind\twidth\theight\tframes"
-                "\tfps\tfps_den\tchannels\tbits\trate\tmedia_sha256\tanchor\ttimestamp_s\n"
+                "\tfps\tfps_den\tchannels\tbits\trate\taudio_frames\tmedia_sha256\tanchor\ttimestamp_s\n"
              <<std::setprecision(15);
     }
     void append(const fs::path& base,const Anchor& a) {
@@ -266,16 +266,17 @@ struct Channel {
         if (av) fs::remove(base.string()+".s16");
     }
 };
-void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<char*> films) {
+void references(const fs::path& catalog,const fs::path& out,U jobs,U track,std::span<char*> films) {
     auto data=metadata(catalog);
     if (text(data[@"format"])!="attn_demo_immutable_raster_catalog_v3")
         throw std::invalid_argument("need a v3 catalogue");
     if (!fs::create_directories(out)) throw std::invalid_argument("use a fresh destination");
     auto ff=std::getenv("FFMPEG");
     if (!ff) throw std::invalid_argument("supply FFMPEG");
+    const auto sound="0:a:"+std::to_string(track);
     std::vector<Anchor> windows;
     std::ofstream sources(out/"parents.tsv");
-    sources<<"dataset\tcatalog_sha256\tmedia_sha256\tmedia_bytes\tanchors\n";
+    sources<<"dataset\tcatalog_sha256\tmedia_sha256\tmedia_bytes\tanchors\taudio_track\n";
     Map manifest(catalog);
     auto chart=digest(manifest.p,manifest.size);
     for (auto file:films) {
@@ -291,11 +292,11 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
             windows.push_back({file,hash,i,number(m[@"width"]),number(m[@"height"]),3+choose(20261222+i,5),0,0,t.doubleValue});
         }
         if (windows.size()==at) throw std::invalid_argument("no verified anchors in "+Bytes(file));
-        sources<<text(data[@"dataset_identity"])<<'\t'<<chart<<'\t'<<hash<<'\t'<<media.size<<'\t'<<windows.size()-at<<'\n';
+        sources<<text(data[@"dataset_identity"])<<'\t'<<chart<<'\t'<<hash<<'\t'<<media.size<<'\t'<<windows.size()-at<<'\t'<<track<<'\n';
         // The nominal picture clock and observed number of sound samples
         // are independent. Never change one to force agreement with the other.
         auto info=out/(hash+".framecrc");
-        files::command({ff,"-nostdin","-loglevel","error","-threads","2","-i",file,"-map","0:v:0",
+        files::command({ff,"-nostdin","-xerror","-loglevel","error","-threads","2","-i",file,"-map","0:v:0",
                         "-frames:v","1","-fps_mode","passthrough","-f","framecrc",info.string()});
         std::ifstream meta(info);
         Bytes line;
@@ -326,9 +327,9 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
             auto& w=windows[i];
             auto base=file(i).string();
             const auto duration=std::to_string(double(w.frames)*w.denominator/w.fps);
-            files::command({ff,"-nostdin","-loglevel","error","-filter_threads","1","-threads","2",
+            files::command({ff,"-nostdin","-xerror","-loglevel","error","-filter_threads","1","-threads","2",
                 "-ss",std::to_string(w.start),"-i",w.media.string(),
-                "-map","0:v:0","-map","0:a:0","-t","1.501500","-c:v","mpeg2video",
+                "-map","0:v:0","-map",sound,"-t","1.501500","-c:v","mpeg2video",
                 "-pix_fmt","yuv420p","-q:v","3","-bf","2","-g","12","-threads:v","3",
                 "-maxrate:v","36M","-bufsize:v","4M","-ar","48000","-ac","2",
                 "-c:a","mp2","-b:a","192k","-muxrate","48M","-f","vob",base+".mpeg",
@@ -336,9 +337,9 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
                 "-pix_fmt","yuvj420p","-f","mjpeg",base+".jpeg",
                 "-map","0:v:0","-frames:v",std::to_string(w.frames),"-fps_mode","passthrough",
                 "-enc_time_base:v","demux","-threads:v","1","-pix_fmt","rgb24","-f","rawvideo",base+".video",
-                "-map","0:a:0","-t",duration,"-ar","48000","-ac","2","-f","s16le",base+".s16",
-                "-map","0:a:0","-t","1.501500","-ar","48000","-ac","2","-f","wav",base+".wav",
-                "-map","0:a:0","-t","1.501500","-ar","48000","-ac","2","-f","f32le",base+".f32le"});
+                "-map",sound,"-t",duration,"-ar","48000","-ac","2","-f","s16le",base+".s16",
+                "-map",sound,"-t","1.501500","-ar","48000","-ac","2","-f","wav",base+".wav",
+                "-map",sound,"-t","1.501500","-ar","48000","-ac","2","-f","f32le",base+".f32le"});
         });
         for (U i=first;i<first+count;++i) for (auto& c:channels) c.append(file(i),windows[i]);
         std::cout<<"published "<<first+count<<"/"<<windows.size()<<" anchors"<<std::endl;
@@ -350,10 +351,13 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
 int main(int argc,char** argv) try {
     @autoreleasepool {
         if (argc>=6 && View(argv[1])=="references") {
-            references(argv[2],argv[3],natural(argv[4]),{argv+5,size_t(argc-5)});
+            bool select=View(argv[5])=="--audio-track";
+            if (select && argc<8) throw std::invalid_argument("expected --audio-track INDEX MOVIE...");
+            auto start=select?7:5;
+            references(argv[2],argv[3],natural(argv[4]),select?natural(argv[6]):0,{argv+start,size_t(argc-start)});
             return 0;
         }
-        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS MOVIE...");
+        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS [--audio-track N] MOVIE...");
         if (View(argv[1])=="raster" && natural(argv[4])) raster(argv[2],argv[3],natural(argv[4]));
         else if (View(argv[1])=="acquisitions") observations(argv[2],argv[4],argv[3]);
         else throw std::invalid_argument("unknown acquisition");
