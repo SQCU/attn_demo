@@ -108,54 +108,6 @@ auto parse(const Member& m,const Input& input,Bytes bytes,enclosure::Storage pin
     }
 }
 
-// Compare the order and dimensionality against the declared products.
-// The population includes empty sections and roots with no payload.
-struct Order {
-    U roots=0,edges=0,sections=0,multiaxis=0,empty=0,capacity=0,occupied=0,errors=0;
-    explicit Order(const enclosure::Parsed& doc) {
-        const auto& table=doc.chart;
-        roots=table.roots.size();
-        vector<U> last(roots);
-        vector<std::tuple<U,U,U,U>> expected;
-        for (U j=0;j<roots;++j) {
-            const auto& p=table.roots[j];
-            U start=0,levels=0,previous=0;
-            for (auto parent:p.parents) {
-                ++edges;
-                start=std::max(start,last.at(parent)+1);
-            }
-            for (const auto& a:p.axes) levels=std::max<U>(levels,a.ends.size());
-            multiaxis+=p.temporal>0 && p.axes.size()>p.temporal;
-            for (U d=0;d<levels;++d) {
-                U size=p.components.size()*p.channels;
-                for (const auto& a:p.axes) {
-                    const U top=a.stop?a.stop:a.ends.back();
-                    const U n=std::min(top,a.ends[std::min<U>(d,a.ends.size()-1)]);
-                    size*=n>a.first?n-a.first:0;
-                }
-                if (size>previous) {
-                    expected.emplace_back(start+d,j,d,size-previous);
-                    last[j]=start+d;
-                }
-                previous=size;
-            }
-        }
-        std::sort(expected.begin(),expected.end());
-        sections=expected.size();
-        errors+=sections!=table.sections.size();
-        for (U j=0;j<sections;++j) {
-            auto [d,r,local,width]=expected[j];
-            const auto& s=table.sections.at(j);
-            errors+=s.depth!=d || s.root!=r || s.local!=local ||
-                    std::get<0>(table.shape.at(j))!=width || std::get<4>(table.shape.at(j))!=d;
-            auto n=doc.body.at(j)->entries.size();
-            empty+=n==0;
-            occupied+=n;
-            capacity+=width;
-        }
-    }
-};
-
 bool fields_equal(const enclosure::Fields& a,const enclosure::Fields& b) {
     if (a.size()!=b.size()) return false;
     for (size_t i=0;i<a.size();++i) {
