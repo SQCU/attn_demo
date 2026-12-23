@@ -1,0 +1,12 @@
+domain	answers	tilings	multiple_minima	changed_paths	scored_value_ids	last_value_ids	nonminimal	wrong_tiling	wrong_controls	collisions	completed	wrong_source	wrong_retokenized	unreadable	reason
+octets	65025	65538	0	0	129537	129537	0	0	0	0	65025	0	0	0	-
+rank47	103823	104863	8	5	310437	310437	0	0	0	0	103823	0	0	0	-
+rank11	14641	15005	20	20	58222	58222	0	0	0	0	14641	0	0	0	-
+rank257	66049	67197	6	0	131985	131985	0	0	0	0	66049	0	0	0	-
+forced	1	1	0	0	0	0	0	0	0	0	1	0	0	0	-
+binary1	2	2	0	0	2	2	0	0	0	0	2	0	0	0	-
+binary2	4	8	0	0	4	4	0	0	0	0	4	0	0	0	-
+binary3	8	24	8	8	16	16	0	0	0	0	8	0	0	0	-
+binary4	16	80	0	0	32	32	0	0	0	0	16	0	0	0	-
+binary5	32	256	32	32	96	96	0	0	0	0	32	0	0	0	-
+binary6	64	832	0	0	192	192	0	0	0	0	64	0	0	0	-

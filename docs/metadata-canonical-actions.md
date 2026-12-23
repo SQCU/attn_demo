@@ -5,6 +5,10 @@
 [Formal argument](../formal/closure/Canonical.lean) ·
 [Action probabilities](metadata-token-policy-replay.md)
 
+[Q43 constructs the count-preserving alternative](../reports/2026-12-22-ccc-retie.md)
+on the actual MinGram word entries. Both scored and longest-last
+spellings remain available. Select one rule before starting a tape.
+
 **A chosen token makes a commitment about the remaining answers.**
 The commitment can be an exclusion even when that token expands to
 just one byte. This is the same question as deciding which support
@@ -67,9 +71,11 @@ with 1 would discard `399`. The two-byte restriction depended on the
 remaining extent. All these calculations use the actual word entries
 and the [writer's comparison](../src/data/piece_engine.h). They are
 distinct from the [measured reader behavior](../reports/2026-12-22-ccc-laws.md#what-happens-on-a-generated-alternative).
-The incremental reader consumed the 513 alternate two-atom paths. Its
+The scored reader consumed the 513 alternate two-atom paths. Its
 strict close rejected every one. Both raw ID sequences expand to the
-same bytes. Only one survives the strict decoder.
+same bytes. Only one survives the strict decoder. The
+[longest-last reader](../cmux-assets/main/closure-atlas/ccc/retie/longest/short.tsv)
+now excludes all 513 before consuming the second atom.
 
 ## The second inverse fixes the complete language
 

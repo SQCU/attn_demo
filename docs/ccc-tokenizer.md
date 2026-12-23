@@ -1,5 +1,7 @@
 # CCC · Closure collapsing codec
 
+[Same words, live choices and both inverse laws](../reports/2026-12-22-ccc-retie.md) · [Native longest-last example](#inspect-the-live-value-choices)
+
 [Byte recovery, literal omission and causal replay](../reports/2026-12-22-ccc-laws.md) · [How to reproduce the measurements](../reports/2026-12-22-ccc-laws.md#reproduction)
 
 [Reference equations](metadata-correctness-coverage.md) · [Earlier finite languages and frozen adapters](../reports/2026-12-22-ccc-observations.md)
@@ -233,12 +235,50 @@ cmp "$A/01/a.mpg" "$B/film.mpg"
 cmp "$A/01/input.jpg" "$B/literal.jpg"
 ```
 
-`flat` applies MinGram to the whole physical file. `encode` runs the
+`flat` applies the selected dictionary rule to the whole physical file. `encode` runs the
 declared source adapter and places literal controls before value leaves.
 `-` in the dictionary slot restricts the same dialogue to 256 literal
 octets. `live` pushes one ID at a time. `decode` feeds a bulk span.
 Both demand the exact chosen ID path at close. The output file of a
 successful physical inverse is ready for the original application.
+
+### Inspect the live value choices
+
+The native reader accepts unmarked CCV1 method 2 (scored MinGram)
+and method 1 (longest-last, up to 16 octets per word). Use the
+[retied dictionary](../cmux-assets/main/closure-atlas/ccc/mingram-last.ccv)
+or reproduce it below. The method byte changes. All word IDs, stored
+scores and expansions stay fixed. Longest-last ignores the scores.
+Keep the dictionary with any IDs you intend to replay.
+
+```sh
+L="$B/mingram-last.ccv"
+"$C" retie "$D" "$L"
+printf '\200\002' > "$B/pair"
+"$C" --u16 encode "$L" "$B/pair" "$B/pair.ids" bytes > "$B/offsets"
+K=$(awk 'NR==4 {print $5}' "$B/offsets")
+dd if="$B/pair.ids" bs=2 count="$((K+1))" 2>/dev/null |
+    "$C" --u16 choices "$L" - "$B/next.ids"
+od -An -tu2 -N12 "$B/next.ids"
+"$C" --u16 live "$L" "$B/pair.ids" "$B/pair.out"
+cmp "$B/pair" "$B/pair.out"
+```
+
+The emitted list has 253 IDs. It begins with `2 4 5 6 7 8`.
+After atom 128, the atoms 1 and 3 would both complete losing paths.
+In a longer leaf a compound starting with 1 can still be legal.
+
+In C++, `Receiver::value_choices()` and `ReleaseReader::value_choices()`
+return a borrowed bitset. For ID `k`, read bit `k % 64` of word
+`k / 64` before the next receiver call. An empty span means that this
+question is outside the longest-last free-value interface. Check
+`done()` separately. The scope and anchor at this point belong to the
+next action. Both `push` and `feed` check a value action before
+committing it. A rejected value leaves the already accepted prefix
+intact, including the earlier valid IDs of the same `feed` call.
+The literal control grammar and the final canonical check still apply.
+The [generation example](../tools/closure_atlas/ccc_retie.cc) draws from
+these rows and compares the complete choice sets on replay.
 
 ### Stream more than one kind
 

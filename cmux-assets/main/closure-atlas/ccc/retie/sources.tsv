@@ -1,0 +1,14 @@
+source	kind	bytes	scored_ids	last_ids	changed_ids	wrong_length	wrong_expansion	changed_layers	wrong_controls	value_rows	masked_targets	compounds	wrong_compounds	windows	wrong_window_words	wrong_gather_account	wrong_retokenized	wrong_physical	file_reparse_id_differences
+source.txt	text	14236	6520	6520	518	0	0	0	0	6456	0	3934	0	8	0	0	0	0	0
+input.jpg	jpeg	62366	132679	132679	113	0	0	0	0	81886	0	3898	0	8	0	0	0	0	0
+five.mpg	mpeg	73728	202771	202771	4	0	0	0	0	106598	0	917	0	8	0	0	0	0	0
+full.wav	wav	553038	1462813	1462813	11944	0	0	0	0	1462571	0	139838	0	8	0	0	0	0	0
+short.pcm	pcm	19200	45141	45141	728	0	0	0	0	44994	0	6975	0	8	0	0	0	0	0
+image.rgb	image	491520	547606	547606	4578	0	0	0	0	444878	0	53042	0	8	0	0	0	0	0
+short.av	video	2476800	2151575	2151575	13491	0	0	0	0	1860618	0	251096	0	8	0	0	0	0	0
+short.av	motion	2476800	1560848	1560848	8227	0	0	0	0	1368319	0	190301	0	8	0	0	0	1	1531377
+frame_000_atoms_128_fsq_8.chp	chp	2204	4528	4528	0	0	0	0	0	3928	0	20	0	8	0	0	0	0	0
+score.bc	llvm-bc	35360	36948	36948	38	0	0	0	0	29408	0	827	0	8	0	0	0	0	0
+score.ll	llvm-ir	113162	104883	104883	1623	0	0	0	0	92793	0	16922	0	8	0	0	0	0	0
+add.ex01.stack	vm-stack	770	2086	2086	0	0	0	0	0	160	0	0	0	8	0	0	0	0	0
+score.states	stack	57600	19554	19554	0	0	0	0	0	7410	0	88	0	8	0	0	0	0	0

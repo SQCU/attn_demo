@@ -10,6 +10,11 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q43 · Keep the words and change the tie rule](../reports/2026-12-22-ccc-retie.md)
+connects the longest-last recognizer to the native CCC receiver. It
+compares the live choices with every completing witness in finite
+domains, then checks the same interface on files and separate releases.
+
 [Q42 · Which token paths must a sampler admit?](metadata-canonical-actions.md)
 uses the 513 alternate spellings to derive the exact live set. The
 [Lean argument](../formal/closure/Canonical.lean) separates the two

@@ -381,3 +381,14 @@ measurements and conditional results independently.
 > noncanonical? as in they don't have a consistent or unique ordering?
 >
 > " The outstanding question is whether we can exclude such alternative spellings incrementally while preserving every canonical continuation." well, can we? what are the issues taht appear in this sort of situation? Tokens in <-> tokens out retokenization problems, and what would those problems be? what is the formal constraint posed by the second of the two inverse properties? is ti a hard constraint given al lof the other formal constraints and formal degrees of freedom available for ccc-tokenizers?
+
+## Q43 · Change the tie rule while keeping minimum count
+
+22 December 2026, Pacific time · [Construction and end-to-end results](../reports/2026-12-22-ccc-retie.md)
+
+> okay so lets try constructing 6 and demonstrating this property through some simple end to end validations of the properties involved
+
+Item 6 proposed fixing the MinGram word expansions and the declared
+leaf cuts, then choosing longest-last among all shortest tilings to
+make incremental admission tractable. The [derivation](metadata-canonical-actions.md#what-is-optional-and-what-is-forced)
+specifies the two inverse laws and the boundary of a spelling decision.
