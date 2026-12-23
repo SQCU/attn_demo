@@ -2,6 +2,7 @@
 // value string independently of the writer and the forward recognizer.
 #include "ccc_files.h"
 #include "ccc_releases.h"
+#include "ccc_spelling.h"
 #include "enclosure_restore.h"
 #include "ccc_observations.h"
 
@@ -555,6 +556,79 @@ void proposals(const Codec& codec,const fs::path& out) {
     step(3,{46},729);
 }
 
+// Compare the existing product with two independent lookups. This is
+// an observation about the retied book, never a rule for foreign books.
+void factor(const Book& book,const fs::path& last,const fs::path& out) {
+    auto p=ccc::dictionary(last.string());
+    auto& check=p->actions().verifier();
+    if (!check.count) throw std::invalid_argument("no complete spelling quotient");
+    auto [edges,valid,mismatch]=check.agreement(*p);
+    auto next=[&](U q,Word k){return check.links[k*(check.count+1)+q];};
+    std::vector<U> close(check.count,128);
+    U raw=0,rank=0,bridge=0,high=0,wrong=0;
+    Word carry=book.lookup.at(string{1,char(168)});
+    for (U q=0;q<check.count;++q) {
+        raw+=next(q,7)==check.count;
+        rank+=next(q,0)==check.count;
+        bridge+=next(next(q,carry),2)==check.count;
+        for (Word y=1;y<128;++y)
+            if (next(q,y)!=check.count) {close[q]=y;break;}
+    }
+    // Can the minimum closing digit after any word ending in z be
+    // looked up by z alone? Check every legal predecessor and word.
+    std::array<U,256> first{};
+    std::map<U,U> histogram;
+    for (unsigned z=128;z<256;++z) {
+        U y=1;
+        while (y<128 && book.lookup.contains(string{char(z),char(y)})) ++y;
+        first[z]=y;
+        ++histogram[y];
+    }
+    for (U q=0;q<check.count;++q) for (U k=0;k<p->size();++k) {
+        U z=check.last[k],dest=next(q,k);
+        if (z<128 || dest==check.count) continue;
+        ++high;
+        wrong+=first[z]>=128 || first[z]!=close[dest];
+    }
+    Table stats(out/"factor.tsv","full_states\tclasses\ttransitions\taccepted\twrong_transition\tmissing_7\tmissing_0\tmissing_bridge\thigh_edges\twrong_closing_digit\tfirst_2\tfirst_3\tfirst_4");
+    stats(check.group.size(),check.count,edges,valid,mismatch,raw,rank,bridge,
+          high,wrong,histogram[2],histogram[3],histogram[4]);
+
+    Table rows(out/"threshold.tsv","kind\tceiling\tvalues\tprefixes\tcandidate_ids\tlive\twrong_row\twrong_single\tatom_141_at_start");
+    for (U ceiling:std::array<U,11>{0,1,127,128,255,256,269,397,525,65535,UINT64_MAX-1}) {
+        bool octets=ceiling==0;
+        enclosure::Interval initial=octets?enclosure::Interval{1,255}:enclosure::Interval{0,ceiling};
+        for (U n:std::array<U,6>{1,2,3,12,13,U(1)<<48}) {
+            U compared=0,live=0,bits=0,single=0,atom=0;
+            for (Words prefix:{Words{},Words{128},Words{141},Words{168},Words{141,399}}) {
+                Actions a(*p,n,initial,octets);
+                U q=0;
+                for (Word k:prefix) {
+                    if (!a.allows(k)) {q=check.count;break;}
+                    a.take(k);
+                    q=next(q,k);
+                }
+                if (q==check.count || !a.remaining) continue;
+                auto& row=a.row();
+                if (prefix.empty()) atom=row.has(141);
+                for (U k=0;k<p->size();++k) {
+                    auto h=a.current.digit;
+                    size_t paid=0;
+                    bool fits=consume_word(p->word(k),octets,initial,h,paid);
+                    U need=paid;
+                    if (fits && h!=initial) need+=1+(h.hi<first[check.last[k]]);
+                    bool ok=next(q,k)!=check.count && fits && a.remaining>=need;
+                    ++compared;
+                    live+=ok;
+                    bits+=ok!=row.has(k);
+                    single+=ok!=a.allows(k);
+                }
+            }
+            rows(octets?"octet":"rank",initial.hi,n,compared/p->size(),compared,live,bits,single,atom);
+        }
+    }
+}
+
 } // namespace retie
 int main(int argc,char** argv) try {
     if (argc!=5) throw std::invalid_argument("usage: ccc_retie SCORED.CCV LAST.CCV SOURCES.TSV OUT");
@@ -562,6 +636,7 @@ int main(int argc,char** argv) try {
     fs::path out=argv[4];
     fs::create_directories(out);
     retie::Book book(argv[1],argv[2]);
+    retie::factor(book,argv[2],out);
     retie::proposals(book.last,out);
     retie::vocabulary(book,out);
     retie::populations(book,out);
