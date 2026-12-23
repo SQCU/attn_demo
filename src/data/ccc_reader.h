@@ -87,10 +87,26 @@ struct Request {
     PublicationConsumer* consumer=nullptr;
 };
 enum class Route {audit,resident,stream,load,window,drain,publish,flat,receive};
+// Local Metal I/O and a remote source receive the same byte intervals.
+// Slot ownership protects both the descriptor list and its destinations
+// until completion. Offsets are relative to this document only.
+struct Catalog;
+struct Range {size_t offset,bytes;void* output;};
+struct Completion {
+    void* engine;
+    void (*complete)(void*,unsigned,bool);
+    void operator()(unsigned slot,bool failed) const {complete(engine,slot,failed);}
+};
+struct Transport {
+    virtual ~Transport()=default;
+    virtual void open(const Catalog&,unsigned slots)=0;
+    virtual void submit(unsigned slot,size_t document,std::span<const Range>,Completion)=0;
+};
 // A source can also be a list of manifests ("collection", table, "-").
 // Document ordinals are stable across the collection in declared order.
 struct FileSet {
     std::string kind,manifest,source;
+    Transport* transport=nullptr; // owned by the caller, outlives Service
 };
 class Service {
     struct Engine;

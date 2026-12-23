@@ -2,6 +2,9 @@
 // All source reads, parses, spellings, gathers and output digests are real.
 #include "ccc_prefetch.h"
 #include "ccc_integrity.h"
+#ifdef CCC_FABRIC
+#include "ccc_mesh.h"
+#endif
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -198,6 +201,18 @@ void run(const Case& row,Service& service,const string& folder,std::ofstream& ou
 } // namespace
 
 int main(int argc,char** argv) try {
+    std::unique_ptr<Transport> remote;
+#ifdef CCC_FABRIC
+    if (argc==7 && string(argv[1])=="send") {
+        mesh_serve(argv[2],{argv[3],argv[4],argv[5]},std::stoul(argv[6]));
+        return 0;
+    }
+    if (argc<11 || string(argv[1])!="read")
+        throw std::invalid_argument("ccc_fabric send EXCHANGE KIND INDEX BLOB SLOTS | read EXCHANGE <ccc_prefetch arguments>");
+    remote=mesh_input(argv[2]);
+    argv+=2;
+    argc-=2;
+#endif
     if (argc<9) throw std::invalid_argument(
         "ccc_prefetch kind manifest pack dictionary out workers slots plans.tsv [row ...]");
     std::filesystem::create_directories(argv[5]);
@@ -205,7 +220,7 @@ int main(int argc,char** argv) try {
     std::ofstream out(string(argv[5])+"/runs.tsv");
     string line;
     if (!std::getline(table,line) || !out) throw std::runtime_error("opening prefetch plans or output");
-    Service service({{argv[1],argv[2],argv[3]}},argv[4],std::stoul(argv[6]),std::stoul(argv[7]));
+    Service service({{argv[1],argv[2],argv[3],remote.get()}},argv[4],std::stoul(argv[6]),std::stoul(argv[7]));
     std::cout<<argv[1]<<" documents "<<service.size(0)<<" workers "<<service.workers()
              <<" slots "<<service.slots()<<" vocabulary "<<service.vocabulary()<<std::endl;
     out<<"name\tcontexts\ttargets\tpages\treads\tbytes\tdiscarded_reads\tdiscarded_bytes\tfirst_ns"

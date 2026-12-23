@@ -61,14 +61,19 @@ struct Page final:enclosure::ImmutableSource {
 };
 struct Source {
     Catalog catalog;
+    Transport* remote;
     std::vector<enclosure::MetalFile> inputs;
     std::vector<std::shared_ptr<Page>> resident;
-    Source(const FileSet& fs,bool keep,const enclosure::MetalQueue& queue):catalog(fs) {
+    Source(const FileSet& fs,bool keep,const enclosure::MetalQueue& queue,unsigned slots)
+        :catalog(fs),remote(fs.transport) {
         if (catalog.items.empty()) throw std::invalid_argument("empty source catalogue");
-        inputs.reserve(catalog.blobs.size());
-        for (auto& b:catalog.blobs) inputs.emplace_back(b.path,queue);
+        if (remote) remote->open(catalog,slots);
+        else {
+            inputs.reserve(catalog.blobs.size());
+            for (auto& b:catalog.blobs) inputs.emplace_back(b.path,queue);
+        }
         if (keep) for (auto& item:catalog.items)
-            resident.push_back(std::make_shared<Page>(inputs[item.set].device,std::max<U>(1,item.size)));
+            resident.push_back(std::make_shared<Page>(queue.device,std::max<U>(1,item.size)));
     }
 };
 struct alignas(128) Slot {
@@ -78,6 +83,7 @@ struct alignas(128) Slot {
     std::atomic<Count> offered{0};
     std::shared_ptr<Page> staging,page;
     Tape loaded;
+    std::vector<Range> ranges;
     bool gather() const {return route==Route::window && !req.keep;}
     Tape& destination() {return req.keep?*req.keep:loaded;}
     std::exception_ptr error;
@@ -214,7 +220,7 @@ struct Service::Engine {
         enclosure::MetalQueue queue;
         Bytes dictionary;
         for (auto& set:inputs) {
-            auto& s=sources.emplace_back(std::make_unique<Source>(set,keep,queue));
+            auto& s=sources.emplace_back(std::make_unique<Source>(set,keep,queue,capacity));
             if (!s->catalog.vocabulary.empty()) {
                 if (dictionary.empty()) dictionary=spelling_identity(file);
                 if (dictionary!=s->catalog.vocabulary) throw std::invalid_argument("indexed vocabulary mismatch");
@@ -271,7 +277,7 @@ struct Service::Engine {
             auto& slot=slots[i];
             @autoreleasepool {
                 try {
-                    if (slot.failed) throw std::runtime_error("Metal I/O read failed");
+                    if (slot.failed) throw std::runtime_error("source transport failed for "+slot.member().name);
                     if (slot.route!=Route::load) worker.process(slot,model);
                 } catch (...) {
                     slot.error=std::current_exception();
@@ -311,26 +317,38 @@ struct Service::Engine {
             return;
         }
         @autoreleasepool {
-            auto& input=s.inputs[item.set];
-            id<MTLIOCommandBuffer> cmd;
+            auto* input=s.remote?nullptr:&s.inputs[item.set];
+            id<MTLIOCommandBuffer> cmd=input?[input->queue commandBuffer]:nil;
+            slot.ranges.clear();
+            auto load=[&](size_t offset,size_t bytes,void* dst) {
+                if (s.remote) slot.ranges.push_back({offset,bytes,dst});
+                else [cmd loadBytes:dst size:bytes sourceHandle:input->file sourceHandleOffset:item.offset+offset];
+            };
             if (item.publication && route!=Route::load) {
-                cmd=[input.queue commandBuffer];
                 if (slot.gather()) {
                     Count bytes=0;
                     for (const auto* draw=&slot.req.draw;draw;draw=draw->next) {
                         auto [start,width]=draw->interval(item.size/sizeof(Word));
                         auto size=(width+1)*sizeof(Word);
-                        [cmd loadBytes:draw->window.data() size:size sourceHandle:input.file
-                             sourceHandleOffset:item.offset+start*sizeof(Word)];
+                        load(start*sizeof(Word),size,draw->window.data());
                         bytes+=size;
                     }
                     if (req.receipt) req.receipt->bytes=bytes;
                 } else {
                     auto& ids=slot.destination().ids;
                     ids.resize(item.size/sizeof(Word));
-                    [cmd loadBytes:ids.data() size:item.size sourceHandle:input.file sourceHandleOffset:item.offset];
+                    load(0,item.size,ids.data());
                 }
-            } else cmd=input.command(slot.page->buffer,item.offset,item.size);
+            } else if (s.remote) load(0,item.size,slot.page->buffer.contents);
+            else [cmd loadBuffer:slot.page->buffer offset:0 size:item.size sourceHandle:input->file
+                       sourceHandleOffset:item.offset];
+            if (s.remote) {
+                s.remote->submit(i,req.document,slot.ranges,{this,[](void* owner,unsigned index,bool failed) {
+                    static_cast<Engine*>(owner)->publish(index,failed);
+                }});
+                slot.owned=true;
+                return;
+            }
             auto* owner=this;
             [cmd addCompletedHandler:^(id<MTLIOCommandBuffer> result) {
                 owner->publish(i,result.status!=MTLIOStatusComplete);
