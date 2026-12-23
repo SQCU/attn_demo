@@ -30,6 +30,29 @@ struct SegmentJob {
         else if (width) trace.visit<false,Word>(p,input,*width);
         else copy_words<Word>(p,ids);
     }
+    template<class Word> void window(Word* out,size_t first,size_t n) const {
+        if (controls) return widen<Word>(reinterpret_cast<char*>(out),input.substr(first,n));
+        if (!width) {
+            std::copy_n(ids.data()+first,n,out);
+            return;
+        }
+        const size_t stop=first+n;
+        trace.walk(input,*width,first,[&](size_t i,Id k) {
+            if (i<stop) out[i-first]=Word(k);
+            return true;
+        },[&](size_t i,Bytes part) {
+            const auto a=std::max(i,first),b=std::min(i+part.size(),stop);
+            if (a<b) widen<Word>(reinterpret_cast<char*>(out+(a-first)),part.substr(a-i,b-a));
+            return true;
+        });
+    }
+    size_t compounds() const {
+        if (!width) return std::count_if(ids.begin(),ids.end(),[](Id k){return k>=256;});
+        size_t n=0;
+        trace.walk(input,*width,0,[&](size_t,Id k){n+=k>=256;return true;},
+                   [](size_t,Bytes){return true;});
+        return n;
+    }
     template<class Word> bool same(const char* tape) const {
         const char* p=tape+offset;
         if (controls) return literal_equal<Word>(p,input);

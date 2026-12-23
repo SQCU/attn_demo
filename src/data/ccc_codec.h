@@ -32,11 +32,13 @@ struct Output {
 };
 
 class Codec {
+    friend class Receiver;
     struct Model;
     std::shared_ptr<const Model> model;
 public:
     // "-" is the same alphabet restricted to the 256 byte atoms.
     explicit Codec(const Bytes& ccv);
+    bool longest_last() const;
     U size() const;
     View word(Word id) const;
     Words flat(View raw) const;
@@ -60,16 +62,20 @@ struct PublicationConsumer {
 // announcing a leaf. The only persistent input is the shared dictionary.
 // Object identity matters because the suspended coroutine refers to io.
 class Receiver {
+    struct Live;
     const Codec& codec;
     Fields prior;
     Session io{false,false};
     std::optional<Parsed> doc;
     Words history;
+    std::unique_ptr<Live> live;
+    Live& field();
     bool released=false;
     void advance(View wire);
     void start_body();
 public:
     explicit Receiver(const Codec& model,Fields prior={},bool can_close=false);
+    ~Receiver();
     Receiver(Receiver&&)=delete;
     Receiver(const Receiver&)=delete;
     bool done() const {return (doc.has_value() || io.closed) && io.ready();}
@@ -86,6 +92,10 @@ public:
         if (!doc || done() || View(io.scope)!="value") return {};
         return Anchor{doc->first+io.owner,io.anchor,io.shift/7};
     }
+    // Exact next IDs for a declared free value in a longest-last book.
+    // Bit i%64 of word i/64 names i. Borrow until the next receiver call.
+    // Controls, completed records and scored books have no such row.
+    std::span<const U> value_choices();
     void push(Word id);
     void feed(Ids ids);
     // A numerical view of completed layers. Unread sections have their

@@ -66,6 +66,7 @@ class ReleaseReader {
 public:
     explicit ReleaseReader(const Codec& c):codec(c) {current.emplace(codec,Fields{},true);}
     bool closed() const {return !current;}
+    std::span<const U> value_choices() {return current.value().value_choices();}
     const Receiver& cursor() const {return current.value();}
     // Supply one ID, independent of what the source was. At most one
     // publication can end here. A close is a literal CL3 control.

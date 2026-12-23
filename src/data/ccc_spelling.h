@@ -16,8 +16,8 @@ std::unique_ptr<Pieces> dictionary(const Bytes& path) {
     uint8_t method;
     Id n;
     read(magic);read(method);read(n);
-    if (!file || View(magic.data(),4)!="CCV1" || method!=2 || n>65536)
-        throw std::invalid_argument("expected CCV1 MinGram with short IDs");
+    if (!file || View(magic.data(),4)!="CCV1" || (method!=1 && method!=2) || n>65536)
+        throw std::invalid_argument("expected CCV1 PathPiece-L or MinGram with short IDs");
     std::vector<Bytes> words(n);
     std::vector<double> scores(n);
     for (Id j=0;j<n;++j) {
@@ -28,7 +28,7 @@ std::unique_ptr<Pieces> dictionary(const Bytes& path) {
         if (!file.read(words[j].data(),len)) throw std::invalid_argument("short CCV1");
     }
     if (file.peek()!=EOF) throw std::invalid_argument("trailing CCV1");
-    return std::make_unique<Pieces>(std::move(words),std::move(scores),false);
+    return std::make_unique<Pieces>(std::move(words),std::move(scores),method==1);
 }
 
 // Both native paths use these same literal and dictionary cuts. The

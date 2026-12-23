@@ -7,6 +7,7 @@ struct Codec::Model {
     explicit Model(const Bytes& file):pieces(dictionary(file)) {}
 };
 Codec::Codec(const Bytes& ccv):model(std::make_shared<Model>(ccv)) {}
+bool Codec::longest_last() const {return model->pieces->longest_last();}
 U Codec::size() const {return model->pieces->size();}
 View Codec::word(Word id) const {return model->pieces->word(id);}
 
@@ -36,9 +37,7 @@ void gather(const Spelling& spelling,size_t first,std::span<Word> window) {
         auto a=std::max(first,at),b=std::min(stop,at+it->size());
         if (a==b) continue;
         auto* dst=window.data()+(a-first);
-        if (it->controls)
-            widen<Word>(reinterpret_cast<char*>(dst),it->input.substr(a-at,b-a));
-        else std::copy_n(it->ids.data()+(a-at),b-a,dst);
+        it->window<Word>(dst,a-at,b-a);
     }
 }
 void count_layers(const Parsed& doc,const Session& io,const Spelling& jobs,U controls,Accounting& out) {
@@ -57,7 +56,7 @@ void count_layers(const Parsed& doc,const Session& io,const Spelling& jobs,U con
             if (next->controls) continue;
             if (next->owner>=b) break;
             saved+=next->input.size()-next->size();
-            for (auto id:next->ids) out.compounds+=id>=256;
+            out.compounds+=next->compounds();
         }
         layer.end=end-saved;
         out.layers.push_back(layer);
@@ -110,6 +109,19 @@ Parsed Codec::decode(Ids ids) const {
     cursor.feed(ids);
     return cursor.finish();
 }
+struct Receiver::Live {
+    Actions actions;
+    Live(const Pieces& pieces,Session& io):actions(pieces,io) {}
+};
+Receiver::~Receiver()=default;
+Receiver::Live& Receiver::field() {
+    if (!live) live=std::make_unique<Live>(*codec.model->pieces,io);
+    return *live;
+}
+std::span<const U> Receiver::value_choices() {
+    if (!codec.longest_last() || !anchor()) return {};
+    return field().actions.row().bits;
+}
 Receiver::Receiver(const Codec& model,Fields previous,bool can_close)
     :codec(model),prior(std::move(previous)) {
     io.base=prior;
@@ -143,6 +155,15 @@ void Receiver::advance(View bytes) {
 }
 void Receiver::push(Word id) {
     if (released || done()) throw std::invalid_argument("ID after publication");
+    if (codec.longest_last() && anchor()) {
+        // Check the word and the residual grammar before advancing either
+        // the suspended CL3 reader or the committed ID history.
+        auto& actions=field().actions;
+        actions.take(id);
+        if (!actions.remaining) live.reset();
+        history.push_back(id);
+        return;
+    }
     auto piece=codec.word(id);
     if (id<256) advance(piece);
     else {
@@ -156,6 +177,12 @@ void Receiver::push(Word id) {
 }
 void Receiver::feed(Ids ids) {
     if (released) throw std::invalid_argument("closed receiver");
+    if (codec.longest_last()) {
+        // A transport split can occur in the middle of a rank or a leaf.
+        // Leave every accepted ID committed up to the first bad action.
+        for (Word id:ids) push(id);
+        return;
+    }
     advance(codec.expand(ids));
     history.insert(history.end(),ids.begin(),ids.end());
 }

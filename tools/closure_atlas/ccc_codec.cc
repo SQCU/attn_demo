@@ -4,6 +4,7 @@
 #include "ccc_codec.h"
 #include "enclosure_restore.h"
 #include "enclosure_region.h"
+#include <filesystem>
 #include <iostream>
 
 namespace {
@@ -42,9 +43,24 @@ int main(int argc,char** argv) try {
     using namespace ccc;
     const bool compact=argc>1 && View(argv[1])=="--u16";
     if (compact) {--argc; ++argv;}
+    if (argc==4 && View(argv[1])=="retie") {
+        Codec source(argv[2]);
+        if (source.longest_last() || View(argv[2])=="-")
+            throw std::invalid_argument("retie requires a scored CCV1 MinGram book");
+        if (std::filesystem::exists(argv[3]) && std::filesystem::equivalent(argv[2],argv[3]))
+            throw std::invalid_argument("use a separate output for the longest-last book");
+        for (U i=0;i<source.size();++i)
+            if (source.word(Word(i)).size()>16) throw std::invalid_argument("PathPiece width exceeds 16");
+        auto book=read(argv[2]);
+        book.at(4)=1; // CCV1 PathPiece-L. Keep the exact ID order and score bits.
+        write(argv[3],book.data(),book.size());
+        return 0;
+    }
     if (argc<5) throw std::invalid_argument(
-        "ccc_codec [--u16] flat|unflat|encode|decode|live|prefix|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
-        "Little-endian uint32 IDs by default. Use - for the input of live or prefix to read stdin.\n"
+        "ccc_codec retie MINGRAM.ccv LONGEST_LAST.ccv\n"
+        "ccc_codec [--u16] flat|unflat|encode|decode|live|prefix|choices|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
+        "Little-endian uint32 IDs by default. Use - for the input of live, prefix or choices to read stdin.\n"
+        "choices takes a longest-last prefix suspended at a free value and writes all legal next IDs.\n"
         "beam takes an ID input and writes IDs. Append BASE Y0 X0 Y1 X1 [LOW_BITS_TO_DROP].\n"
         "Encoder parameters: stack STRIDE [PARENTS], llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ [FPS_DEN],\n"
         "pcm CHANNELS BITS HZ, f32le CHANNELS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
@@ -92,7 +108,7 @@ int main(int argc,char** argv) try {
             if (!file) throw std::invalid_argument("cannot open ID input");
         }
         auto& input=file.is_open()?static_cast<std::istream&>(file):std::cin;
-        const bool live=op=="live" || op=="prefix";
+        const bool live=op=="live" || op=="prefix" || op=="choices";
         Receiver cursor(codec);
         Words ids;
         uint32_t v=0;
@@ -102,6 +118,15 @@ int main(int argc,char** argv) try {
             else ids.push_back(Word(v));
         }
         if (!input.eof() || input.gcount()) throw std::invalid_argument("partial ID");
+        if (op=="choices") {
+            auto row=cursor.value_choices();
+            if (row.empty()) throw std::invalid_argument("need a longest-last prefix at a declared free value");
+            for (U i=0;i<codec.size();++i) if ((row[i/64]>>(i%64))&1) ids.push_back(Word(i));
+            auto [section,site,digit]=*cursor.anchor();
+            std::cout<<"section\tsite\tdigit\tchoices\n"<<section<<'\t'<<site<<'\t'<<digit<<'\t'<<ids.size()<<'\n';
+            write_ids(argv[4],ids,compact);
+            return 0;
+        }
         Bytes data;
         if (beam) {
             auto doc=codec.decode(ids);

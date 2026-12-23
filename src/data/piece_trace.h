@@ -43,36 +43,44 @@ struct Trace {
     std::unique_ptr<Id[]> choice;
     size_t count=0;
 
-    template<bool verify,class Word=Id,class Pointer>
-    bool visit(Pointer tape, Bytes source,const vector<Id>& width) const {
+    // Traverse the winning tiling once, in reverse. A window uses the
+    // same links as the whole writer and can stop at its left edge.
+    template<class Single,class Run>
+    bool walk(Bytes source,const vector<Id>& width,size_t first,Single one,Run run) const {
         size_t at=source.size(),left=count;
         if (choice) {
-            while (at) {
+            while (left>first) {
                 Id k=choice[at-1];
-                auto p=tape+(--left)*sizeof(Word);
-                if constexpr (verify) {
-                    if (read_id<Word>(p)!=k) return false;
-                } else store_id<Word>(p,k);
+                if (!one(--left,k)) return false;
                 at-=k<256 ? 1 : width[k];
             }
             return true;
         }
         auto literals=[&](size_t start) {
             left-=at-start;
-            auto dst=tape+left*sizeof(Word);
-            auto part=source.substr(start,at-start);
-            if constexpr (verify) return literal_equal<Word>(dst,part);
-            else {widen<Word>(dst,part); return true;}
+            return run(left,source.substr(start,at-start));
         };
         for (auto j=winners.rbegin();j!=winners.rend();++j) {
+            if (left<=first) return true;
             if (j->stop>at) continue;
             if (j->stop!=at && !literals(j->stop)) return false;
-            auto p=tape+(--left)*sizeof(Word);
-            if constexpr (verify) {
-                if (read_id<Word>(p)!=j->id) return false;
-            } else store_id<Word>(p,j->id);
+            if (left<=first) return true;
+            if (!one(--left,j->id)) return false;
             at=j->stop-width[j->id];
         }
-        return !at || literals(0);
+        return left<=first || literals(0);
+    }
+
+    template<bool verify,class Word=Id,class Pointer>
+    bool visit(Pointer tape, Bytes source,const vector<Id>& width) const {
+        return walk(source,width,0,[&](size_t i,Id k) {
+            auto p=tape+i*sizeof(Word);
+            if constexpr (verify) return read_id<Word>(p)==k;
+            else {store_id<Word>(p,k); return true;}
+        },[&](size_t i,Bytes part) {
+            auto p=tape+i*sizeof(Word);
+            if constexpr (verify) return literal_equal<Word>(p,part);
+            else {widen<Word>(p,part); return true;}
+        });
     }
 };
