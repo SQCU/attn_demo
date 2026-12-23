@@ -1,0 +1,371 @@
+// Offline observation of immutable input catalogues. The catalogue owns
+// the ranges and the source declarations. This observer has no codecs.
+#include "ccc_observations.h"
+#include "ccc_catalog.h"
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+namespace observations {
+
+// Independent certificate for any length, using the words from the file,
+// without access to the tiler's trie, costs or backpointers. At each
+// selected byte boundary compare the ID to the optimum over *all* edges.
+// Storage for suffix costs depends only on the longest word.
+struct Checker {
+    const Lexicon& book;
+    vector<Words> pairs;
+    size_t width=1;
+    static unsigned pair(Bytes s) {return uint8_t(s[0])*256u+uint8_t(s[1]);}
+    explicit Checker(const Lexicon& l):book(l),pairs(65536) {
+        for (Id i=256;i<l.word.size();++i) {
+            pairs[pair(l.word[i])].push_back(i);
+            width=std::max(width,l.word[i].size());
+        }
+    }
+    struct Data {
+        vector<bool> used;
+        size_t positions=0,ids=0,compounds=0,matches=0,ties=0,scores=0,widths=0,errors=0;
+        explicit Data(size_t size):used(size) {}
+        size_t selected() const {return std::count(used.begin()+256,used.end(),true);}
+    };
+    void examine(Bytes text,std::span<const Id> ids,Data& m) const {
+        struct Value {size_t count;double score;};
+        vector<Value> ring(width+1);
+        size_t n=ids.size(),stop=text.size();
+        m.positions+=stop;
+        m.ids+=n;
+        for (size_t k=text.size();k;--k) {
+            Bytes rest=text.substr(k-1);
+            auto edge=[&](Id i) {
+                auto v=ring[(k-1+book.word[i].size())%ring.size()];
+                return Value{v.count+1,v.score+book.logp[i]};
+            };
+            Id winner=uint8_t(rest.front());
+            Value best=edge(winner);
+            size_t shortest=1,top=1;
+            if (rest.size()>1) for (Id i:pairs[pair(rest)]) {
+                if (!rest.starts_with(book.word[i])) continue;
+                ++m.matches;
+                const Value v=edge(i);
+                if (v.count>best.count) continue;
+                if (v.count<best.count) {shortest=top=1;}
+                else {
+                    ++shortest;
+                    if (v.score<best.score) continue;
+                    if (v.score>best.score) top=1;
+                    else {
+                        ++top;
+                        if (book.word[i].size()<book.word[winner].size()) continue;
+                    }
+                }
+                winner=i;
+                best=v;
+            }
+            ring[(k-1)%ring.size()]=best;
+            if (n && book.word.at(ids[n-1]).size()==stop-(k-1)) {
+                const auto got=ids[--n];
+                m.used[got]=true;
+                m.compounds+=got>=256;
+                m.errors+=got!=winner;
+                m.ties+=shortest>1;
+                m.scores+=shortest>top;
+                m.widths+=top>1;
+                stop=k-1;
+            }
+        }
+        m.errors+=n!=0 || stop!=0;
+    }
+};
+
+// Index entries for this report are externally declared, including rows
+// that have no typed adapter in the revision under observation.
+struct Input {
+    string label,kind;
+    size_t ordinal;
+    U denominator;
+};
+struct Mapping final : enclosure::ImmutableSource {
+    Bytes data;
+    explicit Mapping(const fs::path& path) {
+        const size_t n=fs::file_size(path);
+        const int fd=open(path.c_str(),O_RDONLY);
+        if (fd<0) throw std::runtime_error("unavailable catalogue blob");
+        void* ptr=mmap(nullptr,n,PROT_READ,MAP_PRIVATE,fd,0);
+        close(fd);
+        if (ptr==MAP_FAILED) throw std::runtime_error("unavailable catalogue mapping");
+        data=Bytes(static_cast<const char*>(ptr),n);
+    }
+    ~Mapping() {munmap(const_cast<char*>(data.data()),data.size());}
+};
+
+template<class Member>
+auto parse(const Member& m,const Input& input,Bytes bytes,enclosure::Storage pin) {
+    if constexpr (requires {m.parse(bytes,pin);}) return m.parse(bytes,pin);
+    else {
+        if (input.denominator>1) throw invalid_argument("fractional frame rate unavailable");
+        return m.parse(input.kind,bytes,pin);
+    }
+}
+
+// Compare the order and dimensionality against the declared products.
+// The population includes empty sections and roots with no payload.
+struct Order {
+    U roots=0,edges=0,sections=0,multiaxis=0,empty=0,capacity=0,occupied=0,errors=0;
+    explicit Order(const enclosure::Parsed& doc) {
+        const auto& table=doc.chart;
+        roots=table.roots.size();
+        vector<U> last(roots);
+        vector<std::tuple<U,U,U,U>> expected;
+        for (U j=0;j<roots;++j) {
+            const auto& p=table.roots[j];
+            U start=0,levels=0,previous=0;
+            for (auto parent:p.parents) {
+                ++edges;
+                start=std::max(start,last.at(parent)+1);
+            }
+            for (const auto& a:p.axes) levels=std::max<U>(levels,a.ends.size());
+            multiaxis+=p.temporal>0 && p.axes.size()>p.temporal;
+            for (U d=0;d<levels;++d) {
+                U size=p.components.size()*p.channels;
+                for (const auto& a:p.axes) {
+                    const U top=a.stop?a.stop:a.ends.back();
+                    const U n=std::min(top,a.ends[std::min<U>(d,a.ends.size()-1)]);
+                    size*=n>a.first?n-a.first:0;
+                }
+                if (size>previous) {
+                    expected.emplace_back(start+d,j,d,size-previous);
+                    last[j]=start+d;
+                }
+                previous=size;
+            }
+        }
+        std::sort(expected.begin(),expected.end());
+        sections=expected.size();
+        errors+=sections!=table.sections.size();
+        for (U j=0;j<sections;++j) {
+            auto [d,r,local,width]=expected[j];
+            const auto& s=table.sections.at(j);
+            errors+=s.depth!=d || s.root!=r || s.local!=local ||
+                    std::get<0>(table.shape.at(j))!=width || std::get<4>(table.shape.at(j))!=d;
+            auto n=doc.body.at(j)->entries.size();
+            empty+=n==0;
+            occupied+=n;
+            capacity+=width;
+        }
+    }
+};
+
+bool fields_equal(const enclosure::Fields& a,const enclosure::Fields& b) {
+    if (a.size()!=b.size()) return false;
+    for (size_t i=0;i<a.size();++i) {
+        if (enclosure::extent(a[i])!=enclosure::extent(b[i])) return false;
+        if (a[i].index()?enclosure::bindings(a[i])!=enclosure::bindings(b[i]):a[i]!=b[i]) return false;
+    }
+    return true;
+}
+
+struct Publication {
+    Words ids,controls;
+    vector<U> offsets;
+    U labelErrors=0,inverseErrors=0;
+    Publication(const Pieces& p,const Session& tx,const Checker& check,Checker::Data* metrics) {
+        Spelling layout;
+        layout.prepare<Id>(p,tx,{},false,1,0,tx.wire);
+        ids.resize(layout.total/sizeof(Id));
+        size_t offset=0;
+        offsets.push_back(0);
+        for (auto& job:layout.jobs) {
+            job.write<Id>(reinterpret_cast<char*>(ids.data()));
+            auto block=std::span<const Id>(ids).subspan(job.offset/sizeof(Id),job.size());
+            if (job.controls) {
+                for (size_t k=0;k<block.size();++k) labelErrors+=block[k]!=uint8_t(job.input[k]);
+                controls.insert(controls.end(),block.begin(),block.end());
+            } else if (metrics) check.examine(job.input,block,*metrics);
+            offset+=job.input.size();
+            while (offsets.size()<tx.stages.size() && offset==tx.stages[offsets.size()][2])
+                offsets.push_back(job.offset/sizeof(Id)+block.size());
+        }
+        if (!metrics) return;
+        auto raw=expand(p,ids);
+        tx.fragments(tx.wire,[&](U,U start,Bytes s){
+            inverseErrors+=Bytes(raw).substr(start,s.size())!=s;
+        });
+        // The source chart is conditioning information at this interface.
+        // Compare the decoded envelope before using the supplied shape.
+        Session rx(false,false);
+        rx.run(rx.envelope(true,false));
+        auto n=rx.read(bytes(raw));
+        inverseErrors+=!rx.ready() || !fields_equal(rx.fields,tx.fields);
+        rx.shape=tx.shape;
+        rx.run(rx.body());
+        raw.append("\x9f\x69");
+        inverseErrors+=n+rx.read(bytes(raw).subspan(n))!=raw.size()-2 || !rx.ready();
+        for (size_t j=0;j<tx.rows.size();++j)
+            inverseErrors+=tx.rows[j]->entries!=rx.rows.at(j)->entries;
+    }
+};
+
+struct Change {
+    string subject="-";
+    U value=0,support=0,outer=0,badValue=0,badSupport=0,leaks=0;
+    Change(const enclosure::Declaration& chart,const Session& orig,const Publication& base,
+           const Checker& check,const Pieces& model) {
+        for (size_t j=orig.rows.size();j--;) {
+            const auto& a=orig.rows[j]->entries;
+            if (a.empty()) continue;
+            const auto [n,p,m,mode,d]=orig.shape.at(j);
+            auto v=a[0].value;
+            if (!v || v==INT64_MIN || (v>0 && U(v)>m) || (v<0 && U(-v)>p)) continue;
+            subject=chart.roots.at(chart.sections[j].root).family;
+            size_t stage=0;
+            while (orig.stages.at(stage)[1]<=j) ++stage;
+            for (bool drop:{false,true}) {
+                Session tx(true,true);
+                tx.fields=orig.fields;
+                tx.run(tx.envelope(true,false));
+                tx.shape=orig.shape;
+                tx.rows=orig.rows;
+                tx.rows[j]=std::make_shared<enclosure::Relation>();
+                if (!drop) {
+                    auto& changed=tx.rows[j]->entries;
+                    changed.reserve(a.size());
+                    changed.push_back({a[0].site,-v});
+                    for (size_t k=1;k<a.size();++k) changed.push_back(a[k]);
+                }
+                tx.run(tx.body());
+                Publication next(model,tx,check,nullptr);
+                if (drop) {
+                    ++support;
+                    badSupport+=next.controls==base.controls ||
+                        tx.masks[j].size!=0 || next.labelErrors!=0;
+                } else {
+                    ++value;
+                    badValue+=next.controls!=base.controls || next.ids==base.ids || next.labelErrors!=0;
+                }
+                if (stage) {
+                    ++outer;
+                    size_t prefix=base.offsets.at(stage);
+                    leaks+=prefix!=next.offsets.at(stage) || next.ids.size()<prefix ||
+                           !std::equal(base.ids.begin(),base.ids.begin()+prefix,next.ids.begin());
+                }
+            }
+            break;
+        }
+    }
+};
+
+struct Result {
+    string role,status,detail;
+    Checker::Data cost;
+    U inverse=0,controls=0;
+    std::optional<Order> order;
+    std::optional<Change> edit;
+    Result(size_t n,string kind):role(kind),status("unobserved"),cost(n) {}
+    void record(Table& out,const Input& row,U size) const {
+        std::ostringstream data;
+        if (status=="observed") {
+            data<<cost.positions<<'\t'<<cost.ids<<'\t'<<cost.selected()<<'\t'<<cost.compounds
+                <<'\t'<<cost.matches<<'\t'<<cost.ties<<'\t'<<cost.scores<<'\t'<<cost.widths
+                <<'\t'<<cost.errors<<'\t'<<inverse;
+        } else for (int j=0;j<10;++j) data<<(j?"\t-":"-");
+        if (order && edit) {
+            auto& a=*order;
+            auto& b=*edit;
+            data<<'\t'<<a.roots<<'\t'<<a.edges<<'\t'<<a.sections<<'\t'<<a.multiaxis<<'\t'
+                <<a.empty<<'\t'<<a.capacity<<'\t'<<a.occupied<<'\t'<<a.errors<<'\t'<<controls<<'\t'
+                <<b.subject<<'\t'<<b.value<<'\t'<<b.support<<'\t'<<b.outer<<'\t'<<b.badValue
+                <<'\t'<<b.badSupport<<'\t'<<b.leaks;
+        } else for (int j=0;j<16;++j) data<<"\t-";
+        out(row.label,row.ordinal,row.kind,size,role,status,detail.empty()?"-":detail,data.str());
+    }
+};
+
+void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
+    fs::create_directories(dir);
+    Table rows(dir/"sources.tsv","source\tordinal\tkind\tbytes\tpath\tstatus\tnote\tleaf_bytes\tleaf_ids\tcompound_types\tcompound_uses\tmatching_compounds\tcount_ties\tscore_matters\twidth_matters\tlocal_errors\tinverse_errors\troots\tprerequisites\tsections\tjoint_roots\tempty_sections\tsites\tpresent\tstage_errors\tliteral_errors\tintervention_root\tvalue_edits\tsection_removals\tprefix_pairs\tvalue_errors\tsupport_errors\tprefix_errors");
+    Table usage(dir/"vocabulary.tsv","source\tpath\toffered\tobserved\tused_literals\tused_compounds\tcompounds");
+    Lexicon lex("mingram",vocab);
+    Pieces p(lex.word,lex.logp,false);
+    Checker checker(lex);
+    enclosure::configure_spectral_workers();
+    std::ifstream input(root/"sources.tsv");
+    string line;
+    if (!std::getline(input,line)) throw invalid_argument("missing source population");
+    while (std::getline(input,line)) {
+        auto file=ccc::split(line);
+        const string label(file.at(0)),kind(file.at(1));
+        fs::path index=root/file.at(2),blob=root/file.at(3);
+        // Each frozen single-source catalogue is consumed as received.
+        // The independent list supplies untried rows and the rational clock.
+        vector<Input> all;
+        std::ifstream in(index);
+        string header,record;
+        if (!std::getline(in,header)) throw invalid_argument("unavailable source population");
+        auto keys=ccc::split(header);
+        while (std::getline(in,record)) {
+            auto fields=ccc::split(record);
+            auto get=[&](Bytes name,Bytes fallback)->Bytes {
+                auto i=std::find(keys.begin(),keys.end(),name);
+                if (i==keys.end() || fields.at(i-keys.begin()).empty()) return fallback;
+                return fields.at(i-keys.begin());
+            };
+            all.push_back({label,kind=="declared"?string(get("kind",kind)):kind,
+                           ccc::natural(get("origin_ordinal","0")),ccc::natural(get("fps_den","1"))});
+        }
+        ccc::Catalog catalog(ccc::FileSet{kind,index.string(),blob.string()});
+        auto data=std::make_shared<Mapping>(blob);
+        vector<array<Result,2>> result(all.size(),{Result(p.size(),"flat"),Result(p.size(),"ccc")});
+        distribute(all.size(),4,[&](size_t k) {
+            for (auto& r:result[k]) {
+                try {
+                    const auto& doc=catalog.items.at(k);
+                    Bytes raw=data->data.substr(doc.offset,doc.size);
+                    if (raw.size()!=doc.size) throw invalid_argument("incomplete source range");
+                    if (r.role=="flat") {
+                        auto ids=p.encode(raw);
+                        checker.examine(raw,ids,r.cost);
+                        r.inverse=expand(p,ids)!=raw;
+                    } else {
+                        auto source=parse(doc,all[k],raw,data);
+                        r.order.emplace(source);
+                        Session tx(true,true);
+                        source.encode(tx);
+                        Publication pub(p,tx,checker,&r.cost);
+                        r.inverse=pub.inverseErrors;
+                        r.controls=pub.labelErrors;
+                        r.edit.emplace(source.chart,tx,pub,checker,p);
+                    }
+                    r.status="observed";
+                } catch (const std::exception& e) {
+                    r.detail=e.what();
+                }
+            }
+        });
+        for (unsigned j=0;j<2;++j) {
+            vector<bool> selected(p.size());
+            U count=0;
+            for (size_t k=0;k<all.size();++k) {
+                auto& r=result[k][j];
+                r.record(rows,all[k],k<catalog.items.size()?catalog.items[k].size:0);
+                if (r.status!="observed") continue;
+                ++count;
+                for (Id i=0;i<p.size();++i) selected[i]=selected[i]||r.cost.used[i];
+            }
+            Words compounds;
+            for (Id i=256;i<p.size();++i) if (selected[i]) compounds.push_back(i);
+            usage(label,j?"ccc":"flat",all.size(),count,
+                  std::count(selected.begin(),selected.begin()+256,true),compounds.size(),show(compounds));
+        }
+    }
+}
+} // namespace observations
+
+int main(int argc,char** argv) {
+    if (argc!=4) {
+        std::cerr<<"usage: ccc_source_observations INPUT_DIRECTORY MINGRAM.CCV OUTPUT_DIRECTORY\n";
+        return 2;
+    }
+    try {observations::measure(argv[1],argv[2],argv[3]);}
+    catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
+}
