@@ -154,9 +154,13 @@ private theorem word_marked (ds : Tape) (small : ∀ d ∈ ds, d < 128)
   | nil =>
     have h : 0 < lo := pos.resolve_left (by simp)
     simp only [marked, List.map_nil, List.nil_append, word, assemble]
-    exact exists_congr fun q => by constructor
-                                   · rintro ⟨a,b,e⟩; exact ⟨by omega,a,b,e⟩
-                                   · rintro ⟨_,a,b,e⟩; exact ⟨a,b,e⟩
+    apply exists_congr
+    intro q
+    constructor
+    · rintro ⟨a,b,e⟩
+      exact ⟨by omega,a,b,e⟩
+    · rintro ⟨_,a,b,e⟩
+      exact ⟨a,b,e⟩
   | cons d ds ih =>
     have h := small d (by simp)
     have sub := ih (fun e he => small e (by simp [he])) (lowerQ lo d) (upperQ hi d)
@@ -193,11 +197,13 @@ theorem residual_interval (ds : Tape) (small : ∀ d ∈ ds, d < 128) (used : ds
       omega
   rw [Nat.le_div_iff_mul_le (by omega : 0 < 128^ds.length), Nat.mul_comm q,
       assemble_eq ds q]
-  by_cases h : 1 ≤ q
-  · have le := Nat.mul_le_mul_left (128^ds.length) h
+  constructor
+  · rintro ⟨h,_,c,e⟩
+    exact ⟨h,by omega,e⟩
+  · rintro ⟨h,c,e⟩
+    have le := Nat.mul_le_mul_left (128^ds.length) h
     rw [Nat.mul_one] at le
-    omega
-  · simp [h]
+    exact ⟨h,by omega,by omega,e⟩
 
 theorem implied_tail_iff (ds : Tape) (small : ∀ d ∈ ds, d < 128) (used : ds ≠ [])
     {lo hi b : Nat} (low : lo ≤ 128) {t : Tape}
