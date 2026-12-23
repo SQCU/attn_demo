@@ -193,7 +193,9 @@ struct Catalog {
             item.set=set;
             item.ordinal=items.size()-start;
             item.name=get("file");
-            item.source_kind=(kind=="declared" || kind=="-")?get("kind"):kind;
+            View declared=get("source_kind");
+            if (declared.empty()) declared=get("kind");
+            item.source_kind=(kind=="declared" || kind=="-")?declared:kind;
             item.split_name=get("split");
             item.hash=get("source_sha256");
             item.offset=get.number("physical_offset",offset);

@@ -84,7 +84,6 @@ public:
     size_t vocabulary() const;
     struct Origin {size_t set,ordinal;std::string_view label,kind,name,hash,split;};
     Origin origin(size_t source,size_t document) const;
-    const std::string& name(size_t source,size_t document) const;
     // Caller owns a slot until it publishes. A successful take returns
     // ownership to the caller. Different slots never share a lifetime.
     void submit(unsigned slot,Request request,Route route);

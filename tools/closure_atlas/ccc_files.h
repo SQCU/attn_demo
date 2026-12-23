@@ -64,13 +64,15 @@ void visit(U jobs,size_t n,F work) {
 
 struct Ranges {
     Catalog index;
-    Map bytes;
+    std::vector<std::unique_ptr<Map>> bytes;
     Ranges(const fs::path& manifest,const fs::path& data,View kind="-")
-        :index({Bytes(kind),manifest.string(),data.string()}),bytes(data) {}
+        :index({Bytes(kind),manifest.string(),data.string()}) {
+        for (const auto& b:index.blobs) bytes.push_back(std::make_unique<Map>(b.path));
+    }
     size_t size() const {return index.items.size();}
     View operator[](size_t i) const {
         const auto& m=index.items.at(i);
-        return bytes.part(m.offset,m.size);
+        return bytes[m.set]->part(m.offset,m.size);
     }
     std::span<const Word> ids(size_t i) const {
         auto v=(*this)[i];

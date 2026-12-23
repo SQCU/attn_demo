@@ -23,7 +23,7 @@ struct Tapes : Ranges {
     Tapes(const fs::path& dir):Ranges(dir/"pack/index.tsv",dir/"pack/tapes.u16") {}
 };
 void compare(const fs::path& index,const fs::path& data,const fs::path& dir,U lanes) {
-    Ranges original(index,data);
+    Ranges original(index,data,data=="-"?"collection":"-");
     Sources flat(dir/"flat-unpack"),ccc(dir/"unpack");
     if (original.size()!=flat.size() || ccc.size()!=original.size())
         throw std::invalid_argument("different source counts");

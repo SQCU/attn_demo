@@ -64,6 +64,7 @@ struct Source {
     std::vector<enclosure::MetalFile> inputs;
     std::vector<std::shared_ptr<Page>> resident;
     explicit Source(const FileSet& fs,bool keep):catalog(fs) {
+        if (catalog.items.empty()) throw std::invalid_argument("empty source catalogue");
         inputs.reserve(catalog.blobs.size());
         for (auto& b:catalog.blobs) inputs.emplace_back(b.path);
         if (keep) for (auto& item:catalog.items)
@@ -298,9 +299,6 @@ Service::Origin Service::origin(size_t s,size_t d) const {
     auto& catalog=engine->sources.at(s)->catalog;
     auto& m=catalog.items.at(d);
     return {m.set,m.ordinal,catalog.blobs.at(m.set).label,m.source_kind,m.name,m.hash,m.split_name};
-}
-const std::string& Service::name(size_t s,size_t d) const {
-    return engine->sources.at(s)->catalog.items.at(d).name;
 }
 size_t Service::vocabulary() const {return engine->model.size();}
 void Service::submit(unsigned i,Request req,Route mode) {engine->issue(i,req,mode);}

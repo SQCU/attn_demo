@@ -36,7 +36,7 @@ std::unique_ptr<Pieces> dictionary(const Bytes& path) {
 std::pair<size_t,size_t> place(const Spelling& jobs,const enclosure::Session& stream,
                                const Parsed& doc,Tape& tape,bool keep) {
     const auto length=jobs.total/sizeof(Word);
-    if (keep) tape.ids.resize(length);
+    tape.ids.resize(keep?length:0);
     tape.runs.clear();
     size_t controls=0,motion=0,at=0;
     for (auto& job:jobs.jobs) {
