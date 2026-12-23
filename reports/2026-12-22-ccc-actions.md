@@ -1,5 +1,11 @@
 # What reaches the tokenizer, what is omitted, and what did it cost?
 
+The [shared reader](../src/data/ccc_reader.h) and [Mesh transport](../src/data/ccc_mesh.mm)
+supersede these measurement drivers. The Python commands and source
+references below belong to revision `36aa6890`. For example, use
+`git show 36aa6890:tools/closure_atlas/ccc_fabric.py` to read the previous
+driver. See the [CCC guide](../docs/ccc-tokenizer.md) for the current build.
+
 For the source bytes needed per second at a given model budget, use the
 [CCC MinGram capacity calculation](2026-12-22-ccc-throughput.md).
 It uses a standalone native reader. The Python measurement adapters below
@@ -166,8 +172,8 @@ the receiver. There is no layer of remote procedure calls per token.
 
 For each window, the ingress clock starts with receiver readiness
 and ends after all its bytes have arrived. It includes file loading,
-transport and the receive copy. Then [the receiver](../tools/closure_atlas/ccc_fabric.py)
-calls [the same isolated operations](../tools/closure_atlas/ccc_stream.py)
+transport and the receive copy. Then the receiver (`ccc_fabric.py`)
+calls the same isolated operations (`ccc_stream.py`)
 as the local path on exactly those views. Each column sums its own
 elapsed time across windows before taking a median. All times are ms
 per 1,024 documents. The storage width is 16 bits. Text used three
@@ -250,7 +256,7 @@ existing bridge and receiver work. File reads have stopped before
 this clock starts. The file producer `FabricInput.pump` issues Metal I/O
 straight into registered pages while previous transfers are active.
 
-The [runner](../tools/closure_atlas/ccc_fabric.py) preloads each corpus
+The runner (`ccc_fabric.py`) preloads each corpus
 to supply real bytes to this resident source. The first two time
 columns refer to the split job. Its prior load has one observation. The copy column
 sums the sender copy intervals per pass, already inside the transport
@@ -379,7 +385,7 @@ distinct files does not certify independent observations for a training study.
 | [LLVM bitcode][llvm-bc] | 1,351,600 | 1,513,613,824 | [1,700,568,821][llvm-bc-tapes] |
 | [Stack histories][stack] | 2,340,000 | 2,624,299,560 | [334,114,359][stack-tapes] |
 
-[Corpus preparation](../tools/closure_atlas/ccc_corpus.py) ran separately.
+Corpus preparation (`ccc_corpus.py`) ran separately.
 The text corpus concatenates complete [modules][modules] from revision
 `4d7a8e14`. The JPEGs are 2,560 × 1,280 sheets of 20 RGB scenes rendered
 with `scene.cpp`. The first cohort is 4:4:4 at quality 98. The second rotates
@@ -439,7 +445,7 @@ new ranges arrive. The [lifetime rule](../docs/metadata-dictionary-actions.md#14
 keeps pending parser views valid. Within each availability schedule, document completion
 order is independent of the order of IDs in a document.
 
-For remote ingress the [native fabric client](../src/data/enclosure_fabric.h)
+For remote ingress the native fabric client (`enclosure_fabric.h`)
 attaches to the already running Mesh bridge and exchanges endpoint indices.
 The file queue loads directly into its contiguous send pages. A return
 credit releases a reusable slot. Neither SSH nor a Python byte loop carries
@@ -475,7 +481,7 @@ uncached bandwidth of the internal SSD.
 
 ## How to read the timers
 
-- [Resident phases](../tools/closure_atlas/ccc_stream.py) first time all
+- Resident phases (`ccc_stream.py`) first time all
   the loads, then enter a warm pool. `--split` holds the output of each
   phase until the next one begins. `parse` acquires a description,
   `canonical` writes its CL3 bytes and `spell` emits the IDs. A regular
@@ -490,7 +496,7 @@ uncached bandwidth of the internal SSD.
   on retained observations for measurement, independent of legal sequence
   length and the grammar. It does not include temporary decoder workspace.
   The raw rows retain window counts, peak process RSS and major faults.
-- [Whole queues](../tools/closure_atlas/ccc_queue.py) start before the
+- Whole queues (`ccc_queue.py`) start before the
   per-document open or the first request to an open Metal file, release each returned object after the comparisons
   and keep submitting work. CPU seconds divided by wall seconds is the
   mean number of occupied CPU cores, including helper threads. A plan
@@ -499,7 +505,7 @@ uncached bandwidth of the internal SSD.
   describes *inverse* placement. Device requests still use forward
   kernels when that column says `cpu`. A GPU request and the host can
   work concurrently.
-- [Phase attribution](../tools/closure_atlas/ccc_flow.py) uses thread
+- Phase attribution (`ccc_flow.py`) uses thread
   CPU clocks and monitoring callbacks on actual codec calls. Its CPU
   columns add across workers. The sum of simultaneous request durations
   cannot be substituted for the queue wall time. [Controller counters](../tools/closure_atlas/ccc_traffic.py)
@@ -952,7 +958,7 @@ qualification of the other leaves for incremental policy actions.
 
 ### Single-host continuous file stream
 
-A [local file](../src/data/enclosure_ingress.mm) stays open. On arrival,
+A local file (`enclosure_ingress.mm`) stays open. On arrival,
 a read-only slab owns the loaded bytes. The next submission can start
 before a parser consumes this slab. A consumer that needs a
 borrowed value column pins the slab and returns it to the idle pool only
@@ -1344,7 +1350,7 @@ The earlier split and overlapped forward runs keep all of a window's
 tapes alive through an independent inverse. MPEG has 22 such windows
 at 1,536 MiB. What does it cost to release the tapes as soon as they
 are ready? At `28849d45` we added a `delivery` pass to
-[the same runner](../tools/closure_atlas/ccc_stream.py). It hands off
+the same runner (`ccc_stream.py`). It hands off
 **complete** tapes, observes their lengths and checks each early prefix.
 On the file path the first timed operation is starting the consumers and
 the first submission. On the resident path all source bytes are ready.
@@ -1601,7 +1607,7 @@ future changes can be compared with both.
 
 A single release can ask for documents whose physical addresses jump
 back and forth between different file formats. At `4f10967e` the
-[manifest reader](../tools/closure_atlas/ccc_ingress.py) uses each
+manifest reader (`ccc_ingress.py`) uses each
 member's declared byte interval, kind and chart. It can batch adjacent
 intervals from that order. A gap ends a request before either the local
 Metal submission or the remote page list is constructed. The reader
@@ -1791,7 +1797,7 @@ a new corpus, generate that table from a known revision and keep it
 fixed across candidates. It identifies which experiment ran. Its digest
 does not reach the codec. `ccc_stream` uses counts only to size the
 measurement windows, and applies the digest comparison outside the
-clocks. The [continuous consumer](../tools/closure_atlas/ccc_queue.py)
+clocks. The continuous consumer (`ccc_queue.py`)
 takes no reference tape or count. Rotating the plan order and the
 starting item spreads file and placement effects across repeated runs.
 The [dashboard generator](../tools/closure_atlas/ccc_dashboard.py)

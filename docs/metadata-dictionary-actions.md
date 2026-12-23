@@ -1,5 +1,12 @@
 # Dictionary tokens as actions in CCC
 
+The [shared native reader](../src/data/ccc_reader.h) and its
+[Mesh transport](../src/data/ccc_mesh.mm) supersede the Python input
+drivers in this historical record. The original measurement commands
+and their sources belong to revision `36aa6890`. For example, use
+`git show 36aa6890:tools/closure_atlas/ccc_ingress.py` to inspect the
+old manifest reader. Current instructions are in the [CCC guide](../docs/ccc-tokenizer.md).
+
 21 December 2026, Pacific time · [Q29](metadata-access-SPEC.md#q29--dictionary-actions) · [CCC](ccc-tokenizer.md) · [Token-in, token-out](metadata-token-policy-replay.md) · [Residual MinGram](metadata-pervasive-residual.md)
 
 **At a decision, a token names a disjoint class of possible complete
@@ -1023,10 +1030,10 @@ cache limit accounts for idle allocations. Live input storage also
 depends on the number of pending, active and externally retained views.
 A caller that retains all outputs can exceed memory at any queue depth.
 
-The [measurement adapter](../tools/closure_atlas/ccc_ingress.py)
+The measurement adapter (`ccc_ingress.py`, revision `36aa6890`)
 groups neighboring records into complete extents, then provides
 slices identified by the original manifest. A single source can also
-arrive over a paired [Mesh connection](../src/data/enclosure_fabric.h).
+arrive over a paired Mesh connection (`enclosure_fabric.h`, revision `36aa6890`).
 Only the endpoints and page indices travel on the control path.
 `FileInput` places a file request in contiguous send pages. Each slot
 has its own reservation. The sender issues page descriptors and reuses
@@ -1048,7 +1055,7 @@ page descriptors, credits and receiver as `pump(file,regions)`, which
 can load into registered storage directly.
 
 The endpoints agree on the ordered lengths of the transport extents
-before each batch. In the [working example](../tools/closure_atlas/ccc_fabric.py)
+before each batch. In the working example (`ccc_fabric.py`, revision `36aa6890`)
 each side has the manifest, calls `ready()`, and runs its side of the
 exchange concurrently. The sender calls `publish(buffers)` once. The
 receiver calls `take(n)` once per agreed length. Each returned slab can

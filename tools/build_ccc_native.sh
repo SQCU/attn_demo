@@ -17,7 +17,8 @@ if [ "${2:-}" != --link ]; then
 fi
 link_reader() {
     program=$1
-    unit=${CCC_SOURCE:-$program}
+    unit=$program
+    if [ "$program" = ccc_fabric ]; then unit=ccc_prefetch; fi
     shift
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
         "$root/tools/closure_atlas/$unit.cc" "$@" "$out/ccc_reader.o" "$out/ccc_codec.o" \
@@ -26,11 +27,11 @@ link_reader() {
         -framework Metal -framework Foundation -lz -o "$out/$program"
 }
 "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -c "$root/src/data/ccc_codec.cc" -o "$out/ccc_codec.o"
-if [ "${3:-}" = --fabric ]; then
+if [ "${2:-}" = --fabric ] || [ "${3:-}" = --fabric ]; then
     lib=${MESH_CLIENT_ROOT:-"$HOME/mesh"}/rdma
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$lib" -fobjc-arc \
         -c "$root/src/data/ccc_mesh.mm" -o "$out/ccc_mesh.o"
-    CCC_SOURCE=ccc_prefetch link_reader ccc_fabric -DCCC_FABRIC "$root/src/data/ccc_prefetch.cc" \
+    link_reader ccc_fabric -DCCC_FABRIC "$root/src/data/ccc_prefetch.cc" \
         "$out/ccc_mesh.o" -L"$lib" -Wl,-rpath,"$lib" -lmesh
     if [ "$2" = --link ]; then exit 0; fi
 fi

@@ -23,23 +23,17 @@ struct MetalQueue {
             if (!queue) throw std::runtime_error(error.localizedDescription.UTF8String);
         }
     }
-
 };
 
 struct MetalFile : MetalQueue {
     id<MTLIOFileHandle> file=nil;
-    explicit MetalFile(const std::string& path,const MetalQueue& shared=MetalQueue()):MetalQueue(shared) {
+    explicit MetalFile(const std::string& path,const MetalQueue& shared):MetalQueue(shared) {
         @autoreleasepool {
             NSError* error=nil;
             auto location=[NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
             file=[device newIOFileHandleWithURL:location error:&error];
             if (!file) throw std::runtime_error(error.localizedDescription.UTF8String);
         }
-    }
-    id<MTLIOCommandBuffer> command(id<MTLBuffer> buffer,uint64_t start,uint64_t size) const {
-        auto cmd=[queue commandBuffer];
-        [cmd loadBuffer:buffer offset:0 size:size sourceHandle:file sourceHandleOffset:start];
-        return cmd;
     }
 };
 } // namespace enclosure
