@@ -6,7 +6,7 @@ import Cuts
 import ObservationDependencies
 import Bindings
 import Actions
-import Continuations
+import Canonical
 
 /-! Dependencies of the public laws. The compiler prints the transitive
 axioms needed by each proof, including the concrete observation examples. -/
@@ -162,3 +162,11 @@ open Closure
 #print axioms ID.partition
 #print axioms ID.positive
 #print axioms ID.conditional
+
+#print axioms ID.normalize_twice
+#print axioms ID.fixed_iff
+#print axioms ID.admission_iff
+#print axioms ID.Bellman.head_step
+#print axioms ID.RightState.split
+#print axioms ID.RightState.live_iff
+#print axioms ID.RightState.close_iff
