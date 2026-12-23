@@ -85,7 +85,13 @@ int main(int argc,char** argv) try {
         }
         if (result.pending) term("pending",none,*result.pending);
         if (!result.tail().empty()) std::cout<<"literal\t-\twire\t"<<result.exterior<<'\t'<<wire.size()<<"\t-\t-\t-\t-\t-\t-\n";
-        if (!outer) throw std::invalid_argument("this projection needs a physical byte-span source within the output budget");
+        if (!outer) {
+            // This command has no spectral or executable file renderer.
+            // Name the retained representation explicitly in the report.
+            std::cout<<"retained\t-\twire\t0\t"<<result.wire.size()<<"\t-\t-\t-\t-\t-\t-\n";
+            write(argv[3],result.wire.data(),result.wire.size());
+            return 0;
+        }
         for (auto& c:outer->closures) {
             std::cout<<"closure\t"<<c.record<<"\touter\t"<<c.first<<'\t'<<c.stop<<'\t'
                 <<c.root<<"\t-\t-\t-\t-\t";

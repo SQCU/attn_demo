@@ -201,7 +201,7 @@ struct Claim {
     U original=0,ids=0,order=0,facts=0;
     Omission sparse;
     Causality causal;
-    Difference online,bulk;
+    Difference online,bulk,observed;
     void consume(const Codec& codec,const Parsed& source,const Tape& tape,
                  const Accounting& info,Bytes input) {
         Questions q;
@@ -215,6 +215,11 @@ struct Claim {
             walk.finish(q.pos);
             sparse.measure(source,q,info);
             q.tape={};
+            phase="byte inverse";
+            auto read=enclosure::detokenize(expanded);
+            auto decoded=read.records.at(0).project(UINT64_MAX);
+            facts+=different_facts(source,decoded);
+            observed.compare(input,enclosure::restore_source(decoded));
         }
         // finish re-encodes the received facts and compares the complete
         // canonical ID path. Only its returned object reaches the inverse.
@@ -232,7 +237,7 @@ struct Claim {
             bulk.compare(input,output);
             facts+=different_facts(source,decoded);
         }
-        status=online.exact() && bulk.exact() && !facts && !sparse.errors && !sparse.boundaries
+        status=online.exact() && bulk.exact() && observed.exact() && !facts && !sparse.errors && !sparse.boundaries
                && !order && !causal.errors()?"equal":"different";
         phase="complete";
     }
@@ -255,6 +260,7 @@ struct Claim {
         if (phase=="complete") {
             online.write(files,x,"one-id");
             bulk.write(files,x,"prefill");
+            observed.write(files,x,"detokenize");
         } else if (phase=="prefill inverse") online.write(files,x,"one-id");
         if (phase=="complete" || phase=="incremental inverse" || phase=="prefill inverse") {
             sparse.write(omissions,x);

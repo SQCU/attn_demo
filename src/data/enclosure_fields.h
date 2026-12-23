@@ -415,16 +415,18 @@ struct Session : Cursor {
       }
       co_return;
     }
-    if (batch && !effects && !at_cut() && available>=mask.size && mask.size>=16 &&
+    if (batch && (!effects || (encoding==2 && !mask.unbound)) && !at_cut() && available>=mask.size && mask.size>=16 &&
         (extent<=UINT32_MAX || mask.runs.back().stop()-1<=UINT32_MAX) && mask.size<=UINT32_MAX) {
       if (encoding==2) {
-        if (std::memchr(incoming,0,mask.size)) throw invalid_argument("invalid byte");
-        Octets col;
-        mask.place(col);
-        col.capture(incoming,mask.size,fragment_owner);
-        list.take(std::move(col));
-        advance_terminals(incoming+mask.size);
-        co_return;
+        if (!std::memchr(incoming,0,mask.size)) {
+          Octets col;
+          mask.place(col);
+          col.capture(incoming,mask.size,fragment_owner);
+          list.take(std::move(col));
+          advance_terminals(incoming+mask.size);
+          co_return;
+        }
+        if (!effects) throw invalid_argument("invalid byte");
       }
       if (!observe_zero && p>=64 && m>=64 && encoding!=2) {
         // A one-byte rank in this alphabet is an interleaved sign and
