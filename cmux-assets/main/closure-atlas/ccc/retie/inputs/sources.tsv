@@ -9,5 +9,5 @@ short.av	video	video.tsv	../../../bytes/short/short.av
 short.av	motion	motion.tsv	../../../bytes/short/short.av
 frame_000_atoms_128_fsq_8.chp	chp	chp.tsv	../../../../../../runs/ghost_still_chirplet_codec_20260929/frame_000_atoms_128_fsq_8.chp
 score.ll	llvm-ir	llvm-ir.tsv	../../../bytes/llvm/score.ll
-add.ex01	ex01	ex01.tsv	../../../ccc/guest/add.ex01
+add.ex01.stack	vm-stack	vm-stack.tsv	../../../ccc/guest/add.ex01.stack
 score.states	stack	stack.tsv	../../../bytes/llvm/score.states
