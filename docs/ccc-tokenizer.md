@@ -292,12 +292,23 @@ synthesis at a cut. Syntax fragments of a compressed file may require
 the rest of the transmission before they can be opened as a file.
 
 ```sh
-"$C" --u16 encode "$D" capture.rgb "$B/image.u16" image 1024 640 > "$B/layers.tsv"
+R="$A/ccc/reachability"
+"$C" --u16 live "$D" "$R/clip/recording.u16" "$B/seven.av"
+"$B/ccc_views" branches "$D" 2 "$R/clip/recording.u16" "$R/clip/selection.u16"
+dd if="$B/seven.av" of="$B/still.rgb" bs=491520 count=1 2>/dev/null
+"$C" --u16 encode "$D" "$B/still.rgb" "$B/image.u16" image 512 320 > "$B/layers.tsv"
 K=$(awk '$1==5 && NF==9 {print $6}' "$B/layers.tsv")
 dd if="$B/image.u16" bs=2 count="$K" 2>/dev/null | "$C" --u16 prefix "$D" - "$B/coarse.rgb"
 "$C" --u16 beam "$D" "$B/image.u16" "$B/selection.u16" 2 42 72 143 192
 "$C" --u16 decode "$D" "$B/selection.u16" "$B/selection.rgb"
 ```
+
+This uses the first complete RGB poll in the [seven-poll replay](../cmux-assets/main/closure-atlas/ccc/reachability/index.html).
+[Native output hashes](../cmux-assets/main/closure-atlas/ccc/reachability/examples/hashes.sha256) and the
+[two observed continuations](../cmux-assets/main/closure-atlas/ccc/reachability/examples/fork.tsv)
+come from these commands. The first divergent question asks about the
+depth-6 support after 57,624 shared IDs. The following `beam` operation
+on the individual still has its own base depth and rectangle.
 
 `beam` keeps a full base through the requested depth, then retains the
 spatial supports intersecting the half-open rectangle `Y0 X0 Y1 X1`.

@@ -1,0 +1,7 @@
+expanded_bytes	header_support	header_values	controls	compounds
+136577	78	647	50793	3898
+depth	section_start	section_stop	start	values	stop	sites	occupied	forced
+0	0	3	725	764	9594	7680	7667	0
+1	3	6	9594	16201	28401	23040	12132	0
+2	6	9	28401	42355	67965	92160	25631	0
+3	9	12	67965	97433	132679	368640	35255	0

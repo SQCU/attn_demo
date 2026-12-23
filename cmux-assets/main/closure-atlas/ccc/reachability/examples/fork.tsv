@@ -1,0 +1,8 @@
+#edge	fork	prefix	prior	choices	scope	next_id	after	witness	child
+#leaf	ordinal	length	multiplicity	choices	bits	source_sha256
+#support	draws	distinct	forks	edges	control_forks	value_forks	compound_edges	max_shared_prefix	scope_observations	scope_disagreement	bits_per_draw	max_abs_bits_error
+edge	0	57624	2	2	2	154	1	0	-
+edge	0	57624	2	2	2	185	1	1	-
+leaf	0	3892592	1	1	1	bcc9e850003923ddca9e1c3a2901e7782611115215443bcf076982a7fe9edb2c
+leaf	1	1371738	1	1	1	dfd85475eb1ef17c2fffd971d99ac9b60e70548ed3f4ebefbda22cb3792fc63f
+support	2	2	1	2	1	0	0	57624	2	0	1	0
