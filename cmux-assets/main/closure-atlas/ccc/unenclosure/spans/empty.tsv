@@ -1,0 +1,6 @@
+form	record	space	first	stop	owner	anchor	question	payload	end	parents
+record	0	wire	0	79	-	-	bound	-	-	-
+pending	-	wire	79	79	-	-	stream.publication	-	-	-
+closure	0	outer	0	2	0	-	-	-	-	-
+closure	0	outer	2	7	1	-	-	-	-	0
+closure	0	outer	7	10	2	-	-	-	-	1
