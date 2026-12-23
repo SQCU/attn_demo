@@ -2,7 +2,8 @@
 // to a Metal I/O completion, to one native worker, then back to the caller.
 #include "ccc_catalog.h"
 #include "enclosure_file.h"
-#include "ccc_spelling.h"
+#include "ccc_codec.h"
+#include "ccc_integrity.h"
 #include <chrono>
 
 namespace ccc {
@@ -57,11 +58,13 @@ struct Page final:enclosure::ImmutableSource {
 };
 struct Source {
     Catalog catalog;
-    enclosure::MetalFile input;
+    std::vector<enclosure::MetalFile> inputs;
     std::vector<std::shared_ptr<Page>> resident;
-    explicit Source(const FileSet& fs,bool keep):catalog(fs),input(fs.source) {
+    explicit Source(const FileSet& fs,bool keep):catalog(fs) {
+        inputs.reserve(catalog.blobs.size());
+        for (auto& b:catalog.blobs) inputs.emplace_back(b.path);
         if (keep) for (auto& item:catalog.items)
-            resident.push_back(std::make_shared<Page>(input.device,item.size));
+            resident.push_back(std::make_shared<Page>(inputs[item.set].device,std::max<U>(1,item.size)));
     }
 };
 struct alignas(128) Slot {
@@ -83,56 +86,45 @@ struct alignas(128) Slot {
 // of its target. No tag is materialized outside the destination window.
 struct Worker {
     Tape scratch;
-    std::vector<uint32_t> wide;
-    // The offsets of sealed fragments address the complete ID tape. Copy
-    // just the fragments overlapping a draw, even for many disjoint draws.
-    static void gather(const Spelling& spelling,size_t first,std::span<Word> window) {
-        const auto stop=first+window.size()/2+1;
-        auto& jobs=spelling.jobs;
-        auto it=std::lower_bound(jobs.begin(),jobs.end(),first+1,[](auto& job,size_t at) {
-            return job.offset/sizeof(Word)+job.size()<at;
-        });
-        for (;it!=jobs.end();++it) {
-            auto at=it->offset/sizeof(Word);
-            if (at>=stop) break;
-            auto a=std::max(first,at),b=std::min(stop,at+it->size());
-            if (a==b) continue;
-            auto* dst=window.data()+(a-first);
-            if (it->controls)
-                widen<Word>(reinterpret_cast<char*>(dst),it->input.substr(a-at,b-a));
-            else std::copy_n(it->ids.data()+(a-at),b-a,dst);
-        }
-    }
-    void process(Slot& slot,const Pieces& model) {
+    void process(Slot& slot,const Codec& codec) {
         auto& r=slot.req;
         auto& member=slot.member();
-        auto kind=View(slot.source->catalog.kind);
         auto p=View(static_cast<const char*>(slot.page->buffer.contents),member.size);
         Receipt* obs=r.receipt;
         if (obs) obs->started=clock_ns();
-        auto doc=member.parse(kind,p,slot.page);
-        if (obs) obs->parsed=clock_ns();
-        enclosure::Session stream(true,true);
-        doc.encode(stream);
-        if (obs) obs->canonical=clock_ns();
-        Spelling jobs;
-        jobs.prepare<Word>(model,stream,{},false,1,0,stream.wire);
         auto& tape=r.keep?*r.keep:scratch;
-        const auto length=jobs.total/sizeof(Word);
-        const auto n=r.draw.window.size()/2;
-        const bool whole=r.keep && r.draw.window.empty();
-        const size_t first=whole ? 0 : r.draw.offset(length);
-
-        // Only audits and consumers of successive windows need all IDs.
-        // The random-window route writes the intersection after the sealed
-        // MinGram paths have fixed each fragment's exact output extent.
+        Accounting details;
+        if ((slot.route==Route::publish || slot.route==Route::receive || slot.route==Route::flat) && !r.consumer)
+            throw std::invalid_argument("volume route requires a consumer");
+        if (slot.route==Route::receive || slot.route==Route::flat) {
+            tape.ids.clear();
+            tape.runs.clear();
+            if (slot.route==Route::flat) {
+                tape.ids=codec.flat(p);
+                details.expanded=p.size();
+            }
+            r.consumer->accept(codec,member,p,tape,details);
+            return;
+        }
+        auto doc=member.parse(p,slot.page);
+        if (obs) obs->parsed=clock_ns();
         const bool keep=r.keep || slot.route!=Route::window;
-        auto [controls,motion]=place(jobs,stream,doc,tape,keep);
-        if (obs) obs->spelled=clock_ns();
+        const auto n=r.draw.window.size()/2;
+        const bool drain=slot.route==Route::drain;
+        const bool publish=slot.route==Route::publish;
+        codec.write(std::move(doc),{tape,publish?&details:nullptr,obs,
+                    n && !drain?&r.draw:nullptr,keep});
+        if (publish) {
+            r.consumer->accept(codec,member,p,tape,details);
+            return;
+        }
+        const auto length=tape.ids.size();
         // Demand every next ID once, including the ragged last interval.
         // Consume both payloads and addresses with a streaming checksum.
         // The independent audit computes its checksum on the complete tape.
-        if (obs && slot.route==Route::drain && !whole) {
+        if (obs && drain && n) {
+            obs->scope_crc=0;
+            obs->recovered=0;
             auto crc=[](uint32_t prior,const Word* w,size_t count) {
                 return uint32_t(crc32_z(prior,reinterpret_cast<const Bytef*>(w),count*sizeof(Word)));
             };
@@ -146,32 +138,20 @@ struct Worker {
                 obs->recovered+=width;
             }
         }
-        size_t targets=0,selected=0;
-        if (!whole) for (const Window* draw=&r.draw;draw;draw=draw->next) {
-            auto start=draw==&r.draw ? first : draw->offset(length);
-            if (!keep) gather(jobs,start,draw->window);
-            selected+=keep ? tape.read(start,draw->window) : tape.describe(start,draw->window);
-            targets+=draw->window.size()/2;
-        }
-        if (obs) {
-            obs->selected=clock_ns();
-            obs->wire=stream.octets;
-            obs->ids=length;
-            obs->controls=controls;
-            obs->motion=motion;
-            obs->motion_targets=selected;
-            obs->first=first;
-            obs->targets=targets;
-            if (slot.route==Route::audit) {
-                // Widen only in the separate audit for comparison to
-                // the conventional immutable 32-bit receipts.
-                obs->ids_crc=uint32_t(crc32_z(0,reinterpret_cast<const Bytef*>(tape.ids.data()),
-                                              length*sizeof(Word)));
-                wide.assign(tape.ids.begin(),tape.ids.end());
-                obs->source=digest(p.data(),p.size());
-                obs->original=member.hash;
-                obs->hash=digest(wide.data(),wide.size()*sizeof(Id));
+        if (obs && drain) {
+            if (n) {
+                obs->first=r.draw.offset(length);
+                obs->motion_targets=tape.read(obs->first,r.draw.window);
             }
+            obs->selected=clock_ns();
+            obs->targets=obs->recovered;
+        }
+        if (obs && slot.route==Route::audit) {
+            obs->ids_crc=uint32_t(crc32_z(0,reinterpret_cast<const Bytef*>(tape.ids.data()),
+                                          length*sizeof(Word)));
+            obs->source=digest(p.data(),p.size());
+            obs->original=member.hash;
+            obs->hash=identity(tape.ids);
         }
     }
 };
@@ -185,7 +165,7 @@ inline void relax() {
 } // namespace
 
 struct Service::Engine {
-    std::unique_ptr<Pieces> model;
+    Codec model;
     std::vector<std::unique_ptr<Source>> sources;
     std::vector<Slot> slots;
     alignas(128) std::atomic<uint64_t> ready{0};
@@ -194,19 +174,19 @@ struct Service::Engine {
 
     Engine(const std::vector<FileSet>& inputs,const std::string& file,
            unsigned width,unsigned capacity,bool keep)
-        :model(dictionary(file)),slots(capacity) {
+        :model(file),slots(capacity) {
         if (!width || !capacity || capacity>64 || inputs.empty())
             throw std::invalid_argument("need a nonempty ready word and CPU lanes");
         if (!ready.is_lock_free() || !stop.is_lock_free())
             throw std::runtime_error("native word atomics required");
         configure();
-        size_t max_size=0;
+        size_t max_size=1;
         for (auto& set:inputs) {
             auto& s=sources.emplace_back(std::make_unique<Source>(set,keep));
             max_size=std::max(max_size,s->catalog.largest);
         }
         for (auto& s:slots)
-            s.staging=std::make_shared<Page>(sources.front()->input.device,max_size);
+            s.staging=std::make_shared<Page>(sources.front()->inputs.front().device,max_size);
         for (unsigned i=0;i<width;++i) lanes.emplace_back([this]{consume();});
     }
     void configure() {enclosure::configure_spectral_workers();}
@@ -256,11 +236,7 @@ struct Service::Engine {
             @autoreleasepool {
                 try {
                     if (slot.failed) throw std::runtime_error("Metal I/O read failed");
-                    if (auto* client=slot.req.consumer) {
-                        auto& member=slot.member();
-                        View src(static_cast<const char*>(slot.page->buffer.contents),member.size);
-                        client->accept(member,src,slot.page);
-                    } else if (slot.route!=Route::load) worker.process(slot,*model);
+                    if (slot.route!=Route::load) worker.process(slot,model);
                 } catch (...) {
                     slot.error=std::current_exception();
                 }
@@ -291,13 +267,13 @@ struct Service::Engine {
         }
         if (route==Route::resident || route==Route::load) slot.page=s.resident.at(req.document);
         else slot.page=slot.staging;
-        if (route==Route::resident) {
+        if (route==Route::resident || !item.size) {
             slot.owned=true;
             publish(i,false);
             return;
         }
         @autoreleasepool {
-            auto cmd=s.input.command(slot.page->buffer,item.offset,item.size);
+            auto cmd=s.inputs[item.set].command(slot.page->buffer,item.offset,item.size);
             auto* owner=this;
             [cmd addCompletedHandler:^(id<MTLIOCommandBuffer> result) {
                 owner->publish(i,result.status!=MTLIOStatusComplete);
@@ -315,10 +291,15 @@ Service::~Service()=default;
 size_t Service::size(size_t s) const {return engine->sources.at(s)->catalog.items.size();}
 unsigned Service::workers() const {return engine->lanes.size();}
 unsigned Service::slots() const {return engine->slots.size();}
+Service::Origin Service::origin(size_t s,size_t d) const {
+    auto& catalog=engine->sources.at(s)->catalog;
+    auto& m=catalog.items.at(d);
+    return {m.set,m.ordinal,catalog.blobs.at(m.set).label,m.source_kind,m.name,m.hash,m.split_name};
+}
 const std::string& Service::name(size_t s,size_t d) const {
     return engine->sources.at(s)->catalog.items.at(d).name;
 }
-size_t Service::vocabulary() const {return engine->model->size();}
+size_t Service::vocabulary() const {return engine->model.size();}
 void Service::submit(unsigned i,Request req,Route mode) {engine->issue(i,req,mode);}
 bool Service::take(unsigned i) {
     auto& slot=engine->slots.at(i);

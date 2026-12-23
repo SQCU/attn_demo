@@ -21,6 +21,16 @@ struct Accounting {
     std::vector<Layer> layers;
 };
 
+// One canonical spelling. A whole tape and selected windows can be
+// requested together or separately. No full tape is built for a gather.
+struct Output {
+    Tape& tape;
+    Accounting* account=nullptr;
+    Receipt* receipt=nullptr;
+    const Window* windows=nullptr;
+    bool whole=true;
+};
+
 class Codec {
     struct Model;
     std::shared_ptr<const Model> model;
@@ -32,9 +42,18 @@ public:
     Words flat(View raw) const;
     Bytes expand(Ids ids) const;
     // Consume the acquisition product, including the header it declares.
+    void write(Parsed doc,Output out,bool staged=true,const Fields& prior={}) const;
     Tape encode(Parsed doc,Accounting* account=nullptr,bool staged=true,const Fields& prior={}) const;
     Tape close(bool first) const;
     Parsed decode(Ids ids) const;
+};
+
+struct Member;
+// Invoked on the owning worker after publication, or with input alone on
+// Route::receive. Views are borrowed and cannot escape the callback.
+struct PublicationConsumer {
+    virtual void accept(const Codec&,const Member&,View input,const Tape&,Accounting&)=0;
+    virtual ~PublicationConsumer()=default;
 };
 
 // The unmarked CCV1 receiver. Push needs neither the kind nor a cue

@@ -3,6 +3,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ccc {
@@ -53,7 +54,7 @@ struct Window {
     const Window* next=nullptr;
     size_t offset(size_t length) const;
 };
-struct RangeConsumer;
+struct PublicationConsumer;
 struct Request {
     size_t source,document;
     Window draw;
@@ -61,10 +62,12 @@ struct Request {
     // With an empty window the caller takes the complete tape only.
     // Its storage stays with the slot until take() returns true.
     Tape* keep=nullptr;
-    // A native transducer may take the completed range on its owning lane.
-    RangeConsumer* consumer=nullptr;
+    // Persistence and inverse readers consume on the owning lane.
+    PublicationConsumer* consumer=nullptr;
 };
-enum class Route {audit,resident,stream,load,window,drain};
+enum class Route {audit,resident,stream,load,window,drain,publish,flat,receive};
+// A source can also be a list of manifests ("collection", table, "-").
+// Document ordinals are stable across the collection in declared order.
 struct FileSet {
     std::string kind,manifest,source;
 };
@@ -79,6 +82,8 @@ public:
     unsigned workers() const;
     unsigned slots() const;
     size_t vocabulary() const;
+    struct Origin {size_t set,ordinal;std::string_view label,kind,name,hash,split;};
+    Origin origin(size_t source,size_t document) const;
     const std::string& name(size_t source,size_t document) const;
     // Caller owns a slot until it publishes. A successful take returns
     // ownership to the caller. Different slots never share a lifetime.

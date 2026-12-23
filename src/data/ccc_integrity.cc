@@ -1,8 +1,19 @@
-#include "ccc_reader.h"
 #include "ccc_integrity.h"
 #include <algorithm>
+#include <array>
 
 namespace ccc {
+std::string identity(std::span<const Word> ids) {
+    std::array<uint32_t,4096> wide;
+    Digest sum;
+    while (!ids.empty()) {
+        auto n=std::min(ids.size(),wide.size());
+        std::copy_n(ids.begin(),n,wide.begin());
+        sum.append(wide.data(),n*sizeof(uint32_t));
+        ids=ids.subspan(n);
+    }
+    return sum.finish();
+}
 Digest::Digest() {CC_SHA256_Init(&context);}
 void Digest::append(const void* p,size_t n) {
     while (n) {

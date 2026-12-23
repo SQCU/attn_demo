@@ -55,10 +55,10 @@ struct Ledger {
     }
 };
 
-Bytes observe(const Pieces& pieces,View kind,const Member& member,U ordinal,View bytes) {
+Bytes observe(const Pieces& pieces,const Member& member,U ordinal,View bytes) {
     Ledger flat,body;
     flat.apply(pieces,bytes);
-    auto doc=member.parse(kind,bytes,{});
+    auto doc=member.parse(bytes,{});
     enclosure::Session io(true,true);
     doc.encode(io);
     U controls=0,headers=io.stages.front()[2],reserved=0,entered=0,empty=0,forced=0;
@@ -87,10 +87,10 @@ Bytes observe(const Pieces& pieces,View kind,const Member& member,U ordinal,View
 void report(const char* dictionary_path,View kind,const char* index,const char* data,U lanes) {
     enclosure::configure_spectral_workers();
     auto model=dictionary(dictionary_path);
-    files::Ranges source(index,data);
+    files::Ranges source(index,data,kind);
     std::vector<Bytes> records(source.size());
     files::visit(lanes,source.size(),[&](size_t i) {
-        records[i]=observe(*model,kind,source.index.items[i],i,source[i]);
+        records[i]=observe(*model,source.index.items[i],i,source[i]);
     });
     std::cout<<"#path\tordinal\tmode\tstrings\tbytes\tatoms\tcompounds\tshorter\tlonger\thigher\tlower\tlongest_leading\n"
              <<"#decision\tordinal\tmode\treason\tleaf\tbyte\told_id\told_hex\told_count\told_score\tnew_id\tnew_hex\tnew_count\tnew_score\n"

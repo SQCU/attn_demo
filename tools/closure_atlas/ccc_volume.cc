@@ -66,16 +66,7 @@ struct Record {
     std::vector<Layer> cuts;
     void identify(Ids tape) {
         ids=tape.size();
-        // Legacy receipts use u32. The bulk transport uses u16 throughout.
-        std::array<uint32_t,4096> wide;
-        Digest sum;
-        while (!tape.empty()) {
-            auto n=std::min(tape.size(),wide.size());
-            std::copy_n(tape.begin(),n,wide.begin());
-            sum.append(wide.data(),n*sizeof(uint32_t));
-            tape=tape.subspan(n);
-        }
-        id_hash=sum.finish();
+        id_hash=identity(tape);
     }
     void detail(Accounting& a) {
         controls=a.controls;
@@ -99,29 +90,20 @@ struct Record {
 };
 
 struct Operation {
-    View mode,kind;
+    View mode;
     bool encode,flat,live,materialize,measure;
     U seed;
-    const Codec& codec;
     Payload& dst;
 };
 
-struct Lane final:RangeConsumer {
+struct Lane final:PublicationConsumer {
     const Operation& op;
     Record* result=nullptr;
     Receipt timing;
     explicit Lane(const Operation& o):op(o) {}
-    void accept(const Member& member,View input,const Storage& pin) override {
-        timing.started=clock_ns();
+    void accept(const Codec& codec,const Member& member,View input,const Tape& tape,Accounting& info) override {
         auto& rec=*result;
-        Accounting info;
-        const auto& codec=op.codec;
         if (op.encode) {
-            Tape tape;
-            if (op.flat) {
-                tape.ids=codec.flat(input);
-                info.expanded=input.size();
-            } else tape=codec.encode(member.parse(op.kind,input,pin),&info);
             rec.source=input.size();
             rec.work=clock_ns()-timing.started;
             if (!op.measure) {
@@ -230,10 +212,10 @@ int main(int argc,char** argv) try {
     U workers=natural(argv[7]),seed=natural(argv[8]),draws=argc==10?natural(argv[9]):0;
     fs::path dir=argv[6];
     fs::create_directories(dir);
-    Codec codec(argv[3]);
     bool save=!measure && !live && !audit;
     Payload output(dir/(encode?"tapes.u16":"sources.bin"),save);
-    Operation op{mode,kind,encode,flat,live,save,measure,seed,codec,output};
+    Operation op{mode,encode,flat,live,save,measure,seed,output};
+    const auto route=encode?(flat?Route::flat:Route::publish):Route::receive;
     unsigned capacity=std::min<U>(64,workers*2);
     std::vector<Lane> lanes;
     for (unsigned i=0;i<capacity;++i) lanes.emplace_back(op);
@@ -261,7 +243,7 @@ int main(int argc,char** argv) try {
                 row.draw=issued;
                 row.ordinal=order[issued++];
                 lane.result=&row;
-                reader.submit(i,{0,row.ordinal,{},&lane.timing,nullptr,&lane},Route::stream);
+                reader.submit(i,{0,row.ordinal,{},&lane.timing,nullptr,&lane},route);
             }
         }
     }

@@ -22,6 +22,25 @@ Bytes Codec::expand(Ids ids) const {
     return result;
 }
 namespace {
+// The offsets of sealed fragments address the complete ID tape. Copy
+// just the fragments overlapping a draw, even for many disjoint draws.
+void gather(const Spelling& spelling,size_t first,std::span<Word> window) {
+    const auto stop=first+window.size()/2+1;
+    auto& jobs=spelling.jobs;
+    auto it=std::lower_bound(jobs.begin(),jobs.end(),first+1,[](auto& job,size_t at) {
+        return job.offset/sizeof(Word)+job.size()<at;
+    });
+    for (;it!=jobs.end();++it) {
+        auto at=it->offset/sizeof(Word);
+        if (at>=stop) break;
+        auto a=std::max(first,at),b=std::min(stop,at+it->size());
+        if (a==b) continue;
+        auto* dst=window.data()+(a-first);
+        if (it->controls)
+            widen<Word>(reinterpret_cast<char*>(dst),it->input.substr(a-at,b-a));
+        else std::copy_n(it->ids.data()+(a-at),b-a,dst);
+    }
+}
 void count_layers(const Parsed& doc,const Session& io,const Spelling& jobs,U controls,Accounting& out) {
     out={io.octets,controls,io.meta_end,io.stages.front()[2]-io.meta_end};
     U saved=0;
@@ -54,17 +73,45 @@ Tape Codec::close(bool first) const {
     result.mark(result.ids.size(),0);
     return result;
 }
-Tape Codec::encode(Parsed doc,Accounting* account,bool staged,const Fields& prior) const {
+void Codec::write(Parsed doc,Output out,bool staged,const Fields& prior) const {
     Session io(true,true);
     io.base=prior;
     io.staged=staged;
     doc.encode(io);
+    auto* obs=out.receipt;
+    if (obs) obs->canonical=clock_ns();
     Spelling jobs;
     jobs.prepare<Word>(*model->pieces,io,{},false,1,0,io.wire);
-    Tape result;
-    auto [controls,motion]=place(jobs,io,doc,result,true);
-    if (account) count_layers(doc,io,jobs,controls,*account);
-    return result;
+    auto& tape=out.tape;
+    auto [controls,motion]=place(jobs,io,doc,tape,out.whole);
+    const U length=jobs.total/sizeof(Word);
+    if (obs) {
+        obs->spelled=clock_ns();
+        obs->wire=io.octets;
+        obs->ids=length;
+        obs->controls=controls;
+        obs->motion=motion;
+        obs->first=0;
+    }
+    U targets=0,selected=0;
+    for (auto draw=out.windows;draw;draw=draw->next) {
+        auto start=draw->offset(length);
+        if (obs && draw==out.windows) obs->first=start;
+        if (!out.whole) gather(jobs,start,draw->window);
+        selected+=out.whole?tape.read(start,draw->window):tape.describe(start,draw->window);
+        targets+=draw->window.size()/2;
+    }
+    if (obs) {
+        obs->selected=clock_ns();
+        obs->motion_targets=selected;
+        obs->targets=targets;
+    }
+    if (out.account) count_layers(doc,io,jobs,controls,*out.account);
+}
+Tape Codec::encode(Parsed doc,Accounting* account,bool staged,const Fields& prior) const {
+    Tape tape;
+    write(std::move(doc),{tape,account},staged,prior);
+    return tape;
 }
 Parsed Codec::decode(Ids ids) const {
     Receiver cursor(*this);

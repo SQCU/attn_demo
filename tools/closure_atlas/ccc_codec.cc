@@ -76,7 +76,8 @@ int main(int argc,char** argv) try {
                 if (kind!="image") {m.frames=take(8);m.fps=take(9);m.rate=take(10);}
             } else if (kind=="pcm") {m.channels=take(6);m.bits=take(7);m.rate=take(8);}
             else if (argc==7) m.chart(argv[6]);
-            ids=codec.encode(m.parse(kind,src,{}),&accounting).ids;
+            m.source_kind=kind;
+            ids=codec.encode(m.parse(src,{}),&accounting).ids;
             report(accounting);
         }
         write_ids(argv[4],ids,compact);

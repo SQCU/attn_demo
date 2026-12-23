@@ -19,20 +19,20 @@ link_reader() {
     program=$1
     shift
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \
-        "$root/tools/closure_atlas/$program.cc" "$@" "$out/ccc_reader.o" \
+        "$root/tools/closure_atlas/$program.cc" "$@" "$out/ccc_reader.o" "$out/ccc_codec.o" \
         "$root/src/data/ccc_integrity.cc" "$out/spectral.o" "$out/jpeg.a" "$out/mpeg.a" \
         -L"$torch/lib" -Wl,-rpath,"$torch/lib" -ltorch_cpu -lc10 \
         -framework Metal -framework Foundation -lz -o "$out/$program"
 }
+"${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -c "$root/src/data/ccc_codec.cc" -o "$out/ccc_codec.o"
 link_reader ccc_service
 link_reader ccc_prefetch "$root/src/data/ccc_prefetch.cc"
-"${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -c "$root/src/data/ccc_codec.cc" -o "$out/ccc_codec.o"
-link_reader ccc_codec "$out/ccc_codec.o"
-link_reader ccc_volume "$out/ccc_codec.o"
-link_reader ccc_views "$out/ccc_codec.o"
-link_reader ccc_releases "$out/ccc_codec.o"
-link_reader ccc_locality "$out/ccc_codec.o"
-link_reader ccc_arrivals "$out/ccc_codec.o"
+link_reader ccc_codec
+link_reader ccc_volume
+link_reader ccc_views
+link_reader ccc_releases
+link_reader ccc_locality
+link_reader ccc_arrivals
 link_reader ccc_charts
 link_reader ccc_rules
 "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$root/src/data" \

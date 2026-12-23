@@ -65,8 +65,8 @@ void visit(U jobs,size_t n,F work) {
 struct Ranges {
     Catalog index;
     Map bytes;
-    Ranges(const fs::path& manifest,const fs::path& data)
-        :index({"-",manifest.string(),data.string()}),bytes(data) {}
+    Ranges(const fs::path& manifest,const fs::path& data,View kind="-")
+        :index({Bytes(kind),manifest.string(),data.string()}),bytes(data) {}
     size_t size() const {return index.items.size();}
     View operator[](size_t i) const {
         const auto& m=index.items.at(i);

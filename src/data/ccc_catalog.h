@@ -35,7 +35,8 @@ struct Span {
     Index parents;
 };
 struct Member {
-    Bytes name,hash,source_kind;
+    Bytes name,hash,source_kind,split_name;
+    size_t set=0,ordinal=0;
     U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0,stride=0,channels=0,bits=0,temporal=0,law=0;
     std::vector<Span> spans;
     Bytes permutation;
@@ -99,9 +100,9 @@ struct Member {
         if (p!=size) throw std::invalid_argument("incomplete span chart "+name);
         while (!permutation.empty() && !permutation.back()) permutation.pop_back();
     }
-    Parsed parse(View kind,View src,const Storage& pin) const {
+    Parsed parse(View src,const Storage& pin) const {
         using namespace enclosure;
-        if (kind=="declared") kind=source_kind;
+        const View kind(source_kind);
         if (size!=src.size()) throw invalid_argument("source extent");
         if (kind=="text" || kind=="bytes") {
             if (!size) return Parsed(kind,{le(0,8)},{});
@@ -153,54 +154,82 @@ struct Member {
     }
 };
 
-// The worker retains the immutable input for the duration of accept.
-// A consumer must release its borrowed fields before retiring the slot.
-struct RangeConsumer {
-    virtual void accept(const Member& member,View page,const Storage& pin)=0;
-    virtual ~RangeConsumer()=default;
+// All acquisition metadata is compiled before issuing the first request.
+// Views into a TSV row are valid only while that row is being consumed.
+struct Columns {
+    std::vector<View> names,values;
+    View operator()(View key) const {
+        auto at=std::find(names.begin(),names.end(),key);
+        return at==names.end()?View{}:values.at(at-names.begin());
+    }
+    U number(View key,U absent=0) const {
+        auto s=(*this)(key);
+        return s.empty()?absent:natural(s);
+    }
 };
+template<class F> void read_manifest(const std::filesystem::path& path,F consume) {
+    std::ifstream in(path);
+    Bytes head,line;
+    if (!std::getline(in,head)) throw std::runtime_error("missing manifest "+path.string());
+    Columns row{split(head)};
+    while (std::getline(in,line)) {
+        row.values=split(line);
+        consume(row);
+    }
+    if (!in.eof()) throw std::runtime_error("incomplete manifest "+path.string());
+}
 
 struct Catalog {
-    Bytes kind;
+    struct Blob {Bytes label,path;};
+    std::vector<Blob> blobs;
     std::vector<Member> items;
     size_t largest=0;
-    explicit Catalog(const FileSet& source):kind(source.kind) {
-        auto path=std::filesystem::path(source.manifest);
-        std::ifstream in(path);
-        std::string head,line;
-        if (!std::getline(in,head)) throw std::runtime_error("missing manifest "+path.string());
-        auto names=split(head);
+    void add(View label,View kind,const std::filesystem::path& path,const std::filesystem::path& blob) {
+        auto set=blobs.size(),start=items.size();
+        blobs.push_back({Bytes(label),blob.string()});
         U offset=0;
-        while (std::getline(in,line)) {
-            auto values=split(line);
-            auto get=[&](View key)->View {
-                auto at=std::find(names.begin(),names.end(),key);
-                return at==names.end()?View{}:values.at(at-names.begin());
-            };
-            auto number=[&](View key) {auto s=get(key);return s.empty()?U(0):natural(s);};
+        read_manifest(path,[&](const Columns& get) {
             Member item;
+            item.set=set;
+            item.ordinal=items.size()-start;
             item.name=get("file");
-            item.source_kind=get("kind");
+            item.source_kind=(kind=="declared" || kind=="-")?get("kind"):kind;
+            item.split_name=get("split");
             item.hash=get("source_sha256");
-            item.offset=get("physical_offset").empty()?offset:number("physical_offset");
-            item.size=number("physical_bytes");
-            item.width=number("width");
-            item.height=number("height");
-            item.frames=number("frames");
-            item.fps=number("fps");
-            item.rate=number("rate");
-            item.temporal=number("temporal_rank");
-            item.law=number("presentation_law");
-            item.stride=number("stride");
+            item.offset=get.number("physical_offset",offset);
+            item.size=get.number("physical_bytes");
+            item.width=get.number("width");
+            item.height=get.number("height");
+            item.frames=get.number("frames");
+            item.fps=get.number("fps");
+            item.rate=get.number("rate");
+            item.temporal=get.number("temporal_rank");
+            item.law=get.number("presentation_law");
+            item.stride=get.number("stride");
             item.activations(get("activation_parents"));
-            item.bits=number("bits");
-            item.channels=number("channels");
+            item.bits=get.number("bits");
+            item.channels=get.number("channels");
             if (!get("chart").empty()) item.chart(path.parent_path()/get("chart"));
             offset=item.offset+item.size;
             largest=std::max<size_t>(largest,item.size);
             items.push_back(std::move(item));
+        });
+    }
+    explicit Catalog(const FileSet& source) {
+        auto path=std::filesystem::path(source.manifest);
+        if (source.kind!="collection") {
+            add(source.kind,source.kind,path,source.source);
+            return;
         }
+        if (source.source!="-") throw std::invalid_argument("collection supplies its own blobs");
+        auto base=path.parent_path();
+        read_manifest(path,[&](const Columns& row) {
+            if (row("label").empty() || row("kind").empty() || row("manifest").empty() ||
+                row("blob").empty() || row("kind")=="collection")
+                throw std::invalid_argument("expected label, kind, manifest and blob");
+            add(row("label"),row("kind"),base/row("manifest"),base/row("blob"));
+        });
+        if (blobs.empty()) throw std::invalid_argument("empty collection");
     }
 };
-
 } // namespace ccc
