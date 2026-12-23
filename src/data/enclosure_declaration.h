@@ -470,8 +470,8 @@ inline const Plane& frequency_plane() {
 Parsed jpeg_publication(View bytes);
 Parsed mpeg_publication(View bytes);
 Parsed wave_publication(View bytes);
-Parsed pcm_publication(View bytes,U channels,U bits,U hz);
-Parsed video_publication(View bytes,U width,U height,U frames,U rate,U fps,bool motion,U image_bits=8);
+Parsed pcm_publication(View bytes,U channels,U bits,U hz,bool binary32=false);
+Parsed video_publication(View bytes,U width,U height,U frames,U rate,U fps,bool motion,U image_bits=8,U denominator=1);
 Bytes jpeg_source(const Parsed& doc);
 Bytes mpeg_source(const Parsed& doc);
 Bytes spectral_source(const Parsed& doc);

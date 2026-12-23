@@ -4,6 +4,7 @@
 // Public site numbers always come from Frontier, even on a ragged last FFT.
 #pragma once
 #include "enclosure_order.h"
+#include <bit>
 #include <cmath>
 #if defined(__aarch64__)
 #include <arm_neon.h>
@@ -21,7 +22,20 @@ inline int32_t sample(const uint8_t* p) {
     return int32_t(x<<(32-8*Width))>>(32-8*Width);
 }
 
-template<unsigned Width,bool Inverse>
+// A binary32 sample has the same amplitude chart as normalized s32.
+// The signed fixed-point projection supplies a spectral predictor. Its
+// omitted precision is carried by the declared dependent XOR product.
+inline int32_t fixed_amplitude(uint32_t bits) {
+    if ((bits&0x7f800000u)==0x7f800000u) return 0;
+    const double x=double(std::bit_cast<float>(bits))*0x1p31;
+    return int32_t(std::clamp(std::nearbyint(x),-0x1p31,0x1p31-1));
+}
+inline uint32_t float_amplitude(I value) {
+    auto n=std::clamp<I>(value,INT32_MIN,INT32_MAX);
+    return std::bit_cast<uint32_t>(float(double(n)*0x1p-31));
+}
+
+template<unsigned Width,bool Inverse,bool Float=false>
 inline void modulate_pcm(uint8_t* raw,U channels,U windows,
                          const double* phase,U n,double* band) {
     auto apply=[&](auto c) {
@@ -32,13 +46,14 @@ inline void modulate_pcm(uint8_t* raw,U channels,U windows,
                 for (U i=0;i<n;++i) {
                     auto p=x+i*c*Width;
                     if constexpr (!Inverse) {
-                        const double a=sample<Width>(p);
+                        const auto v=sample<Width>(p);
+                        const double a=Float?fixed_amplitude(uint32_t(v)):v;
                         z[2*i]=a*phase[2*i];
                         z[2*i+1]=a*phase[2*i+1];
                     } else {
                         const auto y=std::nearbyint(z[2*i]*phase[2*i]-z[2*i+1]*phase[2*i+1]);
                         const I v=y>=-0x1p63 && y<0x1p63 ? I(y) : INT64_MIN;
-                        U bits=U(v)+(Width==1 ? 128 : 0);
+                        U bits=Float?float_amplitude(v):U(v)+(Width==1 ? 128 : 0);
                         for (unsigned j=0;j<Width;++j) p[j]=uint8_t(bits>>(8*j));
                     }
                 }
@@ -51,17 +66,18 @@ inline void modulate_pcm(uint8_t* raw,U channels,U windows,
 }
 
 inline void pcm_window(uint8_t* raw,U bytes,U channels,U bits,
-                       std::span<const double> phase,std::span<double> band,bool inverse) {
+                       std::span<const double> phase,std::span<double> band,bool inverse,bool binary32=false) {
     const U n=phase.size()/2;
     if (bits%8 || !bits || bits>32 || !channels || !n || phase.size()%2 ||
         bytes%(bits/8) || band.size()%2 || band.size()/2!=bytes/(bits/8) ||
         band.size()%phase.size() || (band.size()/phase.size())%channels)
         throw invalid_argument("incomplete PCM window");
-    auto apply=[&]<unsigned width>() {
+    auto apply=[&]<unsigned width,bool floating=false>() {
         const auto count=band.size()/phase.size()/channels;
-        if (inverse) modulate_pcm<width,true>(raw,channels,count,phase.data(),n,band.data());
-        else modulate_pcm<width,false>(raw,channels,count,phase.data(),n,band.data());
+        if (inverse) modulate_pcm<width,true,floating>(raw,channels,count,phase.data(),n,band.data());
+        else modulate_pcm<width,false,floating>(raw,channels,count,phase.data(),n,band.data());
     };
+    if (binary32 && bits==32) return apply.template operator()<4,true>();
     switch (bits) {
         case 8: return apply.template operator()<1>();
         case 16: return apply.template operator()<2>();

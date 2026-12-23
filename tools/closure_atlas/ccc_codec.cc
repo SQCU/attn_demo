@@ -46,8 +46,8 @@ int main(int argc,char** argv) try {
         "ccc_codec [--u16] flat|unflat|encode|decode|live|prefix|beam DICT|- INPUT OUTPUT [KIND [parameters]]\n"
         "Little-endian uint32 IDs by default. Use - for the input of live or prefix to read stdin.\n"
         "beam takes an ID input and writes IDs. Append BASE Y0 X0 Y1 X1 [LOW_BITS_TO_DROP].\n"
-        "Encoder parameters: stack STRIDE [PARENTS], llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ,\n"
-        "pcm CHANNELS BITS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
+        "Encoder parameters: stack STRIDE [PARENTS], llvm-bc CHART, image W H [8|16 (big endian)], video W H FRAMES FPS HZ [FPS_DEN],\n"
+        "pcm CHANNELS BITS HZ, f32le CHANNELS HZ, chp TEMPORAL_RANK LAW, or any custom span label followed by a partition TSV.");
     View op=argv[1];
     Codec codec(argv[2]);
     enclosure::configure_spectral_workers();
@@ -73,8 +73,9 @@ int main(int argc,char** argv) try {
             else if (kind=="image" || kind=="video" || kind=="motion") {
                 m.width=take(6);m.height=take(7);
                 if (kind=="image" && argc>8) m.bits=take(8);
-                if (kind!="image") {m.frames=take(8);m.fps=take(9);m.rate=take(10);}
+                if (kind!="image") {m.frames=take(8);m.fps=take(9);m.rate=take(10);if (argc>11) m.fps_den=take(11);}
             } else if (kind=="pcm") {m.channels=take(6);m.bits=take(7);m.rate=take(8);}
+            else if (kind=="f32le") {m.channels=take(6);m.bits=32;m.rate=take(7);}
             else if (argc==7) m.chart(argv[6]);
             m.source_kind=kind;
             ids=codec.encode(m.parse(src,{}),&accounting).ids;

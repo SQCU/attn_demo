@@ -39,7 +39,7 @@ inline Bytes restore_source(const Parsed& doc) {
     if (kind=="chp") return chp_source(doc);
     if (kind=="jpeg") return jpeg_source(doc);
     if (kind=="mpeg") return mpeg_source(doc);
-    if (kind=="image" || kind=="video" || kind=="wav" || kind=="pcm")
+    if (kind=="image" || kind=="video" || kind=="wav" || kind=="pcm" || kind=="f32le")
         return spectral_source(doc);
     if (kind=="text" || kind=="bytes" || kind=="stack") {
         U n=word(doc.layout(0),0,8);

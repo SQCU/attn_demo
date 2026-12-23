@@ -167,7 +167,7 @@ struct Capture {
     }
 };
 
-void audio(Capture& out,const Lattice& time,View samples,U bits) {
+void audio(Capture& out,const Lattice& time,View samples,U bits,bool binary32=false) {
     const U c=time.channels;
     const bool planar=time.bands.size()==1;
     for (size_t j=0;j<time.bands.size();++j) {
@@ -181,7 +181,7 @@ void audio(Capture& out,const Lattice& time,View samples,U bits) {
         auto input=samples.substr(start*time.span*c*width,size*width);
         auto& x=scratch.temp;
         x.resize(2*size);
-        pcm_window((uint8_t*)input.data(),input.size(),c,bits,plan.phase,x,false);
+        pcm_window((uint8_t*)input.data(),input.size(),c,bits,plan.phase,x,false,binary32);
         auto src=at::from_blob(x.data(),{int64_t(count),int64_t(c),int64_t(n)},at::kComplexDouble);
         auto z=at::fft_fft(src,std::nullopt,-1,"ortho").contiguous();
         const auto* p=static_cast<const double*>(z.const_data_ptr());
@@ -324,7 +324,7 @@ void spectrum(const Lattice& time,const Transform& g,U start,U count,U n,U width
         }
     }
 }
-Bytes read_audio(const Parsed& doc,const Lattice& time,U bits,U frames) {
+Bytes read_audio(const Parsed& doc,const Lattice& time,U bits,U frames,bool binary32=false) {
     const U c=time.channels,width=bits/8;
     Bytes out(frames*c*width,0);
     read_bands(doc,time,time.unit);
@@ -337,7 +337,7 @@ Bytes read_audio(const Parsed& doc,const Lattice& time,U bits,U frames) {
         auto z=at::fft_ifft(src,std::nullopt,-1,"ortho").contiguous();
         auto* data=reinterpret_cast<uint8_t*>(out.data())+start*time.span*c*width;
         pcm_window(data,count*n*c*width,c,bits,g.inverse,
-                   {static_cast<double*>(z.data_ptr()),x.size()},true);
+                   {static_cast<double*>(z.data_ptr()),x.size()},true,binary32);
     });
     return out;
 }
@@ -422,6 +422,15 @@ Bytes read_images(const Parsed& doc,U frames,U h,U w,U c,const Lattice& time,boo
 void require_pcm(U channels,U bits,U hz) {
     if (!channels || !bits || bits>32 || bits%8 || !hz) throw invalid_argument("invalid PCM layout");
 }
+void declare_audio(Lattice& time,U frames,U bits,bool binary32,std::vector<Product>& roots) {
+    time.declare(roots,{},(U(1)<<(bits-1))*time.unit*time.unit);
+    if (!binary32) return;
+    if (bits!=32) throw invalid_argument("binary32 requires four-byte samples");
+    Index needs(roots.size());
+    std::iota(needs.begin(),needs.end(),0);
+    roots.push_back({"precision",{Axis::fixed("sample",frames)},time.channels,{"xor"},
+                     INT32_MAX,U(1)<<31,1,0,std::move(needs)});
+}
 Parsed capture_pcm(View kind,View samples,U c,U bits,U hz,Headers fields) {
     require_pcm(c,bits,hz);
     U stride=c*(bits/8),frames=samples.size()/stride;
@@ -430,34 +439,51 @@ Parsed capture_pcm(View kind,View samples,U c,U bits,U hz,Headers fields) {
     if (!frames) return Parsed(kind,std::move(layout),{},std::move(fields));
     Lattice time(frames,c);
     std::vector<Product> roots;
-    time.declare(roots,{},(U(1)<<(bits-1))*time.unit*time.unit);
+    const bool binary32=kind=="f32le";
+    declare_audio(time,frames,bits,binary32,roots);
     Parsed doc(kind,std::move(layout),std::move(roots),std::move(fields));
     Capture out(doc);
-    audio(out,time,samples,bits);
+    audio(out,time,samples,bits,binary32);
+    if (binary32) {
+        // Visit source words once in sample order. No dense residual vector.
+        auto& extra=out.collectors.back().entries;
+        for (U i=0;i<frames*c;++i) {
+            auto x=uint32_t(word(samples,4*i,4));
+            auto delta=x^float_amplitude(fixed_amplitude(x));
+            if (delta) extra.emplace_back(i,int32_t(delta));
+        }
+    }
     out.finish();
     return doc;
 }
 } // namespace
 
-Parsed pcm_publication(View src,U channels,U bits,U hz) {
-    return capture_pcm("pcm",src,channels,bits,hz,{});
+Parsed pcm_publication(View src,U channels,U bits,U hz,bool binary32) {
+    if (binary32 && bits!=32) throw invalid_argument("binary32 requires four-byte samples");
+    return capture_pcm(binary32?"f32le":"pcm",src,channels,bits,hz,{});
 }
 
 Bytes spectral_source(const Parsed& doc) {
     auto num=[&](U j){return word(doc.layout(j),0,4);};
     auto field=[&](U j){return word(doc.metadata(j),0,4);};
-    if (doc.kind()=="pcm" || doc.kind()=="wav") {
+    const bool binary32=doc.kind()=="f32le";
+    if (binary32 || doc.kind()=="pcm" || doc.kind()=="wav") {
         U frames=num(0),c=num(1),bits=num(2),rate=num(3);
         require_pcm(c,bits,rate);
         Bytes samples;
         std::vector<Product> roots;
         if (frames) {
             Lattice time(frames,c);
-            time.declare(roots,{},(U(1)<<(bits-1))*time.unit*time.unit);
+            declare_audio(time,frames,bits,binary32,roots);
             if (doc.chart.roots!=roots) throw invalid_argument("inconsistent PCM basis");
-            samples=read_audio(doc,time,bits,frames);
+            samples=read_audio(doc,time,bits,frames,binary32);
+            if (binary32) for (auto [site,value]:doc.body.back()->entries) {
+                const U at=site*4;
+                const uint32_t mask=uint32_t(value);
+                for (unsigned j=0;j<4;++j) samples[at+j]^=char(mask>>(8*j));
+            }
         } else if (!doc.chart.roots.empty()) throw invalid_argument("unexpected audio");
-        if (doc.kind()=="pcm") return samples;
+        if (binary32 || doc.kind()=="pcm") return samples;
         auto& fmt=doc.metadata(2);
         return "RIFF"+doc.metadata(0)+"WAVE"+doc.metadata(1)+"fmt "+le(fmt.size(),4)+fmt+
                doc.metadata(3)+"data"+doc.metadata(4)+samples+doc.metadata(5);
@@ -503,7 +529,7 @@ Parsed wave_publication(View src) {
     throw invalid_argument("missing WAVE data");
 }
 
-Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only,U image_bits) {
+Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only,U image_bits,U denominator) {
     constexpr U c=3;
     const bool wide=image_bits==16;
     if ((wide && frames!=1) || (!wide && image_bits!=8)) throw invalid_argument("image bit depth");
@@ -517,7 +543,9 @@ Parsed video_publication(View src,U w,U h,U frames,U hz,U fps,bool motion_only,U
     Headers fields;
     if (!still) {
         layout.insert(layout.begin(),le(frames,4));
-        layout.insert(layout.end(),{le(fps,4),le(1,4),le(audio_frames,4)});
+        if (!fps || !denominator || fps>UINT32_MAX || denominator>UINT32_MAX) throw invalid_argument("video clock");
+        U common=std::gcd(fps,denominator);
+        layout.insert(layout.end(),{le(fps/common,4),le(denominator/common,4),le(audio_frames,4)});
     }
     if (wide) layout.emplace_back("u16be");
     VideoPlan plan(frames,w,h,c,audio_frames,2,16,image_bits);

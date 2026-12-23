@@ -135,7 +135,16 @@ struct Signal {
                               enclosure::word(doc.metadata(1),0,4),0);
         } else if (doc.kind()=="wav" || doc.kind()=="pcm") {
             sound(before,after,get(0),get(1),get(2),doc.kind()=="wav"?doc.metadata(5).size():0);
-        } else throw std::invalid_argument("need video or integer audio");
+        } else if (doc.kind()=="f32le") {
+            amplitudes=get(0)*get(1);
+            for (U j=0;j<amplitudes;++j) {
+                auto sample=[&](View v) {
+                    return double(std::bit_cast<float>(uint32_t(enclosure::word(v,4*j,4))));
+                };
+                const auto error=sample(before)-sample(after);
+                audio_error+=error*error;
+            }
+        } else throw std::invalid_argument("need video or audio");
     }
 };
 void signals(const char* dict,const fs::path& dir,U lanes) {

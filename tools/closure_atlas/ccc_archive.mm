@@ -168,6 +168,13 @@ void observations(const fs::path& source,const fs::path& windows,const fs::path&
     auto data=metadata(source/"catalog.json");
     provenance(out,descriptor);
     std::ofstream f(out/"acquisitions.tsv"),raw(out/"acquisitions.bin",std::ios::binary);
+    // These two manifests are projections of the same immutable ranges.
+    // The old window chart stays replayable. The new audio declaration
+    // comes from scripts/acquire_chirplet_media_windows.sh at e4b63639.
+    std::ofstream wave(out/"sound.tsv"),motion(out/"motion.tsv"),atoms_index(out/"atoms.tsv");
+    wave<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tkind\tchannels\tbits\trate\tsplit\n";
+    motion<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tkind\twidth\theight\tframes\tfps\tsplit\n";
+    atoms_index<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tkind\ttemporal_rank\tpresentation_law\tsplit\n";
     std::ofstream audio(out/"f32.tsv");
     // Two contiguous 4096-frame stereo binary32 windows from the archive.
     audio<<"window\t0\t32768\nwindow\t32768\t65536\t0\n";
@@ -183,6 +190,8 @@ void observations(const fs::path& source,const fs::path& windows,const fs::path&
         if (hash!=text(m[@"description_sha256"])) throw std::invalid_argument("CHP1 digest");
         f<<number(m[@"ordinal"])<<".chp\t"<<table.size()<<'\t'<<hash<<"\tchp\t\t\t\t\t\t"
          <<number(m[@"temporal_rank"])<<'\t'<<(kind=="still")<<'\t'<<split<<'\n';
+        atoms_index<<number(m[@"ordinal"])<<".chp\t"<<raw.tellp()<<'\t'<<table.size()<<'\t'<<hash
+                   <<"\tchp\t"<<number(m[@"temporal_rank"])<<'\t'<<(kind=="still")<<'\t'<<split<<'\n';
         raw.write(table.data(),table.size());
         ++count;
         if (kind=="still" || number(m[@"window_part"])!=0) continue;
@@ -195,9 +204,14 @@ void observations(const fs::path& source,const fs::path& windows,const fs::path&
         f<<file<<'\t'<<bytes.size<<'\t'<<expected
          <<(video?"\tvideo\t\t96\t54\t8\t12":"\tf32\tf32.tsv\t\t\t\t")
          <<"\t\t\t"<<split<<'\n';
+        auto& index=video?motion:wave;
+        index<<file<<'\t'<<raw.tellp()<<'\t'<<bytes.size<<'\t'<<expected
+             <<(video?"\tvideo\t96\t54\t8\t12":"\tf32le\t2\t32\t32000")<<'\t'<<split<<'\n';
         raw.write(bytes.p,bytes.size);
         ++count;
     }
+    if (!raw.flush() || !wave.flush() || !motion.flush() || !atoms_index.flush() || !f.flush() || !audio.flush())
+        throw std::runtime_error("short acquisition publication");
     std::cout<<text(descriptor[@"identity"])<<" tables and windows "<<count<<" bytes "<<raw.tellp()<<'\n';
 }
 } // namespace

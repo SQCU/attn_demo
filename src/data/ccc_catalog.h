@@ -37,7 +37,7 @@ struct Span {
 struct Member {
     Bytes name,hash,source_kind,split_name;
     size_t set=0,ordinal=0;
-    U offset=0,size=0,width=0,height=0,frames=0,fps=0,rate=0,stride=0,channels=0,bits=0,temporal=0,law=0;
+    U offset=0,size=0,width=0,height=0,frames=0,fps=0,fps_den=1,rate=0,stride=0,channels=0,bits=0,temporal=0,law=0;
     std::vector<Span> spans;
     Bytes permutation;
     Index parents;
@@ -145,11 +145,11 @@ struct Member {
         if (kind=="chp") return chp_publication(src,temporal,law);
         if (kind=="jpeg") return jpeg_publication(src);
         if (kind=="mpeg") return mpeg_publication(src);
-        if (kind=="pcm") return pcm_publication(src,channels,bits,rate);
+        if (kind=="pcm" || kind=="f32le") return pcm_publication(src,channels,bits,rate,kind=="f32le");
         if (kind=="wav") return wave_publication(src);
         if (kind=="image" || kind=="video" || kind=="motion")
             return video_publication(src,width,height,kind=="image"?1:frames,rate,fps,kind=="motion",
-                                     kind=="image" && bits?bits:8);
+                                     kind=="image" && bits?bits:8,fps_den);
         throw std::invalid_argument("undeclared source kind");
     }
 };
@@ -202,6 +202,7 @@ struct Catalog {
             item.height=get.number("height");
             item.frames=get.number("frames");
             item.fps=get.number("fps");
+            item.fps_den=get.number("fps_den",1);
             item.rate=get.number("rate");
             item.temporal=get.number("temporal_rank");
             item.law=get.number("presentation_law");
