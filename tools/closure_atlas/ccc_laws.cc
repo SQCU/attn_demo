@@ -22,7 +22,7 @@ struct Difference {
     U length=0,examined=0,changed=0,lost=0,extra=0,first=gap;
     void compare(Bytes input,Bytes result) {
         length=result.size();
-        examined=std::min(input.size(),length);
+        examined=std::min<U>(input.size(),length);
         lost=input.size()-examined;
         extra=length-examined;
         for (U i=0;i<examined;++i) if (input[i]!=result[i]) {
