@@ -1,5 +1,6 @@
 #pragma once
 #include "enclosure_atoms.h"
+#include "enclosure_spans.h"
 
 namespace enclosure {
 // This boundary runs after the generic receiver has finished. The inverse
@@ -10,25 +11,10 @@ inline Bytes restore_source(const Parsed& doc) {
     if (doc.layout_size==2 && doc.layout(0)=="\1") {
         // Declared spans occur in prerequisite order. Undo the physical
         // permutation only here, after all sparse site identities exist.
-        const U n=doc.chart.roots.size();
-        auto& permutation=doc.layout(1);
-        if (permutation.size()>8*n || (!permutation.empty() && !permutation.back()))
-            throw invalid_argument("redundant permutation");
-        std::vector<bool> used(n);
         Bytes result;
-        size_t size=0;
-        for (const auto& s:doc.chart.sections) size+=s.frontier.size;
-        result.reserve(size);
-        for (U pos=0;pos<n;++pos) {
-            U i=pos;
-            if (8*pos<permutation.size())
-                i^=word(permutation,8*pos,std::min<U>(8,permutation.size()-8*pos));
-            if (i>=n || used[i]) throw invalid_argument("invalid source permutation");
-            used[i]=true;
-            auto& p=doc.chart.roots[i];
-            if (p.encoding!="octet" || p.axes.size()!=1 || p.instance!=i || p.axes[0].name!="byte")
-                throw invalid_argument("expected an annotated byte span");
-            U count=p.axes[0].last();
+        for (U i:physical_order(doc)) {
+            U count=doc.chart.roots[i].axes[0].last();
+            if (count>result.max_size()-result.size()) throw invalid_argument("oversized byte source");
             auto start=result.size();
             result.resize(start+count);
             restore_into(*doc.column(i),reinterpret_cast<uint8_t*>(result.data()+start),count,0);

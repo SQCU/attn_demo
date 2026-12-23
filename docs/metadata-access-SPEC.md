@@ -502,3 +502,11 @@ only needs replay of the IDs actually supplied.
 > essentially one-closure-lift-per-ccc-metaclaim-violated stops a one-byte error from explosively unflattening a huge data structure's structure of containment esp. if most of the 'snipped' data structure is, as a suffix, well behaved local closures correctly wrapping local values; this suffix's structure 'bubbles up' to the outer closure context as an obvious subgraph taht had an obvious fault in one part of its bytestream rather than as an enormous 'flat mass'...?
 >
 > okay this sounds fine implement it
+>
+> " One fused dictionary ID can contain several CCC answers, so counting pops per model ID would make the structure depend on the dictionary" wtf is a model id? we're talking about a bytestream and the algebra of rewrite rules that let us turn untyped bytestreams & closure metadata into a typed ccctoken bytestream, then how to turn the typed ccctoken bytestream back into the untyped outer bytestream & closure metadata.
+>
+> you're mixing a lot of levels of abstraction in idiomatic language here. i need you to say what you are working on, plianly, why you are working on it, from what spec you are working on, and at what level of abstraction or waht specific target or purpose
+>
+> "I’m changing the byte reader in attn_demo. It reads CCC bytes and returns the data and the closure information it can establish."
+> define the tokenize function and detokenize funciton in the same header. call them tokenize nad detokenize. write a simple e2e tester which puts random bytes into tokenize then detokenizes them. random bytes must autoencode through ccc tokenizer.
+> e2e test generating random bites, slicing them at the middle, adding or deleting a 0-16 number of random bytes, concatenating, then detokenizing. we expect partial matching instead of 0% matching of bytes in -> corrupting ccc bytes -> bytes out.

@@ -1,5 +1,6 @@
 #pragma once
 #include "enclosure_atoms.h"
+#include "enclosure_spans.h"
 #include "ccc_reader.h"
 #include <filesystem>
 #include <fstream>
@@ -130,12 +131,7 @@ struct Member {
         using namespace enclosure;
         const View kind(source_kind);
         if (size!=src.size()) throw invalid_argument("source extent");
-        if (kind=="text" || kind=="bytes") {
-            if (!size) return Parsed(kind,{le(0,8)},{});
-            Parsed doc(kind,{le(size,8)},{Product::octets(Bytes(kind),size,0,{},"site")});
-            doc.assign(0,byte_source(octet_view(src),0,pin));
-            return doc;
-        }
+        if (kind=="text" || kind=="bytes") return byte_record(src,kind,pin);
         if (kind=="stack") {
             if (!stride || stride>UINT32_MAX) throw invalid_argument("supply the snapshot stride");
             U count=size/stride,tail=size%stride;

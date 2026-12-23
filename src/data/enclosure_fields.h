@@ -333,9 +333,14 @@ struct Session : Cursor {
       if (!rows[j]->entries.empty()) occupied.append(j-first);
     within("sections",first);
     try {co_await occupied.transfer(*this,stop-first);}
-    catch (Unenclose) {} // only independently named children survive
+    catch (Unenclose) {
+      for (U j=first;j<stop;++j) masks[j].unbound=true;
+    }
     for (auto run : occupied.runs)
-      for (U j=run.first;j<run.stop();++j) co_await sites(first+j,1,prepared);
+      for (U j=run.first;j<run.stop();++j) {
+        masks[first+j].unbound=false;
+        co_await sites(first+j,1,prepared);
+      }
   }
 
   Flow values(U j,PreparedBody* prepared) {

@@ -25,6 +25,7 @@ struct Support {
   std::vector<Run> runs;
   U size = 0;
   U detached=Cursor::none; // final pointer with an independent payload
+  bool unbound=false;
   // Keep completed pairs in their original two bytes when the only
   // consumer is the subsequent value field. A high digit cannot start
   // a terminal pair. In this private cursor it points to one ordinary
@@ -225,6 +226,7 @@ struct Support {
   // Only the final gap can have a failed pointer with a known one-value
   // body. An invalid count or length grants no new payload slots.
   void lift(const Cursor& io,Unenclose u) {
+    unbound=true;
     if (std::string_view(io.question)!="gap") return;
     U due=size;
     for (auto run:runs) due-=run.count;
