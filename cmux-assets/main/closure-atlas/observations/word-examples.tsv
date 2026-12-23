@@ -1,0 +1,9 @@
+path	decision	input_ids	reference_value_ids	observed_value_ids
+flat	compound	1,168	399	399
+flat	new-boundary	1,435	387,1	387,1
+flat	score	1,435	387,1	387,1
+flat	width	3,742	694,3	694,3
+one-section	compound	1,168	399	399
+one-section	new-boundary	1,435	387,1	387,1
+one-section	score	1,435	387,1	387,1
+one-section	width	3,742	694,3	694,3

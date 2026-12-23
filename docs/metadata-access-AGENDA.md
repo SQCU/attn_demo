@@ -10,6 +10,12 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q40 · Correctness and coverage](metadata-correctness-coverage.md)
+defines the expected spelling, promised view, live alternatives and
+independent population for each comparison. The [worked cases](../reports/2026-12-22-ccc-observations.md)
+show how a finite chart can exercise every support alternative and
+miss every compound in the published vocabulary.
+
 [Q38 · Native inverse and reachability](../reports/2026-12-22-ccc-reachability.md)
 tracks the two spellings on physical files, shuffled archive reads,
 numerical cuts and the shared serial and enclosing memories. The

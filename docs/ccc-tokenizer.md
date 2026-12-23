@@ -1,5 +1,7 @@
 # CCC · Closure collapsing codec
 
+[What correctness and coverage mean](metadata-correctness-coverage.md) · [Measured distinctions, alternatives and unsupported inputs](../reports/2026-12-22-ccc-observations.md)
+
 [Inspect two spellings side by side](../cmux-assets/main/closure-atlas/ccc/index.html) · [File and stream results](../reports/2026-12-21-ccc.md) · [CL3 byte grammar](metadata-file-tokenizer.md)
 
 [Native build and examples](#native-reader-and-writer) · [Reachability and historical volumes](../reports/2026-12-22-ccc-reachability.md)

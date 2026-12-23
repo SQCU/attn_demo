@@ -346,3 +346,17 @@ measurements and conditional results independently.
 > " went through separate PNG, RGB, audio-window, video-window, and coefficient paths." canonicalizing all data loaders to use the same uniform shared functional core is now a pretty clear requirement for this codebase. older data loaders can coexist but only as different loader and serialization functions which share the same interfaces with the same performance guarantees as the current loader work
 >
 > procedurally generated videos as tokenization inputs are fine; the 'natural images' of reference audio and motion data are there as a backstop against tokenization work co-evolving into a weird corner of 'only able to represent data with the exact same symmetries or invariatns as the simple procedural programs used for the first test datasets', which is a *real* problem that *can* happen if data loading is not canonicalized
+
+## Q40 · Correctness and coverage
+
+22 December 2026, Pacific time · [Measurement](metadata-correctness-coverage.md) · [Cases](../reports/2026-12-22-ccc-observations.md)
+
+> what we working on here and what are the qualificatinos needed to ascertain the validity, speed, and generality of the tokenizer work in the shortest order possible?
+>
+> deadlines don't sound like part of the qualifications established by user turns
+>
+> the user has e.g. already ceded the possibiltiy of pipeline starvation and expressed it as a matter of relative efficiency; then moved on to correctness of the tokenization wrt its closed form / leanprooved description and its generality as a triple requirement (pipe-eff%, correctness, coverage)
+>
+> the first term in the tuple doesn't matter if the second two are not defined at all wrt what is being run for the first term. consider what is missing as measurement instruments
+>
+> a checksum qua checksum is not a measurement at all; we don't care about any coed that was written in the last 3 hours and are firmly redirecting attention towards positions [1] and [2] in the tupole.
