@@ -1,138 +1,134 @@
-# When a metadata byte has no local interpretation
+# Total CCC detokenization
 
-[Q49](metadata-access-SPEC.md#q49--should-any-sequence-be-fatal-to-detokenization) ·
-[Five-site example](metadata-file-tokenizer.md#a-five-byte-llvm-span) ·
-[Unary reductions and residuals](metadata-virtual-insertion.md#read-the-reductions-in-both-directions)
+[Q49 and Q50](metadata-access-SPEC.md#q49--should-any-sequence-be-fatal-to-detokenization) ·
+[Five-site body](metadata-file-tokenizer.md#a-five-byte-llvm-span) ·
+[Unary reductions](metadata-virtual-insertion.md#read-the-reductions-in-both-directions)
 
-**Proposed behavior, 22 December 2026.** Every finite string of CCC
-bytes should have a readable result. Every sequence of IDs from the
-agreed dictionary should have one too. The strict question “did the
-canonical writer produce this?” can still have the answer no.
+**Specification, 22 December 2026.** Fix the leaf vocabulary, its expansion
+and the initial environment. Every finite tape, including the empty tape
+and every prefix of a sampled continuation, has an observation.
 
-## Where the current reader stops
+$$
+D:V^*\longrightarrow \mathrm{StructuredObservations}
+$$
 
-For in-vocabulary IDs, [word expansion](../src/data/ccc_codec.cc#L18-L23)
-can concatenate their bytes. The [CL3 cursor](../src/data/enclosure_cursor.h#L201-L216)
-can throw when an octet falls outside the current question's domain.
-The [ID receiver](../src/data/ccc_codec.cc#L156-L188) also checks word
-boundaries and, for longest-last value sections, canonical continuations.
-At [close](../src/data/ccc_codec.cc#L212-L221) it checks that the writer
-would produce the exact IDs it received. The [file CLI](../tools/closure_atlas/ccc_codec.cc#L144-L164)
-catches exceptions and returns failure before writing a new decoded file
-if parsing fails. A previously delivered [publication](../src/data/ccc_releases.h#L64-L92)
-remains available to its recipient. These interfaces do not supply a
-general partial interpretation of a damaged publication.
+Literal mode takes $V$ to be the 256 octets. A dictionary action can
+supply several octets. Each occurrence retains its original ID. Nothing
+in this contract requires a proposal mask, a retry, a repair model, a
+search for plausible bytes or an external file parser.
 
-## Keep the term and discharge only the uses it settles
+## What a boundary can authorize
 
-In the [OCaml dialogue](metadata-bidirectional-ocaml.md#a-question-determines-its-answer-type),
-a successful answer to `Ask(slot, domain, k)` determines how to apply
-`k`. A byte outside the domain gives no such answer. It still occurred.
-Retain it at this question and apply the rules whose premises are known.
-This is a proposed interpretation of Bricken's distinction between a
-surviving form, an irrelevant use and an unbound input. It gives no
-license to invent a binding, erase the enclosure or declare all of its
-contents absent.
+A closure is a relation between *these* address bytes and *these* value
+bytes under the already disclosed declaration. Knowledge of a field's
+extent, knowledge of a value's address and permission to use the value
+are separable. The wire can contain a pointer even when that pointer
+has no referent. Reading it never grants permission to dereference it.
 
-Consider a single five-site octet section in the literal byte grammar.
-Change only the last gap of the example. Hexadecimal bytes follow.
+This is the application of unary logic to the questions in the
+[bidirectional reader](metadata-bidirectional-ocaml.md). It acts on
+the uses of a distinction. It cannot erase the occurrence of an input.
+
+| Situation | What survives |
+|---|---|
+| Inheritance or a forced answer | The outer binding entails the use. Emit no repeated interior term. |
+| Established absence | The relevant support closes empty. Descendants ask no questions and cost no zero rows or filler IDs. |
+| An admitted value of zero | An observation at an occupied address when the section admits it. |
+| An unanswered question | A live continuation. A pause, including a pause inside a digit sequence, leaves the binding open. |
+| A failed local claim | Its literal input survives. Withdraw the use for which a premise failed. Lift the unbound material to the enclosing context. |
+| A different spelling of admitted bytes | The same byte interpretation can have a different action history. Preserve that history. |
+
+In particular the last two cases prove no absence. A missing binding
+does not inherit the semantics of a successfully closed empty subtree.
+A serial observer can read the literal action. An enclosure observer
+can use only established bindings. A consumer that executes bytecode or
+reconstructs a file decides separately whether it has a suitable object.
+
+## Read and unenclose
+
+1. Keep an exact tape and expose its expansion. Advance the existing
+   declaration, support and payload questions in their usual order.
+   Run forced consequences before asking for another digit. A fragment
+   boundary supplies no answer.
+2. For a supported address retain the binding. For a failed address
+   retain the literal pointer, its origin and independently delimited
+   payload, if any. Do no write. In particular, neither clipping nor
+   wrapping the address is allowed. A failed value loses only that
+   value's interpretation when its end is determined.
+3. An impossible digit ends that attempted question immediately. No
+   future byte extends the failed digit or satisfies a debt invented
+   from it. Resume the next independently determined question. If the
+   next boundary or its environment depended on the failed answer,
+   drop that dependent continuation. The remaining bytes are ordinary
+   unenclosed material. No search for a signature, replacement length,
+   candidate tree or intended address is permitted.
+4. Independently supplied frames start fresh. Preserve earlier releases
+   and facts whose premises remain established. A closed stream can
+   have a literal tail. A genuine live prefix stays resumable. In every
+   case replay includes all bytes through the end of the supplied tape.
+
+The scope of a failed claim ends where an enclosing rule can proceed
+without it. If no such rule survives, the failed claim has **zero**
+authority over subsequent bytes. Returning those bytes as a literal
+span takes no claim about their type. A declaration alone never funds
+allocation or iteration over an arbitrary alleged extent. Represent
+an unsupported expansion literally and keep the original input.
+
+### One failed address
+
+In the five-site body, the bytes in hexadecimal are
 
 ```text
 03 00 01 02 | 35 14 05
          ^^
 ```
 
-The first three bytes settle three occupied positions, a run at sites
-0 and 1, and a mandatory separator at site 2. The last gap has two
-possible answers. Both take exactly one byte. The supplied `02` would
-put the last value at site 5, outside the extent. The strict parse stops.
+Three values are due. The first two have sites 0 and 1. Site 2 is a
+separator. The last gap is relative to 3. The literal tuple
+`(base 3, gap 02, payload 05)` survives. It licenses no write to site
+5 or to either of sites 3 and 4. The next question starts at offset 7.
+An input ending before `05` has an outstanding payload. The reader
+never substitutes `00` or `01` for the gap. The sparse rows remain
+`(0,35)` and `(1,14)`.
 
-Under the explicit assumption that this gap alone was substituted,
-forget just its proposed binding. The two legal interpretations are
+### Where an independent boundary matters
 
-| Gap | Reconstructed bytes |
-|---|---|
-| `00` | `35 14 00 05 00` |
-| `01` | `35 14 00 00 05` |
+Two staged octet sections of extents five and four admit both of these
+bodies. Bars and slashes are annotations outside the wire.
 
-The common result is stronger than an intact prefix. Sites 0 and 1
-receive `35` and `14`, site 2 inherits zero, and exactly one of sites
-3 and 4 receives `05` while the other inherits zero. The literal gap
-`02` survives. Both alternatives put the next question at the same
-byte offset. The reader can advance without choosing a replacement.
-One interval and one outstanding placement suffice here. No array of
-candidate files is needed.
+```text
+03 00 01 01 | 35 02 01 / 01 01    | aa
+03 02       | 01 01 35 / 02 01 01 | 01 aa
+```
 
-The same distinction applies to downstream consumers. A serial Engram
-can observe the actual `02`. A value count remains available. A key
-requiring the precise address of `05` has no established address.
-Omit just that lookup or use a coarser key whose arguments are known.
-A transport pause before the gap leaves a pending question. An
-inherited site requires no answer. The three situations differ.
+The change at offset 1 is legal. It forces the remaining support in
+the first section of the second line. The next section now starts two
+bytes earlier. There is no intrinsic section delimiter to recover by
+guessing. A valid changed claim has its ordinary meaning. For an
+impossible count, there may be no justified next section at all.
+An external frame boundary can still delimit that literal region.
 
-## What the inverse should preserve
+## The two inverses
 
-Let $E$ be the unchanged canonical writer, $R$ the proposed total
-reader, $W$ literal replay of its result, and $P$ the projection to a
-complete typed record when one exists. At a fixed declaration and prior,
-require
+For writer $E$, projection $P$ to a complete supported object and
+literal replay $W$, require
 
 $$
-P(R(E(x)))=x,\qquad W(R(s))=s.
+P(D(E(x)))=x,\qquad W(D(t))=t\quad(t\in V^*).
 $$
 
-The first law ranges over supported records. The second ranges over
-every input string, in its original alphabet. Byte replay preserves
-bytes. ID replay preserves the actual word boundaries. In a two-octet
-section, `[518]` and `[128, 1]` expand to the same two bytes in the
-[retied book](metadata-action-factorization.md#follow-three-physical-bytes).
-Only the first spelling is canonical. The second can convey both
-values without losing the fact that two actions were sampled.
-Use references into the original tape or retain exceptional material
-where reconstruction would otherwise lose it. A canonical stream owes
-no new transmitted markers.
+The second equation is action replay. In the
+[retied book](metadata-action-factorization.md#follow-three-physical-bytes)
+`[518]` and `[128, 1]` expand to the same two bytes. Only the first is
+the canonical spelling for that value section. Each must replay as
+itself. Re-encoding the projected bytes can replace the second spelling
+and therefore cannot implement replay. Strict canonical verification
+remains a separate operation.
 
-Requiring $E(P(R(s)))=s$ on **all** strings would force every string
-to be in the image of $E$. In the gap example there are 256 possible
-octets for two placements at a fixed boundary. Mapping all of them to
-one of those placements and forgetting the original octet loses the
-second inverse. A literal remainder preserves the distinction.
-
-## Totality and locality are separate promises
-
-* A read can always return committed facts, unresolved questions and
-  literal material in its enclosing scope. Splitting input across reads
-  must preserve that result. Forced omissions stay silent. An impossible
-  address must never cause a write outside the declared domain.
-* For a specified damage model, retain facts shared by every feasible
-  interpretation. Require a nonempty set of interpretations before using
-  this rule. A failed premise establishes no arbitrary facts. If none
-  survive, retain the affected bytes and already independent observations.
-  While the next field boundary is uncertain, consume new input as a
-  literal span until the reader has enough evidence to resume. This
-  always makes progress without guessing an extent or allocating its
-  alleged contents.
-* Resume a consumer when the surviving interpretations agree on the
-  cursor and the state it will need. A corrupt count can change the end
-  offset. A corrupt inherited header can affect a later closure even at
-  a known offset. Guaranteed recovery after either needs enough
-  independent framing and bindings to restart that consumer. Current
-  CL3 has no universal restart guarantee at each closure.
-* Completeness of an external JPEG or a runnable LLVM module is a
-  separate property of the physical projection. A sparse view can
-  survive without a usable external file.
-
-The [earlier full binary decision tree](metadata-access-relations.md#two-ordinary-next-token-presentations)
-shows how to make every next bit meaningful for a productive question.
-For the gap, one bit suffices. Using the other seven bits for later
-decisions changes the packing and has to respect disclosure cuts.
-Completeness of the bit code alone guarantees neither completion at
-every stopping point nor recovery of alignment after damage.
-
-Two useful precedents illustrate different goals. [Roslyn's syntax
-trees](https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-syntax#errors)
-retain source material through missing and skipped tokens.
-[SELFIES](https://arxiv.org/abs/1905.13741) designs an alphabet whose
-strings denote molecules under its rules. CCC can adopt lossless
-interpretation of arbitrary input while preserving the distinction
-between a useful partial observation and a valid external file.
+A sequence of fragments and their concatenation give the same
+observation under the same framing and prior. A read of a shorter
+prefix can leave outstanding questions. Additional bytes can settle
+them without rewriting committed bindings. A literal suffix has no
+unbounded continuation. Physical rendering, external syntax and
+executable semantics have separate domains. No extra markers are added
+to a canonical tape.
