@@ -178,7 +178,7 @@ struct Publication {
         }
         return count;
     }
-    U labelErrors=0,inverseErrors=0;
+    U labelErrors=0,inverseErrors=0,replayErrors=0;
     Publication(const Pieces& p,const Session& tx,const Checker& check,Checker::Data* metrics) {
         Spelling layout;
         layout.prepare<Id>(p,tx,{},false,1,0,tx.wire);
@@ -223,6 +223,19 @@ struct Publication {
         inverseErrors+=n+rx.read(bytes(raw).subspan(n))!=raw.size()-2 || !rx.ready();
         for (size_t j=0;j<tx.rows.size();++j)
             inverseErrors+=tx.rows[j]->entries!=rx.rows.at(j)->entries;
+        Session write(true,true);
+        write.fields=std::move(rx.fields);
+        write.run(write.envelope(true,false));
+        write.shape=std::move(rx.shape);
+        write.rows=std::move(rx.rows);
+        write.run(write.body());
+        // Decoded relations may have different internal storage.
+        // Reapply the ordinary writer at the same public boundary.
+        Spelling replay;
+        replay.prepare<Id>(p,write,{},false,1,0,write.wire);
+        if (replay.total!=ids.size()*sizeof(Id)) ++replayErrors;
+        else for (auto& job:replay.jobs)
+            replayErrors+=!job.same<Id>(reinterpret_cast<const char*>(ids.data()));
     }
 };
 
@@ -304,7 +317,7 @@ struct Change {
 struct Result {
     string role,status,detail;
     Checker::Data cost;
-    U inverse=0,controls=0;
+    U inverse=0,controls=0,replay=0;
     std::optional<Order> order;
     std::optional<Change> edit;
     Result(size_t n,string kind):role(kind),status("unobserved"),cost(n) {}
@@ -326,15 +339,22 @@ struct Result {
                 pairs(row.label,row.ordinal,row.kind,z.family,z.root,z.depth,z.section,z.sites,z.present,
                       z.before,z.value,z.support,z.aliases,z.leaks);
         } else for (int j=0;j<16;++j) data<<"\t-";
-        out(row.label,row.ordinal,row.kind,size,role,status,detail.empty()?"-":detail,data.str());
+        out(row.label,row.ordinal,row.kind,size,role,status,detail.empty()?"-":detail,data.str(),
+            order && edit?std::to_string(replay):"-");
     }
 };
 
 void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
     fs::create_directories(dir);
-    Table rows(dir/"sources.tsv","source\tordinal\tkind\tbytes\tpath\tstatus\tnote\tleaf_bytes\tleaf_ids\tcompound_types\tcompound_uses\tmatching_compounds\tcount_ties\tscore_matters\twidth_matters\tlocal_errors\tinverse_errors\troots\tprerequisites\tsections\tjoint_roots\tempty_sections\tsites\tpresent\tstage_errors\tliteral_errors\tassessed_sections\tvalue_edits\tplacement_edits\tprefix_pairs\tvalue_errors\tsupport_errors\tprefix_errors");
+    Table rows(dir/"sources.tsv","source\tordinal\tkind\tbytes\tpath\tstatus\tnote\tleaf_bytes\tleaf_ids\tcompound_types\tcompound_uses\tmatching_compounds\tcount_ties\tscore_matters\twidth_matters\tlocal_errors\tinverse_errors\troots\tprerequisites\tsections\tjoint_roots\tempty_sections\tsites\tpresent\tstage_errors\tliteral_errors\tassessed_sections\tvalue_edits\tplacement_edits\tprefix_pairs\tvalue_errors\tsupport_errors\tprefix_errors\treplay_errors");
     Table pairs(dir/"sections.tsv","source\tordinal\tkind\tfamily\troot\tdepth\tsection\tsites\toccupied\tprior_ids\tvalue\tplacement\tchanged_other_leaves\tprefix_errors");
     Table usage(dir/"vocabulary.tsv","source\tpath\toffered\tobserved\tused_literals\tused_compounds\tcompounds");
+    Table coverage(dir/"population.tsv","source\tordinal\tkind\tbytes\tsame_physical_as\tflat\tccc");
+    // Group by exact content only for the distinct-input denominator.
+    // Identical ranges may have different declarations and remain separate
+    // observations. Views refer to mapped immutable files throughout.
+    vector<std::shared_ptr<Mapping>> mappings;
+    std::map<Bytes,string> physical;
     Lexicon lex("mingram",vocab);
     Pieces p(lex.word,lex.logp,false);
     Checker checker(lex);
@@ -365,6 +385,7 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
         }
         ccc::Catalog catalog(ccc::FileSet{kind,index.string(),blob.string()});
         auto data=std::make_shared<Mapping>(blob);
+        mappings.push_back(data);
         vector<array<Result,2>> result(all.size(),{Result(p.size(),"flat"),Result(p.size(),"ccc")});
         distribute(all.size(),4,[&](size_t k) {
             for (auto& r:result[k]) {
@@ -384,6 +405,7 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
                         Publication pub(p,tx,checker,&r.cost);
                         r.inverse=pub.inverseErrors;
                         r.controls=pub.labelErrors;
+                        r.replay=pub.replayErrors;
                         r.edit.emplace(source.chart,tx,pub,checker,p);
                     }
                     r.status="observed";
@@ -392,6 +414,21 @@ void measure(const fs::path& root,const fs::path& vocab,const fs::path& dir) {
                 }
             }
         });
+        for (size_t k=0;k<all.size();++k) {
+            auto& m=all[k];
+            string prior="-";
+            U size=0;
+            if (k<catalog.items.size()) {
+                auto& member=catalog.items[k];
+                size=member.size;
+                if (member.offset<=data->data.size() && size<=data->data.size()-member.offset) {
+                    auto key=data->data.substr(member.offset,size);
+                    auto [first,fresh]=physical.emplace(key,m.label+"/"+std::to_string(m.ordinal));
+                    if (!fresh) prior=first->second;
+                }
+            }
+            coverage(m.label,m.ordinal,m.kind,size,prior,result[k][0].status,result[k][1].status);
+        }
         for (unsigned j=0;j<2;++j) {
             vector<bool> selected(p.size());
             U count=0;
