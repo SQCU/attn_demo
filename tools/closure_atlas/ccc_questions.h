@@ -93,6 +93,14 @@ struct Questions {
     enum Role {frame,fields,edits,xors,sections,sites,octets,ranks,total};
     Counts count[total];
     Bytes tape;
+    // Optional synchronous observer at the next required byte. Each
+    // value introduces a fresh site and resets the digit index.
+    struct Consumer {
+        virtual void before(U,Role,U,U,U)=0;
+    };
+    Consumer* consumer=nullptr;
+    U owner=gap,site=gap,digit=0,header_limit=0;
+    vector<enclosure::Stage> stages;
     U pos=0,boundary_errors=0,chart_errors=0;
     U declared=0,derived=0,axis_declared=0,axis_derived=0;
     U roots=0,num_stages=0;
@@ -100,6 +108,7 @@ struct Questions {
 
     void literal(Role r,uint8_t want) {
         auto& c=count[r];
+        if (consumer) consumer->before(pos,r,owner,site,digit++);
         ++c.octets;
         if (pos>=tape.size() || uint8_t(tape[pos])!=want) {
             if (!c.different++) c.first=pos;
@@ -163,29 +172,30 @@ struct Questions {
         } else for (auto e:std::get<enclosure::Indexed>(field).second->entries)
             f(e.site,uint8_t(e.value));
     }
-    void envelope(const Session& tx) {
+    void envelope(const enclosure::Fields& header) {
         // Standalone staged publication. Each initial field inherits
         // an ordinary empty string, so a nonzero tag alone selects it.
         literal(frame,'C');literal(frame,'L');literal(frame,3);literal(frame,2);
-        bounded(frame,4,UINT64_MAX,tx.fields.size());
+        bounded(frame,4,UINT64_MAX,header.size());
         enclosure::Index live;
-        for (U j=0;j<tx.fields.size();++j)
-            if (enclosure::extent(tx.fields[j])) live.push_back(j);
-        support(fields,0,tx.fields.size(),live.size(),[&](auto f){for (U j:live) f(j);});
+        for (U j=0;j<header.size();++j)
+            if (enclosure::extent(header[j])) live.push_back(j);
+        support(fields,0,header.size(),live.size(),[&](auto f){for (U j:live) f(j);});
         for (U j:live) {
-            auto& m=tx.fields[j];
+            auto& m=header[j];
             U tag=enclosure::extent(m),n=tag&~enclosure::indexed;
             bounded(fields,1,j<4?enclosure::indexed-1:UINT64_MAX,tag);
             U selected=0;
             exceptions(m,[&](U,uint8_t){++selected;});
             support(edits,0,n,selected,[&](auto f){exceptions(m,[&](U a,uint8_t){f(a);});});
         }
-        boundary_errors+=tx.meta_end!=pos;
-        for (U j:live) exceptions(tx.fields[j],[&](U,uint8_t x){literal(xors,x);});
+        header_limit=pos;
+        for (U j:live) exceptions(header[j],[&](U,uint8_t x){literal(xors,x);});
     }
     void values(const enclosure::List& row,U p,U m,unsigned mode) {
         if (mode==2) {
             for (auto e:row) {
+                site=e.site; digit=0;
                 if (!e.value || e.value>127 || e.value< -128) throw invalid_argument("bad octet");
                 ++count[octets].placed;
                 literal(octets,uint8_t(e.value));
@@ -195,6 +205,7 @@ struct Questions {
         // Count alternatives preceding v directly in the signed order.
         U size=p+m+(mode==1);
         for (auto e:row) {
+            site=e.site; digit=0;
             auto v=e.value;
             U x=v<0?U(0)-U(v):U(v),rank=0;
             if ((!v && mode!=1) || x>(v<0?m:p)) throw invalid_argument("bad scalar");
@@ -204,7 +215,7 @@ struct Questions {
             bounded(ranks,0,size-1,rank);
         }
     }
-    void body(const Shape& shape,const Session& tx,const Spelling& spelling) {
+    void body(const Shape& shape,const enclosure::Sections& rows) {
         U first=0;
         do {
             U end=first;
@@ -212,13 +223,13 @@ struct Questions {
             const U start=pos,n=end-first;
             if (n!=1) {
                 U used=0;
-                for (U i=first;i<end;++i) used+=!tx.rows.at(i)->entries.empty();
+                for (U i=first;i<end;++i) used+=!rows.at(i)->entries.empty();
                 support(sections,0,n,used,[&](auto f) {
-                    for (U i=first;i<end;++i) if (!tx.rows[i]->entries.empty()) f(i-first);
+                    for (U i=first;i<end;++i) if (!rows[i]->entries.empty()) f(i-first);
                 });
             }
             for (U i=first;i<end;++i) {
-                auto& row=tx.rows.at(i)->entries;
+                auto& row=rows.at(i)->entries;
                 if (n>1 && row.empty()) continue;
                 support(sites,n!=1,std::get<0>(shape[i]),row.size(),[&](auto f) {
                     for (auto e:row) f(e.site);
@@ -228,16 +239,19 @@ struct Questions {
             limits.emplace_back(shape.size(),pos);
             for (U i=first;i<end;++i) {
                 const auto& [capacity,p,m,kind,depth]=shape[i];
-                values(tx.rows.at(i)->entries,p,m,kind);
+                owner=i;
+                values(rows.at(i)->entries,p,m,kind);
                 limits.emplace_back(i,pos);
             }
-            boundary_errors+=num_stages>=tx.stages.size() ||
-                tx.stages[num_stages]!=enclosure::Stage{first,end,start,cut,pos};
+            stages.push_back({first,end,start,cut,pos});
             ++num_stages;
             first=end;
         } while (first<shape.size());
-        boundary_errors+=num_stages!=tx.stages.size();
         boundary_errors+=pos!=tape.size();
+    }
+    void compare(const Session& tx,const Shape& shape,const Spelling& spelling) {
+        boundary_errors+=tx.meta_end!=header_limit;
+        boundary_errors+=stages!=tx.stages;
         boundary_errors+=limits!=tx.published;
         // Each scored nonempty value interval is a single dictionary
         // problem. Only controls can be divided into jobs in this book.
@@ -271,8 +285,9 @@ struct Questions {
         for (U j=0;j<roots;++j)
             chart_errors+=descriptors(result.roots[j])!=descriptors(expected.roots.at(j));
         tape=expanded;
-        envelope(tx);
-        body(result.shape,tx,spelling);
+        envelope(tx.fields);
+        body(result.shape,tx.rows);
+        compare(tx,result.shape,spelling);
         tape={};
         return std::move(result.shape);
     }
