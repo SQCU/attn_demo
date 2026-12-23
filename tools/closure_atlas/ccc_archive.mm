@@ -224,6 +224,7 @@ struct Anchor {
     fs::path media;
     Bytes hash;
     U ordinal,w,h,frames;
+    U fps,denominator;
     double start;
 };
 struct Channel {
@@ -246,16 +247,19 @@ struct Channel {
         };
         add(data.part(0,data.size));
         bool av=name=="video",binary32=name=="f32le";
+        U audio_frames=0;
         if (av) {
             Map sound(base.string()+".s16");
-            if (data.size!=a.frames*a.w*a.h*3 || sound.size!=a.frames*2002*4)
-                throw std::invalid_argument("capture does not cover its declared polls");
+            if (data.size!=a.frames*a.w*a.h*3 || sound.size%4)
+                throw std::invalid_argument("partial RGB picture or stereo pair at "+base.string());
+            audio_frames=sound.size/4;
             add(sound.part(0,sound.size));
         }
         table<<a.ordinal<<'.'<<name<<'\t'<<begin<<'\t'<<raw.tellp()-begin<<'\t'<<id.finish()<<'\t'<<name;
-        if (av) table<<'\t'<<a.w<<'\t'<<a.h<<'\t'<<a.frames<<"\t24000\t1001\t2\t16\t48000";
-        else if (binary32) table<<"\t\t\t\t\t\t2\t32\t48000";
-        else table<<"\t\t\t\t\t\t\t\t";
+        if (av) table<<'\t'<<a.w<<'\t'<<a.h<<'\t'<<a.frames
+                     <<'\t'<<a.fps<<'\t'<<a.denominator<<"\t2\t16\t48000\t"<<audio_frames;
+        else if (binary32) table<<"\t\t\t\t\t\t2\t32\t48000\t"<<data.size/8;
+        else table<<"\t\t\t\t\t\t\t\t\t";
         table<<'\t'<<a.hash<<'\t'<<a.ordinal<<'\t'<<a.start<<'\n';
         if (!table || !raw) throw std::runtime_error("short publication");
         fs::remove(path);
@@ -284,20 +288,29 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
             NSNumber* t=p[@"decoded_pts_seconds"]?:p[@"requested_timestamp_seconds"];
             if (!t) throw std::invalid_argument("missing film timestamp");
             auto i=number(m[@"ordinal"]);
-            windows.push_back({file,hash,i,number(m[@"width"]),number(m[@"height"]),3+choose(20261222+i,5),t.doubleValue});
+            windows.push_back({file,hash,i,number(m[@"width"]),number(m[@"height"]),3+choose(20261222+i,5),0,0,t.doubleValue});
         }
         if (windows.size()==at) throw std::invalid_argument("no verified anchors in "+Bytes(file));
         sources<<text(data[@"dataset_identity"])<<'\t'<<chart<<'\t'<<hash<<'\t'<<media.size<<'\t'<<windows.size()-at<<'\n';
-        // Verify the capture clock once per work, independently of the
-        // raw byte count. All six measured works share this rational clock.
+        // The nominal picture clock and observed number of sound samples
+        // are independent. Never change one to force agreement with the other.
         auto info=out/(hash+".framecrc");
         files::command({ff,"-nostdin","-loglevel","error","-threads","2","-i",file,"-map","0:v:0",
                         "-frames:v","1","-fps_mode","passthrough","-f","framecrc",info.string()});
         std::ifstream meta(info);
         Bytes line;
-        bool native=false;
-        while (std::getline(meta,line)) native|=line=="#tb 0: 1001/24000";
-        if (!native) throw std::invalid_argument("expected 24000/1001 fps at source");
+        U num=0,den=0;
+        while (std::getline(meta,line)) if (line.starts_with("#tb 0: ")) {
+            auto tb=View(line).substr(7);
+            auto slash=tb.find('/');
+            den=natural(tb.substr(0,slash));
+            num=natural(tb.substr(slash+1));
+        }
+        if (!num || !den) throw std::invalid_argument("expected a rational video time base");
+        for (U i=at;i<windows.size();++i) {
+            windows[i].fps=num;
+            windows[i].denominator=den;
+        }
     }
     if (!sources.flush()) throw std::runtime_error("incomplete parent identity");
     std::vector<Channel> channels;
@@ -312,7 +325,7 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
             U i=first+local;
             auto& w=windows[i];
             auto base=file(i).string();
-            const auto duration=std::to_string(w.frames*1001./24000);
+            const auto duration=std::to_string(double(w.frames)*w.denominator/w.fps);
             files::command({ff,"-nostdin","-loglevel","error","-filter_threads","1","-threads","2",
                 "-ss",std::to_string(w.start),"-i",w.media.string(),
                 "-map","0:v:0","-map","0:a:0","-t","1.501500","-c:v","mpeg2video",
@@ -322,7 +335,7 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,std::span<cha
                 "-map","0:v:0","-frames:v","1","-c:v","mjpeg","-q:v","3","-threads:v","1",
                 "-pix_fmt","yuvj420p","-f","mjpeg",base+".jpeg",
                 "-map","0:v:0","-frames:v",std::to_string(w.frames),"-fps_mode","passthrough",
-                "-threads:v","1","-pix_fmt","rgb24","-f","rawvideo",base+".video",
+                "-enc_time_base:v","demux","-threads:v","1","-pix_fmt","rgb24","-f","rawvideo",base+".video",
                 "-map","0:a:0","-t",duration,"-ar","48000","-ac","2","-f","s16le",base+".s16",
                 "-map","0:a:0","-t","1.501500","-ar","48000","-ac","2","-f","wav",base+".wav",
                 "-map","0:a:0","-t","1.501500","-ar","48000","-ac","2","-f","f32le",base+".f32le"});

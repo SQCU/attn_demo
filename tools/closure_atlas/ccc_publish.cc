@@ -57,7 +57,7 @@ struct Pack {
             string part;
             while (getline(parts,part,',')) r.parts.push_back(part);
             offset+=r.size;
-            records.push_back(move(r));
+            records.push_back(std::move(r));
         });
         hashes.resize(records.size());
         chart_hashes.resize(records.size());
