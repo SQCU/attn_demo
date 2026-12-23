@@ -74,6 +74,72 @@ when the declaration needs that distinction. See [the sparse example](../cmux-as
 The byte `00` there spells the rank of **+1**. Dropping the site removes
 the entire value. Scanning for zero bytes would destroy information.
 
+### Who consumes the metadata?
+
+The format fixes the [questions and their continuations](metadata-bidirectional-ocaml.md#a-question-determines-its-answer-type).
+A declaration specializes those questions to a particular chart. A
+placement answer determines which value questions exist. Both are
+ordinary evidence on the tape. The reader can use an inherited answer
+even when that answer took no new ID.
+
+| Consumer | What it uses |
+|---|---|
+| [CL3 reader and writer](../src/data/enclosure_fields.h#L570-L599) | The chart orders stages. Counts, gaps and lengths assign values to addresses and determine when to advance. |
+| [MinGram within CCC](../src/data/piece_spelling.h) | CCC supplies each nonempty string of outstanding value bytes separately. MinGram sees bytes and the section boundary. Header and placement bytes stay literal. |
+| [Serial Engram](../src/data/ccc_neighborhood.h) | The actual suffix of IDs, including any explicit metadata in that suffix. |
+| [Enclosure and mixed Engrams](../src/data/ccc_contact.h) | A role, parent or branch recovered from the prefix, optionally combined with recent IDs. A key incorporating ID $t$ can serve the prediction after $t$. |
+| [Views, beams and replay](metadata-query-evidence.md#writing-both-support-and-values-from-the-same-view) | Which facts are available, which prerequisites have to accompany them, and where a projection must rewrite support. |
+| [Physical inverse](../src/data/enclosure_restore.h) | How to interpret a typed record as the requested bytes, including any inverse permutation. |
+| [Plain GPT and policy replay](metadata-token-policy-replay.md#three-distinct-equalities) | The prompt and actual ID history. Predict metadata alongside payload. Replay any restrictions that affected the behavior probabilities. |
+
+An [enclosure key](metadata-engram-neighborhoods.md) derived from the
+prefix adds no information conditional on that full prefix. It can
+recover a binding that has fallen outside the short serial suffix.
+
+Literal prefixes form a chain. In the [JPEG chart](../src/data/enclosure_declaration.h#L457-L459),
+the four cumulative DCT regions are $1\times1$, $2\times2$, $4\times4$ and
+$8\times8$ in each block. Under staged disclosure each completed stage
+exposes that view. A beam toward a specific function may need to select
+prerequisites and serialize them again.
+The [LLVM adapter](../tools/closure_atlas/llvm_bitcode_spans.cc)
+supplies lexical bitstream prerequisites. A call path requires a source
+that declares those edges. A partial view can be useful before a valid
+external file exists.
+
+### A wrong answer or a broken continuation?
+
+In the [five-site octet example](metadata-file-tokenizer.md#a-five-byte-llvm-span),
+after `03 00 01` the occupied sites so far are 0 and 1. Site 2 separates
+runs. Exactly one further site is owed. The next byte is a gap.
+
+| Next byte in hex | Effect with suffix `35 14 05` |
+|---|---|
+| `00` | Legal, reconstructs `35 14 00 05 00` |
+| `01` | Legal, reconstructs `35 14 00 00 05` |
+| `02` | Impossible, would address site 5 in a five-site span |
+
+All three are ordinary byte IDs. A pause before the gap leaves the
+question open. The validity of an external LLVM module is a separate
+question again.
+
+Let $p$ be the full-vocabulary next-ID distribution at that gap and
+$Z=p(0)+p(1)$. For a legal target $i$ with positive probability,
+
+$$
+-\log_2 p(i) = -\log_2 Z - \log_2\big(p(i)/Z\big).
+$$
+
+The first term prices how much probability the model put on legal
+placements. The second prices its choice between them. Full-vocabulary
+training includes both automatically. Renormalizing over the two legal
+IDs leaves only the second term. See [the earlier loss
+analysis](metadata-streaming-tokenization.md#training-and-decoding).
+
+A plain GPT can score the next ID after a malformed sequence inside its
+context window. A model that consults a live structural address needs a
+defined response when that address no longer exists, or its domain ends
+there. The strict CCC reader can reject a path independently of the GPT.
+
 ### Exactly what is equal
 
 Fix the version, prior, type, chart, header, release schedule and occupied

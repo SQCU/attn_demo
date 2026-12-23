@@ -465,3 +465,14 @@ only needs replay of the IDs actually supplied.
 22 December 2026, Pacific time · [Five-byte LLVM span, with exact CL3 bounds](metadata-file-tokenizer.md#a-five-byte-llvm-span)
 
 > " Finishing the second one transfers control to the next question, so a third value has no address in that section" be more fine-grained. are you saying that within a ccc-tokenizer bytestream, all chopping of hte ccc-tokenizer bytestream into other compressed vocabularies ignored, the *bytes* with which one would encode a llvm binary with only 5 bytes inside of one closure would only have a finite number of ccc-tokenizer bytes which are validly and semantically 'about' that specific closures' contents, once the ccc-tokenizer bytes describing the extent of that closure have been written?
+
+## Q48 · Who uses the metadata and what if a sample is malformed?
+
+22 December 2026, Pacific time · [Consumers](ccc-tokenizer.md#who-consumes-the-metadata) · [Three possible gap proposals](ccc-tokenizer.md#a-wrong-answer-or-a-broken-continuation)
+
+> okay. so the sparsity metadata do not require special extra magical features inside of the tokenizer, and mostly act like a meta-programmable term rewriting rule within the ccc-tokenizer bytestream which allow ccc-tokenizer bytestreams to describe things like compressed depth-first or breadth-first truncated views of topologically structured data, e.g. the first 'k' feature scales of jpeg coefficeints for a jpeg image, or the first 'k' closure depths of a llvm bytecode that 'move towards' a specific function of interest from the root closure of the bytecode structure. this metadata si relevant to *what* consumers? engrams? subtokenizers like ccctokenizer(mingram())? anything else?
+>
+> "There is no possible eighth byte belonging to this closure's local body under that particular prefix. No explicit terminator is necessary.
+>
+> The next byte belongs to the next outstanding question of the enclosing grammar, if one exists."
+> put another way, a gpt that emits rogue tokens every once in a while will emit topological documents which are mangled instead of unparseable or result in invalid tokenizer states, just like how a gpt that emits json can output unparseable schema with typos or syntax errors, which doesn't change anything about the gpt's formal correctness as an autoregressive posterior function?

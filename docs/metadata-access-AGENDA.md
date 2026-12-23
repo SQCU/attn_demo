@@ -10,6 +10,10 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q48 · Metadata consumers](ccc-tokenizer.md#who-consumes-the-metadata)
+traces two valid placements and one impossible gap through the same
+next-ID distribution.
+
 [Q47 · Five source octets](metadata-file-tokenizer.md#a-five-byte-llvm-span)
 derives the exact CL3 body lengths before dictionary tokenization.
 
