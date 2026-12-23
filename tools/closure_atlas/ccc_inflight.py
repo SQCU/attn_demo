@@ -42,7 +42,7 @@ def recover(codec, item, physical):
         codec.pack_into(item.record,fragments.append)
     ids = b"".join(fragments)
     packed = codec.device.packing if codec.device else (0,0,0,0)
-    original = codec.detokenize(memoryview(ids).cast("I"))
+    original = codec.detokenize(memoryview(ids).cast("I")).render()
     blocks = codec.device.last if codec.device else {}
     return (digest(item.source),digest(original),digest(item.ids),digest(ids),
             len(fragments[0]),len(fragments[0])==item.record.header_end and
@@ -69,7 +69,7 @@ def run(codec,item,stage):
         case "unpack":
             result = codec.unpack(item.ids)
         case "detokenize":
-            result = codec.detokenize(item.ids)
+            result = codec.detokenize(item.ids).render()
     stop = now()
     return begin,first or stop,stop,int(codec.device is not None)
 

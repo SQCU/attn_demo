@@ -70,7 +70,7 @@ def observe(table,models,path,kind,families):
             c1,r1,_,_ = spelling(codec,after,j,stage.start)
             c2,r2,_,_ = spelling(codec,missing,j,stage.start)
             table.writerow((path.name,family,j,site,value,codec.leaf.method,
-                            int(raw!=source),int(parsed==modified),int(codec.detokenize(alt)==raw),
+                            int(raw!=source),int(parsed==modified),int(codec.detokenize(alt).render()==raw),
                             int(controls==c1),int(controls!=c2),int(rest==r1==r2),
                             start,int(ids[:start]==alt[:start]),pre,int(ids[:pre]==drop[:pre]),
                             len(original.payload[j]),len(codec.decode(drop).payload[j]),

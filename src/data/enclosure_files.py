@@ -233,15 +233,3 @@ def video_fields(doc,positions=None):
     info = Video.read(doc.layout)
     data = Transfer(doc.plan,doc.payload)
     return info.synthesize(data,positions),info.audio(doc.fields).synthesize(data)
-
-
-def tokenize(data,kind,*,leaf=None,disclosure="staged",**parameters):
-    """Write one CCC record. Without a leaf dictionary this is exactly CL3."""
-    from .ccc import CCC
-    return CCC(leaf).tokenize(data,kind,disclosure=disclosure,**parameters)
-
-
-def detokenize(data,*,leaf=None,spans=False):
-    """The legacy spans flag is only necessary for untagged span records."""
-    from .ccc import CCC
-    return CCC(leaf).detokenize(data,spans=spans)

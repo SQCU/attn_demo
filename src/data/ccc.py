@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from .enclosure import ReleaseReader, ReleaseWriter, file_reader
 from .reference_tokenizers import LeafTokenizer
+from .enclosure_order import native
 
 
 class LeafSpan(NamedTuple):
@@ -185,6 +186,77 @@ class _ChannelPool(ThreadPoolExecutor):
         active = [self.submit(drain) for _ in range(min(self._channels,len(ready)))]
         for task in as_completed(active):
             task.result()
+
+
+class Observation:
+    """Typed CCC output. Materialize source bytes only on a caller's request."""
+    __slots__ = ("_read","_tape")
+
+    def __init__(self, read, tape=None):
+        self._read = read
+        self._tape = tape
+
+    @property
+    def records(self):
+        return self._read.records
+
+    @property
+    def pending(self):
+        return self._read.pending
+
+    @property
+    def tail(self):
+        return self._read.tail
+
+    @property
+    def closed(self):
+        return self._read.closed
+
+    @property
+    def wire(self):
+        return self._read.wire
+
+    def replay(self):
+        return self.wire if self._tape is None else self._tape
+
+    def outer(self, limit=64<<20):
+        """Materialize a byte source plus surviving closures, or None for a different basis."""
+        return self._read.outer(limit)
+
+    def project(self, index=0, *, max_rows=1<<20):
+        """Expand a complete supported record to the existing sparse Description."""
+        from .enclosure import Description
+        from .enclosure_schema import read_fields
+        item = self.records[index]
+        rows = item.project_rows(max_rows)
+        *facts,part = read_fields(item.fields)
+        return Description(*facts,tuple(rows),part,"staged" if item.staged else "whole")
+
+    def render(self, *, spans=False, limit=64<<20):
+        """Explicit physical projection. A file renderer can require complete data."""
+        outer = self.outer(limit)
+        if outer is not None:
+            return outer.data
+        if len(self.records)!=1 or self.tail:
+            raise ValueError("select a physical record before rendering")
+        doc = self.project()
+        if spans:
+            from .enclosure_frames import restore_spans
+            return restore_spans(doc)
+        return doc.render()
+
+
+class Detokenizer:
+    """Incremental CCC byte input. Feed boundaries have no grammatical meaning."""
+    def __init__(self, *, credit=64<<20):
+        self._reader = native().Detokenizer(credit)
+
+    def feed(self, raw):
+        self._reader.feed(raw)
+        return self
+
+    def finish(self):
+        return Observation(self._reader.finish())
 
 
 class CCC:
@@ -439,11 +511,17 @@ class CCC:
         # wire. In every other case verify against the existing byte buffer.
         return self._read(ids,prior,self.leaf.marked).complete()
 
-    def tokenize(self,data,kind,*,disclosure="staged",on_header=None,**options):
+    def tokenize(self,data,kind="bytes",*,disclosure="staged",on_header=None,**options):
         """Return one contiguous tape. on_header receives its early prefix, if requested."""
+        if (self.leaf.method=="literal" and kind=="bytes" and disclosure=="staged"
+                and on_header is None and not options and self.device is None):
+            return native().tokenize(data)
         return self.pack(self._acquire(data,kind,disclosure,on_header,options))
 
-    def detokenize(self,ids,*,spans=False):
-        from .enclosure_frames import restore_spans
-        doc = self.decode(ids)
-        return restore_spans(doc) if spans else doc.render()
+    def detokenize(self,ids,*,credit=64<<20):
+        """Read every finite CCC byte string. Strict spelling checks remain in decode()."""
+        if self.leaf.method=="literal":
+            return Observation(native().detokenize(self.expand(ids),credit))
+        ids = _ids(ids)
+        tape = memoryview(ids.tobytes()).cast(ids.format)
+        return Observation(native().detokenize(self.expand(tape),credit,self.leaf.marked),tape)

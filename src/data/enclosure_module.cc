@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 #include <cstring>
 #include "ccc_tokenizer.h"
+#include "land_markers.h"
 #include "enclosure_plane.h"
 #include "enclosure_octets.h"
 #include "enclosure_neighborhoods.h"
@@ -283,12 +284,32 @@ PYBIND11_MODULE(_enclosure, m) {
     {Unlock unlock;raw=tokenize(View(reinterpret_cast<const char*>(src.data()),src.size()));}
     return py::bytes(raw);
   });
-  m.def("detokenize",[](py::buffer data,U credit){
+  m.def("detokenize",[](py::buffer data,U credit,bool marked){
     auto b=data.request();
     auto wire=view<uint8_t>(b);
     Unlock unlock;
-    return detokenize(View(reinterpret_cast<const char*>(wire.data()),wire.size()),credit);
-  },py::arg("wire"),py::arg("credit")=Detokenizer::default_credit);
+    View src(reinterpret_cast<const char*>(wire.data()),wire.size());
+    if (!marked) return detokenize(src,credit);
+    Detokenizer reader(credit);
+    while (!src.empty()) {
+      src.remove_prefix(reader.feed(src,true));
+      if (src.empty()) break;
+      const auto count=reader.text_count();
+      if (!count) break;
+      land::Unmarker text(*count);
+      size_t used=0;
+      try {used=text.read(src,0);} catch (const invalid_argument&) {break;}
+      if (!text.done) break;
+      reader.feed(text.out);
+      src.remove_prefix(used);
+    }
+    auto out=std::move(reader).finish();
+    if (!src.empty()) {
+      out.exterior=out.wire.size();
+      out.wire.append(src);
+    }
+    return out;
+  },py::arg("wire"),py::arg("credit")=Detokenizer::default_credit,py::arg("marked")=false);
 
   py::class_<Collector>(m,"Collector")
     .def(py::init<>())

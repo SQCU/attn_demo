@@ -30,7 +30,7 @@ def main():
                 (out/name).write_bytes(code)
                 observe(table,models,name,kind,code)
                 literal = CCC()
-                loaded = literal.detokenize(literal.tokenize(code,kind))
+                loaded = literal.detokenize(literal.tokenize(code,kind)).render()
                 count = len(program.rows)
                 stride = count*FRAME.size+STATE.size
                 history = capture(kind,loaded,stride*program.ticks)

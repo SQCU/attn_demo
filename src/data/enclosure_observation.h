@@ -131,22 +131,44 @@ public:
     Detokenizer(const Detokenizer&)=delete;
     Detokenizer& operator=(const Detokenizer&)=delete;
 
-    void feed(View input) {
-        U offset=result.wire.size();
-        result.wire.append(input);
-        auto bytes=octet_view(result.wire);
-        while (offset<bytes.size() && result.exterior==Cursor::none) {
+    // An optional string adapter may suspend immediately before a marked
+    // text leaf. Its decoded bytes re-enter the identical byte cursor.
+    std::optional<U> text_count() const {
+        if (!current || !declaration || View(current->scope)!="value") return {};
+        U j=current->owner;
+        auto& root=declaration->chart.roots[declaration->section(j).root];
+        if (root.family!="text" || root.encoding!="octet" || current->masks[j].unbound) return {};
+        return current->masks[j].size;
+    }
+    U feed(View input,bool stop_at_text=false) {
+        const U start=result.wire.size(),end=start+input.size();
+        U offset=start;
+        auto bytes=octet_view(input);
+        while (offset<end && result.exterior==Cursor::none) {
             if (!current) begin(offset);
             auto& io=*current;
             try {
-                io.read(bytes.subspan(offset));
+                U target=Cursor::none;
+                if (stop_at_text && declaration) {
+                    for (U j=io.complete_sections;j<io.shape.size();++j) {
+                        auto& root=declaration->chart.roots[declaration->section(j).root];
+                        if (root.family=="text" && root.encoding=="octet" && !io.masks[j].unbound) {
+                            target=j;
+                            break;
+                        }
+                    }
+                }
+                io.read_until(bytes.subspan(offset-start),target);
                 offset=effects.origin+io.octets;
-                if (!io.ready()) return;
+                if (!io.ready()) {
+                    if (offset==end || text_count()) break;
+                    continue;
+                }
                 if (io.closed) {
                     result.closed=true;
                     result.exterior=offset;
                     current.reset();
-                    return;
+                    break;
                 }
                 if (!declaration) {
                     header();
@@ -168,6 +190,9 @@ public:
                 fall("reference");
             }
         }
+        if (result.exterior!=Cursor::none) offset=end;
+        result.wire.append(input.substr(0,offset-start));
+        return offset-start;
     }
 
     Observation finish() && {
@@ -181,7 +206,9 @@ public:
             result.pending=LiteralTerm{"stream",n?"publication":"signature",
                                        Cursor::none,Cursor::none,n,n};
         }
-        return std::move(result);
+        prior=Cursor::none;
+        schedule=Publications{};
+        return std::exchange(result,Observation{});
     }
 };
 

@@ -19,7 +19,7 @@ def handoff(codec,source,kind,options):
     packed = b"".join(chunk for _,chunk,_ in chunks)
     ids = memoryview(packed).cast(memoryview(header).format)
     inverse = now()
-    data = codec.detokenize(ids)
+    data = codec.detokenize(ids).render()
     end = now()
     # Leave validation and digest work outside the transfer intervals.
     machine = codec.device.packing if codec.device else (0,0,0,0)

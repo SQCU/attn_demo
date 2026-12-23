@@ -24,7 +24,7 @@ def span_source(path,labels,kind):
 
 def observe(ledger,key,kind,raw,wire,spans=False):
     doc = decode_tokens(wire)
-    restored = detokenize(wire,spans=spans)
+    restored = detokenize(wire).render(spans=spans)
     # Exercise transport on the same public bytes with no retained input tape.
     rx = file_reader(retain=False)
     data = memoryview(wire)

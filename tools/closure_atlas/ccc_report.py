@@ -59,7 +59,7 @@ def observe(table,models,name,kind,data,*,spans=None,save=None,**options):
     for codec in models:
         ids = codec.pack(record)
         n,controls,values,errors = spellings(codec,record,ids)
-        restored = codec.detokenize(ids)
+        restored = codec.detokenize(ids).render()
         again = codec.tokenize(restored,kind,spans=spans,**options)
         if save:
             (save/f"{name}.{codec.leaf.method}").write_bytes(restored)
