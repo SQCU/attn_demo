@@ -373,3 +373,11 @@ measurements and conditional results independently.
 > what correctness and coverage means seem to have escaped any relationship to the tokenizer analysis and definitions which were always there to support these subgoals 1->3; it's not clear this session 'remembers' these subgoals 1->3 either
 >
 > it is not clear to me that what is being 'tested' has any comprehension of or grounding towards tehse 3 properties. which, weirdly are extremely programmatic and form litearl property based tests or e2e test.
+
+## Q42 · Can every canonical continuation survive incremental filtering?
+
+22 December 2026, Pacific time · [Exact admission and token replay](metadata-canonical-actions.md)
+
+> noncanonical? as in they don't have a consistent or unique ordering?
+>
+> " The outstanding question is whether we can exclude such alternative spellings incrementally while preserving every canonical continuation." well, can we? what are the issues taht appear in this sort of situation? Tokens in <-> tokens out retokenization problems, and what would those problems be? what is the formal constraint posed by the second of the two inverse properties? is ti a hard constraint given al lof the other formal constraints and formal degrees of freedom available for ccc-tokenizers?

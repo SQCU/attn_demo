@@ -44,6 +44,23 @@ end Inverses
 
 variable {V : Nat} {S : Type} {t : Bellman V}
 
+/-- Any aligned run in a minimum-count path is itself minimum-count.
+In particular, an available pair rules out its two adjacent atoms at
+every location in the same leaf, regardless of scores or future bytes. -/
+theorem Bellman.local_minimum (b : Bellman V) (x : Octets)
+    (left run right replacement : List (Fin V))
+    (cut : b.path x = left ++ run ++ right)
+    (same : replacement.flatMap b.text = run.flatMap b.text) :
+    run.length ≤ replacement.length := by
+  have e := b.expansion x
+  rw [cut] at e
+  have bytes : (left ++ replacement ++ right).flatMap b.text = x := by
+    simpa only [List.flatMap_append,same] using e
+  have le := b.shortest (left ++ replacement ++ right)
+  rw [bytes,cut] at le
+  simp only [List.length_append] at le
+  omega
+
 /-- The summary of y must suffice to prepend a piece and decide if
 that piece wins at the new start. Rounding and tie rules belong to
 the writer. This interface never reorders a score reduction. -/

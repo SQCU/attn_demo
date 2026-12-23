@@ -284,6 +284,12 @@ the grammar must also express valid marker placement, unescaping and
 the required count of unmarked bytes. Invertibility of a completed
 marker string alone is insufficient.
 
+The [suffix proof](../formal/closure/Canonical.lean) specializes this
+argument to unmarked dictionaries using the Bellman writer. The
+[worked example and state bound](metadata-canonical-actions.md) give
+the precise two-octet choices and distinguish one binary64 suffix
+summary from the set needed in forward generation.
+
 A finite horizon makes this a construction, with potentially enormous
 sets. An unbounded real score does not promise a small finite automaton.
 The construction distinguishes an exact specification from an economical

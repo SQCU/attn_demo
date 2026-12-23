@@ -10,6 +10,11 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q42 · Which token paths must a sampler admit?](metadata-canonical-actions.md)
+uses the 513 alternate spellings to derive the exact live set. The
+[Lean argument](../formal/closure/Canonical.lean) separates the two
+inverses, prefix viability and legal closure for a scored suffix writer.
+
 [Q41 · Three tokenizer properties](metadata-access-SPEC.md#q41--three-tokenizer-properties)
 asks whether a file survives, which metadata and values disappear before
 dictionary spelling, and whether the prefix alone supplies the state used

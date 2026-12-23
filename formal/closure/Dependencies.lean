@@ -166,6 +166,7 @@ open Closure
 #print axioms ID.normalize_twice
 #print axioms ID.fixed_iff
 #print axioms ID.admission_iff
+#print axioms ID.Bellman.local_minimum
 #print axioms ID.Bellman.head_step
 #print axioms ID.RightState.split
 #print axioms ID.RightState.live_iff

@@ -186,7 +186,8 @@ exposes literal choices. For an announced unmarked value section,
 only choices with an admissible completion. Connecting a literal verifier
 to an unconstrained dictionary sampler would still admit dead prefixes.
 The scored and marked dictionaries currently check complete spellings.
-See [token-in, token-out](metadata-token-policy-replay.md) for the
+See [canonical generation](metadata-canonical-actions.md) for the
+exact residual predicate and [token-in, token-out](metadata-token-policy-replay.md) for the
 consequence at an actor/environment handoff and the distinction between
 a token path's likelihood and a decoded answer's likelihood.
 

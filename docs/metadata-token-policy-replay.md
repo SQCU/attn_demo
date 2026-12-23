@@ -7,6 +7,9 @@ decoded observation. Give the trainer the sampled IDs at the histories
 that produced them. Append a new external observation under the committed
 reader state. Do not regenerate the actor's past from the observation.
 
+[Exact admission for a scored leaf](metadata-canonical-actions.md)
+derives the language imposed by the second inverse and works through
+the 513 alternative two-byte spellings in the published book.
 [The dictionary derivation](metadata-dictionary-actions.md) constructs
 the live set below and gives a finite-state specialization for PathPiece-L.
 
