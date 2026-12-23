@@ -33,4 +33,7 @@ Observations
 'Closure.Observation.paths_iff' depends on axioms: [propext]
 'Closure.Observation.terminals_iff' depends on axioms: [propext]
 'Closure.Observation.sample_subset' does not depend on any axioms
+'Closure.Observation.residue_lt' depends on axioms: [propext, Quot.sound]
+'Closure.Observation.residual_interval' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Closure.Observation.implied_tail_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
 ObservationDependencies

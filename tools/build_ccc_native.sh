@@ -27,6 +27,11 @@ link_reader() {
         -framework Metal -framework Foundation -lz -o "$out/$program"
 }
 "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -c "$root/src/data/ccc_codec.cc" -o "$out/ccc_codec.o"
+if [ "${2:-}" = --laws ] || [ "${3:-}" = --laws ]; then
+    link_reader ccc_laws -ffp-contract=off
+    link_reader ccc_storage -ffp-contract=off
+    exit 0
+fi
 if [ "${2:-}" = --fabric ] || [ "${3:-}" = --fabric ]; then
     lib=${MESH_CLIENT_ROOT:-"$HOME/mesh"}/rdma
     "${CXX:-c++}" -O3 -std=c++20 $CCC_CPU_FLAGS -DNDEBUG -I"$lib" -fobjc-arc \

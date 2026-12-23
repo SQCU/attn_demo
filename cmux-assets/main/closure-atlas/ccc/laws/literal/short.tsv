@@ -1,0 +1,8 @@
+width	occupancy	physical_cases	observed	unavailable	wrong_inverse	occupied	placement_ids	value_ids	wrong_support	wrong_values	wrong_scope	compounds	equal_expansion_aliases	pushed_before_close	accepted_after_close	first_alias	reason
+0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	-	-
+1	0	1	1	0	0	0	1	0	0	0	0	0	0	0	0	-	-
+1	1	255	255	0	0	255	255	255	0	0	0	0	0	0	0	-	-
+2	0	1	1	0	0	0	1	0	0	0	0	0	0	0	0	-	-
+2	1	255	255	0	0	255	510	255	0	0	0	0	0	0	0	-	-
+2	2	255	255	0	0	255	510	255	0	0	0	0	0	0	0	-	-
+2	3	65025	65025	0	0	130050	65025	130050	0	0	0	0	0	0	0	-	-
