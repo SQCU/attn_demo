@@ -1,0 +1,366 @@
+// Finite publications with known domains. Rank all partitions of each
+// value string independently of the writer and the forward recognizer.
+#include "ccc_files.h"
+#include "ccc_releases.h"
+#include "enclosure_restore.h"
+#include "ccc_observations.h"
+
+namespace retie {
+using namespace ccc;
+using observations::Table;
+using observations::show;
+using std::string;
+namespace fs=std::filesystem;
+
+struct Book {
+    Codec scored,last;
+    std::map<View,Word> lookup;
+    Book(const fs::path& a,const fs::path& b):scored(a),last(b) {
+        for (U i=0;i<scored.size();++i) lookup.emplace(scored.word(i),Word(i));
+    }
+    bool better(const Words& a,const Words& b) const {
+        if (a.size()!=b.size()) return a.size()<b.size();
+        auto longer=[&](Word x,Word y){return scored.word(x).size()>scored.word(y).size();};
+        return std::lexicographical_compare(a.rbegin(),a.rend(),b.rbegin(),b.rend(),longer);
+    }
+    std::vector<Words> partitions(View s) const {
+        if (s.empty()) return {Words{}};
+        std::vector<Words> paths;
+        for (size_t cuts=0;cuts<(size_t(1)<<(s.size()-1));++cuts) {
+            Words path;
+            size_t start=0;
+            for (size_t i=1;i<=s.size();++i) {
+                if (i<s.size() && !(cuts&(size_t(1)<<(i-1)))) continue;
+                auto k=lookup.find(s.substr(start,i-start));
+                if (k==lookup.end()) break;
+                path.push_back(k->second);
+                start=i;
+            }
+            if (start==s.size()) paths.emplace_back(std::move(path));
+        }
+        std::sort(paths.begin(),paths.end(),[&](auto& a,auto& b){return better(a,b);});
+        return paths;
+    }
+};
+
+bool has(std::span<const U> row,Word id) {
+    return id/64<row.size() && ((row[id/64]>>(id%64))&1);
+}
+
+struct Node {
+    std::set<Word> next;
+    std::optional<U> source;
+};
+
+struct Domain {
+    string name;
+    U count,radix;
+    bool octets=false,observed=false;
+    U size() const {
+        U n=1;
+        for (U i=0;i<count;++i) n*=radix;
+        return n;
+    }
+    // Nonzero octets, positive signed ranks, or observed {0,1}.
+    // Up to 257 ranks, the high quotient is forced except for the
+    // residue shared by ranks 128 and 256 in the 257-way case.
+    Parsed source(U index,string& leaf) const {
+        auto r=std::make_shared<enclosure::Relation>();
+        for (U i=0;i<count;++i,index/=radix) {
+            U k=index%radix;
+            if (octets) leaf+=char(k+1);
+            else if (radix>1) {
+                leaf+=char(k<128?k:128+(k%128));
+                if (radix==257 && (k==128 || k==256)) leaf+=char(k/128);
+            }
+            r->entries.emplace_back(i,enclosure::I(k+!observed));
+        }
+        if (octets) {
+            Member member;
+            member.source_kind="bytes";member.size=count;
+            return member.parse(leaf,{});
+        }
+        Product p{"rank",{enclosure::Axis::fixed("site",count)},1,{"answer"},radix-observed};
+        if (observed) p.encoding="observed";
+        Parsed d("relation",{},{p});
+        d.assign(0,r);
+        return d;
+    }
+};
+
+struct Metrics {
+    U tilings=0,ties=0,changed=0,scored_ids=0,last_ids=0,wrong_count=0,wrong_winner=0;
+    U wrong_placement=0,collisions=0,rows=0,legal=0,missing=0,extra=0,stops=0,wrong_end=0;
+    U wrong_source=0,wrong_replay=0,longer=0,equal=0,bad_push=0,bad_feed=0,bad_resume=0;
+    U unreadable=0;
+    string reason;
+};
+
+struct Family {
+    const Book& book;
+    Domain domain;
+    Words head;
+    std::map<Words,Node> reference;
+    std::vector<Words> aliases;
+    Metrics m;
+    void enter(U x) {
+        string leaf;
+        auto doc=domain.source(x,leaf);
+        auto all=book.partitions(leaf);
+        const auto& winner=all.at(0);
+        m.tilings+=all.size();
+        m.ties+=all.size()>1 && all[1].size()==winner.size();
+        Accounting sa,la;
+        auto a=book.scored.encode(doc,&sa),b=book.last.encode(doc,&la);
+        auto i=sa.layers.at(0).values,j=la.layers.at(0).values;
+        if (!x) head.assign(a.ids.begin(),a.ids.begin()+i);
+        m.wrong_placement+=!std::equal(head.begin(),head.end(),a.ids.begin(),a.ids.begin()+i)
+                         || !std::equal(head.begin(),head.end(),b.ids.begin(),b.ids.begin()+j);
+        m.changed+=a.ids!=b.ids;
+        m.scored_ids+=a.ids.size()-i;
+        m.last_ids+=b.ids.size()-j;
+        m.wrong_count+=a.ids.size()-i!=winner.size() || b.ids.size()-j!=winner.size();
+        m.wrong_winner+=!std::equal(winner.begin(),winner.end(),b.ids.begin()+j,b.ids.end())
+                     || book.scored.expand(Ids(a.ids).subspan(i))!=leaf;
+        Words prefix;
+        for (auto id:winner) {
+            reference[prefix].next.insert(id);
+            prefix.push_back(id);
+        }
+        auto& stop=reference[prefix].source;
+        m.collisions+=stop.has_value();
+        stop=x;
+        for (size_t i=1;i<all.size();++i) {
+            if (all[i].size()==winner.size()) ++m.equal; else ++m.longer;
+            aliases.emplace_back(std::move(all[i]));
+        }
+    }
+
+    // Each row is obtained by replaying just that prefix. Its expected
+    // support is the union over *all* independent completing witnesses.
+    void observe(const Words& path,const Node& expected) {
+        Receiver rx(book.last);
+        rx.feed(head);
+        for (auto id:path) rx.push(id);
+        auto row=rx.value_choices();
+        m.wrong_end+=rx.done()!=expected.source.has_value();
+        if (!expected.next.empty() || !row.empty()) {
+            ++m.rows;
+            for (U k=0;k<book.last.size();++k) {
+                bool ok=expected.next.contains(Word(k)),live=has(row,Word(k));
+                m.legal+=ok;
+                m.missing+=ok && !live;
+                m.extra+=!ok && live;
+            }
+        }
+        if (expected.source && rx.done()) {
+            ++m.stops;
+            string leaf;
+            auto doc=domain.source(*expected.source,leaf);
+            auto got=rx.finish();
+            m.wrong_source+=doc.fields!=got.fields || doc.column(0)->entries!=got.column(0)->entries ||
+                            (domain.octets && enclosure::restore_source(got)!=leaf);
+            auto tape=book.last.encode(got);
+            m.wrong_replay+=tape.ids.size()!=head.size()+path.size() ||
+                !std::equal(head.begin(),head.end(),tape.ids.begin()) ||
+                !std::equal(path.begin(),path.end(),tape.ids.begin()+head.size());
+        }
+    }
+
+    // Locate the first impossible ID from the independent tree. Try it
+    // through both receiver entry points, then take a valid continuation
+    // from that very receiver, without a restart or a prefix rewrite.
+    void alternative(const Words& path,bool batch) {
+        Words prefix;
+        for (auto k:path) {
+            if (!reference.at(prefix).next.contains(k)) break;
+            prefix.push_back(k);
+        }
+        Receiver rx(book.last);
+        rx.feed(head);
+        bool rejected=false;
+        try {
+            if (batch) rx.feed(path);
+            else for (Word k:path) rx.push(k);
+        } catch (const std::invalid_argument&) {rejected=true;}
+        auto& failures=batch?m.bad_feed:m.bad_push;
+        if (!rejected || rx.bytes()!=head.size()+book.last.expand(prefix).size()) {
+            ++failures;
+            return;
+        }
+        try {
+            while (!reference.at(prefix).source) {
+                Word k=*reference.at(prefix).next.begin();
+                if (!has(rx.value_choices(),k)) {++m.bad_resume;return;}
+                rx.push(k);
+                prefix.push_back(k);
+            }
+            auto got=rx.finish();
+            string leaf;
+            auto doc=domain.source(*reference.at(prefix).source,leaf);
+            m.bad_resume+=got.column(0)->entries!=doc.column(0)->entries;
+        } catch (const std::exception&) {++m.bad_resume;}
+    }
+    void measure(Table& cases,Table& live) {
+        for (U x=0;x<domain.size();++x) enter(x);
+        for (auto& [p,node]:reference) {
+            try {observe(p,node);}
+            catch (const std::exception& e) {++m.unreadable;if (m.reason.empty()) m.reason=e.what();}
+        }
+        for (auto& p:aliases) {
+            alternative(p,false);
+            alternative(p,true);
+        }
+        auto& n=reference.at({});
+        cases(domain.name,domain.size(),m.tilings,m.ties,m.changed,m.scored_ids,m.last_ids,
+              m.wrong_count,m.wrong_winner,m.wrong_placement,m.collisions,m.stops,
+              m.wrong_source,m.wrong_replay,m.unreadable,m.reason.empty()?"-":m.reason);
+        live(domain.name,book.last.size(),n.next.size(),m.rows,m.rows*book.last.size(),m.legal,
+             m.missing,m.extra,m.wrong_end,m.longer,m.equal,m.bad_push,m.bad_feed,m.bad_resume);
+    }
+};
+
+// A tiny adversarial dictionary from the earlier finite atlas. Every
+// adjacent binary pair is a word. A locally winning literal can leave
+// no way to finish a field with an even number of outstanding values.
+void pairs(const fs::path& path,uint8_t method) {
+    observations::Lexicon lex("pairs",{});
+    std::ofstream file(path,std::ios::binary);
+    file.exceptions(std::ios::badbit|std::ios::failbit);
+    auto emit=[&](auto x){file.write(reinterpret_cast<const char*>(&x),sizeof(x));};
+    file.write("CCV1",4);
+    emit(method);
+    emit(uint32_t(lex.word.size()));
+    for (auto& w:lex.word) {
+        emit(uint32_t(w.size()));emit(0.0);
+        file.write(w.data(),w.size());
+    }
+}
+
+void populations(const Book& book,const fs::path& out) {
+    Table cases(out/"partitions.tsv","domain\tanswers\ttilings\tmultiple_minima\tchanged_paths\tscored_value_ids\tlast_value_ids\tnonminimal\twrong_tiling\twrong_controls\tcollisions\tcompleted\twrong_source\twrong_retoked\tunreadable\treason");
+    Table live(out/"actions.tsv","domain\tvocabulary\tinitial_choices\topen_prefixes\tcandidate_ids\tlive_ids\tmissing\textra\twrong_stop\tlonger_aliases\ttied_aliases\twrong_push\twrong_feed\twrong_resume");
+    for (auto domain:{Domain{"octets",2,255,true},Domain{"rank47",3,47},Domain{"rank11",4,11},
+                      Domain{"rank257",2,257},Domain{"forced",4,1}})
+        Family{book,domain}.measure(cases,live);
+    pairs(out/"pairs-scored.ccv",2);
+    pairs(out/"pairs-last.ccv",1);
+    Book binary(out/"pairs-scored.ccv",out/"pairs-last.ccv");
+    for (U n=1;n<=6;++n)
+        Family{binary,{"binary"+std::to_string(n),n,2,false,true}}.measure(cases,live);
+}
+
+U differences(Ids a,Ids b) {
+    U n=std::min(a.size(),b.size()),d=(a.size()-n)+(b.size()-n);
+    for (U i=0;i<n;++i) d+=a[i]!=b[i];
+    return d;
+}
+U layer_changes(const Accounting& a,const Accounting& b) {
+    if (a.layers.size()!=b.layers.size()) return 1;
+    U changed=0;
+    for (size_t i=0;i<a.layers.size();++i) {
+        auto& l=a.layers[i];
+        auto& r=b.layers[i];
+        changed+=l.start!=r.start || l.values!=r.values || l.end!=r.end || l.depth!=r.depth ||
+            l.first!=r.first || l.stop!=r.stop || l.occupied!=r.occupied || l.forced!=r.forced;
+    }
+    return changed;
+}
+
+void panel(const Book& book,const fs::path& input,const fs::path& out) {
+    files::Ranges sources(input,"-","collection");
+    Table report(out/"sources.tsv","source\tkind\tbytes\tscored_ids\tlast_ids\tchanged_ids\twrong_length\twrong_expansion\tchanged_layers\twrong_controls\tvalue_rows\tmasked_targets\tcompounds\twrong_compounds\twindows\twrong_window_words\twrong_gather_account\twrong_retoked\twrong_physical");
+    for (U j=0;j<sources.size();++j) {
+        auto& member=sources.index.items.at(j);
+        auto bytes=sources[j];
+        auto doc=member.parse(bytes,{});
+        Accounting a,b,c;
+        auto old=book.scored.encode(doc,&a);
+        auto now=book.last.encode(doc,&b);
+        auto& ids=now.ids;
+        U controls=0,rows=0,masked=0,compounds=0;
+        Receiver rx(book.last);
+        for (U i=0;i<ids.size();++i) {
+            auto row=rx.value_choices();
+            if (rx.anchor()) {
+                ++rows;
+                masked+=!has(row,ids[i]);
+            } else controls+=!row.empty() || i>=old.ids.size() || ids[i]!=old.ids[i];
+            compounds+=ids[i]>=256;
+            rx.push(ids[i]);
+        }
+        auto recovered=rx.finish();
+        auto rebuilt=book.last.encode(recovered);
+        auto file=enclosure::restore_source(recovered);
+        // Read the same ID and pre-action scope windows without materializing
+        // the full output tape. Include both edges and six interior draws.
+        std::array<Window,8> draws;
+        std::array<Words,8> buffers;
+        for (size_t i=0;i<draws.size();++i) {
+            auto width=std::min<size_t>(ids.size()-1,63);
+            buffers[i].resize(stride(width));
+            draws[i]={i,buffers[i],i==0?1:i==1?ids.size()-width:0,i?&draws[i-1]:nullptr};
+        }
+        Tape partial;
+        book.last.write(doc,{partial,&c,nullptr,&draws.back(),false});
+        U wrong=0;
+        for (auto& draw:draws) {
+            auto [first,width]=draw.interval(ids.size());
+            Words want(stride(width));
+            now.read(first,want);
+            wrong+=differences(want,draw.window);
+        }
+        report(member.name,member.source_kind,bytes.size(),old.ids.size(),ids.size(),differences(old.ids,ids),
+               old.ids.size()!=ids.size(),book.scored.expand(old.ids)!=book.last.expand(ids),layer_changes(a,b),
+               controls,rows,masked,compounds,compounds!=b.compounds,draws.size(),wrong,
+               layer_changes(b,c)+(b.compounds!=c.compounds)+!partial.ids.empty(),
+               differences(ids,rebuilt.ids),file!=bytes);
+    }
+}
+
+// No inferred cuts. One octet leaf may span omitted sites. A separate
+// publication or a second declared product cannot share its last word.
+void witnesses(const Book& book,const fs::path& out) {
+    Table examples(out/"witnesses.tsv","source\tsupport\tscored_values\tlast_values\tfirst_choices\tafter_first\twrong_bytes");
+    for (Words data:{Words{128,1},Words{128,2},Words{128,0,1},Words{128,1,168},Words{46,10,36},Words{10,10,10}}) {
+        string src(data.begin(),data.end());
+        Member m;
+        m.source_kind="bytes";m.size=src.size();
+        auto d=m.parse(src,{});
+        Accounting a,b;
+        auto old=book.scored.encode(d,&a);
+        auto tape=book.last.encode(d,&b);
+        auto& layer=b.layers.at(0);
+        Ids ids(tape.ids);
+        Receiver rx(book.last);
+        rx.feed(ids.first(layer.values));
+        auto choices=[&] {
+            U n=0;
+            for (U word:rx.value_choices()) n+=std::popcount(word);
+            return n;
+        };
+        U before=choices();
+        rx.push(ids[layer.values]);
+        U next=choices();
+        rx.feed(ids.subspan(layer.values+1));
+        examples(show(data),show(ids.subspan(layer.start,layer.values-layer.start)),
+                 show(Ids(old.ids).subspan(a.layers[0].values)),show(ids.subspan(layer.values)),
+                 before,next,enclosure::restore_source(rx.finish())!=src);
+    }
+}
+
+} // namespace retie
+int main(int argc,char** argv) try {
+    if (argc!=5) throw std::invalid_argument("usage: ccc_retie SCORED.CCV LAST.CCV SOURCES.TSV OUT");
+    namespace fs=std::filesystem;
+    fs::path out=argv[4];
+    fs::create_directories(out);
+    retie::Book book(argv[1],argv[2]);
+    retie::populations(book,out);
+    retie::witnesses(book,out);
+    retie::panel(book,argv[3],out);
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr<<e.what()<<'\n';
+    return 1;
+}
