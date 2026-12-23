@@ -1,0 +1,31 @@
+property	observation	opportunities	observed	disagreements
+inverse	zero through two octets	131586	131586	0
+inverse	CHP1 staged file reads	393216	393216	0
+inverse	CHP1 whole support file reads	196608	196608	0
+inverse	snapshot or ordinary file reads	24	24	0
+omission	short support and value intervals	131586	131586	0
+omission	CHP1 expected intervals	1179648	1179648	0
+omission	snapshot or ordinary declarations	24	24	0
+causality	short files with pre-action observations	65793	65793	0
+causality	CHP1 files with pre-action observations	196608	196608	0
+causality	CHP1 paused and resumed views	196608	196608	0
+causality	staged prefix after low change	195840	195840	0
+negative control	whole support under staged promise	195840	195840	195840
+stronger online filter	aliases consumed through push	0	0	0
+canonical close	aliases accepted at close	0	0	0
+inverse	panel source bytes by one ID	432786601	432786601	0
+inverse	panel source bytes by prefill	432786601	432786601	0
+inverse	order and received facts by document	282	282	0
+inverse	bytes under both release schedules	865573202	865573202	0
+inverse	low nibble physical edits	256	256	0
+omission	panel sparse spellings and boundaries	282	282	0
+omission	inherited headers	282	282	0
+causality	panel pre-action decisions	765829480	765829480	0
+causality	shifted predictions and histories	765829198	765829198	0
+causality	cursor states, crossings and stops by document	282	282	0
+causality	completed contrast presentations	282	282	0
+causality	layer views	3327	3327	0
+causality	protected prefixes	6654	6654	0
+causality	changed intervals	6654	6654	0
+causality	protected physical prefixes	256	256	0
+causality	publication roles and stops	1759	1759	0
