@@ -63,10 +63,10 @@ struct Source {
     Catalog catalog;
     std::vector<enclosure::MetalFile> inputs;
     std::vector<std::shared_ptr<Page>> resident;
-    explicit Source(const FileSet& fs,bool keep):catalog(fs) {
+    Source(const FileSet& fs,bool keep,const enclosure::MetalQueue& queue):catalog(fs) {
         if (catalog.items.empty()) throw std::invalid_argument("empty source catalogue");
         inputs.reserve(catalog.blobs.size());
-        for (auto& b:catalog.blobs) inputs.emplace_back(b.path);
+        for (auto& b:catalog.blobs) inputs.emplace_back(b.path,queue);
         if (keep) for (auto& item:catalog.items)
             resident.push_back(std::make_shared<Page>(inputs[item.set].device,std::max<U>(1,item.size)));
     }
@@ -210,9 +210,10 @@ struct Service::Engine {
             throw std::runtime_error("native word atomics required");
         configure();
         size_t max_size=1;
+        enclosure::MetalQueue queue;
         Bytes dictionary;
         for (auto& set:inputs) {
-            auto& s=sources.emplace_back(std::make_unique<Source>(set,keep));
+            auto& s=sources.emplace_back(std::make_unique<Source>(set,keep,queue));
             if (!s->catalog.vocabulary.empty()) {
                 if (dictionary.empty()) dictionary=spelling_identity(file);
                 if (dictionary!=s->catalog.vocabulary) throw std::invalid_argument("indexed vocabulary mismatch");
@@ -220,7 +221,7 @@ struct Service::Engine {
             max_size=std::max(max_size,s->catalog.largest);
         }
         for (auto& s:slots)
-            s.staging=std::make_shared<Page>(sources.front()->inputs.front().device,max_size);
+            s.staging=std::make_shared<Page>(queue.device,max_size);
         for (unsigned i=0;i<width;++i) lanes.emplace_back([this]{consume();});
     }
     void configure() {enclosure::configure_spectral_workers();}
