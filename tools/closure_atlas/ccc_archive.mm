@@ -266,17 +266,19 @@ struct Channel {
         if (av) fs::remove(base.string()+".s16");
     }
 };
-void references(const fs::path& catalog,const fs::path& out,U jobs,U track,std::span<char*> films) {
+void references(const fs::path& catalog,const fs::path& out,U jobs,U track,bool linear,std::span<char*> films) {
     auto data=metadata(catalog);
     if (text(data[@"format"])!="attn_demo_immutable_raster_catalog_v3")
         throw std::invalid_argument("need a v3 catalogue");
     if (!fs::create_directories(out)) throw std::invalid_argument("use a fresh destination");
     auto ff=std::getenv("FFMPEG");
     if (!ff) throw std::invalid_argument("supply FFMPEG");
-    const auto sound="0:a:"+std::to_string(track);
+    const auto audio="0:a:"+std::to_string(track);
+    const auto sound=linear?"0:a:0":audio;
+    std::vector<fs::path> temporary;
     std::vector<Anchor> windows;
     std::ofstream sources(out/"parents.tsv");
-    sources<<"dataset\tcatalog_sha256\tmedia_sha256\tmedia_bytes\tanchors\taudio_track\n";
+    sources<<"dataset\tcatalog_sha256\tmedia_sha256\tmedia_bytes\tanchors\taudio_track\tlinear_audio\n";
     Map manifest(catalog);
     auto chart=digest(manifest.p,manifest.size);
     for (auto file:films) {
@@ -292,7 +294,7 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,U track,std::
             windows.push_back({file,hash,i,number(m[@"width"]),number(m[@"height"]),3+choose(20261222+i,5),0,0,t.doubleValue});
         }
         if (windows.size()==at) throw std::invalid_argument("no verified anchors in "+Bytes(file));
-        sources<<text(data[@"dataset_identity"])<<'\t'<<chart<<'\t'<<hash<<'\t'<<media.size<<'\t'<<windows.size()-at<<'\t'<<track<<'\n';
+        sources<<text(data[@"dataset_identity"])<<'\t'<<chart<<'\t'<<hash<<'\t'<<media.size<<'\t'<<windows.size()-at<<'\t'<<track<<'\t'<<linear<<'\n';
         // The nominal picture clock and observed number of sound samples
         // are independent. Never change one to force agreement with the other.
         auto info=out/(hash+".framecrc");
@@ -308,7 +310,17 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,U track,std::
             num=natural(tb.substr(slash+1));
         }
         if (!num || !den) throw std::invalid_argument("expected a rational video time base");
+        // Some predictive audio tracks require decoder state preceding
+        // a random video seek. Decode from the beginning once. Preserve
+        // packet times and copy compressed pictures without conversion.
+        if (linear) {
+            const auto& tmp=temporary.emplace_back(out/(hash+".pcm.mkv"));
+            files::command({ff,"-nostdin","-xerror","-loglevel","error","-copyts","-start_at_zero",
+                            "-i",file,"-map","0:v:0","-map",audio,"-c:v","copy","-c:a","pcm_f32le",
+                            "-f","matroska",tmp.string()});
+        }
         for (U i=at;i<windows.size();++i) {
+            if (linear) windows[i].media=temporary.back();
             windows[i].fps=num;
             windows[i].denominator=den;
         }
@@ -344,6 +356,7 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,U track,std::
         for (U i=first;i<first+count;++i) for (auto& c:channels) c.append(file(i),windows[i]);
         std::cout<<"published "<<first+count<<"/"<<windows.size()<<" anchors"<<std::endl;
     }
+    for (const auto& tmp:temporary) fs::remove(tmp);
     for (auto& c:channels) if (!c.table.flush() || !c.raw.flush()) throw std::runtime_error("short capture");
 }
 } // namespace
@@ -354,10 +367,13 @@ int main(int argc,char** argv) try {
             bool select=View(argv[5])=="--audio-track";
             if (select && argc<8) throw std::invalid_argument("expected --audio-track INDEX MOVIE...");
             auto start=select?7:5;
-            references(argv[2],argv[3],natural(argv[4]),select?natural(argv[6]):0,{argv+start,size_t(argc-start)});
+            bool linear=View(argv[start])=="--linear-audio";
+            start+=linear;
+            if (argc==start) throw std::invalid_argument("expected source movies");
+            references(argv[2],argv[3],natural(argv[4]),select?natural(argv[6]):0,linear,{argv+start,size_t(argc-start)});
             return 0;
         }
-        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS [--audio-track N] MOVIE...");
+        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS [--audio-track N] [--linear-audio] MOVIE...");
         if (View(argv[1])=="raster" && natural(argv[4])) raster(argv[2],argv[3],natural(argv[4]));
         else if (View(argv[1])=="acquisitions") observations(argv[2],argv[4],argv[3]);
         else throw std::invalid_argument("unknown acquisition");
