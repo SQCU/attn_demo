@@ -200,7 +200,47 @@ struct Releases {
     }
 };
 
+
+// A reader stopped at a real token cut has to expose exactly the
+// announced sections and remain resumable. The optional baseline in
+// view() must not make those unread relations visible on the cursor.
+struct Disclosure {
+    U layer,end,expected,visible,open,hidden,wrong_cut,wrong_facts,wrong_resume;
+};
+vector<Disclosure> disclosures(const Codec& codec,const Parsed& source,
+                              const Tape& t,const Accounting& a,Bytes raw) {
+    vector<Disclosure> results;
+    Receiver rx(codec);
+    auto expected=source;
+    auto absent=std::make_shared<enclosure::Relation>();
+    std::fill(expected.body.begin(),expected.body.end(),absent);
+    U hidden=0;
+    for (auto& relation:source.body) hidden+=relation->entries.size();
+    U pos=0;
+    for (auto& l:a.layers) {
+        for (U i=l.first;i<l.stop;++i) {
+            expected.body[i]=source.body.at(i);
+            hidden-=source.body[i]->entries.size();
+        }
+        rx.feed(Ids(t.ids).subspan(pos,l.end-pos));
+        pos=l.end;
+        U visible=rx.visible().size();
+        U wrong=!rx.at_layer() || rx.layers()!=results.size()+1 || visible!=l.stop ||
+                rx.done()!=(l.stop==source.body.size());
+        U rows=0;
+        if (rx.at_layer()) rows=different_facts(expected,rx.view());
+        auto read=rx.visible();
+        for (U i=l.first;i<l.stop;++i)
+            rows+=i>=read.size() || read[i]->entries!=source.body[i]->entries;
+        results.push_back({results.size(),l.end,l.stop,visible,!rx.done(),hidden,wrong,rows,
+                           read.size()!=visible});
+    }
+    results.back().wrong_resume+=pos!=t.ids.size() || enclosure::restore_source(rx.finish())!=raw;
+    return results;
+}
+
 struct Contrasts {
+    vector<Disclosure> cuts;
     Counterfactual changes;
     Releases small,large;
     string detail,phase="parse";
@@ -212,6 +252,8 @@ struct Contrasts {
             Accounting plan;
             auto original=codec.encode(doc,&plan);
             layers=plan.layers.size();
+            phase="prefix replay";
+            cuts=disclosures(codec,doc,original,plan,raw);
             phase="intervention";
             changes.compare(codec,doc,plan,original,seed);
             phase="physical";
@@ -225,7 +267,10 @@ struct Contrasts {
             phase="complete";
         } catch(const std::exception& e) {detail=e.what();}
     }
-    void write(const Input& x,Table& report,Table& pairs,Table& streams) const {
+    void write(const Input& x,Table& report,Table& pairs,Table& streams,Table& views) const {
+        for (auto& v:cuts)
+            views(x.label,x.ordinal,x.kind,v.layer,v.end,v.expected,v.visible,v.open,v.hidden,
+                  v.wrong_cut,v.wrong_facts,v.wrong_resume);
         auto& c=changes;
         report(x.label,x.ordinal,x.kind,phase,detail.empty()?"-":detail,layers,c.opportunities,
                c.pairs.size(),c.placement,c.values,c.earlier,c.lost,c.missed,c.prior,c.inherited,
@@ -240,6 +285,7 @@ struct Contrasts {
 };
 
 void contrasts(const Codec& codec,const ccc::files::Ranges& panel,const fs::path& out,U workers) {
+    Table views(out/"views.tsv","source\tordinal\tkind\tlayer\tprefix_ids\texpected_sections\tvisible_sections\topen\tpending_entries\twrong_cut\twrong_facts\twrong_resume");
     Table report(out/"contrasts.tsv","source\tordinal\tkind\tphase\treason\tlayers\topportunities\tobserved\tsupport\tvalue\twith_earlier_layers\tchanged_prefixes\tmissed_changes\trepeated\tinherited\tlow_nibble_changes\tprotected_high\tphysical_equality");
     Table pairs(out/"changes.tsv","source\tordinal\tkind\tlayer\tsection\tdepth\tsites\toccupied\tchange\tprotected_ids\tfirst_changed_in_field\tearlier_changes\tmissed_change");
     Table streams(out/"releases.tsv","source\tordinal\tkind\tsections_per_release\tpublications\tmin\tmax\tids\treceived\twrong_scope\twrong_stop\tbytes_compared\tchanged\tlost\textra");
@@ -253,8 +299,8 @@ void contrasts(const Codec& codec,const ccc::files::Ranges& panel,const fs::path
         });
         for (U k=0;k<rows.size();++k) {
             const auto& m=panel.index.items[off+k];
-            rows[k].write({panel.index.blobs[m.set].label,m.source_kind,m.ordinal},report,pairs,streams);
+            rows[k].write({panel.index.blobs[m.set].label,m.source_kind,m.ordinal},report,pairs,streams,views);
         }
-        report.file.flush();pairs.file.flush();streams.file.flush();
+        report.file.flush();pairs.file.flush();streams.file.flush();views.file.flush();
     }
 }
