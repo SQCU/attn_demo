@@ -54,6 +54,24 @@ struct Window {
     const Window* next=nullptr;
     size_t offset(size_t length) const;
 };
+// A single law for source gathers, whole tapes and indexed range loads.
+// select() only has to populate a chosen interval and return its moving
+// target count. No additional draw or position is sampled by a backend.
+template<class Select>
+void select_windows(const Window* draws,size_t length,Receipt* obs,Select select) {
+    Count targets=0,motion=0;
+    for (auto draw=draws;draw;draw=draw->next) {
+        auto start=draw->offset(length);
+        if (obs && draw==draws) obs->first=start;
+        motion+=select(start,draw->window);
+        targets+=draw->window.size()/2;
+    }
+    if (obs) {
+        obs->selected=clock_ns();
+        obs->motion_targets=motion;
+        obs->targets=targets;
+    }
+}
 struct PublicationConsumer;
 struct Request {
     size_t source,document;
@@ -82,7 +100,7 @@ public:
     unsigned workers() const;
     unsigned slots() const;
     size_t vocabulary() const;
-    struct Origin {size_t set,ordinal;std::string_view label,kind,name,hash,split;};
+    struct Origin {size_t set,ordinal;std::string_view label,kind,name,hash,split;bool published;};
     Origin origin(size_t source,size_t document) const;
     // Caller owns a slot until it publishes. A successful take returns
     // ownership to the caller. Different slots never share a lifetime.

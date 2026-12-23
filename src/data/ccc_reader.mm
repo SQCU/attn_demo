@@ -77,6 +77,9 @@ struct alignas(128) Slot {
     // and recycles it. Only this scheduling hint is read before ownership.
     std::atomic<Count> offered{0};
     std::shared_ptr<Page> staging,page;
+    Tape loaded;
+    bool gather() const {return route==Route::window && !req.keep;}
+    Tape& destination() {return req.keep?*req.keep:loaded;}
     std::exception_ptr error;
     const Source* source;
     Request req;
@@ -93,10 +96,11 @@ struct Worker {
     void process(Slot& slot,const Codec& codec) {
         auto& r=slot.req;
         auto& member=slot.member();
-        auto p=View(static_cast<const char*>(slot.page->buffer.contents),member.size);
+        auto p=member.publication && slot.route!=Route::resident ? View{} :
+               View(static_cast<const char*>(slot.page->buffer.contents),member.size);
         Receipt* obs=r.receipt;
         if (obs) obs->started=clock_ns();
-        auto& tape=r.keep?*r.keep:scratch;
+        auto& tape=member.publication?slot.destination():(r.keep?*r.keep:scratch);
         Accounting details;
         if ((slot.route==Route::publish || slot.route==Route::receive || slot.route==Route::flat) && !r.consumer)
             throw std::invalid_argument("volume route requires a consumer");
@@ -110,14 +114,35 @@ struct Worker {
             r.consumer->accept(codec,member,p,tape,details);
             return;
         }
-        auto doc=member.parse(p,slot.page);
-        if (obs) obs->parsed=clock_ns();
-        const bool keep=r.keep || slot.route!=Route::window;
         const auto n=r.draw.window.size()/2;
         const bool drain=slot.route==Route::drain;
         const bool publish=slot.route==Route::publish;
-        codec.write(std::move(doc),{tape,publish?&details:nullptr,obs,
-                    n && !drain?&r.draw:nullptr,keep});
+        const Window* draws=n && !drain?&r.draw:nullptr;
+        if (const auto& cached=member.publication) {
+            // Selected bytes were loaded straight into the user's page.
+            // The retained run ends only accelerate Tape::describe().
+            const auto length=member.size/sizeof(Word);
+            if (slot.route==Route::resident) {
+                tape.ids.resize(length);
+                std::memcpy(tape.ids.data(),p.data(),p.size());
+            }
+            tape.runs=cached->runs;
+            if (obs) {
+                obs->parsed=obs->canonical=obs->spelled=obs->started;
+                obs->wire=cached->expanded;
+                obs->ids=length;
+                obs->controls=cached->controls;
+                obs->motion=cached->motion;
+                obs->first=0;
+            }
+            select_windows(draws,length,obs,[&](size_t start,std::span<Word> out) {
+                return slot.gather()?tape.describe(start,out):tape.read(start,out);
+            });
+        } else {
+            auto doc=member.parse(p,slot.page);
+            if (obs) obs->parsed=clock_ns();
+            codec.write(std::move(doc),{tape,publish?&details:nullptr,obs,draws,!slot.gather()});
+        }
         if (publish) {
             r.consumer->accept(codec,member,p,tape,details);
             return;
@@ -153,8 +178,8 @@ struct Worker {
         if (obs && slot.route==Route::audit) {
             obs->ids_crc=uint32_t(crc32_z(0,reinterpret_cast<const Bytef*>(tape.ids.data()),
                                           length*sizeof(Word)));
-            obs->source=digest(p.data(),p.size());
-            obs->original=member.hash;
+            if (!member.publication) obs->source=digest(p.data(),p.size());
+            obs->original=member.publication ? member.publication->ids_hash : member.hash;
             obs->hash=identity(tape.ids);
         }
     }
@@ -185,8 +210,13 @@ struct Service::Engine {
             throw std::runtime_error("native word atomics required");
         configure();
         size_t max_size=1;
+        Bytes dictionary;
         for (auto& set:inputs) {
             auto& s=sources.emplace_back(std::make_unique<Source>(set,keep));
+            if (!s->catalog.vocabulary.empty()) {
+                if (dictionary.empty()) dictionary=spelling_identity(file);
+                if (dictionary!=s->catalog.vocabulary) throw std::invalid_argument("indexed vocabulary mismatch");
+            }
             max_size=std::max(max_size,s->catalog.largest);
         }
         for (auto& s:slots)
@@ -260,6 +290,8 @@ struct Service::Engine {
         auto& slot=slots.at(i);
         auto& s=*sources.at(req.source);
         auto& item=s.catalog.items.at(req.document);
+        if (item.publication && (route==Route::publish || route==Route::flat || route==Route::receive))
+            throw std::invalid_argument("use the transport index to invert a publication");
         slot.source=&s;
         slot.req=req;
         slot.route=route;
@@ -277,7 +309,26 @@ struct Service::Engine {
             return;
         }
         @autoreleasepool {
-            auto cmd=s.inputs[item.set].command(slot.page->buffer,item.offset,item.size);
+            auto& input=s.inputs[item.set];
+            id<MTLIOCommandBuffer> cmd;
+            if (item.publication && route!=Route::load) {
+                cmd=[input.queue commandBuffer];
+                if (slot.gather()) {
+                    Count bytes=0;
+                    for (const auto* draw=&slot.req.draw;draw;draw=draw->next) {
+                        auto start=draw->offset(item.size/sizeof(Word));
+                        auto size=(draw->window.size()/2+1)*sizeof(Word);
+                        [cmd loadBytes:draw->window.data() size:size sourceHandle:input.file
+                             sourceHandleOffset:item.offset+start*sizeof(Word)];
+                        bytes+=size;
+                    }
+                    if (req.receipt) req.receipt->bytes=bytes;
+                } else {
+                    auto& ids=slot.destination().ids;
+                    ids.resize(item.size/sizeof(Word));
+                    [cmd loadBytes:ids.data() size:item.size sourceHandle:input.file sourceHandleOffset:item.offset];
+                }
+            } else cmd=input.command(slot.page->buffer,item.offset,item.size);
             auto* owner=this;
             [cmd addCompletedHandler:^(id<MTLIOCommandBuffer> result) {
                 owner->publish(i,result.status!=MTLIOStatusComplete);
@@ -298,7 +349,9 @@ unsigned Service::slots() const {return engine->slots.size();}
 Service::Origin Service::origin(size_t s,size_t d) const {
     auto& catalog=engine->sources.at(s)->catalog;
     auto& m=catalog.items.at(d);
-    return {m.set,m.ordinal,catalog.blobs.at(m.set).label,m.source_kind,m.name,m.hash,m.split_name};
+    if (auto& p=m.publication)
+        return {p->set,p->ordinal,p->label,m.source_kind,m.name,m.hash,m.split_name,true};
+    return {m.set,m.ordinal,catalog.blobs.at(m.set).label,m.source_kind,m.name,m.hash,m.split_name,false};
 }
 size_t Service::vocabulary() const {return engine->model.size();}
 void Service::submit(unsigned i,Request req,Route mode) {engine->issue(i,req,mode);}

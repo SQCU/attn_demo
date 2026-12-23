@@ -118,7 +118,7 @@ struct Series {
         measure(Route::audit,"audit",0,0,0,n);
         std::ofstream receipts(folder+"/"+kind+"-native.tsv");
         receipts<<"file\tbytes\tcl3\tids\tcontrols\tmotion\tstart\ttargets\tmotion_targets"
-                <<"\twindow_sha256\tsource_sha256\ttape_sha256\tsource\tset\tordinal\tlabel\tkind\tsplit\n";
+                <<"\twindow_sha256\tsource_sha256\ttape_sha256\tsource\tset\tordinal\tlabel\tkind\tsplit\tpublished\tidentity_match\n";
         for (size_t i=0;i<n;++i) {
             auto& r=rows[i];
             auto w=slice(i);
@@ -127,9 +127,10 @@ struct Series {
             receipts<<origin.name<<'\t'<<r.bytes<<'\t'<<r.wire<<'\t'<<r.ids<<'\t'
                     <<r.controls<<'\t'<<r.motion<<'\t'<<r.first<<'\t'<<r.targets<<'\t'
                     <<r.motion_targets<<'\t'<<digest(w.data(),w.size_bytes())<<'\t'
-                    <<r.source<<'\t'<<r.hash<<'\t'<<(r.source==r.original)
+                    <<r.source<<'\t'<<r.hash<<'\t'<<(origin.published?"":(r.source==r.original?"1":"0"))
                     <<'\t'<<origin.set<<'\t'<<origin.ordinal<<'\t'<<origin.label<<'\t'
-                    <<origin.kind<<'\t'<<origin.split<<'\n';
+                    <<origin.kind<<'\t'<<origin.split<<'\t'<<origin.published<<'\t'
+                    <<((origin.published?r.hash:r.source)==r.original)<<'\n';
         }
         std::ofstream out(folder+"/"+kind+".windows",std::ios::binary);
         out.write(reinterpret_cast<char*>(windows.data()),windows.size()*sizeof(Word));

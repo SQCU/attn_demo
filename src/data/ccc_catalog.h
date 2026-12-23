@@ -34,8 +34,34 @@ struct Span {
     U first,stop;
     Index parents;
 };
+// Optional acceleration for a sealed, ordinary ID publication. The
+// transport index for the inverse never needs any of these fields.
+struct Publication {
+    Bytes ids_hash,label;
+    U set,ordinal,expanded,controls,motion=0;
+    std::vector<Tape::Run> runs;
+    void read(View encoded,U size) {
+        U prior=0;
+        while (!encoded.empty()) {
+            auto end=encoded.find(',');
+            auto entry=encoded.substr(0,end);
+            auto sep=entry.find('/');
+            if (sep==View::npos) throw std::invalid_argument("expected stop/scope");
+            U stop=natural(entry.substr(0,sep)),tag=natural(entry.substr(sep+1));
+            if (stop<=prior || stop>size || tag>2*U(UINT16_MAX)+1)
+                throw std::invalid_argument("invalid scope interval");
+            runs.push_back({stop,Word(tag/2),bool(tag%2)});
+            if (tag%2) motion+=stop-prior;
+            prior=stop;
+            if (end==View::npos) break;
+            encoded.remove_prefix(end+1);
+        }
+        if (prior!=size || !size) throw std::invalid_argument("incomplete scope index");
+    }
+};
 struct Member {
     Bytes name,hash,source_kind,split_name;
+    std::unique_ptr<Publication> publication;
     size_t set=0,ordinal=0;
     U offset=0,size=0,width=0,height=0,frames=0,fps=0,fps_den=1,rate=0,stride=0,channels=0,bits=0,temporal=0,law=0;
     std::vector<Span> spans;
@@ -184,6 +210,7 @@ struct Catalog {
     std::vector<Blob> blobs;
     std::vector<Member> items;
     size_t largest=0;
+    Bytes vocabulary;
     void add(View label,View kind,const std::filesystem::path& path,const std::filesystem::path& blob) {
         auto set=blobs.size(),start=items.size();
         blobs.push_back({Bytes(label),blob.string()});
@@ -195,7 +222,7 @@ struct Catalog {
             item.name=get("file");
             View declared=get("source_kind");
             if (declared.empty()) declared=get("kind");
-            item.source_kind=(kind=="declared" || kind=="-")?declared:kind;
+            item.source_kind=(kind=="declared" || kind=="-" || kind=="published")?declared:kind;
             item.split_name=get("split");
             item.hash=get("source_sha256");
             item.offset=get.number("physical_offset",offset);
@@ -214,7 +241,21 @@ struct Catalog {
             item.channels=get.number("channels");
             if (!get("chart").empty()) item.chart(path.parent_path()/get("chart"));
             offset=item.offset+item.size;
-            largest=std::max<size_t>(largest,item.size);
+            if (kind=="published") {
+                if (item.size%sizeof(Word) || item.offset%sizeof(Word))
+                    throw std::invalid_argument("partial publication");
+                if (vocabulary.empty()) vocabulary=get("vocabulary");
+                if (vocabulary.empty() || vocabulary!=get("vocabulary"))
+                    throw std::invalid_argument("mixed published dictionaries");
+                auto& p=*(item.publication=std::make_unique<Publication>());
+                p.set=get.number("set");
+                p.ordinal=get.number("ordinal");
+                p.label=get("label");
+                p.expanded=get.number("wire");
+                p.controls=get.number("controls");
+                p.ids_hash=get("ids_sha256");
+                p.read(get("scope_ends"),item.size/sizeof(Word));
+            } else largest=std::max<size_t>(largest,item.size);
             items.push_back(std::move(item));
         });
     }

@@ -1,8 +1,21 @@
 #include "ccc_integrity.h"
 #include <algorithm>
 #include <array>
+#include <fstream>
 
 namespace ccc {
+std::string spelling_identity(const std::string& file) {
+    if (file=="-") return "atoms";
+    std::ifstream input(file,std::ios::binary);
+    std::array<char,16384> buffer;
+    Digest sum;
+    while (input) {
+        input.read(buffer.data(),buffer.size());
+        sum.append(buffer.data(),input.gcount());
+    }
+    if (!input.eof()) throw std::runtime_error("cannot identify dictionary");
+    return sum.finish();
+}
 std::string identity(std::span<const Word> ids) {
     std::array<uint32_t,4096> wide;
     Digest sum;

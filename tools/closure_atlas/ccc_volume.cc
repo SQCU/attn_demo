@@ -62,6 +62,7 @@ struct Record {
     U split=0,role=0,target=0;
     bool exact=false;
     Bytes raw_hash,id_hash;
+    std::vector<Tape::Run> scopes;
     Observation addresses;
     std::vector<Layer> cuts;
     void identify(Ids tape) {
@@ -112,6 +113,7 @@ struct Lane final:PublicationConsumer {
                     throw std::runtime_error("source identity changed");
                 rec.identify(tape.ids);
                 rec.addresses.batch(tape);
+                if (op.materialize && !op.flat) rec.scopes=tape.runs;
                 if (op.flat) for (auto id:tape.ids) info.compounds+=id>=256;
                 rec.offset=op.dst.put(tape.ids.data(),tape.ids.size()*sizeof(Word));
             } else {
@@ -265,6 +267,15 @@ int main(int argc,char** argv) try {
         index.open(dir/"index.tsv");
         index<<"file\tphysical_offset\tphysical_bytes\n";
     }
+    bool indexed=op.materialize && encode && !flat;
+    std::ofstream locations;
+    Bytes dictionary;
+    if (indexed) {
+        dictionary=spelling_identity(argv[3]);
+        locations.open(dir/"published.tsv");
+        locations<<"file\tphysical_offset\tphysical_bytes\tsource_sha256\tids_sha256\tvocabulary"
+                   "\tset\tordinal\tlabel\tkind\tsplit\twire\tcontrols\tscope_ends\n";
+    }
     cuts<<"ordinal\tdepth\tfirst\tstop\tstart\tvalues\tend\tsites\toccupied\tforced\n";
     rows<<"draw\tordinal\tsource_bytes\tids\tcompounds\twire\tcontrols\tsites\toccupied\tforced\t"
           "layers\tsource_sha256\tids_sha256\tkeys\truns\tserial\tenclosure\tmixed\tio_ns\twork_ns\n";
@@ -275,6 +286,20 @@ int main(int argc,char** argv) try {
         row.write(rows);
         if (op.materialize)
             index<<row.ordinal<<'\t'<<row.offset<<'\t'<<(encode?row.ids*sizeof(Word):row.source)<<'\n';
+        if (indexed) {
+            auto origin=reader.origin(0,row.ordinal);
+            locations<<origin.name<<'\t'<<row.offset<<'\t'<<row.ids*sizeof(Word)<<'\t'<<row.raw_hash
+                     <<'\t'<<row.id_hash<<'\t'<<dictionary<<'\t'<<origin.set<<'\t'<<origin.ordinal
+                     <<'\t'<<origin.label<<'\t'<<origin.kind<<'\t'<<origin.split<<'\t'<<row.wire
+                     <<'\t'<<row.controls<<'\t';
+            char sep=0;
+            for (auto r:row.scopes) {
+                if (sep) locations<<sep;
+                locations<<r.stop<<'/'<<(2*U(r.scope)+r.motion);
+                sep=',';
+            }
+            locations<<'\n';
+        }
         for (const auto& l:row.cuts)
             cuts<<row.ordinal<<'\t'<<l.depth<<'\t'<<l.first<<'\t'<<l.stop<<'\t'<<l.start<<'\t'
                 <<l.values<<'\t'<<l.end<<'\t'<<l.sites<<'\t'<<l.occupied<<'\t'<<l.forced<<'\n';
@@ -284,7 +309,7 @@ int main(int argc,char** argv) try {
     stats<<mode<<'\t'<<kind<<'\t'<<workers<<'\t'<<seed<<'\t'<<log.size()<<'\t'<<bytes<<'\t'
          <<ids<<'\t'<<elapsed<<'\t'<<work<<'\t'<<used<<'\t'<<r.ru_maxrss<<'\t'<<used*1e9/elapsed
          <<'\t'<<1000.*bytes/elapsed<<'\t'<<1000.*ids/elapsed<<'\t'<<check<<'\n';
-    if (!rows.flush() || !cuts.flush() || !stats.flush() || (op.materialize && !index.flush()))
+    if (!rows.flush() || !cuts.flush() || !stats.flush() || (indexed && !locations.flush()) || (op.materialize && !index.flush()))
         throw std::runtime_error("incomplete volume receipts");
     std::cout<<mode<<' '<<kind<<" documents "<<log.size()<<" IDs "<<ids<<" seconds "<<elapsed*1e-9<<'\n';
     return 0;

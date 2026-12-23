@@ -93,19 +93,11 @@ void Codec::write(Parsed doc,Output out,bool staged,const Fields& prior) const {
         obs->motion=motion;
         obs->first=0;
     }
-    U targets=0,selected=0;
-    for (auto draw=out.windows;draw;draw=draw->next) {
-        auto start=draw->offset(length);
-        if (obs && draw==out.windows) obs->first=start;
-        if (!out.whole) gather(jobs,start,draw->window);
-        selected+=out.whole?tape.read(start,draw->window):tape.describe(start,draw->window);
-        targets+=draw->window.size()/2;
-    }
-    if (obs) {
-        obs->selected=clock_ns();
-        obs->motion_targets=selected;
-        obs->targets=targets;
-    }
+    select_windows(out.windows,length,obs,[&](size_t start,std::span<Word> window) {
+        if (out.whole) return tape.read(start,window);
+        gather(jobs,start,window);
+        return tape.describe(start,window);
+    });
     if (out.account) count_layers(doc,io,jobs,controls,*out.account);
 }
 Tape Codec::encode(Parsed doc,Accounting* account,bool staged,const Fields& prior) const {
