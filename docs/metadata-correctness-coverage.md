@@ -1,5 +1,7 @@
 # Which distinctions does CCC preserve, and where did we look?
 
+[Q41 · Physical files, void and causal replay](../reports/2026-12-22-ccc-laws.md)
+
 [Q40](metadata-access-SPEC.md#q40--correctness-and-coverage) · [Lean statements](../formal/closure/Observations.lean) · [Observed cases and limits](../reports/2026-12-22-ccc-observations.md)
 
 **A correct outcome needs an independent expected answer. Coverage needs
@@ -34,7 +36,10 @@ and a register history. If the promise is literal file replay, keep any
 original layout or syntax needed for that inverse. If the promise is a
 typed view, compare the declared facts including which occurrences exist.
 
-Use three independent observations of correctness.
+The [physical measurements](../reports/2026-12-22-ccc-laws.md) start from this file inverse.
+The following comparisons isolate specific questions about the spelling,
+evidence at a cut, and available continuations. They can also be applied
+to a finite fragment of the language.
 
 ### 1. Was the prescribed thing written?
 

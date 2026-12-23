@@ -2,6 +2,10 @@
 
 22 December 2026, Pacific time · [Question](../docs/metadata-access-SPEC.md#q40--correctness-and-coverage) · [Derivation](../docs/metadata-correctness-coverage.md) · [Lean](../formal/closure/Observations.lean) · [Tables](../cmux-assets/main/closure-atlas/observations/)
 
+For the three properties on the public reader and physical files, see
+[the end-to-end measurements](2026-12-22-ccc-laws.md). The results below
+isolate the earlier grammar and the adapters available in the frozen revision.
+
 **The old closure atlas gets every published MinGram spelling right
 without using a single compound.** Its 27,648 nonempty value strings
 exercise none of the 768 compounds in the published vocabulary. A
@@ -90,7 +94,7 @@ queries a running cursor. For a dictionary the latter compares the two
 languages obtained from the complete independent and native spellings.
 It cannot establish that an online scored MinGram sampler ever offers
 exactly that set. A corpus prefix also cannot establish that an
-unobserved continuation is illegal. See [the six checked statements](../cmux-assets/main/closure-atlas/observations/proofs.txt).
+unobserved continuation is illegal. See [the nine checked statements](../cmux-assets/main/closure-atlas/observations/proofs.txt).
 
 For metadata I varied the old and new octets of field 4 of the original
 [six-field meter](../cmux-assets/main/closure-atlas/cl3/unit-staged.cl).
@@ -223,17 +227,20 @@ ones used 552.
   The [per-input results](../cmux-assets/main/closure-atlas/observations/sources.tsv)
   contain 427,503,836 flat IDs and 135,279,395 typed **value** IDs.
   Among the latter, 1,245,972 decisions had competing minimum counts.
-  No selected edge disagreed with its reference. Typed intervals here
-  come from the native cuts. The independent position-by-position
-  placement reference applies to the finite populations above.
+  No selected edge disagreed with its reference. The
+  [question comparison](../cmux-assets/main/closure-atlas/observations/questions.tsv)
+  also derives the required placements and scalars directly from
+  the source facts. All 207,075,667 expanded octets agree. This
+  includes 353 implied continuation tails which cost no final digit.
 * Recompute joint depths, section capacities and prerequisite offsets
   from the declared products. Compare the ordered sections, literal
-  control IDs, expansion and decoded typed rows. The reader is given
-  the agreed chart **after** the envelope is compared. Re-emit from
-  those recovered relations and compare all IDs. No disagreement
-  occurred on the 94 typed presentations. This conditional inverse
-  does not certify source parsing, deriving arbitrary charts from
-  headers alone, or rewriting the original media file from the rows.
+  control IDs, expansion and decoded typed rows. A separate
+  description reader reconstructs the products from the decoded
+  header. All [856 products and 706 stages](../cmux-assets/main/closure-atlas/observations/declarations.tsv)
+  agree in description and boundaries across the 94 typed
+  presentations. Re-emission from the recovered rows also agreed
+  on every ID. This measurement ends at the typed rows. The
+  [physical inverse](2026-12-22-ccc-laws.md) uses a different revision.
 * On each [declared section](../cmux-assets/main/closure-atlas/observations/sections.tsv)
   vary one legal value where possible, then separately remove the
   entire occupied section or insert a first site in an empty one.

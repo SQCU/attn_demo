@@ -360,3 +360,16 @@ measurements and conditional results independently.
 > the first term in the tuple doesn't matter if the second two are not defined at all wrt what is being run for the first term. consider what is missing as measurement instruments
 >
 > a checksum qua checksum is not a measurement at all; we don't care about any coed that was written in the last 3 hours and are firmly redirecting attention towards positions [1] and [2] in the tupole.
+
+## Q41 · Three tokenizer properties
+
+22 December 2026, Pacific time · [End-to-end measurements](../reports/2026-12-22-ccc-laws.md)
+
+> "The older Lean atlas has a useful example. At the first joint cut there were nine possible coarse observations. Staged disclosure produced nine distinct prefixes. Whole-support disclosure produced 288, because it also revealed five future occupancy bits. Both could recover the source. That’s a way to measure exactly which distinctions survive a cut," something here seems conceptually missing here. there are three major concerns here:
+> 1: the user wants a tokenizer that autoencodes detokenize(tokenize(bytes)) <-> bytes.
+> 2: the user wants a tokenizer which reprsents void and illusory forms wrt bricken through literal void encodings rather than huge materialized zeroes-filled data structures (which are pathological to engram frequency stats and engram efficiency even and especially if you try to bpe them post facto).
+> 3: the user wants a tokenizer which is causally ordered wrt the sparsity-inducing 'metadata' supporting bytes/tokens-of-bytes s.t. it can be autoregressively decoded and autoregressively prefilled without 'information leakage' which would make gpt pretraining over tokenizer tokens incoherent wrt document causality due to how sparsity is encoded or implemented.
+>
+> what correctness and coverage means seem to have escaped any relationship to the tokenizer analysis and definitions which were always there to support these subgoals 1->3; it's not clear this session 'remembers' these subgoals 1->3 either
+>
+> it is not clear to me that what is being 'tested' has any comprehension of or grounding towards tehse 3 properties. which, weirdly are extremely programmatic and form litearl property based tests or e2e test.

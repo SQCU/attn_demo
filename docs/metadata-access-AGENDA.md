@@ -10,6 +10,13 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q41 · Three tokenizer properties](metadata-access-SPEC.md#q41--three-tokenizer-properties)
+asks whether a file survives, which metadata and values disappear before
+dictionary spelling, and whether the prefix alone supplies the state used
+in prefill. The [physical examples and mixed panel](../reports/2026-12-22-ccc-laws.md)
+measure all three on the same path. Start with the two coefficient bytes
+and the change to an inherited stack snapshot.
+
 [Q40 · Correctness and coverage](metadata-correctness-coverage.md)
 defines the expected spelling, promised view, live alternatives and
 independent population for each comparison. The [worked cases](../reports/2026-12-22-ccc-observations.md)
