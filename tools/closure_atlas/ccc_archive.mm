@@ -12,6 +12,43 @@ namespace fs=std::filesystem;
 using namespace ccc;
 namespace {
 using files::Map;
+// Export a transportable, regularly spaced panel from one publication.
+// Byte intervals and closure charts come from Catalog. Rebase locations
+// only, preserving the declared format, extents, split and every byte.
+void panel(View kind,const fs::path& manifest,const fs::path& blob,const fs::path& out,U count) {
+    files::Ranges inputs(manifest,blob,kind);
+    if (!count || count>inputs.size() || !fs::create_directories(out))
+        throw std::invalid_argument("expected a nonempty subset and fresh destination");
+    std::ofstream table(out/"manifest.tsv"),raw(out/"source.bin",std::ios::binary);
+    U i=0,selected=0;
+    read_manifest(manifest,[&](const Columns& row) {
+        auto j=i++;
+        if (selected==count || j!=U(__uint128_t(selected)*inputs.size()/count)) return;
+        if (!selected) {
+            table<<"physical_offset\torigin_ordinal";
+            for (auto key:row.names) if (key!="physical_offset") table<<'\t'<<key;
+            table<<'\n';
+        }
+        auto bytes=inputs[j];
+        const auto& m=inputs.index.items[j];
+        if (!m.hash.empty() && digest(bytes.data(),bytes.size())!=m.hash)
+            throw std::invalid_argument("source identity changed for "+m.name);
+        table<<raw.tellp()<<'\t'<<j;
+        for (auto key:row.names) if (key!="physical_offset") {
+            auto field=row(key);
+            if (key=="chart" && !field.empty()) {
+                auto chart=std::to_string(j)+".tsv";
+                fs::copy_file(manifest.parent_path()/field,out/chart);
+                table<<'\t'<<chart;
+            } else table<<'\t'<<field;
+        }
+        table<<'\n';
+        raw.write(bytes.data(),bytes.size());
+        ++selected;
+    });
+    if (selected!=count || !raw.flush() || !table.flush()) throw std::runtime_error("incomplete panel");
+    std::cout<<kind<<" "<<selected<<" of "<<inputs.size()<<" source bytes "<<raw.tellp()<<'\n';
+}
 NSDictionary* metadata(const fs::path& path) {
     NSData* b=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:path.c_str()]];
     if (!b) throw std::runtime_error("missing "+path.string());
@@ -363,6 +400,10 @@ void references(const fs::path& catalog,const fs::path& out,U jobs,U track,bool 
 
 int main(int argc,char** argv) try {
     @autoreleasepool {
+        if (argc==7 && View(argv[1])=="panel") {
+            panel(argv[2],argv[3],argv[4],argv[5],natural(argv[6]));
+            return 0;
+        }
         if (argc>=6 && View(argv[1])=="references") {
             bool select=View(argv[5])=="--audio-track";
             if (select && argc<8) throw std::invalid_argument("expected --audio-track INDEX MOVIE...");
@@ -373,7 +414,7 @@ int main(int argc,char** argv) try {
             references(argv[2],argv[3],natural(argv[4]),select?natural(argv[6]):0,linear,{argv+start,size_t(argc-start)});
             return 0;
         }
-        if (argc!=5) throw std::invalid_argument("ccc_archive raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS [--audio-track N] [--linear-audio] MOVIE...");
+        if (argc!=5) throw std::invalid_argument("ccc_archive panel KIND INDEX BLOB OUT COUNT | raster ROOT OUT JOBS | acquisitions ROOT OUT WINDOWS | references CATALOG OUT JOBS [--audio-track N] [--linear-audio] MOVIE...");
         if (View(argv[1])=="raster" && natural(argv[4])) raster(argv[2],argv[3],natural(argv[4]));
         else if (View(argv[1])=="acquisitions") observations(argv[2],argv[4],argv[3]);
         else throw std::invalid_argument("unknown acquisition");
