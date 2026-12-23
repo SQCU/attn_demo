@@ -41,6 +41,7 @@ struct Tape {
     Words ids;
     std::vector<Run> runs;
     void mark(size_t stop,Word scope,bool motion=false);
+    static size_t describe(std::span<const Run> runs,size_t first,std::span<Word> window);
     size_t describe(size_t start,std::span<Word> window) const;
     size_t read(size_t start,std::span<Word> window) const;
 };

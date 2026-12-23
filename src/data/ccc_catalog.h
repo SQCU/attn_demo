@@ -218,7 +218,7 @@ struct Catalog {
         read_manifest(path,[&](const Columns& get) {
             Member item;
             item.set=set;
-            item.ordinal=items.size()-start;
+            item.ordinal=get.number("origin_ordinal",items.size()-start);
             item.name=get("file");
             View declared=get("source_kind");
             if (declared.empty()) declared=get("kind");

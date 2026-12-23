@@ -36,6 +36,9 @@ size_t Tape::read(size_t first,std::span<Word> out) const {
     return describe(first,out);
 }
 size_t Tape::describe(size_t first,std::span<Word> out) const {
+    return describe(runs,first,out);
+}
+size_t Tape::describe(std::span<const Run> runs,size_t first,std::span<Word> out) {
     auto n=out.size()/2;
     auto it=std::upper_bound(runs.begin(),runs.end(),first,
         [](size_t pos,const Run& r){return pos<r.stop;});
@@ -132,7 +135,7 @@ struct Worker {
                 tape.ids.resize(length);
                 std::memcpy(tape.ids.data(),p.data(),p.size());
             }
-            tape.runs=cached->runs;
+            if (!slot.gather()) tape.runs=cached->runs;
             if (obs) {
                 obs->parsed=obs->canonical=obs->spelled=obs->started;
                 obs->wire=cached->expanded;
@@ -142,7 +145,7 @@ struct Worker {
                 obs->first=0;
             }
             select_windows(draws,length,obs,[&](size_t start,std::span<Word> out) {
-                return slot.gather()?tape.describe(start,out):tape.read(start,out);
+                return slot.gather()?Tape::describe(cached->runs,start,out):tape.read(start,out);
             });
         } else {
             auto doc=member.parse(p,slot.page);

@@ -26,15 +26,15 @@ void panel(View kind,const fs::path& manifest,const fs::path& blob,const fs::pat
         if (selected==count || j!=U(__uint128_t(selected)*inputs.size()/count)) return;
         if (!selected) {
             table<<"physical_offset\torigin_ordinal";
-            for (auto key:row.names) if (key!="physical_offset") table<<'\t'<<key;
+            for (auto key:row.names) if (key!="physical_offset" && key!="origin_ordinal") table<<'\t'<<key;
             table<<'\n';
         }
         auto bytes=inputs[j];
         const auto& m=inputs.index.items[j];
         if (!m.hash.empty() && digest(bytes.data(),bytes.size())!=m.hash)
             throw std::invalid_argument("source identity changed for "+m.name);
-        table<<raw.tellp()<<'\t'<<j;
-        for (auto key:row.names) if (key!="physical_offset") {
+        table<<raw.tellp()<<'\t'<<m.ordinal;
+        for (auto key:row.names) if (key!="physical_offset" && key!="origin_ordinal") {
             auto field=row(key);
             if (key=="chart" && !field.empty()) {
                 auto chart=std::to_string(j)+".tsv";
