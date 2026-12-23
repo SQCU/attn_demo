@@ -92,6 +92,7 @@ struct Metrics {
     U tilings=0,ties=0,changed=0,scored_ids=0,last_ids=0,wrong_count=0,wrong_winner=0;
     U wrong_placement=0,collisions=0,rows=0,legal=0,missing=0,extra=0,stops=0,wrong_end=0;
     U wrong_source=0,wrong_replay=0,longer=0,equal=0,bad_push=0,bad_feed=0,bad_resume=0;
+    U rejected=0,accepted=0,moved=0;
     U unreadable=0;
     string reason;
 };
@@ -151,6 +152,16 @@ struct Family {
                 m.legal+=ok;
                 m.missing+=ok && !live;
                 m.extra+=!ok && live;
+            }
+            // Exercise the actual one-ID transition independently of
+            // reading the bitset. Each positive edge is replayed at the
+            // child prefix. All excluded IDs must leave this cursor open.
+            auto anchor=rx.anchor();
+            auto offset=rx.bytes();
+            for (U k=0;k<book.last.size();++k) if (!expected.next.contains(Word(k))) {
+                try {rx.push(Word(k));++m.accepted;break;}
+                catch (const std::invalid_argument&) {++m.rejected;}
+                if (rx.anchor()!=anchor || rx.bytes()!=offset) {++m.moved;break;}
             }
         }
         if (expected.source && rx.done()) {
@@ -216,7 +227,8 @@ struct Family {
               m.wrong_count,m.wrong_winner,m.wrong_placement,m.collisions,m.stops,
               m.wrong_source,m.wrong_replay,m.unreadable,m.reason.empty()?"-":m.reason);
         live(domain.name,book.last.size(),n.next.size(),m.rows,m.rows*book.last.size(),m.legal,
-             m.missing,m.extra,m.wrong_end,m.longer,m.equal,m.bad_push,m.bad_feed,m.bad_resume);
+             m.missing,m.extra,m.wrong_end,m.longer,m.equal,m.bad_push,m.bad_feed,m.bad_resume,
+             m.rejected,m.accepted,m.moved);
     }
 };
 
@@ -239,7 +251,7 @@ void pairs(const fs::path& path,uint8_t method) {
 
 void populations(const Book& book,const fs::path& out) {
     Table cases(out/"partitions.tsv","domain\tanswers\ttilings\tmultiple_minima\tchanged_paths\tscored_value_ids\tlast_value_ids\tnonminimal\twrong_tiling\twrong_controls\tcollisions\tcompleted\twrong_source\twrong_retokenized\tunreadable\treason");
-    Table live(out/"actions.tsv","domain\tvocabulary\tinitial_choices\topen_prefixes\tcandidate_ids\tlive_ids\tmissing\textra\twrong_stop\tlonger_aliases\ttied_aliases\twrong_push\twrong_feed\twrong_resume");
+    Table live(out/"actions.tsv","domain\tvocabulary\tinitial_choices\topen_prefixes\tcandidate_ids\tlive_ids\tmissing\textra\twrong_stop\tlonger_aliases\ttied_aliases\twrong_push\twrong_feed\twrong_resume\trejected_ids\taccepted_forbidden\tmoved_on_rejection");
     for (auto domain:{Domain{"octets",2,255,true},Domain{"rank47",3,47},Domain{"rank11",4,11},
                       Domain{"rank257",2,257},Domain{"forced",4,1}})
         Family{book,domain}.measure(cases,live);
@@ -248,6 +260,41 @@ void populations(const Book& book,const fs::path& out) {
     Book binary(out/"pairs-scored.ccv",out/"pairs-last.ccv");
     for (U n=1;n<=6;++n)
         Family{binary,{"binary"+std::to_string(n),n,2,false,true}}.measure(cases,live);
+}
+
+// Every single dictionary ID has a witness, including literal zero.
+// In a 256-way rank the high digit of 128..255 is implied, so all
+// 256 octets have a one-digit interpretation. No fill symbol is needed.
+void vocabulary(const Book& book,const fs::path& out) {
+    struct Width {U ids=0,changed=0,wrong=0,missing=0,failed=0,longer=0,through=0;};
+    std::map<size_t,Width> widths;
+    for (U i=0;i<book.scored.size();++i) {
+        auto s=book.scored.word(i);
+        auto& m=widths[s.size()];
+        ++m.ids;
+        m.changed+=book.last.word(i)!=s;
+        Parsed doc("relation",{},{{"rank",{enclosure::Axis::fixed("site",s.size())},1,{"answer"},256}});
+        auto row=std::make_shared<enclosure::Relation>();
+        for (U j=0;j<s.size();++j) row->entries.emplace_back(j,1+uint8_t(s[j]));
+        doc.assign(0,row);
+        Accounting a;
+        auto tx=book.last.encode(doc,&a);
+        auto head=Ids(tx.ids).first(a.layers.at(0).values);
+        m.wrong+=tx.ids.size()!=head.size()+1 || tx.ids.back()!=i;
+        Receiver rx(book.last);
+        rx.feed(head);
+        m.missing+=!has(rx.value_choices(),Word(i));
+        rx.push(Word(i));
+        m.failed+=rx.finish().column(0)->entries!=row->entries;
+        for (auto& path:book.partitions(s)) if (path.size()>1) {
+            ++m.longer;
+            Receiver other(book.last);
+            other.feed(head);
+            try {other.feed(path);++m.through;} catch (const std::invalid_argument&) {}
+        }
+    }
+    Table table(out/"words.tsv","width\tids\tchanged_word\twrong_id\tmissing\twrong_source\tlonger_aliases\tpushed_before_close");
+    for (auto& [w,m]:widths) table(w,m.ids,m.changed,m.wrong,m.missing,m.failed,m.longer,m.through);
 }
 
 U differences(Ids a,Ids b) {
@@ -464,6 +511,7 @@ int main(int argc,char** argv) try {
     fs::path out=argv[4];
     fs::create_directories(out);
     retie::Book book(argv[1],argv[2]);
+    retie::vocabulary(book,out);
     retie::populations(book,out);
     retie::witnesses(book,out);
     retie::cuts(book.last,out);
