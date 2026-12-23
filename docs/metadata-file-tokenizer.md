@@ -257,6 +257,45 @@ chart a measurement of zero at site 5 has body `01 05 00`. Absence
 everywhere would have body `00`. A pause before the last rank leaves
 that measurement unresolved.
 
+### A five-byte LLVM span
+
+The [span adapter](../src/data/ccc_catalog.h#L95-L100) gives a span of
+extent five the addresses $0,1,2,3,4$. Its [octet source](../src/data/ccc_catalog.h#L162-L168)
+uses a zero baseline. Suppose it is the sole section of a staged group.
+Count only the CL3 body after the declaration, before any dictionary.
+
+| Nonzero sites $K$ | Placement bytes including $K$ | Value bytes | Total body bytes |
+|---:|---:|---:|---:|
+| 0 | 1 | 0 | 1 |
+| 1 | 2 | 1 | 3 |
+| 2 | 2–4 | 2 | 4–6 |
+| 3 | 2–5 | 3 | 5–8 |
+| 4 | 2–3 | 4 | 6–7 |
+| 5 | 1 | 5 | 6 |
+
+The extent bounds the possible support. Reading $K$ fixes the exact
+payload length. Reading the runs binds each payload byte to its address.
+Every unforced count, gap and length fits in one byte here. For $K>0$,
+at most $2K-1$ gap and length bytes can occur, since there are at most
+$K$ runs and the last singleton needs no length. At most $2(5-K)$ can
+occur, since each run with explicit placement needs at least one free
+site and each nonfinal run consumes at least one separator. The tighter
+bound gives the maxima above. For example, offsets $0,2,4$ attain eight
+bytes with `03 00 00 00 00 | 11 22 33` for source `11 00 22 00 33` in hex.
+The bar marks the boundary for the reader of this note and costs no byte.
+
+Take the first five octets of [block 13](metadata-virtual-insertion.md#llvm-bitcode)
+as a hypothetical span. The source `35 14 00 00 05` gives
+`03 00 01 01 | 35 14 05`. The real chart extends this span by three
+trailing zeros. Its eight-site section has exactly the same local
+placement and values. The declaration tells the reader which extent to
+reconstruct. Neither case requires a terminator after `05`.
+
+When several sections share a stage, the [outer support](../src/data/enclosure_fields.h#L299-L313)
+can omit this section entirely. Otherwise its placement can be separated
+from its values by other placements. Shared controls, later uses of the
+span and the physical distance between its bytes have separate costs.
+
 ### Declaration encoding
 
 The chart starts with `U(root count)` followed by one change mask byte per

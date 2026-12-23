@@ -459,3 +459,9 @@ assign probability to the two-ID spelling too.
 serves a policy that preserves every canonical continuation and excludes
 dead ends. The [prefill law](../formal/closure/Reachability.lean#L123-L130)
 only needs replay of the IDs actually supplied.
+
+## Q47 · How many bytes can describe five source octets?
+
+22 December 2026, Pacific time · [Five-byte LLVM span, with exact CL3 bounds](metadata-file-tokenizer.md#a-five-byte-llvm-span)
+
+> " Finishing the second one transfers control to the next question, so a third value has no address in that section" be more fine-grained. are you saying that within a ccc-tokenizer bytestream, all chopping of hte ccc-tokenizer bytestream into other compressed vocabularies ignored, the *bytes* with which one would encode a llvm binary with only 5 bytes inside of one closure would only have a finite number of ccc-tokenizer bytes which are validly and semantically 'about' that specific closures' contents, once the ccc-tokenizer bytes describing the extent of that closure have been written?

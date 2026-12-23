@@ -10,6 +10,9 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Q47 · Five source octets](metadata-file-tokenizer.md#a-five-byte-llvm-span)
+derives the exact CL3 body lengths before dictionary tokenization.
+
 [Q46 · Where does the next value get its address?](metadata-access-SPEC.md#q46--where-does-the-next-value-get-its-address)
 connects the dependent questions to the native placement cursor,
 dictionary spelling and sampling.
