@@ -851,7 +851,7 @@ def run_calibration_suite(
     coin_mi = sequence_mixture_mi(
         np.full((2, 2), math.log(0.5)), rhos, np.array([0, 1])
     )
-    swap_mi = sequence_mixture_mi(np.array([[-1e9, 0.0], [0.0, -1e9]]), rhos, np.array([0, 1]))
+    swap_mi = sequence_mixture_mi(np.array([[-1e9, 0.0], [0.0, -1e9]]), rhos, np.array([1, 0]))
     dissoc_ok = (
         math.isclose(copier_mi.mi_bits, 1.0, abs_tol=1e-12)
         and math.isclose(coin_mi.mi_bits, 0.0, abs_tol=1e-12)
