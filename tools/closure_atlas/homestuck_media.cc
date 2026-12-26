@@ -4,6 +4,7 @@
 #include "cca/media_spans.h"
 #include <map>
 #include <numeric>
+#include <sstream>
 #include <thread>
 
 namespace {
@@ -17,13 +18,16 @@ struct Source {
   size_t size;
   unsigned direct, inlined, banner;
   bool text=false, packets=false;
+  U64 first=0, count=0;
 };
 using RoleRow = std::array<U64,8>; // 0 bare, 3..7 typed
 struct Totals {
   U64 files=0, bytes=0, standalone=0, wire=0, ids=0, chunks=0, packet_files=0, demux_fail=0;
+  U64 declared=0, matching=0, prior_parent=0;
   U64 video=0,audio=0,multi_video=0, exact_bare=0, exact_ccc=0;
   RoleRow by_role{},compounds{},raw{};
   void add(const Totals& b) {
+    declared+=b.declared; matching+=b.matching; prior_parent+=b.prior_parent;
     files+=b.files; bytes+=b.bytes; standalone+=b.standalone; wire+=b.wire; ids+=b.ids;
     chunks+=b.chunks; packet_files+=b.packet_files; demux_fail+=b.demux_fail;
     video+=b.video; audio+=b.audio; multi_video+=b.multi_video;
@@ -36,7 +40,7 @@ struct Totals {
     for (auto n:{files,bytes,standalone,wire,ids,chunks,packet_files,demux_fail,video,audio,
                  multi_video,exact_bare,exact_ccc}) o<<'\t'<<n;
     for (size_t i=3;i<8;++i) o<<'\t'<<raw[i]<<'\t'<<by_role[i]<<'\t'<<compounds[i];
-    o<<'\n';
+    o<<'\t'<<declared<<'\t'<<matching<<'\t'<<prior_parent<<'\n';
   }
 };
 
@@ -51,13 +55,20 @@ void write_ids(std::ostream& out,const IDs& ids) {
   out.write(reinterpret_cast<const char*>(ids.data()),2*ids.size());
 }
 
-void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const fs::path& store) {
-  const auto prefix=store/("files-"+std::to_string(lane));
+void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const fs::path& store,
+         const fs::path& declarations,const std::string& batch) {
+  const bool typed=!batch.empty();
+  std::ifstream spans;
+  if (typed) {
+    spans.exceptions(std::ios::badbit|std::ios::failbit);
+    spans.open(declarations/"spans.bin",std::ios::binary);
+  }
+  const auto prefix=store/((typed ? batch : "files")+"-"+std::to_string(lane));
   std::ofstream raw(prefix.string()+".clodtok.u16",std::ios::binary);
   std::ofstream coded(prefix.string()+".ccctok-clodtok.u16",std::ios::binary);
   std::ofstream index(prefix.string()+".tsv");
   for (auto* o : {&raw,&coded,&index}) o->exceptions(std::ios::badbit|std::ios::failbit);
-  index<<"path\tkind\trelation\tdirect\tinline\tbanner\tbytes\tbare_offset\tbare_ids\tccc_offset\tccc_ids\twire_bytes\treleases\tbare_exact\tccc_exact\n";
+  index<<"path\tkind\trelation\tdirect\tinline\tbanner\tbytes\tbare_offset\tbare_ids\tccc_offset\tccc_ids\twire_bytes\treleases\tbare_exact\tccc_exact\ttext\tdeclared\tmatching\tprior_parent\n";
   U64 ar=0,ac=0;
   for (const auto& src : worker.inputs) {
     Totals t;
@@ -77,10 +88,28 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
       expand_content(ids,src.text,v,scratch,recovered);
       t.exact_bare=bytes==recovered;
     }
-    using Packet=std::tuple<U64,U64,U16,U32>;
+    using Packet=std::tuple<U64,U64,U32,U32>;
     std::vector<Packet> pkts;
-    if (src.packets) {
-      try { pkts=media::demux_spans_ram(bytes.data(),bytes.size()); }
+    if (typed) {
+      // The source parser supplies the physical partition. No codec inference.
+      struct Entry { U64 end; U32 parent, role; };
+      std::vector<Entry> data(src.count);
+      spans.seekg(src.first*16);
+      if (src.count) spans.read(reinterpret_cast<char*>(data.data()),src.count*16);
+      U64 start=0;
+      pkts.reserve(src.count);
+      for (const auto& e:data) {
+        if (e.end<start || e.end>bytes.size() || (e.parent!=UINT32_MAX && e.parent>=pkts.size()))
+          throw std::runtime_error("broken source declaration "+src.path);
+        pkts.emplace_back(start,e.end,e.parent,e.role);
+        start=e.end;
+      }
+      if (src.count && start!=bytes.size()) throw std::runtime_error("missing literal suffix "+src.path);
+    } else if (src.packets) {
+      try {
+        for (const auto& [lo,hi,parent,role] : media::demux_spans_ram(bytes.data(),bytes.size()))
+          pkts.emplace_back(lo,hi,parent==65535 ? UINT32_MAX : U32(parent),role);
+      }
       catch (const std::runtime_error&) { ++t.demux_fail; }
     }
     for (const auto& p : pkts) {
@@ -100,7 +129,7 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
       const Bytes input=Bytes(bytes).subspan(next,hi-next);
       const auto wire=parts.empty() ? encode_bytes(input,src.text ? fourcc('T','E','X','T') :
                                                                    fourcc('B','Y','T','E'))
-                                    : encode_spans(input,parts);
+                                    : encode_spans(input,parts,fourcc('S','P','A','N'),typed);
       t.wire+=wire.size();
       ++t.chunks;
       Transducer projector(false);
@@ -127,6 +156,17 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
       exact &= decoded.wire==wire && decoded.is_strict_valid() &&
                decoded.restore_bytes(0,original,{},input.size()) &&
                std::ranges::equal(original,input);
+      if (typed && !parts.empty()) {
+        t.declared+=parts.size();
+        if (decoded.enclosures.size()!=parts.size()+1) exact=false;
+        for (size_t i=0;i<parts.size() && i+1<decoded.enclosures.size();++i) {
+          const auto& node=decoded.enclosures[i+1];
+          const auto& p=parts[i];
+          const U32 parent=p.parent==0xffff ? 0 : p.parent+1;
+          t.matching+=node.parent==parent && node.extent==p.hi-p.lo &&
+            node.meta_hi-node.meta_lo==4 && load_le32(decoded.wire.data()+node.meta_lo)==p.tag;
+        }
+      }
       parts.clear();
       next=hi;
     };
@@ -137,7 +177,8 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
         write_release(lo);
         base=i;
       }
-      const U16 p=parent==65535 || parent<base ? 65535 : U16(parent-base);
+      t.prior_parent+=parent<base;
+      const U16 p=parent==UINT32_MAX || parent<base ? 65535 : U16(parent-base);
       parts.push_back({lo-next,hi-next,p,tag});
     }
     write_release(bytes.size());
@@ -146,27 +187,39 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     index<<src.path<<'\t'<<src.type<<'\t'<<src.relation<<'\t'<<src.direct<<'\t'<<src.inlined<<'\t'<<src.banner
          <<'\t'<<t.bytes<<'\t'<<ar<<'\t'<<t.standalone<<'\t'<<ac<<'\t'<<t.ids<<'\t'<<t.wire<<'\t';
     for (size_t i=0; i<lengths.size(); ++i) index<<(i ? "," : "")<<lengths[i];
-    index<<'\t'<<t.exact_bare<<'\t'<<t.exact_ccc<<'\n';
+    index<<'\t'<<t.exact_bare<<'\t'<<t.exact_ccc<<'\t'<<src.text<<'\t'<<t.declared<<'\t'<<t.matching<<'\t'<<t.prior_parent<<'\n';
     ar+=t.standalone;
     ac+=t.ids;
   }
 }
 
 int main_impl(int argc,char** argv) {
-  if (argc!=6) {std::cerr<<"usage: hsmedia PACK INDEX_DIR BOOK PRIVATE_DIR STATS_DIR\n"; return 2;}
+  if (argc!=6 && argc!=7) {std::cerr<<"usage: hsmedia PACK INDEX_DIR BOOK PRIVATE_DIR STATS_DIR [BATCH]\n"; return 2;}
   av_log_set_level(AV_LOG_QUIET);
   const fs::path root=argv[1],store=argv[4],report=argv[5];
   fs::create_directories(store);
   fs::create_directories(report);
   Vocab v;
   if (!v.load_ccv1(read(argv[3]))) throw std::runtime_error("unreadable CCV1 dictionary");
-  std::ifstream manifest(fs::path(argv[2])/"assets.tsv");
+  const std::string batch=argc==7 ? argv[6] : "";
+  std::ifstream manifest(fs::path(argv[2])/(batch.empty() ? "assets.tsv" : "works.tsv"));
+  if (!manifest) throw std::runtime_error("missing input manifest");
   manifest.exceptions(std::ios::badbit);
   std::vector<Source> all;
   std::string path;
   while (std::getline(manifest,path,'\t')) {
     Source s{};
     s.path=path;
+    if (!batch.empty()) {
+      std::string line,mode;
+      std::getline(manifest,line);
+      std::istringstream spec(line);
+      if (!(spec>>s.relation>>s.type>>mode>>s.first>>s.count)) throw std::runtime_error("incomplete declaration");
+      s.text=mode=="text";
+      s.size=fs::file_size(root/s.path);
+      all.push_back(std::move(s));
+      continue;
+    }
     if (!(manifest>>s.direct>>s.inlined>>s.banner)) throw std::runtime_error("incomplete manifest");
     manifest.ignore(std::numeric_limits<std::streamsize>::max(),'\n');
     s.relation=s.direct?"page":s.inlined?"inline":s.banner?"banner":"supporting";
@@ -190,7 +243,7 @@ int main_impl(int argc,char** argv) {
     w.inputs.push_back(std::move(s));
   }
   std::vector<std::jthread> threads;
-  for (size_t i=0;i<lanes;++i) threads.emplace_back([&,i]{run(workers[i],i,v,root,store);});
+  for (size_t i=0;i<lanes;++i) threads.emplace_back([&,i]{run(workers[i],i,v,root,store,argv[2],batch);});
   threads.clear();
   Worker total;
   for (const auto& w : workers) {
@@ -207,7 +260,7 @@ int main_impl(int argc,char** argv) {
          "\tvideo_packets\taudio_packets\tfiles_multi_video\tbare_exact\tccc_exact";
   for (auto role : {"header","metadata","support","values","close"})
     table<<'\t'<<role<<"_bytes\t"<<role<<"_ids\t"<<role<<"_compounds";
-  table<<'\n';
+  table<<"\tdeclared\tmatching\tprior_parent\n";
   for (const auto& [key,t] : total.counts) {
     table<<key.first<<'\t'<<key.second;
     t.print(table);

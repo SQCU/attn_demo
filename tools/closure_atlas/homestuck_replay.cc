@@ -96,6 +96,7 @@ struct Tape {
     return true;
   }
   bool text() const {
+    if (media && row.size()>15) return row.at(15)=="1";
     const auto& k=row.at(1);
     return !media || k=="dialogue" || k=="txt" || k=="html" || k=="js" || k=="xml";
   }
@@ -202,6 +203,7 @@ int main(int argc,char** argv) {
   std::vector<fs::path> paths;
   for (auto group:{"media","text"}) {
     if (action!="compare" && argv[3]!=std::string_view(group)) continue;
+    if (!fs::exists(dir/group)) continue;
     for (const auto& f:fs::directory_iterator(dir/group))
       if (f.path().extension()==".tsv") paths.push_back(f.path());
   }
