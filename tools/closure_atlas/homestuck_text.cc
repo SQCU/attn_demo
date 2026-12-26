@@ -94,6 +94,7 @@ struct Reference {
   }
   U64 extra_bow=0,extra_bow_empty=0,retile_cost=0,retile_same=0,retile_pieces=0,reader_exact=0;
   ScalarCounts chars;
+  std::ofstream divergence;
   Buffer unmarked;
   void consume(const Vocab& v,const IDs& ids,Bytes source,bool wide) {
     const size_t start=pos;
@@ -117,6 +118,17 @@ struct Reference {
         std::ranges::equal(Bytes(expected).subspan(1),ours)) {
       ++extra_bow;
       extra_bow_empty+=source.empty();
+    } else if (expected!=ours && divergence.is_open()) {
+      const size_t h=!expected.empty() && expected.front()==kLandBow && (ours.empty() || ours.front()!=kLandBow);
+      const auto base=Bytes(expected).subspan(h);
+      const auto q=std::mismatch(base.begin(),base.end(),ours.begin(),ours.end()).first-base.begin();
+      divergence<<n<<'\t'<<h<<'\t'<<q<<'\t'<<std::ptrdiff_t(base.size())-std::ptrdiff_t(ours.size());
+      for (auto b:{base,Bytes(ours)}) {
+        divergence<<'\t';
+        for (auto c:b.subspan(q>5?q-5:0,std::min<size_t>(q,5)+std::min<size_t>(b.size()-q,6)))
+          divergence<<std::hex<<std::setw(2)<<std::setfill('0')<<unsigned(c)<<std::dec;
+      }
+      divergence<<'\n';
     }
     reader_exact+=land_unmark(expected,unmarked) && std::ranges::equal(unmarked,source);
     const auto tiled=v.tile(expected);
@@ -149,6 +161,7 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
   const bool paired=original && !book.ref.empty();
   Reference ref;
   ScalarCounts chars;
+  if (paired && view=="markup") ref.divergence.open(store.parent_path()/(book.ref+"-exceptions.tsv"));
   if (paired) ref.tape=read(oracle/(book.ref+"-"+view+".bin"));
   std::ifstream manifest(input/(view+".index"));
   Writer files;
