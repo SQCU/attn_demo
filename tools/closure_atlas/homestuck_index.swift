@@ -126,7 +126,45 @@ func refer(_ uri:String,_ kind:Int) {
     paths[path,default:[0,0,0]][kind] += 1
 }
 var tagCounts=[String:Int](), templates=Set<String>(), colors=[String:Int]()
-var markupWords=0, mixed=0
+// A spelling inventory, with no proposed substitution (a digit is always
+// literal). Only count alphanumeric ASCII runs. An internal digit run such
+// as the 4 in "w4ve" divides two letter stretches in the marked alphabet.
+struct Spellings {
+    var all=0, mixed=0, bridges=0, digitOnly=0, allcaps=0, mixedCase=0
+    var digits=Array(repeating:0,count:10), edges=0, letters=0, mixedBytes=0
+    mutating func count(_ text: String) {
+        for match in matches(asciiWords,text) {
+            let word=text[Range(match.range,in:text)!].utf8
+            all += 1
+            var upper=0, lower=0, groups=0, d=0, before=false
+            for b in word {
+                if b<=57 { d += 1; before=false }
+                else {
+                    if !before { groups += 1 }
+                    before=true
+                    if b<=90 { upper += 1 } else { lower += 1 }
+                }
+            }
+            if groups==0 { digitOnly += 1; continue }
+            if d==0 {
+                if upper>=4 && lower==0 { allcaps += 1 }
+                if upper>0 && lower>0 && (upper>1 || word.first!>90) {mixedCase += 1}
+                continue
+            }
+            mixed += 1
+            mixedBytes += word.count
+            letters += groups
+            if groups>1 { bridges += 1 }
+            edges += groups-1
+            for b in word where b<=57 { digits[Int(b)-48] += 1 }
+        }
+    }
+    var row:String {
+        ([all,digitOnly,allcaps,mixedCase,mixed,mixedBytes,bridges,letters,edges]+digits)
+          .map(String.init).joined(separator:"\t")
+    }
+}
+var totalWords=Spellings(), inDialogue=[String:Spellings]()
 var previous="", previousByColor=[String:String]()
 var matchPrevious=0, matchPreviousColor=0, switched=0, switchedMatched=0
 var lastColor=""
@@ -148,11 +186,7 @@ for id in pages {
         for e in matches(entity,s) { entities[String(s[Range(e.range,in:s)!]),default:0] += 1 }
         let visible=reading(s)
         append("reading",id,key,visible)
-        for match in matches(asciiWords,visible) {
-            let word=visible[Range(match.range,in:visible)!].utf8
-            markupWords += 1
-            if word.contains(where:{$0<=57}) && word.contains(where:{$0>57}) { mixed += 1 }
-        }
+        totalWords.count(visible)
         for m in matches(img,s) { refer(String(s[Range(m.range(at:1),in:s)!]),1) }
         for m in matches(tags,s) {
             let tag=String(s[Range(m.range,in:s)!])
@@ -164,6 +198,11 @@ for id in pages {
         for m in matches(label,s) {
             let c=String(s[Range(m.range(at:1),in:s)!])
             let l=String(s[Range(m.range(at:2),in:s)!])
+            // Restrict to the literal segment right after this label. Stop
+            // at the next tag, including a nested span or line break.
+            let start=Range(m.range,in:s)!.upperBound
+            let segment=String(s[start...].prefix(while:{$0 != "<"}))
+            inDialogue[c,default:Spellings()].count(reading(segment))
             if (Int(id) ?? 10031) < 8400 { cues[c,default:[:]][l,default:0] += 1 }
             else {
                 late[c,default:[:]][l,default:0] += 1
@@ -254,8 +293,13 @@ try write("unicode-blocks.tsv",groups)
 try write("unicode-locations.tsv",locations)
 try write("views.tsv",summary)
 tagCounts["distinct_tag_spellings"]=templates.count
-tagCounts["reading_ascii_alnum_runs"]=markupWords
-tagCounts["reading_ascii_letter_and_digit_runs"]=mixed
+var spell="scope\talnum_runs\tonly_digits\tall_caps_4plus\tmixed_case_ex_title\tletters_and_digits\tmixed_bytes\twith_internal_digits\tletter_groups_in_mixed\textra_groups"
+for d in 0...9 { spell += "\tdigit_\(d)" }
+spell += "\nreading\t\(totalWords.row)\n"
+for c in inDialogue.keys.sorted() { spell += "\(c)\t\(inDialogue[c]!.row)\n" }
+try write("spellings.tsv",spell)
+tagCounts["reading_ascii_alnum_runs"]=totalWords.all
+tagCounts["reading_ascii_letter_and_digit_runs"]=totalWords.mixed
 tagCounts["numbered_pages"]=numbered.count
 tagCounts["secret_pages"]=secrets.count
 try write("markup.tsv","kind\tcount\n"+tagCounts.keys.sorted().map{"\($0)\t\(tagCounts[$0]!)\n"}.joined())
