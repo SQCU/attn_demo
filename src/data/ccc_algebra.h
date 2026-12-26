@@ -1,0 +1,1412 @@
+// Register-native Closure Codec Algebra (CCA1).
+//
+// Three closed algebraic primitives — zero coroutines, zero exceptions,
+// zero const char* scope tags, zero heap pointer chasing:
+//   1. 64-ary hierarchical bit-vector pyramid (void omission + popcnt/scan+)
+//   2. Branchless zigzag + power-of-2 bit-width packed value streams
+//   3. Defunctionalized POD pushdown transducer with absorbing bottom state
+//   4. Band-limited tropical (min, +) semiring vocabulary tiling (L <= 16)
+//
+// Compiles cleanly with -std=c++20 -fno-exceptions -fno-rtti.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+#include <arm_neon.h>
+#endif
+
+namespace cca {
+
+using U8  = uint8_t;
+using U16 = uint16_t;
+using U32 = uint32_t;
+using U64 = uint64_t;
+using I64 = int64_t;
+
+// ---------------------------------------------------------------------------
+// 1. Wire Constants & POD Descriptors
+// ---------------------------------------------------------------------------
+
+static constexpr U8  kMagic[4]    = {'C', 'C', 'A', '1'};
+static constexpr U64 kMaxExtent   = U64(1) << 54; // <= 9 levels of 64-ary pyramid
+static constexpr U32 kMaxLevels   = 9;
+static constexpr U16 kRootParent  = 0xFFFFu;
+static constexpr U32 kHeaderBytes = 16;
+static constexpr U32 kStageBytes  = 16;
+
+enum Encoding : U8 {
+  ENC_RAW_UNSIGNED = 0, // occupied values in [0, 2^b - 1]
+  ENC_ZIGZAG_NZ    = 1, // nonzero signed values, surjectively mapped onto [0, 2^b - 1]
+};
+
+struct StageDesc {
+  U64 extent    = 0;
+  U8  bit_width = 8; // {0, 1, 2, 4, 8, 16, 32, 64}
+  U8  encoding  = ENC_RAW_UNSIGNED;
+  U16 parent    = kRootParent;
+  U32 stride    = 0;
+};
+
+struct HeaderDesc {
+  U8  num_stages = 0; // 0 = stream close
+  U8  flags      = 0;
+  U16 meta_bytes = 0;
+  U32 kind_tag   = 0;
+  U32 reserved   = 0;
+};
+
+constexpr U32 fourcc(char a, char b, char c, char d) noexcept {
+  return U32(U8(a)) | (U32(U8(b)) << 8) | (U32(U8(c)) << 16) | (U32(U8(d)) << 24);
+}
+
+static inline bool valid_bit_width(U8 b) noexcept {
+  return b == 0 || b == 1 || b == 2 || b == 4 || b == 8 || b == 16 || b == 32 || b == 64;
+}
+
+static inline U32 pyramid_height(U64 extent) noexcept {
+  if (extent <= 64) return 1;
+  U32 h = 1;
+  U64 cap = 64;
+  while (cap < extent && h < kMaxLevels) {
+    cap <<= 6;
+    ++h;
+  }
+  return h;
+}
+
+static inline U64 valid_tail_mask(U64 extent, U64 base, U32 shift) noexcept {
+  // Number of valid lanes at this node covering [base, base + 64 * 2^shift).
+  if (base >= extent) return 0;
+  const U64 rem = extent - base;
+  const U64 step = U64(1) << shift;
+  const U64 lanes = (rem + step - 1) >> shift;
+  return lanes >= 64 ? ~U64(0) : ((U64(1) << lanes) - 1);
+}
+
+// Branchless zigzag bijection for nonzero signed integers <-> [0, 2^64 - 1].
+// +1 -> 0, -1 -> 1, +2 -> 2, -2 -> 3, ...
+static inline U64 zigzag_nz_encode(I64 v) noexcept {
+  const U64 z = (U64(v) << 1) ^ U64(v >> 63);
+  return z - 1;
+}
+
+static inline I64 zigzag_nz_decode(U64 u) noexcept {
+  const U64 z = u + 1;
+  return I64((z >> 1) ^ (~(z & 1) + 1));
+}
+
+// Minimum power-of-2 bit width in {0, 1, 2, 4, 8, 16, 32, 64} covering max_code.
+static inline U8 min_power2_width(U64 max_code, bool nonempty) noexcept {
+  if (!nonempty) return 0;
+  const unsigned bits = max_code ? unsigned(std::bit_width(max_code)) : 1u;
+  if (bits <= 1) return 1;
+  if (bits <= 2) return 2;
+  if (bits <= 4) return 4;
+  if (bits <= 8) return 8;
+  if (bits <= 16) return 16;
+  if (bits <= 32) return 32;
+  return 64;
+}
+
+static inline U16 load_le16(const U8* p) noexcept {
+  U16 v;
+  std::memcpy(&v, p, 2);
+  return v;
+}
+static inline U32 load_le32(const U8* p) noexcept {
+  U32 v;
+  std::memcpy(&v, p, 4);
+  return v;
+}
+static inline U64 load_le64(const U8* p) noexcept {
+  U64 v;
+  std::memcpy(&v, p, 8);
+  return v;
+}
+static inline void store_le16(U8* p, U16 v) noexcept { std::memcpy(p, &v, 2); }
+static inline void store_le32(U8* p, U32 v) noexcept { std::memcpy(p, &v, 4); }
+static inline void store_le64(U8* p, U64 v) noexcept { std::memcpy(p, &v, 8); }
+
+// ---------------------------------------------------------------------------
+// 2. SIMD Bit-Vector & Bit-Packing Kernels (Branchless Hot Loops)
+// ---------------------------------------------------------------------------
+
+// Compute sum of popcounts over n uint64_t words using SIMD when available.
+static inline U64 popcnt_sum_words(const U8* p, U64 n_words) noexcept {
+  U64 sum = 0;
+  U64 i = 0;
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+  // Process 64 bytes (8 x uint64_t) per iteration with NEON vcntq_u8.
+  uint64x2_t acc = vdupq_n_u64(0);
+  for (; i + 8 <= n_words; i += 8) {
+    uint8x16_t b0 = vcntq_u8(vld1q_u8(p + i * 8));
+    uint8x16_t b1 = vcntq_u8(vld1q_u8(p + i * 8 + 16));
+    uint8x16_t b2 = vcntq_u8(vld1q_u8(p + i * 8 + 32));
+    uint8x16_t b3 = vcntq_u8(vld1q_u8(p + i * 8 + 48));
+    uint8x16_t s01 = vaddq_u8(b0, b1);
+    uint8x16_t s23 = vaddq_u8(b2, b3);
+    uint16x8_t s16 = vaddl_u8(vget_low_u8(s01), vget_high_u8(s01));
+    s16 = vaddw_u8(s16, vget_low_u8(s23));
+    s16 = vaddw_u8(s16, vget_high_u8(s23));
+    acc = vpadalq_u32(acc, vpaddlq_u16(s16));
+  }
+  sum = vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1);
+#endif
+  for (; i < n_words; ++i) {
+    sum += U64(std::popcount(load_le64(p + i * 8)));
+  }
+  return sum;
+}
+
+// Build 1 uint64_t nonzero bitmask from up to 64 contiguous bytes (NEON movemask).
+static inline U64 nonzero_mask_u8_64(const U8* p, U64 n) noexcept {
+  if (n == 64) {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+    static constexpr uint8x16_t kBitPos = {
+        1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128};
+    auto lane16 = [&](const U8* q) -> U64 {
+      uint8x16_t nz = vtstq_u8(vld1q_u8(q), vdupq_n_u8(0xFF));
+      uint8x16_t b  = vandq_u8(nz, kBitPos);
+      U64 lo = vaddv_u8(vget_low_u8(b));
+      U64 hi = vaddv_u8(vget_high_u8(b));
+      return lo | (hi << 8);
+    };
+    return lane16(p) | (lane16(p + 16) << 16) | (lane16(p + 32) << 32) | (lane16(p + 48) << 48);
+#endif
+  }
+  U64 mask = 0;
+  for (U64 k = 0; k < n; ++k) mask |= U64(p[k] != 0) << k;
+  return mask;
+}
+
+// Build 1 uint64_t nonzero bitmask from up to 64 contiguous int64_t words.
+static inline U64 nonzero_mask_i64_64(const I64* p, U64 n) noexcept {
+  U64 mask = 0;
+  for (U64 k = 0; k < n; ++k) mask |= U64(p[k] != 0) << k;
+  return mask;
+}
+
+// Build 1 uint64_t nonzero bitmask from up to 64 contiguous uint64_t words.
+static inline U64 nonzero_mask_u64_64(const U64* p, U64 n) noexcept {
+  U64 mask = 0;
+  for (U64 k = 0; k < n; ++k) mask |= U64(p[k] != 0) << k;
+  return mask;
+}
+
+// Branchless bit-pack of n values in [0, 2^b - 1] into out (exact ceil(n*b/8) bytes).
+static inline void pack_codes(const U64* codes, U64 n, U8 b, std::vector<U8>& out) noexcept {
+  if (!n || !b) return;
+  const U64 bytes = (n * b + 7) >> 3;
+  const size_t base = out.size();
+  out.resize(base + bytes, 0);
+  U8* dst = out.data() + base;
+
+  switch (b) {
+    case 8:
+      for (U64 i = 0; i < n; ++i) dst[i] = U8(codes[i]);
+      return;
+    case 16:
+      for (U64 i = 0; i < n; ++i) store_le16(dst + i * 2, U16(codes[i]));
+      return;
+    case 32:
+      for (U64 i = 0; i < n; ++i) store_le32(dst + i * 4, U32(codes[i]));
+      return;
+    case 64:
+      std::memcpy(dst, codes, n * 8);
+      return;
+    case 4: {
+      U64 i = 0;
+      for (; i + 1 < n; i += 2) dst[i >> 1] = U8((codes[i] & 0xFu) | ((codes[i + 1] & 0xFu) << 4));
+      if (i < n) dst[i >> 1] = U8(codes[i] & 0xFu);
+      return;
+    }
+    case 2: {
+      for (U64 i = 0; i < n; ++i) dst[i >> 2] |= U8((codes[i] & 3u) << ((i & 3u) * 2u));
+      return;
+    }
+    case 1: {
+      for (U64 i = 0; i < n; ++i) dst[i >> 3] |= U8((codes[i] & 1u) << (i & 7u));
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+// Branchless bit-unpack of n values (b in {0,1,2,4,8,16,32,64}) into dst[0..n).
+static inline void unpack_values(const U8* src, U64 n, U8 b, U8 enc, I64* dst) noexcept {
+  if (!n) return;
+  if (b == 0) {
+    const I64 v = (enc == ENC_ZIGZAG_NZ) ? 1 : 0;
+    std::fill_n(dst, n, v);
+    return;
+  }
+  auto finish = [&](U64 u) noexcept -> I64 {
+    return enc == ENC_ZIGZAG_NZ ? zigzag_nz_decode(u) : I64(u);
+  };
+  switch (b) {
+    case 8:
+      if (enc == ENC_RAW_UNSIGNED) {
+        for (U64 i = 0; i < n; ++i) dst[i] = I64(src[i]);
+      } else {
+        for (U64 i = 0; i < n; ++i) dst[i] = zigzag_nz_decode(src[i]);
+      }
+      return;
+    case 16:
+      for (U64 i = 0; i < n; ++i) dst[i] = finish(load_le16(src + i * 2));
+      return;
+    case 32:
+      for (U64 i = 0; i < n; ++i) dst[i] = finish(load_le32(src + i * 4));
+      return;
+    case 64:
+      for (U64 i = 0; i < n; ++i) dst[i] = finish(load_le64(src + i * 8));
+      return;
+    case 4:
+      for (U64 i = 0; i < n; ++i) {
+        const U64 u = (src[i >> 1] >> ((i & 1u) * 4u)) & 0xFu;
+        dst[i] = finish(u);
+      }
+      return;
+    case 2:
+      for (U64 i = 0; i < n; ++i) {
+        const U64 u = (src[i >> 2] >> ((i & 3u) * 2u)) & 3u;
+        dst[i] = finish(u);
+      }
+      return;
+    case 1:
+      for (U64 i = 0; i < n; ++i) {
+        const U64 u = (src[i >> 3] >> (i & 7u)) & 1u;
+        dst[i] = finish(u);
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Encoder (Zero-Branch Pyramid Reduction + Packed Value Emission)
+// ---------------------------------------------------------------------------
+
+struct StageInput {
+  U64 extent    = 0;
+  U8  bit_width = 0xFF; // 0xFF = auto-select minimal power-of-2 width
+  U8  encoding  = ENC_ZIGZAG_NZ;
+  U16 parent    = kRootParent;
+  U32 stride    = 0;
+  // Exactly one of raw_bytes (extent bytes, ENC_RAW_UNSIGNED) or dense_i64 (extent words)
+  // or sparse (sites + values) is supplied.
+  std::span<const U8>  raw_bytes;
+  std::span<const I64> dense_i64;
+  std::span<const U64> sparse_sites;
+  std::span<const I64> sparse_values;
+};
+
+static inline void append_pyramid_and_values(
+    const StageInput& st, StageDesc& desc, std::vector<U8>& out) {
+  const U64 N = st.extent;
+  const U32 H = pyramid_height(N);
+
+  // Build leaf mask words M_0 (dense array of ceil(N/64) words for dense input,
+  // or directly from sparse_sites for sparse input) + compacted value codes.
+  std::vector<U64> codes;
+  std::array<std::vector<U64>, kMaxLevels> levels;
+
+  if (!st.raw_bytes.empty()) {
+    const U64 leaf_words = (N + 63) >> 6;
+    levels[0].resize(leaf_words);
+    codes.reserve(N);
+    for (U64 w = 0; w < leaf_words; ++w) {
+      const U64 base = w << 6;
+      const U64 len  = std::min<U64>(64, N - base);
+      const U64 m    = nonzero_mask_u8_64(st.raw_bytes.data() + base, len);
+      levels[0][w]   = m;
+      U64 bits = m;
+      while (bits) {
+        const unsigned k = unsigned(std::countr_zero(bits));
+        codes.push_back(st.raw_bytes[base + k]);
+        bits &= bits - 1;
+      }
+    }
+    desc.encoding  = ENC_RAW_UNSIGNED;
+    desc.bit_width = (st.bit_width == 0xFF) ? U8(8) : st.bit_width;
+  } else if (!st.dense_i64.empty()) {
+    const U64 leaf_words = (N + 63) >> 6;
+    levels[0].resize(leaf_words);
+    U64 max_code = 0;
+    for (U64 w = 0; w < leaf_words; ++w) {
+      const U64 base = w << 6;
+      const U64 len  = std::min<U64>(64, N - base);
+      const U64 m    = nonzero_mask_i64_64(st.dense_i64.data() + base, len);
+      levels[0][w]   = m;
+      U64 bits = m;
+      while (bits) {
+        const unsigned k = unsigned(std::countr_zero(bits));
+        const I64 v = st.dense_i64[base + k];
+        const U64 c = (st.encoding == ENC_ZIGZAG_NZ) ? zigzag_nz_encode(v) : U64(v);
+        max_code = std::max(max_code, c);
+        codes.push_back(c);
+        bits &= bits - 1;
+      }
+    }
+    desc.encoding  = st.encoding;
+    desc.bit_width = (st.bit_width == 0xFF) ? min_power2_width(max_code, !codes.empty()) : st.bit_width;
+  } else {
+    // Purely sparse input: allocate ONLY touched pyramid nodes (never O(N)!).
+    // Build bottom-up by grouping sorted sites by (site >> 6).
+    struct Node { U64 idx; U64 mask; };
+    std::vector<Node> cur;
+    U64 max_code = 0;
+    codes.reserve(st.sparse_sites.size());
+    for (size_t i = 0; i < st.sparse_sites.size(); ++i) {
+      const U64 site = st.sparse_sites[i];
+      const U64 widx = site >> 6;
+      const U64 bit  = U64(1) << (site & 63);
+      if (cur.empty() || cur.back().idx != widx) cur.push_back({widx, bit});
+      else cur.back().mask |= bit;
+      const I64 v = st.sparse_values[i];
+      const U64 c = (st.encoding == ENC_ZIGZAG_NZ) ? zigzag_nz_encode(v) : U64(v);
+      max_code = std::max(max_code, c);
+      codes.push_back(c);
+    }
+    desc.encoding  = st.encoding;
+    desc.bit_width = (st.bit_width == 0xFF) ? min_power2_width(max_code, !codes.empty()) : st.bit_width;
+
+    std::array<std::vector<U64>, kMaxLevels> compact;
+    for (U32 l = 0; l < H; ++l) {
+      if (l + 1 == H) {
+        compact[l].push_back(cur.empty() ? U64(0) : cur[0].mask);
+        break;
+      }
+      compact[l].reserve(cur.size());
+      std::vector<Node> next;
+      for (auto [idx, m] : cur) {
+        compact[l].push_back(m);
+        const U64 pidx = idx >> 6;
+        const U64 pbit = U64(1) << (idx & 63);
+        if (next.empty() || next.back().idx != pidx) next.push_back({pidx, pbit});
+        else next.back().mask |= pbit;
+      }
+      cur.swap(next);
+    }
+    // Emit top-down (root H-1 down to leaf 0).
+    for (U32 l = H; l-- > 0;) {
+      const size_t base = out.size();
+      out.resize(base + compact[l].size() * 8);
+      for (size_t j = 0; j < compact[l].size(); ++j)
+        store_le64(out.data() + base + j * 8, compact[l][j]);
+    }
+    pack_codes(codes.data(), codes.size(), desc.bit_width, out);
+    return;
+  }
+
+  // Dense bottom-up bitmask reduction: 64 child words -> 1 parent word, zero branches.
+  for (U32 l = 0; l + 1 < H; ++l) {
+    const auto& child = levels[l];
+    const U64 pw = (child.size() + 63) >> 6;
+    levels[l + 1].resize(pw);
+    for (U64 w = 0; w < pw; ++w) {
+      const U64 base = w << 6;
+      const U64 len  = std::min<U64>(64, child.size() - base);
+      levels[l + 1][w] = nonzero_mask_u64_64(child.data() + base, len);
+    }
+  }
+
+  // Stream-compact top-down: root always emits 1 word (0 if void); lower levels emit only nonzero words!
+  for (U32 l = H; l-- > 0;) {
+    if (l + 1 == H) {
+      const size_t base = out.size();
+      out.resize(base + 8);
+      store_le64(out.data() + base, levels[l][0]);
+      if (levels[l][0] == 0) break; // void stage: emit nothing below!
+    } else {
+      const auto& lv = levels[l];
+      for (U64 m : lv) {
+        if (m) {
+          const size_t base = out.size();
+          out.resize(base + 8);
+          store_le64(out.data() + base, m);
+        }
+      }
+    }
+  }
+
+  // Emit compacted value stream (fast direct copy for 8-bit raw bytes).
+  if (!st.raw_bytes.empty() && desc.bit_width == 8) {
+    const size_t base = out.size();
+    out.resize(base + codes.size());
+    for (size_t i = 0; i < codes.size(); ++i) out[base + i] = U8(codes[i]);
+  } else {
+    pack_codes(codes.data(), codes.size(), desc.bit_width, out);
+  }
+}
+
+static inline std::vector<U8> encode_publication(
+    U32 kind_tag,
+    std::span<const U8> meta,
+    std::span<const StageInput> stages) {
+  std::vector<U8> body;
+  std::vector<StageDesc> descs(stages.size());
+  for (size_t s = 0; s < stages.size(); ++s) {
+    descs[s].extent = stages[s].extent;
+    descs[s].parent = stages[s].parent;
+    descs[s].stride = stages[s].stride;
+    append_pyramid_and_values(stages[s], descs[s], body);
+  }
+
+  std::vector<U8> wire;
+  wire.resize(kHeaderBytes + kStageBytes * descs.size() + meta.size());
+  U8* h = wire.data();
+  std::memcpy(h, kMagic, 4);
+  h[4] = U8(descs.size());
+  h[5] = 0;
+  store_le16(h + 6, U16(meta.size()));
+  store_le32(h + 8, kind_tag);
+  store_le32(h + 12, 0);
+
+  U8* sd = h + kHeaderBytes;
+  for (size_t s = 0; s < descs.size(); ++s) {
+    store_le64(sd, descs[s].extent);
+    sd[8] = descs[s].bit_width;
+    sd[9] = descs[s].encoding;
+    store_le16(sd + 10, descs[s].parent);
+    store_le32(sd + 12, descs[s].stride);
+    sd += kStageBytes;
+  }
+  if (!meta.empty()) std::memcpy(sd, meta.data(), meta.size());
+  wire.insert(wire.end(), body.begin(), body.end());
+  return wire;
+}
+
+static inline std::vector<U8> encode_bytes(std::span<const U8> src, U32 kind_tag = fourcc('B','Y','T','E')) {
+  if (src.empty()) {
+    // Empty byte stream: 1 stage? No, encode 0-byte meta with 1-site empty stage or meta length 0.
+    // Represent empty bytes as 1 stage of extent 1 with empty root mask, meta = le64(0).
+    U8 len_meta[8]{};
+    StageInput st{};
+    st.extent = 1;
+    st.bit_width = 8;
+    st.encoding = ENC_RAW_UNSIGNED;
+    return encode_publication(kind_tag, len_meta, {&st, 1});
+  }
+  U8 len_meta[8];
+  store_le64(len_meta, src.size());
+  StageInput st{};
+  st.extent    = src.size();
+  st.bit_width = 8;
+  st.encoding  = ENC_RAW_UNSIGNED;
+  st.raw_bytes = src;
+  return encode_publication(kind_tag, len_meta, {&st, 1});
+}
+
+static inline std::vector<U8> encode_close() {
+  std::vector<U8> wire(kHeaderBytes, 0);
+  std::memcpy(wire.data(), kMagic, 4);
+  wire[4] = 0; // num_stages == 0 => stream close
+  return wire;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Codomain: Flat Preorder Forest (Zero Pointers, Bijective Leaf Replay)
+// ---------------------------------------------------------------------------
+
+enum SpanKind : U8 {
+  SPAN_LITERAL = 0, // unbound / lifted / absorbing exterior bytes
+  SPAN_STREAM  = 1, // root container [0, wire.size())
+  SPAN_RECORD  = 2, // publication container
+  SPAN_HEADER  = 3, // bound header + stage descriptors
+  SPAN_META    = 4, // bound opaque metadata
+  SPAN_STAGE   = 5, // stage container
+  SPAN_SUPPORT = 6, // bound bit-vector pyramid for stage `owner`
+  SPAN_VALUES  = 7, // bound packed values for stage `owner`
+  SPAN_CLOSE   = 8, // bound stream close marker
+};
+
+static constexpr U8 FLAG_COMPLETE = 1u << 0;
+static constexpr U8 FLAG_INTACT   = 1u << 1;
+
+struct Span {
+  U32      parent    = 0;
+  U32      owner     = 0; // record idx (RECORD/HEADER/META) or stage idx (STAGE/SUPPORT/VALUES)
+  SpanKind kind      = SPAN_LITERAL;
+  U8       flags     = 0;
+  U8       bit_width = 0;
+  U8       encoding  = 0;
+  U64      wire_lo   = 0;
+  U64      wire_hi   = 0;
+  U64      data_lo   = 0; // index range into Forest::sites / Forest::values
+  U64      data_hi   = 0;
+};
+
+struct RecordView {
+  U32        span_idx   = 0;
+  HeaderDesc header     = {};
+  U64        meta_lo    = 0;
+  U64        meta_hi    = 0;
+  U32        stage_lo   = 0; // index range into Forest::stages
+  U32        stage_hi   = 0;
+  bool       complete   = false;
+  bool       intact     = false;
+};
+
+struct Forest {
+  std::vector<U8>         wire;
+  std::vector<Span>       spans;
+  std::vector<RecordView> records;
+  std::vector<StageDesc>  stages;
+  std::vector<U64>        sites;
+  std::vector<I64>        values;
+  U64                     lifted_count = 0;
+  bool                    closed       = false;
+  bool                    pending      = false;
+  U8                      pending_kind = 0;
+
+  bool is_strict_valid() const noexcept {
+    return lifted_count == 0 && !pending && !records.empty() &&
+           std::all_of(records.begin(), records.end(),
+                       [](const RecordView& r) { return r.complete && r.intact; });
+  }
+
+  // Replay directly from leaf spans (always identical to `wire` for every t in V*).
+  std::vector<U8> replay_leaves() const {
+    std::vector<U8> out;
+    out.reserve(wire.size());
+    for (const auto& s : spans) {
+      if (s.kind == SPAN_LITERAL || s.kind == SPAN_HEADER || s.kind == SPAN_META ||
+          s.kind == SPAN_SUPPORT || s.kind == SPAN_VALUES || s.kind == SPAN_CLOSE) {
+        out.insert(out.end(), wire.begin() + s.wire_lo, wire.begin() + s.wire_hi);
+      }
+    }
+    return out;
+  }
+
+  // Restore raw bytes for a single BYTE/TEXT record (or project stage s into dense buffer).
+  bool restore_stage_dense(U32 stage_global_idx, std::vector<I64>& dense) const {
+    if (stage_global_idx >= stages.size()) return false;
+    const U64 N = stages[stage_global_idx].extent;
+    dense.assign(N, 0);
+    for (const auto& s : spans) {
+      if (s.kind == SPAN_VALUES && s.owner == stage_global_idx) {
+        for (U64 k = s.data_lo; k < s.data_hi; ++k) dense[sites[k]] = values[k];
+        return true;
+      }
+    }
+    return true;
+  }
+
+  bool restore_bytes(U32 record_idx, std::vector<U8>& out) const {
+    if (record_idx >= records.size()) return false;
+    const auto& rec = records[record_idx];
+    if (!rec.complete || !rec.intact || rec.meta_hi - rec.meta_lo != 8 ||
+        rec.stage_hi - rec.stage_lo != 1)
+      return false;
+    const U64 len = load_le64(wire.data() + rec.meta_lo);
+    out.assign(len, 0);
+    if (!len) return true;
+    const U32 st = rec.stage_lo;
+    for (const auto& s : spans) {
+      if (s.kind == SPAN_VALUES && s.owner == st) {
+        for (U64 k = s.data_lo; k < s.data_hi; ++k) {
+          if (sites[k] >= len) return false;
+          out[sites[k]] = U8(values[k]);
+        }
+        return true;
+      }
+    }
+    return true;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// 5. Defunctionalized POD Pushdown Transducer with Absorbing Bottom State
+// ---------------------------------------------------------------------------
+
+enum FrameKind : U8 {
+  FR_ABSORB_LITERAL = 0, // absorbing bottom state: O(1) pass-through
+  FR_STREAM         = 1, // waiting for 16-byte HeaderDesc
+  FR_STAGE_DESCS    = 2, // reading num_stages * 16 bytes
+  FR_META           = 3, // reading meta_bytes verbatim
+  FR_STAGE_LOOP     = 4, // iterating stages [cur_stage .. num_stages)
+  FR_SUPPORT_LEVEL  = 5, // reading pyramid level words + computing child bases
+  FR_VALUES         = 6, // reading exact ceil(occupied * b / 8) value bytes
+};
+
+struct Frame {
+  FrameKind kind      = FR_ABSORB_LITERAL;
+  U8        level     = 0;
+  U8        bit_width = 0;
+  U8        encoding  = 0;
+  U32       span_idx  = 0;
+  U32       owner     = 0; // record idx or global stage idx
+  U64       rem       = 0; // remaining bytes (or words for FR_SUPPORT_LEVEL)
+  U64       aux       = 0; // auxiliary count (e.g. next stage or occupied count)
+  U64       start_pos = 0; // wire offset where this frame started
+};
+
+class Transducer {
+  Forest   out_;
+  Frame    stack_[8]{};
+  U32      sp_ = 1;
+  U64      wire_pos_ = 0;
+
+  // Small fixed staging buffer for cross-chunk partial words/headers (<= 16 bytes).
+  U8       acc_[16]{};
+  U32      acc_len_ = 0;
+
+  // Current record / stage scratch (flat contiguous buffers, reused across stages).
+  U32      cur_record_ = 0;
+  U32      cur_stage_global_ = 0;
+  U64      cur_stage_extent_ = 0;
+  U32      cur_stage_height_ = 0;
+  U64      cur_support_start_ = 0;
+  U64      cur_values_start_  = 0;
+  std::vector<U64> level_bases_;      // base site offset for each word in current level
+  std::vector<U64> next_level_bases_; // base site offsets for next level (or leaf sites at l==0)
+  std::vector<U8>  val_buf_;          // buffered value bytes only when split across chunks
+
+  U32 push_span(U32 parent, U32 owner, SpanKind k, U8 flags, U64 lo, U64 hi,
+                U8 bw = 0, U8 enc = 0, U64 dlo = 0, U64 dhi = 0) {
+    const U32 idx = U32(out_.spans.size());
+    out_.spans.push_back({parent, owner, k, flags, bw, enc, lo, hi, dlo, dhi});
+    return idx;
+  }
+
+  void emit_literal(U32 parent_span, U64 lo, U64 hi) {
+    if (hi <= lo) return;
+    ++out_.lifted_count;
+    // Mark enclosing record non-intact if inside a record.
+    if (parent_span > 0 && cur_record_ < out_.records.size()) {
+      out_.records[cur_record_].intact = false;
+      out_.spans[out_.records[cur_record_].span_idx].flags &= U8(~FLAG_INTACT);
+    }
+    // Coalesce adjacent literal spans under the same parent.
+    if (!out_.spans.empty()) {
+      auto& back = out_.spans.back();
+      if (back.kind == SPAN_LITERAL && back.parent == parent_span && back.wire_hi == lo) {
+        back.wire_hi = hi;
+        return;
+      }
+    }
+    push_span(parent_span, 0, SPAN_LITERAL, FLAG_COMPLETE, lo, hi);
+  }
+
+  // Uniform absorbing unenclosure rule:
+  // Dissolve stack_[sp_], lift [bad_lo, bad_hi) as LITERAL under stack_[sp_ - 1],
+  // and let the parent continue. If sp_ reaches 0, stack_[0] IS FR_ABSORB_LITERAL.
+  void unenclose(U64 bad_lo, U64 bad_hi) {
+    const U32 parent_span = sp_ > 0 ? stack_[sp_ - 1].span_idx : 0;
+    emit_literal(parent_span, bad_lo, bad_hi);
+    acc_len_ = 0;
+    if (sp_ > 0) --sp_;
+  }
+
+  // Start the next causal stage for cur_record_, or complete cur_record_.
+  void advance_stage_loop() {
+    auto& f = stack_[sp_];
+    const auto& rec = out_.records[f.owner];
+    if (f.aux >= rec.stage_hi) {
+      // Record completed cleanly!
+      out_.records[f.owner].complete = true;
+      out_.spans[rec.span_idx].wire_hi = wire_pos_;
+      out_.spans[rec.span_idx].flags |= FLAG_COMPLETE;
+      --sp_; // pop FR_STAGE_LOOP -> back to FR_STREAM
+      return;
+    }
+    const U32 gidx = U32(f.aux++);
+    const auto& sd = out_.stages[gidx];
+    cur_stage_global_  = gidx;
+    cur_stage_extent_  = sd.extent;
+    cur_stage_height_  = pyramid_height(sd.extent);
+    cur_support_start_ = wire_pos_;
+
+    const U32 st_span = push_span(rec.span_idx, gidx, SPAN_STAGE, FLAG_INTACT,
+                                  wire_pos_, wire_pos_, sd.bit_width, sd.encoding);
+    level_bases_.assign(1, 0);
+    next_level_bases_.clear();
+
+    Frame sf{};
+    sf.kind      = FR_SUPPORT_LEVEL;
+    sf.level     = U8(cur_stage_height_ - 1);
+    sf.bit_width = sd.bit_width;
+    sf.encoding  = sd.encoding;
+    sf.span_idx  = st_span;
+    sf.owner     = gidx;
+    sf.rem       = 1; // 1 root word at level H - 1
+    sf.aux       = 0; // word cursor inside level_bases_
+    sf.start_pos = wire_pos_;
+    stack_[++sp_] = sf;
+  }
+
+  // Process a single validated 64-bit support word at level `f.level`, word index `f.aux`.
+  // Returns false if invalid (calls unenclose).
+  bool consume_support_word(Frame& f, U64 w, U64 word_wire_lo, U64 word_wire_hi) {
+    const U32 shift = U32(f.level) * 6u;
+    const U64 base  = level_bases_[f.aux];
+    const U64 vmask = valid_tail_mask(cur_stage_extent_, base, shift);
+    const bool is_root = (f.level + 1 == cur_stage_height_);
+
+    if ((w & ~vmask) != 0 || (!is_root && w == 0)) {
+      // Invalid bit-vector claim: lift the ENTIRE unclosed support prefix of this stage
+      // (or the offending word) cleanly and dissolve this stage!
+      // Already-bound earlier stages remain intact.
+      out_.spans[f.span_idx].wire_hi = word_wire_hi;
+      out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
+      unenclose(cur_support_start_, word_wire_hi);
+      // Note: sp_ now points back to FR_STAGE_LOOP, which proceeds cleanly to the next stage!
+      return false;
+    }
+
+    // Expand set bits into child base offsets (at level 0, these ARE the occupied site ordinals!).
+    const U64 step = U64(1) << shift;
+    U64 bits = w;
+    while (bits) {
+      const unsigned k = unsigned(std::countr_zero(bits));
+      next_level_bases_.push_back(base + U64(k) * step);
+      bits &= bits - 1;
+    }
+    ++f.aux;
+    --f.rem;
+    return true;
+  }
+
+  void finish_support_level() {
+    Frame f = stack_[sp_];
+    if (f.level > 0 && !next_level_bases_.empty()) {
+      // Descend to level - 1: popcount conservation determines exact word count!
+      level_bases_.swap(next_level_bases_);
+      next_level_bases_.clear();
+      --stack_[sp_].level;
+      stack_[sp_].rem = level_bases_.size();
+      stack_[sp_].aux = 0;
+      return;
+    }
+
+    // Support pyramid complete! Commit SPAN_SUPPORT.
+    push_span(f.span_idx, f.owner, SPAN_SUPPORT, FLAG_COMPLETE | FLAG_INTACT,
+              cur_support_start_, wire_pos_);
+
+    const U64 occupied = next_level_bases_.size();
+    if (occupied == 0) {
+      // True void stage: 0 value bytes! Close stage immediately.
+      out_.spans[f.span_idx].wire_hi = wire_pos_;
+      out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
+      --sp_; // back to FR_STAGE_LOOP
+      return;
+    }
+
+    // Commit site ordinals once into Forest::sites.
+    const U64 dlo = out_.sites.size();
+    out_.sites.insert(out_.sites.end(), next_level_bases_.begin(), next_level_bases_.end());
+    out_.values.resize(dlo + occupied);
+
+    const U64 val_bytes = (occupied * f.bit_width + 7) >> 3;
+    if (val_bytes == 0) {
+      // Presence-only stage (bit_width == 0): 0 wire bytes!
+      unpack_values(nullptr, occupied, 0, f.encoding, out_.values.data() + dlo);
+      push_span(f.span_idx, f.owner, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
+                wire_pos_, wire_pos_, f.bit_width, f.encoding, dlo, dlo + occupied);
+      out_.spans[f.span_idx].wire_hi = wire_pos_;
+      out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
+      --sp_;
+      return;
+    }
+
+    // Transition in-place from FR_SUPPORT_LEVEL -> FR_VALUES.
+    cur_values_start_ = wire_pos_;
+    val_buf_.clear();
+    auto& vf = stack_[sp_];
+    vf.kind      = FR_VALUES;
+    vf.rem       = val_bytes;
+    vf.aux       = dlo; // start index in sites/values; count = out_.sites.size() - dlo
+    vf.start_pos = wire_pos_;
+  }
+
+public:
+  Transducer() {
+    out_.spans.push_back({0, 0, SPAN_STREAM, FLAG_INTACT, 0, 0, 0, 0, 0, 0});
+    stack_[0] = {FR_ABSORB_LITERAL, 0, 0, 0, 0, 0, 0, 0, 0};
+    stack_[1] = {FR_STREAM, 0, 0, 0, 0, 0, kHeaderBytes, 0, 0};
+    sp_ = 1;
+  }
+
+  // Feed arbitrary chunk of bytes. Bit-for-bit identical under any fragmentation.
+  void feed(std::span<const U8> chunk) {
+    if (chunk.empty()) return;
+    out_.wire.insert(out_.wire.end(), chunk.begin(), chunk.end());
+    const U8* in  = chunk.data();
+    const U8* end = in + chunk.size();
+
+    while (in < end) {
+      Frame& f = stack_[sp_];
+      switch (f.kind) {
+        case FR_ABSORB_LITERAL: {
+          const U64 n = U64(end - in);
+          emit_literal(0, wire_pos_, wire_pos_ + n);
+          wire_pos_ += n;
+          in = end;
+          return;
+        }
+
+        case FR_STREAM: {
+          // Accumulate 16-byte header, checking magic byte-by-byte immediately so a
+          // non-magic byte drops to FR_ABSORB_LITERAL on byte 0 (never swallows 15 bytes!).
+          if (acc_len_ < 4) {
+            if (*in != kMagic[acc_len_]) {
+              const U64 bad_lo = wire_pos_ - acc_len_;
+              ++in;
+              ++wire_pos_;
+              unenclose(bad_lo, wire_pos_); // pops FR_STREAM -> stack_[0] = FR_ABSORB_LITERAL
+              break;
+            }
+            acc_[acc_len_++] = *in++;
+            ++wire_pos_;
+            break;
+          }
+          const U32 take = U32(std::min<U64>(kHeaderBytes - acc_len_, U64(end - in)));
+          std::memcpy(acc_ + acc_len_, in, take);
+          acc_len_  += take;
+          in        += take;
+          wire_pos_ += take;
+          if (acc_len_ < kHeaderBytes) return;
+
+          // Parse 16-byte HeaderDesc.
+          HeaderDesc hd{};
+          hd.num_stages = acc_[4];
+          hd.flags      = acc_[5];
+          hd.meta_bytes = load_le16(acc_ + 6);
+          hd.kind_tag   = load_le32(acc_ + 8);
+          hd.reserved   = load_le32(acc_ + 12);
+          const U64 hdr_lo = wire_pos_ - kHeaderBytes;
+          acc_len_ = 0;
+
+          if (hd.flags != 0 || hd.reserved != 0) {
+            unenclose(hdr_lo, wire_pos_); // bad stream header -> absorbing literal
+            break;
+          }
+          if (hd.num_stages == 0) {
+            if (hd.meta_bytes != 0 || hd.kind_tag != 0) {
+              unenclose(hdr_lo, wire_pos_);
+              break;
+            }
+            push_span(0, 0, SPAN_CLOSE, FLAG_COMPLETE | FLAG_INTACT, hdr_lo, wire_pos_);
+            out_.closed = true;
+            --sp_; // pop FR_STREAM -> trailing bytes after close enter FR_ABSORB_LITERAL
+            break;
+          }
+
+          // Start a new publication record.
+          const U32 rec_idx  = U32(out_.records.size());
+          const U32 rec_span = push_span(0, rec_idx, SPAN_RECORD, FLAG_INTACT, hdr_lo, hdr_lo);
+          RecordView rv{};
+          rv.span_idx = rec_span;
+          rv.header   = hd;
+          rv.stage_lo = U32(out_.stages.size());
+          rv.stage_hi = rv.stage_lo;
+          rv.intact   = true;
+          out_.records.push_back(rv);
+          cur_record_ = rec_idx;
+
+          Frame sf{};
+          sf.kind      = FR_STAGE_DESCS;
+          sf.span_idx  = rec_span;
+          sf.owner     = rec_idx;
+          sf.rem       = hd.num_stages; // remaining StageDesc records
+          sf.start_pos = hdr_lo;
+          stack_[++sp_] = sf;
+          break;
+        }
+
+        case FR_STAGE_DESCS: {
+          // Consume 16-byte StageDesc records.
+          while (f.rem > 0 && in < end) {
+            const U8* p = nullptr;
+            if (acc_len_ == 0 && U64(end - in) >= kStageBytes) {
+              p = in;
+              in += kStageBytes;
+              wire_pos_ += kStageBytes;
+            } else {
+              const U32 take = U32(std::min<U64>(kStageBytes - acc_len_, U64(end - in)));
+              std::memcpy(acc_ + acc_len_, in, take);
+              acc_len_  += take;
+              in        += take;
+              wire_pos_ += take;
+              if (acc_len_ < kStageBytes) return;
+              p = acc_;
+              acc_len_ = 0;
+            }
+
+            StageDesc sd{};
+            sd.extent    = load_le64(p);
+            sd.bit_width = p[8];
+            sd.encoding  = p[9];
+            sd.parent    = load_le16(p + 10);
+            sd.stride    = load_le32(p + 12);
+
+            const auto& rec = out_.records[f.owner];
+            const U32 local_idx = U32(out_.stages.size()) - rec.stage_lo;
+            const bool ok =
+                sd.extent >= 1 && sd.extent <= kMaxExtent &&
+                valid_bit_width(sd.bit_width) &&
+                sd.encoding <= ENC_ZIGZAG_NZ &&
+                (sd.parent == kRootParent || sd.parent < local_idx);
+            if (!ok) {
+              // Invalid header/stage descriptor: lift the entire failed header under STREAM,
+              // discard partial stage descriptors, and let STREAM resume on the next byte!
+              out_.stages.resize(rec.stage_lo);
+              out_.records[f.owner].stage_hi = rec.stage_lo;
+              out_.spans[rec.span_idx].wire_hi = wire_pos_;
+              out_.spans[rec.span_idx].flags &= U8(~FLAG_INTACT);
+              unenclose(f.start_pos, wire_pos_);
+              goto next_outer;
+            }
+
+            out_.stages.push_back(sd);
+            --f.rem;
+          }
+          if (f.rem == 0) {
+            auto& rec = out_.records[f.owner];
+            rec.stage_hi = U32(out_.stages.size());
+            push_span(rec.span_idx, f.owner, SPAN_HEADER, FLAG_COMPLETE | FLAG_INTACT,
+                      f.start_pos, wire_pos_);
+            if (rec.header.meta_bytes > 0) {
+              rec.meta_lo = wire_pos_;
+              rec.meta_hi = wire_pos_ + rec.header.meta_bytes;
+              f.kind      = FR_META;
+              f.rem       = rec.header.meta_bytes;
+              f.start_pos = wire_pos_;
+            } else {
+              rec.meta_lo = rec.meta_hi = wire_pos_;
+              f.kind = FR_STAGE_LOOP;
+              f.aux  = rec.stage_lo;
+              advance_stage_loop();
+            }
+          }
+          break;
+        }
+
+        case FR_META: {
+          const U64 take = std::min<U64>(f.rem, U64(end - in));
+          in        += take;
+          wire_pos_ += take;
+          f.rem     -= take;
+          if (f.rem == 0) {
+            const auto& rec = out_.records[f.owner];
+            push_span(rec.span_idx, f.owner, SPAN_META, FLAG_COMPLETE | FLAG_INTACT,
+                      f.start_pos, wire_pos_);
+            f.kind = FR_STAGE_LOOP;
+            f.aux  = rec.stage_lo;
+            advance_stage_loop();
+          }
+          break;
+        }
+
+        case FR_STAGE_LOOP: {
+          advance_stage_loop();
+          break;
+        }
+
+        case FR_SUPPORT_LEVEL: {
+          // Bulk fast path: when aligned (acc_len_ == 0) and we have whole 8-byte words.
+          if (acc_len_ == 0 && U64(end - in) >= 8) {
+            const U64 avail_words = U64(end - in) >> 3;
+            const U64 batch = std::min<U64>(f.rem, avail_words);
+            // Pre-reserve exact child count via SIMD popcnt sum!
+            next_level_bases_.reserve(next_level_bases_.size() + popcnt_sum_words(in, batch));
+            for (U64 k = 0; k < batch; ++k) {
+              const U64 w = load_le64(in);
+              const U64 lo = wire_pos_;
+              in += 8;
+              wire_pos_ += 8;
+              if (!consume_support_word(f, w, lo, wire_pos_)) goto next_outer;
+            }
+          }
+          // Tail / chunk-split bridge (< 8 bytes).
+          if (f.rem > 0 && in < end) {
+            const U32 take = U32(std::min<U64>(8 - acc_len_, U64(end - in)));
+            std::memcpy(acc_ + acc_len_, in, take);
+            acc_len_  += take;
+            in        += take;
+            wire_pos_ += take;
+            if (acc_len_ == 8) {
+              const U64 w = load_le64(acc_);
+              acc_len_ = 0;
+              if (!consume_support_word(f, w, wire_pos_ - 8, wire_pos_)) break;
+            }
+          }
+          if (f.rem == 0) finish_support_level();
+          break;
+        }
+
+        case FR_VALUES: {
+          const U64 take = std::min<U64>(f.rem, U64(end - in));
+          const U64 dlo  = f.aux;
+          const U64 occ  = out_.sites.size() - dlo;
+          if (val_buf_.empty() && take == f.rem) {
+            // Zero-copy bulk unpack straight from input chunk!
+            const U8* src = in;
+            in        += take;
+            wire_pos_ += take;
+            f.rem      = 0;
+            // Validate unused padding bits in the final byte (only possible for b in {1,2,4}).
+            const U32 tail_bits = U32((occ * f.bit_width) & 7u);
+            if (tail_bits && (src[take - 1] >> tail_bits) != 0) {
+              out_.sites.resize(dlo);
+              out_.values.resize(dlo);
+              out_.spans[f.span_idx].wire_hi = wire_pos_;
+              out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
+              unenclose(cur_values_start_, wire_pos_);
+              break;
+            }
+            unpack_values(src, occ, f.bit_width, f.encoding, out_.values.data() + dlo);
+          } else {
+            val_buf_.insert(val_buf_.end(), in, in + take);
+            in        += take;
+            wire_pos_ += take;
+            f.rem     -= take;
+            if (f.rem > 0) return;
+            const U32 tail_bits = U32((occ * f.bit_width) & 7u);
+            if (tail_bits && (val_buf_.back() >> tail_bits) != 0) {
+              out_.sites.resize(dlo);
+              out_.values.resize(dlo);
+              out_.spans[f.span_idx].wire_hi = wire_pos_;
+              out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
+              unenclose(cur_values_start_, wire_pos_);
+              break;
+            }
+            unpack_values(val_buf_.data(), occ, f.bit_width, f.encoding, out_.values.data() + dlo);
+            val_buf_.clear();
+          }
+
+          push_span(f.span_idx, f.owner, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
+                    cur_values_start_, wire_pos_, f.bit_width, f.encoding, dlo, dlo + occ);
+          out_.spans[f.span_idx].wire_hi = wire_pos_;
+          out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
+          --sp_; // pop FR_VALUES -> back to FR_STAGE_LOOP
+          break;
+        }
+      }
+    next_outer:;
+    }
+  }
+
+  Forest finish() && {
+    // Handle any open/truncated frame cleanly so leaf spans ALWAYS partition [0, wire.size()).
+    const Frame& top = stack_[sp_];
+    if (top.kind != FR_ABSORB_LITERAL &&
+        !(top.kind == FR_STREAM && acc_len_ == 0)) {
+      out_.pending      = true;
+      out_.pending_kind = top.kind;
+      U64 committed = 0;
+      for (const auto& s : out_.spans) {
+        if (s.kind == SPAN_LITERAL || s.kind == SPAN_HEADER || s.kind == SPAN_META ||
+            s.kind == SPAN_SUPPORT || s.kind == SPAN_VALUES || s.kind == SPAN_CLOSE) {
+          committed = std::max(committed, s.wire_hi);
+        }
+      }
+      if (committed < wire_pos_) {
+        emit_literal(top.span_idx, committed, wire_pos_);
+      }
+      if (top.kind == FR_VALUES) {
+        // Truncated values: roll back uncommitted site/value slots.
+        out_.sites.resize(top.aux);
+        out_.values.resize(top.aux);
+      }
+    }
+    out_.spans[0].wire_hi = wire_pos_;
+    out_.spans[0].flags |= FLAG_COMPLETE;
+    if (out_.lifted_count > 0 || out_.pending) out_.spans[0].flags &= U8(~FLAG_INTACT);
+    return std::move(out_);
+  }
+};
+
+static inline Forest detokenize(std::span<const U8> wire) {
+  Transducer t;
+  t.feed(wire);
+  return std::move(t).finish();
+}
+
+// ---------------------------------------------------------------------------
+// 6. Band-Limited Tropical (min, +) Semiring Dictionary (CCV1, L <= 16)
+// ---------------------------------------------------------------------------
+//
+// Semiring:
+//   Carrier C = (count: U32, score: double)  [or (count, 0) for longest-last]
+//   oplus   = min (lexicographic: fewer tokens first, then higher score / longer piece)
+//   otimes  = +   (additive token count and log-likelihood score)
+//   zero    = (+inf, -inf)
+//   one     = (0, 0.0)
+//
+// Flat open-addressed hash table over packed length + word bytes (L <= 16):
+// zero Trie pointer chasing, compiles with -fno-exceptions.
+
+struct TropicalCost {
+  U32    count = UINT32_MAX;
+  double score = -std::numeric_limits<double>::infinity();
+
+  static constexpr TropicalCost zero() noexcept { return {}; }
+  static constexpr TropicalCost one()  noexcept { return {0, 0.0}; }
+
+  // Semiring otimes (+): extend a tiling by one token of score w.
+  TropicalCost otimes(double w) const noexcept {
+    return count == UINT32_MAX ? zero() : TropicalCost{count + 1, score + w};
+  }
+};
+
+struct Vocab {
+  U8               method    = 0; // 0 = literal, 1 = pathpiece (longest-last), 2 = mingram (scored)
+  U32              size      = 0;
+  U32              max_len   = 1;
+  std::vector<U8>  pool;          // flat concatenated word bytes
+  std::vector<U32> off;           // word i is pool[off[i] .. off[i+1])
+  std::vector<double> scores;
+
+  // Flat open-addressed hash table mapping word bytes (len 2..16) -> token ID.
+  struct Slot { U64 h = 0; U32 id = UINT32_MAX; };
+  std::vector<Slot> table;
+  U32               mask = 0;
+
+  static inline U64 hash_word(const U8* p, U32 len) noexcept {
+    // 64-bit splitmix/FNV hybrid — branchless, zero collisions on small L <= 16.
+    U64 h = 0x9e3779b97f4a7c15ULL ^ (U64(len) * 0xbf58476d1ce4e5b9ULL);
+    for (U32 i = 0; i < len; ++i) {
+      h ^= p[i];
+      h *= 0x94d049bb133111ebULL;
+    }
+    return (h ^ (h >> 31)) | 1ULL; // nonzero sentinel
+  }
+
+  std::span<const U8> word(U32 id) const noexcept {
+    return {pool.data() + off[id], off[id + 1] - off[id]};
+  }
+
+  U32 lookup(const U8* p, U32 len) const noexcept {
+    if (len == 1) return p[0];
+    if (table.empty() || len > max_len) return UINT32_MAX;
+    const U64 h = hash_word(p, len);
+    U32 idx = U32(h) & mask;
+    while (true) {
+      const Slot s = table[idx];
+      if (s.h == 0) return UINT32_MAX;
+      if (s.h == h) {
+        const U32 lo = off[s.id], wlen = off[s.id + 1] - lo;
+        if (wlen == len && std::memcmp(pool.data() + lo, p, len) == 0) return s.id;
+      }
+      idx = (idx + 1) & mask;
+    }
+  }
+
+  // Load a CCV1 dictionary file from raw bytes (returns false on malformed file, zero throws).
+  bool load_ccv1(std::span<const U8> raw) {
+    if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
+    const U8 m = raw[4];
+    if (m != 1 && m != 2) return false;
+    const U32 n = load_le32(raw.data() + 5);
+    if (n < 256 || n > 65536) return false;
+
+    method  = m;
+    size    = n;
+    max_len = 1;
+    pool.clear();
+    off.assign(n + 1, 0);
+    scores.resize(n);
+
+    size_t pos = 9;
+    for (U32 i = 0; i < n; ++i) {
+      if (pos + 12 > raw.size()) return false;
+      const U32 len = load_le32(raw.data() + pos);
+      double sc = 0;
+      std::memcpy(&sc, raw.data() + pos + 4, 8);
+      pos += 12;
+      if (pos + len > raw.size() || len == 0 || len > 16) return false;
+      off[i] = U32(pool.size());
+      pool.insert(pool.end(), raw.data() + pos, raw.data() + pos + len);
+      scores[i] = sc;
+      max_len = std::max(max_len, len);
+      pos += len;
+    }
+    off[n] = U32(pool.size());
+    if (pos != raw.size()) return false;
+
+    // Build 2x-load flat hash table for multi-byte words (i >= 256).
+    U32 cap = 1024;
+    while (cap < n * 4) cap <<= 1;
+    table.assign(cap, Slot{});
+    mask = cap - 1;
+    for (U32 i = 256; i < n; ++i) {
+      const auto w = word(i);
+      const U64 h = hash_word(w.data(), U32(w.size()));
+      U32 idx = U32(h) & mask;
+      while (table[idx].h != 0) idx = (idx + 1) & mask;
+      table[idx] = {h, i};
+    }
+    return true;
+  }
+
+  // Band-limited tropical (min, +) tiling of any byte span into uint16_t IDs.
+  //   method == 2 (MinGram): backward DP, oplus = min(count), then max(score), then longest leading.
+  //   method == 1 (PathPiece-L): forward DP, oplus = min(count), then longest last.
+  std::vector<U16> tile(std::span<const U8> s) const {
+    const size_t n = s.size();
+    std::vector<U16> ids;
+    if (n == 0) return ids;
+    if (method == 0 || size <= 256) {
+      ids.resize(n);
+      for (size_t i = 0; i < n; ++i) ids[i] = s[i];
+      return ids;
+    }
+
+    if (method == 1) {
+      // PathPiece-L: forward tropical (min, +) with longest-last tie break.
+      std::vector<U32> dp_cnt(n + 1, UINT32_MAX);
+      std::vector<U16> choice(n + 1, 0);
+      std::vector<U8>  width(n + 1, 1);
+      dp_cnt[0] = 0;
+      for (size_t i = 1; i <= n; ++i) {
+        const U32 L = U32(std::min<size_t>(max_len, i));
+        U32 best_c = UINT32_MAX;
+        U16 best_id = 0;
+        U8  best_k  = 1;
+        for (U32 k = 1; k <= L; ++k) {
+          const U32 id = lookup(s.data() + i - k, k);
+          if (id == UINT32_MAX) continue;
+          const U32 c = dp_cnt[i - k] + 1;
+          // <= prefers longer last piece k on ties!
+          if (c <= best_c) {
+            best_c  = c;
+            best_id = U16(id);
+            best_k  = U8(k);
+          }
+        }
+        dp_cnt[i] = best_c;
+        choice[i] = best_id;
+        width[i]  = best_k;
+      }
+      ids.reserve(dp_cnt[n]);
+      for (size_t i = n; i > 0; i -= width[i]) ids.push_back(choice[i]);
+      std::reverse(ids.begin(), ids.end());
+      return ids;
+    }
+
+    // MinGram (method == 2): backward tropical (min, +) with max(score) then longest leading.
+    std::vector<TropicalCost> dp(n + 1, TropicalCost::zero());
+    std::vector<U16> choice(n, 0);
+    std::vector<U8>  width(n, 1);
+    dp[n] = TropicalCost::one();
+    for (size_t i = n; i-- > 0;) {
+      const U32 L = U32(std::min<size_t>(max_len, n - i));
+      TropicalCost best = TropicalCost::zero();
+      U16 best_id = 0;
+      U8  best_k  = 1;
+      for (U32 k = 1; k <= L; ++k) {
+        const U32 id = lookup(s.data() + i, k);
+        if (id == UINT32_MAX) continue;
+        const TropicalCost cand = dp[i + k].otimes(scores[id]);
+        const bool better =
+            (cand.count < best.count) ||
+            (cand.count == best.count && cand.score >= best.score); // >= prefers longer leading k!
+        if (better) {
+          best    = cand;
+          best_id = U16(id);
+          best_k  = U8(k);
+        }
+      }
+      dp[i]     = best;
+      choice[i] = best_id;
+      width[i]  = best_k;
+    }
+    ids.reserve(dp[0].count);
+    for (size_t i = 0; i < n; i += width[i]) ids.push_back(choice[i]);
+    return ids;
+  }
+
+  // Total expansion over ALL uint16_t* sequences: in-range IDs expand via flat pool;
+  // out-of-range IDs emit their raw 2 little-endian bytes so detokenization is total over U16*.
+  std::vector<U8> expand_total(std::span<const U16> ids, U64* out_of_range = nullptr) const {
+    std::vector<U8> raw;
+    raw.reserve(ids.size() * 2);
+    for (U16 id : ids) {
+      if (id < size) {
+        const auto w = word(id);
+        raw.insert(raw.end(), w.begin(), w.end());
+      } else {
+        if (out_of_range) ++(*out_of_range);
+        raw.push_back(U8(id & 0xFFu));
+        raw.push_back(U8(id >> 8));
+      }
+    }
+    return raw;
+  }
+};
+
+// Apply tropical tiling ONLY to SPAN_VALUES segments; controls stay literal octets.
+static inline std::vector<U16> encode_ids(const Forest& canonical, const Vocab& vocab) {
+  std::vector<U16> ids;
+  ids.reserve(canonical.wire.size());
+  for (const auto& s : canonical.spans) {
+    if (s.kind == SPAN_HEADER || s.kind == SPAN_META || s.kind == SPAN_SUPPORT ||
+        s.kind == SPAN_CLOSE || s.kind == SPAN_LITERAL) {
+      for (U64 p = s.wire_lo; p < s.wire_hi; ++p) ids.push_back(canonical.wire[p]);
+    } else if (s.kind == SPAN_VALUES) {
+      const auto slice = std::span<const U8>(canonical.wire.data() + s.wire_lo, s.wire_hi - s.wire_lo);
+      const auto tiled = vocab.tile(slice);
+      ids.insert(ids.end(), tiled.begin(), tiled.end());
+    }
+  }
+  return ids;
+}
+
+static inline Forest detokenize_ids(std::span<const U16> ids, const Vocab& vocab) {
+  // Expand all IDs totally while recording byte spans of compound IDs (id >= 256).
+  std::vector<U8> raw;
+  std::vector<std::pair<U64, U64>> compounds;
+  raw.reserve(ids.size() * 2);
+  U64 bad_ids = 0;
+  for (U16 id : ids) {
+    const U64 lo = raw.size();
+    if (id < vocab.size) {
+      const auto w = vocab.word(id);
+      raw.insert(raw.end(), w.begin(), w.end());
+      if (id >= 256) compounds.emplace_back(lo, U64(raw.size()));
+    } else {
+      ++bad_ids;
+      raw.push_back(U8(id & 0xFFu));
+      raw.push_back(U8(id >> 8));
+    }
+  }
+  Forest f = detokenize(raw);
+  f.lifted_count += bad_ids;
+
+  // Verify every compound ID lies strictly within a single SPAN_VALUES segment
+  // (no compound-in-control and no cross-section compound). O(|compounds| + |spans|).
+  if (!compounds.empty()) {
+    size_t si = 0;
+    U64 bad_compounds = 0;
+    for (auto [lo, hi] : compounds) {
+      while (si < f.spans.size() &&
+             (f.spans[si].kind != SPAN_VALUES || f.spans[si].wire_hi <= lo)) {
+        ++si;
+      }
+      if (si >= f.spans.size() || lo < f.spans[si].wire_lo || hi > f.spans[si].wire_hi) {
+        ++bad_compounds;
+      }
+    }
+    if (bad_compounds) {
+      f.lifted_count += bad_compounds;
+      f.spans[0].flags &= U8(~FLAG_INTACT);
+      for (auto& r : f.records) r.intact = false;
+    }
+  }
+  return f;
+}
+
+} // namespace cca

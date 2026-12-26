@@ -29,6 +29,38 @@ def detokenize(data, *, leaf=None):
     return CCC(leaf).detokenize(data)
 
 
+def cca_tokenize_bytes(data):
+    """Encode raw bytes via the CCA1 64-ary bit-vector pyramid algebra."""
+    from .enclosure_order import native
+    return native().cca_tokenize_bytes(data)
+
+
+def cca_tokenize_stages(kind_tag, meta, stages):
+    """Encode causal int64 stages via the CCA1 bit-vector pyramid + zigzag bit-packing."""
+    from .enclosure_order import native
+    return native().cca_tokenize_stages(kind_tag, meta, stages)
+
+
+def cca_detokenize(wire):
+    """Total POD pushdown transducer over all V* returning a flat preorder CCAForest."""
+    from .enclosure_order import native
+    return native().cca_detokenize(wire)
+
+
+def cca_transducer():
+    """Incremental streaming CCA1 POD transducer."""
+    from .enclosure_order import native
+    return native().CCATransducer()
+
+
+def cca_vocab(ccv1_bytes):
+    """Load a CCV1 dictionary for band-limited tropical (min, +) tiling."""
+    from .enclosure_order import native
+    vocab = native().CCAVocab()
+    vocab.load_ccv1(ccv1_bytes)
+    return vocab
+
+
 def __getattr__(name):
     if name.startswith("_") and name!="__all__":
         raise AttributeError(name)

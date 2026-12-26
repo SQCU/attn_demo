@@ -4,6 +4,7 @@
 #include <pybind11/stl.h>
 #include <cstring>
 #include "ccc_tokenizer.h"
+#include "ccc_algebra.h"
 #include "enclosure_plane.h"
 #include "enclosure_octets.h"
 #include "enclosure_neighborhoods.h"
@@ -288,6 +289,139 @@ PYBIND11_MODULE(_enclosure, m) {
     Unlock unlock;
     return detokenize(View(reinterpret_cast<const char*>(wire.data()),wire.size()));
   },py::arg("wire"));
+
+  // Register-native Closure Codec Algebra (CCA1): bit-vector pyramid + POD transducer + tropical Vocab.
+  py::class_<cca::Span>(m,"CCASpan")
+    .def_readonly("parent",&cca::Span::parent)
+    .def_readonly("owner",&cca::Span::owner)
+    .def_property_readonly("kind",[](const cca::Span& s){return uint8_t(s.kind);})
+    .def_readonly("flags",&cca::Span::flags)
+    .def_readonly("bit_width",&cca::Span::bit_width)
+    .def_readonly("encoding",&cca::Span::encoding)
+    .def_readonly("wire_lo",&cca::Span::wire_lo)
+    .def_readonly("wire_hi",&cca::Span::wire_hi)
+    .def_readonly("data_lo",&cca::Span::data_lo)
+    .def_readonly("data_hi",&cca::Span::data_hi);
+  py::class_<cca::StageDesc>(m,"CCAStageDesc")
+    .def_readonly("extent",&cca::StageDesc::extent)
+    .def_readonly("bit_width",&cca::StageDesc::bit_width)
+    .def_readonly("encoding",&cca::StageDesc::encoding)
+    .def_readonly("parent",&cca::StageDesc::parent)
+    .def_readonly("stride",&cca::StageDesc::stride);
+  py::class_<cca::RecordView>(m,"CCARecord")
+    .def_readonly("span_idx",&cca::RecordView::span_idx)
+    .def_property_readonly("kind_tag",[](const cca::RecordView& r){return r.header.kind_tag;})
+    .def_readonly("meta_lo",&cca::RecordView::meta_lo)
+    .def_readonly("meta_hi",&cca::RecordView::meta_hi)
+    .def_readonly("stage_lo",&cca::RecordView::stage_lo)
+    .def_readonly("stage_hi",&cca::RecordView::stage_hi)
+    .def_readonly("complete",&cca::RecordView::complete)
+    .def_readonly("intact",&cca::RecordView::intact);
+  py::class_<cca::Forest>(m,"CCAForest")
+    .def_property_readonly("wire",[](const cca::Forest& f){
+      return py::bytes(reinterpret_cast<const char*>(f.wire.data()),f.wire.size());
+    })
+    .def_readonly("spans",&cca::Forest::spans)
+    .def_readonly("records",&cca::Forest::records)
+    .def_readonly("stages",&cca::Forest::stages)
+    .def_readonly("sites",&cca::Forest::sites)
+    .def_readonly("values",&cca::Forest::values)
+    .def_readonly("lifted_count",&cca::Forest::lifted_count)
+    .def_readonly("closed",&cca::Forest::closed)
+    .def_readonly("pending",&cca::Forest::pending)
+    .def_readonly("pending_kind",&cca::Forest::pending_kind)
+    .def_property_readonly("strict_valid",&cca::Forest::is_strict_valid)
+    .def("replay_leaves",[](const cca::Forest& f){
+      std::vector<uint8_t> out;
+      {Unlock unlock; out=f.replay_leaves();}
+      return py::bytes(reinterpret_cast<const char*>(out.data()),out.size());
+    })
+    .def("restore_bytes",[](const cca::Forest& f,uint32_t record_idx){
+      std::vector<uint8_t> out;
+      bool ok=false;
+      {Unlock unlock; ok=f.restore_bytes(record_idx,out);}
+      if (!ok) throw invalid_argument("record is not a complete intact byte publication");
+      return py::bytes(reinterpret_cast<const char*>(out.data()),out.size());
+    },py::arg("record_idx")=0)
+    .def("restore_stage_dense",[](const cca::Forest& f,uint32_t stage_idx){
+      std::vector<int64_t> out;
+      bool ok=false;
+      {Unlock unlock; ok=f.restore_stage_dense(stage_idx,out);}
+      if (!ok) throw invalid_argument("invalid stage index");
+      return out;
+    },py::arg("stage_idx")=0);
+  py::class_<cca::Transducer>(m,"CCATransducer")
+    .def(py::init<>())
+    .def("feed",[](cca::Transducer& t,py::buffer data){
+      auto b=data.request();
+      auto bytes=view<uint8_t>(b);
+      Unlock unlock;
+      t.feed(bytes);
+    })
+    .def("finish",[](cca::Transducer& t){return std::move(t).finish();},py::call_guard<Unlock>());
+  py::class_<cca::Vocab>(m,"CCAVocab")
+    .def(py::init<>())
+    .def_readonly("method",&cca::Vocab::method)
+    .def_readonly("size",&cca::Vocab::size)
+    .def_readonly("max_len",&cca::Vocab::max_len)
+    .def("load_ccv1",[](cca::Vocab& v,py::buffer data){
+      auto b=data.request();
+      auto bytes=view<uint8_t>(b);
+      Unlock unlock;
+      if (!v.load_ccv1(bytes)) throw invalid_argument("invalid CCV1 vocabulary");
+    })
+    .def("tile",[](const cca::Vocab& v,py::buffer data){
+      auto b=data.request();
+      auto bytes=view<uint8_t>(b);
+      std::vector<uint16_t> ids;
+      {Unlock unlock; ids=v.tile(bytes);}
+      return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(uint16_t));
+    });
+  m.def("cca_tokenize_bytes",[](py::buffer data){
+    auto b=data.request();
+    auto bytes=view<uint8_t>(b);
+    std::vector<uint8_t> out;
+    {Unlock unlock; out=cca::encode_bytes(bytes);}
+    return py::bytes(reinterpret_cast<const char*>(out.data()),out.size());
+  });
+  m.def("cca_tokenize_stages",[](uint32_t kind_tag,py::buffer meta_buf,
+                                 const std::vector<py::buffer>& stage_bufs){
+    auto mb=meta_buf.request();
+    auto meta=view<uint8_t>(mb);
+    std::vector<py::buffer_info> infos;
+    infos.reserve(stage_bufs.size());
+    std::vector<cca::StageInput> stages(stage_bufs.size());
+    for (size_t i=0;i<stage_bufs.size();++i) {
+      infos.push_back(stage_bufs[i].request());
+      auto vals=view<int64_t>(infos.back());
+      stages[i].extent=vals.size();
+      stages[i].encoding=cca::ENC_ZIGZAG_NZ;
+      stages[i].parent=i?uint16_t(i-1):cca::kRootParent;
+      stages[i].dense_i64=vals;
+    }
+    std::vector<uint8_t> out;
+    {Unlock unlock; out=cca::encode_publication(kind_tag,meta,stages);}
+    return py::bytes(reinterpret_cast<const char*>(out.data()),out.size());
+  });
+  m.def("cca_detokenize",[](py::buffer data){
+    auto b=data.request();
+    auto wire=view<uint8_t>(b);
+    Unlock unlock;
+    return cca::detokenize(wire);
+  });
+  m.def("cca_encode_ids",[](const cca::Forest& canonical,const cca::Vocab& vocab){
+    std::vector<uint16_t> ids;
+    {Unlock unlock; ids=cca::encode_ids(canonical,vocab);}
+    return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(uint16_t));
+  });
+  m.def("cca_detokenize_ids",[](py::buffer id_buf,const cca::Vocab& vocab){
+    auto b=id_buf.request();
+    auto raw=view<uint8_t>(b);
+    if (raw.size()%sizeof(uint16_t)) throw invalid_argument("odd byte length for uint16 IDs");
+    std::span<const uint16_t> ids(reinterpret_cast<const uint16_t*>(raw.data()),raw.size()/2);
+    Unlock unlock;
+    return cca::detokenize_ids(ids,vocab);
+  });
 
   py::class_<Collector>(m,"Collector")
     .def(py::init<>())
