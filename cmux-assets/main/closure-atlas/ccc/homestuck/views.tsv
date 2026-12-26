@@ -1,0 +1,6 @@
+view	fields	bytes	scalars	graphemes	non_ascii	pages_non_ascii	other_controls	fields_changed_by_nfc	fields_changed_by_nfkc	non_ascii_bytes	non_ascii_types
+damara	10	25529	21963	21963	1783	10	0	0	6	5349	321
+game	88	1748735	1745079	1743398	1847	8	0	0	7	5503	353
+markup	16276	6476538	6476491	6476491	38	7	2	0	4	85	29
+reading	16276	3846900	3846853	3846853	38	7	2	0	4	85	29
+record	8128	8955625	8955578	8846455	38	7	0	0	4	85	29

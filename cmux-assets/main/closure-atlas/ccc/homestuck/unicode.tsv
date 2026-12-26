@@ -1,0 +1,766 @@
+view	codepoint	name	count	pages
+damara	U+3001	IDEOGRAPHIC COMMA	13	decode1,decode3,decode4,decode6,decode7
+damara	U+3002	IDEOGRAPHIC FULL STOP	111	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+3005	IDEOGRAPHIC ITERATION MARK	2	decode1,decode3
+damara	U+300C	LEFT CORNER BRACKET	61	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+300D	RIGHT CORNER BRACKET	61	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+3042	HIRAGANA LETTER A	52	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8
+damara	U+3044	HIRAGANA LETTER I	48	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+3046	HIRAGANA LETTER U	27	decode0,decode1,decode3,decode4,decode6,decode7,decode8
+damara	U+3048	HIRAGANA LETTER E	4	decode0,decode1,decode3
+damara	U+304A	HIRAGANA LETTER O	4	decode1,decode4,decode7
+damara	U+304B	HIRAGANA LETTER KA	18	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+304C	HIRAGANA LETTER GA	23	decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode9
+damara	U+304D	HIRAGANA LETTER KI	16	decode2,decode3,decode4,decode5,decode7
+damara	U+304F	HIRAGANA LETTER KU	9	decode1,decode4,decode7,decode9
+damara	U+3050	HIRAGANA LETTER GU	1	decode0
+damara	U+3051	HIRAGANA LETTER KE	5	decode0,decode6,decode7,decode8,decode9
+damara	U+3052	HIRAGANA LETTER GE	4	decode6,decode7
+damara	U+3053	HIRAGANA LETTER KO	15	decode2,decode3,decode4,decode5,decode6,decode7,decode9
+damara	U+3055	HIRAGANA LETTER SA	13	decode0,decode1,decode2,decode3,decode4,decode5,decode7,decode9
+damara	U+3057	HIRAGANA LETTER SI	27	decode0,decode1,decode3,decode4,decode6,decode7,decode8
+damara	U+3058	HIRAGANA LETTER ZI	2	decode0,decode3
+damara	U+3059	HIRAGANA LETTER SU	40	decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8
+damara	U+305A	HIRAGANA LETTER ZU	1	decode6
+damara	U+305B	HIRAGANA LETTER SE	10	decode1,decode2,decode4,decode5,decode6,decode7,decode8
+damara	U+305C	HIRAGANA LETTER ZE	1	decode6
+damara	U+305D	HIRAGANA LETTER SO	13	decode1,decode3,decode4,decode7,decode8
+damara	U+305F	HIRAGANA LETTER TA	73	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8
+damara	U+3060	HIRAGANA LETTER DA	13	decode0,decode1,decode3,decode4,decode6,decode7,decode9
+damara	U+3061	HIRAGANA LETTER TI	9	decode3,decode6,decode7
+damara	U+3063	HIRAGANA LETTER SMALL TU	12	decode1,decode3,decode4,decode6,decode7,decode8
+damara	U+3064	HIRAGANA LETTER TU	3	decode4,decode7
+damara	U+3066	HIRAGANA LETTER TE	20	decode1,decode3,decode4,decode6,decode7,decode9
+damara	U+3067	HIRAGANA LETTER DE	40	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8
+damara	U+3068	HIRAGANA LETTER TO	15	decode1,decode2,decode3,decode4,decode5,decode6,decode7
+damara	U+3069	HIRAGANA LETTER DO	4	decode1,decode3,decode6,decode7
+damara	U+306A	HIRAGANA LETTER NA	75	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8
+damara	U+306B	HIRAGANA LETTER NI	50	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+306E	HIRAGANA LETTER NO	70	decode0,decode1,decode3,decode4,decode6,decode7,decode8,decode9
+damara	U+306F	HIRAGANA LETTER HA	70	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+3070	HIRAGANA LETTER BA	3	decode4,decode7,decode8
+damara	U+3071	HIRAGANA LETTER PA	1	decode4
+damara	U+3073	HIRAGANA LETTER BI	1	decode6
+damara	U+3076	HIRAGANA LETTER BU	1	decode4
+damara	U+3079	HIRAGANA LETTER BE	5	decode7,decode8
+damara	U+307B	HIRAGANA LETTER HO	1	decode7
+damara	U+307E	HIRAGANA LETTER MA	25	decode0,decode1,decode2,decode3,decode4,decode5,decode7,decode8
+damara	U+307F	HIRAGANA LETTER MI	3	decode1,decode4,decode7
+damara	U+3080	HIRAGANA LETTER MU	1	decode7
+damara	U+3081	HIRAGANA LETTER ME	4	decode0,decode6,decode7
+damara	U+3082	HIRAGANA LETTER MO	8	decode1,decode3,decode4,decode6,decode7,decode8
+damara	U+3087	HIRAGANA LETTER SMALL YO	5	decode1,decode6,decode7
+damara	U+3088	HIRAGANA LETTER YO	7	decode0,decode1,decode4,decode7,decode8
+damara	U+3089	HIRAGANA LETTER RA	11	decode1,decode2,decode4,decode5,decode6,decode7,decode8
+damara	U+308A	HIRAGANA LETTER RI	10	decode1,decode2,decode3,decode4,decode5,decode7,decode8
+damara	U+308B	HIRAGANA LETTER RU	36	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+308C	HIRAGANA LETTER RE	16	decode1,decode3,decode4,decode7,decode8,decode9
+damara	U+308D	HIRAGANA LETTER RO	6	decode0,decode3,decode4,decode6,decode7
+damara	U+308F	HIRAGANA LETTER WA	1	decode7
+damara	U+3092	HIRAGANA LETTER WO	57	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8
+damara	U+3093	HIRAGANA LETTER N	14	decode1,decode2,decode3,decode5,decode6,decode7,decode8
+damara	U+30A1	KATAKANA LETTER SMALL A	5	decode0,decode4,decode7
+damara	U+30A2	KATAKANA LETTER A	4	decode0,decode1,decode4
+damara	U+30A3	KATAKANA LETTER SMALL I	1	decode9
+damara	U+30A4	KATAKANA LETTER I	3	decode4,decode6,decode7
+damara	U+30A6	KATAKANA LETTER U	2	decode1,decode9
+damara	U+30A8	KATAKANA LETTER E	1	decode7
+damara	U+30A9	KATAKANA LETTER SMALL O	1	decode0
+damara	U+30AA	KATAKANA LETTER O	4	decode7
+damara	U+30AB	KATAKANA LETTER KA	1	decode7
+damara	U+30AC	KATAKANA LETTER GA	2	decode7
+damara	U+30AF	KATAKANA LETTER KU	13	decode0,decode3,decode4,decode6,decode7
+damara	U+30B0	KATAKANA LETTER GU	1	decode1
+damara	U+30B1	KATAKANA LETTER KE	1	decode7
+damara	U+30B2	KATAKANA LETTER GE	1	decode7
+damara	U+30B4	KATAKANA LETTER GO	1	decode7
+damara	U+30B7	KATAKANA LETTER SI	2	decode7
+damara	U+30B8	KATAKANA LETTER ZI	1	decode4
+damara	U+30B9	KATAKANA LETTER SU	6	decode4,decode6,decode7
+damara	U+30BA	KATAKANA LETTER ZU	5	decode4,decode7
+damara	U+30BB	KATAKANA LETTER SE	1	decode6
+damara	U+30BD	KATAKANA LETTER SO	1	decode3
+damara	U+30BF	KATAKANA LETTER TA	5	decode4,decode7
+damara	U+30C1	KATAKANA LETTER TI	3	decode1,decode7
+damara	U+30C3	KATAKANA LETTER SMALL TU	9	decode0,decode1,decode4,decode6,decode7
+damara	U+30C4	KATAKANA LETTER TU	1	decode7
+damara	U+30C7	KATAKANA LETTER DE	1	decode0
+damara	U+30C8	KATAKANA LETTER TO	1	decode1
+damara	U+30C9	KATAKANA LETTER DO	1	decode7
+damara	U+30CB	KATAKANA LETTER NI	1	decode4
+damara	U+30CF	KATAKANA LETTER HA	3	decode1,decode7,decode9
+damara	U+30D0	KATAKANA LETTER BA	1	decode7
+damara	U+30D3	KATAKANA LETTER BI	1	decode1
+damara	U+30D4	KATAKANA LETTER PI	1	decode7
+damara	U+30D5	KATAKANA LETTER HU	9	decode0,decode4,decode6,decode7
+damara	U+30D7	KATAKANA LETTER PU	1	decode7
+damara	U+30DA	KATAKANA LETTER PE	1	decode4
+damara	U+30DB	KATAKANA LETTER HO	3	decode4,decode6,decode7
+damara	U+30DE	KATAKANA LETTER MA	2	decode1,decode4
+damara	U+30DF	KATAKANA LETTER MI	2	decode4,decode7
+damara	U+30E0	KATAKANA LETTER MU	3	decode7
+damara	U+30E1	KATAKANA LETTER ME	1	decode1
+damara	U+30E2	KATAKANA LETTER MO	1	decode1
+damara	U+30E3	KATAKANA LETTER SMALL YA	1	decode7
+damara	U+30E5	KATAKANA LETTER SMALL YU	2	decode0,decode7
+damara	U+30E9	KATAKANA LETTER RA	4	decode4,decode6,decode7
+damara	U+30EA	KATAKANA LETTER RI	5	decode1,decode7
+damara	U+30EB	KATAKANA LETTER RU	6	decode0,decode1,decode4,decode7
+damara	U+30ED	KATAKANA LETTER RO	1	decode9
+damara	U+30F3	KATAKANA LETTER N	7	decode4,decode6,decode7,decode9
+damara	U+30FC	KATAKANA-HIRAGANA PROLONGED SOUND MARK	11	decode0,decode4,decode6,decode7,decode9
+damara	U+4E00	CJK UNIFIED IDEOGRAPH-4E00	3	decode1,decode7
+damara	U+4E0A	CJK UNIFIED IDEOGRAPH-4E0A	4	decode4,decode7
+damara	U+4E0B	CJK UNIFIED IDEOGRAPH-4E0B	1	decode7
+damara	U+4E0E	CJK UNIFIED IDEOGRAPH-4E0E	1	decode0
+damara	U+4E3B	CJK UNIFIED IDEOGRAPH-4E3B	1	decode8
+damara	U+4E57	CJK UNIFIED IDEOGRAPH-4E57	1	decode7
+damara	U+4E71	CJK UNIFIED IDEOGRAPH-4E71	1	decode9
+damara	U+4E73	CJK UNIFIED IDEOGRAPH-4E73	1	decode0
+damara	U+4E86	CJK UNIFIED IDEOGRAPH-4E86	1	decode6
+damara	U+4E8C	CJK UNIFIED IDEOGRAPH-4E8C	1	decode0
+damara	U+4E92	CJK UNIFIED IDEOGRAPH-4E92	1	decode1
+damara	U+4EA4	CJK UNIFIED IDEOGRAPH-4EA4	5	decode1,decode2,decode5,decode9
+damara	U+4EBA	CJK UNIFIED IDEOGRAPH-4EBA	1	decode3
+damara	U+4ECA	CJK UNIFIED IDEOGRAPH-4ECA	1	decode7
+damara	U+4ECB	CJK UNIFIED IDEOGRAPH-4ECB	1	decode6
+damara	U+4EE5	CJK UNIFIED IDEOGRAPH-4EE5	1	decode7
+damara	U+4F4E	CJK UNIFIED IDEOGRAPH-4F4E	1	decode7
+damara	U+4F53	CJK UNIFIED IDEOGRAPH-4F53	4	decode4,decode7
+damara	U+4F55	CJK UNIFIED IDEOGRAPH-4F55	5	decode1,decode6,decode8,decode9
+damara	U+4F7F	CJK UNIFIED IDEOGRAPH-4F7F	1	decode4
+damara	U+501F	CJK UNIFIED IDEOGRAPH-501F	1	decode3
+damara	U+5165	CJK UNIFIED IDEOGRAPH-5165	2	decode1,decode4
+damara	U+516C	CJK UNIFIED IDEOGRAPH-516C	1	decode1
+damara	U+5171	CJK UNIFIED IDEOGRAPH-5171	1	decode7
+damara	U+5185	CJK UNIFIED IDEOGRAPH-5185	2	decode4,decode7
+damara	U+518D	CJK UNIFIED IDEOGRAPH-518D	1	decode6
+damara	U+5206	CJK UNIFIED IDEOGRAPH-5206	3	decode0,decode1
+damara	U+5207	CJK UNIFIED IDEOGRAPH-5207	1	decode3
+damara	U+5225	CJK UNIFIED IDEOGRAPH-5225	1	decode3
+damara	U+523A	CJK UNIFIED IDEOGRAPH-523A	1	decode6
+damara	U+524D	CJK UNIFIED IDEOGRAPH-524D	1	decode6
+damara	U+52A0	CJK UNIFIED IDEOGRAPH-52A0	1	decode7
+damara	U+52D5	CJK UNIFIED IDEOGRAPH-52D5	1	decode7
+damara	U+5305	CJK UNIFIED IDEOGRAPH-5305	1	decode7
+damara	U+5341	CJK UNIFIED IDEOGRAPH-5341	2	decode0,decode1
+damara	U+539A	CJK UNIFIED IDEOGRAPH-539A	1	decode0
+damara	U+53C2	CJK UNIFIED IDEOGRAPH-53C2	1	decode7
+damara	U+53CB	CJK UNIFIED IDEOGRAPH-53CB	1	decode6
+damara	U+53CD	CJK UNIFIED IDEOGRAPH-53CD	1	decode7
+damara	U+53D6	CJK UNIFIED IDEOGRAPH-53D6	2	decode0,decode7
+damara	U+53F3	CJK UNIFIED IDEOGRAPH-53F3	1	decode3
+damara	U+5408	CJK UNIFIED IDEOGRAPH-5408	4	decode2,decode5
+damara	U+540C	CJK UNIFIED IDEOGRAPH-540C	1	decode7
+damara	U+5438	CJK UNIFIED IDEOGRAPH-5438	1	decode7
+damara	U+544A	CJK UNIFIED IDEOGRAPH-544A	2	decode3,decode6
+damara	U+5473	CJK UNIFIED IDEOGRAPH-5473	1	decode3
+damara	U+54C0	CJK UNIFIED IDEOGRAPH-54C0	1	decode8
+damara	U+559C	CJK UNIFIED IDEOGRAPH-559C	1	decode4
+damara	U+5668	CJK UNIFIED IDEOGRAPH-5668	1	decode4
+damara	U+56DE	CJK UNIFIED IDEOGRAPH-56DE	1	decode0
+damara	U+56F2	CJK UNIFIED IDEOGRAPH-56F2	1	decode7
+damara	U+57CB	CJK UNIFIED IDEOGRAPH-57CB	1	decode7
+damara	U+5834	CJK UNIFIED IDEOGRAPH-5834	5	decode2,decode5,decode7
+damara	U+58CA	CJK UNIFIED IDEOGRAPH-58CA	2	decode4,decode6
+damara	U+58F0	CJK UNIFIED IDEOGRAPH-58F0	1	decode7
+damara	U+5931	CJK UNIFIED IDEOGRAPH-5931	1	decode8
+damara	U+5973	CJK UNIFIED IDEOGRAPH-5973	1	decode4
+damara	U+597D	CJK UNIFIED IDEOGRAPH-597D	1	decode4
+damara	U+59AC	CJK UNIFIED IDEOGRAPH-59AC	1	decode6
+damara	U+5AC9	CJK UNIFIED IDEOGRAPH-5AC9	1	decode6
+damara	U+5B50	CJK UNIFIED IDEOGRAPH-5B50	2	decode4,decode7
+damara	U+5B9F	CJK UNIFIED IDEOGRAPH-5B9F	1	decode8
+damara	U+5BB9	CJK UNIFIED IDEOGRAPH-5BB9	1	decode7
+damara	U+5C3B	CJK UNIFIED IDEOGRAPH-5C3B	2	decode7
+damara	U+5C48	CJK UNIFIED IDEOGRAPH-5C48	1	decode0
+damara	U+5C71	CJK UNIFIED IDEOGRAPH-5C71	1	decode7
+damara	U+5E38	CJK UNIFIED IDEOGRAPH-5E38	1	decode1
+damara	U+5E72	CJK UNIFIED IDEOGRAPH-5E72	1	decode7
+damara	U+5E73	CJK UNIFIED IDEOGRAPH-5E73	2	decode1,decode7
+damara	U+5E7B	CJK UNIFIED IDEOGRAPH-5E7B	1	decode4
+damara	U+5E7D	CJK UNIFIED IDEOGRAPH-5E7D	2	decode4,decode8
+damara	U+5E95	CJK UNIFIED IDEOGRAPH-5E95	1	decode4
+damara	U+5F15	CJK UNIFIED IDEOGRAPH-5F15	1	decode7
+damara	U+5F7C	CJK UNIFIED IDEOGRAPH-5F7C	7	decode3,decode6,decode8
+damara	U+5F85	CJK UNIFIED IDEOGRAPH-5F85	1	decode3
+damara	U+5F8C	CJK UNIFIED IDEOGRAPH-5F8C	3	decode7,decode8
+damara	U+5FA9	CJK UNIFIED IDEOGRAPH-5FA9	1	decode7
+damara	U+5FC3	CJK UNIFIED IDEOGRAPH-5FC3	1	decode6
+damara	U+5FC5	CJK UNIFIED IDEOGRAPH-5FC5	3	decode4,decode6
+damara	U+5FEB	CJK UNIFIED IDEOGRAPH-5FEB	1	decode0
+damara	U+6012	CJK UNIFIED IDEOGRAPH-6012	2	decode1,decode6
+damara	U+6027	CJK UNIFIED IDEOGRAPH-6027	9	decode0,decode1,decode2,decode3,decode4,decode5,decode7
+damara	U+604B	CJK UNIFIED IDEOGRAPH-604B	1	decode3
+damara	U+6094	CJK UNIFIED IDEOGRAPH-6094	1	decode8
+damara	U+60AA	CJK UNIFIED IDEOGRAPH-60AA	1	decode6
+damara	U+60B2	CJK UNIFIED IDEOGRAPH-60B2	1	decode7
+damara	U+60D1	CJK UNIFIED IDEOGRAPH-60D1	1	decode6
+damara	U+610F	CJK UNIFIED IDEOGRAPH-610F	1	decode3
+damara	U+611B	CJK UNIFIED IDEOGRAPH-611B	1	decode6
+damara	U+611F	CJK UNIFIED IDEOGRAPH-611F	3	decode0,decode3
+damara	U+6170	CJK UNIFIED IDEOGRAPH-6170	1	decode1
+damara	U+6210	CJK UNIFIED IDEOGRAPH-6210	1	decode1
+damara	U+6211	CJK UNIFIED IDEOGRAPH-6211	1	decode3
+damara	U+6226	CJK UNIFIED IDEOGRAPH-6226	1	decode8
+damara	U+624B	CJK UNIFIED IDEOGRAPH-624B	3	decode1,decode4,decode7
+damara	U+6253	CJK UNIFIED IDEOGRAPH-6253	1	decode7
+damara	U+6295	CJK UNIFIED IDEOGRAPH-6295	2	decode1,decode7
+damara	U+62BC	CJK UNIFIED IDEOGRAPH-62BC	1	decode4
+damara	U+6301	CJK UNIFIED IDEOGRAPH-6301	2	decode4,decode7
+damara	U+6311	CJK UNIFIED IDEOGRAPH-6311	1	decode8
+damara	U+63A5	CJK UNIFIED IDEOGRAPH-63A5	1	decode3
+damara	U+6557	CJK UNIFIED IDEOGRAPH-6557	1	decode8
+damara	U+6589	CJK UNIFIED IDEOGRAPH-6589	1	decode7
+damara	U+65AD	CJK UNIFIED IDEOGRAPH-65AD	1	decode3
+damara	U+65B9	CJK UNIFIED IDEOGRAPH-65B9	1	decode3
+damara	U+65E5	CJK UNIFIED IDEOGRAPH-65E5	1	decode6
+damara	U+6642	CJK UNIFIED IDEOGRAPH-6642	4	decode1,decode6,decode7,decode8
+damara	U+66F2	CJK UNIFIED IDEOGRAPH-66F2	1	decode7
+damara	U+670D	CJK UNIFIED IDEOGRAPH-670D	2	decode0,decode4
+damara	U+6B21	CJK UNIFIED IDEOGRAPH-6B21	1	decode7
+damara	U+6B63	CJK UNIFIED IDEOGRAPH-6B63	1	decode1
+damara	U+6B6F	CJK UNIFIED IDEOGRAPH-6B6F	1	decode0
+damara	U+6B7B	CJK UNIFIED IDEOGRAPH-6B7B	1	decode6
+damara	U+6BBA	CJK UNIFIED IDEOGRAPH-6BBA	2	decode6,decode7
+damara	U+6BCE	CJK UNIFIED IDEOGRAPH-6BCE	1	decode6
+damara	U+6C34	CJK UNIFIED IDEOGRAPH-6C34	1	decode1
+damara	U+6C38	CJK UNIFIED IDEOGRAPH-6C38	1	decode6
+damara	U+6C57	CJK UNIFIED IDEOGRAPH-6C57	1	decode4
+damara	U+6CD5	CJK UNIFIED IDEOGRAPH-6CD5	1	decode3
+damara	U+6CE8	CJK UNIFIED IDEOGRAPH-6CE8	1	decode4
+damara	U+6D77	CJK UNIFIED IDEOGRAPH-6D77	1	decode1
+damara	U+6D88	CJK UNIFIED IDEOGRAPH-6D88	2	decode6,decode8
+damara	U+6E05	CJK UNIFIED IDEOGRAPH-6E05	1	decode7
+damara	U+6E1B	CJK UNIFIED IDEOGRAPH-6E1B	1	decode4
+damara	U+6F54	CJK UNIFIED IDEOGRAPH-6F54	1	decode7
+damara	U+70BA	CJK UNIFIED IDEOGRAPH-70BA	1	decode1
+damara	U+7136	CJK UNIFIED IDEOGRAPH-7136	1	decode6
+damara	U+7269	CJK UNIFIED IDEOGRAPH-7269	1	decode7
+damara	U+72AC	CJK UNIFIED IDEOGRAPH-72AC	1	decode1
+damara	U+73E0	CJK UNIFIED IDEOGRAPH-73E0	1	decode1
+damara	U+73FE	CJK UNIFIED IDEOGRAPH-73FE	1	decode8
+damara	U+7406	CJK UNIFIED IDEOGRAPH-7406	2	decode2,decode5
+damara	U+751F	CJK UNIFIED IDEOGRAPH-751F	2	decode1,decode4
+damara	U+7528	CJK UNIFIED IDEOGRAPH-7528	2	decode4
+damara	U+7537	CJK UNIFIED IDEOGRAPH-7537	2	decode4,decode7
+damara	U+75F4	CJK UNIFIED IDEOGRAPH-75F4	1	decode1
+damara	U+767A	CJK UNIFIED IDEOGRAPH-767A	1	decode3
+damara	U+767D	CJK UNIFIED IDEOGRAPH-767D	1	decode1
+damara	U+7684	CJK UNIFIED IDEOGRAPH-7684	4	decode0,decode3,decode4,decode7
+damara	U+771F	CJK UNIFIED IDEOGRAPH-771F	1	decode1
+damara	U+7740	CJK UNIFIED IDEOGRAPH-7740	1	decode4
+damara	U+77E5	CJK UNIFIED IDEOGRAPH-77E5	3	decode1,decode3
+damara	U+77F3	CJK UNIFIED IDEOGRAPH-77F3	1	decode1
+damara	U+7834	CJK UNIFIED IDEOGRAPH-7834	1	decode4
+damara	U+78BA	CJK UNIFIED IDEOGRAPH-78BA	2	decode1,decode4
+damara	U+793A	CJK UNIFIED IDEOGRAPH-793A	2	decode3,decode4
+damara	U+79C1	CJK UNIFIED IDEOGRAPH-79C1	64	decode0,decode1,decode2,decode3,decode4,decode5,decode6,decode7,decode8,decode9
+damara	U+7ACB	CJK UNIFIED IDEOGRAPH-7ACB	1	decode7
+damara	U+7D42	CJK UNIFIED IDEOGRAPH-7D42	2	decode6,decode7
+damara	U+7D9A	CJK UNIFIED IDEOGRAPH-7D9A	2	decode0,decode9
+damara	U+7DD2	CJK UNIFIED IDEOGRAPH-7DD2	2	decode1,decode7
+damara	U+7F70	CJK UNIFIED IDEOGRAPH-7F70	1	decode3
+damara	U+7F8A	CJK UNIFIED IDEOGRAPH-7F8A	1	decode7
+damara	U+80F8	CJK UNIFIED IDEOGRAPH-80F8	1	decode4
+damara	U+8131	CJK UNIFIED IDEOGRAPH-8131	1	decode0
+damara	U+8179	CJK UNIFIED IDEOGRAPH-8179	1	decode7
+damara	U+81D3	CJK UNIFIED IDEOGRAPH-81D3	1	decode6
+damara	U+81EA	CJK UNIFIED IDEOGRAPH-81EA	3	decode0,decode1
+damara	U+8349	CJK UNIFIED IDEOGRAPH-8349	1	decode7
+damara	U+8449	CJK UNIFIED IDEOGRAPH-8449	1	decode0
+damara	U+884C	CJK UNIFIED IDEOGRAPH-884C	3	decode1,decode4,decode7
+damara	U+8868	CJK UNIFIED IDEOGRAPH-8868	2	decode3,decode4
+damara	U+888B	CJK UNIFIED IDEOGRAPH-888B	1	decode4
+damara	U+88CF	CJK UNIFIED IDEOGRAPH-88CF	1	decode3
+damara	U+88F8	CJK UNIFIED IDEOGRAPH-88F8	1	decode4
+damara	U+8981	CJK UNIFIED IDEOGRAPH-8981	2	decode4
+damara	U+898B	CJK UNIFIED IDEOGRAPH-898B	1	decode1
+damara	U+899A	CJK UNIFIED IDEOGRAPH-899A	1	decode1
+damara	U+89E3	CJK UNIFIED IDEOGRAPH-89E3	2	decode2,decode5
+damara	U+89E6	CJK UNIFIED IDEOGRAPH-89E6	2	decode1,decode9
+damara	U+8A00	CJK UNIFIED IDEOGRAPH-8A00	2	decode0,decode3
+damara	U+8A71	CJK UNIFIED IDEOGRAPH-8A71	1	decode1
+damara	U+8A8D	CJK UNIFIED IDEOGRAPH-8A8D	1	decode4
+damara	U+8A98	CJK UNIFIED IDEOGRAPH-8A98	1	decode6
+damara	U+8A9E	CJK UNIFIED IDEOGRAPH-8A9E	1	decode3
+damara	U+8AB0	CJK UNIFIED IDEOGRAPH-8AB0	2	decode6,decode9
+damara	U+8CBB	CJK UNIFIED IDEOGRAPH-8CBB	2	decode6,decode8
+damara	U+8D77	CJK UNIFIED IDEOGRAPH-8D77	1	decode7
+damara	U+8DB3	CJK UNIFIED IDEOGRAPH-8DB3	1	decode7
+damara	U+8EAB	CJK UNIFIED IDEOGRAPH-8EAB	1	decode0
+damara	U+8ECD	CJK UNIFIED IDEOGRAPH-8ECD	1	decode8
+damara	U+8FB2	CJK UNIFIED IDEOGRAPH-8FB2	1	decode7
+damara	U+8FD1	CJK UNIFIED IDEOGRAPH-8FD1	1	decode6
+damara	U+9000	CJK UNIFIED IDEOGRAPH-9000	1	decode0
+damara	U+901A	CJK UNIFIED IDEOGRAPH-901A	1	decode7
+damara	U+9045	CJK UNIFIED IDEOGRAPH-9045	1	decode6
+damara	U+9053	CJK UNIFIED IDEOGRAPH-9053	1	decode3
+damara	U+9054	CJK UNIFIED IDEOGRAPH-9054	1	decode6
+damara	U+9060	CJK UNIFIED IDEOGRAPH-9060	1	decode6
+damara	U+91D1	CJK UNIFIED IDEOGRAPH-91D1	1	decode3
+damara	U+9593	CJK UNIFIED IDEOGRAPH-9593	4	decode0,decode6,decode7,decode8
+damara	U+968A	CJK UNIFIED IDEOGRAPH-968A	1	decode8
+damara	U+96CC	CJK UNIFIED IDEOGRAPH-96CC	1	decode1
+damara	U+970A	CJK UNIFIED IDEOGRAPH-970A	2	decode4,decode8
+damara	U+9759	CJK UNIFIED IDEOGRAPH-9759	1	decode4
+damara	U+975E	CJK UNIFIED IDEOGRAPH-975E	1	decode1
+damara	U+9818	CJK UNIFIED IDEOGRAPH-9818	1	decode8
+damara	U+9854	CJK UNIFIED IDEOGRAPH-9854	1	decode4
+damara	U+98DF	CJK UNIFIED IDEOGRAPH-98DF	1	decode8
+damara	U+990A	CJK UNIFIED IDEOGRAPH-990A	1	decode7
+damara	U+9996	CJK UNIFIED IDEOGRAPH-9996	1	decode0
+damara	U+99AC	CJK UNIFIED IDEOGRAPH-99AC	3	decode4,decode7
+damara	U+9A13	CJK UNIFIED IDEOGRAPH-9A13	1	decode7
+damara	U+9AD8	CJK UNIFIED IDEOGRAPH-9AD8	1	decode4
+damara	U+9AEA	CJK UNIFIED IDEOGRAPH-9AEA	1	decode7
+damara	U+9B42	CJK UNIFIED IDEOGRAPH-9B42	1	decode6
+damara	U+9B54	CJK UNIFIED IDEOGRAPH-9B54	1	decode6
+damara	U+9CF4	CJK UNIFIED IDEOGRAPH-9CF4	2	decode7
+damara	U+9ED9	CJK UNIFIED IDEOGRAPH-9ED9	2	decode3,decode4
+damara	U+9F3B	CJK UNIFIED IDEOGRAPH-9F3B	1	decode7
+damara	U+FF1F	FULLWIDTH QUESTION MARK	15	decode0,decode1,decode2,decode3,decode5,decode6
+game	U+00AC	NOT SIGN	2	storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+00B4	ACUTE ACCENT	1	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+00F2	LATIN SMALL LETTER O WITH GRAVE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+00F3	LATIN SMALL LETTER O WITH ACUTE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+02C7	CARON	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+03C9	GREEK SMALL LETTER OMEGA	29	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+0414	CYRILLIC CAPITAL LETTER DE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+0434	CYRILLIC SMALL LETTER DE	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+0CA0	KANNADA LETTER TTHA	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+1564	CANADIAN SYLLABICS THO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+1566	CANADIAN SYLLABICS THA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+2025	TWO DOT LEADER	14	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+2266	LESS-THAN OVER EQUAL TO	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+2267	GREATER-THAN OVER EQUAL TO	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+2510	BOX DRAWINGS LIGHT DOWN AND LEFT	1	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+2514	BOX DRAWINGS LIGHT UP AND RIGHT	1	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+3001	IDEOGRAPHIC COMMA	13	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3002	IDEOGRAPHIC FULL STOP	109	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3005	IDEOGRAPHIC ITERATION MARK	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+3042	HIRAGANA LETTER A	52	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3044	HIRAGANA LETTER I	46	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3046	HIRAGANA LETTER U	27	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3048	HIRAGANA LETTER E	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+304A	HIRAGANA LETTER O	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+304B	HIRAGANA LETTER KA	17	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+304C	HIRAGANA LETTER GA	22	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+304D	HIRAGANA LETTER KI	16	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+304F	HIRAGANA LETTER KU	8	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+3050	HIRAGANA LETTER GU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+3051	HIRAGANA LETTER KE	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3052	HIRAGANA LETTER GE	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3053	HIRAGANA LETTER KO	14	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3055	HIRAGANA LETTER SA	12	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+3057	HIRAGANA LETTER SI	27	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3058	HIRAGANA LETTER ZI	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+3059	HIRAGANA LETTER SU	40	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+305A	HIRAGANA LETTER ZU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+305B	HIRAGANA LETTER SE	10	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+305C	HIRAGANA LETTER ZE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+305D	HIRAGANA LETTER SO	13	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+305F	HIRAGANA LETTER TA	73	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3060	HIRAGANA LETTER DA	12	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3061	HIRAGANA LETTER TI	9	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3063	HIRAGANA LETTER SMALL TU	12	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3064	HIRAGANA LETTER TU	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+3066	HIRAGANA LETTER TE	18	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3067	HIRAGANA LETTER DE	40	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3068	HIRAGANA LETTER TO	15	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3069	HIRAGANA LETTER DO	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+306A	HIRAGANA LETTER NA	75	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+306B	HIRAGANA LETTER NI	49	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+306E	HIRAGANA LETTER NO	69	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+306F	HIRAGANA LETTER HA	69	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3070	HIRAGANA LETTER BA	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+3071	HIRAGANA LETTER PA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+3073	HIRAGANA LETTER BI	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3076	HIRAGANA LETTER BU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+3079	HIRAGANA LETTER BE	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+307B	HIRAGANA LETTER HO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+307E	HIRAGANA LETTER MA	25	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+307F	HIRAGANA LETTER MI	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+3080	HIRAGANA LETTER MU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+3081	HIRAGANA LETTER ME	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3082	HIRAGANA LETTER MO	8	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3087	HIRAGANA LETTER SMALL YO	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3088	HIRAGANA LETTER YO	7	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+3089	HIRAGANA LETTER RA	11	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+308A	HIRAGANA LETTER RI	10	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+308B	HIRAGANA LETTER RU	35	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+308C	HIRAGANA LETTER RE	14	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+308D	HIRAGANA LETTER RO	6	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+308F	HIRAGANA LETTER WA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+3092	HIRAGANA LETTER WO	57	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+3093	HIRAGANA LETTER N	14	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+309E	HIRAGANA VOICED ITERATION MARK	1	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+30A1	KATAKANA LETTER SMALL A	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30A2	KATAKANA LETTER A	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30A4	KATAKANA LETTER I	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30A6	KATAKANA LETTER U	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30A7	KATAKANA LETTER SMALL E	5	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+30A8	KATAKANA LETTER E	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30A9	KATAKANA LETTER SMALL O	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30AA	KATAKANA LETTER O	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30AB	KATAKANA LETTER KA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30AC	KATAKANA LETTER GA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30AF	KATAKANA LETTER KU	13	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30B0	KATAKANA LETTER GU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30B1	KATAKANA LETTER KE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30B2	KATAKANA LETTER GE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30B4	KATAKANA LETTER GO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30B7	KATAKANA LETTER SI	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30B8	KATAKANA LETTER ZI	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30B9	KATAKANA LETTER SU	6	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30BA	KATAKANA LETTER ZU	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30BB	KATAKANA LETTER SE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30BD	KATAKANA LETTER SO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30BF	KATAKANA LETTER TA	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30C1	KATAKANA LETTER TI	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30C3	KATAKANA LETTER SMALL TU	9	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30C4	KATAKANA LETTER TU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30C7	KATAKANA LETTER DE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30C8	KATAKANA LETTER TO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30C9	KATAKANA LETTER DO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30CB	KATAKANA LETTER NI	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30CE	KATAKANA LETTER NO	6	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+30CF	KATAKANA LETTER HA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30D0	KATAKANA LETTER BA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30D3	KATAKANA LETTER BI	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30D4	KATAKANA LETTER PI	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30D5	KATAKANA LETTER HU	9	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30D7	KATAKANA LETTER PU	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30DA	KATAKANA LETTER PE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30DB	KATAKANA LETTER HO	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30DE	KATAKANA LETTER MA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30DF	KATAKANA LETTER MI	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30E0	KATAKANA LETTER MU	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30E1	KATAKANA LETTER ME	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30E2	KATAKANA LETTER MO	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+30E3	KATAKANA LETTER SMALL YA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30E5	KATAKANA LETTER SMALL YU	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30E9	KATAKANA LETTER RA	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30EA	KATAKANA LETTER RI	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30EB	KATAKANA LETTER RU	6	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+30F3	KATAKANA LETTER N	6	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30FB	KATAKANA MIDDLE DOT	20	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+30FC	KATAKANA-HIRAGANA PROLONGED SOUND MARK	10	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+30FD	KATAKANA ITERATION MARK	4	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+30FE	KATAKANA VOICED ITERATION MARK	4	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+4E00	CJK UNIFIED IDEOGRAPH-4E00	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4E0A	CJK UNIFIED IDEOGRAPH-4E0A	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4E0B	CJK UNIFIED IDEOGRAPH-4E0B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4E0E	CJK UNIFIED IDEOGRAPH-4E0E	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+4E3B	CJK UNIFIED IDEOGRAPH-4E3B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+4E3F	CJK UNIFIED IDEOGRAPH-4E3F	3	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+4E57	CJK UNIFIED IDEOGRAPH-4E57	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4E73	CJK UNIFIED IDEOGRAPH-4E73	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+4E86	CJK UNIFIED IDEOGRAPH-4E86	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+4E8C	CJK UNIFIED IDEOGRAPH-4E8C	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+4E92	CJK UNIFIED IDEOGRAPH-4E92	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+4EA4	CJK UNIFIED IDEOGRAPH-4EA4	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+4EBA	CJK UNIFIED IDEOGRAPH-4EBA	3	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+4ECA	CJK UNIFIED IDEOGRAPH-4ECA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4ECB	CJK UNIFIED IDEOGRAPH-4ECB	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+4EE5	CJK UNIFIED IDEOGRAPH-4EE5	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4F4E	CJK UNIFIED IDEOGRAPH-4F4E	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4F53	CJK UNIFIED IDEOGRAPH-4F53	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+4F55	CJK UNIFIED IDEOGRAPH-4F55	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+4F7F	CJK UNIFIED IDEOGRAPH-4F7F	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+501F	CJK UNIFIED IDEOGRAPH-501F	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5165	CJK UNIFIED IDEOGRAPH-5165	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+516C	CJK UNIFIED IDEOGRAPH-516C	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5171	CJK UNIFIED IDEOGRAPH-5171	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5185	CJK UNIFIED IDEOGRAPH-5185	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+518D	CJK UNIFIED IDEOGRAPH-518D	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5206	CJK UNIFIED IDEOGRAPH-5206	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5207	CJK UNIFIED IDEOGRAPH-5207	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5225	CJK UNIFIED IDEOGRAPH-5225	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+523A	CJK UNIFIED IDEOGRAPH-523A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+524D	CJK UNIFIED IDEOGRAPH-524D	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+52A0	CJK UNIFIED IDEOGRAPH-52A0	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+52D5	CJK UNIFIED IDEOGRAPH-52D5	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5305	CJK UNIFIED IDEOGRAPH-5305	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5341	CJK UNIFIED IDEOGRAPH-5341	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+539A	CJK UNIFIED IDEOGRAPH-539A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+53C2	CJK UNIFIED IDEOGRAPH-53C2	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+53CB	CJK UNIFIED IDEOGRAPH-53CB	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+53CD	CJK UNIFIED IDEOGRAPH-53CD	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+53D6	CJK UNIFIED IDEOGRAPH-53D6	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+53F3	CJK UNIFIED IDEOGRAPH-53F3	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5408	CJK UNIFIED IDEOGRAPH-5408	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+540C	CJK UNIFIED IDEOGRAPH-540C	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5438	CJK UNIFIED IDEOGRAPH-5438	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+544A	CJK UNIFIED IDEOGRAPH-544A	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5473	CJK UNIFIED IDEOGRAPH-5473	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+54C0	CJK UNIFIED IDEOGRAPH-54C0	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+559C	CJK UNIFIED IDEOGRAPH-559C	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5668	CJK UNIFIED IDEOGRAPH-5668	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+56DE	CJK UNIFIED IDEOGRAPH-56DE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+56F2	CJK UNIFIED IDEOGRAPH-56F2	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+57CB	CJK UNIFIED IDEOGRAPH-57CB	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5834	CJK UNIFIED IDEOGRAPH-5834	5	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+58CA	CJK UNIFIED IDEOGRAPH-58CA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+58F0	CJK UNIFIED IDEOGRAPH-58F0	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5931	CJK UNIFIED IDEOGRAPH-5931	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+5973	CJK UNIFIED IDEOGRAPH-5973	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+597D	CJK UNIFIED IDEOGRAPH-597D	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+59AC	CJK UNIFIED IDEOGRAPH-59AC	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5AC9	CJK UNIFIED IDEOGRAPH-5AC9	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5B50	CJK UNIFIED IDEOGRAPH-5B50	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5B9F	CJK UNIFIED IDEOGRAPH-5B9F	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+5BB9	CJK UNIFIED IDEOGRAPH-5BB9	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5C3B	CJK UNIFIED IDEOGRAPH-5C3B	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5C48	CJK UNIFIED IDEOGRAPH-5C48	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5C71	CJK UNIFIED IDEOGRAPH-5C71	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5E38	CJK UNIFIED IDEOGRAPH-5E38	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5E72	CJK UNIFIED IDEOGRAPH-5E72	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5E73	CJK UNIFIED IDEOGRAPH-5E73	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5E7B	CJK UNIFIED IDEOGRAPH-5E7B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5E7D	CJK UNIFIED IDEOGRAPH-5E7D	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+5E95	CJK UNIFIED IDEOGRAPH-5E95	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5F15	CJK UNIFIED IDEOGRAPH-5F15	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5F7C	CJK UNIFIED IDEOGRAPH-5F7C	7	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5F85	CJK UNIFIED IDEOGRAPH-5F85	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+5F8C	CJK UNIFIED IDEOGRAPH-5F8C	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+5FA9	CJK UNIFIED IDEOGRAPH-5FA9	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+5FC3	CJK UNIFIED IDEOGRAPH-5FC3	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5FC5	CJK UNIFIED IDEOGRAPH-5FC5	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+5FEB	CJK UNIFIED IDEOGRAPH-5FEB	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6012	CJK UNIFIED IDEOGRAPH-6012	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6027	CJK UNIFIED IDEOGRAPH-6027	9	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+604B	CJK UNIFIED IDEOGRAPH-604B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6094	CJK UNIFIED IDEOGRAPH-6094	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+60AA	CJK UNIFIED IDEOGRAPH-60AA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+60B2	CJK UNIFIED IDEOGRAPH-60B2	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+60D1	CJK UNIFIED IDEOGRAPH-60D1	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+610F	CJK UNIFIED IDEOGRAPH-610F	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+611B	CJK UNIFIED IDEOGRAPH-611B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+611F	CJK UNIFIED IDEOGRAPH-611F	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6170	CJK UNIFIED IDEOGRAPH-6170	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6210	CJK UNIFIED IDEOGRAPH-6210	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6211	CJK UNIFIED IDEOGRAPH-6211	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6226	CJK UNIFIED IDEOGRAPH-6226	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+624B	CJK UNIFIED IDEOGRAPH-624B	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+6253	CJK UNIFIED IDEOGRAPH-6253	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+6295	CJK UNIFIED IDEOGRAPH-6295	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+62BC	CJK UNIFIED IDEOGRAPH-62BC	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6301	CJK UNIFIED IDEOGRAPH-6301	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+6311	CJK UNIFIED IDEOGRAPH-6311	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+63A5	CJK UNIFIED IDEOGRAPH-63A5	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6557	CJK UNIFIED IDEOGRAPH-6557	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+6589	CJK UNIFIED IDEOGRAPH-6589	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+65AD	CJK UNIFIED IDEOGRAPH-65AD	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+65B9	CJK UNIFIED IDEOGRAPH-65B9	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+65E5	CJK UNIFIED IDEOGRAPH-65E5	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6642	CJK UNIFIED IDEOGRAPH-6642	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+66F2	CJK UNIFIED IDEOGRAPH-66F2	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+670D	CJK UNIFIED IDEOGRAPH-670D	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6B21	CJK UNIFIED IDEOGRAPH-6B21	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+6B63	CJK UNIFIED IDEOGRAPH-6B63	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6B6F	CJK UNIFIED IDEOGRAPH-6B6F	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6B7B	CJK UNIFIED IDEOGRAPH-6B7B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6BBA	CJK UNIFIED IDEOGRAPH-6BBA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6BCE	CJK UNIFIED IDEOGRAPH-6BCE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6C34	CJK UNIFIED IDEOGRAPH-6C34	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6C38	CJK UNIFIED IDEOGRAPH-6C38	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6C57	CJK UNIFIED IDEOGRAPH-6C57	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6CD5	CJK UNIFIED IDEOGRAPH-6CD5	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6CE8	CJK UNIFIED IDEOGRAPH-6CE8	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6D77	CJK UNIFIED IDEOGRAPH-6D77	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6D88	CJK UNIFIED IDEOGRAPH-6D88	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+6E05	CJK UNIFIED IDEOGRAPH-6E05	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+6E1B	CJK UNIFIED IDEOGRAPH-6E1B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+6F54	CJK UNIFIED IDEOGRAPH-6F54	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+70BA	CJK UNIFIED IDEOGRAPH-70BA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7136	CJK UNIFIED IDEOGRAPH-7136	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+7269	CJK UNIFIED IDEOGRAPH-7269	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+72AC	CJK UNIFIED IDEOGRAPH-72AC	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+73E0	CJK UNIFIED IDEOGRAPH-73E0	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+73FE	CJK UNIFIED IDEOGRAPH-73FE	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+7406	CJK UNIFIED IDEOGRAPH-7406	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+751F	CJK UNIFIED IDEOGRAPH-751F	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7528	CJK UNIFIED IDEOGRAPH-7528	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7537	CJK UNIFIED IDEOGRAPH-7537	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+75F4	CJK UNIFIED IDEOGRAPH-75F4	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+767A	CJK UNIFIED IDEOGRAPH-767A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+767D	CJK UNIFIED IDEOGRAPH-767D	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7684	CJK UNIFIED IDEOGRAPH-7684	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+76BF	CJK UNIFIED IDEOGRAPH-76BF	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+76CA	CJK UNIFIED IDEOGRAPH-76CA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+771F	CJK UNIFIED IDEOGRAPH-771F	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7740	CJK UNIFIED IDEOGRAPH-7740	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+77E5	CJK UNIFIED IDEOGRAPH-77E5	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+77F3	CJK UNIFIED IDEOGRAPH-77F3	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7834	CJK UNIFIED IDEOGRAPH-7834	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+78BA	CJK UNIFIED IDEOGRAPH-78BA	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+793A	CJK UNIFIED IDEOGRAPH-793A	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+79C1	CJK UNIFIED IDEOGRAPH-79C1	63	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+7ACB	CJK UNIFIED IDEOGRAPH-7ACB	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+7D42	CJK UNIFIED IDEOGRAPH-7D42	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+7D9A	CJK UNIFIED IDEOGRAPH-7D9A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7DD2	CJK UNIFIED IDEOGRAPH-7DD2	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+7F70	CJK UNIFIED IDEOGRAPH-7F70	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+7F8A	CJK UNIFIED IDEOGRAPH-7F8A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+80F8	CJK UNIFIED IDEOGRAPH-80F8	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8131	CJK UNIFIED IDEOGRAPH-8131	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8179	CJK UNIFIED IDEOGRAPH-8179	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+81D3	CJK UNIFIED IDEOGRAPH-81D3	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+81EA	CJK UNIFIED IDEOGRAPH-81EA	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8349	CJK UNIFIED IDEOGRAPH-8349	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+8449	CJK UNIFIED IDEOGRAPH-8449	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+884C	CJK UNIFIED IDEOGRAPH-884C	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+8868	CJK UNIFIED IDEOGRAPH-8868	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+888B	CJK UNIFIED IDEOGRAPH-888B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+88CF	CJK UNIFIED IDEOGRAPH-88CF	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+88F8	CJK UNIFIED IDEOGRAPH-88F8	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8981	CJK UNIFIED IDEOGRAPH-8981	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+898B	CJK UNIFIED IDEOGRAPH-898B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+899A	CJK UNIFIED IDEOGRAPH-899A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+89E3	CJK UNIFIED IDEOGRAPH-89E3	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+89E6	CJK UNIFIED IDEOGRAPH-89E6	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8A00	CJK UNIFIED IDEOGRAPH-8A00	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8A71	CJK UNIFIED IDEOGRAPH-8A71	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8A8D	CJK UNIFIED IDEOGRAPH-8A8D	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8A98	CJK UNIFIED IDEOGRAPH-8A98	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+8A9E	CJK UNIFIED IDEOGRAPH-8A9E	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8AB0	CJK UNIFIED IDEOGRAPH-8AB0	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+8CBB	CJK UNIFIED IDEOGRAPH-8CBB	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+8D77	CJK UNIFIED IDEOGRAPH-8D77	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+8DB3	CJK UNIFIED IDEOGRAPH-8DB3	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+8EAB	CJK UNIFIED IDEOGRAPH-8EAB	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+8ECD	CJK UNIFIED IDEOGRAPH-8ECD	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+8FB2	CJK UNIFIED IDEOGRAPH-8FB2	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+8FD1	CJK UNIFIED IDEOGRAPH-8FD1	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+9000	CJK UNIFIED IDEOGRAPH-9000	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+901A	CJK UNIFIED IDEOGRAPH-901A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+9045	CJK UNIFIED IDEOGRAPH-9045	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+9053	CJK UNIFIED IDEOGRAPH-9053	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+9054	CJK UNIFIED IDEOGRAPH-9054	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+9060	CJK UNIFIED IDEOGRAPH-9060	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+91D1	CJK UNIFIED IDEOGRAPH-91D1	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+9593	CJK UNIFIED IDEOGRAPH-9593	4	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+968A	CJK UNIFIED IDEOGRAPH-968A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+96CC	CJK UNIFIED IDEOGRAPH-96CC	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+970A	CJK UNIFIED IDEOGRAPH-970A	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+9759	CJK UNIFIED IDEOGRAPH-9759	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+975E	CJK UNIFIED IDEOGRAPH-975E	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+9818	CJK UNIFIED IDEOGRAPH-9818	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+9854	CJK UNIFIED IDEOGRAPH-9854	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+98DF	CJK UNIFIED IDEOGRAPH-98DF	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+990A	CJK UNIFIED IDEOGRAPH-990A	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+9996	CJK UNIFIED IDEOGRAPH-9996	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+99AC	CJK UNIFIED IDEOGRAPH-99AC	3	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+9A13	CJK UNIFIED IDEOGRAPH-9A13	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+9AD8	CJK UNIFIED IDEOGRAPH-9AD8	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+9AEA	CJK UNIFIED IDEOGRAPH-9AEA	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+9B42	CJK UNIFIED IDEOGRAPH-9B42	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+9B54	CJK UNIFIED IDEOGRAPH-9B54	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+9CF4	CJK UNIFIED IDEOGRAPH-9CF4	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+9ED9	CJK UNIFIED IDEOGRAPH-9ED9	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml
+game	U+9F3B	CJK UNIFIED IDEOGRAPH-9F3B	1	storyfiles/hs2/05395/levels/openbound_p3/dialogs/horussDialog.xml
+game	U+FF08	FULLWIDTH LEFT PARENTHESIS	1	storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+FF09	FULLWIDTH RIGHT PARENTHESIS	1	storyfiles/hs2/05395/levels/openbound_p3/rooms/firstRoom.xml
+game	U+FF1B	FULLWIDTH SEMICOLON	4	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF1F	FULLWIDTH QUESTION MARK	15	storyfiles/hs2/05395/levels/openbound_p3/dialogs/damaraDialog.xml,storyfiles/hs2/05395/levels/openbound_p3/dialogs/rufiohDialog.xml
+game	U+FF34	FULLWIDTH LATIN CAPITAL LETTER T	8	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF3C	FULLWIDTH REVERSE SOLIDUS	2	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF40	FULLWIDTH GRAVE ACCENT	1	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF4F	FULLWIDTH LATIN SMALL LETTER O	2	storyfiles/hs2/05395/levels/openbound_p3/dialogs/meenahDialog.xml
+game	U+FF58	FULLWIDTH LATIN SMALL LETTER X	2	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF65	HALFWIDTH KATAKANA MIDDLE DOT	56	storyfiles/hs2/05305/levels/openbound_p2/dialogs/kurlozDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF6A	HALFWIDTH KATAKANA LETTER SMALL E	3	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF89	HALFWIDTH KATAKANA LETTER NO	9	storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+game	U+FF9F	HALFWIDTH KATAKANA SEMI-VOICED SOUND MARK	16	storyfiles/hs2/05305/levels/openbound_p2/dialogs/kurlozDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meenahDialog.xml,storyfiles/hs2/05305/levels/openbound_p2/dialogs/meulinDialog.xml
+markup	U+0007	BELL	1	005662
+markup	U+0011	DEVICE CONTROL ONE	1	005662
+markup	U+00A3	POUND SIGN	2	005662
+markup	U+00A4	CURRENCY SIGN	1	005662
+markup	U+00A7	SECTION SIGN	1	005662
+markup	U+00AB	LEFT-POINTING DOUBLE ANGLE QUOTATION MARK	2	005662
+markup	U+00B2	SUPERSCRIPT TWO	1	005662
+markup	U+00B5	MICRO SIGN	1	005661
+markup	U+00BC	VULGAR FRACTION ONE QUARTER	1	005662
+markup	U+00CE	LATIN CAPITAL LETTER I WITH CIRCUMFLEX	1	005661
+markup	U+00D8	LATIN CAPITAL LETTER O WITH STROKE	2	005662,005663
+markup	U+00DB	LATIN CAPITAL LETTER U WITH CIRCUMFLEX	1	005662
+markup	U+00E1	LATIN SMALL LETTER A WITH ACUTE	1	005662
+markup	U+00E9	LATIN SMALL LETTER E WITH ACUTE	3	006454,009833
+markup	U+00EA	LATIN SMALL LETTER E WITH CIRCUMFLEX	1	005662
+markup	U+00ED	LATIN SMALL LETTER I WITH ACUTE	1	005662
+markup	U+00F0	LATIN SMALL LETTER ETH	1	005662
+markup	U+00F1	LATIN SMALL LETTER N WITH TILDE	1	005662
+markup	U+00F5	LATIN SMALL LETTER O WITH TILDE	1	005662
+markup	U+00F7	DIVISION SIGN	1	005662
+markup	U+00F8	LATIN SMALL LETTER O WITH STROKE	2	005661,005662
+markup	U+00F9	LATIN SMALL LETTER U WITH GRAVE	1	005662
+markup	U+00FF	LATIN SMALL LETTER Y WITH DIAERESIS	1	005662
+markup	U+0153	LATIN SMALL LIGATURE OE	1	005661
+markup	U+017E	LATIN SMALL LETTER Z WITH CARON	1	005663
+markup	U+201E	DOUBLE LOW-9 QUOTATION MARK	1	005662
+markup	U+2020	DAGGER	1	005662
+markup	U+2021	DOUBLE DAGGER	2	005662
+markup	U+2030	PER MILLE SIGN	1	005662
+markup	U+20AC	EURO SIGN	1	005661
+markup	U+2122	TRADE MARK SIGN	3	005661,007541,009404
+reading	U+0007	BELL	1	005662
+reading	U+0011	DEVICE CONTROL ONE	1	005662
+reading	U+00A3	POUND SIGN	2	005662
+reading	U+00A4	CURRENCY SIGN	1	005662
+reading	U+00A7	SECTION SIGN	1	005662
+reading	U+00AB	LEFT-POINTING DOUBLE ANGLE QUOTATION MARK	2	005662
+reading	U+00B2	SUPERSCRIPT TWO	1	005662
+reading	U+00B5	MICRO SIGN	1	005661
+reading	U+00BC	VULGAR FRACTION ONE QUARTER	1	005662
+reading	U+00CE	LATIN CAPITAL LETTER I WITH CIRCUMFLEX	1	005661
+reading	U+00D8	LATIN CAPITAL LETTER O WITH STROKE	2	005662,005663
+reading	U+00DB	LATIN CAPITAL LETTER U WITH CIRCUMFLEX	1	005662
+reading	U+00E1	LATIN SMALL LETTER A WITH ACUTE	1	005662
+reading	U+00E9	LATIN SMALL LETTER E WITH ACUTE	3	006454,009833
+reading	U+00EA	LATIN SMALL LETTER E WITH CIRCUMFLEX	1	005662
+reading	U+00ED	LATIN SMALL LETTER I WITH ACUTE	1	005662
+reading	U+00F0	LATIN SMALL LETTER ETH	1	005662
+reading	U+00F1	LATIN SMALL LETTER N WITH TILDE	1	005662
+reading	U+00F5	LATIN SMALL LETTER O WITH TILDE	1	005662
+reading	U+00F7	DIVISION SIGN	1	005662
+reading	U+00F8	LATIN SMALL LETTER O WITH STROKE	2	005661,005662
+reading	U+00F9	LATIN SMALL LETTER U WITH GRAVE	1	005662
+reading	U+00FF	LATIN SMALL LETTER Y WITH DIAERESIS	1	005662
+reading	U+0153	LATIN SMALL LIGATURE OE	1	005661
+reading	U+017E	LATIN SMALL LETTER Z WITH CARON	1	005663
+reading	U+201E	DOUBLE LOW-9 QUOTATION MARK	1	005662
+reading	U+2020	DAGGER	1	005662
+reading	U+2021	DOUBLE DAGGER	2	005662
+reading	U+2030	PER MILLE SIGN	1	005662
+reading	U+20AC	EURO SIGN	1	005661
+reading	U+2122	TRADE MARK SIGN	3	005661,007541,009404
+record	U+00A3	POUND SIGN	2	005662
+record	U+00A4	CURRENCY SIGN	1	005662
+record	U+00A7	SECTION SIGN	1	005662
+record	U+00AB	LEFT-POINTING DOUBLE ANGLE QUOTATION MARK	2	005662
+record	U+00B2	SUPERSCRIPT TWO	1	005662
+record	U+00B5	MICRO SIGN	1	005661
+record	U+00BC	VULGAR FRACTION ONE QUARTER	1	005662
+record	U+00CE	LATIN CAPITAL LETTER I WITH CIRCUMFLEX	1	005661
+record	U+00D8	LATIN CAPITAL LETTER O WITH STROKE	2	005662,005663
+record	U+00DB	LATIN CAPITAL LETTER U WITH CIRCUMFLEX	1	005662
+record	U+00E1	LATIN SMALL LETTER A WITH ACUTE	1	005662
+record	U+00E9	LATIN SMALL LETTER E WITH ACUTE	3	006454,009833
+record	U+00EA	LATIN SMALL LETTER E WITH CIRCUMFLEX	1	005662
+record	U+00ED	LATIN SMALL LETTER I WITH ACUTE	1	005662
+record	U+00F0	LATIN SMALL LETTER ETH	1	005662
+record	U+00F1	LATIN SMALL LETTER N WITH TILDE	1	005662
+record	U+00F5	LATIN SMALL LETTER O WITH TILDE	1	005662
+record	U+00F7	DIVISION SIGN	1	005662
+record	U+00F8	LATIN SMALL LETTER O WITH STROKE	2	005661,005662
+record	U+00F9	LATIN SMALL LETTER U WITH GRAVE	1	005662
+record	U+00FF	LATIN SMALL LETTER Y WITH DIAERESIS	1	005662
+record	U+0153	LATIN SMALL LIGATURE OE	1	005661
+record	U+017E	LATIN SMALL LETTER Z WITH CARON	1	005663
+record	U+201E	DOUBLE LOW-9 QUOTATION MARK	1	005662
+record	U+2020	DAGGER	1	005662
+record	U+2021	DOUBLE DAGGER	2	005662
+record	U+2030	PER MILLE SIGN	1	005662
+record	U+20AC	EURO SIGN	1	005661
+record	U+2122	TRADE MARK SIGN	3	005661,007541,009404
