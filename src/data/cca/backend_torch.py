@@ -133,14 +133,26 @@ class _TorchOps:
     def restore_bytes(self, forest: Forest, record_idx: int = 0) -> bytes:
         rec = forest.records[record_idx]
         if not (rec.complete and rec.intact and rec.meta_hi - rec.meta_lo == 8
-                and rec.stage_hi - rec.stage_lo == 1):
+                and rec.stage_hi > rec.stage_lo):
             raise ValueError("record is not an intact byte publication")
         length = struct.unpack_from("<Q", forest.wire, rec.meta_lo)[0]
         out = torch.zeros(length, dtype=torch.uint8, device=self.device)
+        if rec.stage_hi - rec.stage_lo == 1:
+            for s in forest.spans:
+                if s.kind == SPAN_VALUES and s.owner == rec.stage_lo:
+                    out[forest.sites[s.data_lo:s.data_hi]] = forest.values[s.data_lo:s.data_hi].to(torch.uint8)
+                    break
+            return out.detach().cpu().numpy().tobytes()
+        offs, cur = [], 0
+        for g in range(rec.stage_lo, rec.stage_hi):
+            offs.append(cur)
+            cur += forest.stages[g].extent
+        if cur != length:
+            raise ValueError("stage extents do not sum to declared length")
         for s in forest.spans:
-            if s.kind == SPAN_VALUES and s.owner == rec.stage_lo:
-                out[forest.sites[s.data_lo:s.data_hi]] = forest.values[s.data_lo:s.data_hi].to(torch.uint8)
-                break
+            if s.kind == SPAN_VALUES and rec.stage_lo <= s.owner < rec.stage_hi:
+                base = offs[s.owner - rec.stage_lo]
+                out[base + forest.sites[s.data_lo:s.data_hi]] = forest.values[s.data_lo:s.data_hi].to(torch.uint8)
         return out.detach().cpu().numpy().tobytes()
 
 
@@ -166,7 +178,7 @@ def encode_publication(kind_tag: int, meta: bytes,
                 lv = levels[l]
                 body.append(lv[lv != 0].detach().cpu().numpy().astype("<i8", copy=False).tobytes())
             body.append(_pack_codes(codes, bw))
-    return b"".join((HDR_STRUCT.pack(MAGIC, len(descs), 0, len(meta), kind_tag, 0), *descs, meta, *body))
+    return b"".join((HDR_STRUCT.pack(MAGIC, len(descs), len(meta), kind_tag, 0), *descs, meta, *body))
 
 
 def encode_bytes(data: bytes, kind_tag: int = fourcc(b"BYTE"), device: str = "cpu") -> bytes:

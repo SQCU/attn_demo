@@ -21,7 +21,7 @@ FLAG_COMPLETE, FLAG_INTACT = 1, 2
 
 FR_ABSORB, FR_STREAM, FR_STAGE_DESCS, FR_META, FR_STAGE_LOOP, FR_SUPPORT, FR_VALUES = range(7)
 
-HDR_STRUCT = struct.Struct("<4sBBHII")
+HDR_STRUCT = struct.Struct("<4sHHII")
 STG_STRUCT = struct.Struct("<QBBHI")
 _LEAF_KINDS = (SPAN_LITERAL, SPAN_HEADER, SPAN_META, SPAN_SUPPORT, SPAN_VALUES, SPAN_CLOSE)
 
@@ -39,7 +39,7 @@ def pyramid_height(extent: int) -> int:
 
 
 def encode_close() -> bytes:
-    return HDR_STRUCT.pack(MAGIC, 0, 0, 0, 0, 0)
+    return HDR_STRUCT.pack(MAGIC, 0, 0, 0, 0)
 
 
 class Span(NamedTuple):
@@ -257,10 +257,10 @@ class Transducer:
                     self._acc.extend(data[i:i + take]); i += take; self._pos += take
                     if len(self._acc) < 16:
                         return
-                    _, nst, flags, mlen, ktag, res = HDR_STRUCT.unpack(self._acc)
+                    _, nst, mlen, ktag, res = HDR_STRUCT.unpack(self._acc)
                     hdr_lo = self._pos - 16
                     self._acc.clear()
-                    if flags != 0 or res != 0:
+                    if res != 0:
                         self._unenclose(hdr_lo, self._pos); continue
                     if nst == 0:
                         if mlen != 0 or ktag != 0:

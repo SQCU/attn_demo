@@ -20,6 +20,7 @@ _OPC = {
     "IMAD":      0x224,
     "IADD3":     0x210,
     "LOP3":      0x212,
+    "PLOP3":     0x81C,
     "SHF":       0x219,
     "POPC":      0x309,
     "BREV":      0x308,
@@ -187,11 +188,16 @@ def lower_sass(kernel: Kernel) -> SASSKernel:
                     emit(f"IMAD R{d}, R{a}, R{c}, RZ", "IMAD", dst=d, s0=a, s1=c)
                 case Op.AND | Op.OR | Op.XOR:
                     a, c = reg_map[ins.args[0]], reg_map[ins.args[1]]
-                    lut = {Op.AND: _LOP3_AND, Op.OR: _LOP3_OR, Op.XOR: _LOP3_XOR}[op]
-                    emit(f"LOP3.LUT R{d}, R{a}, R{c}, RZ, 0x{lut:x}", "LOP3", dst=d, s0=a, s1=c, imm=lut)
-                    if ins.ty == Scalar.I64:
-                        emit(f"LOP3.LUT R{d + 1}, R{a + 1}, R{c + 1}, RZ, 0x{lut:x}",
-                             "LOP3", dst=d + 1, s0=a + 1, s1=c + 1, imm=lut)
+                    if ins.ty == Scalar.I1:
+                        plut = {Op.AND: 0x80, Op.OR: 0xA8, Op.XOR: 0x28}[op]
+                        emit(f"PLOP3.LUT P{d}, PT, P{a}, P{c}, PT, 0x{plut:x}, 0x0",
+                             "PLOP3", dst=d, s0=a, s1=c, imm=plut)
+                    else:
+                        lut = {Op.AND: _LOP3_AND, Op.OR: _LOP3_OR, Op.XOR: _LOP3_XOR}[op]
+                        emit(f"LOP3.LUT R{d}, R{a}, R{c}, RZ, 0x{lut:x}", "LOP3", dst=d, s0=a, s1=c, imm=lut)
+                        if ins.ty == Scalar.I64:
+                            emit(f"LOP3.LUT R{d + 1}, R{a + 1}, R{c + 1}, RZ, 0x{lut:x}",
+                                 "LOP3", dst=d + 1, s0=a + 1, s1=c + 1, imm=lut)
                 case Op.SHL | Op.LSHR | Op.ASHR:
                     a, c = reg_map[ins.args[0]], reg_map[ins.args[1]]
                     mode = {Op.SHL: "L.W", Op.LSHR: "R.U32", Op.ASHR: "R.S32"}[op]

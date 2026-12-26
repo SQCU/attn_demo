@@ -58,8 +58,7 @@ struct StageDesc {
 };
 
 struct HeaderDesc {
-  U8  num_stages = 0; // 0 = stream close
-  U8  flags      = 0;
+  U16 num_stages = 0; // 0 = stream close; 1..65535 causal stages
   U16 meta_bytes = 0;
   U32 kind_tag   = 0;
   U32 reserved   = 0;
@@ -468,8 +467,7 @@ static inline std::vector<U8> encode_publication(
   wire.resize(kHeaderBytes + kStageBytes * descs.size() + meta.size());
   U8* h = wire.data();
   std::memcpy(h, kMagic, 4);
-  h[4] = U8(descs.size());
-  h[5] = 0;
+  store_le16(h + 4, U16(descs.size()));
   store_le16(h + 6, U16(meta.size()));
   store_le32(h + 8, kind_tag);
   store_le32(h + 12, 0);
@@ -509,10 +507,36 @@ static inline std::vector<U8> encode_bytes(std::span<const U8> src, U32 kind_tag
   return encode_publication(kind_tag, len_meta, {&st, 1});
 }
 
+struct ByteSpan {
+  U64 lo     = 0;
+  U64 hi     = 0;
+  U16 parent = kRootParent;
+  U32 tag    = 0;
+};
+
+static inline std::vector<U8> encode_spans(
+    std::span<const U8> src,
+    std::span<const ByteSpan> spans,
+    U32 kind_tag = fourcc('S','P','A','N')) {
+  if (spans.empty()) return encode_bytes(src, kind_tag);
+  U8 len_meta[8];
+  store_le64(len_meta, src.size());
+  std::vector<StageInput> stages(spans.size());
+  for (size_t i = 0; i < spans.size(); ++i) {
+    const U64 len = spans[i].hi - spans[i].lo;
+    stages[i].extent    = len ? len : 1;
+    stages[i].bit_width = 8;
+    stages[i].encoding  = ENC_RAW_UNSIGNED;
+    stages[i].parent    = spans[i].parent;
+    stages[i].stride    = spans[i].tag;
+    if (len) stages[i].raw_bytes = src.subspan(spans[i].lo, len);
+  }
+  return encode_publication(kind_tag, len_meta, stages);
+}
+
 static inline std::vector<U8> encode_close() {
   std::vector<U8> wire(kHeaderBytes, 0);
   std::memcpy(wire.data(), kMagic, 4);
-  wire[4] = 0; // num_stages == 0 => stream close
   return wire;
 }
 
@@ -608,19 +632,40 @@ struct Forest {
     if (record_idx >= records.size()) return false;
     const auto& rec = records[record_idx];
     if (!rec.complete || !rec.intact || rec.meta_hi - rec.meta_lo != 8 ||
-        rec.stage_hi - rec.stage_lo != 1)
+        rec.stage_hi <= rec.stage_lo)
       return false;
     const U64 len = load_le64(wire.data() + rec.meta_lo);
     out.assign(len, 0);
     if (!len) return true;
-    const U32 st = rec.stage_lo;
-    for (const auto& s : spans) {
-      if (s.kind == SPAN_VALUES && s.owner == st) {
-        for (U64 k = s.data_lo; k < s.data_hi; ++k) {
-          if (sites[k] >= len) return false;
-          out[sites[k]] = U8(values[k]);
+    // Fast single-stage or multi-stage contiguous span restore!
+    if (rec.stage_hi - rec.stage_lo == 1) {
+      const U32 st = rec.stage_lo;
+      for (const auto& s : spans) {
+        if (s.kind == SPAN_VALUES && s.owner == st) {
+          for (U64 k = s.data_lo; k < s.data_hi; ++k) {
+            if (sites[k] >= len) return false;
+            out[sites[k]] = U8(values[k]);
+          }
+          return true;
         }
-        return true;
+      }
+      return true;
+    }
+    std::vector<U64> stage_off(rec.stage_hi - rec.stage_lo, 0);
+    U64 cursor = 0;
+    for (U32 g = rec.stage_lo; g < rec.stage_hi; ++g) {
+      stage_off[g - rec.stage_lo] = cursor;
+      cursor += stages[g].extent;
+    }
+    if (cursor != len) return false;
+    for (const auto& s : spans) {
+      if (s.kind == SPAN_VALUES && s.owner >= rec.stage_lo && s.owner < rec.stage_hi) {
+        const U64 base = stage_off[s.owner - rec.stage_lo];
+        for (U64 k = s.data_lo; k < s.data_hi; ++k) {
+          const U64 pos = base + sites[k];
+          if (pos >= len) return false;
+          out[pos] = U8(values[k]);
+        }
       }
     }
     return true;
@@ -884,15 +929,14 @@ public:
 
           // Parse 16-byte HeaderDesc.
           HeaderDesc hd{};
-          hd.num_stages = acc_[4];
-          hd.flags      = acc_[5];
+          hd.num_stages = load_le16(acc_ + 4);
           hd.meta_bytes = load_le16(acc_ + 6);
           hd.kind_tag   = load_le32(acc_ + 8);
           hd.reserved   = load_le32(acc_ + 12);
           const U64 hdr_lo = wire_pos_ - kHeaderBytes;
           acc_len_ = 0;
 
-          if (hd.flags != 0 || hd.reserved != 0) {
+          if (hd.reserved != 0) {
             unenclose(hdr_lo, wire_pos_); // bad stream header -> absorbing literal
             break;
           }

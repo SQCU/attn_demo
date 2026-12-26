@@ -483,7 +483,7 @@ int main() {
   if (!sample_img_wire.empty()) {
     // Use a 4 KB prefix of real multi-stage Haar image wire + full wire corruptions
     { auto w = sample_img_wire; w[0] ^= 0xFF; verify_corrupt("corrupt magic byte 0", w, false, 0); }
-    { auto w = sample_img_wire; w[5] = 1;     verify_corrupt("corrupt header flags", w, false, 0); }
+    { auto w = sample_img_wire; w[12] = 1;    verify_corrupt("corrupt header reserved", w, false, 0); }
     { auto w = sample_img_wire; w[16 + 8] = 3; verify_corrupt("corrupt stage0 bit_width=3", w, false, 0); }
     { auto w = sample_img_wire; w[16 + 16 + 10] = 9; verify_corrupt("corrupt stage1 parent>=idx", w, false, 0); }
 

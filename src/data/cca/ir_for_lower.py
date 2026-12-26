@@ -1,4 +1,4 @@
-"""Shared register-transfer SSA IR (`IR_for_lower`) and the six CCA1 algebraic kernels.
+"""Shared register-transfer SSA IR (`IR_for_lower`) and the nine CCA1 algebraic kernels.
 
 Designed to lower 1-to-1 with zero rewrites into:
   - Apple Silicon GPU AIR (binary LLVM-14 bitcode + MTLB .metallib)
@@ -184,8 +184,27 @@ class Builder:
 
 
 # ---------------------------------------------------------------------------
-# The Six CCA1 Algebraic Kernels Written ONCE in `IR_for_lower`
+# The Nine CCA1 Algebraic Kernels Written ONCE in `IR_for_lower`
 # ---------------------------------------------------------------------------
+
+def _shfl_xor_scan32(b: Builder, val_i32: int, lane_i32: int) -> tuple[int, int]:
+    """5-step butterfly SHFL_XOR exclusive prefix scan across 32 lanes -> (offset, warp_total).
+
+    Must execute convergently across all 32 lanes of every active warp/SIMDgroup.
+    """
+    c0_32 = b.const(Scalar.I32, 0)
+    offset = c0_32
+    running = val_i32
+    for delta in (1, 2, 4, 8, 16):
+        other = b.emit(Op.SHFL_XOR, Scalar.I32, running, b.const(Scalar.I16, delta))
+        hi = b.emit(
+            Op.ICMP_NE, Scalar.I1,
+            b.emit(Op.AND, Scalar.I32, lane_i32, b.const(Scalar.I32, delta)),
+            c0_32,
+        )
+        offset = b.emit(Op.ADD, Scalar.I32, offset, b.emit(Op.SELECT, Scalar.I32, hi, other, c0_32))
+        running = b.emit(Op.ADD, Scalar.I32, running, other)
+    return offset, running
 
 def _k_mask_u8_64() -> Kernel:
     """Pack 64 contiguous bytes into 1 uint64 nonzero bitmask per lane."""
@@ -385,8 +404,87 @@ def _k_expand_level() -> Kernel:
     return b.build()
 
 
+def _k_popcnt_scan32() -> Kernel:
+    """Fused hardware POPCNT(uint64) + 32-lane SHFL_XOR exclusive prefix scan -> (local_offs, group_sums)."""
+    R, W = Access.READ, Access.WRITE
+    b = Builder("cca_popcnt_scan32", [
+        ("masks", Scalar.I64, R),
+        ("local_offs", Scalar.I32, W),
+        ("group_sums", Scalar.I32, W),
+        ("count", Scalar.I32, R),
+    ])
+    tid = b.tid()
+    c0_32 = b.const(Scalar.I32, 0)
+    n = b.load(3, c0_32)
+    in_bounds = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
+    safe_tid = b.emit(Op.SELECT, Scalar.I32, in_bounds, tid, c0_32)
+    w = b.load(0, safe_tid)
+    c_raw = b.emit(Op.TRUNC, Scalar.I32, b.emit(Op.POPCNT, Scalar.I64, w))
+    c = b.emit(Op.SELECT, Scalar.I32, in_bounds, c_raw, c0_32)
+    lane = b.emit(Op.AND, Scalar.I32, tid, b.const(Scalar.I32, 31))
+    offset, total = _shfl_xor_scan32(b, c, lane)
+
+    b.if_then(in_bounds, lambda: b.store(1, tid, offset))
+    is_lane0 = b.emit(Op.ICMP_EQ, Scalar.I1, lane, c0_32)
+    emit_sum = b.emit(Op.AND, Scalar.I1, is_lane0, in_bounds)
+    b.if_then(emit_sum, lambda: b.store(2, b.emit(Op.LSHR, Scalar.I32, tid, b.const(Scalar.I32, 5)), total))
+    b.ret()
+    return b.build()
+
+
+def _k_scan32_u32() -> Kernel:
+    """Convergent 32-lane SHFL_XOR exclusive prefix scan over uint32 -> (local_offs, group_sums)."""
+    R, W = Access.READ, Access.WRITE
+    b = Builder("cca_scan32_u32", [
+        ("src", Scalar.I32, R),
+        ("local_offs", Scalar.I32, W),
+        ("group_sums", Scalar.I32, W),
+        ("count", Scalar.I32, R),
+    ])
+    tid = b.tid()
+    c0_32 = b.const(Scalar.I32, 0)
+    n = b.load(3, c0_32)
+    in_bounds = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
+    safe_tid = b.emit(Op.SELECT, Scalar.I32, in_bounds, tid, c0_32)
+    v_raw = b.load(0, safe_tid)
+    v = b.emit(Op.SELECT, Scalar.I32, in_bounds, v_raw, c0_32)
+    lane = b.emit(Op.AND, Scalar.I32, tid, b.const(Scalar.I32, 31))
+    offset, total = _shfl_xor_scan32(b, v, lane)
+
+    b.if_then(in_bounds, lambda: b.store(1, tid, offset))
+    is_lane0 = b.emit(Op.ICMP_EQ, Scalar.I1, lane, c0_32)
+    emit_sum = b.emit(Op.AND, Scalar.I1, is_lane0, in_bounds)
+    b.if_then(emit_sum, lambda: b.store(2, b.emit(Op.LSHR, Scalar.I32, tid, b.const(Scalar.I32, 5)), total))
+    b.ret()
+    return b.build()
+
+
+def _k_add_group_offs() -> Kernel:
+    """Propagate 32-lane group prefix offsets: out_offs[tid] = local_offs[tid] + group_offs[tid >> 5]."""
+    R, W = Access.READ, Access.WRITE
+    b = Builder("cca_add_group_offs", [
+        ("local_offs", Scalar.I32, R),
+        ("group_offs", Scalar.I32, R),
+        ("out_offs", Scalar.I32, W),
+        ("count", Scalar.I32, R),
+    ])
+    tid = b.tid()
+    c0_32 = b.const(Scalar.I32, 0)
+    n = b.load(3, c0_32)
+    ok = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
+
+    def body():
+        lo = b.load(0, tid)
+        go = b.load(1, b.emit(Op.LSHR, Scalar.I32, tid, b.const(Scalar.I32, 5)))
+        b.store(2, tid, b.emit(Op.ADD, Scalar.I32, lo, go))
+
+    b.if_then(ok, body)
+    b.ret()
+    return b.build()
+
+
 def cca_kernels() -> tuple[Kernel, ...]:
-    """Return all six canonical CCA1 kernels in `IR_for_lower`."""
+    """Return all nine canonical CCA1 kernels in `IR_for_lower`."""
     return (
         _k_mask_u8_64(),
         _k_mask_u64_64(),
@@ -394,4 +492,7 @@ def cca_kernels() -> tuple[Kernel, ...]:
         _k_zigzag_encode(),
         _k_zigzag_decode(),
         _k_expand_level(),
+        _k_popcnt_scan32(),
+        _k_scan32_u32(),
+        _k_add_group_offs(),
     )
