@@ -78,15 +78,24 @@ struct TraceState {
   std::vector<FrameSlot> stack;
   std::vector<RawSpan>   spans;
   std::vector<std::string> func_names;
-  uint64_t cursor = 0;
-  bool     active = false;
+  uint64_t cursor  = 0;
+  uint64_t max_len = UINT64_MAX;
+  bool     active  = false;
 
-  void reset(const std::vector<std::string>& names) {
+  void reset(const std::vector<std::string>& names, uint64_t limit = UINT64_MAX) {
     stack.clear();
     spans.clear();
     func_names = names;
     cursor = 0;
+    max_len = limit;
     active = true;
+  }
+
+  void rewind() {
+    if (!active) return;
+    spans.clear();
+    for (auto& f : stack) f.span_id = -1;
+    cursor = 0;
   }
 
   void enter(uint32_t fid) {
@@ -100,7 +109,9 @@ struct TraceState {
   }
 
   void mark(uint64_t new_pos) {
-    if (!active || new_pos <= cursor) return;
+    if (!active) return;
+    if (new_pos > max_len) new_pos = max_len;
+    if (new_pos <= cursor) return;
     uint32_t fid = stack.empty() ? 0 : stack.back().func_id;
     uint32_t tag = (fid < func_names.size()) ? fnv_tag4(func_names[fid]) : fid;
 
@@ -148,6 +159,7 @@ void __cca_enter(uint32_t fid)  { g_trace.enter(fid); }
 void __cca_leave(uint32_t fid)  { g_trace.leave(fid); }
 void __cca_mark(uint64_t pos)   { g_trace.mark(pos); }
 void __cca_advance(uint64_t n)  { g_trace.mark(g_trace.cursor + n); }
+void __cca_rewind()             { g_trace.rewind(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +195,7 @@ std::vector<std::string> instrument_module_closures(
   FunctionCallee EnterFn = M.getOrInsertFunction("__cca_enter", FunctionType::get(VoidTy, {I32Ty}, false));
   FunctionCallee LeaveFn = M.getOrInsertFunction("__cca_leave", FunctionType::get(VoidTy, {I32Ty}, false));
   FunctionCallee AdvFn   = M.getOrInsertFunction("__cca_advance", FunctionType::get(VoidTy, {I64Ty}, false));
+  FunctionCallee RewFn   = M.getOrInsertFunction("__cca_rewind", FunctionType::get(VoidTy, {}, false));
 
   auto matches_any = [](StringRef s, const std::vector<std::string>& subs) {
     for (const auto& k : subs) if (!k.empty() && s.contains(k)) return true;
@@ -198,6 +211,12 @@ std::vector<std::string> instrument_module_closures(
     if (F.isDeclaration()) continue;
     StringRef fname = F.getName();
     if (fname.starts_with("__cca_") || matches_any(fname, skip_fn_substrings)) continue;
+
+    if (fname.contains("rewind")) {
+      IRBuilder<> B(&*F.getEntryBlock().getFirstInsertionPt());
+      B.CreateCall(RewFn, {});
+      continue;
+    }
 
     // If this is a cursor-advancing helper (e.g., get8 / getn / skip), instrument its
     // byte-count advance directly instead of pushing a noisy leaf frame.
@@ -278,6 +297,7 @@ std::shared_ptr<JitHandle> compile_to_jit(
   hooks[mangle("__cca_leave")]   = {orc::ExecutorAddr::fromPtr(&__cca_leave),   JITSymbolFlags::Exported};
   hooks[mangle("__cca_mark")]    = {orc::ExecutorAddr::fromPtr(&__cca_mark),    JITSymbolFlags::Exported};
   hooks[mangle("__cca_advance")] = {orc::ExecutorAddr::fromPtr(&__cca_advance), JITSymbolFlags::Exported};
+  hooks[mangle("__cca_rewind")]  = {orc::ExecutorAddr::fromPtr(&__cca_rewind),  JITSymbolFlags::Exported};
   if (auto err = jit->getMainJITDylib().define(orc::absoluteSymbols(std::move(hooks))))
     throw std::runtime_error("define hooks failed: " + toString(std::move(err)));
 
@@ -392,9 +412,9 @@ PYBIND11_MODULE(_cca_llvm, m) {
   }, py::arg("bc_bytes"), py::arg("cursor_subs") = std::vector<std::string>{},
      py::arg("skip_subs") = std::vector<std::string>{}, py::arg("opt_o3") = true);
 
-  m.def("trace_begin", [](const std::shared_ptr<JitHandle>& h) {
-    g_trace.reset(h->func_names);
-  });
+  m.def("trace_begin", [](const std::shared_ptr<JitHandle>& h, uint64_t limit) {
+    g_trace.reset(h->func_names, limit);
+  }, py::arg("handle"), py::arg("limit") = UINT64_MAX);
 
   m.def("trace_mark", [](uint64_t pos) { g_trace.mark(pos); });
 

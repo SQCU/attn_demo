@@ -46,7 +46,7 @@ class UpstreamIRStripper:
         """Execute JIT-instrumented upstream bitcode on `data` to yank its causal closure DAG."""
         fn = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_int)(self.entry_addr)
         buf = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
-        self._llvm.trace_begin(self.handle)
+        self._llvm.trace_begin(self.handle, len(data))
         fn(ctypes.byref(buf), len(data))
         return list(self._llvm.trace_finish(len(data)))
 
