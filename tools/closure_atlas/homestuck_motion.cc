@@ -94,7 +94,7 @@ std::vector<Source> sources(const char* roster,const char* gif) {
 struct Direct {
     U comparisons=0;
     double max_rounding=0;
-    void measure(const Layout& p,const Updates& events) {
+    void measure(const Layout& p,const Planes& events) {
         const auto n=p.g.n;
         if (n==1) return;
         ClockPlan::Scratch scratch(p.time);
@@ -123,19 +123,17 @@ struct Direct {
             project(lo,hi,mid,true);
             self(self,lo,mid);self(self,mid,hi);
         };
-        for (size_t i=0,j;i<events.size();i=j) {
-            j=i+1;
-            while (j<events.size() && events[j].slot==events[i].slot) ++j;
-            if (!events[j-1].tick) continue;
+        events.histories([&](U,U,std::span<const Sample> history) {
+            if (history.size()==1 && !history[0].tick) return;
             std::fill(coded.begin(),coded.end(),0);
             std::fill(line.begin(),line.end(),0);
-            for (U k=i;k<j;++k) if(events[k].tick) line[events[k].tick]=events[k].value;
+            for (auto e:history) if(e.tick) line[e.tick]=e.value;
             for (U k=2;k<n;++k) line[k]+=line[k-1];
-            p.time.project<false>(std::span(events).subspan(i,j-i),scratch,
+            p.time.project<false>(history,scratch,
                 [&](U32 t,int32_t v){coded[t]=v;});
             project(1,n,1,false);
             divide(divide,1,n);
-        }
+        });
     }
 };
 
@@ -189,17 +187,13 @@ IDs spell(Bytes wire,const Count& count,const Vocab& v,Result& r) {
     return ids;
 }
 void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs& ids,
-                  const Count& count,Updates& events,Result& r,bool all_cuts) {
+                  const Count& count,const Planes& events,Result& r,bool all_cuts) {
     auto f=detokenize_ids(ids,v,false);
     r.exact_wire=f.is_strict_valid() && std::ranges::equal(f.wire,wire);
     r.exact_ids=encode_ids(f,v)==ids;
     Field field=detokenize(f);
     r.exact_clock=field.clock==s.clock;
-    std::sort(events.begin(),events.end(),[](auto a,auto b){
-        return std::tie(a.tick,a.slot)<std::tie(b.tick,b.slot);
-    });
     r.exact_changes=field.changes==events && count.image==field.image && count.motion==field.motion;
-    Updates().swap(events);
     if (all_cuts) for (const auto& c:r.cuts) {
         auto prefix=detokenize_ids(std::span(ids).first(c.tokens),v,false);
         auto actual=detokenize(prefix);
@@ -211,12 +205,10 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs&
     const auto g=s.clock.shape();
     Renderer synth(g);
     Buffer display(g.row_size()),key;
-    auto next=field.changes.begin();
     Movie().visit(s,raw,[&](U t,const Buffer& ref) {
-        if (t==0 || (next!=field.changes.end() && next->tick==t)) {
-            while (next!=field.changes.end() && next->tick==t) synth.sample(*next++);
-            synth.frame(display);
-        }
+        bool dirty=!t;
+        field.layout.visit_display(field.changes,t,[&](const Sample& e){synth.sample(e);dirty=true;});
+        if (dirty) synth.frame(display);
         if (!t) key=display;
         for (size_t i=0;i<ref.size();++i) {
             r.wrong+=display[i]!=ref[i];
@@ -227,23 +219,15 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs&
 
 std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool direct) {
     auto raw=read(s.path);
-    auto a=GifReader(raw).analyze(s.clock);
     const auto g=s.clock.shape();
+    Layout layout(g);
+    auto a=GifReader(raw).analyze(s.clock,layout);
     Direct audit;
     Result r;
     Count count;
-    auto wire=[&] {
-        Layout layout(g);
-        auto layers=layout.analyze(a.events);
-        if (direct) audit.measure(layout,a.events);
-        U last=UINT64_MAX;
-        for (auto [slot,t,v]:a.events) if(t) {
-            ++r.changed;
-            r.rows+=slot!=last;
-            last=slot;
-        }
-        return serialize(s.clock,layout,std::move(layers),count);
-    }();
+    if (direct) audit.measure(layout,a.events);
+    auto wire=tokenize(s.clock,layout,a.events,count,&r.rows);
+    r.changed=a.events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
     r.storage=persist(path,spell(wire,count,book,r));
     check_replay(s,raw,book,wire,recover(path),count,a.events,r,direct);
@@ -253,7 +237,7 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
               U(count.cuts.size()),count.layers,U(wire.size()),r.support,r.values,r.ids,r.exact_clock,
               r.exact_wire,r.exact_ids,r.key_errors,r.wrong,r.exact_changes,U(raw.size()),a.decoded,
               a.discarded,a.restored,a.runs,a.work.painted,a.work.lifted,a.work.peak,count.carry_bytes,
-              r.storage,audit.comparisons,r.exact_prefix})
+              r.storage,audit.comparisons,r.exact_prefix,a.events.octets()})
         o<<'\t'<<n;
     o<<'\t'<<std::setprecision(12)<<audit.max_rounding<<'\t';
     for (auto c:r.cuts) o<<c.stage<<"/"<<c.bytes<<"/"<<c.tokens<<",";
@@ -301,7 +285,7 @@ int main(int argc,char** argv) {
     stats<<"path\tstatus\twidth\theight\tframes\tbgra_bytes\tholds\tchange_events\tmoving_rows\timage_values\tmotion_values"
            "\tstages\tsections\twire_bytes\tsupport_bytes\tvalue_bytes\tids\texact_clock\texact_wire\texact_ids"
            "\tkey_only_wrong\twrong\texact_changes\tgif_bytes\tindices\ttransparent\trestored\truns"
-           "\tpainted\tlifted_quads\tpeak_quads\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts"
+           "\tpainted\tlifted_quads\tpeak_quads\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts\tsparse_update_bytes"
            "\tmax_direct_error\tstage_wire_id_prefixes\n";
     std::atomic<U> cursor=0;
     std::mutex output;

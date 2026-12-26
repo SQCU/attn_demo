@@ -37,16 +37,18 @@ struct GifReader {
     struct Area {int left,right,top; U32 value;};
     struct Rect {int x,y,w,h; U32 fill;};
     struct Analysis {
-        Updates events;
+        Planes events;
+        explicit Analysis(const Shape& g):events(g) {}
         Work work;
         U decoded=0,discarded=0,restored=0,runs=0,holds=0;
     };
-    Analysis analyze(const Clock& clock) {
-        const auto g=clock.shape();
+    Analysis analyze(const Clock& clock,const Layout& plan) {
+        const auto& g=plan.g;
         if (U(file->SWidth)!=g.w || U(file->SHeight)!=g.h) throw invalid_argument("GIF dimensions");
         U32 background=file->SColorMap ? color(file->SColorMap,file->SBackGroundColor) : clear;
         std::optional<Pyramid> pyramid;
-        Analysis a;
+        Analysis a(g);
+        Updates display;
         std::vector<GifPixelType> row;
         // Merge exactly equal runs in consecutive scanlines. The worklist
         // spans at most two rows, even when a descriptor covers the canvas.
@@ -139,14 +141,15 @@ struct GifReader {
             drain(0);
             if (control.disposal==2 && right>d.Left && bottom>d.Top)
                 erase={d.Left,d.Top,right-d.Left,bottom-d.Top,control.transparent<0?background:clear};
-            U before=a.events.size();
-            tree.finish(tick,a.events);
-            if (tick && before==a.events.size()) ++a.holds;
+            tree.finish(tick,display);
+            if (tick && display.empty()) ++a.holds;
+            plan.ingest(a.events,display);
             control={};
             ++tick;
         }
         if (tick!=g.n) throw invalid_argument("missing GIF display");
         a.work=pyramid->work;
+        a.work.events=a.events.count;
         return a;
     }
 };

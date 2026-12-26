@@ -361,6 +361,113 @@ struct ClockPlan {
     }
 };
 
+// A plane is a sequence of positive observations at increasing spatial
+// ranks. The temporary transpose is itself sparse. Only the current
+// display's emissions are ever sorted. Each retained cell stores a gap
+// and a nonzero signed value, with no time, color, or address array.
+inline U read_int(std::span<const U8>& b) {
+    U v=0;
+    for (U shift=0;shift<64&&!b.empty();shift+=7) {
+        U8 x=b.front();
+        b=b.subspan(1);
+        v|=U(x&127)<<shift;
+        if (x<128) return v;
+    }
+    throw invalid_argument("incomplete source coordinate");
+}
+struct Track {
+    U next=0;
+    std::vector<U8> data;
+    void push(U rank,int32_t v) {
+        append_varint(rank-next,data);
+        append_varint(zigzag_nz_encode(v),data);
+        next=rank+1;
+    }
+    struct Cursor {
+        std::span<const U8> more;
+        U rank=UINT64_MAX;
+        explicit Cursor(const Track& t):more(t.data) {advance();}
+        void advance() {
+            if (!more.empty()) rank+=1+read_int(more);
+            else rank=UINT64_MAX;
+        }
+        int32_t take() {
+            auto v=int32_t(zigzag_nz_decode(read_int(more)));
+            advance();
+            return v;
+        }
+    };
+    bool operator==(const Track&) const=default;
+};
+struct Planes {
+    std::vector<std::vector<Track>> rows;
+    U count=0;
+    explicit Planes(const Shape& g):rows(4*(g.depth()+1)) {}
+    void push(U group,U32 t,U rank,int32_t v) {
+        auto& r=rows[group];
+        if (r.size()<=t) r.resize(U(t)+1);
+        r[t].push(rank,v);
+        ++count;
+    }
+    template<class Emit> void visit(U group,U32 t,Emit emit) const {
+        const auto& r=rows[group];
+        if (r.size()<=t) return;
+        for (Track::Cursor p(r[t]);p.rank!=UINT64_MAX;) {
+            const auto rank=p.rank;
+            emit(rank,p.take());
+        }
+    }
+    U octets() const {
+        U n=0;
+        for (const auto& r:rows) for (const auto& t:r) n+=t.data.size();
+        return n;
+    }
+    bool operator==(const Planes&) const=default;
+
+    // Merge the heads of the nonempty planes. A fixed number of cursors
+    // per active tick replaces a sort or table over all sites and ticks.
+    template<class Emit> void histories(Emit emit) const {
+        std::vector<Track::Cursor> cursor;
+        std::vector<U32> heap;
+        Updates history;
+        const auto greater=[&](U32 i,U32 j){return cursor[i].rank>cursor[j].rank;};
+        for (U g=0;g<rows.size();++g) {
+            const auto& r=rows[g];
+            cursor.clear();
+            for(U32 t=0;t<r.size();++t) {
+                cursor.emplace_back(r[t]);
+                if (cursor.back().rank!=UINT64_MAX) heap.push_back(t);
+            }
+            std::make_heap(heap.begin(),heap.end(),greater);
+            while (!heap.empty()) {
+                U rank=cursor[heap.front()].rank;
+                history.clear();
+                do {
+                    U32 t=heap.front();
+                    history.push_back({rank,t,cursor[t].take()});
+                    if (cursor[t].rank==UINT64_MAX) {
+                        heap.front()=heap.back();
+                        heap.pop_back();
+                    }
+                    if (heap.empty()) break;
+                    // A cursor can only move forward, so one downward
+                    // sift reestablishes the merge order.
+                    auto top=heap.front();
+                    size_t i=0;
+                    while(2*i+1<heap.size()) {
+                        size_t j=2*i+1;
+                        if (j+1<heap.size() && greater(heap[j],heap[j+1])) ++j;
+                        if (!greater(top,heap[j])) break;
+                        heap[i]=heap[j];i=j;
+                    }
+                    heap[i]=top;
+                } while(cursor[heap.front()].rank==rank);
+                emit(g,rank,std::span<const Sample>(history));
+            }
+        }
+    }
+};
+
 // Finite products are packed by max(space depth, time depth), then
 // appearance before motion, then temporal support, color lane, y, x.
 struct Layout {
@@ -370,10 +477,8 @@ struct Layout {
     struct Layer {U size=0;std::vector<Part> parts;};
     std::vector<Frontier> space;
     std::vector<Layer> layers;
-    std::vector<Index> offsets;
     explicit Layout(const Shape& shape):g(shape),time(g.n),
-        layers(2*std::max(g.depth()+1,U(time.rows.size()))),
-        offsets(g.depth()+1,Index(time.rows.size()+1)) {
+        layers(2*std::max(g.depth()+1,U(time.rows.size()))) {
         for(U sd=0;sd<=g.depth();++sd) space.push_back(g.shell(sd));
         for(U i=0;i<=time.rows.size();++i) {
             U td=i ? i-1 : 0;
@@ -381,7 +486,6 @@ struct Layout {
             if(!ticks) continue;
             for(U sd=0;sd<=g.depth();++sd) {
                 auto& layer=layers[2*std::max(td,sd)+bool(i)];
-                offsets[sd][i]=layer.size;
                 U extent=space[sd].size*4*ticks;
                 if (extent>kMaxExtent-layer.size) throw invalid_argument("field outside site domain");
                 layer.parts.push_back({layer.size,layer.size+extent,sd,td});
@@ -389,59 +493,56 @@ struct Layout {
             }
         }
     }
-    struct Point {U ordinal; int32_t value;};
-    using Buckets=std::vector<std::vector<Point>>;
-    Buckets analyze(Updates& x) const {
-        std::sort(x.begin(),x.end());
-        Buckets result(layers.size());
-        ClockPlan::Scratch scratch(time);
+    void ingest(Planes& out,Updates& display) const {
+        std::sort(display.begin(),display.end());
         Index xy(2);
-        for (size_t i=0,j;i<x.size();i=j) {
-            auto slot=x[i].slot;
-            j=i+1;
-            while(j<x.size() && x[j].slot==slot) ++j;
-            U lane=slot%4;
-            xy[0]=slot/4/g.w;
-            xy[1]=slot/4%g.w;
+        for (auto [slot,t,v]:display) {
+            xy[0]=slot/4/g.w; xy[1]=slot/4%g.w;
             U sd=g.stage(xy[0],xy[1]);
-            U rank=space[sd].rank(xy,0);
-            time.project<false>(std::span(x).subspan(i,j-i),scratch,[&](U32 t,int32_t v){
-                auto [td,k]=time.addresses[t];
-                U id=2*std::max<U>(td,sd)+bool(t);
-                U ordinal=offsets[sd][t?td+1:0]+(4*k+lane)*space[sd].size+rank;
-                result[id].push_back({ordinal,v});
-            });
+            out.push(sd*4+slot%4,t,space[sd].rank(xy,0),v);
         }
-        for (auto& b:result)
-            std::sort(b.begin(),b.end(),[](auto a,auto b){return a.ordinal<b.ordinal;});
-        return result;
+        display.clear();
     }
-    Sample locate(U layer,U ordinal,int32_t value) const {
+    template<bool Inverse>
+    Planes transform(const Planes& in,U* moving_rows=nullptr) const {
+        ClockPlan::Scratch scratch(time);
+        Planes out(g);
+        in.histories([&](U group,U rank,std::span<const Sample> x) {
+            if (moving_rows && (x.size()>1 || x[0].tick)) ++*moving_rows;
+            time.project<Inverse>(x,scratch,[&](U32 t,int32_t v){out.push(group,t,rank,v);});
+        });
+        return out;
+    }
+    template<class Emit>
+    void ordered(const Planes& p,U id,Emit emit) const {
+        for (auto part:layers.at(id).parts) {
+            const auto& row=time.rows[part.td];
+            const U count=(id&1)?row.size():1;
+            for(U k=0;k<count;++k) for (U c=0;c<4;++c) {
+                const U base=part.start+(4*k+c)*space[part.sd].size;
+                p.visit(part.sd*4+c,(id&1)?row[k]:0,
+                        [&](U rank,int32_t v){emit(base+rank,v);});
+            }
+        }
+    }
+    void place(Planes& out,U layer,U ordinal,int32_t value) const {
         const auto& p=layers.at(layer).parts;
         auto it=std::lower_bound(p.begin(),p.end(),ordinal,[](const Part& p,U v){return p.stop<=v;});
-        if(it==p.end()) throw invalid_argument("support outside stage");
-        U rank=ordinal-it->start;
-        const auto& f=space[it->sd];
-        U lane=rank/f.size;
-        U a[2];
-        f.coordinates(rank%f.size,[&](U i,U x){a[i]=x;});
-        const U32 t=(layer&1) ? time.rows[it->td].at(lane/4) : 0;
-        return {(a[0]*g.w+a[1])*4+lane%4,t,value};
+        if (it==p.end()) throw invalid_argument("support outside stage");
+        const U rank=ordinal-it->start, size=space[it->sd].size;
+        const U lane=rank/size;
+        const U32 t=(layer&1)?time.rows[it->td].at(lane/4):0;
+        out.push(4*it->sd+lane%4,t,rank%size,value);
     }
-    Updates synthesize(Updates& coded) const {
-        std::sort(coded.begin(),coded.end());
-        ClockPlan::Scratch scratch(time);
-        Updates updates;
-        for(size_t i=0,j;i<coded.size();i=j) {
-            j=i+1;
-            while(j<coded.size() && coded[j].slot==coded[i].slot) ++j;
-            time.project<true>(std::span(coded).subspan(i,j-i),scratch,
-                [&](U32 t,int32_t v){updates.push_back({coded[i].slot,t,v});});
+    template<class Emit> void visit_display(const Planes& p,U32 t,Emit emit) const {
+        for (U group=0;group<p.rows.size();++group) {
+            const auto& f=space[group/4];
+            p.visit(group,t,[&](U rank,int32_t v) {
+                U xy[2];
+                f.coordinates(rank,[&](U i,U x){xy[i]=x;});
+                emit(Sample{(xy[0]*g.w+xy[1])*4+group%4,t,v});
+            });
         }
-        std::sort(updates.begin(),updates.end(),[](Sample a,Sample b) {
-            return std::tie(a.tick,a.slot)<std::tie(b.tick,b.slot);
-        });
-        return updates;
     }
 };
 

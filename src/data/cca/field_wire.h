@@ -20,18 +20,6 @@ struct Clock {
         return x;
     }
 };
-inline U read_int(Bytes& b) {
-    U v=0;
-    for (U shift=0;shift<64&&!b.empty();shift+=7) {
-        U8 x=b.front();
-        b=b.subspan(1);
-        v|=U(x&127)<<shift;
-        if (x<128) return v;
-    }
-    throw invalid_argument("incomplete source coordinate");
-}
-
-
 struct StageCut { U stage,bytes; };
 struct Count {
     U image=0,motion=0,layers=0,carry_bytes=0;
@@ -42,7 +30,7 @@ struct Count {
 // zero have no site. A marked final digit (255) asks for an unsigned
 // excess in that layer's child. The current magnitude never changes
 // placement, signedness, width or the identity of a layer.
-inline Buffer serialize(const Clock& clock,const Layout& layout,Layout::Buckets&& layers,Count& count) {
+inline Buffer serialize(const Clock& clock,const Layout& layout,const Planes& layers,Count& count) {
     Buffer wire(kMagic,kMagic+4);
     const auto timing=clock.bytes();
     constexpr std::array<U8,4> tag{'H','C','0','1'};
@@ -51,22 +39,19 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,Layout::Buckets&
     root.meta=tag;root.raw_bytes=timing;
     const auto env=append_enclosure(root,{},wire,true);
     Buffer role,extra;
-    for (U id=0;id<layers.size();++id) {
-        auto& b=layers[id];
-        if (b.empty()) continue;
-        (id&1?count.motion:count.image)+=b.size();
-        ++count.layers;
+    for (U id=0;id<layout.layers.size();++id) {
         role.clear();
         append_varint(id,role);
         extra.clear();
         SparseOctets body(layout.layers[id].size);
-        body.values.reserve(b.size());
-        for (auto [site,value]:b) {
+        layout.ordered(layers,id,[&](U site,int32_t value) {
             const U code=zigzag_nz_encode(value);
             body.add(site,U8(std::min<U>(255,code)));
             if (code>=255) append_varint(code-255,extra);
-        }
-        std::vector<Layout::Point>().swap(b);
+        });
+        if (body.values.empty()) continue;
+        (id&1?count.motion:count.image)+=body.values.size();
+        ++count.layers;
         EnclosureSpec e;
         e.has_extent=true;e.extent=layout.layers[id].size;e.meta=role;e.bit_width=8;
         e.sparse_octets=&body;
@@ -87,9 +72,9 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,Layout::Buckets&
     return wire;
 }
 
-inline Buffer tokenize(const Clock& clock,Updates& events,Count& count) {
-    Layout layout(clock.shape());
-    return serialize(clock,layout,layout.analyze(events),count);
+inline Buffer tokenize(const Clock& clock,const Layout& layout,const Planes& events,Count& count,
+                       U* moving_rows=nullptr) {
+    return serialize(clock,layout,layout.transform<false>(events,moving_rows),count);
 }
 
 template<class Emit>
@@ -127,19 +112,20 @@ inline Clock timing(const Forest& f,const Span& s) {
 
 struct Field {
     Clock clock;
-    Updates changes;
+    Layout layout;
+    Planes changes;
     U image=0,motion=0;
+    explicit Field(Clock c):clock(std::move(c)),layout(clock.shape()),changes(layout.g) {}
 };
 // Sparse readback is distinct from rendering. A finite prefix commits
 // complete layers only. Nothing after the admitted cut is needed.
 inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false) {
-    Field field;
     std::vector<const Span*> spans(f.enclosures.size());
     for (const auto& s:f.spans) if (s.kind==SPAN_SUPPORT) spans.at(s.owner)=&s;
     if (spans.empty() || !spans[0]) throw invalid_argument("clock unavailable");
-    field.clock=timing(f,*spans[0]);
-    Layout plan(field.clock.shape());
-    Updates coded;
+    Field field(timing(f,*spans[0]));
+    auto& plan=field.layout;
+    Planes coded(plan.g);
     for (size_t i=1;i<spans.size();++i) {
         const auto& e=f.enclosures[i];
         if (!e.complete || !e.intact || e.parent!=0) continue;
@@ -156,21 +142,21 @@ inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false
         (id&1?field.motion:field.image)+=support.data_hi-support.data_lo;
         octets(f,support,[&](U site,U8 digit) {
             const U v=digit==255 ? 255+read_int(rest) : digit;
-            coded.push_back(plan.locate(id,site,int32_t(zigzag_nz_decode(v))));
+            plan.place(coded,id,site,int32_t(zigzag_nz_decode(v)));
         });
         if (!rest.empty()) throw invalid_argument("unclaimed excess");
     }
-    field.changes=plan.synthesize(coded);
+    field.changes=plan.transform<true>(coded);
     return field;
 }
 template<class Emit> void render(const Field& field,Emit emit) {
     const auto g=field.clock.shape();
     Renderer synth(g);
     Buffer out(g.row_size());
-    auto it=field.changes.begin();
     for (U t=0;t<g.n;++t) {
-        while (it!=field.changes.end() && it->tick==t) synth.sample(*it++);
-        synth.frame(out);
+        bool dirty=!t;
+        field.layout.visit_display(field.changes,t,[&](const Sample& s){synth.sample(s);dirty=true;});
+        if (dirty) synth.frame(out);
         emit(t,out);
     }
 }
