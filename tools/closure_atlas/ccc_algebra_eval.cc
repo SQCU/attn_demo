@@ -230,24 +230,6 @@ struct Haar2D {
   }
 };
 
-// Check exact Forest structural equality (for fragmentation invariance).
-bool forest_equal(const Forest& a, const Forest& b) {
-  if (a.wire != b.wire || a.sites != b.sites || a.values != b.values ||
-      a.lifted_count != b.lifted_count || a.closed != b.closed ||
-      a.pending != b.pending || a.pending_kind != b.pending_kind ||
-      a.spans.size() != b.spans.size() || a.enclosures.size() != b.enclosures.size())
-    return false;
-  for (size_t i = 0; i < a.spans.size(); ++i) {
-    const auto &x = a.spans[i], &y = b.spans[i];
-    if (x.parent != y.parent || x.owner != y.owner || x.kind != y.kind ||
-        x.flags != y.flags || x.val_spec != y.val_spec || x.mark != y.mark ||
-        x.wire_lo != y.wire_lo || x.wire_hi != y.wire_hi ||
-        x.data_lo != y.data_lo || x.data_hi != y.data_hi)
-      return false;
-  }
-  return true;
-}
-
 bool check_fragmentation(const std::vector<U8>& wire, const Forest& whole) {
   static constexpr size_t kChunks[] = {1, 7, 13, 64, 4096};
   for (size_t chunk : kChunks) {
@@ -257,7 +239,7 @@ bool check_fragmentation(const std::vector<U8>& wire, const Forest& whole) {
       t.feed({wire.data() + off, n});
     }
     const Forest split = std::move(t).finish();
-    if (!forest_equal(whole, split)) {
+    if (whole != split) {
       std::fprintf(stderr, "FAIL: fragmentation mismatch at chunk=%zu\n", chunk);
       return false;
     }

@@ -202,9 +202,11 @@ def fit(groups, weights, *, name="clodtok", config=VocabTrainConfig(), workers=8
     if name == "mingram-last":
         raise ValueError("derive mingram-last from the fitted mingram book with retie_mingram_last")
     names = tuple(weights)
+    if config.docs_per_source <= 0:
+        raise ValueError("docs_per_source must be positive")
     method = VOCAB_METHODS[name]
     raw, seed_size, sources, roles, controls, shared = _native().clodtok_fit(
-        tuple(groups[k] for k in names), tuple(weights.values()), method, config.vocab_size,
+        tuple(groups[k][:config.docs_per_source] for k in names), tuple(weights.values()), method, config.vocab_size,
         config.max_piece_len, config.overshoot, config.em_iters, config.floor, config.min_pair_freq,
         workers, config.max_bytes_per_source,
     )

@@ -1030,6 +1030,7 @@ static constexpr U8 FLAG_COMPLETE = 1u << 0;
 static constexpr U8 FLAG_INTACT   = 1u << 1;
 
 struct Span {
+  bool operator==(const Span&) const = default;
   U32      parent    = 0;
   U32      owner     = 0; // enclosure index in Forest::enclosures
   SpanKind kind      = SPAN_LITERAL;
@@ -1043,6 +1044,7 @@ struct Span {
 };
 
 struct Enclosure {
+  bool operator==(const Enclosure&) const = default;
   U32  parent    = kNoParent; // derived from nesting stack (NEVER stored on wire!)
   U32  span_idx  = 0;
   U64  extent    = 0;         // effective extent (own or inherited via pervasion)
@@ -1059,6 +1061,7 @@ struct Enclosure {
 };
 
 struct Forest {
+  bool operator==(const Forest&) const = default;
   std::vector<U8>        wire;
   std::vector<Span>      spans;
   std::vector<Enclosure> enclosures;
@@ -1844,8 +1847,11 @@ public:
           if (wbytes == 8 && acc_len_ == 0 && U64(end - in) >= 8) {
             const U64 avail = U64(end - in) >> 3;
             const U64 batch = std::min<U64>(f.rem, avail);
-            if (bind_ || f.level)
-              next_level_bases_.reserve(next_level_bases_.size() + popcnt_sum_words(in, batch));
+            if (bind_ || f.level) {
+              const auto needed = next_level_bases_.size() + popcnt_sum_words(in, batch);
+              if (needed > next_level_bases_.capacity())
+                next_level_bases_.reserve(std::max<size_t>(needed, 2*next_level_bases_.capacity()));
+            }
             for (U64 k = 0; k < batch; ++k) {
               const U64 w = load_le64(in);
               in += 8; wire_pos_ += 8;
