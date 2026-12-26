@@ -683,13 +683,13 @@ class Transducer {
 
   void emit_literal(U32 parent_span, U64 lo, U64 hi) {
     if (hi <= lo) return;
-    ++out_.lifted_count;
     // Mark enclosing record non-intact if inside a record.
     if (parent_span > 0 && cur_record_ < out_.records.size()) {
       out_.records[cur_record_].intact = false;
       out_.spans[out_.records[cur_record_].span_idx].flags &= U8(~FLAG_INTACT);
     }
-    // Coalesce adjacent literal spans under the same parent.
+    // Coalesce adjacent literal spans under the same parent so lifted_count
+    // is a pure function of the byte stream (100% fragmentation-invariant).
     if (!out_.spans.empty()) {
       auto& back = out_.spans.back();
       if (back.kind == SPAN_LITERAL && back.parent == parent_span && back.wire_hi == lo) {
@@ -697,6 +697,7 @@ class Transducer {
         return;
       }
     }
+    ++out_.lifted_count;
     push_span(parent_span, 0, SPAN_LITERAL, FLAG_COMPLETE, lo, hi);
   }
 
@@ -749,7 +750,7 @@ class Transducer {
 
   // Process a single validated 64-bit support word at level `f.level`, word index `f.aux`.
   // Returns false if invalid (calls unenclose).
-  bool consume_support_word(Frame& f, U64 w, U64 word_wire_lo, U64 word_wire_hi) {
+  bool consume_support_word(Frame& f, U64 w, U64 word_wire_hi) {
     const U32 shift = U32(f.level) * 6u;
     const U64 base  = level_bases_[f.aux];
     const U64 vmask = valid_tail_mask(cur_stage_extent_, base, shift);
@@ -797,10 +798,11 @@ class Transducer {
 
     const U64 occupied = next_level_bases_.size();
     if (occupied == 0) {
-      // True void stage: 0 value bytes! Close stage immediately.
+      // True void stage: 0 value bytes! Close stage immediately and advance stage loop.
       out_.spans[f.span_idx].wire_hi = wire_pos_;
       out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
       --sp_; // back to FR_STAGE_LOOP
+      advance_stage_loop();
       return;
     }
 
@@ -818,6 +820,7 @@ class Transducer {
       out_.spans[f.span_idx].wire_hi = wire_pos_;
       out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
       --sp_;
+      advance_stage_loop();
       return;
     }
 
@@ -1024,10 +1027,9 @@ public:
             next_level_bases_.reserve(next_level_bases_.size() + popcnt_sum_words(in, batch));
             for (U64 k = 0; k < batch; ++k) {
               const U64 w = load_le64(in);
-              const U64 lo = wire_pos_;
               in += 8;
               wire_pos_ += 8;
-              if (!consume_support_word(f, w, lo, wire_pos_)) goto next_outer;
+              if (!consume_support_word(f, w, wire_pos_)) goto next_outer;
             }
           }
           // Tail / chunk-split bridge (< 8 bytes).
@@ -1040,7 +1042,7 @@ public:
             if (acc_len_ == 8) {
               const U64 w = load_le64(acc_);
               acc_len_ = 0;
-              if (!consume_support_word(f, w, wire_pos_ - 8, wire_pos_)) break;
+              if (!consume_support_word(f, w, wire_pos_)) break;
             }
           }
           if (f.rem == 0) finish_support_level();
@@ -1092,6 +1094,7 @@ public:
           out_.spans[f.span_idx].wire_hi = wire_pos_;
           out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
           --sp_; // pop FR_VALUES -> back to FR_STAGE_LOOP
+          advance_stage_loop();
           break;
         }
       }
@@ -1170,29 +1173,34 @@ struct Vocab {
   std::vector<U32> off;           // word i is pool[off[i] .. off[i+1])
   std::vector<double> scores;
 
-  // Flat open-addressed hash table mapping word bytes (len 2..16) -> token ID.
+  // Flat open-addressed hash table mapping word bytes (len 2..16) -> token ID,
+  // plus L1-resident 8 KiB prefix/suffix 2-byte pair bit-vectors to skip empty probes in 1 op.
   struct Slot { U64 h = 0; U32 id = UINT32_MAX; };
   std::vector<Slot> table;
   U32               mask = 0;
+  std::array<U64, 256 * 4> prefix_pair{}; // bit (a, b) set iff some word starts with (a, b)
+  std::array<U64, 256 * 4> suffix_pair{}; // bit (a, b) set iff some word ends with (a, b)
+  std::array<U8,  256>     prefix_max{};  // max length of word starting with byte a
+  std::array<U8,  256>     suffix_max{};  // max length of word ending with byte b
 
+  static inline U64 hash_step(U64 h, U8 byte) noexcept {
+    return (h ^ byte) * 0x94d049bb133111ebULL;
+  }
+  static inline U64 hash_finish(U64 h, U32 len) noexcept {
+    h ^= U64(len) * 0xbf58476d1ce4e5b9ULL;
+    return (h ^ (h >> 31)) | 1ULL;
+  }
   static inline U64 hash_word(const U8* p, U32 len) noexcept {
-    // 64-bit splitmix/FNV hybrid — branchless, zero collisions on small L <= 16.
-    U64 h = 0x9e3779b97f4a7c15ULL ^ (U64(len) * 0xbf58476d1ce4e5b9ULL);
-    for (U32 i = 0; i < len; ++i) {
-      h ^= p[i];
-      h *= 0x94d049bb133111ebULL;
-    }
-    return (h ^ (h >> 31)) | 1ULL; // nonzero sentinel
+    U64 h = 0x9e3779b97f4a7c15ULL;
+    for (U32 i = 0; i < len; ++i) h = hash_step(h, p[i]);
+    return hash_finish(h, len);
   }
 
   std::span<const U8> word(U32 id) const noexcept {
     return {pool.data() + off[id], off[id + 1] - off[id]};
   }
 
-  U32 lookup(const U8* p, U32 len) const noexcept {
-    if (len == 1) return p[0];
-    if (table.empty() || len > max_len) return UINT32_MAX;
-    const U64 h = hash_word(p, len);
+  U32 lookup_hashed(const U8* p, U32 len, U64 h) const noexcept {
     U32 idx = U32(h) & mask;
     while (true) {
       const Slot s = table[idx];
@@ -1203,6 +1211,19 @@ struct Vocab {
       }
       idx = (idx + 1) & mask;
     }
+  }
+
+  U32 lookup(const U8* p, U32 len) const noexcept {
+    if (len == 1) return p[0];
+    if (table.empty() || len > max_len) return UINT32_MAX;
+    return lookup_hashed(p, len, hash_word(p, len));
+  }
+
+  bool has_prefix_pair(U8 a, U8 b) const noexcept {
+    return (prefix_pair[U32(a) * 4 + (b >> 6)] >> (b & 63)) & 1ULL;
+  }
+  bool has_suffix_pair(U8 a, U8 b) const noexcept {
+    return (suffix_pair[U32(a) * 4 + (b >> 6)] >> (b & 63)) & 1ULL;
   }
 
   // Load a CCV1 dictionary file from raw bytes (returns false on malformed file, zero throws).
@@ -1237,17 +1258,26 @@ struct Vocab {
     off[n] = U32(pool.size());
     if (pos != raw.size()) return false;
 
-    // Build 2x-load flat hash table for multi-byte words (i >= 256).
+    // Build 2x-load flat hash table + 8 KiB pair bit-vectors for multi-byte words (i >= 256).
     U32 cap = 1024;
     while (cap < n * 4) cap <<= 1;
     table.assign(cap, Slot{});
     mask = cap - 1;
+    prefix_pair.fill(0);
+    suffix_pair.fill(0);
+    prefix_max.fill(1);
+    suffix_max.fill(1);
     for (U32 i = 256; i < n; ++i) {
       const auto w = word(i);
-      const U64 h = hash_word(w.data(), U32(w.size()));
+      const U32 wlen = U32(w.size());
+      const U64 h = hash_word(w.data(), wlen);
       U32 idx = U32(h) & mask;
       while (table[idx].h != 0) idx = (idx + 1) & mask;
       table[idx] = {h, i};
+      prefix_pair[U32(w[0]) * 4 + (w[1] >> 6)] |= U64(1) << (w[1] & 63);
+      suffix_pair[U32(w[wlen - 2]) * 4 + (w[wlen - 1] >> 6)] |= U64(1) << (w[wlen - 1] & 63);
+      prefix_max[w[0]]        = std::max<U8>(prefix_max[w[0]], U8(wlen));
+      suffix_max[w[wlen - 1]] = std::max<U8>(suffix_max[w[wlen - 1]], U8(wlen));
     }
     return true;
   }
@@ -1272,19 +1302,20 @@ struct Vocab {
       std::vector<U8>  width(n + 1, 1);
       dp_cnt[0] = 0;
       for (size_t i = 1; i <= n; ++i) {
-        const U32 L = U32(std::min<size_t>(max_len, i));
-        U32 best_c = UINT32_MAX;
-        U16 best_id = 0;
+        const U8 last_b = s[i - 1];
+        U32 best_c  = dp_cnt[i - 1] + 1;
+        U16 best_id = last_b;
         U8  best_k  = 1;
-        for (U32 k = 1; k <= L; ++k) {
-          const U32 id = lookup(s.data() + i - k, k);
-          if (id == UINT32_MAX) continue;
-          const U32 c = dp_cnt[i - k] + 1;
-          // <= prefers longer last piece k on ties!
-          if (c <= best_c) {
-            best_c  = c;
-            best_id = U16(id);
-            best_k  = U8(k);
+        if (i >= 2 && has_suffix_pair(s[i - 2], last_b)) {
+          const U32 L = U32(std::min<size_t>(suffix_max[last_b], i));
+          for (U32 k = 2; k <= L; ++k) {
+            if (dp_cnt[i - k] + 1 > best_c) continue;
+            const U32 id = lookup(s.data() + i - k, k);
+            if (id != UINT32_MAX) {
+              best_c  = dp_cnt[i - k] + 1;
+              best_id = U16(id);
+              best_k  = U8(k);
+            }
           }
         }
         dp_cnt[i] = best_c;
@@ -1303,21 +1334,25 @@ struct Vocab {
     std::vector<U8>  width(n, 1);
     dp[n] = TropicalCost::one();
     for (size_t i = n; i-- > 0;) {
-      const U32 L = U32(std::min<size_t>(max_len, n - i));
-      TropicalCost best = TropicalCost::zero();
-      U16 best_id = 0;
+      const U8 b0 = s[i];
+      TropicalCost best = dp[i + 1].otimes(scores[b0]);
+      U16 best_id = b0;
       U8  best_k  = 1;
-      for (U32 k = 1; k <= L; ++k) {
-        const U32 id = lookup(s.data() + i, k);
-        if (id == UINT32_MAX) continue;
-        const TropicalCost cand = dp[i + k].otimes(scores[id]);
-        const bool better =
-            (cand.count < best.count) ||
-            (cand.count == best.count && cand.score >= best.score); // >= prefers longer leading k!
-        if (better) {
-          best    = cand;
-          best_id = U16(id);
-          best_k  = U8(k);
+      if (i + 1 < n && has_prefix_pair(b0, s[i + 1])) {
+        const U32 L = U32(std::min<size_t>(prefix_max[b0], n - i));
+        U64 h = hash_step(0x9e3779b97f4a7c15ULL, b0);
+        for (U32 k = 2; k <= L; ++k) {
+          h = hash_step(h, s[i + k - 1]);
+          if (dp[i + k].count + 1 > best.count) continue;
+          const U32 id = lookup_hashed(s.data() + i, k, hash_finish(h, k));
+          if (id == UINT32_MAX) continue;
+          const TropicalCost cand = dp[i + k].otimes(scores[id]);
+          if (cand.count < best.count ||
+              (cand.count == best.count && cand.score >= best.score)) {
+            best    = cand;
+            best_id = U16(id);
+            best_k  = U8(k);
+          }
         }
       }
       dp[i]     = best;

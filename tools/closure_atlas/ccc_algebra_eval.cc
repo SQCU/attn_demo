@@ -505,19 +505,32 @@ int main() {
       verify_corrupt("truncated mid-word in stage 2", trunc, false, 2);
     }
 
-    // Multi-publication stream: valid pub 0 + corrupted pub 1 header + valid pub 2 + close + trailing junk
-    std::vector<U8> multi;
-    const auto pub0 = encode_bytes({corpus.data(), 1024}, fourcc('T','E','X','T'));
-    auto pub1_bad = encode_bytes({corpus.data() + 1024, 512}, fourcc('T','E','X','T'));
-    pub1_bad[16 + 8] = 5; // invalid bit_width inside pub1 stage desc!
-    const auto pub2 = encode_bytes({corpus.data() + 1536, 1024}, fourcc('T','E','X','T'));
-    const auto cl   = encode_close();
-    multi.insert(multi.end(), pub0.begin(), pub0.end());
-    multi.insert(multi.end(), pub1_bad.begin(), pub1_bad.end());
-    multi.insert(multi.end(), pub2.begin(), pub2.end());
-    multi.insert(multi.end(), cl.begin(), cl.end());
-    multi.insert(multi.end(), corpus.data(), corpus.data() + 33); // trailing literal after close
-    verify_corrupt("multi-pub: ok+bad_hdr+ok+close+tail", multi, false, 2);
+    // Multi-publication stream A: valid pub 0 + failed header (with 0 trailing body) + valid pub 2 + close + trailing junk
+    {
+      std::vector<U8> multi;
+      const auto pub0 = encode_bytes({corpus.data(), 1024}, fourcc('T','E','X','T'));
+      auto pub1_bad = encode_bytes({corpus.data() + 1024, 512}, fourcc('T','E','X','T'));
+      pub1_bad.resize(32); // header + 1 stage desc only, followed directly by pub2
+      pub1_bad[16 + 8] = 5; // invalid bit_width inside pub1 stage desc!
+      const auto pub2 = encode_bytes({corpus.data() + 1536, 1024}, fourcc('T','E','X','T'));
+      const auto cl   = encode_close();
+      multi.insert(multi.end(), pub0.begin(), pub0.end());
+      multi.insert(multi.end(), pub1_bad.begin(), pub1_bad.end());
+      multi.insert(multi.end(), pub2.begin(), pub2.end());
+      multi.insert(multi.end(), cl.begin(), cl.end());
+      multi.insert(multi.end(), corpus.data(), corpus.data() + 33); // trailing literal after close
+      verify_corrupt("multi-pub: ok+bad_hdr+ok+close+tail", multi, false, 2);
+    }
+    // Multi-publication stream B: valid pub 0 + failed header WITH body bytes -> absorbs to exterior
+    {
+      std::vector<U8> multi;
+      const auto pub0 = encode_bytes({corpus.data(), 1024}, fourcc('T','E','X','T'));
+      auto pub1_bad = encode_bytes({corpus.data() + 1024, 512}, fourcc('T','E','X','T'));
+      pub1_bad[16 + 8] = 5;
+      multi.insert(multi.end(), pub0.begin(), pub0.end());
+      multi.insert(multi.end(), pub1_bad.begin(), pub1_bad.end());
+      verify_corrupt("multi-pub: ok+bad_hdr_body->absorb", multi, false, 1);
+    }
   }
 
   // Dictionary ID totality: out-of-range ID + compound-in-control ID
