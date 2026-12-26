@@ -256,6 +256,42 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
     o<<'\n';
     return o.str();
 }
+// A cut consumes an actual prefix of saved IDs. Measure after inverse
+// temporal lifting and spatial synthesis on each original display.
+int cuts(const Vocab& v,const fs::path& tape,const fs::path& original,const char* path) {
+    const auto ids=recover(tape);
+    const auto f=detokenize_ids(ids,v,false);
+    Count spans;
+    for (const auto& e:f.enclosures) if (e.parent==0) {
+        Bytes m=Bytes(f.wire).subspan(e.meta_lo,e.meta_hi-e.meta_lo);
+        auto d=read_int(m)/2;
+        if (spans.cuts.empty() || spans.cuts.back().stage!=d) spans.cuts.push_back({d,e.wire_hi});
+        else spans.cuts.back().bytes=e.wire_hi;
+    }
+    Result r;
+    spell(f.wire,spans,v,r);
+    for (auto boundary:r.cuts) {
+        auto prefix=std::span(ids).first(boundary.tokens);
+        auto field=detokenize(detokenize_ids(prefix,v,false));
+        Displays player(field);
+        Buffer reference(field.layout.g.row_size());
+        std::ifstream full(original,std::ios::binary);
+        full.exceptions(std::ios::badbit|std::ios::failbit);
+        U sse=0,diff=0;
+        while (player.next()) {
+            full.read(reinterpret_cast<char*>(reference.data()),reference.size());
+            for (U i=0;i<reference.size();++i) {
+                int d=int(player.pixels[i])-reference[i];
+                sse+=d*d;
+                diff+=d!=0;
+            }
+        }
+        std::cout<<path<<'\t'<<boundary.stage<<'\t'<<boundary.bytes<<'\t'<<boundary.tokens
+                 <<'\t'<<field.image<<'\t'<<field.motion<<'\t'<<sse<<'\t'<<diff<<'\t'
+                 <<field.layout.g.row_size()*field.layout.g.n<<'\n';
+    }
+    return 0;
+}
 int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
     auto ids=recover(path);
     if (beam=="ids") {
@@ -281,7 +317,8 @@ int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
 }
 int main(int argc,char** argv) {
     if (argc<5) {
-        std::cerr<<"hsmotion tokenize BOOK FILE.gif OUT.u16.zst\n"
+        std::cerr<<"hsmotion cuts BOOK INPUT.u16.zst REFERENCE.bgra NAME\n"
+                    "hsmotion tokenize BOOK FILE.gif OUT.u16.zst\n"
                     "hsmotion encode BOOK ROSTER GIF_TSV OUT THREADS [direct]\n"
                     "hsmotion replay BOOK INPUT.u16.zst full|key|STAGE|prefix:IDS|ids > frames.bgra\n";
         return 2;
@@ -289,6 +326,7 @@ int main(int argc,char** argv) {
     Vocab v;
     if (!v.load_ccv1(read(argv[2]))) throw invalid_argument("CCV1 dictionary");
     if (std::string_view(argv[1])=="replay") return replay(v,argv[3],argv[4]);
+    if (std::string_view(argv[1])=="cuts" && argc==6) return cuts(v,argv[3],argv[4],argv[5]);
     if (std::string_view(argv[1])=="tokenize") {
         auto wire=tokenize_gif(read(argv[3]));
         Transducer p(false);
