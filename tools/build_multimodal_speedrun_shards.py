@@ -1,4 +1,4 @@
-"""Parallel Multimodal Speedrun Binary Shard Builder (CCA3 + mingram / clodgram).
+"""Parallel Multimodal Speedrun Binary Shard Builder (CCA3 + mingram / clodtok).
 
 Exports memory-mappable binary shards to data/multimodal_speedrun/<vocab_name>/
 following the exact shared contract:
@@ -36,10 +36,7 @@ if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
 from src.data import header as cca_header
-from src.data.cca.joint_vocab_trainer import (
-    VocabTrainConfig,
-    train_joint_vocabularies,
-)
+from src.data.clodtok import SPELLING, VocabTrainConfig, train_joint_vocabularies
 from src.data.cca.multimodal_sampler import (
     DEFAULT_CURRICULUM_PATH,
     MODALITY_ORDER,
@@ -156,6 +153,7 @@ def build_shards(
         raise ValueError("Curriculum source IDs differ from the shard source order")
     all_meta: dict[str, dict[str, object]] = {
         vn: {
+            "spelling": SPELLING,
             "vocab_name": vn,
             "vocab_path": str(loaded_vocabs[vn].path),
             "vocab_sha256": file_sha256(loaded_vocabs[vn].path),
@@ -302,16 +300,16 @@ def build_shards(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Build multimodal speedrun binary shards for mingram & clodgram.")
+    ap = argparse.ArgumentParser(description="Build multimodal speedrun binary shards for mingram & clodtok.")
     ap.add_argument("--config", type=Path, default=DEFAULT_CURRICULUM_PATH)
     ap.add_argument("--out-root", type=Path, default=REPO_ROOT / "data" / "multimodal_speedrun")
-    ap.add_argument("--vocabs", nargs="+", default=["mingram", "clodgram"], choices=["mingram", "clodgram", "mingram-last"])
+    ap.add_argument("--vocabs", nargs="+", default=["mingram", "clodtok"], choices=["mingram", "clodtok", "mingram-last"])
     ap.add_argument("--target-train-tokens", type=int)
     ap.add_argument("--target-val-tokens", type=int)
     ap.add_argument("--target-chat-tokens", type=int)
     ap.add_argument("--target-chat-val-tokens", type=int)
     ap.add_argument("--vocab-size", type=int)
-    ap.add_argument("--clodgram-vocab-size", type=int)
+    ap.add_argument("--vocab-only", action="store_true", help="Fit and publish the vocabulary without writing shards")
     ap.add_argument("--vocab-docs-per-source", type=int)
     ap.add_argument("--vocab-max-bytes-per-source", type=int)
     ap.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 4))
@@ -335,12 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     vocab_files = {
         "mingram": vocab_dir / "mingram.ccv",
         "mingram-last": vocab_dir / "mingram-last.ccv",
-        "clodgram": vocab_dir / "clodgram.ccv",
+        "clodtok": vocab_dir / "clodtok.ccv",
     }
     tcfg = VocabTrainConfig(**cfg.vocab_raw)._replace(**{
         k: v for k, v in {
-            "mingram_vocab_size": args.vocab_size,
-            "clodgram_vocab_size": args.clodgram_vocab_size,
+            "vocab_size": args.vocab_size,
             "docs_per_source": args.vocab_docs_per_source,
             "max_bytes_per_source": args.vocab_max_bytes_per_source,
         }.items() if v is not None
@@ -349,11 +346,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[vocab] training joint multimodal CCV1 vocabularies in {vocab_dir} ...", flush=True)
         train_joint_vocabularies(sampler, vocab_dir, train_cfg=tcfg, seed=use_seed, workers=args.workers)
 
+    summary = json.loads((vocab_dir / "vocab_training_summary.json").read_text())
+    if summary.get("spelling") != SPELLING:
+        raise ValueError("Refit the dictionary on complete ccctok disclosures before reuse")
     loaded_vocabs = {vn: _load_vocab(vn, vocab_files[vn]) for vn in args.vocabs}
     for vn, lv in loaded_vocabs.items():
-        expected = tcfg.clodgram_vocab_size if vn == "clodgram" else tcfg.mingram_vocab_size
+        expected = tcfg.vocab_size
         if lv.vocab_size != expected:
             raise ValueError(f"{lv.path} has {lv.vocab_size} entries, expected {expected}")
+    if args.vocab_only:
+        return 0
     targets = {
         name: default if requested is None else requested
         for name, requested, default in (

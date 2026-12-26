@@ -37,7 +37,7 @@
   },
   "data": {
     "shard_root": "data/multimodal_speedrun",
-    "vocab_name": "mingram",
+    "vocab_name": "clodtok",
     "sources": [
       {
         "src_id": 0,
@@ -82,7 +82,7 @@
     ]
   },
   "model": {
-    "vocab_size": 2048,
+    "vocab_size": 768,
     "d_model": 768,
     "n_layer": 12,
     "n_head": 12,

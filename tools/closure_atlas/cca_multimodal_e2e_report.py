@@ -218,7 +218,7 @@ def load_speedrun_summaries(runs_dir: Path) -> tuple[SpeedrunRunRecord, ...]:
             or raw.get("vocab_name")
             or model_cfg.get("vocab")
             or model_cfg.get("vocab_name")
-            or ("clodgram" if "clodgram" in run_name.lower() else ("mingram" if "mingram" in run_name.lower() else "unknown"))
+            or ("clodtok" if "clodtok" in run_name.lower() else ("mingram" if "mingram" in run_name.lower() else "unknown"))
         )
         if raw.get("stage") or raw.get("phase"):
             stage = str(raw.get("stage") or raw.get("phase"))
@@ -518,7 +518,7 @@ def compute_verdicts(
     rollouts: tuple[RolloutPoint, ...],
     replay_cal: dict[str, Any],
     live_rlaif: list[dict[str, Any]],
-    vocabs: tuple[str, ...] = ("mingram", "clodgram"),
+    vocabs: tuple[str, ...] = ("mingram", "clodtok"),
     data_dir: Path = DEFAULT_DATA_DIR,
 ) -> tuple[FalsifierVerdict, ...]:
     verdicts: list[FalsifierVerdict] = []
@@ -892,10 +892,10 @@ def render_markdown_report(
     lines.append("")
 
     # Section 2: Joint Vocabulary Compression & 8-Source Modality Coverage
-    lines.append("## 2. Multimodal Vocabulary Compression & Modality Coverage (`mingram` vs `clodgram`)")
+    lines.append("## 2. Multimodal Vocabulary Compression & Modality Coverage (`mingram` vs `clodtok`)")
     lines.append("")
     if not vocab_metas:
-        lines.append("> _Pending_: No `data/multimodal_speedrun/{mingram,clodgram}/meta.json` artifacts present yet.")
+        lines.append("> _Pending_: No `data/multimodal_speedrun/{mingram,clodtok}/meta.json` artifacts present yet.")
     else:
         lines.append("| Vocab | Vocab Size | Train Tokens | Val Tokens | Raw Bytes | Wire Bytes | Tokens / Raw Byte | Sources |")
         lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
@@ -1164,7 +1164,7 @@ def generate_e2e_report(
     replay_receipt_path: Path | None = None,
     out_md: Path = DEFAULT_OUT_MD,
     out_json: Path = DEFAULT_OUT_JSON,
-    vocabs: tuple[str, ...] = ("mingram", "clodgram"),
+    vocabs: tuple[str, ...] = ("mingram", "clodtok"),
 ) -> dict[str, Any]:
     vocab_metas: dict[str, dict[str, Any]] = {}
     for v in vocabs:
@@ -1266,7 +1266,7 @@ def _main() -> None:
     parser.add_argument("--replay-receipt", type=Path, default=None)
     parser.add_argument("--out-md", type=Path, default=DEFAULT_OUT_MD)
     parser.add_argument("--out-json", type=Path, default=DEFAULT_OUT_JSON)
-    parser.add_argument("--vocabs", type=str, default="mingram,clodgram")
+    parser.add_argument("--vocabs", type=str, default="mingram,clodtok")
     args = parser.parse_args()
 
     vocabs = tuple(v.strip() for v in args.vocabs.split(",") if v.strip())

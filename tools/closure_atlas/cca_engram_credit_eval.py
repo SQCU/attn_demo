@@ -38,7 +38,7 @@ if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
 from src.data import header as cca_header
 from src.data.cca_speedrun_shards import DocMeta, SPLITS, VOCAB_METHODS, file_sha256, read_documents, split_files
 
-from src.data.cca.joint_vocab_trainer import SPAN_VALUES_KIND, unpack_ccv1
+from src.data.clodtok import ROLE_NAMES, SPAN_VALUES_KIND, unpack_ccv1
 
 
 DEFAULT_DATA_DIR = REPO_ROOT / "data/multimodal_speedrun"
@@ -113,7 +113,8 @@ class CalibrationReceipt(NamedTuple):
 def shard_identity(vocab_dir: Path) -> dict[str, str]:
     files = [Path(__file__), REPO_ROOT / "src/data/ccctok.h", REPO_ROOT / "src/data/clodtok.h", REPO_ROOT / "src/data/enclosure_module.cc",
              REPO_ROOT / "src/data/header.py", REPO_ROOT / "src/data/cca_speedrun_shards.py",
-             REPO_ROOT / "src/data/cca/joint_vocab_trainer.py", vocab_dir / "meta.json", vocab_dir.parent / "vocabs" / f"{vocab_dir.name}.ccv"]
+             REPO_ROOT / "src/data/ccctok.py", REPO_ROOT / "src/data/clodtok.py",
+             REPO_ROOT / "src/data/clodtok_fit.h", vocab_dir / "meta.json", vocab_dir.parent / "vocabs" / f"{vocab_dir.name}.ccv"]
     if vocab_dir.name == "mingram":
         files.append(vocab_dir.parent / "vocabs/mingram-last.ccv")
     files.extend(vocab_dir / filename for split in SPLITS for filename in split_files(split).values())
@@ -1040,7 +1041,7 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                 parity_errors += 1
                 witnesses.setdefault("twin_document", d.doc_id)
             for span in forest.spans:
-                if span.kind not in (3, 4, 5, 6, 7) or span.wire_hi <= span.wire_lo:
+                if span.kind not in ROLE_NAMES or span.wire_hi <= span.wire_lo:
                     continue
                 leaf = wire[span.wire_lo:span.wire_hi]
                 left, right = vocab.tile(leaf), twin.tile(leaf)
@@ -1174,7 +1175,7 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                 cursor = 0
                 flat = memoryview(ids).cast("H")
                 for span in forest.spans:
-                    if span.kind not in (3, 4, 5, 6, 7):
+                    if span.kind not in ROLE_NAMES:
                         continue
                     first = cursor
                     pos = span.wire_lo
@@ -1351,7 +1352,7 @@ def _main() -> None:
         description="Section D Engram Frequency, Cross-Origin Credit, 5-Arm Entropy & Bipartite Cycle Evaluator"
     )
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
-    parser.add_argument("--vocabs", type=str, default="mingram,clodgram")
+    parser.add_argument("--vocabs", type=str, default="mingram,clodtok")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--buckets", type=int, default=65536)
     parser.add_argument("--batch-tokens", type=int, default=None)

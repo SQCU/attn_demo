@@ -9,7 +9,7 @@
 #include <string>
 #include <tuple>
 #include <vector>
-#include "clodtok.h"
+#include "clodtok_fit.h"
 
 namespace py = pybind11;
 using Unlock = py::gil_scoped_release;
@@ -298,6 +298,42 @@ PYBIND11_MODULE(_enclosure, m) {
             py::bytes(reinterpret_cast<const char*>(st.mixed.data()), sizeof(st.mixed)),
             py::bytes(reinterpret_cast<const char*>(st.buckets.data()), sizeof(st.buckets)));
       }, py::arg("id"), py::arg("scope"), py::arg("num_buckets") = 131072);
+
+  m.def("clodtok_fit", [](py::sequence groups, const std::vector<double>& weights,
+                          uint8_t method, uint32_t size, uint32_t max_length,
+                          double overshoot, uint32_t iterations, double floor,
+                          uint32_t min_pair_freq, uint32_t workers, uint64_t byte_limit) {
+    using namespace cca::clodtok;
+    if (py::len(groups) != weights.size()) throw std::invalid_argument("source weights");
+    std::vector<Source> input(weights.size());
+    std::vector<py::buffer_info> held;
+    for (size_t g = 0; g < input.size(); ++g) {
+      input[g].weight = weights[g];
+      for (auto wire : groups[g]) {
+        held.emplace_back(py::cast<py::buffer>(wire).request());
+        input[g].documents.push_back(view<uint8_t>(held.back()));
+      }
+    }
+    FitResult result;
+    {
+      Unlock unlock;
+      result = fit(input,{method,size,max_length,overshoot,iterations,floor,
+                          min_pair_freq,workers,byte_limit});
+    }
+    py::list sources;
+    for (const auto& g : result.sources)
+      sources.append(py::make_tuple(g.documents,g.wire_bytes,g.atoms,g.tokens,g.weight));
+    py::dict roles;
+    for (unsigned k=cca::SPAN_HEADER; k<=cca::SPAN_CLOSE; ++k) {
+      const auto& r = result.by_role[k];
+      roles[py::int_(k)] = py::make_tuple(result.wire_by_role[k],r.atoms,r.intervals,r.ids,
+                                         r.compounds,r.marker_compounds);
+    }
+    return py::make_tuple(to_bytes(result.ccv),result.seed_size,sources,roles,
+                          result.unique_controls,result.shared_controls);
+  }, py::arg("groups"), py::arg("weights"), py::arg("method"), py::arg("size"),
+     py::arg("max_length"), py::arg("overshoot"), py::arg("iterations"), py::arg("floor"),
+     py::arg("min_pair_freq"), py::arg("workers"), py::arg("byte_limit"));
 
   py::class_<cca::Vocab>(m, "CCAVocab")
       .def(py::init<>())

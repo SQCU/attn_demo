@@ -1,0 +1,68 @@
+"""ccctok — causal closure collapsing tokenizer. The CCA3 wire is independent of the dictionary."""
+from __future__ import annotations
+
+import importlib
+
+def _native():
+    return importlib.import_module("_enclosure")
+
+
+def tokenize(data, kind_tag=0x45545942, prior_bytes=None):
+    """Encode raw bytes via CCA3 void-algebra 64-ary bit-vector pyramid (optional BIT_PRIOR_XOR)."""
+    return _native().cca_tokenize_bytes(data, kind_tag, prior_bytes)
+
+
+def tokenize_stages(kind_tag, meta, stages, nest_chain=False, *, progressive_bitplanes=False,
+                    min_plane=0):
+    """Encode sibling stages, optionally as independent progressive bit-plane enclosures."""
+    return _native().cca_tokenize_stages(
+        kind_tag, meta, stages, bool(nest_chain), bool(progressive_bitplanes),
+        int(min_plane),
+    )
+
+
+def tokenize_bitplanes(kind_tag, meta, dense, min_plane=0):
+    """Encode dense int64 coefficients into 1-byte-marked progressive CCA3 bit-planes."""
+    return _native().cca_tokenize_bitplanes(kind_tag, meta, dense, int(min_plane))
+
+
+def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, min_plane=0, close_stream=True):
+    """Encode a shared root, one enclosure per arrival, and one child per stage."""
+    return _native().cca_encode_stream(
+        kind_tag, shared_meta, arrivals, bool(progressive_bitplanes), int(min_plane), bool(close_stream)
+    )
+
+
+def tokenize_spans(data, spans, kind_tag=0x4E415053):
+    """Encode byte spans [(lo, hi, parent, tag), ...] into a true nested CCA3 enclosure tree."""
+    return _native().cca_tokenize_spans(data, spans, kind_tag)
+
+
+def detokenize(wire):
+    """Total POD pushdown transducer over all V* returning a flat preorder CCAForest."""
+    return _native().cca_detokenize(wire)
+
+
+def detokenize_outer_bytes(wire, limit=64 << 20):
+    """Non-throwing total outer-byte recovery over all V* capped at `limit` bytes."""
+    return _native().cca_detokenize_outer_bytes(wire, int(limit))
+
+
+def close_ancestors(forest, keep_mask):
+    """Close over enclosure ancestors and inherited bit-plane prerequisites."""
+    return _native().cca_close_ancestors(forest, [int(bool(x)) for x in keep_mask])
+
+
+def beam(forest, keep_mask):
+    """Zero-edit Bricken beam: prune unkept subtrees by contiguous byte-slice deletion."""
+    return _native().cca_beam(forest, [int(bool(x)) for x in keep_mask])
+
+
+def transducer():
+    """Incremental streaming CCA3 POD pushdown transducer."""
+    return _native().CCATransducer()
+
+
+def stream_writer(write_magic=True):
+    """Incremental CCA3 Bricken-pervasion stream writer."""
+    return _native().CCAStreamWriter(bool(write_magic))

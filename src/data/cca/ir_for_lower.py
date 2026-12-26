@@ -83,7 +83,7 @@ def build_cuckoo_vocab_table(
     - Methods 2, 3 and 4 (MinGram, Land and Land47): stores exact 64-bit IEEE-754 order-preserving key
       `float64_to_ordered_u64(-score)` (smaller uint64 <=> strictly larger binary64 score, 0 truncation).
     """
-    from .joint_vocab_trainer import unpack_ccv1
+    from ..clodtok import unpack_ccv1
 
     hdr_method, pieces, scores = unpack_ccv1(bytes(ccv1_bytes))
     eff_method = hdr_method if method is None else int(method)
@@ -266,7 +266,7 @@ def tile_from_vocab_edges(
         return out
 
     if method in (2, 3, 4):
-        # Edges for Land are over marked payloads. Atom IDs equal the exact
+        # Each edge is inside a clodtok spelling interval. Atom IDs equal the exact
         # input octets, including markers, so column zero determines digit runs.
         digit_ties = method in (3, 4)
         inf_c = n + 1

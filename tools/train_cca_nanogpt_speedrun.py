@@ -1293,7 +1293,8 @@ def main() -> None:
         shard_dir.name, cca_vocab.size, cca_vocab.method
     ):
         raise ValueError(f"Shard metadata does not match the selected CCV1 book {ccv1_path}")
-    cfg["model"]["vocab_size"] = int(cca_vocab.size)
+    if cfg["model"]["vocab_size"] != cca_vocab.size:
+        raise ValueError("The configured output head and clodtok dictionary must have the same size")
     provenance = {
         "revision": args.revision,
         "vocab_name": shard_dir.name,

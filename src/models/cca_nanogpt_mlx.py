@@ -34,7 +34,7 @@ import mlx.utils as mutils
 # ---------------------------------------------------------------------------
 
 class CCANanoGPTConfig(NamedTuple):
-    vocab_size: int = 2048
+    vocab_size: int = 768
     d_model: int = 768
     n_layer: int = 12
     n_head: int = 12

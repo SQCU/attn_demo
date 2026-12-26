@@ -7,6 +7,8 @@ from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
+from .clodtok import SPELLING, VOCAB_METHODS
+
 SPLIT_SPECS = (
     ("pretrain_train", "train", False),
     ("pretrain_val", "holdout", False),
@@ -14,7 +16,6 @@ SPLIT_SPECS = (
     ("chat_val", "holdout", True),
 )
 SPLITS = tuple(name for name, _, _ in SPLIT_SPECS)
-VOCAB_METHODS = {"mingram-last": 1, "mingram": 2, "clodgram": 3}
 
 
 class DocMeta(NamedTuple):
@@ -50,6 +51,8 @@ def file_sha256(path: Path) -> str:
 
 def read_documents(directory: Path, split: str, meta: dict, ids, scopes, src_ids, mask) -> tuple[DocMeta, ...]:
     """Interpret the same uint16/uint8 buffers for MLX packing and credit measurements."""
+    if meta.get("spelling") != SPELLING:
+        raise ValueError("Rebuild this shard with the full ccctok/clodtok vocabulary")
     part = meta["splits"][split]
     files = split_files(split)
     n = part["num_tokens"]

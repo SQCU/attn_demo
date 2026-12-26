@@ -33,16 +33,12 @@ ffprobe = "/opt/homebrew/bin/ffprobe"
 sevenzip = "/opt/homebrew/bin/7zz"
 
 [vocab]
-mingram_vocab_size = 2048
-mingram_max_piece_len = 12
-mingram_overshoot = 1.15
-mingram_em_iters = 2
-mingram_floor = 1e-30
-clodgram_vocab_size = 2048
-clodgram_max_piece_len = 12
-clodgram_overshoot = 1.15
-clodgram_em_iters = 2
-clodgram_floor = 1e-30
+# Both rewrites share the same 256 byte atoms and total output budget.
+vocab_size = 768
+max_piece_len = 12
+overshoot = 1.15
+em_iters = 2
+floor = 1e-30
 docs_per_source = 256
 max_bytes_per_source = 1048576
 
