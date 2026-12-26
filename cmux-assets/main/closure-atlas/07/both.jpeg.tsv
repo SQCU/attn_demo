@@ -1,7 +1,0 @@
-kind	endID	wireBytes	sites	digits
-header	252	243	0	251
-DCT through 1×1	23176	17406	7670	22924
-DCT through 2×2	36647	27616	6412	13471
-DCT through 4×4	68776	52983	18719	32129
-DCT through 8×8	106086	85396	26840	37310
-end	106086	85396	0	0

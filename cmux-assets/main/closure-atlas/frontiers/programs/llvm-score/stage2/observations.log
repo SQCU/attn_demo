@@ -1,7 +1,0 @@
-pc01 sealed True visible 16
-  changed 2/2 header fields, 5/6 octet exceptions, 0 extents
-pc01 header 9 digits / 7 B, total 2429 digits / 1947 B, 2429 choices, 171 forced
-  retained by section 47 54 190 23 74 119 137 23 23 45 102 26 65 203 208 227
-07d8f1c2f10df3e17775bfe7728fb2ed1a5a58224491e98042e6e9f25f7de5c0  stage2/score.bin
-07728d70c54d0aa3445ddef0f56c5b73a6098fa5110fb5f461e298c48eb37dbd  stage2/score.states
-changed state bytes 0 changed command bytes 0

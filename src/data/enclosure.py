@@ -23,13 +23,6 @@ class Description(NamedTuple):
     roots: tuple[Product,...]
     payload: tuple
     part: Part | None = None
-    disclosure: str = "staged"
-
-    @property
-    def staged(self):
-        if self.disclosure not in ("staged","whole"):
-            raise ValueError("expected staged or whole disclosure")
-        return self.disclosure=="staged"
 
     @property
     def plan(self):
@@ -138,7 +131,6 @@ class Reader:
         self.trace_last = trace_last
         self.before = 3 if history else 0
         self.recent = history._io.recent if history else 0
-        self._version = history._io.version if history else 3
         self._can_close = can_close
         self._io = self.header = self.header_end = None
 
@@ -147,9 +139,7 @@ class Reader:
         self._io = io = native().Session(writing,self.retain)
         io.trace_limit,io.trace_last,io.recent = self.trace,self.trace_last,self.recent
         fields = header_fields(doc) if doc is not None else ()
-        io.envelope(self.prior is None,self.prior or (),fields,closing,
-                    3 if writing else self._version,doc is None or doc.staged,
-                    self._can_close)
+        io.envelope(self.prior is None,self.prior or (),fields,closing,self._can_close)
 
     def _begin(self,doc=None,*,closing=False,on_header=None,device=None):
         self._envelope(doc,closing=closing)
@@ -163,7 +153,7 @@ class Reader:
         self.header_end = io.octets
         if doc is None:
             *facts,part = read_fields(io.fields)
-            self.header = Description(*facts,(),part,"staged" if io.staged else "whole")
+            self.header = Description(*facts,(),part)
         else:
             self.header = doc._replace(payload=())
         shape = tuple((*s.shape,("signed","observed","octet").index(s.product.encoding),s.depth)
@@ -223,12 +213,6 @@ class Reader:
     @property
     def partial_integer(self):
         return bool(self._io and not self._io.ready and self._io.shift)
-
-    @property
-    def version(self):
-        if self._io is None or (self.prior is None and self.position<3):
-            return None
-        return self._io.version
 
     @property
     def next_bytes(self):

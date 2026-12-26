@@ -30,7 +30,7 @@ struct Projection : enclosure::PreparedBody {
         constexpr size_t limit=1<<22;
         const auto count=io.shape.size();
         if (io.rows.size()!=count || !io.writing || !io.retain ||
-            io.version!=3 || io.trace_limit) return false;
+            io.trace_limit) return false;
         auto eligible=[&](size_t j) {
             const auto& [extent,p,m,kind,depth]=io.shape[j];
             size_t n=io.rows[j]->entries.size();

@@ -1,2 +1,0 @@
-300dcbf309e49241370bf1c5fbd7c9f5d37a7ba49acb69cb284f4d848691d08b  compared/level-0.jpg
-300dcbf309e49241370bf1c5fbd7c9f5d37a7ba49acb69cb284f4d848691d08b  atlas/decoded/dc.jpg

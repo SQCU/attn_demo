@@ -66,7 +66,7 @@ def still(src,dest):
         out.writerow(("section","start","stop","site","value","IDs","address"))
         out.writerows(event_rows(doc,received,ids))
     counts = received.header_counts
-    canonical = ids==doc.encode().wire if received.version==3 else "CL2-import"
+    canonical = ids==doc.encode().wire
     print(f"JPEG {dest.name} ids={len(ids)} wire={received.position} "
           f"first_support_end={header.octets} changed={counts.changed}/{counts.fields} "
           f"edits={counts.edits}/{counts.octets} canonical={canonical} "
@@ -75,7 +75,6 @@ def still(src,dest):
 
 def movie(src,dest):
     # Keep only the current publication for byte-attributed observations.
-    # A migrated CL2 record and its CL3 spelling can have different offsets.
     rx,tx = ReleaseReader(trace=1,trace_last=True,retain=True),ReleaseWriter()
     raw,again = sha256(),sha256()
     rgb_hash,pcm_hash = sha256(),sha256()
@@ -125,7 +124,7 @@ def movie(src,dest):
         again.update(memoryview(seal.wire).cast("B"))
         ids += cursor.position
         wire += cursor.position
-    canonical = raw.digest()==again.digest() if cursor.version==3 else "CL2-import"
+    canonical = raw.digest()==again.digest()
     print(f"video {dest.name} frames={instants} releases={count} ids={ids} wire={wire} "
           f"header={header_digits} closed={rx.closed} canonical={canonical}")
     print("tokens",raw.hexdigest(),"replay",again.hexdigest())

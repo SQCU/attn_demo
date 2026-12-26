@@ -12,9 +12,9 @@ class ReleaseWriter {
     bool closed=false;
 public:
     explicit ReleaseWriter(const Codec& c):codec(c) {}
-    Tape publish(Parsed doc,Accounting* info=nullptr,bool staged=true) {
+    Tape publish(Parsed doc,Accounting* info=nullptr) {
         if (closed) throw std::invalid_argument("closed stream");
-        auto result=codec.encode(doc,info,staged,prior);
+        auto result=codec.encode(doc,info,prior);
         schedule.advance(doc);
         prior=std::move(doc.fields);
         return result;

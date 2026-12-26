@@ -95,9 +95,6 @@ void examine(const Codec& codec,const std::filesystem::path& path) {
     if (doc.partial()) throw std::invalid_argument("need a standalone publication");
     std::cout<<path.filename().string()<<'\t'<<doc.kind()<<'\t'<<ids.size();
     support(codec,doc,ids,a);
-    // A real alternative release policy. When all support is given up
-    // front the leaves are identical and their earlier neighbors can move.
-    pair(codec,ids,codec.encode(doc,nullptr,false).ids);
     if (doc.kind()=="image" || doc.kind()=="video") {
         U j=doc.kind()=="video";
         U h=enclosure::word(doc.layout(j),0,4),w=enclosure::word(doc.layout(j+1),0,4);
@@ -113,7 +110,7 @@ int main(int argc,char** argv) try {
     ccc::Codec codec(argv[1]);
     std::cout<<"file\tkind\tids\tsites\toccupied\tforced\tflags_ids\tflags_payload_ids\tflags_exact"
                 "\tstages\tsame_placement";
-    for (auto p:{"early","beam"})
+    for (auto p:{"beam"})
         for (auto c:{"ids","left_values","right_values","matched","same_id","serial","enclosure",
                     "mixed","enclosure_without_serial","mixed_without_serial"})
             std::cout<<'\t'<<p<<'_'<<c;

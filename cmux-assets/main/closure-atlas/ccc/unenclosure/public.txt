@@ -1,4 +1,0 @@
-literal 4096 4181 True
-MinGram 4161 True True
-fragmented 4142351400020578797a True
-empty 0 0

@@ -2,8 +2,6 @@
 
 A frame contains u64le header and body lengths, length-prefixed header
 fields, then groups of (section, count) followed by (site, value) pairs.
-The header length's top bit declares whole-support disclosure. Clear
-means progressive, including on the original unflagged source frames.
 Physical group and pair order is transport detail. The inverse emits
 canonical frames. File byte order, when observable, belongs in the chart.
 """
@@ -18,7 +16,6 @@ from .enclosure_order import Axis, Product, native, order
 from .enclosure_schema import INDEXED, Input, SparseBytes, blob, header_fields, read_fields, unsigned
 
 _PAIR = Struct("<QQ")
-_WHOLE = 1<<63
 # A two-field layout starting with this one-octet tag selects the
 # permutation inverse, even if the source chose an existing media label.
 _SPANS = b"\x01"
@@ -34,7 +31,7 @@ def _field(value):
 def frame_parts(doc):
     header = b"".join(map(_field,header_fields(doc)))
     size = sum(_PAIR.size*(len(r)+1) for r in doc.payload if r)
-    yield _PAIR.pack(len(header)|(0 if doc.staged else _WHOLE),size)
+    yield _PAIR.pack(len(header),size)
     yield header
     for j,row in enumerate(doc.payload):
         if row:
@@ -52,8 +49,7 @@ def _read_exact(stream,n):
 def parse_frames(stream):
     """Read one observation at a time from a buffered binary input."""
     while prefix := stream.read(_PAIR.size):
-        tagged,b = _PAIR.unpack(prefix)
-        h = tagged & ~_WHOLE
+        h,b = _PAIR.unpack(prefix)
         cursor = Input(_read_exact(stream,h))
         fields = []
         while cursor.pos<h:
@@ -64,7 +60,7 @@ def parse_frames(stream):
             else:
                 fields.append(cursor.take(length))
         *facts,part = read_fields(fields)
-        doc = Description(*facts,(),part,"whole" if tagged&_WHOLE else "staged")
+        doc = Description(*facts,(),part)
         rows = [sparse_rows()]*len(doc.sections)
         while b:
             if b<_PAIR.size:
@@ -133,11 +129,9 @@ def parse_spans(data,kind,spans,*,fields=(),_on_declaration=None):
 def restore_spans(doc):
     if doc.part is not None:
         raise ValueError("assemble all intervals before restoring file bytes")
-    if span_layout(doc.layout):
-        _,positions = doc.layout
-    else:
-        # Older records explicitly selected with --spans have a single field.
-        positions, = doc.layout
+    if not span_layout(doc.layout):
+        raise ValueError("expected a tagged span layout")
+    _,positions = doc.layout
     n = len(doc.roots)
     if len(positions)>8*n or positions.endswith(b"\0"):
         raise ValueError("redundant physical permutation bytes")

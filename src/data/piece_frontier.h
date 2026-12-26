@@ -16,22 +16,13 @@ struct LastMachine {
     };
     struct Position {
         Id row = 0;
-        Fringe unlisted;
         auto operator<=>(const Position&) const = default;
     };
 
-    Trie forward;
-    vector<int> tail;
     std::array<Edge,256> root;
     vector<Row> table;
     vector<Edge> exceptions;
-    vector<Fringe> states;
-    std::map<Fringe,Id> index;
-    size_t uncached = 0;
 
-    // Only the amount of precomputation is bounded. The same transition
-    // operates on a literal fringe when an entry was not interned.
-    static constexpr size_t rows = (16u<<20)/(256*sizeof(Edge));
     size_t payload() const {
         return sizeof(root)+table.size()*sizeof(Row)+exceptions.size()*sizeof(Edge);
     }
@@ -47,8 +38,9 @@ struct LastMachine {
             for (auto u=table[row].different[j];u;u&=u-1)
                 f(uint8_t(j*64+std::countr_zero(u)));
     }
-    explicit LastMachine(const vector<std::string>& words) :
-        forward(words,false), tail(forward.nodes.size(),0) {
+    explicit LastMachine(const vector<std::string>& words) {
+        Trie forward(words,false);
+        vector<int> tail(forward.nodes.size(),0);
         // If the old start would need a larger count than a fresh tiling
         // on every possible remaining suffix, no extension can use it.
         vector<int> count(forward.limit+1);
@@ -66,6 +58,38 @@ struct LastMachine {
                 node=forward.child(node,uint8_t(w[j]));
             }
         }
+        vector<Fringe> states;
+        std::map<Fringe,Id> index;
+        auto intern=[&](const Fringe& q) {
+            auto i=index.find(q);
+            if (i!=index.end()) return i->second;
+            Id row=states.size();
+            index.emplace(q,row);
+            states.push_back(q);
+            return row;
+        };
+        auto advance=[&](const Fringe& q, uint8_t b, Fringe& out) {
+            int delta=1;
+            Id winner=b;
+            out.clear();
+            if (!forward.nodes[b].next.empty()) out.emplace_back(b,0);
+            for (auto [u,a] : q) {
+                Id v=forward.child(u,b);
+                if (v==none) continue;
+                const auto& t=forward.nodes[v];
+                if (t.end!=none && a+1<=delta) {
+                    winner=t.end;
+                    delta=a+1;
+                }
+                if (!t.next.empty()) out.emplace_back(v,a);
+            }
+            size_t keep=0;
+            for (auto [v,cost] : out) {
+                if (cost-delta<tail[v]) out[keep++]={v,cost-delta};
+            }
+            out.resize(keep);
+            return winner;
+        };
         intern({});
         for (Id r=0; r<states.size(); ++r) {
             Row edges{};
@@ -88,68 +112,18 @@ struct LastMachine {
                         edges.different[j]|=uint64_t(1)<<bit;
                         exceptions.push_back(result);
                     }
-                    uncached+=result.next==none;
                 }
             }
             table.emplace_back(edges);
-        }
-        if (!uncached) {
-            index.clear();
-            states.clear();
-            states.shrink_to_fit();
         }
         table.shrink_to_fit();
         exceptions.shrink_to_fit();
     }
 
-    Id intern(const Fringe& q) {
-        auto i=index.find(q);
-        if (i!=index.end()) return i->second;
-        if (states.size()>=rows) return none;
-        Id row=states.size();
-        index.emplace(q,row);
-        states.push_back(q);
-        return row;
-    }
-
-    Id advance(const Fringe& q, uint8_t b, Fringe& out) const {
-        int delta=1;
-        Id winner=b;
-        out.clear();
-        if (!forward.nodes[b].next.empty()) out.emplace_back(b,0);
-        for (auto [u,a] : q) {
-            Id v=forward.child(u,b);
-            if (v==none) continue;
-            const auto& t=forward.nodes[v];
-            if (t.end!=none && a+1<=delta) {
-                winner=t.end;
-                delta=a+1;
-            }
-            if (!t.next.empty()) out.emplace_back(v,a);
-        }
-        size_t keep=0;
-        for (auto [v,cost] : out) {
-            if (cost-delta<tail[v]) out[keep++]={v,cost-delta};
-        }
-        out.resize(keep);
-        return winner;
-    }
-
     Id take(Position& p, uint8_t b) const {
-        if (p.row!=none) {
-            const auto transition=edge(p.row,b);
-            if (transition.next!=none) {
-                p.row=transition.next;
-                return transition.winner;
-            }
-        }
-        Fringe out;
-        Id winner=advance(p.row==none ? p.unlisted : states[p.row],b,out);
-        auto i=index.find(out);
-        p.row=i==index.end() ? none : i->second;
-        if (p.row==none) p.unlisted=std::move(out);
-        else p.unlisted.clear();
-        return winner;
+        const auto transition=edge(p.row,b);
+        p.row=transition.next;
+        return transition.winner;
     }
 
     // A word is a legal canonical extension precisely if its rightmost
@@ -161,13 +135,7 @@ struct LastMachine {
     }
 
     bool reset(const Position& p, uint8_t b) const {
-        if (p.row!=none) {
-            auto e=edge(p.row,b);
-            if (e.next!=none) return e==root[b];
-        }
-        for (auto [u,a] : p.row==none ? p.unlisted : states[p.row])
-            if (forward.child(u,b)!=none) return false;
-        return true;
+        return edge(p.row,b)==root[b];
     }
 
 };

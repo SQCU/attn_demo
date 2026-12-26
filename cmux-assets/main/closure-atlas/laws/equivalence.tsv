@@ -1,7 +1,0 @@
-scope	classes	multiplePresentations	sourceStrings	byteStrings	splits	merges	parseErrors	inverseErrors	replayErrors
-fresh	325	298	3213	325	0	0	0	0	0
-fresh fixed header	5	NA	NA	5	0	0	NA	NA	NA
-fresh fixed support	65	NA	NA	65	0	0	NA	NA	NA
-after-meter	325	298	3213	325	0	0	0	0	0
-after-meter fixed header	5	NA	NA	5	0	0	NA	NA	NA
-after-meter fixed support	65	NA	NA	65	0	0	NA	NA	NA

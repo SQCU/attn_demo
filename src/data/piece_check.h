@@ -15,9 +15,7 @@ struct CheckRows {
 
     CheckRows(const Pieces& p,const LastMachine& m,const std::array<vector<Id>,256>& starts)
       : interior(p.interior_pairs()) {
-        if (m.uncached || p.size()>UINT16_MAX || m.table.size()>=reject) return;
-        // Bound the compilation working set even for foreign dictionaries.
-        if (p.size()*(m.table.size()+1)>(16u<<20)/sizeof(State)) return;
+        if (p.size()>UINT16_MAX || m.table.size()>=reject) return;
         stride=p.size();
         vector<State> root(stride);
         vector<vector<Override>> delta(m.table.size());
@@ -32,7 +30,7 @@ struct CheckRows {
         for (Id r=1;r<m.table.size();++r) {
             m.changes(r,[&](uint8_t b) {
                 for (Id k:starts[b]) {
-                    LastMachine::Position q{r,{}};
+                    LastMachine::Position q{r};
                     State next=m.take(q,p.word(k))==k ? State(q.row) : reject;
                     if (next!=root[k]) delta[r].push_back({State(k),next});
                 }
@@ -75,7 +73,7 @@ struct CheckRows {
         size_t edges=0,legal=0,changes=0;
         const auto& m=p.frontier();
         for (Id i=0;i<group.size();++i) for (Id k=0;k<stride;++k) {
-            LastMachine::Position q{i,{}};
+            LastMachine::Position q{i};
             bool accepted=m.take(q,p.word(k))==k;
             State target=accepted ? group[q.row] : State(count);
             changes+=links[k*(count+1)+group[i]]!=target;

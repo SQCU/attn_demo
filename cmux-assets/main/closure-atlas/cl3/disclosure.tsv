@@ -1,7 +1,0 @@
-name	depth	cut	expected	visible	directErrors	projectionErrors	stagedCut	stagedErrors
-instructions	0	76	1	1	0	0	84	0
-instructions	1	79	3	3	0	0	96	0
-instructions	2	84	5	5	0	0	110	0
-presence-only	0	68	1	1	0	0	76	0
-presence-only	1	69	3	3	0	0	86	0
-presence-only	2	72	5	5	0	0	98	0

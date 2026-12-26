@@ -10,7 +10,7 @@ from .enclosure import (
     deserialize_many, file_prefix, file_reader, serialize, serialize_many, sparse_rows,
 )
 from .enclosure_schema import Part, SparseBytes
-from .reference_tokenizers import LeafTokenizer, land_leaf, land_message, train_leaf
+from .reference_tokenizers import LeafTokenizer, train_leaf
 from .ccc import CCC, Detokenizer, Observation, leaf_spans
 from .enclosure_frames import Span, frame_parts, parse_frames, parse_spans, read_spans, restore_spans
 from .enclosure_order import Axis, Point, Product, Transfer, order
@@ -19,14 +19,14 @@ from .enclosure_neighborhoods import (
 )
 
 
-def tokenize(data, kind="bytes", *, leaf=None, disclosure="staged", **parameters):
+def tokenize(data, kind="bytes", *, leaf=None, **parameters):
     """Map a source and its declared structure to CCC bytes."""
-    return CCC(leaf).tokenize(data,kind,disclosure=disclosure,**parameters)
+    return CCC(leaf).tokenize(data,kind,**parameters)
 
 
-def detokenize(data, *, leaf=None, credit=64<<20):
+def detokenize(data, *, leaf=None):
     """Total CCC read. Use .outer() for bytes and closures or .project() for a complete record."""
-    return CCC(leaf).detokenize(data,credit=credit)
+    return CCC(leaf).detokenize(data)
 
 
 def __getattr__(name):

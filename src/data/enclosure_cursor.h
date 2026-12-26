@@ -38,20 +38,6 @@ struct ReadEffects {
   U origin=0,begin=0;
   bool detached=false;
   std::vector<LiteralTerm> terms;
-
-  // Untrusted declarations may request expansion without supplying any
-  // corresponding bytes. Charge only actual declaration work. Sparse
-  // site extents and the cardinalities of implicit runs are never charged.
-  struct Exhausted {};
-  struct Allowance {
-    U left;
-    void take(U n,U unit=1) {
-      if (n>left/unit) throw Exhausted{};
-      left-=n*unit;
-    }
-  };
-  Allowance allowance;
-  explicit ReadEffects(U credit):allowance{credit} {}
 };
 struct Flow {
   struct promise_type;
@@ -96,16 +82,16 @@ struct Interval {
     return {lo>d ? 1+((lo-d-1)>>7) : 1, hi>=d ? (hi-d)>>7 : 0};
   }
   enum Step { invalid, last, more, implied };
-  Step consume(uint8_t b, bool raw, U version) {
+  Step consume(uint8_t b, bool raw) {
     if (raw || b<128) return contains(b) ? last : invalid;
     const auto q=child(b&127);
     if (q.lo>q.hi) return invalid;
     *this=q;
-    return version>=3 && forced() ? implied : more;
+    return forced() ? implied : more;
   }
   bool viable(uint8_t b, bool raw) const {
     auto copy=*this;
-    return copy.consume(b,raw,3)!=invalid;
+    return copy.consume(b,raw)!=invalid;
   }
 };
 
@@ -117,7 +103,6 @@ struct Cursor {
   const uint8_t* incoming = nullptr;
   U stop_before=none;
   unsigned shift = 0;
-  U version = 3;
   Interval domain{0,0};
   bool literal = false;
   Bytes wire;
@@ -165,7 +150,7 @@ struct Cursor {
         uint8_t b=uint8_t(n|128);
         put(b);
         allowed=allowed.child(b&127);
-        if (version>=3 && allowed.forced()) return;
+        if (allowed.forced()) return;
         n>>=7;
       }
     }
@@ -199,7 +184,7 @@ struct Cursor {
         const U scale=U(1)<<(7*k);
         rank=unpack(word,k);
         if (rank>=scale && rank<=hi &&
-            (version<3 || hi-(rank&(scale-1))>=2*scale)) return k+1;
+            hi-(rank&(scale-1))>=2*scale) return k+1;
       }
     }
     // Partial window, long value or an implied quotient. The latter can
@@ -209,7 +194,7 @@ struct Cursor {
     rank=0;
     for (unsigned i=0;p+i<end;++i) {
       const auto b=p[i];
-      auto step=q.consume(b,false,version);
+      auto step=q.consume(b,false);
       if (step==Interval::invalid) throw invalid_argument("digit outside field domain");
       rank|=U(b&127)<<(7*i);
       if (step==Interval::implied) rank|=q.lo<<(7*(i+1));
@@ -233,7 +218,7 @@ struct Cursor {
   // Advance the very same residual on read and write. A forced tail
   // completes the number without peeking into the following field.
   bool digit(uint8_t b) {
-    const auto step=domain.consume(b,literal,version);
+    const auto step=domain.consume(b,literal);
     if (step==Interval::invalid) {
       if (!effects) throw invalid_argument("digit outside field domain");
       effects->terms.push_back({scope,question,owner,anchor,
@@ -292,7 +277,7 @@ struct Cursor {
       }
       if (allowed.lo>allowed.hi || (io.writing && !allowed.contains(answer)))
         throw invalid_argument("answer outside field domain");
-      if (!raw && io.version>=3 && allowed.forced()) {
+      if (!raw && allowed.forced()) {
         io.partial=allowed.lo;
         return true;
       }

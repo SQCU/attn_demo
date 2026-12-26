@@ -1,4 +1,0 @@
-path	population	observed	selected_ids	selected_compounds	omitted_nuls	one_id_for_nonzero_pair	multiple_shortest	score_matters	leading_width_matters	new_two_piece_boundary	id_errors	control_errors	whole_spelling_errors	cut_errors	inverse_errors
-flat	1048576	1048576	1024	768	-	782	9823	9805	18	4921	0	-	-	-	0
-one-section	1048576	1048576	1023	768	2048	782	9823	9805	18	4921	0	0	0	-	0
-two-stages	1048576	1048576	1023	768	2048	0	0	0	0	0	0	0	0	0	0

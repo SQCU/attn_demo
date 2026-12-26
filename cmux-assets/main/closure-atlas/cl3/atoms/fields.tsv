@@ -1,7 +1,0 @@
-input	level	stop	coefficients	topLeft	bottomRight	min	max	exact	fullInverse	replay
-constant	0	104	(0,0)=196608	152	176	152	176	0	1	1
-constant	1	109	(0,0)=196608 (1,0)=65536	160	160	160	160	1	1	1
-constant	2	110	(0,0)=196608 (1,0)=65536	160	160	160	160	1	1	1
-one-term	0	101	-	128	128	128	128	0	1	1
-one-term	1	102	-	128	128	128	128	0	1	1
-one-term	2	107	(2,3)=65536	128	128	112	144	1	1	1

@@ -1,6 +1,7 @@
 """Measure ordered CHP1 parameter files against the immutable FSQ8 descriptions."""
 from argparse import ArgumentParser
 from contextlib import ExitStack
+from csv import writer
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,7 +13,12 @@ from src.data.header import (
     Beam, CHIRPLET_HEADER, ReleaseWriter, ReleaseReader, analyze_file, chirplet_field_widths,
     chirplet_tokens_description, decode_tokens, file_prefix, file_reader, restrict_file,
 )
-from .neighborhoods import table
+
+
+def table(stack,path,columns):
+    out = writer(stack.enter_context(path.open("w")),delimiter="\t",lineterminator="\n")
+    out.writerow(columns.split())
+    return out
 
 
 def measure(source,dest,first,stride):

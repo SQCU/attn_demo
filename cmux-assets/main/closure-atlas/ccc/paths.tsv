@@ -1,9 +1,0 @@
-string	method	dictionary_after_bytes	log_scores_after_bytes	selected	occurrence_increases
-ab	mingram	(b'ab', b'bc')	(0.0, 0.0)	'ab'	-
-ab	mingram	(b'ab', b'bc')	(-5.0, -1.0)	'ab'	-
-ab	pathpiece	(b'ab', b'bc')	(0.0, 0.0)	'ab'	(1, 0)
-abc	mingram	(b'ab', b'bc')	(0.0, 0.0)	'ab' 'c'	-
-abc	mingram	(b'ab', b'bc')	(-5.0, -1.0)	'a' 'bc'	-
-abc	pathpiece	(b'ab', b'bc')	(0.0, 0.0)	'a' 'bc'	(0, 0)
-abcde	mingram	(b'ab', b'cde', b'abc', b'de')	(0.0, 0.0, 0.0, 0.0)	'abc' 'de'	-
-abcde	pathpiece	(b'ab', b'cde', b'abc', b'de')	(0.0, 0.0, 0.0, 0.0)	'ab' 'cde'	(0, 0, 0, 0)

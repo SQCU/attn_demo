@@ -1,7 +1,0 @@
-name	bytes	splits	stateErrors	keyErrors	inverseErrors	replayErrors
-meter	105	5671	0	0	0	0
-changed	107	5886	0	0	0	0
-measured	101	5253	0	0	0	0
-silent	96	4753	0	0	0	0
-implicit	85	3741	0	0	0	0
-shuffled	95	4656	0	0	0	0

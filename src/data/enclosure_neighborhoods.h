@@ -14,8 +14,6 @@ struct Visits {
 
   Visits(const Session& chart, Tokens tape, size_t start) : ids(tape), offset(start) {
     io.shape = chart.shape;
-    io.version = chart.version;
-    io.staged = chart.staged;
     io.octets = start;
     io.collect_values = false;
     io.trace_limit = UINT64_MAX;

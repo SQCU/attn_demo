@@ -1,6 +1,0 @@
-form	record	space	first	stop	owner	anchor	question	payload	end	parents
-record	0	wire	0	79	-	-	partial	-	-	-
-lift	0	wire	74	75	1	-	sites.count	-	-	-
-pending	-	wire	79	79	-	-	stream.publication	-	-	-
-closure	0	outer	0	2	0	-	-	-	-	-
-closure	0	outer	3	6	2	-	-	-	-	0

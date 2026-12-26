@@ -4,7 +4,6 @@
 #include <pybind11/stl.h>
 #include <cstring>
 #include "ccc_tokenizer.h"
-#include "land_markers.h"
 #include "enclosure_plane.h"
 #include "enclosure_octets.h"
 #include "enclosure_neighborhoods.h"
@@ -232,7 +231,6 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readonly("start",&ObservedRecord::start)
     .def_readonly("stop",&ObservedRecord::stop)
     .def_readonly("header_end",&ObservedRecord::header_end)
-    .def_readonly("staged",&ObservedRecord::staged)
     .def_readonly("ended",&ObservedRecord::ended)
     .def_readonly("known",&ObservedRecord::known)
     .def_readonly("completed",&ObservedRecord::completed)
@@ -246,8 +244,8 @@ PYBIND11_MODULE(_enclosure, m) {
       return x.doc?x.doc->body:Sections{};
     })
     .def("implicit",&ObservedRecord::implicit)
-    .def("project_rows",[](const ObservedRecord& x,U limit){
-      return x.project(limit).body;
+    .def("project_rows",[](const ObservedRecord& x){
+      return x.project().body;
     },py::call_guard<Unlock>())
     .def("placement",[](const ObservedRecord& x,U j){
       const auto& s=x.support.at(j);
@@ -267,9 +265,9 @@ PYBIND11_MODULE(_enclosure, m) {
         items[i]=py::cast(&records[i],py::return_value_policy::reference_internal,self);
       return items;
     })
-    .def("outer",&outer_bytes,py::arg("limit")=Detokenizer::default_credit,py::call_guard<Unlock>());
+    .def("outer",&outer_bytes,py::call_guard<Unlock>());
   py::class_<Detokenizer>(m,"Detokenizer")
-    .def(py::init<U>(),py::arg("credit")=Detokenizer::default_credit)
+    .def(py::init<>())
     .def("feed",[](Detokenizer& reader,py::buffer data){
       auto b=data.request();
       auto bytes=view<uint8_t>(b);
@@ -284,32 +282,12 @@ PYBIND11_MODULE(_enclosure, m) {
     {Unlock unlock;raw=tokenize(View(reinterpret_cast<const char*>(src.data()),src.size()));}
     return py::bytes(raw);
   });
-  m.def("detokenize",[](py::buffer data,U credit,bool marked){
+  m.def("detokenize",[](py::buffer data){
     auto b=data.request();
     auto wire=view<uint8_t>(b);
     Unlock unlock;
-    View src(reinterpret_cast<const char*>(wire.data()),wire.size());
-    if (!marked) return detokenize(src,credit);
-    Detokenizer reader(credit);
-    while (!src.empty()) {
-      src.remove_prefix(reader.feed(src,true));
-      if (src.empty()) break;
-      const auto count=reader.text_count();
-      if (!count) break;
-      land::Unmarker text(*count);
-      size_t used=0;
-      try {used=text.read(src,0);} catch (const invalid_argument&) {break;}
-      if (!text.done) break;
-      reader.feed(text.out);
-      src.remove_prefix(used);
-    }
-    auto out=std::move(reader).finish();
-    if (!src.empty()) {
-      out.exterior=out.wire.size();
-      out.wire.append(src);
-    }
-    return out;
-  },py::arg("wire"),py::arg("credit")=Detokenizer::default_credit,py::arg("marked")=false);
+    return detokenize(View(reinterpret_cast<const char*>(wire.data()),wire.size()));
+  },py::arg("wire"));
 
   py::class_<Collector>(m,"Collector")
     .def(py::init<>())
@@ -428,10 +406,8 @@ PYBIND11_MODULE(_enclosure, m) {
       return std::make_tuple(result.prefix,std::move(result.counts),std::move(result.examples));
     })
     .def("envelope",[](Session& io,bool first,Fields base,Fields fields,bool closed,
-                       U version,bool staged,bool can_close){
+                       bool can_close){
       io.closed = closed;
-      io.version = version;
-      io.staged = staged;
       io.base = std::move(base);
       io.fields = std::move(fields);
       io.run(io.envelope(first,can_close));
@@ -453,8 +429,6 @@ PYBIND11_MODULE(_enclosure, m) {
     .def_readwrite("recent",&Session::recent)
     .def("take_trace",[](Session& io){ return std::exchange(io.trace,{}); })
     .def_property_readonly("ready",&Session::ready)
-    .def_readonly("version",&Session::version)
-    .def_readonly("staged",&Session::staged)
     .def_property_readonly("choices",[](const Session& io){ return py::bytes(io.choices()); })
     .def_property_readonly("pending",[](const Session& io)->py::object {
       if (io.ready() || !io.question) return py::none();

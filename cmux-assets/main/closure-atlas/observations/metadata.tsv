@@ -1,4 +1,0 @@
-field	prior_values	new_values	opportunities	observed	spelling_errors	placement_errors	inverse_errors	unused_suffix_errors
-inherit	256	256	256	256	0	0	0	0
-change-nonzero	256	255	65025	65025	0	0	0	0
-clear	255	1	255	255	0	0	0	0

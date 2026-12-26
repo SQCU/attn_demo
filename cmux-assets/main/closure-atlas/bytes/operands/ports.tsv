@@ -1,9 +1,0 @@
-name	cut	bytes	sections	knownPaths	pendingValues	sealed
-implicit	support	80	0	5	5	False
-implicit	P 0 0	81	1	5	4	False
-implicit	P 0 1	83	2	5	2	False
-implicit	P 0 2	85	3	5	0	True
-shuffled	support	90	0	5	5	False
-shuffled	P 0 0	91	1	5	4	False
-shuffled	P 0 1	93	2	5	2	False
-shuffled	P 0 2	95	3	5	0	True

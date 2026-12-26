@@ -1,11 +1,11 @@
 template<class Word>
 py::bytes pack_tape(const Pieces& p,const enclosure::Session& record,
-                    const vector<size_t>& text,bool caps,size_t workers,size_t first) {
+                    size_t workers,size_t first) {
     require_width<Word>(p);
     Spelling result;
     {
         py::gil_scoped_release unlock;
-        result.prepare<Word>(p,record,text,caps,workers,first,record.wire);
+        result.prepare<Word>(p,record,workers,first,record.wire);
     }
     auto b=allocate_result(result.total);
     auto* data=PyBytes_AS_STRING(b.ptr());
@@ -56,7 +56,7 @@ template<class Word>
 bool check_expansion(const Pieces& p,const enclosure::Session& record,
                      const Replay& proof,Bytes wire,size_t workers) {
     Spelling work;
-    work.divide(p,record,{},workers,0,wire);
+    work.divide(p,record,workers,0,wire);
     const auto& table=p.actions().verifier();
     if (!table.stride) return false;
     size_t pos=0,end=0;
@@ -84,7 +84,7 @@ bool check_expansion(const Pieces& p,const enclosure::Session& record,
 
 template<class Word>
 size_t verify_words(const Pieces& p,const enclosure::Session& record,
-                   const vector<size_t>& text,bool caps,size_t workers,const py::buffer_info& buf,size_t off,
+                   size_t workers,const py::buffer_info& buf,size_t off,
                    py::object expanded) {
     auto bytes=id_view<Word>(buf);
     Bytes wire=record.wire;
@@ -102,10 +102,10 @@ size_t verify_words(const Pieces& p,const enclosure::Session& record,
         wire={PyBytes_AS_STRING(raw),size_t(PyBytes_GET_SIZE(raw))};
     }
     py::gil_scoped_release unlock;
-    if (proof && !off && text.empty() && p.longest_last() &&
+    if (proof && !off && p.longest_last() &&
         check_expansion<Word>(p,record,*proof,wire,workers)) return bytes.size();
     Spelling result;
-    result.prepare<Word>(p,record,text,caps,workers,0,wire);
+    result.prepare<Word>(p,record,workers,0,wire);
     if (off>bytes.size() || result.total>bytes.size()-off)
         throw invalid_argument("short CCC token sequence");
     distribute(result.jobs.size(),result.lanes,[&](size_t j) {
@@ -116,11 +116,11 @@ size_t verify_words(const Pieces& p,const enclosure::Session& record,
 }
 
 size_t verify_tape(const Pieces& p,const enclosure::Session& record,
-                   const vector<size_t>& text,bool caps,size_t workers,py::buffer ids,size_t off,
+                   size_t workers,py::buffer ids,size_t off,
                    py::object expanded) {
     auto buf=ids.request();
     return with_words(buf,[&]<class Word>() {
-        return verify_words<Word>(p,record,text,caps,workers,buf,off,expanded);
+        return verify_words<Word>(p,record,workers,buf,off,expanded);
     });
 }
 

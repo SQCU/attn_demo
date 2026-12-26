@@ -1,7 +1,0 @@
-from	to	family	shared	identicalValueKey	identicalEnclosureKey	identicalSerialKey	identicalMixedKey	samePosition
-implicit	shuffled	P	5	5	5	5	5	5
-image	one	I	20	20	20	20	20	20
-image	held	I	20	20	20	20	20	0
-pcm	movie	A	20	20	20	20	20	0
-movie	sound	A	20	20	20	20	20	0
-movie	motion	M	56	56	56	56	56	0

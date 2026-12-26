@@ -1,4 +1,0 @@
-form	record	space	first	stop	owner	anchor	question	payload	end	parents
-record	0	wire	0	1	-	-	open	-	-	-
-lift	0	wire	0	1	-	0	stream.signature	-	-	-
-literal	-	wire	0	4096	-	-	-	-	-	-

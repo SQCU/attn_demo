@@ -1,1 +1,0 @@
-machine	kind	method	plan	expand	trial	start	stop	sequence	observed	sample_ms	gpu_on_pct	cpu_active_pct	gpu_active_pct	cpu_power_w	gpu_power_w	ane_power_w	memory_read_lower_gbs	memory_read_upper_gbs	memory_write_lower_gbs	memory_write_upper_gbs	memory_total_lower_gbs	memory_total_upper_gbs	gpu_memory_total_lower_gbs	gpu_memory_total_upper_gbs

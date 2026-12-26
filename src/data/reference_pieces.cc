@@ -7,7 +7,6 @@
 #include "mesh-as4-ane.h"
 #include "mesh-matrix-codec.h"
 #endif
-#define CCC_LAND
 #include "piece_engine.h"
 
 namespace py = pybind11;
@@ -109,27 +108,6 @@ PYBIND11_MODULE(_reference_pieces,m) {
         for (size_t i=0;i<src.size();i+=2) store_id<Id>(dst+2*i,read_id<uint16_t>(src.data()+i));
         return out;
     });
-    m.def("mark",[](py::bytes x,bool caps){
-        auto s=bytes(x);
-        std::string out;
-        { py::gil_scoped_release release; out=land::mark(s,caps); }
-        return py::bytes(out);
-    });
-    m.def("unmark",[](py::bytes x) {
-        auto s=bytes(x);
-        land::Unmarker reader(Bytes::npos);
-        { py::gil_scoped_release release; reader.read(s,0); }
-        return py::bytes(reader.out);
-    });
-    py::class_<land::Unmarker>(m,"Unmarker")
-        .def(py::init<size_t>())
-        .def("read",[](land::Unmarker& reader,py::bytes x,size_t pos) {
-            auto s=bytes(x);
-            size_t at;
-            { py::gil_scoped_release release; at=reader.read(s,pos); }
-            if (!reader.done) return py::make_tuple(at,py::object(py::none()));
-            return py::make_tuple(at,py::object(py::bytes(reader.out)));
-        });
     py::class_<Replay>(m,"Replay").def_readonly("wire",&Replay::wire);
     auto engine=py::class_<Pieces>(m,"Pieces");
 #ifdef CCC_MESH
@@ -139,8 +117,7 @@ PYBIND11_MODULE(_reference_pieces,m) {
         .def(py::init<vector<std::string>,vector<double>,bool>())
         .def("compile_last",[](const Pieces& p){
             py::gil_scoped_release unlock;
-            const auto& a=p.frontier();
-            return std::make_pair(a.table.size(),a.uncached);
+            return p.frontier().table.size();
         })
         .def("compile_check",[](const Pieces& p){
             py::gil_scoped_release unlock;
@@ -158,10 +135,10 @@ PYBIND11_MODULE(_reference_pieces,m) {
         .def("field",[](const Pieces& p,Session& r){
             return std::make_unique<Actions>(p,r);
         },py::keep_alive<0,1>(),py::keep_alive<0,2>())
-        .def("encode",[](const Pieces& p,py::bytes x,bool digit_ties,bool compact) {
+        .def("encode",[](const Pieces& p,py::bytes x,bool compact) {
             auto s=bytes(x);
             vector<Id> ids;
-            { py::gil_scoped_release unlock; ids=p.encode(s,digit_ties); }
+            { py::gil_scoped_release unlock; ids=p.encode(s); }
             if (!compact) return py::bytes(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(Id));
             require_width<uint16_t>(p);
             auto out=allocate_result(ids.size()*sizeof(uint16_t));
@@ -169,7 +146,7 @@ PYBIND11_MODULE(_reference_pieces,m) {
             py::gil_scoped_release unlock;
             copy_words<uint16_t>(dst,ids);
             return out;
-        },py::arg("value"),py::arg("digit_ties")=false,py::arg("compact")=false)
+        },py::arg("value"),py::arg("compact")=false)
         .def("decode",&expand_tape,py::arg("ids"),py::arg("workers")=0,py::arg("indexed")=false)
         .def("pack",&pack_tape<Id>)
         .def("pack16",&pack_tape<uint16_t>)

@@ -1,7 +1,0 @@
-chart	mode	openPrefixes	completeWords	observations	deadErrors	singletonErrors	missingErrors	extraErrors	splitErrors	spellingErrors	replayErrors
-presence	staged	69	128	128	0	0	0	0	0	0	0
-presence	whole	76	128	128	0	0	0	0	0	0	0
-measured	staged	1994	2187	2187	0	0	0	0	0	0	0
-measured	whole	2135	2187	2187	0	0	0	0	0	0	0
-joint	staged	1933	2187	2187	0	0	0	0	0	0	0
-joint	whole	2171	2187	2187	0	0	0	0	0	0	0

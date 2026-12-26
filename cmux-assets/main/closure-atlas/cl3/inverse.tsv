@@ -1,7 +1,0 @@
-chart	mode	observations	headers	parseErrors	spellingErrors	inverseErrors	suffixErrors	replayErrors	sourceErrors
-presence	staged	128	1	0	0	0	0	0	0
-presence	whole	128	1	0	0	0	0	0	0
-measured	staged	2187	1	0	0	0	0	0	0
-measured	whole	2187	1	0	0	0	0	0	0
-joint	staged	2187	1	0	0	0	0	0	0
-joint	whole	2187	1	0	0	0	0	0	0

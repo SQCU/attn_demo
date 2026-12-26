@@ -198,7 +198,7 @@ struct Actions {
     }
     Actions(const Pieces& p,Session& r)
         : Actions(p,0,r.domain,r.literal) {
-        if (r.writing || r.ready() || r.version!=3 || std::string_view(r.scope)!="value" ||
+        if (r.writing || r.ready() || std::string_view(r.scope)!="value" ||
             r.shift || r.owner>=r.known_sections || !r.collect_values ||
             !r.rows[r.owner]->entries.empty())
             throw invalid_argument("need the beginning of a declared CL3 value section");
@@ -213,7 +213,7 @@ struct Actions {
     const LiveRow& row() {
         attached();
         if (!remaining) return end;
-        if (current.spelling.row!=none && current.digit==field.initial) {
+        if (current.digit==field.initial) {
             if (common.empty()) common.resize(field.machine.table.size());
             auto& ref=common[current.spelling.row];
             if (!ref) {ref=std::make_unique<RowPlan>(field,current);++compiled;}

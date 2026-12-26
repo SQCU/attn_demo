@@ -7,7 +7,7 @@ import sys
 
 from src.data.header import (CCC, LeafTokenizer, coefficient_events, frame_parts,
                              parse_frames, decode_tokens, engram_keys,
-                             file_prefix, file_reader, land_leaf, leaf_spans, train_leaf)
+                             file_prefix, file_reader, leaf_spans, train_leaf)
 
 
 def load(path):
@@ -36,13 +36,10 @@ class LeafCorpus:
 
 
 def vocabulary(args):
-    if args.method in ("land","land47"):
-        model = land_leaf("3.0" if args.method=="land" else "4.7")
-    else:
-        if not args.records or args.size is None:
-            raise SystemExit("supply --size and training CL3 records")
-        model = train_leaf(args.method,LeafCorpus(args.records),size=args.size,
-                           overshoot=args.overshoot)
+    if not args.records or args.size is None:
+        raise SystemExit("supply --size and training CL3 records")
+    model = train_leaf(args.method,LeafCorpus(args.records),size=args.size,
+                       overshoot=args.overshoot)
     with args.output.open("wb") as f:
         model.save(f)
     print(f"{model.method} {len(model)} symbols, including literal bytes",file=sys.stderr)
@@ -53,7 +50,7 @@ def summary(doc, encoded):
     print(f"  changed {counts.changed}/{counts.fields} header fields,"
           f" {counts.edits}/{counts.octets} octet exceptions,"
           f" {counts.resized} extents",file=sys.stderr)
-    print(f"CL{encoded.version} {doc.disclosure} {doc.kind} metadata support ends at {encoded.metadata_support_end},"
+    print(f"CL3 {doc.kind} metadata support ends at {encoded.metadata_support_end},"
           f" metadata at {encoded.header_end}, first support at {encoded.support_end},"
           f" publication at {encoded.position} bytes",file=sys.stderr)
     print("  retained by section",*(len(r) for r in doc.payload),file=sys.stderr)
@@ -98,9 +95,6 @@ def transcode(args,ccc):
 def source_options(p):
     p.add_argument("--temporal-rank",type=int,default=0)
     p.add_argument("--presentation-law",type=int,default=0)
-    p.add_argument("--sites",type=int,default=0)
-    p.add_argument("--positive",type=int,default=127)
-    p.add_argument("--negative",type=int,default=128)
     p.add_argument("--stride",type=int,default=1)
     p.add_argument("--channels",type=int,default=1)
     p.add_argument("--bits",type=int,default=16)
@@ -115,7 +109,7 @@ def source_options(p):
 def parameters(args):
     return {k:getattr(args,k) for k in (
         "stride","channels","bits","rate","height","width","lanes","frames","fps",
-        "sites","positive","negative","temporal_rank","presentation_law")}
+        "temporal_rank","presentation_law")}
 
 
 def beam_options(p):
@@ -169,8 +163,8 @@ def describe_prefix(reader):
 def main():
     cli = ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(required=True,dest="action")
-    vocab = cmd.add_parser("vocabulary",help="train on value sections or import a measured dictionary")
-    vocab.add_argument("method",choices=("mingram","pathpiece","land","land47"))
+    vocab = cmd.add_parser("vocabulary",help="train on value sections")
+    vocab.add_argument("method",choices=("mingram","pathpiece"))
     vocab.add_argument("output",type=Path)
     vocab.add_argument("records",type=Path,nargs="*")
     vocab.add_argument("--size",type=int)
@@ -180,8 +174,6 @@ def main():
     enc.add_argument("source")
     enc.add_argument("output")
     enc.add_argument("--leaf",type=Path,help="CCC vocabulary, output is packed uint32 IDs")
-    enc.add_argument("--disclosure",choices=("staged","whole"),default="staged",
-                     help="publish support per joint level or for the whole record")
     for action in ("pack","unpack"):
         p = cmd.add_parser(action,help="convert between declared source frames and wire bytes")
         p.add_argument("--leaf",type=Path,help="CCC vocabulary for packed little-endian uint32 IDs")
@@ -197,7 +189,6 @@ def main():
             p.add_argument("output")
             if action=="decode":
                 p.add_argument("--jpeg-preview",action="store_true",help="fresh scan of projected JPEG values")
-                p.add_argument("--spans",action="store_true",help="use the span inverse for older, untagged records")
             beam_options(p)
             p.add_argument("--through",type=int,help="retain all roots through this refinement")
             p.add_argument("--family",action="append",
@@ -245,7 +236,6 @@ def main():
             with args.spans.open(encoding="utf-8") as f:
                 declared = tuple(read_spans(f))
         doc = analyze_file(data,args.kind,spans=declared,**parameters(args))
-        doc = doc._replace(disclosure=args.disclosure)
         encoded = doc.encode()
         summary(doc,encoded)
         ids = ccc.pack(encoded)
@@ -273,9 +263,6 @@ def main():
             doc = doc.select(through=args.through,families=args.family)
         if args.action=="project":
             save(args.output,id_bytes(ccc.encode(doc)))
-        elif args.spans:
-            from src.data.header import restore_spans
-            save(args.output,restore_spans(doc))
         else:
             save(args.output,render(doc,args.jpeg_preview))
         return
@@ -298,10 +285,7 @@ def main():
     if args.keys:
         for e,k in engram_keys(reader):
             print(f"  at {e.stop} serial {k.serial} enclosure {k.enclosure} mixed {k.mixed}")
-    if reader.version==2:
-        print("CL2 archive read with whole support. Re-encoding writes CL3.")
-    else:
-        print("canonical",data==doc.encode().wire)
+    print("canonical",data==doc.encode().wire)
 
 
 if __name__ == "__main__":

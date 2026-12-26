@@ -1,7 +1,0 @@
-name	kind	roots	sections	sites	metaSupportEnd	metadataEnd	supportEnd	bytes	valueBytes	start	streamMetaEnd	streamSupportEnd	streamBytes	sha256
-meter	meter	1	1	4	33	94	99	103	4	0	94	99	103	af58161138fe9fd3b7b8c21b94bde9b72f9704d470488ffd597e494f89f176f2
-reordered	meter	1	1	4	33	94	99	103	4	103	3	8	12	af58161138fe9fd3b7b8c21b94bde9b72f9704d470488ffd597e494f89f176f2
-changed	meter	1	1	4	33	94	99	105	6	115	3	8	14	7fe08724c1b9ec46e427f17bf6246e41b776e61a11a739bf16128c6ea457103e
-updated	meter	1	1	4	29	90	95	99	4	129	23	28	32	a26c434dc37694488ceb1ac03712288cd5d63cbf69cf5abe70c4556297b1bfc6
-silent	meter	1	1	0	33	94	95	95	0	161	23	24	24	8ca8ad3a3677b237f9084e7d4dc3c1ff23143ca7f27bcb7167b0bb7d4fce7c65
-measured	meter	1	1	1	33	96	98	99	1	185	53	55	56	c2a9f1149a0b5c40e97032d0f712d3ee74454d4a522c1d44ac01c8c450a9d06e

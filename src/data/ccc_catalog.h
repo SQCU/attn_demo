@@ -216,9 +216,11 @@ struct Catalog {
             item.set=set;
             item.ordinal=get.number("origin_ordinal",items.size()-start);
             item.name=get("file");
-            View declared=get("source_kind");
-            if (declared.empty()) declared=get("kind");
-            item.source_kind=(kind=="declared" || kind=="-" || kind=="published")?declared:kind;
+            if (kind=="declared" || kind=="-" || kind=="published") {
+                View declared=get("kind");
+                if (declared.empty()) throw std::invalid_argument("missing kind column");
+                item.source_kind=declared;
+            } else item.source_kind=kind;
             item.split_name=get("split");
             item.hash=get("source_sha256");
             item.offset=get.number("physical_offset",offset);

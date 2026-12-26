@@ -6,7 +6,7 @@ namespace enclosure {
 // the input tape, including across publications. Stage cuts are local.
 struct ObservedRecord {
     U start=0,header_end=0,stop=0,known=0,completed=0;
-    bool staged=true,ended=false;
+    bool ended=false;
     std::optional<Parsed> doc;
     std::vector<Support> support;
     std::vector<Stage> stages;
@@ -22,13 +22,11 @@ struct ObservedRecord {
     }
     // Only an explicit projection into the old one-row-per-occupied-site
     // interface expands constant runs. A total read never needs that.
-    Parsed project(U max_rows) const {
+    Parsed project() const {
         if (!intact()) throw invalid_argument("projection requires a bound record");
         auto result=*doc;
         for (U j=0;j<support.size();++j) if (auto v=implicit(j)) {
             auto n=support[j].size;
-            if (n>max_rows) throw std::length_error("implicit row projection exceeds request");
-            max_rows-=n;
             auto& rows=result.body[j];
             rows=std::make_shared<Relation>();
             rows->entries.reserve(n);
@@ -79,7 +77,6 @@ class Detokenizer {
         item.start=effects.origin;
         item.stop=item.start+io.octets;
         item.header_end=head;
-        item.staged=io.staged;
         item.ended=ended;
         item.known=io.known_sections;
         item.completed=io.complete_sections;
@@ -104,7 +101,7 @@ class Detokenizer {
             inherited=false;
             if (term.owner==1 || term.owner==2 || term.owner==3) return;
         }
-        declaration.emplace(std::move(io.fields),&effects.allowance);
+        declaration.emplace(std::move(io.fields));
         if (inherited) try {
             schedule.advance(*declaration);
         } catch (const invalid_argument&) {
@@ -126,21 +123,11 @@ class Detokenizer {
     }
 
 public:
-    static constexpr U default_credit=64ULL<<20;
-    explicit Detokenizer(U declaration_credit=default_credit):effects(declaration_credit) {}
+    Detokenizer()=default;
     Detokenizer(const Detokenizer&)=delete;
     Detokenizer& operator=(const Detokenizer&)=delete;
 
-    // An optional string adapter may suspend immediately before a marked
-    // text leaf. Its decoded bytes re-enter the identical byte cursor.
-    std::optional<U> text_count() const {
-        if (!current || !declaration || View(current->scope)!="value") return {};
-        U j=current->owner;
-        auto& root=declaration->chart.roots[declaration->section(j).root];
-        if (root.family!="text" || root.encoding!="octet" || current->masks[j].unbound) return {};
-        return current->masks[j].size;
-    }
-    U feed(View input,bool stop_at_text=false) {
+    U feed(View input) {
         const U start=result.wire.size(),end=start+input.size();
         U offset=start;
         auto bytes=octet_view(input);
@@ -148,20 +135,10 @@ public:
             if (!current) begin(offset);
             auto& io=*current;
             try {
-                U target=Cursor::none;
-                if (stop_at_text && declaration) {
-                    for (U j=io.complete_sections;j<io.shape.size();++j) {
-                        auto& root=declaration->chart.roots[declaration->section(j).root];
-                        if (root.family=="text" && root.encoding=="octet" && !io.masks[j].unbound) {
-                            target=j;
-                            break;
-                        }
-                    }
-                }
-                io.read_until(bytes.subspan(offset-start),target);
+                io.read(bytes.subspan(offset-start));
                 offset=effects.origin+io.octets;
                 if (!io.ready()) {
-                    if (offset==end || text_count()) break;
+                    if (offset==end) break;
                     continue;
                 }
                 if (io.closed) {
@@ -179,9 +156,6 @@ public:
             } catch (Unenclose) {
                 offset=effects.origin+io.octets;
                 fall(nullptr);
-            } catch (ReadEffects::Exhausted) {
-                offset=effects.origin+io.octets;
-                fall("declaration extent");
             } catch (const invalid_argument&) {
                 offset=effects.origin+io.octets;
                 fall("declaration");

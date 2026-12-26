@@ -1,7 +1,0 @@
-address motion Haar(y,x)=(0,0) channel 0 bin 2 real value 7034062 scale 128
-IDs 1024 264 513 270 382 256 513 270 368 257 256 513 273 256 512 514 1007 775 851 791 941 851 781 768 512 span 16 23
-same description True total 24 body 10
-grid 72 144 coincident True
-real trajectory only 143 motion components after requantization unrounded error 2.7284841053187847e-12
-reanalyzed Counter({'MDomain': 70287360, 'IDomain': 491520, 'body': 1180, 'MIDs': 1166, 'MValues': 1162, 'MSites': 286, 'scale': 128, 'IIDs': 13, 'IValues': 9, 'ISites': 2}) IDs 1194 same RGB True
-different pixels at integer instants 0 at intermediate instants 3571712

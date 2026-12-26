@@ -1,9 +1,0 @@
-section	start	stop	site	value	IDs	address
-0	253	256	0	133	782 775 891	JPEG component 0 block(y,x)=(0, 0) DCT(v,u)=(0, 0)
-0	23173	23176	7679	208	783 776 913	JPEG component 2 block(y,x)=(39, 63) DCT(v,u)=(0, 0)
-1	23177	23182	56	152	1007 773 778 776 801	JPEG component 0 block(y,x)=(6, 4) DCT(v,u)=(0, 1)
-1	30112	30115	22661	13	783 771 771	JPEG component 2 block(y,x)=(32, 19) DCT(v,u)=(1, 1)
-2	30117	30122	56	-106	1007 773 778 775 838	JPEG component 0 block(y,x)=(6, 4) DCT(v,u)=(0, 2)
-2	46484	46487	91777	1	994 772 781	JPEG component 2 block(y,x)=(32, 17) DCT(v,u)=(3, 3)
-3	46489	46492	56	6	1003 773 778	JPEG component 0 block(y,x)=(6, 4) DCT(v,u)=(0, 4)
-3	66043	66044	367044	-1	815	JPEG component 2 block(y,x)=(24, 26) DCT(v,u)=(7, 7)

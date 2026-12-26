@@ -1,3 +1,0 @@
-source	views	orderedPairs	meetErrors	joinErrors	sharedSites	semanticErrors	enclosureErrors	suffixChanges	sameSuffixAfterDivergence
-readings	64	4096	0	0	4096	0	0	3456	512
-measured-zeros	64	4096	0	0	4096	0	0	3296	672

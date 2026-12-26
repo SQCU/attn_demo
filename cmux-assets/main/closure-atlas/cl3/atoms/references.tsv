@@ -1,8 +1,0 @@
-decoder	version	sourceSHA256	file	switch	output	width	height	rgbSHA256
-OpenJPEG	2.5.4	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	frame.jp2	order=0,layers=1,mct=0,decompositions=5,transform=1,reduce=5	jp2-0.png	16	10	6f784f11174f2595913d4c1a185833346c72b3748d4768561cc893b5d55402b2
-OpenJPEG	2.5.4	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	frame.jp2	order=0,layers=1,mct=0,decompositions=5,transform=1,reduce=4	jp2-1.png	32	20	cc49e16ab2a1fff92fac8a80b73dc297521a7a32c9dc54e09d0a7b114a31ee68
-OpenJPEG	2.5.4	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	frame.jp2	order=0,layers=1,mct=0,decompositions=5,transform=1,reduce=3	jp2-2.png	64	40	0b7b8d1a568483a6b95336dabef9152a4088be8f7f42b9cf32774456490744ce
-OpenJPEG	2.5.4	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	frame.jp2	order=0,layers=1,mct=0,decompositions=5,transform=1,reduce=2	jp2-3.png	128	80	9fcfae76c2509b629c1e9605c3111f10bf5cf4846c273085c9c2def59e12ea8f
-OpenJPEG	2.5.4	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	frame.jp2	order=0,layers=1,mct=0,decompositions=5,transform=1,reduce=1	jp2-4.png	256	160	e8e0a80fee089ba962ee1139edc8b435b66f8ba4598d8e4b8172e93cdab5f218
-OpenJPEG	2.5.4	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	frame.jp2	order=0,layers=1,mct=0,decompositions=5,transform=1,reduce=0	jp2-5.png	512	320	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00
-libjpeg-turbo	3.1.4.1	e3085d0ec61efaae8b83d3914f15e6a9c39c56ce6ea42275c1c62e236eb0eb00	progressive.jpg	prefix=2094,Ss=0,Se=0,Ah=0,Al=1,sampling=2x2,1x1,1x1	dc-only.png	512	320	d2e360ea33a92f1682c66b3c0bea22cbfa78ece425e30cb239b2d7fe067c2ffa

@@ -1,6 +1,0 @@
-address M 0 time 0 bin 2 y 0 x 0 channel 0 real value 14068123 scale 256
-IDs 1024 488 513 270 382 256 513 270 368 257 256 513 273 256 512 522 872 792 941 851 807 768 512 span 16 21
-same description True total 22 body 8
-grid 72 144 coincident True
-reanalyzed Counter({'MDomain': 70287360, 'IDomain': 491520, 'body': 453, 'MIDs': 440, 'MValues': 424, 'scale': 256, 'MSites': 94, 'IIDs': 12, 'IValues': 8, 'ISites': 2}) IDs 467 same RGB True
-different pixels at integer instants 0 at intermediate instants 5079040

@@ -1,3 +1,0 @@
-machine	kind	role	plan	extent	depth	trial	window	host	peer	chunks	bytes	pages	io_wait_ns	submit_ns	credit_ns	receive_ns	wall_ns	cpu_ns	first_ns	last_ns
-m6v5	video	send	continuous-8x1@8	2	6	0	0	2071867788	423653884	739	2525840640	616979	6758905	6103565	11161044690	0	11192487500	701514000	0	0
-m6v3	video	receive	continuous-8x1@8	2	6	0	0	423653884	2071867788	739	2525840640	616979	0	0	0	354890546	11504439000	77880536000	2739417	11192804292

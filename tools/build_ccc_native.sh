@@ -30,8 +30,6 @@ link_reader() {
 if [ "${2:-}" = --laws ] || [ "${3:-}" = --laws ]; then
     link_reader ccc_codec
     link_reader ccc_laws -ffp-contract=off
-    link_reader ccc_storage -ffp-contract=off
-    link_reader ccc_retie -ffp-contract=off
     exit 0
 fi
 if [ "${2:-}" = --fabric ] || [ "${3:-}" = --fabric ]; then

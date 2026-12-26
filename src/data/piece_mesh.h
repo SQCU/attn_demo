@@ -103,8 +103,8 @@ struct Mesh {
     Mesh(const Pieces& p,Bytes library,size_t m) : model(p),scan_rows(m) {
         @autoreleasepool {
             const auto& machine=p.frontier();
-            if (machine.uncached || p.size()>UINT16_MAX)
-                throw invalid_argument("whole-ID AIR needs a closed table and 16-bit IDs");
+            if (p.size()>UINT16_MAX)
+                throw invalid_argument("whole-ID AIR needs 16-bit IDs");
             device=MTLCreateSystemDefaultDevice();
             queue=[device newMTL4CommandQueue];
             if (!queue) throw std::runtime_error("cannot make GPU queue");
@@ -189,7 +189,7 @@ struct Mesh {
         const auto& machine=model.frontier();
         size_t viable=0,different=0,masked=0,overrides=0;
         for (Id r=0;r<state_count;++r) for (Id k=0;k<model.size();++k) {
-            auto pos=LastMachine::Position{r,{}};
+            auto pos=LastMachine::Position{r};
             bool ok=machine.take(pos,model.word(k))==k;
             size_t i=r*rows.stride+k;
             viable+=ok;

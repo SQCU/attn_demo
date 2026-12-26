@@ -1,4 +1,0 @@
-machine	phase	trial	window	chunks	bytes	wall_ns	cpu_ns
-m6v3	load	-1	-1	1024	1667030624	53598000	244205000
-m6v3	copy	0	0	1024	1667030624	66029337	na
-m6v3	copy	1	0	1024	1667030624	63947218	na

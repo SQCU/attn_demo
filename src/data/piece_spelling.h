@@ -4,25 +4,18 @@
 struct SegmentJob {
     Bytes input;
     size_t offset=0,owner=enclosure::Cursor::none;
-    bool controls, marked;
+    bool controls;
     vector<Id> ids;
     Trace trace;
     const vector<Id>* width=nullptr;
-    SegmentJob(Bytes s,bool literal,bool text) : input(s),controls(literal),marked(text) {}
+    SegmentJob(Bytes s,bool literal) : input(s),controls(literal) {}
     size_t size() const {return controls ? input.size() : width ? trace.count : ids.size();}
-    void encode(const Pieces& model,bool caps) {
+    void encode(const Pieces& model) {
         if (controls) return;
         if (model.longest_last()) {
             width=&model.widths();
             trace=model.trace(input);
-        } else if (marked) {
-#ifdef CCC_LAND
-            ids=model.encode(land::mark(input,caps),true);
-#else
-            throw invalid_argument("marked field needs the Land adapter");
-#endif
-        }
-        else ids=model.encode(input);
+        } else ids=model.encode(input);
     }
     template<class Word> void write(char* out) const {
         char* p=out+offset;
@@ -71,15 +64,15 @@ struct Spelling {
     size_t lanes=1;
 
     void divide(const Pieces& p, const enclosure::Session& record,
-                const vector<size_t>& text, size_t workers, size_t first,Bytes wire) {
+                size_t workers, size_t first, Bytes wire) {
         if (!record.ready() || first>record.octets)
             throw invalid_argument("need the complete publication bytes");
         const size_t tile=grain(record.octets,workers);
         if (tile<record.octets) lanes=concurrency(workers);
-        auto cut=[&](Bytes s,bool control,bool marked=false) {
+        auto cut=[&](Bytes s,bool control) {
             if (s.empty()) return;
             size_t at=0;
-            if ((control || (p.splittable() && !marked)) && s.size()>tile) {
+            if ((control || p.splittable()) && s.size()>tile) {
                 for (size_t b=tile; b<s.size(); b+=tile) {
                     size_t j=b;
                     if (!control) {
@@ -87,11 +80,11 @@ struct Spelling {
                         while (j<stop && p.crossed(s,j)) ++j;
                         if (j==stop) continue;
                     }
-                    jobs.emplace_back(s.substr(at,j-at),control,marked);
+                    jobs.emplace_back(s.substr(at,j-at),control);
                     at=j;
                 }
             }
-            jobs.emplace_back(s.substr(at),control,marked);
+            jobs.emplace_back(s.substr(at),control);
         };
         record.fragments(wire,[&](size_t j,size_t a,Bytes bytes) {
             if (j==enclosure::Cursor::none)
@@ -99,7 +92,7 @@ struct Spelling {
             else {
                 if (first>a) throw invalid_argument("prefix includes a body value");
                 const auto first_job=jobs.size();
-                cut(bytes,false,std::binary_search(text.begin(),text.end(),j));
+                cut(bytes,false);
                 for (size_t k=first_job;k<jobs.size();++k) jobs[k].owner=j;
             }
         });
@@ -112,9 +105,9 @@ struct Spelling {
         }
     }
     template<class Word> void prepare(const Pieces& p,const enclosure::Session& record,
-                 const vector<size_t>& text,bool caps,size_t workers,size_t first,Bytes wire) {
-        divide(p,record,text,workers,first,wire);
-        distribute(jobs.size(),lanes,[&](size_t j){ jobs[j].encode(p,caps); });
+                 size_t workers,size_t first,Bytes wire) {
+        divide(p,record,workers,first,wire);
+        distribute(jobs.size(),lanes,[&](size_t j){ jobs[j].encode(p); });
         place<Word>();
     }
 };

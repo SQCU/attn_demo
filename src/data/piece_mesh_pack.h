@@ -47,7 +47,7 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
     std::lock_guard guard(x.work);
     x.packing={};
     Spelling work;
-    work.divide(x.model,record,{},workers,first,record.wire);
+    work.divide(x.model,record,workers,first,record.wire);
     vector<TileRange> tiles(work.jobs.size());
     // At most 8 MiB of source per queue. Larger records keep the remaining
     // domains on their native CPU lanes, without another command fence.
@@ -105,7 +105,7 @@ inline py::bytes mesh_pack(Mesh& x,const enclosure::Session& record,size_t worke
         // The CPU can make progress without any GPU result or prefix sum.
         try {
             distribute(work.jobs.size(),work.lanes,[&](size_t j) {
-                work.jobs[j].encode(x.model,false);
+                work.jobs[j].encode(x.model);
             });
         } catch (...) {
             if (cmd) completed(cmd);

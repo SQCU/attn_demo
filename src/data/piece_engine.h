@@ -23,9 +23,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#ifdef CCC_LAND
-#include "land_markers.h"
-#endif
 #include "enclosure_fields.h"
 #if defined(__APPLE__)
 #include <dispatch/dispatch.h>
@@ -177,7 +174,6 @@ class Pieces {
     vector<std::array<uint8_t,16>> short_words;
     std::array<uint8_t,384> extras{};
 #endif
-    vector<uint8_t> numeric;
     bool integral_ties = true;
     std::array<uint64_t,1024> interior{};
     mutable std::once_flag built;
@@ -198,8 +194,6 @@ public:
         for (const auto& s : words) {
             if (s.size()>=none) throw invalid_argument("piece length outside CCV1");
             length.push_back(s.size());
-            numeric.push_back(std::all_of(s.begin(),s.end(),
-                [](uint8_t x){return x>='0' && x<='9';}));
             for (size_t j=1; j<s.size(); ++j) {
                 auto b=uint8_t(s[j]);
                 interior[uint8_t(s[j-1])*4+(b>>6)]|=uint64_t(1)<<(b&63);
@@ -227,9 +221,9 @@ public:
     ActionStore& actions() const;
 
     // Sealed strings have both endpoints. The same recurrence visits ends
-    // for PathPiece-L and starts for MinGram and Land. The online compiler
+    // for PathPiece-L and starts for MinGram. The online compiler
     // can therefore stay cold until the first request for live actions.
-    template<bool reverse, bool scored, bool digit_ties, bool sparse=false,
+    template<bool reverse, bool scored, bool sparse=false,
              class Observer=std::nullptr_t>
     auto path(Bytes s,Observer observe=nullptr) const {
         const size_t n=s.size(), slots=std::bit_ceil(std::min(n,trie.limit)+1);
@@ -272,13 +266,9 @@ public:
                     observe(b,selected,best,k,candidate);
                 }
                 if (c.count>best.count) continue;
-                if constexpr (scored) c.score+=scores[k];
-                // ctok visits longest first and replaces a tied all-digit
-                // winner with the next shorter candidate. We visit shortest
-                // first. Ignore a longer digit string on such a tie.
-                if (c.count==best.count) {
-                    if constexpr (scored) if (c.score<best.score) continue;
-                    if constexpr (digit_ties) if (c.score==best.score && numeric[k]) continue;
+                if constexpr (scored) {
+                    c.score+=scores[k];
+                    if (c.count==best.count && c.score<best.score) continue;
                 }
                 best=c;
                 selected=k;
@@ -310,18 +300,18 @@ public:
     const vector<Id>& widths() const {return length;}
     bool sparse_matches(Bytes s) const {return trie.sparse_trace(s);}
     Trace trace(Bytes s) const {
-        return trie.sparse_trace(s) ? path<true,false,false,true>(s) : path<true,false,false>(s);
+        return trie.sparse_trace(s) ? path<true,false,true>(s) : path<true,false>(s);
     }
     size_t size() const {return words.size();}
-    vector<Id> encode(Bytes s, bool digit_ties=false) const {
+    vector<Id> encode(Bytes s) const {
         if (last) {
             auto links=trace(s);
             vector<Id> out(links.count);
             links.visit<false>(reinterpret_cast<char*>(out.data()),s,length);
             return out;
         }
-        if (integral_ties) return digit_ties ? path<false,false,true>(s) : path<false,false,false>(s);
-        return digit_ties ? path<false,true,true>(s) : path<false,true,false>(s);
+        if (integral_ties) return path<false,false>(s);
+        return path<false,true>(s);
     }
 
     Bytes word(Id i) const {return words.at(i);}

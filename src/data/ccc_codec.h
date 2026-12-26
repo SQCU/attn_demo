@@ -44,8 +44,8 @@ public:
     Words flat(View raw) const;
     Bytes expand(Ids ids) const;
     // Consume the acquisition product, including the header it declares.
-    void write(Parsed doc,Output out,bool staged=true,const Fields& prior={}) const;
-    Tape encode(Parsed doc,Accounting* account=nullptr,bool staged=true,const Fields& prior={}) const;
+    void write(Parsed doc,Output out,const Fields& prior={}) const;
+    Tape encode(Parsed doc,Accounting* account=nullptr,const Fields& prior={}) const;
     Tape close(bool first) const;
     Parsed decode(Ids ids) const;
 };

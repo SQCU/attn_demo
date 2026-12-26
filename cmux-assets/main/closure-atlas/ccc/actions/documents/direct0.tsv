@@ -1,3 +1,0 @@
-machine	kind	role	plan	extent	depth	trial	host	peer	chunks	bytes	pages	io_wait_ns	submit_ns	credit_ns	receive_ns	wall_ns	cpu_ns	first_ns	last_ns
-m6v3	text	send	transport	4	8	0	423653884	2071867788	266	1381832842	337496	887208	1532628	330467639	0	335429459	401299000	0	0
-m6v5	text	receive	transport	4	8	0	2071867788	423653884	266	1381832842	337496	0	0	0	384454992	386158666	386122000	57545000	386157666

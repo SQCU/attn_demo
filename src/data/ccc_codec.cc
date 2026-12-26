@@ -72,15 +72,14 @@ Tape Codec::close(bool first) const {
     result.mark(result.ids.size(),0);
     return result;
 }
-void Codec::write(Parsed doc,Output out,bool staged,const Fields& prior) const {
+void Codec::write(Parsed doc,Output out,const Fields& prior) const {
     Session io(true,true);
     io.base=prior;
-    io.staged=staged;
     doc.encode(io);
     auto* obs=out.receipt;
     if (obs) obs->canonical=clock_ns();
     Spelling jobs;
-    jobs.prepare<Word>(*model->pieces,io,{},false,1,0,io.wire);
+    jobs.prepare<Word>(*model->pieces,io,1,0,io.wire);
     auto& tape=out.tape;
     auto [controls,motion]=place(jobs,io,doc,tape,out.whole);
     const U length=jobs.total/sizeof(Word);
@@ -99,9 +98,9 @@ void Codec::write(Parsed doc,Output out,bool staged,const Fields& prior) const {
     });
     if (out.account) count_layers(doc,io,jobs,controls,*out.account);
 }
-Tape Codec::encode(Parsed doc,Accounting* account,bool staged,const Fields& prior) const {
+Tape Codec::encode(Parsed doc,Accounting* account,const Fields& prior) const {
     Tape tape;
-    write(std::move(doc),{tape,account},staged,prior);
+    write(std::move(doc),{tape,account},prior);
     return tape;
 }
 Parsed Codec::decode(Ids ids) const {
@@ -128,7 +127,6 @@ Receiver::Receiver(const Codec& model,Fields previous,bool can_close)
     io.run(io.envelope(prior.empty(),can_close));
 }
 void Receiver::start_body() {
-    if (io.version!=3) throw std::invalid_argument("expected CL3");
     doc.emplace(std::move(io.fields));
     io.shape=doc->schedule();
     io.run(io.body());
@@ -146,7 +144,7 @@ void Receiver::advance(View bytes) {
         rest=rest.subspan(io.read(rest));
         if (!io.ready()) return;
         if (io.closed) {
-            if (io.version!=3 || !rest.empty()) throw std::invalid_argument("invalid stream close");
+            if (!rest.empty()) throw std::invalid_argument("invalid stream close");
             return;
         }
         start_body();
@@ -194,7 +192,7 @@ bool Receiver::at_layer() const {
     return !released && n && io.stages[n-1][4]==io.octets;
 }
 Parsed Receiver::view() const {
-    if (!at_layer() || (!io.staged && !done())) throw std::invalid_argument("cut inside a layer");
+    if (!at_layer()) throw std::invalid_argument("cut inside a layer");
     auto projection=*doc;
     auto stop=io.stages[layers()-1][1];
     projection.body.assign(io.rows.begin(),io.rows.begin()+stop);
@@ -202,7 +200,7 @@ Parsed Receiver::view() const {
     // A byte prefix can have several ID spellings. A submitted cut must
     // agree with the actual canonical spelling up to this very layer.
     Accounting a;
-    auto proof=codec.encode(projection,&a,io.staged,prior);
+    auto proof=codec.encode(projection,&a,prior);
     auto end=a.layers.at(layers()-1).end;
     if (end!=history.size() || end>proof.ids.size() ||
         !std::equal(history.begin(),history.end(),proof.ids.begin()))
@@ -215,7 +213,7 @@ Parsed Receiver::finish(Accounting* account,Tape* canonical) {
     doc->body=std::move(io.rows);
     // Compare all controls and all IDs, including the tie-breaking choice.
     // Never substitute the canonical IDs for the sampled sequence.
-    auto proof=codec.encode(*doc,account,io.staged,prior);
+    auto proof=codec.encode(*doc,account,prior);
     if (proof.ids!=history) throw std::invalid_argument("noncanonical CCC spelling");
     if (canonical) *canonical=std::move(proof);
     return std::move(*doc);

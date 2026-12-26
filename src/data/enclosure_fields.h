@@ -116,7 +116,7 @@ struct Session : Cursor {
   std::vector<Support> edits;
   std::array<U,5> header_counts{}; // fields, changed, octets, edits, resized
   U meta_end = 0, known_sections = 0, complete_sections = 0, trace_limit = 0;
-  bool staged = true, closed = false, collect_values = true, trace_last = false;
+  bool closed = false, collect_values = true, trace_last = false;
   std::vector<std::tuple<U,U,U,U,I,U>> trace;
 
   // All committed value intervals, including zero-byte entailed values.
@@ -161,22 +161,20 @@ struct Session : Cursor {
   // agree on no source-specific tables or defaults.
   Flow envelope(bool first, bool can_close) {
     if (first) {
-      for (auto b : std::array<uint8_t,2>{'C','L'})
+      for (auto b : std::array<uint8_t,3>{'C','L',3})
         co_await byte(b,"signature",{b,b},octets);
-      version = co_await byte(3,"signature",{2,3},octets);
     }
-    const U tag = co_await byte(closed ? 0 : staged ? 2 : 1,"publication",
-                                {U(!can_close),version-1});
+    const U tag = co_await byte(closed ? 0 : 2,"publication",{can_close ? U(0) : U(2),2});
+    if (tag == 1) {
+      if (!effects) throw invalid_argument("unsupported publication tag");
+      effects->terms.push_back({scope,"publication",owner,anchor,
+          effects->origin+effects->begin,effects->origin+octets});
+      throw Unenclose{effects->terms.size()-1};
+    }
     closed = !tag;
-    staged = tag==2;
     if (closed) co_return;
     within("header");
     const U count = co_await number(fields.size(),"count",{4,UINT64_MAX});
-    if (effects) {
-      effects->allowance.take(count,2*sizeof(Meta)+sizeof(Support)+sizeof(Rows));
-      for (const auto& f:base)
-        if (auto p=std::get_if<Bytes>(&f)) effects->allowance.take(p->size());
-    }
     if (!writing) fields = base;
     fields.resize(count);
     base.resize(count);
@@ -224,7 +222,6 @@ struct Session : Cursor {
           } else {
             if (!prior) value=Bytes{};
             auto& current=std::get<Bytes>(value);
-            if (effects && n>current.size()) effects->allowance.take(n-current.size());
             current.resize(n);
           }
         }
@@ -295,7 +292,7 @@ struct Session : Cursor {
     within("sites",j);
     if (writing) {
       const auto& entries=rows[j]->entries;
-      if (retain && !trace_limit && version==3 && (entries.size()>=64 || entries.octets())) {
+      if (retain && !trace_limit && (entries.size()>=64 || entries.octets())) {
         mask.size=co_await number(entries.size(),"count",{lower,extent});
         if (prepared && prepared->columns[j].tags) {
           prepared->ready();
@@ -324,7 +321,7 @@ struct Session : Cursor {
   Flow placement(U first,U stop,PreparedBody* prepared) {
     // A publicly named single section can signal absence with its own
     // count. Only an already occupied parent entails a positive count.
-    if (staged && stop-first==1) {
+    if (stop-first==1) {
       co_await sites(first,0,prepared);
       co_return;
     }
@@ -556,12 +553,10 @@ struct Session : Cursor {
       }
     }
     mask.expose();
-    if (!writing && collect_values) {
-      // One input byte per occupied octet, irrespective of the declared
+    if (!writing && collect_values && (encoding==2 || last)) {
+      // One input byte per occupied value, irrespective of the declared
       // ambient extent. A partial fragment need not fund future arrivals.
-      const U limit=encoding==2 || alphabet.size()>(encoding==0 ? 1u : 0u)
-                     ? available : 65536;
-      list.reserve(std::min<U>(masks[j].size,limit));
+      list.reserve(std::min<U>(masks[j].size,available));
     }
     // No intervening observer needs the three-byte history until a trace,
     // a nonterminal digit or a pause. Accumulate only contiguous terminals
@@ -632,7 +627,7 @@ struct Session : Cursor {
     U first=0;
     do {
       U stop=shape.size();
-      if (staged && first<stop) {
+      if (first<stop) {
         stop=first+1;
         while (stop<shape.size() && std::get<4>(shape[stop])==std::get<4>(shape[first])) ++stop;
       }

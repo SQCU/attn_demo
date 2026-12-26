@@ -1,1 +1,0 @@
-machine	kind	method	plan	expand	trial	start	stop	observed	sample_ms	state_ticks	gpu_on_pct	amcc_residency	amcc_lower_gbs	amcc_upper_gbs	rd_residency	rd_lower_gbs	rd_upper_gbs	wr_residency	wr_lower_gbs	wr_upper_gbs	agx_residency	agx_lower_gbs	agx_upper_gbs	grd_residency	grd_lower_gbs	grd_upper_gbs	gwr_residency	gwr_lower_gbs	gwr_upper_gbs

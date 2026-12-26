@@ -196,7 +196,6 @@ struct Shell {
 // below this boundary takes a source format, example, token count or chart.
 struct HeaderInput {
     View rest;
-    ReadEffects::Allowance* credit=nullptr;
     View take(U n) {
         if (n>rest.size()) throw invalid_argument("incomplete declaration");
         auto result=rest.substr(0,n);
@@ -224,7 +223,6 @@ struct HeaderInput {
     Index numbers() {
         Index result;
         U n=number();
-        if (credit) credit->take(n,sizeof(U));
         for (;n;--n) result.push_back(number());
         return result;
     }
@@ -264,7 +262,6 @@ struct HeaderInput {
             if (mask&32) {
                 p.components.clear();
                 U n=number();
-                if (credit) credit->take(n,sizeof(Bytes));
                 for (;n;--n) p.components.push_back(string());
             }
             if (mask&64) p.temporal=number();
@@ -272,16 +269,6 @@ struct HeaderInput {
             if (!p.channels || p.axes.empty() || p.temporal>p.axes.size() || p.components.empty() ||
                 p.channels>UINT64_MAX/p.components.size())
                 throw invalid_argument("invalid product arity");
-            if (credit) {
-                // A single mask may repeat a large inherited product.
-                credit->take(sizeof(Product)+sizeof(Index)+p.family.size()+p.encoding.size());
-                credit->take(p.parents.size(),sizeof(U));
-                for (auto& s:p.components) credit->take(sizeof(Bytes)+s.size());
-                for (auto& a:p.axes) {
-                    credit->take(sizeof(Axis)+a.name.size()+a.law.size());
-                    credit->take(a.ends.size()+a.links.size(),sizeof(U));
-                }
-            }
             out.push_back(p);
         }
         finish();
@@ -295,7 +282,7 @@ struct Declaration {
     std::vector<Index> slots;
     Shape shape;
     Bytes field;
-    explicit Declaration(std::vector<Product> products,ReadEffects::Allowance* credit=nullptr)
+    explicit Declaration(std::vector<Product> products)
         :roots(std::move(products)),slots(roots.size()) {
         varint(field,roots.size());
         auto offset=field.size();
@@ -314,16 +301,9 @@ struct Declaration {
                 first.push_back(a.first);
                 limit=std::max<U>(limit,a.ends.size());
             }
-            if (credit) {
-                U per=sizeof(Shell)+2*sizeof(Shape::value_type)+sizeof(Support)+sizeof(Relation)
-                    +sizeof(Rows)+sizeof(Stage)+sizeof(Boundary)+5*sizeof(U)*p.axes.size();
-                for (auto& a:p.axes) per+=a.name.size()+a.law.size();
-                for (auto& s:p.components) per+=s.size()+sizeof(U);
-                credit->take(limit,per+p.family.size()+p.encoding.size());
-                if (p.scalar()!=2 && (p.positive>INT64_MAX || p.negative>U(INT64_MAX)+1 ||
-                    (!p.scalar() && !p.positive && !p.negative)))
-                    throw invalid_argument("unrepresentable value alphabet");
-            }
+            if (p.scalar()!=2 && (p.positive>INT64_MAX || p.negative>U(INT64_MAX)+1 ||
+                (!p.scalar() && !p.positive && !p.negative)))
+                throw invalid_argument("unrepresentable value alphabet");
             Index previous=first;
             for (U d=0;d<limit;++d) {
                 end.clear();
@@ -379,8 +359,8 @@ struct Parsed {
         part.body.assign(body.begin()+lo,body.begin()+hi);
         return part;
     }
-    explicit Parsed(Fields header,ReadEffects::Allowance* credit=nullptr)
-        :chart(HeaderInput{std::get<Bytes>(header.at(1)),credit}.products(),credit),fields(std::move(header)) {
+    explicit Parsed(Fields header)
+        :chart(HeaderInput{std::get<Bytes>(header.at(1))}.products()),fields(std::move(header)) {
         if (chart.field!=field(1)) throw invalid_argument("redundant product edit");
         HeaderInput count{field(2)};
         layout_size=count.number();

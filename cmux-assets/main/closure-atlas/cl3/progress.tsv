@@ -1,7 +1,0 @@
-name	version	mode	offset	section	choices	lead	rejected	changedOnReject	replayErrors
-implicit	2	whole	75	0	01	80	1	0	0
-implicit	3	whole	75	1	01 02	80	1	0	0
-implicit	3	staged	74	0	00 01	80	1	0	0
-shuffled	2	whole	85	0	01	80	1	0	0
-shuffled	3	whole	85	1	01 02	80	1	0	0
-shuffled	3	staged	84	0	00 01	80	1	0	0

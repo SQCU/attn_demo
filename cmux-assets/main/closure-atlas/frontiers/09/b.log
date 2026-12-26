@@ -1,5 +1,0 @@
-layout Video(frames=144, height=320, width=512, lanes=3, hz=50, denominator=1, audio_frames=138240) PCM(frames=138240, channels=2, bits=16, rate=48000)
-video b frames=144 releases=1 ids=133228162 wire=104467466 header=27 closed=True canonical=True
-tokens 5f318f8abe6d70ec5795110a0a234c321c2d5651094887f35f5858cbdca4a401 replay 5f318f8abe6d70ec5795110a0a234c321c2d5651094887f35f5858cbdca4a401
-rgb 4ddecdc8882af9c900589bce727f14c5303007bc53c84544c0b0917a366c217e pcm 09bd2c7ff9ff53aaa711adfe9f8c7f7199ce500f9c26350fbfd6f00c5a377d47
-elapsed 7.589

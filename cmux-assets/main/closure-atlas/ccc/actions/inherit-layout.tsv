@@ -1,3 +1,0 @@
-group	compiler_ns	prepare_ns	ane_rows	ane_setup_ns	gpu_compile_ns	mask_bytes	next_bytes	simd	states	stride	threadgroup_limit	comparisons	canonical	destination_changes	mask_changes	id_overrides	byte_overrides	byte_lut_bytes
-01	6307084	10335500	0	0	1135583	653952	10463232	32	5109	1024	32768	5231616	5190372	0	0	216737	42057	542864
-01	6307084	43373250	256	41177125	1136791	653952	10463232	32	5109	1024	32768	5231616	5190372	0	0	216737	42057	542864

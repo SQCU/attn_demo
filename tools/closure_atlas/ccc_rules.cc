@@ -35,7 +35,7 @@ struct Ledger {
              <<hex(pieces.word(candidate))<<'\t'<<b.count<<'\t'<<b.score;
             witness[r]=std::move(f).str();
         };
-        auto chosen=pieces.path<false,true,false>(x,compare);
+        auto chosen=pieces.path<false,true>(x,compare);
         for (auto k:chosen) {
             auto word=pieces.word(k);
             if (!x.starts_with(word)) throw std::invalid_argument("inconsistent expansion");

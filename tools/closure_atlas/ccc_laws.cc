@@ -3,13 +3,35 @@
 // inverse which receives a member, an address table or a source hint.
 #include "ccc_files.h"
 #include "ccc_tokenizer.h"
-#include <random>
 #include "ccc_releases.h"
 #include "ccc_neighborhood.h"
 #include "enclosure_restore.h"
-#include "ccc_observations.h"
+#include "piece_engine.h"
+#include <filesystem>
+#include <fstream>
+#include <iostream>
 
 namespace observations {
+namespace fs = std::filesystem;
+using std::string;
+using enclosure::Session;
+using enclosure::Shape;
+using enclosure::U;
+constexpr U gap = enclosure::Cursor::none;
+
+struct Table {
+    std::ofstream file;
+    Table(const fs::path& path, const char* fields):file(path) {
+        file.exceptions(std::ios::failbit | std::ios::badbit);
+        file<<fields<<'\n';
+    }
+    template<class T,class... Ts> void operator()(const T& head,const Ts&... tail) {
+        file<<head;
+        ((file<<'\t'<<tail),...);
+        file<<'\n';
+    }
+};
+
 using ccc::Codec;
 using ccc::Receiver;
 using ccc::Ids;
@@ -217,7 +239,7 @@ struct Claim {
             q.tape={};
             phase="byte inverse";
             auto read=enclosure::detokenize(expanded);
-            auto decoded=read.records.at(0).project(UINT64_MAX);
+            auto decoded=read.records.at(0).project();
             facts+=different_facts(source,decoded);
             observed.compare(input,enclosure::restore_source(decoded));
         }
@@ -284,97 +306,11 @@ void survey(const Codec& codec,const ccc::files::Ranges& panel,const fs::path& o
                               population,files,sparse,causal);
     }
 }
-// > "I’m changing the byte reader in attn_demo. It reads CCC bytes and returns the data and the closure information it can establish."
-// > define the tokenize function and detokenize funciton in the same header. call them tokenize nad detokenize. write a simple e2e tester which puts random bytes into tokenize then detokenizes them. random bytes must autoencode through ccc tokenizer.
-// > e2e test generating random bites, slicing them at the middle, adding or deleting a 0-16 number of random bytes, concatenating, then detokenizing. we expect partial matching instead of 0% matching of bytes in -> corrupting ccc bytes -> bytes out.
-void random_bytes(const fs::path& dir,U docs,U n,U seed,U workers) {
-    using namespace enclosure;
-    fs::create_directories(dir);
-    struct Counts {
-        U documents=0,source=0,output=0,exact=0,partial=0,same=0,prefix=0,suffix=0,aligned=0,missing=0;
-        void measure(View src,View dst,I shift) {
-            ++documents;
-            source+=src.size();
-            output+=dst.size();
-            exact+=src==dst;
-            U a=0,b=0,n=std::min(src.size(),dst.size());
-            while (a<n && src[a]==dst[a]) ++a;
-            while (a+b<n && src[src.size()-1-b]==dst[dst.size()-1-b]) ++b;
-            prefix+=a;
-            suffix+=b;
-            partial+=src!=dst && a+b>0;
-            for (U i=0;i<n;++i) same+=src[i]==dst[i];
-            // Fixed comparison in the two halves of the original source.
-            // Only the scorer has the sign and size of the edit.
-            for (U i=0;i<src.size();++i) {
-                I j=I(i)+(i>=src.size()/2?shift:0);
-                aligned+=j>=0 && U(j)<dst.size() && src[i]==dst[j];
-            }
-        }
-    };
-    vector<array<Counts,35>> totals(docs);
-    auto save=[&](string name,View bytes) {
-        std::ofstream file(dir/name,std::ios::binary);
-        file.exceptions(std::ios::failbit|std::ios::badbit);
-        file.write(bytes.data(),bytes.size());
-    };
-    ccc::files::visit(workers,docs,[&](U i) {
-        std::mt19937_64 rng(seed+i);
-        auto draw=[&](U length) {
-            string s(length,0);
-            for (char& byte:s) byte=char(rng()&255);
-            return s;
-        };
-        auto source=draw(n);
-        auto wire=tokenize(source);
-        U middle=wire.size()/2;
-        if (!i) {save("original.bin",source);save("clean.ccc",wire);}
-        for (U j=0;j<35;++j) {
-            bool add=j && j<=17;
-            U k=j?(j-1)%17:0;
-            auto edited=wire;
-            if (add) edited.insert(middle,draw(k));
-            else if (j) edited.erase(middle,k);
-            auto bytes=outer_bytes(detokenize(edited));
-            auto& c=totals[i][j];
-            c.missing+=!bytes;
-            View result=bytes?View(bytes->bytes):View{};
-            c.measure(source,result,I(edited.size())-I(wire.size()));
-            if (!i && (!j || k==16)) {
-                string name=!j?"clean":add?"insert16":"delete16";
-                if (j) save(name+".ccc",edited);
-                save(name+".bin",result);
-            }
-        }
-    });
-    Table report(dir/"random-bytes.tsv","edit\tlength\tseed\tdocuments\tinput_bytes\toutput_bytes\texact_documents\tpartial_documents\tunprojected\tsame_offset_bytes\tprefix_bytes\tdisjoint_suffix_bytes\taligned_bytes");
-    for (U j=0;j<35;++j) {
-        Counts c;
-        for (auto& record:totals) {
-            auto& d=record[j];
-            c.documents+=d.documents;c.source+=d.source;c.output+=d.output;
-            c.exact+=d.exact;c.partial+=d.partial;c.missing+=d.missing;
-            c.same+=d.same;c.prefix+=d.prefix;c.suffix+=d.suffix;c.aligned+=d.aligned;
-        }
-        report(!j?"clean":j<=17?"insert":"delete",j?(j-1)%17:0,seed,c.documents,c.source,c.output,
-               c.exact,c.partial,c.missing,c.same,c.prefix,c.suffix,c.aligned);
-    }
-}
-
-#include "ccc_contrasts.h"
 } // namespace observations
 
 int main(int argc,char** argv) {
-    if (argc>=3 && argc<=7 && std::string_view(argv[1])=="--random-bytes") {
-        try {
-            auto arg=[&](int i,enclosure::U fallback){return argc>i?ccc::natural(argv[i]):fallback;};
-            observations::random_bytes(argv[2],arg(3,1024),arg(4,4096),arg(5,20261222),arg(6,4));
-        } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
-        return 0;
-    }
-    bool pairs=argc==6 && std::string_view(argv[5])=="--contrasts";
-    if (argc!=5 && !pairs) {
-        std::cerr<<"usage: ccc_laws --random-bytes OUT [DOCUMENTS [BYTES [SEED [WORKERS]]]]\n       ccc_laws MINGRAM.CCV|- SOURCES.TSV OUT WORKERS [--contrasts]\n";
+    if (argc!=5) {
+        std::cerr<<"usage: ccc_laws MINGRAM.CCV|- SOURCES.TSV OUT WORKERS\n";
         return 2;
     }
     try {
@@ -384,7 +320,6 @@ int main(int argc,char** argv) {
         std::filesystem::create_directories(argv[3]);
         auto workers=ccc::natural(argv[4]);
         if (!workers) throw std::invalid_argument("provide workers");
-        if (pairs) observations::contrasts(codec,inputs,argv[3],workers);
-        else observations::survey(codec,inputs,argv[3],workers);
+        observations::survey(codec,inputs,argv[3],workers);
     } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }
