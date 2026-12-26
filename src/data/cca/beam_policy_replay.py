@@ -406,8 +406,8 @@ def mc_frozen_beta_mi_grad(
         r_samp = r_bits[beam_ids, sampled_a]
         s_samp = s_beta_tbl[beam_ids, sampled_a]
 
-        beam_kl_np = r_samp.mean(dim=1).to("cpu", dtype=_torch.float64).numpy()
-        beam_dbeta_np = (r_samp * s_samp).mean(dim=1).to("cpu", dtype=_torch.float64).numpy()
+        beam_kl_np = r_samp.mean(dim=1).cpu().to(dtype=_torch.float64).numpy()
+        beam_dbeta_np = (r_samp * s_samp).mean(dim=1).cpu().to(dtype=_torch.float64).numpy()
         mi_bits = float(np.sum(rho_np * beam_kl_np))
         d_beta = float(np.sum(rho_np * beam_dbeta_np))
         d_alpha = rho_np * (beam_kl_np - mi_bits)
