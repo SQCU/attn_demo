@@ -246,8 +246,8 @@ def encode_mp3_closure(raw_mp3: bytes) -> MP3ClosureDoc | None:
 
     for fr in frames:
         # Cross-frame bit-reservoir causal parent!
-        if 0 <= fr.donor < len(frame_stage_idx):
-            f_parent = frame_stage_idx[fr.donor]
+        if 0 <= fr.donor_frame < len(frame_stage_idx):
+            f_parent = frame_stage_idx[fr.donor_frame]
             res_edges += 1
         else:
             f_parent = 0
