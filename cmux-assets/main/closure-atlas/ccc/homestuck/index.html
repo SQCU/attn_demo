@@ -33,7 +33,7 @@ select{color:var(--ink);background:var(--paper);border:1px solid var(--line);bor
 #scalar{overflow-wrap:anywhere}#scalar .symbol{font-size:3.2rem;line-height:1.15;color:var(--teal)}
 #scalar .scalar-top{display:flex;gap:18px;align-items:center;margin:16px 0}
 footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;color:var(--note);font-size:.83rem}
-@media(max-width:610px){.bar{grid-template-columns:1fr auto;gap:4px}.track{grid-row:2;grid-column:1/-1;height:11px}.bar b{grid-row:1;grid-column:2}.controls{display:grid;grid-template-columns:1fr;gap:9px}nav{gap:0 18px;margin-top:15px}body{padding-top:24px}table{font-size:.82rem}td,th{padding:8px 6px}}
+@media(max-width:610px){.bar{grid-template-columns:1fr auto;gap:4px}.track{grid-row:2;grid-column:1/-1;height:11px}.bar b{grid-row:1;grid-column:2}.controls{display:grid;grid-template-columns:1fr;gap:9px}nav{gap:0 12px;margin-top:15px;font-size:.92rem}nav button{letter-spacing:-.015em}th:first-child,td:first-child{position:sticky;left:0;background:var(--paper);padding-right:9px}body{padding-top:24px}table{font-size:.82rem}td,th{padding:8px 6px}}
 </style>
 </head>
 <body>
@@ -44,8 +44,8 @@ footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;color:v
 </header>
 <nav aria-label="Measurements">
 <button data-panel="rewrite" aria-pressed="true">Markup</button>
-<button data-panel="words" aria-pressed="false">Word boundaries</button>
-<button data-panel="glyph" aria-pressed="false">Unicode</button>
+<button data-panel="words" aria-pressed="false">Markers</button>
+<button data-panel="glyph" aria-pressed="false">Characters</button>
 <button data-panel="reuse" aria-pressed="false">Locality</button>
 </nav>
 <main>
@@ -64,6 +64,7 @@ footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;color:v
 <h2>What makes a close recoverable?</h2>
 <p>The latest opening tag sufficed for 60,560 of 60,774 exact closes. A stack of open names recovered the remaining 214. Four recent spellings handled 115,726 repeated openings and self-closing tags. Each new spelling or edit still costs positions.</p>
 </div>
+<p style="margin-top:12px">For example, <code>&lt;b&gt;Q: hi&lt;/b&gt;&lt;br /&gt;&lt;b&gt;Q: ok&lt;/b&gt;</code> can spell the second <code>&lt;b&gt;Q:</code> with one reference. The most recent tag is <code>&lt;br /&gt;</code>, so the reference selects the second-most-recent spelling. Each exact close comes from the active name.</p>
 <div class="detail">
 <h2>What the dictionary learned from earlier pages</h2>
 <p>Each cell counts positions for the same 1,297,574 bytes from page 008400 onward plus the four secrets. Each row fits a dictionary on the earlier 13,012 fields. Each column chooses a spelling for the later fields.</p>
@@ -93,9 +94,16 @@ footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;color:v
 <label>Location<select id="location"><option value="markup">Page fields</option><option value="game">Game resources</option><option value="damara">Optional Damara dialogue</option></select></label>
 </div>
 <p id="inventory"></p>
+<p id="context"></p>
 <div id="scalar" aria-live="polite"></div>
 <p>Choose a character. More frequent characters appear first. DC1 and BEL are control characters.</p>
 <div id="letters" class="glyphs" role="group" aria-label="Characters in this source"></div>
+<div class="detail">
+<h2>ASCII inside the dialogue</h2>
+<p>23,965 letter–digit runs survive tag removal. For the color comparison, count the text after a recognized label up to the next tag. The six rows below have the most mixed runs.</p>
+<div class="twrap" id="spelling"></div>
+<p id="digitCost"></p>
+</div>
 </section>
 <section id="reuse" hidden>
 <h2>Which earlier label is useful?</h2>
@@ -188,6 +196,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const subset=points.filter(r=>r.view===view).sort((a,b)=>b.count-a.count||value(a.codepoint)-value(b.codepoint))
     const tiles=tiling.filter(r=>r.view===view)
     const sum=book=>tiles.filter(r=>r.book===book).reduce((n,r)=>n+Number(r.split),0)
+    $('context').textContent=({markup:'33 of the 38 occurrences cluster on three damaged-disc pages. The other five are é and ™.',game:'The non-ASCII text sits in eight XML resources. Greek omega and Kannada ṭha are among the letters used to draw faces.',damara:'These ten optional dialogue entries contain 1,003 hiragana and 372 CJK ideographs. They have their own inventory.'})[view]
     $('inventory').textContent=num(v.non_ascii)+' non-ASCII scalars, '+num(v.non_ascii_types)+' distinct. clodtok 768 split '+num(sum('clodtok-768'))+' across tokens. ctok 4.7 split '+num(sum('ctok-4.7'))+'.'
     const grid=$('letters');grid.replaceChildren()
     function show(point,button){
@@ -198,7 +207,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       const q=document.createElement('div');q.className='symbol';q.textContent=button.textContent
       const detail=document.createElement('div'),name=document.createElement('strong'),info=document.createElement('p')
       name.textContent=cp+' · '+point.name
-      info.textContent='UTF-8 '+raw+' · '+point.count+' occurrences · '+point.pages.split(',').map(p=>p.split('/').pop()).join(', ')
+      info.textContent='UTF-8 '+raw+' · '+point.count+(point.count==='1'?' occurrence · ':' occurrences · ')+point.pages.split(',').map(p=>p.split('/').pop()).join(', ')
       detail.append(name,info);caption.append(q,detail)
       const t=document.createElement('div');t.id='tiling';t.className='twrap'
       $('scalar').replaceChildren(caption,t)
@@ -229,6 +238,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     table('keys',['Spelling','Positions','Key hit','Correct','Misses'],data)
   }
   $('family').onchange=local
+  const groups=rows('spellings').filter(r=>r.scope!=='reading').sort((a,b)=>b.letters_and_digits-a.letters_and_digits).slice(0,6)
+  table('spelling',['Color','All runs','Mixed','Frequent digits'],groups.map(r=>{
+    const digits=Array.from({length:10},(_,d)=>[d,Number(r['digit_'+d])]).sort((a,b)=>b[1]-a[1])
+    return [r.scope,num(r.alnum_runs),num(r.letters_and_digits),digits.filter(v=>v[1]>=0.03*digits[0][1]).map(v=>v[0]).join(' · ')]
+  }))
+  const q=rows('digit-cost')[0]
+  $('digitCost').textContent='For '+num(q.later)+' later digits in these runs across all colors, the frozen table cost '+Number(q.frozen_bits_global).toFixed(3)+' bits per digit globally and '+Number(q.frozen_bits_per_color).toFixed(3)+' with the opening color. Run membership is given. Frequent digits reach at least 3% of the leading digit’s count for that row.'
   const cue=rows('cue')[0]
   bar('cues','Previous label',+cue.correct_previous_after_change,0,+cue.color_changed)
   bar('cues','Same color',+cue.correct_same_color_after_change,0,+cue.color_changed)
@@ -7311,6 +7327,46 @@ reading	values	23	mixed	2	529569	528509	309318	159028
 <script id="data-cue" type="text/plain">
 before_8400	later	later_known_color	correct_global	correct_per_color	previous_label	previous_same_color	color_changed	correct_same_color_after_change	correct_previous_after_change	seen_in_field	correct_same_color_in_field	correct_previous_in_field	new_color
 41883	11962	11962	7	845	7964	11833	3961	3895	26	10756	10678	7588	0
+</script>
+<script id="data-spellings" type="text/plain">
+scope	alnum_runs	only_digits	all_caps_4plus	mixed_case_ex_title	letters_and_digits	mixed_bytes	with_internal_digits	letter_groups_in_mixed	extra_groups	digit_0	digit_1	digit_2	digit_3	digit_4	digit_5	digit_6	digit_7	digit_8	digit_9
+reading	715057	3605	76383	8421	23965	118039	14948	43505	19540	1853	5685	1471	10643	6613	950	4062	20	4949	14
+#000000	447	0	100	8	14	173	1	15	1	0	13	0	9	10	0	0	0	0	0
+#000056	3971	0	9	0	78	411	52	131	53	126	45	0	0	0	0	0	0	0	0
+#005682	52477	24	352	14	4021	21833	1542	5629	1608	0	2	2	1	0	0	0	0	4194	0
+#008141	13632	14	18	1	3	10	0	3	0	0	3	2	0	0	0	0	0	0	0
+#008282	20470	1181	1729	0	13395	62783	9167	25342	11947	1	5122	7	9218	5901	0	0	0	15	1
+#00d5f2	15984	3	498	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#0715cd	48006	17	1080	356	27	149	15	45	18	0	4	1	6	1	2	0	0	25	1
+#1f9400	20723	4	293	8	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#2b0057	2530	0	151	1603	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#2ed73a	4477	0	2393	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#323232	7050	0	2872	1053	23	46	0	23	0	0	0	1	5	2	4	6	5	0	0
+#416600	2089	227	6	0	36	170	24	61	25	0	0	0	80	0	0	0	0	0	0
+#4200b0	1568	1	240	525	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#4ac925	21757	141	152	1	112	632	57	173	61	0	0	106	36	0	0	0	0	1	1
+#4b4b4b	451	0	23	0	5	55	1	6	1	0	4	0	4	5	0	0	0	0	0
+#50f520	528	0	18	0	123	719	41	167	44	0	0	141	0	0	0	0	0	0	0
+#626262	43174	24	22602	0	12	64	8	23	11	0	6	3	4	5	0	0	0	1	1
+#6a006a	3484	0	53	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#77003c	8797	39	91	0	28	83	0	28	0	1	0	1	27	0	0	0	0	26	0
+#929292	14322	0	102	2012	38	77	1	39	1	0	6	15	5	4	2	2	2	2	0
+#a10000	6654	34	15	0	1070	4794	729	1826	756	1145	0	0	0	0	0	0	0	0	0
+#a15000	7045	0	2793	1573	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#a1a100	4934	21	43	1	1092	5280	475	1578	486	510	6	670	0	1	0	0	0	0	0
+#b536da	25213	27	85	10	3	9	0	3	0	0	0	0	3	0	0	0	0	3	0
+#e00707	50257	53	184	3	10	39	1	11	1	9	3	1	1	0	1	0	1	5	4
+#f141ef	1060	16	11	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#f2a400	30417	40	43	3	6	28	1	7	1	0	6	3	1	0	1	0	0	1	1
+#fbbaff	18	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#ff0000	2741	2	775	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+#ff6ff2	26081	178	336	7	20	71	3	23	3	0	4	5	9	4	0	0	1	2	0
+#ffcc00	41	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+red	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0
+</script>
+<script id="data-digit-cost" type="text/plain">
+earlier	later	pooled_plugin_mi	frozen_bits_global	frozen_bits_per_color	gain_bits_per_digit
+22024	5603	1.1017750587755293	2.1774801030195388	1.2342859274181148	0.9431941756014238
 </script>
 </body>
 </html>
