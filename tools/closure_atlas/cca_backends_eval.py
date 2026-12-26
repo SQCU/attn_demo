@@ -184,6 +184,9 @@ def main() -> None:
     print(f"=== CCA1 Cross-Backend Equivalence & ISA Lowering Evaluation ===")
     print(f"Real inputs: docs/*.md ({len(doc_bytes)/1e6:.2f} MB), chirplet tokens ({len(chrp_bytes)/1e3:.1f} KB)\n")
 
+    # Warm up native extension import before timing.
+    _ = cca_tokenize_bytes(b"warmup")
+
     # 2. Cross-verify C++20 SIMD <-> NumPy <-> PyTorch (CPU + MPS) on clean + multi-stage + corrupted wires!
     t0 = time.perf_counter(); w_cpp = cca_tokenize_bytes(doc_bytes); t_cpp_e = time.perf_counter() - t0
     t0 = time.perf_counter(); w_np  = cca_np.encode_bytes(doc_bytes); t_np_e  = time.perf_counter() - t0

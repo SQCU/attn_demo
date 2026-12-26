@@ -69,8 +69,13 @@ class _Bitstream:
             self.emit(0, 32 - rem)
 
     def patch_u32(self, bit_off: int, val: int) -> None:
-        byte_off = bit_off >> 3
-        struct.pack_into("<I", self.buf, byte_off, val)
+        for i in range(32):
+            pos = bit_off + i
+            byte_i, bit_i = pos >> 3, pos & 7
+            if (val >> i) & 1:
+                self.buf[byte_i] |= 1 << bit_i
+            else:
+                self.buf[byte_i] &= ~(1 << bit_i)
 
     def emit_code(self, code: int) -> None:
         self.emit(code, self.widths[-1])
