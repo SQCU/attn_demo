@@ -1,7 +1,7 @@
-"""Single public surface for CCA3 void-algebra tokenization and continuous models.
+"""Single public surface for ccctok, clodtok and continuous models.
 
-Byte and closure tokenization uses the Python standard library and the native
-CCA3 core (`_enclosure`) alone. Continuous neural basis exports are loaded
+ccctok owns the CCA3 wire. clodtok owns its vocabulary and ID stream.
+Both use the same native extension (`_enclosure`). Continuous neural basis exports are loaded
 lazily from `_basis_header` only when requested.
 """
 from __future__ import annotations

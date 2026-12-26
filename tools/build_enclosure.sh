@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the CCA1 _enclosure Python extension. Put its output directory on PYTHONPATH.
+# Build the ccctok and clodtok Python extension (_enclosure). Put its output directory on PYTHONPATH.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 out="$root/.venv/lib"

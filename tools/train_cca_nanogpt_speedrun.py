@@ -30,8 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.data import header as cca_header
-from src.data.cca_speedrun_shards import DocMeta, VOCAB_METHODS, read_documents, split_files
+from src.data.header import ccctok, clodtok
+from src.data.cca_speedrun_shards import DocMeta, read_documents, split_files
 from src.models.cca_nanogpt_mlx import (
     CCANanoGPT,
     CCANanoGPTConfig,
@@ -101,10 +101,10 @@ class BeamRolloutRecord(NamedTuple):
 # ---------------------------------------------------------------------------
 
 class OnlineCCA3ScopeTracker:
-    """Tracks causal pre_action_scope_t via native C++20 `src.data.header.id_transducer`."""
+    """Tracks causal pre_action_scope_t via native C++20 `clodtok.id_transducer`."""
 
     def __init__(self, initial_ids: list[int], cca_vocab: Any) -> None:
-        self._id_tx = cca_header.id_transducer(cca_vocab)
+        self._id_tx = clodtok.id_transducer(cca_vocab)
         if initial_ids:
             u16_bytes = array.array("H", (int(t) & 0xFFFF for t in initial_ids)).tobytes()
             self._id_tx.push_ids(u16_bytes)
@@ -252,7 +252,7 @@ class SpeedrunShardSplit:
             for d in self.docs:
                 if d.modality != "chat":
                     continue
-                forest = cca_header.detokenize_ids(self.ids[d.tok_lo:d.tok_hi], cca_vocab)
+                forest = clodtok.detokenize_ids(self.ids[d.tok_lo:d.tok_hi], cca_vocab)
                 children = [e for e in forest.enclosures if e.parent == 0]
                 if (not forest.strict_valid or len(children) != 2 or not children[1].extent
                         or sum(e.extent for e in children) != d.raw_bytes):
@@ -972,8 +972,8 @@ def _beam_prompts(split, doc, vocab, max_prompt, coarse_frac):
     cut = round(len(ids) * coarse_frac)
     if boundaries:
         index = max(0, min(len(boundaries) - 1, round(coarse_frac * len(boundaries)) - 1))
-        coarse = cca_header.detokenize(wire[:sorted(boundaries)[index]])
-        cut = len(cca_header.encode_ids(coarse, vocab)) // 2
+        coarse = ccctok.detokenize(wire[:sorted(boundaries)[index]])
+        cut = len(clodtok.encode_ids(coarse, vocab)) // 2
     cut = max(1, min(len(ids) - 1, cut))
     return ((ids[:cut], scopes[:cut]), (ids, scopes))
 
@@ -1288,7 +1288,7 @@ def main() -> None:
 
     ccv1_path = _locate_ccv1(shard_dir, meta)
     ccv1_bytes = ccv1_path.read_bytes()
-    cca_vocab = cca_header.vocab(ccv1_bytes)
+    cca_vocab = clodtok.vocab(ccv1_bytes)
     if (meta["vocab_name"], meta["vocab_size"], meta["vocab_method"]) != (
         shard_dir.name, cca_vocab.size, cca_vocab.method
     ):
@@ -1301,7 +1301,7 @@ def main() -> None:
         "vocab_sha256": hashlib.sha256(ccv1_bytes).hexdigest(),
         "metadata_sha256": digest.hex(),
     }
-    if (ccv1_path.name != f"{shard_dir.name}.ccv" or cca_vocab.method != VOCAB_METHODS[shard_dir.name]
+    if (ccv1_path.name != f"{shard_dir.name}.ccv" or cca_vocab.method != clodtok.VOCAB_METHODS[shard_dir.name]
             or provenance["vocab_sha256"] != meta.get("vocab_sha256")):
         raise ValueError(f"Selected dictionary differs from the shard encoder at {ccv1_path}")
     cfg["provenance"] = provenance

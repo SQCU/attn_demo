@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import importlib
 
+SPAN_VALUES_KIND = 6
+ROLE_NAMES = {3: "header", 4: "metadata", 5: "support", SPAN_VALUES_KIND: "values", 7: "close"}
+
+
 def _native():
     return importlib.import_module("_enclosure")
 

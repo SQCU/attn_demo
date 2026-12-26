@@ -138,7 +138,7 @@ struct Count {
 };
 
 void measure(const std::vector<Doc>& docs, Bytes ccv, const std::string& name,
-             const fs::path& output, std::ofstream& report) {
+             const fs::path& output, std::ofstream& report, std::ofstream& usage) {
   Vocab v;
   if (!v.load_ccv1(ccv)) throw std::runtime_error("invalid output book");
   std::ofstream book(output/(name+".ccv"),std::ios::binary);
@@ -160,6 +160,36 @@ void measure(const std::vector<Doc>& docs, Bytes ccv, const std::string& name,
     report<<name<<'\t'<<v.size<<'\t'<<splits[group.first]<<'\t'<<group.second;
     counts[index++].print(report);
   }
+  // Type counts must be unions. A piece may belong to several modalities,
+  // several grammar roles, and both training and validation splits.
+  for (bool validation : {false,true}) {
+    std::vector<U16> roles(v.size), modalities(v.size);
+    std::map<std::string,unsigned> by_name;
+    index=0;
+    for (const auto& [group,records] : groups) {
+      const auto& row=counts[index++].roles;
+      if (validation && group.first%2==0) continue;
+      const auto m=by_name.try_emplace(group.second,by_name.size()).first->second;
+      for (U32 id=0; id<v.size; ++id) {
+        roles[id]|=row[id];
+        if (row[id]) modalities[id]|=U16(1u<<m);
+      }
+    }
+    constexpr U16 values=1u<<SPAN_VALUES;
+    size_t used=0, structure=0, value=0, shared=0, multiple=0, all=0;
+    for (U32 id=0; id<v.size; ++id) {
+      used+=roles[id]!=0;
+      if (id<256) continue;
+      structure+=(roles[id]&~values)!=0;
+      value+=(roles[id]&values)!=0;
+      shared+=(roles[id]&~values) && (roles[id]&values);
+      const unsigned present=std::popcount(modalities[id]);
+      multiple+=present>=2;
+      all+=present==by_name.size();
+    }
+    usage<<name<<'\t'<<(validation ? "validation" : "all")<<'\t'<<v.size<<'\t'<<used<<'\t'
+         <<structure<<'\t'<<value<<'\t'<<shared<<'\t'<<multiple<<'\t'<<all<<'\n';
+  }
   report.flush();
   std::cerr<<"replayed "<<name<<" on "<<docs.size()<<" documents\n";
 }
@@ -171,13 +201,16 @@ int main(int argc,char** argv) {
   const fs::path output=argv[2];
   fs::create_directories(output);
   std::ofstream report(output/"replay.tsv"), issue(output/"fit.tsv");
-  for (auto* out : {&report,&issue}) out->exceptions(std::ios::badbit|std::ios::failbit);
+  std::ofstream usage(output/"usage.tsv");
+  for (auto* out : {&report,&issue,&usage}) out->exceptions(std::ios::badbit|std::ios::failbit);
   report<<"book\tvocab\tsplit\tmodality\tdocuments\twire_bytes\tarchived_ids\tids"
           "\twire_exact\tforest_exact\tstrict\tretokenized_exact\tscope_differences"
           "\tfirst_values\tfirst_prefix_exact\tprompts\tprompt_prefix_exact"
           "\theader_bytes\theader_ids\tmeta_bytes\tmeta_ids\tsupport_bytes\tsupport_ids"
           "\tvalue_bytes\tvalue_ids\tclose_bytes\tclose_ids\tstructure_compounds"
           "\tvalue_compounds\tused_rows\tstructure_compound_types\tshared_compound_types\n";
+  usage<<"book\tsubset\tvocab\tused_rows\tstructure_compound_types\tvalue_compound_types\tshared_compound_types"
+         "\tmultimodal_compound_types\tfive_modality_compound_types\n";
   issue<<"book\tseed_size\tsource\tdocuments\twire_bytes\tatoms\tids\n";
   std::vector<clodtok::Source> input(std::size(sources),{1.,{}});
   for (const Doc& doc : docs) {
@@ -193,10 +226,10 @@ int main(int argc,char** argv) {
            <<s.wire_bytes<<'\t'<<s.atoms<<'\t'<<s.tokens<<'\n';
     }
     issue.flush();
-    measure(docs,r.ccv,name,output,report);
+    measure(docs,r.ccv,name,output,report,usage);
     if (m==2) {
       r.ccv[4]=1;
-      measure(docs,r.ccv,"mingram-last-"+std::to_string(size),output,report);
+      measure(docs,r.ccv,"mingram-last-"+std::to_string(size),output,report,usage);
     }
   }
 }

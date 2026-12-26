@@ -35,10 +35,8 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
-from src.data import header as cca_header
-from src.data.cca_speedrun_shards import DocMeta, SPLITS, VOCAB_METHODS, file_sha256, read_documents, split_files
-
-from src.data.clodtok import ROLE_NAMES, SPAN_VALUES_KIND, unpack_ccv1
+from src.data.header import ccctok, clodtok
+from src.data.cca_speedrun_shards import DocMeta, SPLITS, file_sha256, read_documents, split_files
 
 
 DEFAULT_DATA_DIR = REPO_ROOT / "data/multimodal_speedrun"
@@ -166,7 +164,7 @@ def extract_engram_keys(split: ShardSplit, num_buckets: int = 65536) -> EngramKe
         stop = start + len(ids) - 1
         positions[start:stop] = np.arange(d.tok_lo, d.tok_hi - 1)
         groups[start:stop] = origins.setdefault(d.origin, len(origins))
-        packed = cca_header.engram_extract_keys(ids[:-1], split.scopes[d.tok_lo:d.tok_hi - 1], num_buckets)
+        packed = clodtok.engram_extract_keys(ids[:-1], split.scopes[d.tok_lo:d.tok_hi - 1], num_buckets)
         for buf, lo, hi in zip(packed[:3], (0, 12, 20), (12, 20, 24), strict=True):
             block = np.frombuffer(buf, "<u8").reshape(-1, hi - lo)
             selected = [c for c in cols if lo <= c < hi]
@@ -1018,7 +1016,7 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                 witnesses.setdefault("split", [prev.doc_id, d.doc_id, first,
                                                int(split.scopes[prev.tok_lo + first]), int(scopes[first])])
         prev = d
-        reader = cca_header.id_transducer(vocab)
+        reader = clodtok.id_transducer(vocab)
         for j, token in enumerate(ids.tolist()):
             expected = reader.current_scope_u16
             if expected != scopes[j]:
@@ -1028,20 +1026,20 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
         forest = reader.finish()
         wire = forest.wire
         if (not forest.strict_valid or len(wire) != d.wire_bytes
-                or forest.replay_leaves() != wire or cca_header.encode_ids(forest, vocab) != ids.tobytes()):
+                or forest.replay_leaves() != wire or clodtok.encode_ids(forest, vocab) != ids.tobytes()):
             inverse_errors += 1
             witnesses.setdefault("inverse", d.doc_id)
         if d.modality == "text" and (not forest.enclosures or len(forest.restore_bytes(0)) != d.raw_bytes):
             inverse_errors += 1
             witnesses.setdefault("text_length", d.doc_id)
         if twin is not None:
-            other = cca_header.encode_ids(forest, twin)
-            restored = cca_header.detokenize_ids(other, twin)
+            other = clodtok.encode_ids(forest, twin)
+            restored = clodtok.detokenize_ids(other, twin)
             if not restored.strict_valid or restored.wire != wire or len(other) != ids.nbytes:
                 parity_errors += 1
                 witnesses.setdefault("twin_document", d.doc_id)
             for span in forest.spans:
-                if span.kind not in ROLE_NAMES or span.wire_hi <= span.wire_lo:
+                if span.kind not in ccctok.ROLE_NAMES or span.wire_hi <= span.wire_lo:
                     continue
                 leaf = wire[span.wire_lo:span.wire_hi]
                 left, right = vocab.tile(leaf), twin.tile(leaf)
@@ -1055,7 +1053,7 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
             # response length in the parent. Rebuild from prompt facts alone.
             prompt_counts[d.modality] += 1
             evidence = (ids[:d.prompt_tok_len].tobytes(), scopes[:d.prompt_tok_len].tobytes())
-            prompt_reader = cca_header.id_transducer(vocab)
+            prompt_reader = clodtok.id_transducer(vocab)
             prompt_reader.push_ids(evidence[0])
             prefix = prompt_reader.snapshot()
             children = [i for i, enc in enumerate(forest.enclosures) if enc.parent == 0]
@@ -1073,7 +1071,7 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                     continue
                 prompt = forest.restore_bytes(children[0])
                 view = ("chat", prompt)
-                writer = cca_header.stream_writer()
+                writer = ccctok.stream_writer()
                 writer.begin_enclosure(bit_width=8, meta=b"CHAT")
                 writer.write_bytes(prompt)
                 reference = writer.bytes()
@@ -1083,8 +1081,8 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                 meta = wire[root.meta_lo:root.meta_hi]
                 stages = [np.asarray(forest.restore_enclosure_dense(i), dtype="<i8") for i in selected]
                 view = (meta, tuple(stage.tobytes() for stage in stages))
-                reference = cca_header.tokenize_stages(int.from_bytes(meta[:4], "little"), meta[4:], stages)[:-1]
-            ref_ids = cca_header.encode_to_ids_with_scopes(reference, vocab)
+                reference = ccctok.tokenize_stages(int.from_bytes(meta[:4], "little"), meta[4:], stages)[:-1]
+            ref_ids = clodtok.encode_to_ids_with_scopes(reference, vocab)
             if prefix.wire != reference or tuple(ref_ids) != evidence:
                 prompt_errors += 1
                 first = next((j for j, (x, y) in enumerate(zip(prefix.wire, reference, strict=False)) if x != y),
@@ -1118,8 +1116,8 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
     """
     raw = (directory / "mingram.ccv").read_bytes()
     last = (directory / "mingram-last.ccv").read_bytes()
-    vocab, twin = cca_header.vocab(raw), cca_header.vocab(last)
-    method, words, scores = unpack_ccv1(raw)
+    vocab, twin = clodtok.vocab(raw), clodtok.vocab(last)
+    method, words, scores = clodtok.unpack_ccv1(raw)
     if (method != 2 or twin.method != 1 or len(words) != 1024 or last[5:] != raw[5:]
             or any(b"\0" in word for word in words[1:]) or max(map(len, words)) > 12):
         raise ValueError("published 1024-piece pair domain or twin changed")
@@ -1156,7 +1154,7 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
             # Zero is the absent baseline here. Compare each sealed value interval
             # with the independent spelling and check the actual sparse inverse.
             for route, sections in (("one_section", (x,)), ("two_stages", (a, b))):
-                writer = cca_header.stream_writer()
+                writer = ccctok.stream_writer()
                 dense = []
                 for section in sections:
                     row = bytearray(47)
@@ -1165,9 +1163,9 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                     dense.append(row)
                 writer.write_close_stream()
                 wire = writer.bytes()
-                forest = cca_header.detokenize(wire)
-                ids = cca_header.encode_ids(forest, vocab)
-                restored = cca_header.detokenize_ids(ids, vocab)
+                forest = ccctok.detokenize(wire)
+                ids = clodtok.encode_ids(forest, vocab)
+                restored = clodtok.detokenize_ids(ids, vocab)
                 expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
                 actual = []
                 # Independently recover each sealed interval from the
@@ -1175,7 +1173,7 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                 cursor = 0
                 flat = memoryview(ids).cast("H")
                 for span in forest.spans:
-                    if span.kind not in ROLE_NAMES:
+                    if span.kind not in ccctok.ROLE_NAMES:
                         continue
                     first = cursor
                     pos = span.wire_lo
@@ -1185,7 +1183,7 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                     if pos != span.wire_hi:
                         errors[route] += 1
                         examples.setdefault(route, [i, j, "crossing", pos, span.wire_hi])
-                    if span.kind == SPAN_VALUES_KIND:
+                    if span.kind == ccctok.SPAN_VALUES_KIND:
                         actual.extend(flat[first:cursor])
                 compounds[route].update(k for k in actual if k >= 256)
                 if (tuple(actual) != expected or cursor != len(flat)
@@ -1219,9 +1217,9 @@ def evaluate_vocab_shard(
         raise ValueError("positive bucket, batch and resample counts required")
     directory = vocab_dir.parent / "vocabs"
     raw = (directory / f"{vocab_name}.ccv").read_bytes()
-    vocab = cca_header.vocab(raw)
+    vocab = clodtok.vocab(raw)
     if (vocab.size != vocab_size or vocab.method != meta["vocab_method"]
-            or vocab.method != VOCAB_METHODS[vocab_name]
+            or vocab.method != clodtok.VOCAB_METHODS[vocab_name]
             or meta["vocab_name"] != vocab_name
             or Path(meta["vocab_path"]).name != f"{vocab_name}.ccv"
             or meta.get("vocab_sha256") != identity[f"{vocab_name}.ccv"]):
@@ -1229,7 +1227,7 @@ def evaluate_vocab_shard(
     twin = pairs = None
     if vocab_name == "mingram":
         last = (directory / "mingram-last.ccv").read_bytes()
-        twin = cca_header.vocab(last)
+        twin = clodtok.vocab(last)
         if vocab.method != 2 or twin.method != 1 or raw[5:] != last[5:]:
             raise ValueError("MinGram twins must differ only in tie method")
         pairs = _compound_coverage(REPO_ROOT / "cmux-assets/main/closure-atlas/ccc")

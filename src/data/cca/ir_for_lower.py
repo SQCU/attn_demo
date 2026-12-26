@@ -80,12 +80,12 @@ def build_cuckoo_vocab_table(
     """Build a 0-drop 2-choice Cuckoo hash table for `cca_vocab_probe16` over any CCV1 (V <= 65536).
 
     - `method == 1` (`mingram-last`): stores exact integer edge cost `(1 << 32)` (0 floating-point ties).
-    - Methods 2, 3 and 4 (MinGram, Land and Land47): stores exact 64-bit IEEE-754 order-preserving key
+    - Methods 2, 3 and 4 (MinGram, clodtok and clodtok with CAPS): stores exact 64-bit IEEE-754 order-preserving key
       `float64_to_ordered_u64(-score)` (smaller uint64 <=> strictly larger binary64 score, 0 truncation).
     """
-    from ..clodtok import unpack_ccv1
+    from ..header import clodtok
 
-    hdr_method, pieces, scores = unpack_ccv1(bytes(ccv1_bytes))
+    hdr_method, pieces, scores = clodtok.unpack_ccv1(bytes(ccv1_bytes))
     eff_method = hdr_method if method is None else int(method)
     if eff_method not in (1, 2, 3, 4):
         raise ValueError(f"unsupported CCV1 method {eff_method}")

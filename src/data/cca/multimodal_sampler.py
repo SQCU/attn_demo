@@ -29,7 +29,7 @@ import urllib.request
 
 import numpy as np
 
-from .. import header as cca_header
+from ..header import ccctok
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CURRICULUM_PATH = REPO_ROOT / "configs" / "data" / "multimodal_speedrun_curriculum.toml"
@@ -706,7 +706,7 @@ def _encode_chat_pair_cca3(prompt_text: str, response_text: str) -> tuple[bytes,
     if not r_bytes:
         r_bytes = b"\n"
     # The prompt must be identical for every response, including its root header.
-    writer = cca_header.stream_writer()
+    writer = ccctok.stream_writer()
     writer.begin_enclosure(bit_width=8, meta=b"CHAT")
     writer.write_bytes(p_bytes)
     cut = writer.size
@@ -724,10 +724,10 @@ def _encode_stages_with_beam_cut(
     coarse_stage_fraction: float,
 ) -> tuple[bytes, int]:
     """Encode coarse-to-fine stages into sibling CCA3 enclosures and compute exact Bricken-beam prompt_byte_cut."""
-    wire = cca_header.tokenize_stages(kind_tag, meta, stages)
+    wire = ccctok.tokenize_stages(kind_tag, meta, stages)
     if not is_chat:
         return wire, 0
-    forest = cca_header.detokenize(wire)
+    forest = ccctok.detokenize(wire)
     # Enclosures: 0=root container, 1..S = sibling stage enclosures (stage 0..S-1)
     n_stages = len(stages)
     enclosures = forest.enclosures
@@ -921,7 +921,7 @@ class MultimodalSpeedrunSampler:
 
         body = _slice_text_window(f"# {title}\n\n{text}", rng, self.cfg.max_doc_bytes)
         raw_b = body.encode("utf-8", errors="replace")
-        wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
+        wire = ccctok.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"{doc_id}:{rng.randrange(1 << 24):06x}",
             external_doc_id=doc_id,
@@ -992,7 +992,7 @@ class MultimodalSpeedrunSampler:
 
         body = _slice_text_window(f"=== {game_title} ({plat_label}) ===\n\n{raw_text}", rng, self.cfg.max_doc_bytes)
         raw_b = body.encode("utf-8", errors="replace")
-        wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
+        wire = ccctok.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"gfaqs:{plat}:{faq_stem}:{rng.randrange(1 << 24):06x}",
             external_doc_id=rel,
@@ -1072,7 +1072,7 @@ class MultimodalSpeedrunSampler:
         doc_text = f"=== Wikipedia AfD: {title} ===\n\n" + "\n\n".join(formatted)
         body = _slice_text_window(doc_text, rng, self.cfg.max_doc_bytes)
         raw_b = body.encode("utf-8", errors="replace")
-        wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
+        wire = ccctok.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"wp_afd:{cid}:{rng.randrange(1 << 24):06x}",
             external_doc_id=cid,
@@ -1150,7 +1150,7 @@ class MultimodalSpeedrunSampler:
             lines.append(f"[c{i + 1}] u/{c.get('author') or 'anon'} (score {c.get('score', 0)}): {body[:1000]}")
         body = _slice_text_window("\n".join(lines), rng, self.cfg.max_doc_bytes)
         raw_b = body.encode("utf-8", errors="replace")
-        wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
+        wire = ccctok.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"reddit:{sr}:{lid}:{rng.randrange(1 << 24):06x}",
             external_doc_id=lid,
@@ -1311,7 +1311,7 @@ class MultimodalSpeedrunSampler:
                         sz, sz, 3, len(stages) - 1, self.cfg.media_image_quant_shift, 1 if use_bp else 0
                     )
                     if use_bp:
-                        wire = cca_header.tokenize_stages(
+                        wire = ccctok.tokenize_stages(
                             FOURCC_IMG2, meta, stages, progressive_bitplanes=True,
                         )
                         cut = 0

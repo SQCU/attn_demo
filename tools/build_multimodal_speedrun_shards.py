@@ -35,8 +35,7 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
-from src.data import header as cca_header
-from src.data.clodtok import SPELLING, VocabTrainConfig, train_joint_vocabularies
+from src.data.header import ccctok, clodtok
 from src.data.cca.multimodal_sampler import (
     DEFAULT_CURRICULUM_PATH,
     MODALITY_ORDER,
@@ -46,7 +45,7 @@ from src.data.cca.multimodal_sampler import (
     load_curriculum_config,
 )
 
-from src.data.cca_speedrun_shards import SPLIT_SPECS, VOCAB_METHODS, file_sha256, split_files
+from src.data.cca_speedrun_shards import SPLIT_SPECS, file_sha256, split_files
 
 
 class LoadedVocab(NamedTuple):
@@ -75,8 +74,8 @@ class SplitWriters(NamedTuple):
 
 def _load_vocab(name: str, path: Path) -> LoadedVocab:
     raw = path.read_bytes()
-    vobj = cca_header.vocab(raw)
-    method = VOCAB_METHODS[name]
+    vobj = clodtok.vocab(raw)
+    method = clodtok.VOCAB_METHODS[name]
     if vobj.method != method:
         raise ValueError(f"{path} uses CCV1 method {vobj.method}, expected {method} for {name}")
     return LoadedVocab(
@@ -99,14 +98,14 @@ def _as_u16_array(buf: object) -> np.ndarray:
 def encode_document(doc: SampledDocument, lv: LoadedVocab) -> EncodedDoc:
     """Encode one SampledDocument through src.data.header into aligned uint16/uint8 arrays."""
     wire = doc.wire
-    res = cca_header.encode_to_ids_with_scopes(wire, lv.native_vocab)
+    res = clodtok.encode_to_ids_with_scopes(wire, lv.native_vocab)
     ids = _as_u16_array(res.ids_u16)
     scopes = _as_u16_array(res.scopes_u16)
     if ids.size != scopes.size:
         raise RuntimeError(f"encode_to_ids_with_scopes length mismatch: {ids.size} vs {scopes.size}")
     prompt_tok_len = 0
     if doc.prompt_byte_cut:
-        prefix = cca_header.encode_ids(cca_header.detokenize(wire[:doc.prompt_byte_cut]), lv.native_vocab)
+        prefix = clodtok.encode_ids(ccctok.detokenize(wire[:doc.prompt_byte_cut]), lv.native_vocab)
         if not res.ids_u16.startswith(prefix):
             raise ValueError(f"Prompt cuts through a spelling in {doc.doc_id}")
         prompt_tok_len = len(prefix) // 2
@@ -153,7 +152,7 @@ def build_shards(
         raise ValueError("Curriculum source IDs differ from the shard source order")
     all_meta: dict[str, dict[str, object]] = {
         vn: {
-            "spelling": SPELLING,
+            "spelling": clodtok.SPELLING,
             "vocab_name": vn,
             "vocab_path": str(loaded_vocabs[vn].path),
             "vocab_sha256": file_sha256(loaded_vocabs[vn].path),
@@ -335,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
         "mingram-last": vocab_dir / "mingram-last.ccv",
         "clodtok": vocab_dir / "clodtok.ccv",
     }
-    tcfg = VocabTrainConfig(**cfg.vocab_raw)._replace(**{
+    tcfg = clodtok.VocabTrainConfig(**cfg.vocab_raw)._replace(**{
         k: v for k, v in {
             "vocab_size": args.vocab_size,
             "docs_per_source": args.vocab_docs_per_source,
@@ -344,10 +343,10 @@ def main(argv: list[str] | None = None) -> int:
     })
     if not args.reuse_vocabs:
         print(f"[vocab] training joint multimodal CCV1 vocabularies in {vocab_dir} ...", flush=True)
-        train_joint_vocabularies(sampler, vocab_dir, train_cfg=tcfg, seed=use_seed, workers=args.workers)
+        clodtok.train_joint_vocabularies(sampler, vocab_dir, train_cfg=tcfg, seed=use_seed, workers=args.workers)
 
     summary = json.loads((vocab_dir / "vocab_training_summary.json").read_text())
-    if summary.get("spelling") != SPELLING:
+    if summary.get("spelling") != clodtok.SPELLING:
         raise ValueError("Refit the dictionary on complete ccctok disclosures before reuse")
     loaded_vocabs = {vn: _load_vocab(vn, vocab_files[vn]) for vn in args.vocabs}
     for vn, lv in loaded_vocabs.items():

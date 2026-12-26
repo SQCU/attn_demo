@@ -21,7 +21,7 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
-from src.data import header as cca_header
+from src.data.header import clodtok
 from src.data.cca.beam_policy_replay import run_calibration_suite
 from src.data.cca.multimodal_sampler import SOURCE_ORDER
 from src.data.cca_speedrun_shards import SPLITS, file_sha256
@@ -486,7 +486,7 @@ def _fmt_f(v: float | None, digits: int = 4) -> str:
 
 def _paired_population(data_dir: Path, vocabs: tuple[str, ...]) -> tuple[bool, str]:
     """Compare actual ordered releases, without assuming equal token lengths."""
-    tables = [cca_header.vocab((data_dir / "vocabs" / f"{name}.ccv").read_bytes()) for name in vocabs]
+    tables = [clodtok.vocab((data_dir / "vocabs" / f"{name}.ccv").read_bytes()) for name in vocabs]
     count = 0
     for name in SPLITS:
         shards = [load_shard_split(data_dir / v, name) for v in vocabs]
@@ -496,12 +496,12 @@ def _paired_population(data_dir: Path, vocabs: tuple[str, ...]) -> tuple[bool, s
             releases = []
             for s, d, table in zip(shards, docs, tables, strict=True):
                 ids = s.ids[d.tok_lo:d.tok_hi]
-                full = cca_header.detokenize_ids(ids, table)
+                full = clodtok.detokenize_ids(ids, table)
                 if not full.strict_valid or len(full.wire) != d.wire_bytes:
                     return False, f"invalid release at {name}[{index}]"
                 cut = b""
                 if d.prompt_tok_len:
-                    reader = cca_header.id_transducer(table)
+                    reader = clodtok.id_transducer(table)
                     reader.push_ids(ids[:d.prompt_tok_len])
                     cut = reader.snapshot().wire
                 releases.append((full.wire, cut))

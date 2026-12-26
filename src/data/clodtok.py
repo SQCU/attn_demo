@@ -11,12 +11,10 @@ from pathlib import Path
 import struct
 from typing import NamedTuple
 
-from .ccctok import _native
+from .ccctok import ROLE_NAMES, _native
 
 VOCAB_METHODS = {"mingram-last": 1, "mingram": 2, "clodtok": 3}
 SPELLING = "ccctok/clodtok-1"
-SPAN_VALUES_KIND = 6
-ROLE_NAMES = {3: "header", 4: "metadata", 5: "support", 6: "values", 7: "close"}
 
 
 class IdsWithScopes(NamedTuple):
