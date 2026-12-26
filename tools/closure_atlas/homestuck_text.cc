@@ -1,0 +1,232 @@
+// One pair of token streams for each original UHC field. The control views
+// are evaluated on the same boundaries. Neither source spelling nor the
+// upstream reconstruction is used to restore the output.
+#include "homestuck_markup.h"
+#include <numeric>
+#include <thread>
+#include <sstream>
+
+namespace {
+using namespace hs;
+using IDs=std::vector<U16>;
+using Row=std::array<U64,8>;
+constexpr const char* roles[]={"direct","","","header","metadata","support","values","close"};
+
+struct Book { std::string name; fs::path path; std::string ref; };
+struct Run {
+  std::ostringstream markers,totals,frequencies,agreement,edits;
+};
+struct Writer {
+  std::ofstream a,b,index;
+  U64 offset_a=0,offset_b=0;
+  void open(const fs::path& dir,const std::string& key) {
+    a.open(dir/(key+".clodtok.u16"),std::ios::binary);
+    b.open(dir/(key+".ccctok-clodtok.u16"),std::ios::binary);
+    index.open(dir/(key+".tsv"));
+    for (auto* out : {&a,&b,&index}) out->exceptions(std::ios::badbit|std::ios::failbit);
+    index<<"page\tfield\tbytes\trewritten\tbare_offset\tbare_ids\tccc_offset\tccc_ids\twire_bytes\tbare_exact\tccc_exact\tstable\n";
+  }
+  void write(const std::string& key,U64 n,const IDs& bare,const IDs& ccc,U64 wire,bool x,bool y,bool z) {
+    a.write(reinterpret_cast<const char*>(bare.data()),bare.size()*2);
+    b.write(reinterpret_cast<const char*>(ccc.data()),ccc.size()*2);
+    index<<key<<'\t'<<n<<'\t'<<offset_a<<'\t'<<bare.size()<<'\t'<<offset_b<<'\t'<<ccc.size()
+         <<'\t'<<wire<<'\t'<<x<<'\t'<<y<<'\t'<<z<<'\n';
+    offset_a+=bare.size(); offset_b+=ccc.size();
+  }
+};
+
+// Separate equal cost, equal concatenated marker stream and equal ordered
+// pieces. Equal cost alone can conceal a different input or a different tie.
+struct Reference {
+  Buffer tape,expected,ours;
+  size_t pos=0;
+  U64 n=0,positions=0,imported=0,same_count=0,same_marker=0,same_stream=0,same_ids=0,first_equal=0;
+  U64 empty=0,alt_ties=0,changed_cost=0,reference_cost_same=0,reference_cost_diff=0;
+  static Buffer just_marks(Bytes b) {
+    Buffer v;
+    for (U8 x:b) if (x>=kLandBow && x<=kLandCaps) v.push_back(x);
+    return v;
+  }
+  void consume(const Vocab& v,const IDs& ids) {
+    ours.clear(); expected.clear();
+    size_t j=0;
+    bool eq=true;
+    while (tape.at(pos)) {
+      const auto len=tape[pos++];
+      const auto w=Bytes(tape).subspan(pos,len);
+      if (j>=ids.size() || !std::ranges::equal(w,v.word(ids[j]))) eq=false;
+      first_equal+=eq; ++j;
+      tags::emit(expected,w); pos+=len;
+    }
+    ++pos; ++n;
+    empty+=j==0 && ids.empty();
+    for (U16 id:ids) tags::emit(ours,v.word(id));
+    const bool markers=just_marks(expected)==just_marks(ours);
+    positions+=j; imported+=ids.size(); same_count+=j==ids.size(); same_marker+=markers;
+    same_stream+=expected==ours; same_ids+=eq && j==ids.size();
+    alt_ties+=expected==ours && !eq && j==ids.size();
+    changed_cost+=expected==ours && j!=ids.size();
+    if (expected==ours) reference_cost_same+=j; else reference_cost_diff+=j;
+  }
+};
+
+void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::path& oracle,
+             const fs::path& store,const std::string& view,tags::Mode mode,Run& r) {
+  const bool original=mode==tags::literal;
+  const bool save=book.name=="clodtok-768";
+  const auto key=original?view:view+"-"+tags::names[mode];
+  const auto data=read(input/(view+".nul"));
+  const bool paired=original && !book.ref.empty();
+  Reference ref;
+  if (paired) ref.tape=read(oracle/(book.ref+"-"+view+".bin"));
+  std::ifstream manifest(input/(view+".index"));
+  Writer files;
+  if (save) files.open(store,key);
+  std::vector<Row> freq(v.size);
+  U64 docs=0,nonempty=0,exact_a=0,exact_b=0,stable=0,values_same=0,strict=0,wire_len=0;
+  Row raw{},positions{},compound{};
+  Vocab::Scratch work;
+  tags::Stats m;
+  IDs bare,full,recode;
+  Buffer restored,expanded;
+  fields(data,[&](Bytes source) {
+    ++docs; nonempty+=!source.empty();
+    const auto rewritten=tags::encode(source,mode,m);
+    bare.clear();
+    append_content(rewritten,true,v,work,bare);
+    if (paired) ref.consume(v,bare);
+    positions[0]+=bare.size();
+    for (auto id:bare) ++freq[id][0];
+    expand_content(bare,true,v,work,expanded);
+    const bool a=expanded==rewritten && std::ranges::equal(tags::decode(expanded,mode),source);
+    exact_a+=a;
+    const auto wire=encode_bytes(rewritten,fourcc('T','E','X','T'));
+    wire_len+=wire.size();
+    Transducer tx(false);
+    tx.feed(wire);
+    const auto forest=std::move(tx).finish();
+    full.clear();
+    size_t compared=0;
+    bool match=true;
+    for (const auto& s:forest.spans) if (spelling_span(s)) {
+      auto begin=full.size();
+      append_spelling(forest,s,v,work,full);
+      raw[s.kind]+=s.wire_hi-s.wire_lo;
+      positions[s.kind]+=full.size()-begin;
+      for (size_t i=begin;i<full.size();++i) {
+        ++freq[full[i]][s.kind];
+        compound[s.kind]+=full[i]>=256;
+        if (s.kind==SPAN_VALUES) {
+          match &= compared<bare.size() && bare[compared]==full[i];
+          ++compared;
+        }
+      }
+    }
+    values_same+=match && compared==bare.size();
+    const auto decoded=detokenize_ids(full,v);
+    const bool ok=decoded.is_strict_valid() && decoded.wire==wire;
+    strict+=ok;
+    restored.clear();
+    const bool got=decoded.restore_bytes(0,restored,{},rewritten.size());
+    auto original_bytes=tags::decode(restored,mode);
+    const bool b=ok && got && restored==rewritten && std::ranges::equal(original_bytes,source);
+    exact_b+=b;
+    tags::Stats repeat;
+    const auto again=tags::encode(original_bytes,mode,repeat);
+    recode.clear();
+    append_content(again,true,v,work,recode);
+    const bool z=again==rewritten && recode==bare && encode_ids(decoded,v)==full;
+    stable+=z;
+    if (save) {
+      std::string line;
+      if (!std::getline(manifest,line)) throw std::runtime_error("missing input field");
+      files.write(line,rewritten.size(),bare,full,wire.size(),a,b,z);
+    }
+  });
+  if (paired) {
+    if (ref.pos!=ref.tape.size()) throw std::runtime_error("different number of reference fields");
+    r.agreement<<book.name<<'\t'<<view;
+    for (auto x:{ref.n,ref.empty,ref.positions,ref.imported,ref.same_count,ref.same_marker,ref.same_stream,
+                 ref.same_ids,ref.first_equal,ref.alt_ties,ref.changed_cost,ref.reference_cost_same,ref.reference_cost_diff})
+      r.agreement<<'\t'<<x;
+    r.agreement<<'\n';
+  }
+  if (save) {
+    r.edits<<key;
+    for (auto x:{m.input,m.output,m.open,m.tag_bytes,m.literals,m.paired,m.verbatim_close,m.changed,m.copied,
+                 m.distinct_bytes,m.max_depth,m.escaped}) r.edits<<'\t'<<x;
+    for (auto x:m.refs) r.edits<<'\t'<<x;
+    r.edits<<'\n';
+  }
+  Counts seen,events,typed;
+  U64 shared=0,used=0,structural=0;
+  for (U32 i=0;i<v.size;++i) {
+    const auto& f=freq[i];
+    const auto word=v.word(i);
+    if (f[0]) { seen.add(word,1,!original); events.add(word,f[0],!original); }
+    if (f[SPAN_VALUES]) typed.add(word,f[SPAN_VALUES],!original);
+    const bool st=f[3]||f[4]||f[5]||f[7];
+    shared+=st && f[6]; used+=st||f[6]; structural+=st;
+    if ((save || book.name=="clodtok-2048") && (f[0] || f[6] || st)) {
+      r.frequencies<<book.name<<'\t'<<key<<'\t'<<i<<'\t'<<f[0];
+      for (size_t j=3;j<8;++j) r.frequencies<<'\t'<<f[j];
+      r.frequencies<<'\n';
+    }
+  }
+  events.print(r.markers,book.name,key,"positions");
+  seen.print(r.markers,book.name,key,"used");
+  typed.print(r.markers,book.name,key,"ccc_values");
+  r.totals<<book.name<<'\t'<<key;
+  const U64 count=std::accumulate(positions.begin()+3,positions.end(),U64(0));
+  for (auto x:{docs,nonempty,m.input,m.output,positions[0],wire_len,count,exact_a,strict,exact_b,
+               stable,values_same,used,structural,shared}) r.totals<<'\t'<<x;
+  for (size_t j=3;j<8;++j) r.totals<<'\t'<<raw[j]<<'\t'<<positions[j]<<'\t'<<compound[j];
+  r.totals<<'\n';
+}
+void execute(const Book& book,Run& r,const fs::path& input,const fs::path& oracle,const fs::path& store) {
+  Vocab v;
+  if (!v.load_ccv1(read(book.path))) throw std::runtime_error("unreadable CCV1 dictionary");
+  Counts vocab;
+  for (U32 i=0;i<v.size;++i) vocab.add(v.word(i));
+  vocab.print(r.markers,book.name,"vocabulary","available");
+  for (auto view:{"markup","reading","record","damara","game"}) {
+    measure(book,v,input,oracle,store,view,tags::literal,r);
+    if (std::string_view(view)=="markup" || std::string_view(view)=="game" || std::string_view(view)=="damara")
+      for (auto m:{tags::delimiters,tags::recent,tags::nested,tags::delta})
+        measure(book,v,input,oracle,store,view,m,r);
+  }
+}
+}
+
+int main(int argc,char** argv) {
+  if (argc!=6) {std::cerr<<"usage: hstext INDEX_DIR REFERENCE_DIR BOOK_DIR PRIVATE_DIR STATS_DIR\n";return 2;}
+  const fs::path input=argv[1],oracle=argv[2],books=argv[3],store=argv[4],stats=argv[5];
+  fs::create_directories(store); fs::create_directories(stats);
+  std::vector<Book> jobs={{"clodtok-768",books/"clodtok-768.ccv",""},
+                          {"clodtok-2048",books/"clodtok-2048.ccv",""},
+                          {"mingram-768",books/"mingram-768.ccv",""},
+                          {"import-3.0",oracle/"ctok-3.0.ccv","ctok-3.0"},
+                          {"import-4.7",oracle/"ctok-4.7.ccv","ctok-4.7"}};
+  std::vector<Run> runs(jobs.size());
+  std::vector<std::jthread> pool;
+  for (size_t i=0;i<jobs.size();++i) pool.emplace_back([&,i]{execute(jobs[i],runs[i],input,oracle,store);});
+  pool.clear();
+  std::ofstream markers(stats/"markers.tsv"),totals(stats/"text.tsv"),freq(stats/"text-frequency.tsv"),
+      agreement(stats/"agreement.tsv"),edits(stats/"edits.tsv");
+  Counts::header(markers);
+  totals<<"book\tview\tfields\tnonempty\tbytes\trewritten\tbare_ids\tccc_bytes\tccc_ids\tbare_exact\tstrict\tccc_exact"
+          "\tstable\tidentical_value_fields\tccc_used\tstructural_used\tshared";
+  for (size_t i=3;i<8;++i) totals<<'\t'<<roles[i]<<"_bytes\t"<<roles[i]<<"_ids\t"<<roles[i]<<"_compounds";
+  totals<<'\n';
+  freq<<"book\tview\tid\tbare\theader\tmetadata\tsupport\tvalues\tclose\n";
+  agreement<<"book\tview\tfields\tboth_empty\tctok_ids\timport_ids\tequal_cost\tequal_marker_sequence"
+             "\tequal_stream\tequal_pieces\tcommon_prefix_ids\tsame_stream_alternate_tiling"
+             "\tsame_stream_different_price\tctok_ids_equal_stream\tctok_ids_different_stream\n";
+  edits<<"view\tbytes\trewritten\topening_tags\ttag_bytes\tliteral_open\trecovered_close\tliteral_close"
+         "\tpatches\tcopied_bytes\tchanged_bytes\tdepth\tescapes\tref_0\tref_1\tref_2\tref_3\tref_4\n";
+  for (const auto& r:runs) {
+    markers<<r.markers.str(); totals<<r.totals.str(); freq<<r.frequencies.str();
+    agreement<<r.agreement.str(); edits<<r.edits.str();
+  }
+  std::cerr<<"processed "<<jobs.size()<<" fixed dictionaries\n";
+}
