@@ -85,7 +85,7 @@ class Forest(NamedTuple):
     closed: bool
     pending: bool
     pending_kind: int
-    _ops: object
+    ops: object
 
     @property
     def strict_valid(self) -> bool:
@@ -96,10 +96,10 @@ class Forest(NamedTuple):
         return b"".join(self.wire[s.wire_lo:s.wire_hi] for s in self.spans if s.kind in _LEAF_KINDS)
 
     def restore_stage_dense(self, stage_idx: int):
-        return self._ops.restore_stage_dense(self, stage_idx)
+        return self.ops.restore_stage_dense(self, stage_idx)
 
     def restore_bytes(self, record_idx: int = 0) -> bytes:
-        return self._ops.restore_bytes(self, record_idx)
+        return self.ops.restore_bytes(self, record_idx)
 
 
 class Transducer:
