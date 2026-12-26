@@ -3,10 +3,10 @@ from .ir_for_lower import Access, Block, Builder, Inst, Kernel, Op, Param, Scala
 from .lower_air import emit_air_bitcode, emit_metallib
 from .lower_cpu import compile_cpu_jit, lower_llvm_ir
 from .lower_sass import lower_sass
-from . import epsilon_ztc_pass, loader, namespace, refinement_bridge
+from . import epsilon_ztc_pass, live_corpus_loader, namespace, refinement_bridge, source_codecs
 
 __all__ = [
     "Access", "Block", "Builder", "Inst", "Kernel", "Op", "Param", "Scalar", "cca_kernels",
     "emit_air_bitcode", "emit_metallib", "compile_cpu_jit", "lower_llvm_ir", "lower_sass",
-    "epsilon_ztc_pass", "loader", "namespace", "refinement_bridge",
+    "epsilon_ztc_pass", "live_corpus_loader", "namespace", "refinement_bridge", "source_codecs",
 ]

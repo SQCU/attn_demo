@@ -1,15 +1,11 @@
 title = "Multimodal Speedrun Curriculum (50/50 Webtext + Multimodal Media, CCA3 Void-Algebra)"
 
-# Arm weights allocate encoded tokens. Source weights are relative within each arm.
+# Arm weights allocate document draws. Source weights are relative within each arm.
 [curriculum]
 name = "multimodal_speedrun_v2"
 seed = 20261226
 webtext_weight = 0.5
 multimodal_weight = 0.5
-default_train_tokens = 12000000
-default_val_tokens = 1000000
-default_chat_train_tokens = 2000000
-default_chat_val_tokens = 250000
 holdout_mod = 10
 max_doc_bytes = 12288
 min_doc_bytes = 256
@@ -56,24 +52,21 @@ coarse_stage_fraction = 0.5
 src_id = 0
 name = "su_text"
 arm = "webtext"
-kind = "su_text"
+kind = "sectioned_articles"
+subject = "Steven Universe"
 weight = 0.125
-cache_jsonl = "data/multimodal_speedrun/cache/su_docs.jsonl"
-cache_index = "data/multimodal_speedrun/cache/su_docs_index.tsv"
-target_fetch_docs = 300
+jsonl_path = "../../data/multimodal_speedrun/cache/su_docs.jsonl"
+index_tsv = "../../data/multimodal_speedrun/cache/su_docs_index.tsv"
 modalities = ["text", "chat"]
-wikipedia_api = "https://en.wikipedia.org/w/api.php"
-fandom_api = "https://steven-universe.fandom.com/api.php"
-archive_api = "https://archive.org/advancedsearch.php"
 
 [[sources]]
 src_id = 1
 name = "gamefaqs"
 arm = "webtext"
-kind = "gamefaqs"
+kind = "archived_guides"
+subject = "GameFAQs"
 weight = 0.125
 index_tsv = "/Users/mdot/eval-harnesses/_raw/sampler_cache/gamefaqs_index.tsv"
-extracted_root = "/Users/mdot/eval-harnesses/_raw/gamefaqs/extracted"
 archive_dir = "/Users/mdot/eval-harnesses/_raw/gamefaqs"
 archive_pattern = "gamefaqs.gamespot.com.txt.faqs.{gen}.gen.7z"
 modalities = ["text", "chat"]
@@ -82,7 +75,8 @@ modalities = ["text", "chat"]
 src_id = 2
 name = "wikipedia"
 arm = "webtext"
-kind = "wikipedia"
+kind = "deletion_debates"
+subject = "Wikipedia"
 weight = 0.125
 index_tsv = "/Users/mdot/eval-harnesses/_raw/sampler_cache/wikipedia_afd_index.tsv"
 jsonl_path = "/Users/mdot/eval-harnesses/_raw/sampler_cache/wikipedia_afd_debates.jsonl"
@@ -92,7 +86,7 @@ modalities = ["text", "chat"]
 src_id = 3
 name = "reddit"
 arm = "webtext"
-kind = "reddit"
+kind = "threaded_posts"
 weight = 0.125
 index_tsv = "/Users/mdot/eval-harnesses/_raw/sampler_cache/reddit_triad_index.tsv"
 jsonl_path = "/Users/mdot/eval-harnesses/_raw/reddit_triad/threads_triad.jsonl"
@@ -111,7 +105,6 @@ weight = 0.125
 video_globs = [
   "/Users/mdot/dox/dl/Steven Universe/Season */*.mp4",
 ]
-stills_globs = []
 opus_donor_dir = ""
 modalities = ["image", "motion", "audio"]
 
@@ -123,9 +116,6 @@ kind = "media"
 weight = 0.125
 video_globs = [
   "/Users/mdot/dox/dl/*[Gg][Hh][Oo][Ss][Tt]*.mkv",
-]
-stills_globs = [
-  "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929/frames/*.png",
 ]
 stills_manifest = "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929/source_manifest.json"
 # Original media order of ghost_in_the_shell_audio_v1 (source_media_index).
@@ -149,7 +139,6 @@ weight = 0.125
 video_globs = [
   "/Users/mdot/dox/dl/[[]AnimeRG[]] The Animatrix*/*.mkv",
 ]
-stills_globs = []
 opus_donor_dir = ""
 modalities = ["image", "motion", "audio"]
 
@@ -162,6 +151,5 @@ weight = 0.125
 video_globs = [
   "/Users/mdot/dox/dl/[[]Judas[]] Shoujo Kakumei Utena*/*.mkv",
 ]
-stills_globs = []
 opus_donor_dir = ""
 modalities = ["image", "motion", "audio"]

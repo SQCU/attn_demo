@@ -36,50 +36,9 @@
     ]
   },
   "data": {
-    "shard_root": "data/multimodal_speedrun",
+    "curriculum": "configs/data/multimodal_speedrun_curriculum.toml",
     "vocab_name": "clodtok",
-    "sources": [
-      {
-        "src_id": 0,
-        "name": "su_text",
-        "group": "webtext"
-      },
-      {
-        "src_id": 1,
-        "name": "gamefaqs",
-        "group": "webtext"
-      },
-      {
-        "src_id": 2,
-        "name": "wikipedia",
-        "group": "webtext"
-      },
-      {
-        "src_id": 3,
-        "name": "reddit",
-        "group": "webtext"
-      },
-      {
-        "src_id": 4,
-        "name": "su_media",
-        "group": "multimodal_media"
-      },
-      {
-        "src_id": 5,
-        "name": "ghost_media",
-        "group": "multimodal_media"
-      },
-      {
-        "src_id": 6,
-        "name": "animatrix_media",
-        "group": "multimodal_media"
-      },
-      {
-        "src_id": 7,
-        "name": "utena_media",
-        "group": "multimodal_media"
-      }
-    ]
+    "prefetch": 8
   },
   "model": {
     "vocab_size": 768,
@@ -97,7 +56,7 @@
     "memory_dim": 128,
     "engram_heads": 4,
     "logit_softcap": 30.0,
-    "rms_norm_eps": 1e-6,
+    "rms_norm_eps": 1e-06,
     "unet_skip": true,
     "dtype": "bfloat16"
   },
@@ -114,7 +73,7 @@
     "adam_scalar_lr": 0.01,
     "adam_beta1": 0.8,
     "adam_beta2": 0.95,
-    "adam_eps": 1e-8,
+    "adam_eps": 1e-08,
     "adam_weight_decay": 0.01,
     "warmup_frac": 0.05,
     "warmdown_frac": 0.4,

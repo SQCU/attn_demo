@@ -2,7 +2,7 @@
 
 Runs strictly on Multi-GPU Apple M5 Ultra Metal 4 cluster (`world_size >= 2`, `mx.gpu`):
   - Stage 0 (step 0 random init): Unconstrained autoregressive rollout & CCA3 unenclosure telemetry
-  - Stage 1 (nanogptspeedrun):    Disjoint rank-sharded ragged pretraining + 8-source & Webtext/Media BPB
+  - Stage 1 (nanogptspeedrun):    Disjoint rank-strided ragged pretraining + per-source & Webtext/Media BPB
   - Stage 1b (end_pretrain):      Unconstrained autoregressive rollout & CCA3 unenclosure telemetry
   - Stage 2a (nanochat SFT):      Loss-masked chat & cross-modal fine-detail SFT + chat_val BPB/acc
   - Stage 2b (Bricken RLAIF/MI):  On-policy nested coarse/fine beam rollouts (K_b=2, RLOO, exact MI,
@@ -13,15 +13,15 @@ from __future__ import annotations
 
 import argparse
 import array
-import hashlib
 import json
 import math
-import random
+from itertools import islice
 import sys
 import time
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import mlx.core as mx
 import mlx.nn as nn
 import mlx.utils as mutils
@@ -30,8 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.data.header import ccctok, clodtok
-from src.data.cca_speedrun_shards import DocMeta, read_documents, split_files
+from src.data.header import MODALITY_ORDER, LiveCorpusLoader, ccctok, clodtok
 from src.models.cca_nanogpt_mlx import (
     CCANanoGPT,
     CCANanoGPTConfig,
@@ -60,16 +59,6 @@ class SourceInfo(NamedTuple):
     src_id: int
     name: str
     group: str      # "webtext" | "multimodal_media"
-
-
-class PackedBatch(NamedTuple):
-    input_ids: mx.array      # (B, T) uint16
-    target_ids: mx.array     # (B, T) uint16
-    scopes: mx.array         # (B, T) uint16
-    doc_ids: mx.array | None  # Omitted for rows with one causal domain.
-    loss_mask: mx.array      # (B, T) float32
-    valid_tokens: int
-    raw_bytes: float = 0.0
 
 
 class RolloutDecodeStats(NamedTuple):
@@ -212,231 +201,60 @@ def decode_cca3_rollout(
 
 
 # ---------------------------------------------------------------------------
-# Binary Shard Contract Loader & Disjoint Rank-Sharded Ragged Packer
-# ---------------------------------------------------------------------------
-
-def _read_u16_array(path: Path) -> array.array:
-    n_bytes = path.stat().st_size
-    if n_bytes % 2 != 0:
-        raise ValueError(f"odd byte length ({n_bytes}) in uint16 shard {path}")
-    arr = array.array("H")
-    with path.open("rb") as fh:
-        arr.fromfile(fh, n_bytes // 2)
-    return arr
-
-
-def _read_u8_array(path: Path) -> array.array:
-    n_bytes = path.stat().st_size
-    arr = array.array("B")
-    with path.open("rb") as fh:
-        arr.fromfile(fh, n_bytes)
-    return arr
-
-
-class SpeedrunShardSplit:
-    """Read the same document boundaries as the credit evaluator, using stdlib arrays."""
-
-    def __init__(self, shard_dir: Path, split_name: str, meta: dict, cca_vocab: Any) -> None:
-        self.split_name = split_name
-        files = split_files(split_name)
-        self.ids = _read_u16_array(shard_dir / files["ids"])
-        self.scopes = _read_u16_array(shard_dir / files["scopes"])
-        self.loss_mask = _read_u8_array(shard_dir / files["loss_mask"])
-        self.docs = read_documents(
-            shard_dir, split_name, meta, self.ids, self.scopes,
-            _read_u8_array(shard_dir / files["src_id"]), self.loss_mask,
-        )
-        self.scored_bytes = [d.raw_bytes for d in self.docs]
-        if split_name == "chat_val":
-            # Only the response is scored for text. Media refines one whole field.
-            for d in self.docs:
-                if d.modality != "chat":
-                    continue
-                forest = clodtok.detokenize_ids(self.ids[d.tok_lo:d.tok_hi], cca_vocab)
-                children = [e for e in forest.enclosures if e.parent == 0]
-                if (not forest.strict_valid or len(children) != 2 or not children[1].extent
-                        or sum(e.extent for e in children) != d.raw_bytes):
-                    raise ValueError(f"Invalid CHAT response layout for {d.doc_id}")
-                self.scored_bytes[d.doc_index] = children[1].extent
-
-    def total_tokens(self) -> int:
-        return len(self.ids)
-
-    def total_raw_bytes(self) -> int:
-        return sum(d.raw_bytes for d in self.docs)
-
-
-class RankRaggedPacker:
-    """Disjoint rank-sharded random document-boundary-respecting ragged packer.
-
-    - Partitions usable document indices into disjoint rank strides.
-    - Randomly shuffles documents across all 8 sources uniformly every epoch (no shape bucketing).
-    - Packs variable-length documents into `(B, T)` sequences with explicit `doc_ids` and masked
-      cross-document boundaries so attention, loss, and Engram lags never leak across documents.
-    """
-
-    def __init__(
-        self,
-        split: SpeedrunShardSplit,
-        rank: int,
-        world_size: int,
-        seq_len: int,
-        seed: int,
-    ) -> None:
-        self.split = split
-        self.rank = rank
-        self.world_size = world_size
-        self.seq_len = seq_len
-        self.seed = seed
-
-        usable = [d for d in split.docs if d.tok_hi - d.tok_lo >= 2]
-        if len(usable) < world_size:
-            raise ValueError("Disjoint training requires a document with targets on each rank")
-        self.rank_docs = usable[rank::world_size]
-
-        self.epoch = 0
-        self._order: list[DocMeta] = []
-        self._doc_cursor = 0
-        self._tok_cursor = 0
-        self._reshuffle()
-
-    def _reshuffle(self) -> None:
-        rng = random.Random(self.seed + self.epoch * 100003 + self.rank * 1009)
-        self._order = list(self.rank_docs)
-        rng.shuffle(self._order)
-        self._doc_cursor = 0
-        self._tok_cursor = self._order[0].tok_lo
-        self.epoch += 1
-
-    def _advance_doc(self) -> None:
-        self._doc_cursor += 1
-        if self._doc_cursor >= len(self._order):
-            self._reshuffle()
-        else:
-            self._tok_cursor = self._order[self._doc_cursor].tok_lo
-
-    def next_batch(self, bsz: int) -> PackedBatch:
-        seq = self.seq_len
-        n_total = bsz * seq
-
-        in_ids = array.array("H", [0]) * n_total
-        tgt_ids = array.array("H", [0]) * n_total
-        sc_arr = array.array("H", [0]) * n_total
-        doc_arr = array.array("i", [0]) * n_total
-        mask_arr = array.array("f", [0.0]) * n_total
-        packed = False
-
-        ids_all = self.split.ids
-        sc_all = self.split.scopes
-        lm_all = self.split.loss_mask
-
-        valid_tokens = 0
-        batch_raw_bytes = 0.0
-        doc_slot = 1
-
-        for b in range(bsz):
-            row_off = b * seq
-            pos = 0
-            while pos < seq:
-                doc = self._order[self._doc_cursor]
-                rem_doc = doc.tok_hi - self._tok_cursor
-                if rem_doc < 2:
-                    self._advance_doc()
-                    continue
-                # Need at least 2 tokens from doc so (in_t -> tgt_t) stays strictly inside the doc.
-                rem_row = seq - pos
-                take = min(rem_row, rem_doc - 1)
-                lo = self._tok_cursor
-                dst = slice(row_off + pos, row_off + pos + take)
-                in_ids[dst] = ids_all[lo:lo + take]
-                tgt_ids[dst] = ids_all[lo + 1:lo + take + 1]
-                sc_arr[dst] = sc_all[lo:lo + take]
-                doc_arr[dst] = array.array("i", [doc_slot]) * take
-                packed |= pos > 0
-                targets = lm_all[lo + 1:lo + take + 1]
-                mask_arr[dst] = array.array("f", targets)
-                valid_tokens += targets.count(1)
-
-                doc_pairs = max(1, doc.tok_hi - doc.tok_lo - 1)
-                batch_raw_bytes += float(doc.raw_bytes) * (float(take) / float(doc_pairs))
-                pos += take
-                self._tok_cursor += take
-                doc_slot += 1
-                if self._tok_cursor >= doc.tok_hi - 1:
-                    self._advance_doc()
-
-        return PackedBatch(
-            input_ids=mx.array(memoryview(in_ids)).reshape(bsz, seq),
-            target_ids=mx.array(memoryview(tgt_ids)).reshape(bsz, seq),
-            scopes=mx.array(memoryview(sc_arr)).reshape(bsz, seq),
-            doc_ids=mx.array(memoryview(doc_arr)).reshape(bsz, seq) if packed else None,
-            loss_mask=mx.array(memoryview(mask_arr)).reshape(bsz, seq),
-            valid_tokens=valid_tokens,
-            raw_bytes=batch_raw_bytes,
-        )
-
-
-# ---------------------------------------------------------------------------
-# Held-Out 8-Source + Webtext/Media Exact BPB Evaluator
+# Held-Out Per-Source + Webtext/Media Exact BPB Evaluator
 # ---------------------------------------------------------------------------
 
 def evaluate_split_bpb(
     model: CCANanoGPT,
-    split: SpeedrunShardSplit,
+    loader: LiveCorpusLoader,
     sources: dict[int, SourceInfo],
     dist_ctx: DistributedContext,
     seq_len: int,
     batch_size: int,
-    max_docs: int = 0,
+    max_docs: int,
+    is_chat: bool = False,
 ) -> dict[str, Any]:
-    """Evaluate exact cross-entropy nats/token, top-1 acc, and exact BPB across all 8 sources."""
-    docs = split.docs[:max_docs] if (max_docs and max_docs > 0) else split.docs
-    rank_docs = [d for i, d in enumerate(docs) if (i % dist_ctx.world_size) == dist_ctx.rank]
-
+    """Evaluate cross-entropy nats/token, top-1 accuracy and exact BPB across all curriculum sources."""
+    split_name = "chat_val" if is_chat else "pretrain_val"
+    docs = loader.iter_documents(rank=dist_ctx.rank, world_size=dist_ctx.world_size,
+                                 split="holdout", is_chat=is_chat, stop=max_docs)
+    positions = {sid: i for i, sid in enumerate(sources)}
     n_sources = len(sources)
     sum_nll = [0.0] * n_sources
     sum_toks = [0] * n_sources
     sum_corr = [0] * n_sources
     sum_bytes = [0] * n_sources
 
-    ids_all = split.ids
-    sc_all = split.scopes
-    lm_all = split.loss_mask
+    seen = np.zeros((n_sources, len(MODALITY_ORDER)), dtype=np.float32)
 
-    # Build contiguous evaluation windows preserving exact document boundaries & raw bytes.
-    windows: list[tuple[int, int, int]] = []
-    for d in rank_docs:
-        before = len(windows)
-        for cursor in range(d.tok_lo, d.tok_hi - 1, seq_len):
-            take = min(seq_len, d.tok_hi - 1 - cursor)
-            if any(lm_all[cursor + 1:cursor + take + 1]):
-                windows.append((cursor, take, d.src_id))
-        if len(windows) > before:
-            sum_bytes[d.src_id] += split.scored_bytes[d.doc_index]
+    def windows():
+        for doc in docs:
+            sidx = positions[doc.src_id]
+            seen[sidx, MODALITY_ORDER.index(doc.modality)] = 1
+            scored = doc.raw_bytes
+            if doc.modality == "chat":
+                forest = clodtok.detokenize_ids(doc.ids_u16, loader.vocab)
+                prompt, response = (e for e in forest.enclosures if e.parent == 0)
+                if not forest.strict_valid or prompt.extent + response.extent != scored:
+                    raise ValueError(f"Invalid CHAT response at ordinal {doc.ordinal}")
+                scored = response.extent
+            sum_bytes[sidx] += scored
+            for lo in range(0, len(doc.ids_u16) - 1, seq_len):
+                take = min(seq_len, len(doc.ids_u16) - 1 - lo)
+                if lo + take >= doc.prompt_tok_len:
+                    yield doc, lo, take
 
-    # Process evaluation windows in microbatches on Metal 4 GPU.
-    batch_size = min(batch_size, MAX_PHYSICAL_ROWS)
-    for start in range(0, len(windows), batch_size):
-        chunk = windows[start : start + batch_size]
-        cur_b = len(chunk)
-        max_t = max(c[1] for c in chunk)
-
-        in_buf = array.array("H", [0]) * (cur_b * max_t)
-        tgt_buf = array.array("H", [0]) * (cur_b * max_t)
-        sc_buf = array.array("H", [0]) * (cur_b * max_t)
-        msk_buf = array.array("f", [0.0]) * (cur_b * max_t)
-
-        for bi, (lo, take, _) in enumerate(chunk):
-            dst = slice(bi * max_t, bi * max_t + take)
-            in_buf[dst] = ids_all[lo:lo + take]
-            tgt_buf[dst] = ids_all[lo + 1:lo + take + 1]
-            sc_buf[dst] = sc_all[lo:lo + take]
-            msk_buf[dst] = array.array("f", lm_all[lo + 1:lo + take + 1])
-
-        x_ids = mx.array(memoryview(in_buf)).reshape(cur_b, max_t)
-        y_ids = mx.array(memoryview(tgt_buf)).reshape(cur_b, max_t)
-        x_sc = mx.array(memoryview(sc_buf)).reshape(cur_b, max_t)
-        x_msk = mx.array(memoryview(msk_buf)).reshape(cur_b, max_t)
+    batches = windows()
+    while chunk := list(islice(batches, min(batch_size, MAX_PHYSICAL_ROWS))):
+        shape = (len(chunk), max(take for _, _, take in chunk))
+        inputs, targets, scopes = np.zeros((3, *shape), dtype=np.uint16)
+        mask = np.zeros(shape, dtype=np.float32)
+        for row, (doc, lo, take) in enumerate(chunk):
+            inputs[row, :take] = doc.ids_u16[lo:lo + take]
+            targets[row, :take] = doc.ids_u16[lo + 1:lo + take + 1]
+            scopes[row, :take] = doc.scopes_u16[lo:lo + take]
+            mask[row, :take] = doc.loss_mask_u8[lo + 1:lo + take + 1]
+        x_ids, y_ids, x_sc, x_msk = map(mx.array, (inputs, targets, scopes, mask))
 
         # Right padding follows every scored position in this single-document row.
         logits = model(x_ids, scopes=x_sc)
@@ -452,7 +270,8 @@ def evaluate_split_bpb(
         nll_list = row_nll.tolist()
         tok_list = row_tok.tolist()
         corr_list = row_corr.tolist()
-        for bi, (_, _, sidx) in enumerate(chunk):
+        for bi, (doc, _, _) in enumerate(chunk):
+            sidx = positions[doc.src_id]
             sum_nll[sidx] += float(nll_list[bi])
             sum_toks[sidx] += int(tok_list[bi])
             sum_corr[sidx] += int(corr_list[bi])
@@ -468,7 +287,7 @@ def evaluate_split_bpb(
     )]
     g_tok, g_cor, g_byt = totals[:n_sources], totals[n_sources:2 * n_sources], totals[2 * n_sources:]
     if not sum(g_byt):
-        raise ValueError(f"No scored bytes in {split.split_name}")
+        raise ValueError(f"No scored bytes in {split_name}")
 
     per_source: dict[str, dict[str, float]] = {}
     group_totals: dict[str, list[float]] = {
@@ -477,11 +296,8 @@ def evaluate_split_bpb(
     }
 
     tot_nll = tot_tok = tot_cor = tot_byt = 0.0
-    modalities = {sid: set() for sid in sources}
-    for doc in docs:
-        modalities[doc.src_id].add(doc.modality)
-    for sid in range(n_sources):
-        info = sources[sid]
+    observed = mx.distributed.all_sum(mx.array(seen), group=dist_ctx.group).tolist()
+    for sid, info in enumerate(sources.values()):
         nll_s, tok_s, cor_s, byt_s = g_nll[sid], g_tok[sid], g_cor[sid], g_byt[sid]
         tot_nll += nll_s
         tot_tok += tok_s
@@ -494,9 +310,9 @@ def evaluate_split_bpb(
             gt[2] += cor_s
             gt[3] += byt_s
         per_source[info.name] = {
-            "src_id": sid,
+            "src_id": info.src_id,
             "group": info.group,
-            "modality": ", ".join(sorted(modalities.get(sid, ()))),
+            "modality": ", ".join(m for m, n in zip(MODALITY_ORDER, observed[sid], strict=True) if n),
             "tokens": tok_s,
             "raw_bytes": byt_s,
             "nats_per_tok": nll_s / max(1.0, tok_s),
@@ -515,8 +331,8 @@ def evaluate_split_bpb(
         }
 
     return {
-        "split": split.split_name,
-        "bpb_denominator": "response bytes for CHAT, raw field bytes for media" if split.split_name == "chat_val" else "raw source bytes",
+        "split": split_name,
+        "bpb_denominator": "response bytes for CHAT, raw field bytes for media" if split_name == "chat_val" else "raw source bytes",
         "tokens": tot_tok,
         "raw_bytes": tot_byt,
         "nats_per_tok": tot_nll / max(1.0, tot_tok),
@@ -536,13 +352,11 @@ def evaluate_unconstrained_rollouts(
     phase: str,
     step: int,
     model: CCANanoGPT,
-    split: SpeedrunShardSplit,
-    sources: dict[int, SourceInfo],
+    loader: LiveCorpusLoader,
     cca_vocab: Any,
     dist_ctx: DistributedContext,
     eval_cfg: dict[str, Any],
     output_dir: Path,
-    seed: int,
 ) -> dict[str, Any]:
     """Run genuine unconstrained autoregressive rollouts across Text/Image/Audio/Motion.
 
@@ -560,27 +374,12 @@ def evaluate_unconstrained_rollouts(
     useful_thresh = float(eval_cfg.get("useful_sparsity_ratio_threshold", 1.15))
     save_samples = int(eval_cfg.get("save_samples_per_modality", 4))
 
-    # Bucket held-out documents deterministically by modality (using the actual sampled modality).
-    by_mod: dict[str, list[DocMeta]] = {m: [] for m in modalities}
-    for d in split.docs:
-        if (d.tok_hi - d.tok_lo) < 16:
-            continue
-        if d.modality in by_mod:
-            by_mod[d.modality].append(d)
-
-    # Select deterministic global prompt list across all 4 modalities, then shard by rank.
-    selected: list[tuple[str, str, DocMeta]] = []
-    rng = random.Random(seed + 777)
-    for mod in modalities:
-        pool = list(by_mod[mod])
-        if not pool:
-            continue
-        rng.shuffle(pool)
-        for d in pool[:n_per_mod]:
-            src_name = sources[d.src_id].name
-            selected.append((mod, src_name, d))
-
-    rank_items = [item for i, item in enumerate(selected) if (i % dist_ctx.world_size) == dist_ctx.rank]
+    # Fix the same validation draws at every checkpoint, partitioned across ranks.
+    rank_items = (
+        doc for mod in modalities
+        for doc in loader.iter_documents(rank=dist_ctx.rank, world_size=dist_ctx.world_size,
+                                         split="holdout", modality=mod, stop=n_per_mod)
+    )
 
     mod_idx = {m: i for i, m in enumerate(modalities)}
     n_stats = 18
@@ -592,10 +391,11 @@ def evaluate_unconstrained_rollouts(
     if dist_ctx.rank == 0:
         artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    for mod, src_name, doc in rank_items:
-        p_hi = doc.tok_lo + min(prompt_len, (doc.tok_hi - doc.tok_lo) // 2)
-        p_ids = [int(split.ids[p]) for p in range(doc.tok_lo, p_hi)]
-        p_sc = [int(split.scopes[p]) for p in range(doc.tok_lo, p_hi)]
+    for doc in rank_items:
+        mod, src_name = doc.modality, doc.source
+        p_hi = min(prompt_len, len(doc.ids_u16) // 2)
+        p_ids = doc.ids_u16[:p_hi].tolist()
+        p_sc = doc.scopes_u16[:p_hi].tolist()
 
         tracker = OnlineCCA3ScopeTracker(p_ids, cca_vocab)
         prefix = tracker.snapshot()
@@ -616,10 +416,10 @@ def evaluate_unconstrained_rollouts(
             model, p_ids, p_sc, rollout.gen_ids, rollout.gen_scopes, 1.0, 1.0
         )
         behavior_nll = -math.fsum(rollout.behavior_logps)
-        ref_hi = min(p_hi + max_new, doc.tok_hi)
-        ref_ids = tuple(split.ids[p_hi:ref_hi])
+        ref_hi = min(p_hi + max_new, len(doc.ids_u16))
+        ref_ids = tuple(doc.ids_u16[p_hi:ref_hi].tolist())
         ref_lp = _score_completion_under_prompt(
-            model, p_ids, p_sc, ref_ids, tuple(split.scopes[p_hi:ref_hi]), 1.0, 1.0
+            model, p_ids, p_sc, ref_ids, tuple(doc.scopes_u16[p_hi:ref_hi].tolist()), 1.0, 1.0
         )
         model_nll, ref_nll = (-mx.stack([mx.sum(model_lp), mx.sum(ref_lp)])).tolist()
         base = mod_idx[mod] * n_stats
@@ -635,15 +435,13 @@ def evaluate_unconstrained_rollouts(
         if dist_ctx.rank == 0 and saved[mod] < save_samples:
             saved[mod] += 1
             preview_utf8 = full_dec.outer_bytes[:400].decode("utf-8", errors="replace")
-            art_path = artifacts_dir / f"{mod}_{src_name}_doc{doc.doc_index}.bin"
+            art_path = artifacts_dir / f"{mod}_{src_name}_doc{doc.ordinal}.bin"
             art_path.write_bytes(full_dec.outer_bytes)
             rank_samples.append(
                 {
                     "modality": mod,
                     "source": src_name,
-                    "doc_index": doc.doc_index,
-                    "doc_id": doc.doc_id,
-                    "external_doc_id": doc.external_doc_id,
+                    "parent_id": doc.parent_id, "ordinal": doc.ordinal,
                     "prompt_tokens": len(rollout.prompt_ids),
                     "gen_tokens": len(rollout.gen_ids),
                     "crashed": full_dec.crashed,
@@ -752,14 +550,13 @@ def run_supervised_stage(
     stage_name: str,
     model: CCANanoGPT,
     opt: MuonAdamW,
-    train_split: SpeedrunShardSplit,
-    val_split: SpeedrunShardSplit,
+    loader: LiveCorpusLoader,
+    is_chat: bool,
     sources: dict[int, SourceInfo],
     dist_ctx: DistributedContext,
     stage_cfg: dict[str, Any],
     cluster_cfg: dict[str, Any],
     metrics_fh: Any,
-    seed: int,
 ) -> dict[str, Any]:
     steps = int(stage_cfg["steps"])
     micro_bs = int(stage_cfg["micro_batch_size"])
@@ -767,20 +564,17 @@ def run_supervised_stage(
     grad_accum = int(stage_cfg["grad_accum_steps"])
     log_interval = int(stage_cfg.get("log_interval", 10))
     eval_interval = int(stage_cfg.get("eval_interval", max(1, steps)))
-    val_max_docs = int(stage_cfg.get("val_max_docs", 0))
+    val_max_docs = int(stage_cfg["val_max_docs"])
 
     gpu_cores_total = dist_ctx.world_size * int(cluster_cfg.get("gpu_cores_per_rank", 64))
     roof_tflops_total = float(dist_ctx.world_size) * float(cluster_cfg.get("gpu_bf16_tflops_per_rank", 100.0))
     flops_per_tok = model.estimate_train_flops_per_token(seq_len)
     global_tokens_per_step = dist_ctx.world_size * micro_bs * grad_accum * seq_len
 
-    packer = RankRaggedPacker(
-        split=train_split,
-        rank=dist_ctx.rank,
-        world_size=dist_ctx.world_size,
-        seq_len=seq_len,
-        seed=seed,
-    )
+    rows = grad_accum * micro_bs
+    physical = max(n for n in range(1, min(micro_bs, MAX_PHYSICAL_ROWS) + 1) if rows % n == 0)
+    packer = loader.iter_windows(stage_cfg.get("start_ordinal", 0), dist_ctx.rank, dist_ctx.world_size,
+                                 physical, seq_len, is_chat=is_chat)
 
     def microbatch_loss(
         mdl: CCANanoGPT,
@@ -805,7 +599,7 @@ def run_supervised_stage(
     cum_raw_bytes = 0.0
 
     initial_val = evaluate_split_bpb(
-        model, val_split, sources, dist_ctx, seq_len, micro_bs, val_max_docs
+        model, loader, sources, dist_ctx, seq_len, micro_bs, val_max_docs, is_chat
     )
     if dist_ctx.rank == 0:
         metrics_fh.write(json.dumps({"event": "val_eval", "stage": stage_name, "step": 0, **initial_val}) + "\n")
@@ -825,15 +619,13 @@ def run_supervised_stage(
         loss_sum = mx.array(0.0, dtype=mx.float32)
         local_raw_bytes = 0.0
         local_targets = 0
-        rows = grad_accum * micro_bs
-        physical = min(micro_bs, MAX_PHYSICAL_ROWS)
-        for start in range(0, rows, physical):
-            batch = packer.next_batch(min(rows - start, physical))
+        for _ in range(rows // physical):
+            batch = next(packer)
             local_raw_bytes += batch.raw_bytes
             local_targets += batch.valid_tokens
             if not batch.valid_tokens:
                 continue
-            loss_val, grads = loss_and_grad_fn(model, *batch[:5])
+            loss_val, grads = loss_and_grad_fn(model, *(mx.array(x) if x is not None else None for x in batch[:5]))
             accum_grads = _accumulate(accum_grads, grads)
             loss_sum = loss_sum + loss_val
             mx.eval(loss_sum, accum_grads)
@@ -899,7 +691,8 @@ def run_supervised_stage(
         if step % eval_interval == 0 or step == steps:
             last_val = evaluate_split_bpb(
                 model=model,
-                split=val_split,
+                loader=loader,
+                is_chat=is_chat,
                 sources=sources,
                 dist_ctx=dist_ctx,
                 seq_len=seq_len,
@@ -928,7 +721,7 @@ def run_supervised_stage(
                 wt = last_val["groups"]["webtext"]
                 mm = last_val["groups"]["multimodal_media"]
                 print(
-                    f"  [val {val_split.split_name} @ step {step}] "
+                    f"  [val {last_val['split']} @ step {step}] "
                     f"total_bpb={last_val['bpb']:.4f} (nats={last_val['nats_per_tok']:.4f} acc={100*last_val['acc']:.2f}%) | "
                     f"webtext_bpb={wt['bpb']:.4f} | media_bpb={mm['bpb']:.4f}",
                     flush=True,
@@ -958,11 +751,11 @@ def run_supervised_stage(
 # Stage 2b — On-Policy Bricken-Beam RLAIF / MI Policy Gradient
 # ---------------------------------------------------------------------------
 
-def _beam_prompts(split, doc, vocab, max_prompt, coarse_frac):
+def _beam_prompts(doc, vocab, max_prompt, coarse_frac):
     """Nested evidence only. Never disclose a target or append a synthetic close."""
-    end = doc.tok_lo + min(max_prompt, doc.prompt_tok_len)
-    ids = split.ids[doc.tok_lo:end].tolist()
-    scopes = split.scopes[doc.tok_lo:end].tolist()
+    end = min(max_prompt, doc.prompt_tok_len)
+    ids = doc.ids_u16[:end].tolist()
+    scopes = doc.scopes_u16[:end].tolist()
     prefix = OnlineCCA3ScopeTracker(ids, vocab).snapshot()
     # A prefix through an earlier sibling is the zero-edit beam before the
     # ancestor closes. A single partial leaf allows only a shorter ID prefix.
@@ -1003,13 +796,12 @@ def run_bricken_beam_rlaif_stage(
     model: CCANanoGPT,
     ref_model: CCANanoGPT,
     opt: MuonAdamW,
-    prompt_split: SpeedrunShardSplit,
+    loader: LiveCorpusLoader,
     cca_vocab: Any,
     dist_ctx: DistributedContext,
     rlaif_cfg: dict[str, Any],
     cluster_cfg: dict[str, Any],
     metrics_fh: Any,
-    seed: int,
 ) -> dict[str, Any]:
     """On-policy Bricken-Beam RLAIF / MI policy-gradient stage (Section 4 & 5 exact estimator).
 
@@ -1042,13 +834,8 @@ def run_bricken_beam_rlaif_stage(
     row_weight = rho / float(k_per_beam)
     gpu_cores_total = dist_ctx.world_size * int(cluster_cfg.get("gpu_cores_per_rank", 64))
 
-    eligible = [d for d in prompt_split.docs if min(max_prompt, d.prompt_tok_len) >= 2]
-    if len(eligible) < dist_ctx.world_size:
-        raise ValueError("Need distinct prompt disclosures on each rank")
-    rank_docs = eligible[dist_ctx.rank::dist_ctx.world_size]
-    rng = random.Random(seed + 4242 + dist_ctx.rank * 997)
-    doc_cursor = 0
-    rng.shuffle(rank_docs)
+    rank_docs = loader.iter_documents(rank=dist_ctx.rank, world_size=dist_ctx.world_size,
+                                      is_chat=True, stop=steps * groups_per_rank * dist_ctx.world_size)
 
     t_stage_start = time.perf_counter()
     worst_ratio_err = 0.0
@@ -1063,11 +850,7 @@ def run_bricken_beam_rlaif_stage(
         batch_rows = []
         totals = [0.0] * 7
         for _ in range(groups_per_rank):
-            doc = rank_docs[doc_cursor % len(rank_docs)]
-            doc_cursor += 1
-            if doc_cursor % len(rank_docs) == 0:
-                rng.shuffle(rank_docs)
-            prompts = _beam_prompts(prompt_split, doc, cca_vocab, max_prompt, coarse_frac)
+            prompts = _beam_prompts(next(rank_docs), cca_vocab, max_prompt, coarse_frac)
             for b_idx, (ids, scopes) in enumerate(prompts):
                 records = []
                 # Caches are functional, so all draws of this beam can branch
@@ -1211,28 +994,11 @@ def run_bricken_beam_rlaif_stage(
 # Main Orchestrator
 # ---------------------------------------------------------------------------
 
-def _load_sources(cfg: dict[str, Any], meta: dict[str, Any]) -> dict[int, SourceInfo]:
-    sources = {item["src_id"]: SourceInfo(**item) for item in cfg["data"]["sources"]}
-    if (len(sources) != len(cfg["data"]["sources"])
-            or {i: s.name for i, s in sources.items()} != dict(enumerate(meta["sources"]))):
-        raise ValueError("Configured source IDs disagree with the selected shard")
-    groups = {"webtext": "webtext", "multimodal": "multimodal_media"}
-    if any(s.group != groups[meta["source_arms"][s.name]] for s in sources.values()):
-        raise ValueError("Configured reporting groups disagree with curriculum arms")
-    return sources
-
-
-def _locate_ccv1(shard_dir: Path, meta: dict[str, Any]) -> Path:
-    # Absolute authoring paths in meta.json may refer to stale local books on a worker.
-    return shard_dir.parent / "vocabs" / Path(meta["vocab_path"]).name
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description="Multi-GPU M5 Ultra CCA3 nanogptspeedrun -> nanochat trainer")
     ap.add_argument("--config", type=Path, required=True)
     ap.add_argument("--revision", type=str)
     ap.add_argument("--metadata-sha256", type=str)
-    ap.add_argument("--shard-root", type=str)
     ap.add_argument("--run-name", type=str, default=None)
     ap.add_argument("--output-dir", type=Path, default=None)
     ap.add_argument("--vocab-name", type=str, default=None)
@@ -1247,8 +1013,6 @@ def main() -> None:
         cfg["run_name"] = args.run_name
     if args.vocab_name:
         cfg["data"]["vocab_name"] = args.vocab_name
-    if args.shard_root:
-        cfg["data"]["shard_root"] = args.shard_root
     if args.engram_mode:
         cfg["model"]["engram_mode"] = args.engram_mode
     if args.pretrain_steps is not None:
@@ -1266,61 +1030,33 @@ def main() -> None:
 
     seed = int(cfg.get("seed", 1337))
     mx.random.seed(seed)
-    random.seed(seed)
 
-    shard_dir = Path(cfg["data"]["shard_root"]) / str(cfg["data"]["vocab_name"])
-    if not shard_dir.is_absolute():
-        shard_dir = REPO_ROOT / shard_dir
-    meta_path = shard_dir / "meta.json"
-    if not meta_path.exists():
-        raise FileNotFoundError(f"Missing shard metadata: {meta_path}")
-    manifest = meta_path.read_bytes()
-    meta = json.loads(manifest)
-    digest = hashlib.sha256(manifest).digest()
+    loader = LiveCorpusLoader(**cfg["data"])
+    cca_vocab = loader.vocab
+    provenance = loader.provenance()
+    digest = loader.input_digest()
     if dist_ctx.world_size > 1:
         slots = mx.arange(dist_ctx.world_size)[:, None] == dist_ctx.rank
         local = mx.where(slots, mx.array(list(digest), dtype=mx.float32), 0.0)
         hashes = mx.distributed.all_sum(local, group=dist_ctx.group)
         if not mx.all(hashes == hashes[:1]).item():
-            raise ValueError("Ranks selected different shard manifests")
+            raise ValueError("Ranks selected different live inputs")
     if args.metadata_sha256 and digest.hex() != args.metadata_sha256:
-        raise ValueError("Worker shard manifest differs from the launcher's selection")
+        raise ValueError("Worker curriculum or dictionary differs from the launcher's selection")
 
-    ccv1_path = _locate_ccv1(shard_dir, meta)
-    ccv1_bytes = ccv1_path.read_bytes()
-    cca_vocab = clodtok.vocab(ccv1_bytes)
-    if (meta["vocab_name"], meta["vocab_size"], meta["vocab_method"]) != (
-        shard_dir.name, cca_vocab.size, cca_vocab.method
-    ):
-        raise ValueError(f"Shard metadata does not match the selected CCV1 book {ccv1_path}")
     if cfg["model"]["vocab_size"] != cca_vocab.size:
         raise ValueError("The configured output head and clodtok dictionary must have the same size")
-    provenance = {
-        "revision": args.revision,
-        "vocab_name": shard_dir.name,
-        "vocab_sha256": hashlib.sha256(ccv1_bytes).hexdigest(),
-        "metadata_sha256": digest.hex(),
-    }
-    if (ccv1_path.name != f"{shard_dir.name}.ccv" or cca_vocab.method != clodtok.VOCAB_METHODS[shard_dir.name]
-            or provenance["vocab_sha256"] != meta.get("vocab_sha256")):
-        raise ValueError(f"Selected dictionary differs from the shard encoder at {ccv1_path}")
+    provenance["revision"] = args.revision
     cfg["provenance"] = provenance
-
-    sources = _load_sources(cfg, meta)
+    groups = {"webtext": "webtext", "multimodal": "multimodal_media"}
+    sources = {s.src_id: SourceInfo(s.src_id, s.name, groups[s.arm]) for s in loader.cfg.sources}
 
     run_name = str(cfg.get("run_name", "cca_nanogpt_speedrun"))
     output_dir = args.output_dir or (REPO_ROOT / "reports" / "speedrun_m5ultra" / run_name)
     if dist_ctx.rank == 0:
         output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / ccv1_path.name).write_bytes(ccv1_bytes)
         (output_dir / "resolved_config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     barrier(dist_ctx)
-
-    # Load all 4 splits via pure stdlib zero-NumPy readers.
-    pretrain_train = SpeedrunShardSplit(shard_dir, "pretrain_train", meta, cca_vocab)
-    pretrain_val = SpeedrunShardSplit(shard_dir, "pretrain_val", meta, cca_vocab)
-    chat_train = SpeedrunShardSplit(shard_dir, "chat_train", meta, cca_vocab)
-    chat_val = SpeedrunShardSplit(shard_dir, "chat_val", meta, cca_vocab)
 
     model_cfg = CCANanoGPTConfig.from_dict(cfg["model"])
     for stage in ("pretrain", "nanochat_sft"):
@@ -1351,12 +1087,7 @@ def main() -> None:
             f"params={p_summary['total']:,} (active={p_summary['active_non_table']:,})",
             flush=True,
         )
-        print(
-            f"  shards ({shard_dir.name}): pretrain_train={pretrain_train.total_tokens():,} tok "
-            f"pretrain_val={pretrain_val.total_tokens():,} tok "
-            f"chat_train={chat_train.total_tokens():,} tok chat_val={chat_val.total_tokens():,} tok",
-            flush=True,
-        )
+        print(f"  live corpus: {loader.cfg.name}, {loader.book.name}, seed={loader.seed}", flush=True)
 
     # ------------------------------------------------------------------
     # Eval 0: Step 0 Random Init Unconstrained Rollouts & Unenclosure
@@ -1370,13 +1101,11 @@ def main() -> None:
         phase="step_0_random",
         step=0,
         model=model,
-        split=pretrain_val,
-        sources=sources,
+        loader=loader,
         cca_vocab=cca_vocab,
         dist_ctx=dist_ctx,
         eval_cfg=cfg["rollout_eval"],
         output_dir=output_dir,
-        seed=seed,
     )
     if dist_ctx.rank == 0:
         metrics_fh.write(json.dumps({"event": "rollout_eval", **rollout_step0}) + "\n")
@@ -1398,14 +1127,13 @@ def main() -> None:
         stage_name="pretrain",
         model=model,
         opt=opt_pretrain,
-        train_split=pretrain_train,
-        val_split=pretrain_val,
+        loader=loader,
+        is_chat=False,
         sources=sources,
         dist_ctx=dist_ctx,
         stage_cfg=cfg["pretrain"],
         cluster_cfg=cluster_cfg,
         metrics_fh=metrics_fh,
-        seed=seed + 101,
     )
 
     del opt_pretrain
@@ -1419,13 +1147,11 @@ def main() -> None:
         phase="end_pretrain",
         step=pretrain_steps,
         model=model,
-        split=pretrain_val,
-        sources=sources,
+        loader=loader,
         cca_vocab=cca_vocab,
         dist_ctx=dist_ctx,
         eval_cfg=cfg["rollout_eval"],
         output_dir=output_dir,
-        seed=seed,
     )
     if dist_ctx.rank == 0:
         metrics_fh.write(json.dumps({"event": "rollout_eval", **rollout_pretrain}) + "\n")
@@ -1452,25 +1178,24 @@ def main() -> None:
         stage_name="nanochat_sft",
         model=model,
         opt=opt_sft,
-        train_split=chat_train,
-        val_split=chat_val,
+        loader=loader,
+        is_chat=True,
         sources=sources,
         dist_ctx=dist_ctx,
         stage_cfg=sft_cfg,
         cluster_cfg=cluster_cfg,
         metrics_fh=metrics_fh,
-        seed=seed + 202,
     )
 
     del opt_sft
     retention_args = dict(
         model=model,
-        split=pretrain_val,
+        loader=loader,
         sources=sources,
         dist_ctx=dist_ctx,
         seq_len=int(cfg["pretrain"]["seq_len"]),
         batch_size=int(cfg["pretrain"]["micro_batch_size"]),
-        max_docs=int(cfg["pretrain"].get("val_max_docs", 0)),
+        max_docs=int(cfg["pretrain"]["val_max_docs"]),
     )
     post_sft_pretrain_val = evaluate_split_bpb(**retention_args)
     ckpt_sft = output_dir / "checkpoints" / "stage2a_sft"
@@ -1505,13 +1230,12 @@ def main() -> None:
             model=model,
             ref_model=ref_model,
             opt=opt_rlaif,
-            prompt_split=chat_train,
+            loader=loader,
             cca_vocab=cca_vocab,
             dist_ctx=dist_ctx,
             rlaif_cfg=rlaif_cfg,
             cluster_cfg=cluster_cfg,
             metrics_fh=metrics_fh,
-            seed=seed + 303,
         )
         del opt_rlaif, ref_model
         model.set_dtype(model.compute_dtype)
@@ -1519,12 +1243,13 @@ def main() -> None:
 
     final_chat_val = evaluate_split_bpb(
         model=model,
-        split=chat_val,
+        loader=loader,
+        is_chat=True,
         sources=sources,
         dist_ctx=dist_ctx,
         seq_len=int(sft_cfg["seq_len"]),
         batch_size=int(sft_cfg["micro_batch_size"]),
-        max_docs=int(sft_cfg.get("val_max_docs", 0)),
+        max_docs=int(sft_cfg["val_max_docs"]),
     )
     final_pretrain_val = evaluate_split_bpb(**retention_args) if rlaif_steps else post_sft_pretrain_val
 
@@ -1543,13 +1268,11 @@ def main() -> None:
         phase="end_nanochat",
         step=total_steps,
         model=model,
-        split=pretrain_val,
-        sources=sources,
+        loader=loader,
         cca_vocab=cca_vocab,
         dist_ctx=dist_ctx,
         eval_cfg=cfg["rollout_eval"],
         output_dir=output_dir,
-        seed=seed,
     )
     if dist_ctx.rank == 0:
         metrics_fh.write(json.dumps({"event": "rollout_eval", **rollout_nanochat}) + "\n")

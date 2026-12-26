@@ -6,9 +6,7 @@ parser DAG edges or totality over every possible continuation.
 from __future__ import annotations
 
 import argparse
-import glob
 import io
-import os
 import subprocess
 import sys
 import tempfile
@@ -27,10 +25,11 @@ import _cca_media
 import numpy as np
 from PIL import Image
 
-from src.data.cca.loader import DataCatalog, FolderSource, MemoryDBSource, write_parquet_columns
 from src.data.cca.namespace import BeamNamespace, UpstreamIRStripper
-from src.data.cca.multimodal_sampler import load_curriculum_config
+from src.data.cca.source_codecs import FolderSource, MemoryDBSource, encode_parquet_columns
 from src.data.header import (
+    DEFAULT_CURRICULUM_PATH,
+    LiveCorpusLoader,
     RMS_MODE_CAUSAL_WINDOW,
     causal_window_rms,
     verify_blackwell_nesting,
@@ -45,7 +44,6 @@ from src.data.header import (
 
 
 DEFAULT_TOML = REPO_ROOT / "configs/data/cca_open_sources.toml"
-DEFAULT_CURRICULUM_TOML = REPO_ROOT / "configs/data/multimodal_speedrun_curriculum.toml"
 CLANG21 = Path("/opt/homebrew/opt/llvm@21/bin/clang")
 
 _STB_DRIVER_C = """
@@ -128,7 +126,7 @@ def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) 
           f"beams(hdr/25/50/full)={'/'.join(sizes)}  nested_prefix_masks={len(set(map(tuple, masks)))}")
 
 
-def _verify_parquet(cat: DataCatalog) -> None:
+def _verify_parquet(cat: LiveCorpusLoader) -> None:
     folders = [r for sp in cat.specs if isinstance(sp, FolderSource) for r in cat.by_source(sp.name)]
     dbs = [sp for sp in cat.specs if isinstance(sp, MemoryDBSource)]
     db_rows = 0
@@ -145,13 +143,15 @@ def _verify_parquet(cat: DataCatalog) -> None:
     with tempfile.TemporaryDirectory(prefix="cca_pq_") as td:
         p = Path(td) / "media.parquet"
         blobs = [r.read_bytes() for r in recs]
-        write_parquet_columns(p, {"name": [r.name.encode() for r in recs],
-                                  "mime": [r.mime.encode() for r in recs],
-                                  "octets": blobs}, compress=True)
-        pq_cat = DataCatalog.from_toml_text(
-            f'[[sources]]\nname="pq"\nkind="parquet"\npaths=["{p}"]\n'
+        p.write_bytes(encode_parquet_columns({
+            "name": [r.name.encode() for r in recs],
+            "mime": [r.mime.encode() for r in recs],
+            "octets": blobs,
+        }, compress=True))
+        pq_cat = LiveCorpusLoader.from_toml_text(
+            f'[[sources]]\nname="{p.stem}"\nkind="parquet"\npaths=["{p.name}"]\n', base_dir=p.parent
         )
-        got = pq_cat.by_source("pq")
+        got = pq_cat.records
         if len(got) != len(recs) or any((g.name, g.mime, g.read_bytes()) != (r.name, r.mime, b)
                                        for g, r, b in zip(got, recs, blobs, strict=True)):
             raise ValueError("Parquet round-trip mismatch")
@@ -159,116 +159,15 @@ def _verify_parquet(cat: DataCatalog) -> None:
               f"PAR1+GZIP Parquet PASS ({len(got)} rows, {p.stat().st_size:,} B)")
 
 
-def _extract_ffmpeg_motion_and_audio(
-    ffmpeg_bin: str,
-    media_path: str,
-    *,
-    n_frames: int = 8,
-    height: int = 54,
-    width: int = 96,
-    aud_frames: int = 8,
-    aud_samples: int = 512,
-    audio_sr: int,
-    seek_s: float = 30.0,
-) -> tuple[np.ndarray | None, np.ndarray | None]:
-    """Decode genuine RGB motion frames and stereo float32 audio windows from a local media file."""
-    mot_arr: np.ndarray | None = None
-    aud_arr: np.ndarray | None = None
-    mot_bytes = n_frames * height * width * 3
-    try:
-        proc = subprocess.run(
-            [
-                ffmpeg_bin, "-v", "error", "-ss", f"{seek_s:.2f}", "-i", media_path,
-                "-frames:v", str(n_frames), "-vf", f"scale={width}:{height}",
-                "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
-            ],
-            capture_output=True,
-            timeout=20,
-            check=False,
-        )
-        if proc.returncode == 0 and len(proc.stdout) >= mot_bytes:
-            mot_arr = (
-                np.frombuffer(proc.stdout[:mot_bytes], dtype=np.uint8)
-                .astype(np.float64)
-                .reshape(n_frames, height, width, 3)
-                / 255.0
-            )
-    except (OSError, subprocess.SubprocessError):
-        mot_arr = None
-
-    aud_n = aud_frames * aud_samples * 2
-    aud_bytes = aud_n * 4
-    try:
-        proc = subprocess.run(
-            [
-                ffmpeg_bin, "-v", "error", "-ss", f"{seek_s:.2f}", "-i", media_path,
-                "-vn", "-ac", "2", "-ar", str(audio_sr), "-f", "f32le",
-                "-t", f"{max(0.5, aud_n / (audio_sr * 2) + 0.2):.2f}", "pipe:1",
-            ],
-            capture_output=True,
-            timeout=20,
-            check=False,
-        )
-        if proc.returncode == 0 and len(proc.stdout) >= aud_bytes:
-            aud_arr = (
-                np.frombuffer(proc.stdout[:aud_bytes], dtype="<f4")
-                .astype(np.float64)
-                .reshape(aud_frames, aud_samples, 2)
-            )
-    except (OSError, subprocess.SubprocessError):
-        aud_arr = None
-
-    return mot_arr, aud_arr
-
-
-def _load_multisource_media_from_toml(
-    curriculum_path: Path,
-) -> tuple[list[tuple[str, np.ndarray, FieldGeometry]], list[str]]:
-    """Load genuine local Steven Universe / Ghost / Animatrix / Utena motion & audio residuals."""
-    cfg = load_curriculum_config(curriculum_path)
-    ffmpeg_bin = cfg.binaries.ffmpeg
-    out: list[tuple[str, np.ndarray, FieldGeometry]] = []
-    missing = []
-    for src in cfg.sources:
-        if src.kind != "media":
-            continue
-        name = src.name
-        vids: list[str] = []
-        for pat in src.video_globs:
-            vids.extend(sorted(glob.glob(os.path.expanduser(str(pat)))))
-        if not vids:
-            missing.append(f"{name} video input")
-            continue
-        mot, aud = _extract_ffmpeg_motion_and_audio(ffmpeg_bin, vids[0], audio_sr=cfg.media_audio_sr)
-        for kind, values in (("motion", mot), ("audio", aud)):
-            if values is None or values.shape[0] < 2:
-                missing.append(f"{name} {kind}")
-        if mot is not None and mot.shape[0] >= 2:
-            mot_res = mot[1:] - mot[:-1]
-            out.append((
-                f"{name}:motion_resid (R=3,T=1,C=3)",
-                mot_res,
-                FieldGeometry(tuple(mot_res.shape[:3]), 1, 3, quant_scale=256.0),
-            ))
-        if aud is not None and aud.shape[0] >= 2:
-            aud_res = aud[1:] - aud[:-1]
-            out.append((
-                f"{name}:audio_resid  (R=2,T=1,C=2)",
-                aud_res,
-                FieldGeometry(tuple(aud_res.shape[:2]), 1, 2, quant_scale=4096.0),
-            ))
-    return out, missing or ([] if out else ["curriculum media"])
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description="Real LLVM-21 IR closure-stripper & Bricken beam eval")
     ap.add_argument("--config", type=Path, default=DEFAULT_TOML)
-    ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_TOML)
+    ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_PATH)
     ap.add_argument("--stb-dir", type=Path, default=Path("/Users/mdot/ghostty-fork/src/stb"))
     args = ap.parse_args()
 
     print("=== Real LLVM-21 IR Closure-Stripper, Multi-Source CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
-    cat = DataCatalog.from_toml(args.config)
+    cat = LiveCorpusLoader.from_toml(args.config)
     _verify_parquet(cat)
 
     stills = [r for r in cat.records if r.mime in ("image/png", "image/jpeg")]
@@ -343,7 +242,7 @@ def main() -> None:
             return float("inf") if sig > 0 else float("nan")
         return 10.0 * np.log10(sig / err) if sig > 0 else float("-inf")
 
-    # 4a. Real TOML catalog sources (Ghost stills, stereo audio windows + residuals, motion windows + residuals)
+    # 4a. Real TOML catalog sources (image stills, stereo audio windows + residuals, motion windows + residuals)
     img_arr = np.asarray(Image.open(io.BytesIO(png_raw)).convert("RGB"), dtype=np.float64)[200:456, 400:656] / 255.0
     aud_raw = np.frombuffer(pcms[0].read_bytes(), dtype="<f4")
     aud_arr = aud_raw[: 8 * 512 * 2].astype(np.float64).reshape(8, 512, 2)
@@ -357,9 +256,22 @@ def main() -> None:
         ("catalog:motion       (R=3,T=1,C=3)", mot_arr, FieldGeometry((8, 54, 96), 1, 3, quant_scale=256.0)),
         ("catalog:motion_resid (R=3,T=1,C=3)", mot_arr[1:] - mot_arr[:-1], FieldGeometry((7, 54, 96), 1, 3, quant_scale=256.0)),
     ]
-    # 4b. Genuine local Steven Universe / Ghost / Animatrix / Utena motion residuals & audio residuals from TOML!
-    residuals, missing = _load_multisource_media_from_toml(args.curriculum)
-    modalities.extend(residuals)
+    # 4b. Motion and audio residuals from each declared media source.
+    curr = LiveCorpusLoader.from_toml(args.curriculum)
+    media = [s for s in curr.specs if s.kind == "media"]
+    missing = [] if media else ["curriculum media"]
+    for src in media:
+        motion, audio = curr.extract_media_clip(src.name)
+        for kind, values, rank, channels, scale in (
+            ("motion", motion, 3, 3, 256.0),
+            ("audio", audio, 2, 2, 4096.0),
+        ):
+            if values is None or values.shape[0] < 2:
+                missing.append(f"{src.name} {kind}")
+                continue
+            residual = values[1:] - values[:-1]
+            geom = FieldGeometry(tuple(residual.shape[:rank]), 1, channels, quant_scale=scale)
+            modalities.append((f"{src.name}:{kind}_resid (R={rank},T=1,C={channels})", residual, geom))
 
     for label, arr, geom in modalities:
         w_st = lower_field_to_cca2(arr, geom, progressive_bitplanes=False)

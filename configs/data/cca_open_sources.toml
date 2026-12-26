@@ -2,7 +2,7 @@ title = "Open-Domain CCA1 Media, Audio & Text Catalog"
 
 # Open-domain folder selection strings: point at ANY directory and glob
 # (e.g. root = "~/Downloads", select = ["*steven*universe*.*", "*ghost*in*the*shell*.*"]).
-# Zero source names are hardcoded anywhere in Python or C++ code.
+# The Python evaluators select inputs by declared MIME type.
 
 [[sources]]
 name = "stills"
@@ -43,6 +43,7 @@ name = "chirplet_tokens"
 kind = "folder"
 root = "~/datasets/ghost_chirplet_gpt_20260930_v1"
 select = ["tokens.bin"]
+mime = "application/x-chirplet-tokens"
 recursive = false
 limit = 1
 
@@ -50,6 +51,7 @@ limit = 1
 name = "docs"
 kind = "folder"
 root = "../../docs"
+mime = "text/markdown"
 select = ["metadata-beams-and-engram.md", "metadata-beam-policy-gradient.md", "representation-ontology-and-metric-authority.md"]
 recursive = false
 

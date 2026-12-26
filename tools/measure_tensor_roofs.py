@@ -21,7 +21,7 @@ def inventory():
     keys.extend(f"hw.perflevel{i}.{field}" for i in range(3) for field in ("name","physicalcpu"))
     lines = subprocess.check_output(["sysctl","-n",*keys],text=True).splitlines()
     links = subprocess.check_output(["system_profiler","SPThunderboltDataType"],text=True)
-    return dict(sysctl=dict(zip(keys,lines)),device=mx.device_info(),
+    return dict(sysctl=dict(zip(keys,lines,strict=True)),device=mx.device_info(),
                 display=[line.strip() for line in subprocess.check_output(
                     ["system_profiler","SPDisplaysDataType"],text=True).splitlines()
                     if "Total Number of Cores:" in line or "Metal Support:" in line],
@@ -50,7 +50,7 @@ def measure(fabric, spec, op, repeats, work, key):
     timings = []
     for j in range(fabric.size):
         timings.append(fabric.combine(mx.array(rows)*int(j==fabric.rank)).tolist())
-    span = list(map(max,zip(*timings)))
+    span = list(map(max,zip(*timings,strict=True)))
     result = dict(work=work,iterations=repeats,seconds=rows,slowest=span,
                   per_rank_per_second=work/median(rows),
                   aggregate_per_second=work*fabric.size/median(span),
@@ -64,13 +64,13 @@ def measure(fabric, spec, op, repeats, work, key):
 def execute(fabric, spec):
     data = {}
     mx.random.seed(1709+fabric.rank)
-    for device,kind in [(mx.gpu,mx.float32),(mx.gpu,mx.float16),(mx.gpu,mx.bfloat16),(mx.cpu,mx.float32)]:
+    for kind in (mx.float32, mx.float16, mx.bfloat16):
         for n in spec["product_sizes"]:
-            key = ("gpu" if device == mx.gpu else "cpu")+"_"+str(kind).split(".")[-1]+"_"+str(n)
+            key = "gpu_"+str(kind).split(".")[-1]+"_"+str(n)
             a,b = (mx.random.uniform(-0.25,0.25,(n,n),dtype=kind) for _ in range(2))
             mx.eval(a,b)
             work = 2*n**3
-            data[key] = measure(fabric,spec,lambda:mx.matmul(a,b,stream=device),
+            data[key] = measure(fabric,spec,lambda a=a, b=b: mx.matmul(a, b, stream=mx.gpu),
                                 math.ceil(spec["compute_work"]/work),work,key)
             del a,b
     # Weight and activation rounding are inside the timer. FLOP/s always
@@ -84,21 +84,24 @@ def execute(fabric, spec):
         for mode in spec["formats"]:
             key = f"gemm_{mode}_{m}_{k}_{n}"
             work = 2*m*n*k
-            op = (lambda:a@b.T) if mode == "bfloat16" else (lambda:mx.qqmm(a,b,mode=mode))
+            def op(a=a, b=b, mode=mode):
+                return a @ b.T if mode == "bfloat16" else mx.qqmm(a, b, mode=mode)
+
             data[key] = measure(fabric,spec,op,min(28,math.ceil(spec["compute_work"]/work)),work,key)
+            del op
         del a,b
     n = spec["stream_elements"]
     x = mx.random.uniform(shape=(n,))
     y = mx.random.uniform(shape=(n,))
     mx.eval(x,y)
-    for key,device in (("gpu_stream",mx.gpu),("cpu_stream",mx.cpu)):
-        data[key] = measure(fabric,spec,lambda:mx.add(x,y,stream=device),spec["stream_repeats"],12*n,key)
+    data["gpu_stream"] = measure(fabric, spec, lambda x=x, y=y: mx.add(x, y, stream=mx.gpu),
+                                 spec["stream_repeats"], 12*n, "gpu_stream")
     del x,y
     for size in spec["activation_bytes"]:
         key = "sum_"+str(size)
         x = mx.random.uniform(shape=(size//4,))
         mx.eval(x)
-        data[key] = measure(fabric,spec,lambda:fabric.combine(x),
+        data[key] = measure(fabric,spec,lambda x=x: fabric.combine(x),
                             max(2,min(128,math.ceil(spec["link_work"]/size))),size,key)
         data[key]["aggregate_sent_Bps"] = data[key]["aggregate_per_second"]*2*(fabric.size-1)/fabric.size
         del x

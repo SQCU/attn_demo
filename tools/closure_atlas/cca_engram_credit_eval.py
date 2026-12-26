@@ -7,9 +7,7 @@ Authoritative algebra:
   - docs/metadata-pervasive-residual.md   (phi_{<1}, phi_0^{iid} batch starvation)
   - docs/metadata-query-evidence.md       (CE-4 8-byte CL3 prior3 vs serial3 leak detector)
 
-Reads the shared multimodal binary shards:
-  data/multimodal_speedrun/<vocab_name>/{meta.json, pretrain_*, chat_*}
-  with files: ids.u16, scopes.u16, src_id.u8, loss_mask.u8, docs.jsonl
+Consumes bounded, identical ordinal ranges across vocabulary methods.
 
 Credit is measured on the shared native cursor's 64-bit addresses before table
 reduction. Model routing parity and source-level causality are separate claims.
@@ -35,11 +33,9 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
-from src.data.header import ccctok, clodtok
-from src.data.cca_speedrun_shards import DocMeta, SPLITS, file_sha256, read_documents, split_files
+from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader, LiveDocument, ccctok, clodtok
 
-
-DEFAULT_DATA_DIR = REPO_ROOT / "data/multimodal_speedrun"
+SPLITS = ("pretrain_train", "pretrain_val", "chat_train", "chat_val")
 DEFAULT_OUT_DIR = REPO_ROOT / "reports/speedrun_m5ultra"
 
 # Native EngramStepKeys column order, including distinct enclosure and mixed projections.
@@ -48,18 +44,14 @@ HEAD_TAGS = ("S2",) * 4 + ("S3",) * 4 + ("S4",) * 4 + (
 )
 
 
-class ShardSplit(NamedTuple):
+class EvaluationSplit(NamedTuple):
     name: str
-    ids: np.ndarray
-    scopes: np.ndarray
-    src_ids: np.ndarray
-    docs: tuple[DocMeta, ...]
+    docs: tuple[LiveDocument, ...]
+    wire_hashes: tuple[bytes, ...]
 
 
 class EngramKeys(NamedTuple):
-    valid_pos: np.ndarray
     doc_idx: np.ndarray
-    src_id: np.ndarray
     targets: np.ndarray
     serial_logical: dict[int, np.ndarray]
     enclosure_logical: dict[int, np.ndarray]
@@ -104,49 +96,62 @@ class CalibrationReceipt(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# Read exactly the declared files. Never infer byte counts from token counts.
+# Bind evaluation results to the loader, curriculum, dictionary and ordered source releases.
 # ---------------------------------------------------------------------------
 
 
-def shard_identity(vocab_dir: Path) -> dict[str, str]:
-    files = [Path(__file__), REPO_ROOT / "src/data/ccctok.h", REPO_ROOT / "src/data/clodtok.h", REPO_ROOT / "src/data/enclosure_module.cc",
-             REPO_ROOT / "src/data/header.py", REPO_ROOT / "src/data/cca_speedrun_shards.py",
-             REPO_ROOT / "src/data/ccctok.py", REPO_ROOT / "src/data/clodtok.py",
-             REPO_ROOT / "src/data/clodtok_fit.h", vocab_dir / "meta.json", vocab_dir.parent / "vocabs" / f"{vocab_dir.name}.ccv"]
-    if vocab_dir.name == "mingram":
-        files.append(vocab_dir.parent / "vocabs/mingram-last.ccv")
-    files.extend(vocab_dir / filename for split in SPLITS for filename in split_files(split).values())
-    digests = {path.name: file_sha256(path) for path in files}
-    if vocab_dir.name == "mingram":
-        for name in ("mingram", "mingram-last"):
-            path = REPO_ROOT / f"cmux-assets/main/closure-atlas/ccc/{name}.ccv"
-            digests[f"published/{name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return digests
+def live_identity(loader: LiveCorpusLoader) -> dict[str, str]:
+    data = REPO_ROOT / "src/data"
+    if loader.book is None:
+        raise FileNotFoundError("Engram evaluation requires a vocabulary directory")
+    files = [Path(__file__), loader.book,
+             data / "cca/live_corpus_loader.py", data / "cca/source_codecs.py",
+             data / "header.py", data / "ccctok.h", data / "clodtok.h", data / "enclosure_module.cc",
+             data / "ccctok.py", data / "clodtok.py", data / "clodtok_fit.h"]
+    if loader.curriculum is not None:
+        files.append(loader.curriculum)
+    if loader.vocab_name == "mingram":
+        files.append(loader.book.with_name(loader.book.name.replace("mingram-", "mingram-last-")))
+        files.extend(REPO_ROOT / f"cmux-assets/main/closure-atlas/ccc/{name}.ccv"
+                     for name in ("mingram", "mingram-last"))
+    identity = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+    identity["corpus_config"] = loader.cfg.input_sha256
+    return identity
 
 
-def load_shard_split(vocab_dir: Path, split: str) -> ShardSplit:
-    meta = json.loads((vocab_dir / "meta.json").read_text())
-    declared = meta["splits"][split]
-    n = declared["num_tokens"]
-    columns = []
-    files = split_files(split)
-    for key, dtype in (("ids", "<u2"), ("scopes", "<u2"), ("src_id", "u1"), ("loss_mask", "u1")):
-        path = vocab_dir / files[key]
-        if n <= 0 or path.stat().st_size != n * np.dtype(dtype).itemsize:
-            raise ValueError(f"{path}: expected {n} complete entries")
-        columns.append(np.fromfile(path, dtype=dtype))
-    ids, scopes, src_ids, mask = columns
-    docs = read_documents(vocab_dir, split, meta, ids, scopes, src_ids, mask)
-    return ShardSplit(split, ids, scopes, src_ids, docs)
+def load_population(loader: LiveCorpusLoader, name: str, count: int) -> tuple[EvaluationSplit, dict]:
+    split = "holdout" if name.endswith("_val") else "train"
+    docs, hashes = [], []
+    sources, modalities, predictions = Counter(), Counter(), Counter()
+    population = hashlib.sha256()
+    raw_bytes = wire_bytes = 0
+    draws = loader.iter_documents(split=split, is_chat=name.startswith("chat_"), raw=True, stop=count)
+    for ordinal, sample in enumerate(draws):
+        doc = loader.encode(ordinal, sample)
+        docs.append(doc)
+        hashes.append(hashlib.sha256(sample.wire).digest())
+        facts = (ordinal, doc.source, doc.parent_id, doc.modality, doc.raw_bytes, sample.prompt_byte_cut)
+        population.update(json.dumps(facts).encode())
+        population.update(hashes[-1])
+        raw_bytes += doc.raw_bytes
+        wire_bytes += len(sample.wire)
+        sources[doc.source] += len(doc.ids_u16)
+        modalities[doc.modality] += len(doc.ids_u16)
+        predictions[doc.source] += int(doc.loss_mask_u8[1:].sum())
+    return EvaluationSplit(name, tuple(docs), tuple(hashes)), {
+        "num_docs": len(docs), "num_tokens": sum(sources.values()), "raw_bytes": raw_bytes,
+        "wire_bytes": wire_bytes, "source_tokens": dict(sources), "modality_tokens": dict(modalities),
+        "source_prediction_positions": dict(predictions), "population_sha256": population.hexdigest(),
+    }
 
 
-def extract_engram_keys(split: ShardSplit, num_buckets: int = 65536) -> EngramKeys:
+def extract_engram_keys(split: EvaluationSplit, num_buckets: int = 65536) -> EngramKeys:
     """Reset the shared cursor per document. Row i predicts ID i+1 only."""
     t0 = time.perf_counter()
-    n = len(split.ids) - len(split.docs)
+    n = sum(len(d.ids_u16) - 1 for d in split.docs)
     if n <= 0:
         raise ValueError(f"{split.name}: no next-ID opportunities")
-    positions = np.empty(n, dtype=np.int64)
+    targets = np.empty(n, dtype=np.uint16)
     groups = np.empty(n, dtype=np.int64)
     # The fitting pass needs only the eight hierarchy columns and the
     # seven order-three bucket columns used in observed cycles.
@@ -158,13 +163,13 @@ def extract_engram_keys(split: ShardSplit, num_buckets: int = 65536) -> EngramKe
     origins = {}
     start = triples = zeros = 0
     for d in split.docs:
-        ids = split.ids[d.tok_lo:d.tok_hi]
+        ids = d.ids_u16
         if ids.size < 2:
             continue
         stop = start + len(ids) - 1
-        positions[start:stop] = np.arange(d.tok_lo, d.tok_hi - 1)
-        groups[start:stop] = origins.setdefault(d.origin, len(origins))
-        packed = clodtok.engram_extract_keys(ids[:-1], split.scopes[d.tok_lo:d.tok_hi - 1], num_buckets)
+        targets[start:stop] = ids[1:]
+        groups[start:stop] = origins.setdefault((d.src_id, d.parent_id), len(origins))
+        packed = clodtok.engram_extract_keys(ids[:-1], d.scopes_u16[:-1], num_buckets)
         for buf, lo, hi in zip(packed[:3], (0, 12, 20), (12, 20, 24), strict=True):
             block = np.frombuffer(buf, "<u8").reshape(-1, hi - lo)
             selected = [c for c in cols if lo <= c < hi]
@@ -178,7 +183,7 @@ def extract_engram_keys(split: ShardSplit, num_buckets: int = 65536) -> EngramKe
     def family(f: str, orders: tuple[int, ...]) -> dict[int, np.ndarray]:
         return {k: keys[:, cols.index(HEAD_TAGS.index(f"{f}{k}"))] for k in orders}
 
-    return EngramKeys(positions, groups, split.src_ids[positions], split.ids[positions + 1],
+    return EngramKeys(groups, targets,
                       family("S", (2, 3, 4)), family("E", (2, 3, 4)), family("M", (3, 4)),
                       keys, buckets, bucket_cols, triples, zeros / max(1, triples), "header.engram_extract_keys",
                       time.perf_counter() - t0)
@@ -228,7 +233,7 @@ def compute_frequency_metrics(
 
 
 def compute_reuse_and_starvation(
-    split: ShardSplit,
+    split: EvaluationSplit,
     vocab_size: int,
     batch_tokens: int,
 ) -> dict[str, Any]:
@@ -239,10 +244,10 @@ def compute_reuse_and_starvation(
     tok_parts: list[np.ndarray] = []
     doc_parts: list[np.ndarray] = []
     for d in split.docs:
-        if d.tok_hi <= d.tok_lo + 1:
+        if len(d.ids_u16) < 2:
             continue
-        u = doc_id_to_idx.setdefault(d.origin, len(doc_id_to_idx))
-        seg = split.ids[d.tok_lo + 1 : d.tok_hi]
+        u = doc_id_to_idx.setdefault((d.src_id, d.parent_id), len(doc_id_to_idx))
+        seg = d.ids_u16[1:]
         tok_parts.append(seg)
         doc_parts.append(np.full(seg.size, u, dtype=np.uint64))
 
@@ -539,7 +544,7 @@ def _score_discount_level(
 def evaluate_five_arm_entropy_and_gain(
     train_keys: EngramKeys,
     val_keys: EngramKeys,
-    val_split: ShardSplit,
+    val_split: EvaluationSplit,
     vocab_size: int,
     n_bootstrap: int = 1000,
     seed: int = 20261226,
@@ -574,10 +579,10 @@ def evaluate_five_arm_entropy_and_gain(
     doc_raw_bytes_map: dict[tuple[int, str], int] = {}
     doc_id_to_idx: dict[tuple[int, str], int] = {}
     for d in val_split.docs:
-        if d.tok_hi - d.tok_lo < 2:
+        if len(d.ids_u16) < 2:
             continue
-        u = doc_id_to_idx.setdefault(d.origin, len(doc_id_to_idx))
-        doc_raw_bytes_map[d.origin] = doc_raw_bytes_map.get(d.origin, 0) + d.raw_bytes
+        u = doc_id_to_idx.setdefault((d.src_id, d.parent_id), len(doc_id_to_idx))
+        doc_raw_bytes_map[(d.src_id, d.parent_id)] = doc_raw_bytes_map.get((d.src_id, d.parent_id), 0) + d.raw_bytes
     n_val_docs = len(doc_id_to_idx)
     doc_raw_bytes = np.zeros(n_val_docs, dtype=np.float64)
     for did, u in doc_id_to_idx.items():
@@ -862,7 +867,7 @@ def evaluate_bipartite_and_cycles(
 
 
 def run_calibration_controls() -> CalibrationReceipt:
-    """Execute mandatory Section D calibration controls before touching corpus shards:
+    """Execute mandatory Section D calibration controls before touching the corpus:
       - CE-1: Identical-Zipf n=2 (0 vs 0.459148 bits & S_B/B = 0 vs 2/7; mixed = 1/8)
       - CE-4: 8-byte CL3 endpoint leak (1674 / 1998 / 1512) prior3 vs serial3
       - CE-6: Pre-gate 4-corner cancellation across all 24 heads (q_S == 0, q_E == 0, q_M != 0)
@@ -985,7 +990,7 @@ def run_calibration_controls() -> CalibrationReceipt:
 # ---------------------------------------------------------------------------
 
 
-def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
+def _replay_population(split: EvaluationSplit, vocab, twin) -> dict[str, Any]:
     """ExactView for the ID reader. U is the committed ID prefix, Z adds
     the scope trace through the pending question. Projection recovers U
     exactly. Equal prefixes are contiguous in lexicographic order, so
@@ -998,46 +1003,46 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
     retied = changed = parity_errors = 0
     witnesses = {}
     prev = None
-    for d in sorted(split.docs, key=lambda d: split.ids[d.tok_lo:d.tok_hi].tobytes()):
-        ids = split.ids[d.tok_lo:d.tok_hi]
-        scopes = split.scopes[d.tok_lo:d.tok_hi]
+    for d in sorted(split.docs, key=lambda d: d.ids_u16.tobytes()):
+        ids = d.ids_u16
+        scopes = d.scopes_u16
         if prev is not None:
-            a = split.ids[prev.tok_lo:prev.tok_hi]
+            a = prev.ids_u16
             n = min(a.size, ids.size)
             diffs = np.flatnonzero(a[:n] != ids[:n])
             cut = int(diffs[0]) if diffs.size else n
             divergent += int(cut < n)
             shared = min(cut + 1, n)
             comparisons += shared
-            mismatches = np.flatnonzero(scopes[:shared] != split.scopes[prev.tok_lo:prev.tok_lo + shared])
+            mismatches = np.flatnonzero(scopes[:shared] != prev.scopes_u16[:shared])
             if mismatches.size:
                 first = int(mismatches[0])
                 splits += shared - first
-                witnesses.setdefault("split", [prev.doc_id, d.doc_id, first,
-                                               int(split.scopes[prev.tok_lo + first]), int(scopes[first])])
+                witnesses.setdefault("split", [prev.ordinal, d.ordinal, first,
+                                               int(prev.scopes_u16[first]), int(scopes[first])])
         prev = d
         reader = clodtok.id_transducer(vocab)
         for j, token in enumerate(ids.tolist()):
             expected = reader.current_scope_u16
             if expected != scopes[j]:
                 scope_errors += 1
-                witnesses.setdefault("scope", [d.doc_id, j, expected, int(scopes[j])])
+                witnesses.setdefault("scope", [d.ordinal, j, expected, int(scopes[j])])
             reader.push_id(token)
         forest = reader.finish()
         wire = forest.wire
-        if (not forest.strict_valid or len(wire) != d.wire_bytes
+        if (not forest.strict_valid or hashlib.sha256(wire).digest() != split.wire_hashes[d.ordinal]
                 or forest.replay_leaves() != wire or clodtok.encode_ids(forest, vocab) != ids.tobytes()):
             inverse_errors += 1
-            witnesses.setdefault("inverse", d.doc_id)
+            witnesses.setdefault("inverse", d.ordinal)
         if d.modality == "text" and (not forest.enclosures or len(forest.restore_bytes(0)) != d.raw_bytes):
             inverse_errors += 1
-            witnesses.setdefault("text_length", d.doc_id)
+            witnesses.setdefault("text_length", d.ordinal)
         if twin is not None:
             other = clodtok.encode_ids(forest, twin)
             restored = clodtok.detokenize_ids(other, twin)
             if not restored.strict_valid or restored.wire != wire or len(other) != ids.nbytes:
                 parity_errors += 1
-                witnesses.setdefault("twin_document", d.doc_id)
+                witnesses.setdefault("twin_document", d.ordinal)
             for span in forest.spans:
                 if span.kind not in ccctok.ROLE_NAMES or span.wire_hi <= span.wire_lo:
                     continue
@@ -1047,7 +1052,7 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                 changed += int(left != right)
                 if len(left) != len(right):
                     parity_errors += 1
-                    witnesses.setdefault("twin_leaf", [d.doc_id, span.wire_lo, len(left), len(right)])
+                    witnesses.setdefault("twin_leaf", [d.ordinal, span.wire_lo, len(left), len(right)])
         if d.prompt_tok_len:
             # The ID reader can be consistent even when the writer discloses
             # response length in the parent. Rebuild from prompt facts alone.
@@ -1060,14 +1065,14 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
             selected = [i for i in children if forest.enclosures[i].wire_hi <= len(prefix.wire)]
             if not selected or len(selected) == len(children):
                 prompt_errors += 1
-                witnesses.setdefault("prompt_boundary", d.doc_id)
+                witnesses.setdefault("prompt_boundary", d.ordinal)
                 continue
             root = forest.enclosures[0]
             if d.modality == "chat":
                 if (len(children) != 2 or len(selected) != 1 or forest.enclosures[children[1]].extent <= 0
                         or len(forest.restore_bytes(0)) != d.raw_bytes):
                     prompt_errors += 1
-                    witnesses.setdefault("chat_layout", d.doc_id)
+                    witnesses.setdefault("chat_layout", d.ordinal)
                     continue
                 prompt = forest.restore_bytes(children[0])
                 view = ("chat", prompt)
@@ -1087,21 +1092,21 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                 prompt_errors += 1
                 first = next((j for j, (x, y) in enumerate(zip(prefix.wire, reference, strict=False)) if x != y),
                              min(len(prefix.wire), len(reference)))
-                witnesses.setdefault("prompt", [d.doc_id, d.prompt_tok_len, first,
+                witnesses.setdefault("prompt", [d.ordinal, d.prompt_tok_len, first,
                                                  prefix.wire[first:first+4].hex(), reference[first:first+4].hex()])
             repeats += int(view in seen_views)
-            prior, prior_id, prior_doc = seen_views.setdefault(view, (evidence, d.doc_id, d))
+            prior, prior_id, prior_doc = seen_views.setdefault(view, (evidence, d.ordinal, d))
             if prior_doc is not d:
-                old = split.ids[prior_doc.tok_lo + prior_doc.prompt_tok_len:prior_doc.tok_hi]
+                old = prior_doc.ids_u16[prior_doc.prompt_tok_len:]
                 varied += int(not np.array_equal(old, ids[d.prompt_tok_len:]))
             if evidence != prior:
                 prompt_splits += 1
-                witnesses.setdefault("prompt_split", [prior_id, d.doc_id, d.prompt_tok_len])
-            prior_view, prior_id = seen_evidence.setdefault(evidence, (view, d.doc_id))
+                witnesses.setdefault("prompt_split", [prior_id, d.ordinal, d.prompt_tok_len])
+            prior_view, prior_id = seen_evidence.setdefault(evidence, (view, d.ordinal))
             if view != prior_view:
                 prompt_merges += 1
-                witnesses.setdefault("prompt_merge", [prior_id, d.doc_id, d.prompt_tok_len])
-    return dict(documents=len(split.docs), cuts=int(split.ids.size), scope_errors=scope_errors,
+                witnesses.setdefault("prompt_merge", [prior_id, d.ordinal, d.prompt_tok_len])
+    return dict(documents=len(split.docs), cuts=sum(len(d.ids_u16) for d in split.docs), scope_errors=scope_errors,
                 inverse_errors=inverse_errors, shared_prefix_comparisons=comparisons,
                 divergent_continuations=divergent, split_comparisons=splits, merges_by_projection=0,
                 retied_leaves=retied, changed_spellings=changed, parity_errors=parity_errors,
@@ -1198,52 +1203,54 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                 errors=dict(errors), first_witnesses=examples)
 
 
-def evaluate_vocab_shard(
+def evaluate_vocab(
     vocab_name: str,
     vocab_dir: Path,
     *,
+    documents: int = 512,
     num_buckets: int = 65536,
     batch_tokens: int | None = None,
     n_bootstrap: int = 1000,
     calibration: CalibrationReceipt | None = None,
 ) -> dict[str, Any]:
-    """Measure complete shards. Never divide a capped prefix by whole-shard bytes."""
+    """Measure paired, finite populations in memory using complete document denominators."""
     cal = calibration if calibration is not None else run_calibration_controls()
-    identity = shard_identity(vocab_dir)
-    meta = json.loads((vocab_dir / "meta.json").read_text())
-    vocab_size = meta["vocab_size"]
+    loader = LiveCorpusLoader(vocab_name=vocab_name, vocab_dir=vocab_dir)
+    identity = live_identity(loader)
+    vocab = loader.vocab
+    vocab_size = vocab.size
+    meta = {**loader.provenance(), "vocab_size": vocab_size, "sources": list(loader.source_names), "splits": {}}
     bt = batch_tokens if batch_tokens is not None else 131072
     if not 0 < num_buckets < 2**32 or bt <= 0 or n_bootstrap <= 0:
         raise ValueError("positive bucket, batch and resample counts required")
-    directory = vocab_dir.parent / "vocabs"
-    raw = (directory / f"{vocab_name}.ccv").read_bytes()
-    vocab = clodtok.vocab(raw)
-    if (vocab.size != vocab_size or vocab.method != meta["vocab_method"]
-            or vocab.method != clodtok.VOCAB_METHODS[vocab_name]
-            or meta["vocab_name"] != vocab_name
-            or Path(meta["vocab_path"]).name != f"{vocab_name}.ccv"
-            or meta.get("vocab_sha256") != identity[f"{vocab_name}.ccv"]):
-        raise ValueError(f"{vocab_name}: dictionary does not match metadata")
     twin = pairs = None
     if vocab_name == "mingram":
-        last = (directory / "mingram-last.ccv").read_bytes()
+        raw = loader.book.read_bytes()
+        last = loader.book.with_name(f"mingram-last-{vocab_size}.ccv").read_bytes()
         twin = clodtok.vocab(last)
         if vocab.method != 2 or twin.method != 1 or raw[5:] != last[5:]:
             raise ValueError("MinGram twins must differ only in tie method")
         pairs = _compound_coverage(REPO_ROOT / "cmux-assets/main/closure-atlas/ccc")
 
-    shards = {name: load_shard_split(vocab_dir, name) for name in SPLITS}
-    replay = {name: _replay_shard(split, vocab, twin) for name, split in shards.items()}
-    train_split, val_split = shards["pretrain_train"], shards["pretrain_val"]
-    origins = {part: {d.origin for name, split in shards.items() if name.endswith(part) for d in split.docs}
-               for part in ("train", "val")}
+    replay, populations, origin_groups = {}, {}, {}
+    origins = {"train": set(), "val": set()}
+    for name in SPLITS:
+        part, meta["splits"][name] = load_population(loader, name, documents)
+        replay[name] = _replay_population(part, vocab, twin)
+        parents = {(doc.src_id, doc.parent_id) for doc in part.docs}
+        origins[name.split("_")[1]].update(parents)
+        origin_groups[name] = len(parents)
+        if name.startswith("pretrain_"):
+            populations[name] = part
+        del part
+    train_split, val_split = populations["pretrain_train"], populations["pretrain_val"]
     overlap = sorted(origins["train"] & origins["val"])
-    external = all(d.external_doc_id for split in shards.values() for d in split.docs)
+    external = all(parent for group in origins.values() for _, parent in group)
     train_keys = extract_engram_keys(train_split, num_buckets)
     val_keys = extract_engram_keys(val_split, num_buckets)
     if min(np.unique(k.doc_idx).size for k in (train_keys, val_keys)) < 2:
         raise ValueError("cross-origin credit needs multiple origins per split")
-    val_raw_bytes = sum(d.raw_bytes for d in val_split.docs if d.tok_hi - d.tok_lo >= 2)
+    val_raw_bytes = sum(d.raw_bytes for d in val_split.docs if len(d.ids_u16) >= 2)
     scale = val_keys.targets.size / val_raw_bytes
     base = np.bincount(train_keys.targets, minlength=vocab_size).astype(np.float64) + 0.5
     base /= base.sum()
@@ -1293,17 +1300,18 @@ def evaluate_vocab_shard(
         gates["published_pairs"] = (not pairs["errors"] and set(pairs["compounds"].values()) == {768}
                                     and pairs["competing"] == 9823 and pairs["score_ties"] == 18
                                     and pairs["collapsed"] == 782 and pairs["moved"] == 4921)
-    if shard_identity(vocab_dir) != identity:
-        raise ValueError("shards changed during evaluation")
+    if live_identity(loader) != identity:
+        raise ValueError("Live inputs changed during evaluation")
 
     return {
         "vocab_name": vocab_name,
-        "schema_version": 2,
+        "schema_version": 3,
+        "live_metadata": meta,
         "artifact_sha256": identity,
-        "shard_replay": replay,
+        "live_replay": replay,
         "published_pairs": pairs,
         "external_origins": external,
-        "origin_groups": {name: len({d.origin for d in split.docs}) for name, split in shards.items()},
+        "origin_groups": origin_groups,
         "baseline": "train next-ID marginal with 0.5 per ID",
         "credit_unit": "ordered position pairs from distinct origin groups",
         "address_unit": "native 64-bit cursor before table reduction",
@@ -1349,7 +1357,8 @@ def _main() -> None:
     parser = argparse.ArgumentParser(
         description="Section D Engram Frequency, Cross-Origin Credit, 5-Arm Entropy & Bipartite Cycle Evaluator"
     )
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument("--vocab-dir", type=Path, default=DEFAULT_VOCAB_DIR)
+    parser.add_argument("--documents", type=int, default=512, help="Complete draws per split")
     parser.add_argument("--vocabs", type=str, default="mingram,clodtok")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     parser.add_argument("--buckets", type=int, default=65536)
@@ -1382,10 +1391,10 @@ def _main() -> None:
         parser.error("at least one vocabulary is required")
     status = 0
     for vocab in vocabs:
-        vdir = args.data_dir / vocab
-        report = evaluate_vocab_shard(
+        report = evaluate_vocab(
             vocab,
-            vdir,
+            args.vocab_dir,
+            documents=args.documents,
             num_buckets=args.buckets,
             batch_tokens=args.batch_tokens,
             n_bootstrap=args.bootstrap,

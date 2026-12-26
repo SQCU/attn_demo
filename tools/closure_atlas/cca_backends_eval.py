@@ -8,13 +8,19 @@ its shared `IR_for_lower` kernels across all three hardware lowering targets:
 """
 from __future__ import annotations
 
-import struct
+import argparse
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
 import numpy as np
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+for directory in (REPO_ROOT, REPO_ROOT / ".venv/lib"):
+    if str(directory) not in sys.path:
+        sys.path.insert(0, str(directory))
 
 from src.data.cca import (
     cca_kernels,
@@ -22,7 +28,9 @@ from src.data.cca import (
     emit_metallib,
     lower_sass,
 )
-from src.data.header import detokenize, tokenize, tokenize_bitplanes, tokenize_stages
+from src.data.cca.ir_for_lower import VOCAB_INF_U64, build_cuckoo_vocab_table
+from src.data.cca.source_codecs import FolderSource
+from src.data.header import LiveCorpusLoader, clodtok, detokenize, tokenize, tokenize_bitplanes, tokenize_stages
 
 _METAL_RUNNER_MM = r"""
 #import <Foundation/Foundation.h>
@@ -178,7 +186,7 @@ int main(int argc, char** argv) {
     encode1d(enc, pso_tmm16, @[b_mA, b_mB, b_mC, b_tn], t_n, false);
 
     // Parallel CCV1 vocab hash probe live on GPU
-    const uint32_t vp_n = 1024, ht_mask = 511;
+    const uint32_t vp_n = std::min<uint32_t>(1024, n_words * 64), ht_mask = 511;
     std::vector<uint64_t> ht_k(512, 0), ht_c(512, kInf);
     std::vector<uint32_t> ht_id(512, 0);
     for (uint32_t bval = 0; bval < 256; ++bval) {
@@ -293,29 +301,31 @@ def _ref_pack_masks(nz_bool: np.ndarray) -> np.ndarray:
     return (nz_bool.reshape(-1, 64).astype(np.uint64) * _BITS64).sum(axis=1, dtype=np.uint64)
 
 
-def main() -> None:
-    import argparse
-    from src.data.cca.loader import DataCatalog
+def _folder_records(loader: LiveCorpusLoader, mime: str):
+    return (r for spec in loader.specs if isinstance(spec, FolderSource) and spec.mime == mime
+            for r in loader.by_source(spec.name))
 
-    root = Path(__file__).resolve().parents[2]
+
+def main() -> None:
+    root = REPO_ROOT
     ap = argparse.ArgumentParser(description="CCA3 native core & ISA lowering eval")
     ap.add_argument("--config", type=Path, default=root / "configs/data/cca_open_sources.toml")
     args = ap.parse_args()
 
+    cat = LiveCorpusLoader.from_toml(args.config, vocab_dir=None)
+    doc_bytes = b"".join(r.read_bytes() for r in _folder_records(cat, "text/markdown"))
+    if not doc_bytes:
+        raise ValueError(f"{args.config}: missing or empty Markdown input")
+    chrp = next(_folder_records(cat, "application/x-chirplet-tokens"), None)
+    if chrp is None or chrp.byte_length < 64:
+        raise ValueError(f"{args.config}: chirplet tokens require at least one 64-byte mask block")
+    chrp_bytes = chrp.read_bytes()
+
+    print("=== CCA3 Native Core & Hardware ISA Lowering Evaluation ===")
+    print(f"Real inputs: docs ({len(doc_bytes)/1e6:.2f} MB), chirplet tokens ({len(chrp_bytes)/1e3:.1f} KB)\n")
+
     kernels = cca_kernels()
-    cat = DataCatalog.from_toml(args.config)
-
-    doc_recs = cat.by_source("docs")
-    doc_bytes = b"".join(r.read_bytes() for r in doc_recs) if doc_recs else b"".join(
-        p.read_bytes() for p in sorted((root / "docs").glob("*.md"))
-    )
-    chrp_recs = cat.by_source("chirplet_tokens")
-    chrp_bytes = chrp_recs[0].read_bytes() if chrp_recs else doc_bytes[:65536]
-
-    print(f"=== CCA3 Native Core & Hardware ISA Lowering Evaluation ===")
-    print(f"Real inputs: docs/*.md ({len(doc_bytes)/1e6:.2f} MB), chirplet tokens ({len(chrp_bytes)/1e3:.1f} KB)\n")
-
-    _ = tokenize(b"warmup")
+    _ = tokenize(doc_bytes[:64])
 
     # 1. Single native C++20 SIMD core (`_enclosure`) round-trip on real natural bytes & progressive bit-planes.
     t0 = time.perf_counter(); w_cpp = tokenize(doc_bytes); t_cpp_e = time.perf_counter() - t0
@@ -335,8 +345,8 @@ def main() -> None:
     f_bp = detokenize(w_bp)
     assert f_bp.strict_valid and np.array_equal(np.asarray(f_bp.restore_progressive_dense(0), dtype=np.int64), bp_arr)
 
-    print(f"[1] Single Native CCA3 Core (`_enclosure`, 1 thread / 1 P-core; duplicate Python copies deleted)")
-    print(f"    docs/*.md ({len(doc_bytes)/1e6:.2f} MB) -> wire={len(w_cpp)/1e6:.2f} MB  "
+    print("[1] Single Native CCA3 Core (`_enclosure`, 1 thread / 1 P-core; duplicate Python copies deleted)")
+    print(f"    docs ({len(doc_bytes)/1e6:.2f} MB) -> wire={len(w_cpp)/1e6:.2f} MB  "
           f"enc={len(doc_bytes)/1e6/t_cpp_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_cpp_d:7.1f} MB/s  exact=YES\n")
 
     # 3. Shared `IR_for_lower` -> in-process LLVM-21 -O3 ORC LLJIT native ARM64 (zero subprocess!)
@@ -418,7 +428,6 @@ def main() -> None:
         assert np.array_equal(z_dec, z_in), "CPU lowered zigzag mismatch!"
 
         # Live-execute tropical (min, +) 16x16 matmul + real mingram.ccv vocab_probe16 on CPU JIT!
-        k_inf = np.uint64(0x3FFF_FFFF_FFFF_FFFF)
         rng = np.random.default_rng(2026)
         mA = ((rng.integers(1, 5, size=(8, 16, 16), dtype=np.uint64) << np.uint64(32)) |
               rng.integers(0, 65536, size=(8, 16, 16), dtype=np.uint64))
@@ -432,45 +441,27 @@ def main() -> None:
 
         # Real mingram.ccv hash table probed in parallel via cca_vocab_probe16!
         ccv_raw = (root / "cmux-assets/main/closure-atlas/ccc/mingram.ccv").read_bytes()
-        v_cnt = int.from_bytes(ccv_raw[5:9], "little")
-        ht_size = 1 << (v_cnt * 4).bit_length()
-        ht_mask = ht_size - 1
-        ht_k = np.zeros(ht_size, dtype=np.uint64)
-        ht_c = np.full(ht_size, k_inf, dtype=np.uint64)
-        ht_id = np.zeros(ht_size, dtype=np.uint32)
-        pos_c = 9
-        pieces = []
-        for idx_v in range(v_cnt):
-            plen, score = struct.unpack_from("<Id", ccv_raw, pos_c); pos_c += 12
-            pw = ccv_raw[pos_c : pos_c + plen]; pos_c += plen
-            pieces.append((pw, score))
-            h1, h2 = 0x811C9DC5, 0x243F6A88
-            for bv in pw:
-                h1 = ((h1 ^ bv) * 0x01000193) & 0xFFFFFFFF
-                h2 = ((h2 ^ bv) * 0x9E3779B1) & 0xFFFFFFFF
-            h1s = h1 ^ plen
-            key = (h1s << 32) | h2
-            pen = max(0, min(0xFFFFFFFF, int(round(-score * 65536.0))))
-            cost = (1 << 32) | pen
-            sl = h1s & ht_mask
-            while ht_k[sl] != 0: sl = (sl + 1) & ht_mask
-            ht_k[sl], ht_c[sl], ht_id[sl] = key, cost, idx_v
+        table = build_cuckoo_vocab_table(ccv_raw)
+        _, pieces, _ = clodtok.unpack_ccv1(ccv_raw)
+        k_inf = np.uint64(VOCAB_INF_U64)
         probe_src = np.frombuffer(doc_bytes[:4096], dtype=np.uint8).copy()
-        ec_out = np.zeros((4096, 16), dtype=np.uint64)
-        ei_out = np.zeros((4096, 16), dtype=np.uint32)
-        vp_p = np.array([4096, ht_mask, 16], dtype=np.uint32)
-        lib.cca_vocab_probe16(probe_src.ctypes.data, ht_k.ctypes.data, ht_c.ctypes.data, ht_id.ctypes.data,
-                              ec_out.ctypes.data, ei_out.ctypes.data, vp_p.ctypes.data, 4096)
-        p_map = {pw: i for i, (pw, _) in enumerate(pieces)}
+        n_probe = len(probe_src)
+        ec_out = np.zeros((n_probe, 16), dtype=np.uint64)
+        ei_out = np.zeros((n_probe, 16), dtype=np.uint32)
+        vp_p = np.array([n_probe, table.ht_mask, table.max_len], dtype=np.uint32)
+        lib.cca_vocab_probe16(probe_src.ctypes.data, table.ht_key.ctypes.data, table.ht_cost.ctypes.data,
+                              table.ht_id.ctypes.data,
+                              ec_out.ctypes.data, ei_out.ctypes.data, vp_p.ctypes.data, n_probe)
+        p_map = {pw: i for i, pw in enumerate(pieces)}
         hits = 0
-        for i in range(4096):
-            for k in range(1, min(17, 4096 - i + 1)):
+        for i in range(n_probe):
+            for k in range(1, min(17, n_probe - i + 1)):
                 expected = p_map.get(doc_bytes[i : i + k])
                 if expected is not None:
                     assert int(ei_out[i, k - 1]) == expected and ec_out[i, k - 1] < k_inf
                     if k > 1: hits += 1
 
-        print(f"[2] IR_for_lower -> In-Process LLVM-21 ORC LLJIT Native ARM64 (zero subprocess!)")
+        print("[2] IR_for_lower -> In-Process LLVM-21 ORC LLJIT Native ARM64 (zero subprocess!)")
         print(f"    JIT-compiled {len(kernels)} kernels in {t_jit*1e3:.1f} ms ({len(ll_ir.splitlines())} lines LLVM IR)")
         print(f"    all {len(kernels)} native ARM64 kernels executed LIVE & verified bit-exact "
               f"(mask_u8_64={len(src_u8)/1e6/t_cpu_mask:.1f} MB/s, mingram multi-byte hits={hits})\n")
@@ -491,14 +482,14 @@ def main() -> None:
         ], check=True)
         res = subprocess.run([str(runner_bin), str(mlib_path), str(data_path)],
                              check=True, capture_output=True, text=True)
-        print(f"[3] IR_for_lower -> Apple Silicon AIR Binary Bitcode + MTLB .metallib")
+        print("[3] IR_for_lower -> Apple Silicon AIR Binary Bitcode + MTLB .metallib")
         print(f"    emitted {mlib_path.name} ({len(metallib)} B, zero xcrun dependency)")
         print(f"    {res.stdout.strip()}\n")
 
         # 5. Shared `IR_for_lower` -> NVIDIA SM90/SM100 SASS assembly + 128-bit binary words!
         sass_kernels = [lower_sass(k) for k in kernels]
         total_sass = sum(len(sk.insts) for sk in sass_kernels)
-        print(f"[4] IR_for_lower -> NVIDIA SM90/SM100 SASS Assembly + 128-bit Binary Words")
+        print("[4] IR_for_lower -> NVIDIA SM90/SM100 SASS Assembly + 128-bit Binary Words")
         print(f"    lowered {len(sass_kernels)} kernels -> {total_sass} 128-bit SASS instructions ({total_sass * 16} bytes)")
         for sk in sass_kernels:
             print(f"      {sk.name:<20s} R={sk.num_regs:2d}  P={sk.num_preds}  insts={len(sk.insts)}")
