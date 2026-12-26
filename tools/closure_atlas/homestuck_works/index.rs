@@ -1,5 +1,7 @@
 //! Convert the local collection to declarations for the shared archive writer.
 mod forms;
+mod avm;
+mod flash;
 mod art;
 use forms::*;
 use rayon::prelude::*;
@@ -76,6 +78,7 @@ fn main()->io::Result<()> {
     let paths=inventory()?;
     match args[1].as_str() {
         "originals"=>originals(&paths,dir),
+        "flash"=>flash::parse(&paths,dir),
         _=>Err(io::Error::other("unknown source set"))
     }
 }
