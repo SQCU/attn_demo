@@ -238,10 +238,16 @@ def lower_sass(kernel: Kernel) -> SASSKernel:
                     a, c = reg_map[ins.args[0]], reg_map[ins.args[1]]
                     cmp_s = {Op.ICMP_EQ: "EQ", Op.ICMP_NE: "NE", Op.ICMP_ULT: "LT.U32", Op.ICMP_ULE: "LE.U32"}[op]
                     if kernel.reg_types[ins.args[0]] == Scalar.I64:
-                        comb = "OR" if op == Op.ICMP_NE else "AND"
-                        emit(f"ISETP.{cmp_s}.AND P{d}, PT, R{a}, R{c}, PT", "ISETP", dst=d, s0=a, s1=c, wait_mask=2)
-                        emit(f"ISETP.{cmp_s}.{comb} P{d}, PT, R{a + 1}, R{c + 1}, P{d}",
-                             "ISETP", dst=d, s0=a + 1, s1=c + 1, pred=d)
+                        if op in (Op.ICMP_ULT, Op.ICMP_ULE):
+                            p_lo = alloc_p()
+                            emit(f"ISETP.{cmp_s}.AND P{p_lo}, PT, R{a}, R{c}, PT", "ISETP", dst=p_lo, s0=a, s1=c, wait_mask=2)
+                            emit(f"ISETP.EQ.AND P{p_lo}, PT, R{a + 1}, R{c + 1}, P{p_lo}", "ISETP", dst=p_lo, s0=a + 1, s1=c + 1, pred=p_lo)
+                            emit(f"ISETP.LT.U32.OR P{d}, PT, R{a + 1}, R{c + 1}, P{p_lo}", "ISETP", dst=d, s0=a + 1, s1=c + 1, pred=p_lo)
+                        else:
+                            comb = "OR" if op == Op.ICMP_NE else "AND"
+                            emit(f"ISETP.{cmp_s}.AND P{d}, PT, R{a}, R{c}, PT", "ISETP", dst=d, s0=a, s1=c, wait_mask=2)
+                            emit(f"ISETP.{cmp_s}.{comb} P{d}, PT, R{a + 1}, R{c + 1}, P{d}",
+                                 "ISETP", dst=d, s0=a + 1, s1=c + 1, pred=d)
                     else:
                         emit(f"ISETP.{cmp_s}.AND P{d}, PT, R{a}, R{c}, PT", "ISETP", dst=d, s0=a, s1=c, wait_mask=2)
                 case Op.SELECT:

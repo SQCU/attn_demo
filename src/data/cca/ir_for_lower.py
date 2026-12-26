@@ -483,8 +483,114 @@ def _k_add_group_offs() -> Kernel:
     return b.build()
 
 
+def _k_tropical_matmul16() -> Kernel:
+    """Batch 16x16 tropical (min, +) matrix multiply: C[b,u,v] = min_w (A[b,u,w] + B[b,w,v]).
+
+    Costs are packed uint64 (count << 32 | penalty32) with INF = 0x3FFFFFFFFFFFFFFF
+    so a + b never overflows uint64 and (min, +) is 100% branchless register algebra.
+    """
+    R, W = Access.READ, Access.WRITE
+    b = Builder("cca_tropical_matmul16", [
+        ("mat_a", Scalar.I64, R),
+        ("mat_b", Scalar.I64, R),
+        ("mat_c", Scalar.I64, W),
+        ("total_elems", Scalar.I32, R),  # batch * 256
+    ])
+    tid = b.tid()
+    n = b.load(3, b.const(Scalar.I32, 0))
+    ok = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
+
+    def body():
+        c15 = b.const(Scalar.I32, 15)
+        c4 = b.const(Scalar.I32, 4)
+        c8 = b.const(Scalar.I32, 8)
+        batch_base = b.emit(Op.SHL, Scalar.I32, b.emit(Op.LSHR, Scalar.I32, tid, c8), c8)
+        u = b.emit(Op.AND, Scalar.I32, b.emit(Op.LSHR, Scalar.I32, tid, c4), c15)
+        v = b.emit(Op.AND, Scalar.I32, tid, c15)
+        row_a = b.emit(Op.ADD, Scalar.I32, batch_base, b.emit(Op.SHL, Scalar.I32, u, c4))
+        acc = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
+        for w in range(16):
+            cw = b.const(Scalar.I32, w)
+            va = b.load(0, b.emit(Op.ADD, Scalar.I32, row_a, cw))
+            vb = b.load(1, b.emit(Op.ADD, Scalar.I32, batch_base,
+                                  b.emit(Op.ADD, Scalar.I32, b.const(Scalar.I32, w * 16), v)))
+            s = b.emit(Op.ADD, Scalar.I64, va, vb)
+            acc = b.emit(Op.SELECT, Scalar.I64, b.emit(Op.ICMP_ULT, Scalar.I1, s, acc), s, acc)
+        b.store(2, tid, acc)
+
+    b.if_then(ok, body)
+    b.ret()
+    return b.build()
+
+
+def _k_vocab_probe16() -> Kernel:
+    """Parallel CCV1 dictionary edge probe: 1 thread/byte computes packed tropical edge
+    costs edge_cost[i*16 + k-1] and token IDs edge_id[i*16 + k-1] for k in 1..16."""
+    R, W = Access.READ, Access.WRITE
+    b = Builder("cca_vocab_probe16", [
+        ("src", Scalar.I8, R),
+        ("ht_key", Scalar.I64, R),
+        ("ht_cost", Scalar.I64, R),
+        ("ht_id", Scalar.I32, R),
+        ("edge_cost", Scalar.I64, W),
+        ("edge_id", Scalar.I32, W),
+        ("params", Scalar.I32, R),  # [0]=n_bytes, [1]=ht_mask, [2]=max_len
+    ])
+    tid = b.tid()
+    c0 = b.const(Scalar.I32, 0)
+    n = b.load(6, c0)
+    ok = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
+
+    def body():
+        ht_mask = b.load(6, b.const(Scalar.I32, 1))
+        max_len = b.load(6, b.const(Scalar.I32, 2))
+        inf64 = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
+        out_base = b.emit(Op.SHL, Scalar.I32, tid, b.const(Scalar.I32, 4))
+        p1 = b.const(Scalar.I32, 0x01000193)
+        p2 = b.const(Scalar.I32, 0x9E3779B1)
+        h1 = b.const(Scalar.I32, 0x811C9DC5)
+        h2 = b.const(Scalar.I32, 0x243F6A88)
+        c32_64 = b.const(Scalar.I64, 32)
+        c1_32 = b.const(Scalar.I32, 1)
+
+        for k in range(1, 17):
+            ck = b.const(Scalar.I32, k)
+            pos = b.emit(Op.ADD, Scalar.I32, tid, b.const(Scalar.I32, k - 1))
+            valid_pos = b.emit(Op.ICMP_ULT, Scalar.I1, pos, n)
+            valid_len = b.emit(Op.ICMP_ULE, Scalar.I1, ck, max_len)
+            valid = b.emit(Op.AND, Scalar.I1, valid_pos, valid_len)
+            safe_pos = b.emit(Op.SELECT, Scalar.I32, valid_pos, pos, c0)
+            byte_v = b.emit(Op.ZEXT, Scalar.I32, b.load(0, safe_pos))
+            h1 = b.emit(Op.MUL, Scalar.I32, b.emit(Op.XOR, Scalar.I32, h1, byte_v), p1)
+            h2 = b.emit(Op.MUL, Scalar.I32, b.emit(Op.XOR, Scalar.I32, h2, byte_v), p2)
+            # Combine dual 32-bit hashes + length salt into 64-bit lookup key
+            h1_s = b.emit(Op.XOR, Scalar.I32, h1, ck)
+            key64 = b.emit(Op.OR, Scalar.I64,
+                           b.emit(Op.SHL, Scalar.I64, b.emit(Op.ZEXT, Scalar.I64, h1_s), c32_64),
+                           b.emit(Op.ZEXT, Scalar.I64, h2))
+            slot = b.emit(Op.AND, Scalar.I32, h1_s, ht_mask)
+            best_c = inf64
+            best_id = c0
+            # Branchless 4-probe open-addressed hash lookup (load factor < 0.25 -> 0 collisions missed)
+            for _ in range(4):
+                tk = b.load(1, slot)
+                hit = b.emit(Op.AND, Scalar.I1, valid, b.emit(Op.ICMP_EQ, Scalar.I1, tk, key64))
+                tc = b.load(2, slot)
+                ti = b.load(3, slot)
+                best_c = b.emit(Op.SELECT, Scalar.I64, hit, tc, best_c)
+                best_id = b.emit(Op.SELECT, Scalar.I32, hit, ti, best_id)
+                slot = b.emit(Op.AND, Scalar.I32, b.emit(Op.ADD, Scalar.I32, slot, c1_32), ht_mask)
+            o_idx = b.emit(Op.ADD, Scalar.I32, out_base, b.const(Scalar.I32, k - 1))
+            b.store(4, o_idx, best_c)
+            b.store(5, o_idx, best_id)
+
+    b.if_then(ok, body)
+    b.ret()
+    return b.build()
+
+
 def cca_kernels() -> tuple[Kernel, ...]:
-    """Return all nine canonical CCA1 kernels in `IR_for_lower`."""
+    """Return all eleven canonical CCA1 kernels in `IR_for_lower`."""
     return (
         _k_mask_u8_64(),
         _k_mask_u64_64(),
@@ -495,4 +601,6 @@ def cca_kernels() -> tuple[Kernel, ...]:
         _k_popcnt_scan32(),
         _k_scan32_u32(),
         _k_add_group_offs(),
+        _k_tropical_matmul16(),
+        _k_vocab_probe16(),
     )

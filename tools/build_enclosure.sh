@@ -28,3 +28,12 @@ if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libavformat liba
         -I"$binding" -I"$includes" "$root/src/data/cca/media_io.cc" $av_flags -o "$build/_cca_media$suffix"
     mv "$build/_cca_media$suffix" "$out/_cca_media$suffix"
 fi
+llvm_cfg=$(command -v /opt/homebrew/opt/llvm@21/bin/llvm-config || command -v llvm-config || true)
+if [ -n "$llvm_cfg" ]; then
+    llvm_inc=$("$llvm_cfg" --includedir)
+    llvm_lib=$("$llvm_cfg" --libdir)
+    ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
+        -I"$binding" -I"$includes" -I"$llvm_inc" "$root/src/data/cca/llvm_stripper.cc" \
+        -L"$llvm_lib" -Wl,-rpath,"$llvm_lib" -lLLVM-21 -o "$build/_cca_llvm$suffix"
+    mv "$build/_cca_llvm$suffix" "$out/_cca_llvm$suffix"
+fi

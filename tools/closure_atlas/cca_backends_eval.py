@@ -24,7 +24,7 @@ from src.data.cca import (
     backend_numpy as cca_np,
     backend_torch as cca_pt,
     cca_kernels,
-    compile_cpu_dylib,
+    compile_cpu_jit,
     emit_metallib,
     lower_sass,
 )
@@ -78,8 +78,11 @@ int main(int argc, char** argv) {
     id<MTLComputePipelineState> pso_expand  = make_pso(@"cca_expand_level");
     id<MTLComputePipelineState> pso_zz_enc  = make_pso(@"cca_zigzag_encode");
     id<MTLComputePipelineState> pso_zz_dec  = make_pso(@"cca_zigzag_decode");
+    id<MTLComputePipelineState> pso_tmm16   = make_pso(@"cca_tropical_matmul16");
+    id<MTLComputePipelineState> pso_vprobe  = make_pso(@"cca_vocab_probe16");
     if (!pso_mask8 || !pso_mask64 || !pso_popcnt || !pso_pscan || !pso_scan32 ||
-        !pso_addgrp || !pso_expand || !pso_zz_enc || !pso_zz_dec) return 1;
+        !pso_addgrp || !pso_expand || !pso_zz_enc || !pso_zz_dec ||
+        !pso_tmm16 || !pso_vprobe) return 1;
 
     auto encode1d = [&](id<MTLComputeCommandEncoder> enc, id<MTLComputePipelineState> pso,
                         NSArray<id<MTLBuffer>>* bufs, uint32_t grid, bool warp_aligned) {
@@ -166,6 +169,42 @@ int main(int argc, char** argv) {
     encode1d(enc, pso_zz_enc, @[b_zin, b_zenc, b_zn], zn, false);
     encode1d(enc, pso_zz_dec, @[b_zenc, b_zdec, b_zn], zn, false);
 
+    // Tropical (min, +) 16x16 matmul live on GPU in the exact same command buffer!
+    const uint32_t t_batch = 16, t_n = t_batch * 256;
+    std::vector<uint64_t> mA(t_n), mB(t_n);
+    const uint64_t kInf = 0x3FFFFFFFFFFFFFFFULL;
+    for (uint32_t i = 0; i < t_n; ++i) {
+      mA[i] = ((i * 7 + 3) % 19 == 0) ? kInf : ((uint64_t(1 + (i % 5)) << 32) | ((i * 131) & 0xFFFF));
+      mB[i] = ((i * 11 + 5) % 17 == 0) ? kInf : ((uint64_t(1 + ((i * 3) % 5)) << 32) | ((i * 97) & 0xFFFF));
+    }
+    id<MTLBuffer> b_mA = [dev newBufferWithBytes:mA.data() length:t_n * 8 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_mB = [dev newBufferWithBytes:mB.data() length:t_n * 8 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_mC = [dev newBufferWithLength:t_n * 8 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_tn = [dev newBufferWithBytes:&t_n length:4 options:MTLResourceStorageModeShared];
+    encode1d(enc, pso_tmm16, @[b_mA, b_mB, b_mC, b_tn], t_n, false);
+
+    // Parallel CCV1 vocab hash probe live on GPU
+    const uint32_t vp_n = 1024, ht_mask = 511;
+    std::vector<uint64_t> ht_k(512, 0), ht_c(512, kInf);
+    std::vector<uint32_t> ht_id(512, 0);
+    for (uint32_t bval = 0; bval < 256; ++bval) {
+      uint32_t h1 = (0x811C9DC5u ^ bval) * 0x01000193u;
+      uint32_t h2 = (0x243F6A88u ^ bval) * 0x9E3779B1u;
+      uint32_t h1s = h1 ^ 1u;
+      uint64_t key = (uint64_t(h1s) << 32) | uint64_t(h2);
+      uint32_t sl = h1s & ht_mask;
+      while (ht_k[sl] != 0) sl = (sl + 1) & ht_mask;
+      ht_k[sl] = key; ht_c[sl] = (uint64_t(1) << 32) | (bval * 17u); ht_id[sl] = bval;
+    }
+    uint32_t vp_params[3] = {vp_n, ht_mask, 16};
+    id<MTLBuffer> b_hk = [dev newBufferWithBytes:ht_k.data() length:512 * 8 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_hc = [dev newBufferWithBytes:ht_c.data() length:512 * 8 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_hi = [dev newBufferWithBytes:ht_id.data() length:512 * 4 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_ec = [dev newBufferWithLength:vp_n * 16 * 8 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_ei = [dev newBufferWithLength:vp_n * 16 * 4 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> b_vp = [dev newBufferWithBytes:vp_params length:12 options:MTLResourceStorageModeShared];
+    encode1d(enc, pso_vprobe, @[b_src, b_hk, b_hc, b_hi, b_ec, b_ei, b_vp], vp_n, false);
+
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
@@ -218,9 +257,32 @@ int main(int argc, char** argv) {
     for (uint32_t i = 0; i < zn; ++i) {
       if (gdec[i] != z_in[i]) { fprintf(stderr, "MISMATCH zigzag at %u\n", i); return 1; }
     }
+    const uint64_t* gmC = (const uint64_t*)b_mC.contents;
+    for (uint32_t b = 0; b < t_batch; ++b) {
+      for (uint32_t u = 0; u < 16; ++u) {
+        for (uint32_t v = 0; v < 16; ++v) {
+          uint64_t best = kInf;
+          for (uint32_t w = 0; w < 16; ++w) {
+            uint64_t s = mA[b * 256 + u * 16 + w] + mB[b * 256 + w * 16 + v];
+            if (s < best) best = s;
+          }
+          if (gmC[b * 256 + u * 16 + v] != best) {
+            fprintf(stderr, "MISMATCH tropical_matmul16 at (%u,%u,%u)\n", b, u, v); return 1;
+          }
+        }
+      }
+    }
+    const uint64_t* gec = (const uint64_t*)b_ec.contents;
+    const uint32_t* gei = (const uint32_t*)b_ei.contents;
+    for (uint32_t i = 0; i < vp_n; ++i) {
+      uint32_t bv = raw[i];
+      if (gei[i * 16] != bv || gec[i * 16] != ((uint64_t(1) << 32) | (bv * 17u))) {
+        fprintf(stderr, "MISMATCH vocab_probe16 at %u\n", i); return 1;
+      }
+    }
 
-    printf("METAL_GPU_OK device=\"%s\" words=%u scan_levels=%zu occupied=%u zigzag=%u (all 9 AIR kernels verified live in 1 cmdbuf, 0 host sync!)\n",
-           dev.name.UTF8String, n_words, n_levels, total_occ, zn);
+    printf("METAL_GPU_OK device=\"%s\" words=%u scan_levels=%zu occupied=%u zigzag=%u tropical_mm=%u (all 11 AIR kernels verified live in 1 cmdbuf, 0 host sync!)\n",
+           dev.name.UTF8String, n_words, n_levels, total_occ, zn, t_batch);
     return 0;
   }
 }
@@ -319,10 +381,12 @@ def main() -> None:
     print(f"      PyTorch MPS: {mps_ok}")
     print(f"    4-stage signed chirplets + 3 corrupted unenclosure cases: 100% IDENTICAL spans/sites/values!\n")
 
-    # 3. Shared `IR_for_lower` -> CPU ISA native ARM64 `.dylib` via LLVM 21 opt/llc + LIVE execution!
+    # 3. Shared `IR_for_lower` -> in-process LLVM-21 -O3 ORC LLJIT native ARM64 (zero subprocess!)
     with tempfile.TemporaryDirectory(prefix="cca_eval_") as tmp:
         tmp_dir = Path(tmp)
-        lib_path, arm64_asm, lib = compile_cpu_dylib(kernels, tmp_dir / "cpu")
+        t_jit0 = time.perf_counter()
+        ll_ir, lib = compile_cpu_jit(kernels)
+        t_jit = time.perf_counter() - t_jit0
         n_words = len(chrp_bytes) // 64
         src_u8 = np.frombuffer(chrp_bytes[: n_words * 64], dtype=np.uint8).copy()
         dst_m  = np.zeros(n_words, dtype=np.uint64)
@@ -395,9 +459,63 @@ def main() -> None:
         lib.cca_zigzag_decode(z_enc.ctypes.data, z_dec.ctypes.data, zn.ctypes.data, int(z_in.size))
         assert np.array_equal(z_dec, z_in), "CPU lowered zigzag mismatch!"
 
-        print(f"[2] IR_for_lower -> CPU ISA Bytecode Lowering (LLVM 21 opt -O3 -> llc native ARM64)")
-        print(f"    compiled {len(kernels)} kernels to {lib_path.name} ({lib_path.stat().st_size} B), asm={len(arm64_asm.splitlines())} lines")
-        print(f"    all {len(kernels)} native ARM64 kernels executed LIVE & verified bit-exact (mask_u8_64={len(src_u8)/1e6/t_cpu_mask:.1f} MB/s)\n")
+        # Live-execute tropical (min, +) 16x16 matmul + real mingram.ccv vocab_probe16 on CPU JIT!
+        k_inf = np.uint64(0x3FFF_FFFF_FFFF_FFFF)
+        rng = np.random.default_rng(2026)
+        mA = ((rng.integers(1, 5, size=(8, 16, 16), dtype=np.uint64) << np.uint64(32)) |
+              rng.integers(0, 65536, size=(8, 16, 16), dtype=np.uint64))
+        mB = ((rng.integers(1, 5, size=(8, 16, 16), dtype=np.uint64) << np.uint64(32)) |
+              rng.integers(0, 65536, size=(8, 16, 16), dtype=np.uint64))
+        mC = np.zeros_like(mA)
+        tn = np.array([mA.size], dtype=np.uint32)
+        lib.cca_tropical_matmul16(mA.ctypes.data, mB.ctypes.data, mC.ctypes.data, tn.ctypes.data, int(mA.size))
+        ref_C = np.min(mA[:, :, :, None] + mB[:, None, :, :], axis=2)
+        assert np.array_equal(mC, ref_C), "CPU JIT cca_tropical_matmul16 mismatch!"
+
+        # Real mingram.ccv hash table probed in parallel via cca_vocab_probe16!
+        ccv_raw = (root / "cmux-assets/main/closure-atlas/ccc/mingram.ccv").read_bytes()
+        v_cnt = int.from_bytes(ccv_raw[5:9], "little")
+        ht_size = 1 << (v_cnt * 4).bit_length()
+        ht_mask = ht_size - 1
+        ht_k = np.zeros(ht_size, dtype=np.uint64)
+        ht_c = np.full(ht_size, k_inf, dtype=np.uint64)
+        ht_id = np.zeros(ht_size, dtype=np.uint32)
+        pos_c = 9
+        pieces = []
+        for idx_v in range(v_cnt):
+            plen, score = struct.unpack_from("<Id", ccv_raw, pos_c); pos_c += 12
+            pw = ccv_raw[pos_c : pos_c + plen]; pos_c += plen
+            pieces.append((pw, score))
+            h1, h2 = 0x811C9DC5, 0x243F6A88
+            for bv in pw:
+                h1 = ((h1 ^ bv) * 0x01000193) & 0xFFFFFFFF
+                h2 = ((h2 ^ bv) * 0x9E3779B1) & 0xFFFFFFFF
+            h1s = h1 ^ plen
+            key = (h1s << 32) | h2
+            pen = max(0, min(0xFFFFFFFF, int(round(-score * 65536.0))))
+            cost = (1 << 32) | pen
+            sl = h1s & ht_mask
+            while ht_k[sl] != 0: sl = (sl + 1) & ht_mask
+            ht_k[sl], ht_c[sl], ht_id[sl] = key, cost, idx_v
+        probe_src = np.frombuffer(doc_bytes[:4096], dtype=np.uint8).copy()
+        ec_out = np.zeros((4096, 16), dtype=np.uint64)
+        ei_out = np.zeros((4096, 16), dtype=np.uint32)
+        vp_p = np.array([4096, ht_mask, 16], dtype=np.uint32)
+        lib.cca_vocab_probe16(probe_src.ctypes.data, ht_k.ctypes.data, ht_c.ctypes.data, ht_id.ctypes.data,
+                              ec_out.ctypes.data, ei_out.ctypes.data, vp_p.ctypes.data, 4096)
+        p_map = {pw: i for i, (pw, _) in enumerate(pieces)}
+        hits = 0
+        for i in range(4096):
+            for k in range(1, min(17, 4096 - i + 1)):
+                expected = p_map.get(doc_bytes[i : i + k])
+                if expected is not None:
+                    assert int(ei_out[i, k - 1]) == expected and ec_out[i, k - 1] < k_inf
+                    if k > 1: hits += 1
+
+        print(f"[2] IR_for_lower -> In-Process LLVM-21 ORC LLJIT Native ARM64 (zero subprocess!)")
+        print(f"    JIT-compiled {len(kernels)} kernels in {t_jit*1e3:.1f} ms ({len(ll_ir.splitlines())} lines LLVM IR)")
+        print(f"    all {len(kernels)} native ARM64 kernels executed LIVE & verified bit-exact "
+              f"(mask_u8_64={len(src_u8)/1e6/t_cpu_mask:.1f} MB/s, mingram multi-byte hits={hits})\n")
 
         # 4. Shared `IR_for_lower` -> Apple Metal AIR `.metallib` + LIVE Apple Silicon GPU execution!
         metallib = emit_metallib(kernels)
@@ -426,8 +544,8 @@ def main() -> None:
         print(f"    lowered {len(sass_kernels)} kernels -> {total_sass} 128-bit SASS instructions ({total_sass * 16} bytes)")
         for sk in sass_kernels:
             print(f"      {sk.name:<20s} R={sk.num_regs:2d}  P={sk.num_preds}  insts={len(sk.insts)}")
-        print("\n    Sample SASS (cca_popcnt_scan32):")
-        for line in sass_kernels[6].asm().splitlines():
+        print("\n    Sample SASS (cca_tropical_matmul16 first 24 insts):")
+        for line in sass_kernels[9].asm().splitlines()[:24]:
             print("    " + line)
 
     # 6. Exact LoC summary of `src/data/cca/`
