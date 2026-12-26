@@ -83,8 +83,9 @@ def _encode_real_media(tmp: Path) -> list[MediaSample]:
         dst = tmp / f"ghost_{label}.mpg"
         _run_ffmpeg([
             "-framerate", "24", "-start_number", str(start_f),
-            "-i", str(STILLS_DIR / "frame_%03d.png"), "-frames:v", "8",
+            "-i", str(STILLS_DIR / "frame_%03d.png"),
             "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(pcm),
+            "-frames:v", "8",
             "-c:v", "mpeg2video", "-q:v", "6", "-c:a", "mp2", "-b:a", "128k",
             "-f", "mpeg", str(dst),
         ])
@@ -95,8 +96,9 @@ def _encode_real_media(tmp: Path) -> list[MediaSample]:
         dst = tmp / f"ghost_{label}.mp4"
         _run_ffmpeg([
             "-framerate", "24", "-start_number", str(start_f),
-            "-i", str(STILLS_DIR / "frame_%03d.png"), "-frames:v", "8",
+            "-i", str(STILLS_DIR / "frame_%03d.png"),
             "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(pcm),
+            "-frames:v", "8",
             "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst),
         ])
