@@ -1,7 +1,8 @@
 title = "Multimodal Speedrun Curriculum (50/50 Webtext + Multimodal Media, CCA3 Void-Algebra)"
 
+# Arm weights allocate encoded tokens. Source weights are relative within each arm.
 [curriculum]
-name = "multimodal_speedrun_v1"
+name = "multimodal_speedrun_v2"
 seed = 20261226
 webtext_weight = 0.5
 multimodal_weight = 0.5
@@ -23,6 +24,8 @@ media_motion_deadzone = 2
 media_audio_quant_shift = 5
 media_audio_deadzone = 1
 image_bitplane_prob = 0.25
+# Exclude identical empty media targets shared across otherwise disjoint episodes.
+require_nonempty_media = true
 
 [binaries]
 ffmpeg = "/opt/homebrew/bin/ffmpeg"
@@ -127,6 +130,16 @@ video_globs = [
 ]
 stills_globs = [
   "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929/frames/*.png",
+]
+stills_manifest = "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929/source_manifest.json"
+# Original media order of ghost_in_the_shell_audio_v1 (source_media_index).
+opus_media_names = [
+  "THE.GHOST.IN.THE.SHELL.S01E01.EPISODE.01.PROLOGUE.SUPER.SPARTAN.i.1080p.AMZN.WEB-DL.DUAL.DDP2.0.H.264-VARYG.mkv",
+  "The.Ghost.in.The.Shell.S01E02.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+  "The.Ghost.in.The.Shell.S01E03.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+  "The.Ghost.in.The.Shell.S01E04.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+  "The.Ghost.in.The.Shell.S01E05.MULTi.1080p.WEBRiP.x265-KAF.mkv",
+  "The.Ghost.in.The.Shell.S01E06.MULTi.1080p.WEBRiP.x265-KAF.mkv",
 ]
 opus_donor_dir = "/Users/mdot/datasets/ghost_in_the_shell_audio_opus_donor_v1-20260828-rebuild"
 modalities = ["image", "motion", "audio"]

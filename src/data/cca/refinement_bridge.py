@@ -11,7 +11,7 @@ temporal arrival keys; axes [T, R) are non-temporal support), channel count C
   - Pulse-echo:  R=4, T=2, C=C  -> nested open-ended (pulse, time) releases, 2D spatial shells
 
 Strict causality & totality guarantees:
-  - Zero future arrival count (`axis_extents[:T]` / `len(key_order)`), zero future
+  - Zero future arrival count (`axis_extents[:T]` / `number of arrivals`), zero future
     `n_rows`, and zero whole-stream eps-ZTC leakage in root `FGD1`/`PRI1` headers.
   - Every spatial refinement stage `s in range(n_stages)` is emitted as a sibling
     enclosure (`nest_chain=False`), including explicit empty void stages so stage
@@ -30,12 +30,11 @@ from typing import NamedTuple
 
 import numpy as np
 
-from ..header import detokenize, tokenize_bitplanes, tokenize_stages
+from ..header import detokenize, stream_writer, tokenize_bitplanes
 
 _FGD_HDR = struct.Struct("<4sBBBHd")           # magic="FGD1", R, T, flags, C, quant_scale
 _PRI_CAUSAL_HDR = struct.Struct("<4sBBHId")    # magic="PRI1", flags, pad, max_width, num_stages, quant_scale
 _PRI_LEGACY_HDR = struct.Struct("<4sBBHIIId")  # legacy PRI1 with num_keys, total_rows
-_CHP_HDR = struct.Struct("<4sBBBBIff")
 
 _FOURCC_FGD1 = int.from_bytes(b"FGD1", "little")
 _FOURCC_PRI1 = int.from_bytes(b"PRI1", "little")
@@ -44,11 +43,10 @@ _FOURCC_CHP1 = int.from_bytes(b"CHP1", "little")
 _FLAG_PROG_BP = 1 << 0
 _FLAG_EPSILON = 1 << 1
 _FLAG_CAUSAL  = 1 << 2
+_FLAG_LOCAL_STAGES = 1 << 3
+_FLAG_MAX_LEVELS = 1 << 4
 
-_BIT_EXTENT = 0x01
-_BIT_SPEC   = 0x02
 _BIT_META   = 0x04
-_BIT_LEAF   = 0x20
 
 _MAX_SAFE_ELEMENTS = 64_000_000
 _MAX_SAFE_RANK     = 16
@@ -74,78 +72,10 @@ class RefinementHierarchy(NamedTuple):
     stage_node_offsets: tuple[int, ...]        # cumulative spatial node offsets per stage
 
 
-def _append_varint(v: int, out: bytearray) -> None:
-    u = int(v)
-    while u >= 0x80:
-        out.append((u & 0x7F) | 0x80)
-        u >>= 7
-    out.append(u & 0x7F)
-
-
-def _extract_root_body(cca3_wire: bytes) -> bytes:
-    """Extract exact child enclosure bytes inside root enclosure 0 of a CCA3 wire."""
-    n = len(cca3_wire)
-    if n < 6 or cca3_wire[:4] != b"CCA3":
-        return b""
-    pos = 4
-    mark = cca3_wire[pos]
-    pos += 1
-    if mark & _BIT_LEAF:
-        return b""
-    if mark & _BIT_EXTENT:
-        while pos < n and (cca3_wire[pos] & 0x80):
-            pos += 1
-        pos += 1
-    if mark & _BIT_SPEC:
-        pos += 1
-    if mark & _BIT_META:
-        mlen, shift = 0, 0
-        while pos < n:
-            b = cca3_wire[pos]
-            pos += 1
-            mlen |= (b & 0x7F) << shift
-            if not (b & 0x80):
-                break
-            shift += 7
-        pos += mlen
-    end = n
-    if end > pos and cca3_wire[end - 1] == 0:
-        end -= 1
-    return cca3_wire[pos:end]
-
-
-def _tokenize_sibling_stages(kind_tag: int, stages: list[np.ndarray]) -> bytes:
-    """Encode sibling stage enclosures via native `tokenize_stages(..., nest_chain=False)`.
-
-    Compatible with both the 4-arg (`nest_chain=False`) and 3-arg (sibling-only)
-    `tokenize_stages` signatures.
-    """
-    try:
-        raw = tokenize_stages(kind_tag, b"", stages, nest_chain=False)
-    except TypeError:
-        raw = tokenize_stages(kind_tag, b"", stages)
-    return _extract_root_body(raw)
-
-
-def _encode_stage_bitplanes(kind_tag: int, stages: list[np.ndarray], min_plane: int = 0) -> bytes:
-    """Encode each stage independently as a sibling progressive bit-plane enclosure.
-
-    Never concatenates spatial stages flat across coarse+fine before picking `top_p`,
-    so fine-stage peak magnitudes never leak into earlier coarse-stage headers.
-    """
-    out = bytearray()
-    for st in stages:
-        arr = np.ascontiguousarray(st, dtype=np.int64)
-        w = tokenize_bitplanes(kind_tag, b"", arr, min_plane=int(min_plane))
-        if len(w) > 4 and w[:4] == b"CCA3":
-            out.extend(w[4:])
-    return bytes(out)
-
-
 def _clamp_for_max_plane(stages: list[np.ndarray], max_plane: int | None) -> list[np.ndarray]:
-    if max_plane is None:
+    if max_plane is None or max_plane >= 63:
         return stages
-    p = max(0, min(61, int(max_plane)))
+    p = max(0, int(max_plane))
     cap = (1 << (p + 1)) - 1
     return [np.ascontiguousarray(np.clip(st, -cap, cap), dtype=np.int64) for st in stages]
 
@@ -156,6 +86,7 @@ def pack_field_meta(
     progressive_bitplanes: bool = False,
     epsilon: float = 0.0,
     causal: bool = True,
+    max_levels: int | None = None,
 ) -> bytes:
     """Pack `FGD1` root prologue.
 
@@ -166,15 +97,18 @@ def pack_field_meta(
         (_FLAG_PROG_BP if progressive_bitplanes else 0)
         | (_FLAG_EPSILON if epsilon > 0.0 else 0)
         | (_FLAG_CAUSAL if causal else 0)
+        | (_FLAG_MAX_LEVELS if max_levels is not None else 0)
     )
     r = len(geom.axis_extents)
     t = int(geom.temporal_rank)
-    if t < 0 or t > r:
+    if r == 0 or r > _MAX_SAFE_RANK or t < 0 or t > r:
         raise ValueError(f"invalid temporal_rank {t} for rank {r}")
     head = _FGD_HDR.pack(b"FGD1", r, t, flags, geom.channels, float(geom.quant_scale))
     emitted_extents = geom.axis_extents[t:] if causal else geom.axis_extents
     ext = struct.pack(f"<{len(emitted_extents)}I", *emitted_extents) if emitted_extents else b""
     tail = struct.pack("<d", float(epsilon)) if (flags & _FLAG_EPSILON) else b""
+    if max_levels is not None:
+        tail += struct.pack("<I", max_levels)
     return head + ext + tail
 
 
@@ -206,45 +140,29 @@ def unpack_field_meta(meta: bytes) -> tuple[FieldGeometry, bool, float]:
     return FieldGeometry(full_extents, int(t), int(c), float(qscale)), bool(flags & _FLAG_PROG_BP), eps
 
 
-def _try_unpack_field_meta(meta: bytes) -> tuple[FieldGeometry, bool, float, bool] | None:
-    """Total metadata unpacker returning `(geom, prog_bp, eps, is_causal)` or `None`."""
-    if len(meta) < _FGD_HDR.size:
+def _try_unpack_field_meta(meta: bytes) -> tuple[FieldGeometry, bool, float, bool, int | None] | None:
+    try:
+        geom, prog_bp, eps = unpack_field_meta(meta)
+    except ValueError:
         return None
-    magic, r, t, flags, c, qscale = _FGD_HDR.unpack_from(meta, 0)
-    if magic != b"FGD1":
+    flags = _FGD_HDR.unpack_from(meta)[3]
+    causal = bool(flags & _FLAG_CAUSAL)
+    emitted = geom.axis_extents[geom.temporal_rank:] if causal else geom.axis_extents
+    if not all(emitted) or math.prod(emitted) * geom.channels > _MAX_SAFE_ELEMENTS:
         return None
-    if r == 0 or r > _MAX_SAFE_RANK or t > r or c == 0 or c > _MAX_SAFE_CHANNELS:
-        return None
-    if not math.isfinite(qscale) or qscale <= 0.0:
-        return None
-    is_causal = bool(flags & _FLAG_CAUSAL)
-    n_ext = (r - t) if is_causal else r
-    off = _FGD_HDR.size
-    if off + 4 * n_ext > len(meta):
-        return None
-    extents = struct.unpack_from(f"<{n_ext}I", meta, off) if n_ext else ()
-    off += 4 * n_ext
-    if flags & _FLAG_EPSILON:
-        if off + 8 > len(meta):
+    max_levels = None
+    if flags & _FLAG_MAX_LEVELS:
+        off = _FGD_HDR.size + 4 * len(emitted) + (8 if flags & _FLAG_EPSILON else 0)
+        if off + 4 > len(meta):
             return None
-        eps = float(struct.unpack_from("<d", meta, off)[0])
-        if not math.isfinite(eps):
-            eps = 0.0
-    else:
-        eps = 0.0
-    full_extents = ((0,) * t + tuple(int(x) for x in extents)) if is_causal else tuple(int(x) for x in extents)
-    s_dims = full_extents[t:]
-    if any(d == 0 for d in s_dims):
-        return None
-    if not is_causal and any(d == 0 for d in full_extents[:t]):
-        return None
-    # Guard against adversarial / corrupted huge extents in V*.
-    slice_elems = c
-    for d in s_dims:
-        slice_elems *= d
-        if slice_elems > _MAX_SAFE_ELEMENTS:
-            return None
-    return FieldGeometry(full_extents, int(t), int(c), float(qscale)), bool(flags & _FLAG_PROG_BP), eps, is_causal
+        max_levels = struct.unpack_from("<I", meta, off)[0]
+    return geom, prog_bp, eps, causal, max_levels
+
+
+def _decode_status(forest) -> str:
+    if forest.lifted_count:
+        return "partial_lifted"
+    return "pending" if forest.pending else "ok"
 
 
 def _haar1d_fwd(x: np.ndarray, axis: int) -> tuple[np.ndarray, np.ndarray]:
@@ -456,7 +374,7 @@ def _dyadic_stage_sizes(spatial_shape: tuple[int, ...], channels: int,
 
 
 def _emit_temporal_tree(
-    out: bytearray,
+    out,
     arr: np.ndarray,
     depth: int,
     t_rank: int,
@@ -467,47 +385,28 @@ def _emit_temporal_tree(
     max_plane: int | None,
     epsilon: float,
     max_levels: int | None,
-    ztc_fn,
 ) -> None:
     """Recursively emit open-ended causal temporal containers (0 future extents in root)."""
     if depth < t_rank:
-        n_steps = arr.shape[0]
-        for idx in range(n_steps):
-            if depth + 1 == t_rank:
-                # Leaf temporal arrival: emit 1 arrival enclosure with sibling spatial stages.
-                sl = arr[idx]
-                hier = dyadic_analyze_hierarchy(sl, quant_scale=geom.quant_scale, max_levels=max_levels)
-                stages_raw = ztc_fn(hier, epsilon).pruned_stages if ztc_fn is not None else hier.stages
-                stages = _clamp_for_max_plane([np.ascontiguousarray(st, dtype=np.int64) for st in stages_raw], max_plane)
-                out.extend(b"\x01\x00")
-                if progressive_bitplanes:
-                    out.extend(_encode_stage_bitplanes(_FOURCC_FGD1, stages, min_plane=min_plane))
-                else:
-                    out.extend(_tokenize_sibling_stages(_FOURCC_FGD1, stages))
-                out.append(0x00)
-            else:
-                out.extend(b"\x01\x00")
-                _emit_temporal_tree(
-                    out, arr[idx], depth + 1, t_rank, geom,
-                    progressive_bitplanes=progressive_bitplanes,
-                    min_plane=min_plane,
-                    max_plane=max_plane,
-                    epsilon=epsilon,
-                    max_levels=max_levels,
-                    ztc_fn=ztc_fn,
-                )
-                out.append(0x00)
-    else:
-        # T == 0 (single AoT spatial release).
-        hier = dyadic_analyze_hierarchy(arr, quant_scale=geom.quant_scale, max_levels=max_levels)
-        stages_raw = ztc_fn(hier, epsilon).pruned_stages if ztc_fn is not None else hier.stages
-        stages = _clamp_for_max_plane([np.ascontiguousarray(st, dtype=np.int64) for st in stages_raw], max_plane)
-        out.extend(b"\x01\x00")
-        if progressive_bitplanes:
-            out.extend(_encode_stage_bitplanes(_FOURCC_FGD1, stages, min_plane=min_plane))
-        else:
-            out.extend(_tokenize_sibling_stages(_FOURCC_FGD1, stages))
-        out.append(0x00)
+        for child in arr:
+            out.begin_enclosure(has_extent=True)
+            _emit_temporal_tree(
+                out, child, depth + 1, t_rank, geom,
+                progressive_bitplanes=progressive_bitplanes, min_plane=min_plane,
+                max_plane=max_plane, epsilon=epsilon, max_levels=max_levels,
+            )
+            out.end_enclosure()
+        return
+
+    hier = dyadic_analyze_hierarchy(arr, quant_scale=geom.quant_scale, max_levels=max_levels)
+    stages = hier.stages
+    if epsilon > 0.0:
+        from ..header import apply_epsilon_ztc
+        stages = apply_epsilon_ztc(hier, epsilon).pruned_stages
+    out.write_stages(
+        _FOURCC_FGD1, _clamp_for_max_plane(list(stages), max_plane),
+        progressive_bitplanes=progressive_bitplanes, min_plane=min_plane,
+    )
 
 
 def lower_field_to_cca2(
@@ -540,19 +439,16 @@ def lower_field_to_cca2(
         # Pure temporal 1D field (R=T): pack each temporal arrival as a 1-site stage.
         arr = arr.reshape(*t_dims, 1, geom.channels)
 
-    meta = pack_field_meta(geom, progressive_bitplanes=progressive_bitplanes, epsilon=epsilon, causal=True)
+    meta = pack_field_meta(
+        geom, progressive_bitplanes=progressive_bitplanes, epsilon=epsilon, max_levels=max_levels,
+    )
     root_meta = struct.pack("<I", _FOURCC_FGD1) + meta
 
-    ztc_fn = None
-    if epsilon > 0.0:
-        from .epsilon_ztc_pass import apply_epsilon_ztc
-        ztc_fn = apply_epsilon_ztc
+    out = stream_writer()
+    out.begin_enclosure(meta=root_meta)
 
-    out = bytearray(b"CCA3")
-    out.append(_BIT_META)
-    _append_varint(len(root_meta), out)
-    out.extend(root_meta)
-
+    if not t_rank:
+        out.begin_enclosure(has_extent=True)
     _emit_temporal_tree(
         out, arr, 0, t_rank, geom,
         progressive_bitplanes=progressive_bitplanes,
@@ -560,12 +456,13 @@ def lower_field_to_cca2(
         max_plane=max_plane,
         epsilon=epsilon,
         max_levels=max_levels,
-        ztc_fn=ztc_fn,
     )
-    out.append(0x00)  # close root enclosure
+    if not t_rank:
+        out.end_enclosure()
+    out.end_enclosure()  # close root enclosure
     if close_stream:
-        out.append(0x00)  # close stream
-    return bytes(out)
+        out.write_close_stream()
+    return out.bytes()
 
 
 def _children_by_parent(enclosures) -> dict[int, list[int]]:
@@ -591,17 +488,17 @@ def _descendants_in_order(enclosures, root_idx: int) -> list[int]:
     return out
 
 
-def _safe_restore_dense(forest, enc_idx: int) -> np.ndarray:
+def _safe_restore_dense(forest, enc_idx: int, elements: int) -> np.ndarray:
     try:
-        return np.asarray(forest.restore_enclosure_dense(int(enc_idx)), dtype=np.int64)
-    except Exception:
+        return np.asarray(forest.restore_enclosure_dense(int(enc_idx), limit=elements * 8), dtype=np.int64)
+    except ValueError:
         return np.empty(0, dtype=np.int64)
 
 
-def _safe_restore_progressive(forest, enc_idx: int) -> np.ndarray:
+def _safe_restore_progressive(forest, enc_idx: int, elements: int) -> np.ndarray:
     try:
-        return np.asarray(forest.restore_progressive_dense(int(enc_idx)), dtype=np.int64)
-    except Exception:
+        return np.asarray(forest.restore_progressive_dense(int(enc_idx), limit=elements * 8), dtype=np.int64)
+    except ValueError:
         return np.empty(0, dtype=np.int64)
 
 
@@ -636,6 +533,7 @@ def _collect_temporal_arrivals(
 
 def _decode_arrival_stages(
     forest,
+    enclosures,
     cmap: dict[int, list[int]],
     a_idx: int,
     stage_sizes: list[int],
@@ -646,11 +544,11 @@ def _decode_arrival_stages(
     if prog_bp:
         stage_encs = cmap.get(a_idx, [])
         # Per-stage progressive layout: each direct child stage enclosure has BIT_META ([4cc, top_p, min_p]).
-        if stage_encs and any((forest.enclosures[g].mark & _BIT_META) != 0 for g in stage_encs):
+        if stage_encs and enclosures[stage_encs[0]].mark & _BIT_META:
             stages_q: list[np.ndarray] = []
             for s_idx, sz in enumerate(stage_sizes):
                 if s_idx < len(stage_encs):
-                    arr = _safe_restore_progressive(forest, stage_encs[s_idx]).reshape(-1)
+                    arr = _safe_restore_progressive(forest, stage_encs[s_idx], sz).reshape(-1)
                 else:
                     arr = np.empty(0, dtype=np.int64)
                 if arr.size < sz:
@@ -660,7 +558,7 @@ def _decode_arrival_stages(
                 stages_q.append(arr)
             return stages_q
         # Legacy flat progressive layout (bit-plane leaves directly under arrival a_idx).
-        flat = _safe_restore_progressive(forest, a_idx).reshape(-1)
+        flat = _safe_restore_progressive(forest, a_idx, total_slice).reshape(-1)
         if flat.size < total_slice:
             flat = np.pad(flat, (0, total_slice - flat.size))
         stages_q, off = [], 0
@@ -670,13 +568,13 @@ def _decode_arrival_stages(
         return stages_q
 
     # Scale-stage mode: supports both sibling stages (`nest_chain=False`) and legacy nested chain!
-    desc = _descendants_in_order(forest.enclosures, a_idx)
+    desc = _descendants_in_order(enclosures, a_idx)
     if not desc:
         return []
     stages_q = []
     for s_idx, sz in enumerate(stage_sizes):
         if s_idx < len(desc):
-            arr = _safe_restore_dense(forest, desc[s_idx]).reshape(-1)
+            arr = _safe_restore_dense(forest, desc[s_idx], sz).reshape(-1)
         else:
             arr = np.empty(0, dtype=np.int64)
         if arr.size < sz:
@@ -721,10 +619,11 @@ def restore_field_from_cca2(
             "status": status,
         }
 
-    if not forest.enclosures:
+    enclosures = forest.enclosures
+    if not enclosures:
         return _fallback(status="no_enclosures")
 
-    root = forest.enclosures[0]
+    root = enclosures[0]
     if root.meta_lo + 4 > root.meta_hi or root.meta_hi > len(raw):
         return _fallback(status="lifted_root_meta")
 
@@ -733,13 +632,15 @@ def restore_field_from_cca2(
     if parsed is None:
         return _fallback(status="invalid_fgd1_meta")
 
-    hdr_geom, prog_bp, eps, is_causal = parsed
+    hdr_geom, prog_bp, eps, is_causal, declared_levels = parsed
+    if declared_levels is not None:
+        max_levels = declared_levels
     t_rank = hdr_geom.temporal_rank
     orig_s_dims = hdr_geom.axis_extents[t_rank:]
     s_dims = orig_s_dims or (1,)
 
     stage_sizes = _dyadic_stage_sizes(s_dims, hdr_geom.channels, max_levels=max_levels)
-    cmap = _children_by_parent(forest.enclosures)
+    cmap = _children_by_parent(enclosures)
     arrivals = _collect_temporal_arrivals(cmap, 0, t_rank, is_causal)
 
     if t_rank == 0:
@@ -760,7 +661,7 @@ def restore_field_from_cca2(
 
     # Guard total output allocation size against corrupted streams.
     total_elems = (math.prod(t_dims) if t_dims else 1) * math.prod(s_dims) * hdr_geom.channels
-    if total_elems > _MAX_SAFE_ELEMENTS:
+    if max(total_elems, sum(stage_sizes)) > _MAX_SAFE_ELEMENTS:
         return _fallback(geom=hdr_geom, prog_bp=prog_bp, eps=eps, status="extent_overflow")
 
     rec_geom = FieldGeometry(t_dims + orig_s_dims, t_rank, hdr_geom.channels, hdr_geom.quant_scale)
@@ -775,9 +676,9 @@ def restore_field_from_cca2(
                 if flat_i >= total_releases:
                     break
                 key = tuple(int(x) for x in np.unravel_index(flat_i, t_dims))
-            if len(key) != t_rank or any(k < 0 or k >= d for k, d in zip(key, t_dims)):
+            if len(key) != t_rank or any(k < 0 or k >= d for k, d in zip(key, t_dims, strict=True)):
                 continue
-        stages_q = _decode_arrival_stages(forest, cmap, a_idx, stage_sizes, prog_bp)
+        stages_q = _decode_arrival_stages(forest, enclosures, cmap, a_idx, stage_sizes, prog_bp)
         if not stages_q:
             continue
         rec_slice = dyadic_synthesize_hierarchy(
@@ -802,22 +703,23 @@ def restore_field_from_cca2(
         "pending": bool(forest.pending),
         "lifted_count": int(forest.lifted_count),
         "wire_bytes": len(raw),
-        "status": "ok" if forest.lifted_count == 0 else "partial_lifted",
+        "status": _decode_status(forest),
     }
     return out, rec_geom, info
 
 
 def lower_chirplet_description_to_cca2(payload: bytes) -> bytes:
     """Lower a CHP1 chirplet description into 1-byte-marked progressive CCA3 bit-planes."""
-    magic, rank, channels, bits, residual_bits, count, _sigma, _tau = _CHP_HDR.unpack_from(payload, 0)
+    from ..header import CHIRPLET_HEADER, chirplet_field_widths, unpack_chirplet_unsigned_codes
+
+    magic, rank, channels, bits, residual_bits, count, _sigma, _tau = CHIRPLET_HEADER.unpack_from(payload)
     if magic != b"CHP1":
         raise ValueError(f"expected CHP1 payload, got {magic!r}")
-    field_count = 3 * rank + 2 * channels
-    off = _CHP_HDR.size + 4 * rank + 8 * field_count
+    field_count = sum(chirplet_field_widths(rank, channels))
+    off = CHIRPLET_HEADER.size + 4 * rank + 8 * field_count
     meta = payload[:off]
     scalar_count = count * field_count
     byte_count = (scalar_count * bits + 7) // 8
-    from ..parametric_chirplet_codec import unpack_chirplet_unsigned_codes
     base = unpack_chirplet_unsigned_codes(payload[off : off + byte_count], scalar_count, bits).astype(np.int64)
     if residual_bits:
         res = unpack_chirplet_unsigned_codes(payload[off + byte_count :], scalar_count, residual_bits).astype(np.int64)
@@ -853,46 +755,52 @@ def restore_chirplet_description_from_cca2(
             "status": status,
         }
 
-    if not forest.enclosures:
+    enclosures = forest.enclosures
+    if not enclosures:
         return _ret(b"", "no_enclosures")
-    root = forest.enclosures[0]
+    root = enclosures[0]
     if root.meta_lo + 6 > root.meta_hi or root.meta_hi > len(raw):
         return _ret(b"", "lifted_root_meta")
+    if raw[root.meta_lo:root.meta_lo + 4] != b"CHP1":
+        return _ret(b"", "invalid_chp1_magic")
+    from ..header import CHIRPLET_HEADER, chirplet_field_widths, pack_chirplet_unsigned_codes
+
     meta = raw[root.meta_lo + 6 : root.meta_hi]
-    if len(meta) < _CHP_HDR.size:
+    if len(meta) < CHIRPLET_HEADER.size:
         return _ret(b"", "truncated_chp1_meta")
-    magic, rank, channels, bits, residual_bits, count, _sigma, _tau = _CHP_HDR.unpack_from(meta, 0)
+    magic, rank, channels, bits, residual_bits, count, _sigma, _tau = CHIRPLET_HEADER.unpack_from(meta, 0)
     if magic != b"CHP1":
         return _ret(b"", "invalid_chp1_magic")
     if rank == 0 or rank > _MAX_SAFE_RANK or channels == 0 or channels > 64:
         return _ret(b"", "invalid_chp1_geometry")
-    if bits == 0 or bits > 32 or residual_bits > 32 or bits + residual_bits > 62:
+    if bits == 0 or bits > 32 or residual_bits > 32:
         return _ret(b"", "invalid_chp1_bits")
-    field_count = 3 * rank + 2 * channels
-    expected_meta_len = _CHP_HDR.size + 4 * rank + 8 * field_count
-    if len(meta) < expected_meta_len:
+    field_count = sum(chirplet_field_widths(rank, channels))
+    expected_meta_len = CHIRPLET_HEADER.size + 4 * rank + 8 * field_count
+    if len(meta) != expected_meta_len:
         return _ret(b"", "truncated_chp1_chart")
     scalar_count = count * field_count
     if scalar_count > _MAX_SAFE_ELEMENTS:
         return _ret(b"", "chp1_extent_overflow")
 
-    codes = _safe_restore_progressive(forest, 0).reshape(-1)
+    codes = _safe_restore_progressive(forest, 0, scalar_count).reshape(-1)
+    if codes.size != scalar_count and not forest.pending:
+        return _ret(b"", "invalid_chp1_extent")
     if codes.size < scalar_count:
         codes = np.pad(codes, (0, scalar_count - codes.size))
     elif codes.size > scalar_count:
         codes = codes[:scalar_count]
     total_bits = bits + residual_bits
     mask = np.uint64((1 << total_bits) - 1)
-    u_codes = np.bitwise_and(np.maximum(codes, 0).astype(np.uint64), mask)
+    u_codes = np.bitwise_and(codes.view(np.uint64), mask)
 
-    from ..parametric_chirplet_codec import pack_chirplet_unsigned_codes
     if residual_bits:
         base = (u_codes >> np.uint64(residual_bits)).astype(np.uint64)
         res = (u_codes & np.uint64((1 << residual_bits) - 1)).astype(np.uint64)
         payload = meta + pack_chirplet_unsigned_codes(base, bits) + pack_chirplet_unsigned_codes(res, residual_bits)
     else:
         payload = meta + pack_chirplet_unsigned_codes(u_codes, bits)
-    return _ret(payload, "ok" if forest.lifted_count == 0 else "partial_lifted")
+    return _ret(payload, _decode_status(forest))
 
 
 def _to_np(x, dtype) -> np.ndarray:
@@ -913,7 +821,11 @@ def lower_product_refinement_to_cca2(
 ) -> bytes:
     """Strictly causal lowering of `ProductRefinementIndex` + `PackedBasisRows` -> CCA3.
 
-    - Root `PRI1` prologue omits future arrival count (`len(key_order)`) and future
+    The inverse returns the quantized row projection in document, arrival and
+    stage order at the declared storage width. The source index owns identities,
+    ancestry and live-lane counts, which are not reconstructed from values.
+
+    - Root `PRI1` prologue omits future arrival count (`number of arrivals`) and future
       total `n_rows` (open-ended causal stream!).
     - Computes causal per-window eps-ZTC RMS strictly over each arrival window B_j
       (`causal_window_rms`) with exact 0.0 immunity to padded lanes >= `valid_counts[r]`.
@@ -923,17 +835,10 @@ def lower_product_refinement_to_cca2(
     - When `progressive_bitplanes=True`, encodes each stage as its own bit-plane enclosure
       (never concatenating coarse+fine flat before picking `top_p`).
     """
-    vals = _to_np(packed_rows.values if hasattr(packed_rows, "values") else packed_rows, np.float64)
-    if vals.ndim == 1:
-        vals = vals[:, None]
+    vals = _to_np(packed_rows.values, np.float64)
     n_rows, max_w = vals.shape
-    layout = packed_rows.layout if hasattr(packed_rows, "layout") else None
-    vc = (
-        _to_np(layout.valid_counts, np.int64)
-        if (layout is not None and hasattr(layout, "valid_counts"))
-        else np.full(n_rows, max_w, dtype=np.int64)
-    )
-    row_nodes = _to_np(index.coefficient_node_positions, np.int64)
+    vc = _to_np(packed_rows.layout.valid_counts, np.int64)
+    row_nodes = _to_np(packed_rows.layout.refinement_node_positions, np.int64)
     node_roots = _to_np(index.node_root_span_positions, np.int64)
     node_stages = _to_np(index.node_stages, np.int64)
     parents = _to_np(index.parent_positions, np.int64)
@@ -947,27 +852,22 @@ def lower_product_refinement_to_cca2(
     tk_vals = _to_np(rs.temporal_precedence_key_values, np.int64)
     tk_offs = _to_np(rs.temporal_precedence_key_offsets, np.int64)
     n_roots = int(tk_offs.size - 1)
-    root_keys = [tuple(int(x) for x in tk_vals[tk_offs[r] : tk_offs[r + 1]]) for r in range(n_roots)]
+    # Equal temporal keys in different documents are independent RMS domains.
+    docs = _to_np(rs.document_ids, np.int64)
+    root_keys = [
+        (int(docs[r]), *map(int, tk_vals[tk_offs[r] : tk_offs[r + 1]]))
+        for r in range(n_roots)
+    ]
 
     # Group rows by distinct temporal key in exact causal arrival order.
-    key_order: list[tuple[int, ...]] = []
-    key_to_win: dict[tuple[int, ...], int] = {}
-    key_to_rows: dict[tuple[int, ...], list[int]] = {}
-    row_window_ids = np.empty(n_rows, dtype=np.int64)
-    for row_idx in range(n_rows):
-        k = root_keys[int(node_roots[int(row_nodes[row_idx])])]
-        w_id = key_to_win.get(k)
-        if w_id is None:
-            w_id = len(key_order)
-            key_order.append(k)
-            key_to_win[k] = w_id
-            key_to_rows[k] = []
-        key_to_rows[k].append(row_idx)
-        row_window_ids[row_idx] = w_id
+    key_to_win = {key: i for i, key in enumerate(dict.fromkeys(root_keys))}
+    root_windows = np.asarray([key_to_win[key] for key in root_keys], dtype=np.int64)
+    node_windows = root_windows[node_roots]
+    row_window_ids = node_windows[row_nodes]
 
     # Causal per-window epsilon-ZTC RMS strictly over each arrival window B_j (0 future leakage!).
     if epsilon > 0.0 and n_rows > 0:
-        from .epsilon_ztc_pass import RMS_MODE_CAUSAL_WINDOW, compute_critical_epsilon_rows
+        from ..header import RMS_MODE_CAUSAL_WINDOW, compute_critical_epsilon_rows
         crit, _log_eps, _sigmas = compute_critical_epsilon_rows(
             clean_vals,
             row_nodes,
@@ -975,53 +875,54 @@ def lower_product_refinement_to_cca2(
             valid_counts=vc,
             rms_mode=RMS_MODE_CAUSAL_WINDOW,
             window_ids=row_window_ids,
+            node_window_ids=node_windows,
         )
         keep_node = (crit >= float(epsilon)) | (node_stages == 0)
         keep_row = keep_node[row_nodes]
         clean_vals = np.where(keep_row[:, None], clean_vals, 0.0)
 
     q_rows = np.rint(clean_vals * quant_scale).astype(np.int64)
-    n_stages = int(node_stages.max()) + 1 if node_stages.size else 1
+    # Depth is local to an arrival. A later deeper tree must not change its prefix.
+    n_stages = 0
 
     flags = (
         (_FLAG_PROG_BP if progressive_bitplanes else 0)
         | (_FLAG_EPSILON if epsilon > 0.0 else 0)
-        | _FLAG_CAUSAL
+        | _FLAG_CAUSAL | _FLAG_LOCAL_STAGES
     )
-    # Causal open-ended root prologue: ZERO future `len(key_order)` and ZERO future `n_rows`!
+    # Causal open-ended root prologue: ZERO future `number of arrivals` and ZERO future `n_rows`!
     shared_meta = _PRI_CAUSAL_HDR.pack(b"PRI1", flags, 0, max_w, n_stages, float(quant_scale))
     if flags & _FLAG_EPSILON:
         shared_meta += struct.pack("<d", float(epsilon))
     root_meta = struct.pack("<I", _FOURCC_PRI1) + shared_meta
 
-    out = bytearray(b"CCA3")
-    out.append(_BIT_META)
-    _append_varint(len(root_meta), out)
-    out.extend(root_meta)
+    out = stream_writer()
+    out.begin_enclosure(meta=root_meta)
 
-    for k in key_order:
-        r_idx = np.asarray(key_to_rows[k], dtype=np.int64)
-        r_st = node_stages[row_nodes[r_idx]]
-        stages_list: list[np.ndarray] = []
-        for s in range(n_stages):
-            sel = r_idx[r_st == s]
-            if sel.size == 0:
-                # Explicit empty void stage enclosure so stage s+1 NEVER shifts into stage s!
-                stages_list.append(np.empty(0, dtype=np.int64))
-            else:
-                stages_list.append(np.ascontiguousarray(q_rows[sel].reshape(-1), dtype=np.int64))
+    ordered = np.argsort(row_nodes, kind="stable")
+    # The complete index owns arrival and stage ordinals, even for empty selections.
+    sorted_nodes = row_nodes[ordered]
+    edges = np.flatnonzero(node_windows[1:] != node_windows[:-1]) + 1
+    starts = np.r_[0, edges, node_windows.size] if node_windows.size else np.array([0])
+    offsets = np.searchsorted(sorted_nodes, starts)
+    for k in range(len(starts) - 1):
+        indices = ordered[offsets[k]:offsets[k + 1]]
+        stages = node_stages[sorted_nodes[offsets[k]:offsets[k + 1]]]
+        depth = int(node_stages[starts[k]:starts[k + 1]].max()) + 1
+        boundaries = np.cumsum(np.bincount(stages, minlength=depth))[:-1]
+        stages_list = [part.reshape(-1) for part in np.split(q_rows[indices], boundaries)]
         stages_list = _clamp_for_max_plane(stages_list, max_plane)
-        out.extend(b"\x01\x00")
-        if progressive_bitplanes:
-            out.extend(_encode_stage_bitplanes(_FOURCC_PRI1, stages_list, min_plane=min_plane))
-        else:
-            out.extend(_tokenize_sibling_stages(_FOURCC_PRI1, stages_list))
-        out.append(0x00)
+        out.begin_enclosure(has_extent=True)
+        out.write_stages(
+            _FOURCC_PRI1, stages_list, progressive_bitplanes=progressive_bitplanes,
+            min_plane=min_plane,
+        )
+        out.end_enclosure()
 
-    out.append(0x00)  # close root enclosure
+    out.end_enclosure()  # close root enclosure
     if close_stream:
-        out.append(0x00)  # close stream
-    return bytes(out)
+        out.write_close_stream()
+    return out.bytes()
 
 
 def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]:
@@ -1057,9 +958,10 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
             "status": status,
         }
 
-    if not forest.enclosures:
+    enclosures = forest.enclosures
+    if not enclosures:
         return _fallback(status="no_enclosures")
-    root = forest.enclosures[0]
+    root = enclosures[0]
     if root.meta_lo + 4 > root.meta_hi or root.meta_hi > len(raw):
         return _fallback(status="lifted_root_meta")
     meta = raw[root.meta_lo + 4 : root.meta_hi]
@@ -1083,7 +985,8 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
         _magic, _fl, _pad, max_w, n_stages, declared_keys, declared_rows, qscale = _PRI_LEGACY_HDR.unpack_from(meta, 0)
         hdr_end = _PRI_LEGACY_HDR.size
 
-    if max_w == 0 or max_w > _MAX_SAFE_CHANNELS or n_stages == 0 or n_stages > _MAX_SAFE_STAGES:
+    local_stages = is_causal and bool(flags & _FLAG_LOCAL_STAGES)
+    if max_w == 0 or (not local_stages and n_stages == 0) or n_stages > _MAX_SAFE_STAGES:
         return _fallback(prog_bp=prog_bp, status="invalid_pri1_geometry")
     if not math.isfinite(qscale) or qscale <= 0.0:
         return _fallback(max_w=max_w, n_stages=n_stages, prog_bp=prog_bp, status="invalid_pri1_qscale")
@@ -1098,7 +1001,7 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
         eps = 0.0
 
     inv_scale = 1.0 / qscale
-    cmap = _children_by_parent(forest.enclosures)
+    cmap = _children_by_parent(enclosures)
     arrival_indices = cmap.get(0, [])
     chunks: list[np.ndarray] = []
     stage_row_counts: list[tuple[int, ...]] = []
@@ -1112,45 +1015,36 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
             flat = np.pad(flat, (0, max_w - rem))
         return flat.reshape(-1, max_w).astype(np.float64) * inv_scale
 
+    max_stages = n_stages
+    restore = _safe_restore_progressive if prog_bp else _safe_restore_dense
     for a_idx in arrival_indices:
-        if total_elems_decoded > _MAX_SAFE_ELEMENTS:
-            break
+        children = cmap.get(a_idx, [])
+        if local_stages:
+            n_stages = len(children)
+            max_stages = max(max_stages, n_stages)
+        if n_stages > _MAX_SAFE_STAGES:
+            return _fallback(max_w, max_stages, prog_bp, eps, "invalid_pri1_geometry")
         if prog_bp:
-            stage_encs = cmap.get(a_idx, [])
-            if stage_encs and any((forest.enclosures[g].mark & _BIT_META) != 0 for g in stage_encs):
-                counts_a: list[int] = []
-                for s_idx in range(n_stages):
-                    if s_idx < len(stage_encs):
-                        flat = _safe_restore_progressive(forest, stage_encs[s_idx]).reshape(-1)
-                    else:
-                        flat = np.empty(0, dtype=np.int64)
-                    rows_s = _flat_to_rows(flat)
-                    counts_a.append(int(rows_s.shape[0]))
-                    total_elems_decoded += rows_s.size
-                    if rows_s.shape[0] > 0:
-                        chunks.append(rows_s)
-                stage_row_counts.append(tuple(counts_a))
-            else:
-                flat = _safe_restore_progressive(forest, a_idx).reshape(-1)
-                rows_a = _flat_to_rows(flat)
-                total_elems_decoded += rows_a.size
-                if rows_a.shape[0] > 0:
-                    chunks.append(rows_a)
-                stage_row_counts.append((int(rows_a.shape[0]),) + (0,) * max(0, n_stages - 1))
+            # Legacy arrivals carry their own flat bit planes.
+            stage_encs = children if local_stages or (children and enclosures[children[0]].mark & _BIT_META) else [a_idx]
         else:
-            desc = _descendants_in_order(forest.enclosures, a_idx)
-            counts_a = []
-            for s_idx in range(n_stages):
-                if s_idx < len(desc):
-                    flat = _safe_restore_dense(forest, desc[s_idx]).reshape(-1)
-                else:
-                    flat = np.empty(0, dtype=np.int64)
-                rows_s = _flat_to_rows(flat)
-                counts_a.append(int(rows_s.shape[0]))
-                total_elems_decoded += rows_s.size
-                if rows_s.shape[0] > 0:
-                    chunks.append(rows_s)
-            stage_row_counts.append(tuple(counts_a))
+            stage_encs = children if local_stages else _descendants_in_order(enclosures, a_idx)
+        counts_a = []
+        for stage in stage_encs[:n_stages]:
+            extent = int(enclosures[stage].extent)
+            padded = ((extent + max_w - 1) // max_w) * max_w
+            if total_elems_decoded + padded > _MAX_SAFE_ELEMENTS:
+                return _fallback(max_w, max_stages, prog_bp, eps, "extent_overflow")
+            flat = restore(forest, stage, extent)
+            if flat.size != extent:
+                return _fallback(max_w, max_stages, prog_bp, eps, "invalid_pri1_stage")
+            rows_s = _flat_to_rows(flat)
+            counts_a.append(int(rows_s.shape[0]))
+            total_elems_decoded += rows_s.size
+            if rows_s.size:
+                chunks.append(rows_s)
+        counts_a.extend([0] * (n_stages - len(counts_a)))
+        stage_row_counts.append(tuple(counts_a))
 
     out = np.concatenate(chunks, axis=0) if chunks else np.empty((0, max_w), dtype=np.float64)
     if declared_rows is not None and declared_rows <= _MAX_SAFE_ELEMENTS // max(1, max_w):
@@ -1161,7 +1055,7 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
 
     info = {
         "max_width": int(max_w),
-        "num_stages": int(n_stages),
+        "num_stages": int(max_stages),
         "num_temporal_keys": int(declared_keys if declared_keys is not None else len(arrival_indices)),
         "releases_decoded": int(len(arrival_indices)),
         "stage_row_counts": stage_row_counts,
@@ -1172,7 +1066,7 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
         "pending": bool(forest.pending),
         "lifted_count": int(forest.lifted_count),
         "wire_bytes": len(raw),
-        "status": "ok" if forest.lifted_count == 0 else "partial_lifted",
+        "status": _decode_status(forest),
     }
     return out, info
 

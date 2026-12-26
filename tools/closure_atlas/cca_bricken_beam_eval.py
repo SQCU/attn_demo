@@ -1,19 +1,7 @@
-"""Real LLVM-21 IR Closure-Stripper & Open-Domain TOML Bricken Beam Evaluation.
+"""Finite CCA3 measurements on catalog files, re-encoded media and ordered field projections.
 
-Zero hand-written format parsers, zero hardcoded media paths, zero fake stand-ins:
-  1. Verifies all 3 TOML backing stores (folder globs, PAR1 Parquet, SQLite memory_db).
-  2. Compiles real unmodified upstream C decoder (`stb_image.h`, ~8,000 LoC) to
-     LLVM bitcode, runs our format-blind LLVM-21 `ClosureStripperPass` across all
-     upstream functions, and ORC-LLJIT-executes it on real natural JPEG & PNG bytes
-     to mechanically extract their closure-causal DAGs.
-  3. Extracts closures from the compiled `.bc` bitcode file itself via LLVM 21
-     `BitstreamCursor`, and from RAM-muxed MPEG-2 / MP4 / MP3 streams via upstream
-     `libavformat` (`_cca_media.demux_packet_spans`).
-  4. Evaluates genuine local multi-source media from `configs/data/cca_open_sources.toml`
-     (and local Steven Universe / Ghost / Animatrix / Utena motion residuals & audio
-     residuals from `configs/data/multimodal_speedrun_curriculum.toml` when present),
-     verifying strict causal prefix invariance, sibling stage enclosures, per-stage
-     progressive bit-planes, causal per-window eps-ZTC, and 100% totality over V*.
+File replay concerns octets. It does not establish preservation of arbitrary
+parser DAG edges or totality over every possible continuation.
 """
 from __future__ import annotations
 
@@ -24,7 +12,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -40,26 +27,22 @@ import _cca_media
 import numpy as np
 from PIL import Image
 
-from src.data.cca.epsilon_ztc_pass import (
+from src.data.cca.loader import DataCatalog, FolderSource, MemoryDBSource, write_parquet_columns
+from src.data.cca.namespace import BeamNamespace, UpstreamIRStripper
+from src.data.cca.multimodal_sampler import load_curriculum_config
+from src.data.header import (
     RMS_MODE_CAUSAL_WINDOW,
-    apply_epsilon_ztc,
     causal_window_rms,
-    compute_critical_epsilon_rows,
     verify_blackwell_nesting,
     verify_blackwell_nesting_rows,
-)
-from src.data.cca.loader import DataCatalog, write_parquet_columns
-from src.data.cca.namespace import UpstreamIRStripper
-from src.data.cca.refinement_bridge import (
-    FieldGeometry,
     dyadic_analyze_hierarchy,
-    lower_field_to_cca2,
-    lower_product_refinement_to_cca2,
+    dyadic_synthesize_hierarchy,
     restore_chirplet_description_from_cca2,
-    restore_field_from_cca2,
-    restore_product_refinement_from_cca2,
+    FieldGeometry, apply_epsilon_ztc, beam, close_ancestors, compute_critical_epsilon_rows,
+    detokenize, lower_field_to_cca2, lower_product_refinement_to_cca2,
+    restore_field_from_cca2, restore_product_refinement_from_cca2, tokenize_spans,
 )
-from src.data.header import beam, close_ancestors, detokenize, tokenize_spans
+
 
 DEFAULT_TOML = REPO_ROOT / "configs/data/cca_open_sources.toml"
 DEFAULT_CURRICULUM_TOML = REPO_ROOT / "configs/data/multimodal_speedrun_curriculum.toml"
@@ -81,23 +64,25 @@ int cca_decode_mem(const unsigned char* buf, int len) {
 
 def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) -> None:
     if not spans:
-        raise AssertionError(f"{label}: empty spans")
+        raise ValueError(f"{label}: empty spans")
     cur = 0
     for i, (lo, hi, par, _) in enumerate(spans):
         if lo != cur or hi <= lo or hi > len(raw):
-            raise AssertionError(f"{label}: span {i} ({lo},{hi}) breaks partition at {cur}")
+            raise ValueError(f"{label}: span {i} ({lo},{hi}) breaks partition at {cur}")
         if par != 0xFFFF and not (0 <= par < i):
-            raise AssertionError(f"{label}: non-causal parent {par} at {i}")
+            raise ValueError(f"{label}: non-causal parent {par} at {i}")
         cur = hi
     if cur != len(raw):
-        raise AssertionError(f"{label}: partition stopped at {cur} != {len(raw)}")
+        raise ValueError(f"{label}: partition stopped at {cur} != {len(raw)}")
 
     wire = tokenize_spans(raw, spans)
     f = detokenize(wire)
-    if not f.strict_valid or f.restore_bytes(0) != raw:
-        raise AssertionError(f"{label}: CCA3 round-trip failed")
+    if not f.strict_valid or f.restore_bytes(0, limit=len(raw)) != raw:
+        raise ValueError(f"{label}: CCA3 round-trip failed")
 
     e_cnt = len(f.enclosures)
+    if e_cnt != len(spans) + 1:
+        raise ValueError(f"{label}: expected container plus one enclosure per span")
     masks = [
         [1 if i <= 1 else 0 for i in range(e_cnt)],
         [1 if i < max(2, e_cnt // 4) else 0 for i in range(e_cnt)],
@@ -111,19 +96,52 @@ def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) 
         w = beam(f, m)
         fb = detokenize(w)
         if not fb.strict_valid:
-            raise AssertionError(f"{label}: zero-edit beam not strict_valid")
+            raise ValueError(f"{label}: zero-edit beam not strict_valid")
+        expected = b"".join(raw[lo:hi] for keep, (lo, hi, _, _) in zip(c[1:], spans, strict=True) if keep)
+        if c != m or fb.restore_bytes(0, limit=len(expected)) != expected or (all(m) and w != wire):
+            raise ValueError(f"{label}: beam dropped or changed retained octets")
         if prev_c is not None and prev_w is not None:
             sub = [prev_c[i] for i, k in enumerate(c) if k]
             if beam(fb, sub) != prev_w:
-                raise AssertionError(f"{label}: Blackwell projection mismatch")
+                raise ValueError(f"{label}: Blackwell projection mismatch")
         sizes.append(f"{100.0 * len(w) / len(wire):.1f}%")
         prev_c, prev_w = c, w
+    # Include a non-prefix request for the final span and its parent chain.
+    last = [0] * e_cnt
+    last[-1] = 1
+    chosen = list(close_ancestors(f, last))
+    # The physical writer reparents interleaved DAG edges to open ancestors.
+    # Follow the retained tree independently of the beam implementation.
+    chain = {e_cnt - 1}
+    node = e_cnt - 1
+    parents = [enc.parent for enc in f.enclosures]
+    while node:
+        node = parents[node]
+        chain.add(node)
+    if chain != {i for i, keep in enumerate(chosen) if keep}:
+        raise ValueError(f"{label}: final-span ancestor closure differs from retained tree")
+    expected = b"".join(raw[lo:hi] for keep, (lo, hi, _, _) in zip(chosen[1:], spans, strict=True) if keep)
+    projected = detokenize(beam(f, last))
+    if not projected.strict_valid or projected.restore_bytes(0, limit=len(expected)) != expected:
+        raise ValueError(f"{label}: final-span projection lost source octets")
     print(f"  {label:<34} raw={len(raw):>9,} B  encs={e_cnt:>5}  CCA3={len(wire):>9,} B  "
-          f"beams(hdr/25/50/full)={'/'.join(sizes)}  Blackwell=PASS")
+          f"beams(hdr/25/50/full)={'/'.join(sizes)}  nested_prefix_masks={len(set(map(tuple, masks)))}")
 
 
 def _verify_parquet(cat: DataCatalog) -> None:
-    recs = [r for r in cat.records if r.byte_length <= 512_000][:6]
+    folders = [r for sp in cat.specs if isinstance(sp, FolderSource) for r in cat.by_source(sp.name)]
+    dbs = [sp for sp in cat.specs if isinstance(sp, MemoryDBSource)]
+    db_rows = 0
+    for sp in dbs:
+        rows = cat.by_source(sp.name)
+        inputs = [r for name in sp.ingest_sources for r in cat.by_source(name)]
+        if not rows or any(not any((r.name, r.mime) == (q.name, q.mime) and r.read_bytes() == q.read_bytes()
+                                   for q in inputs) for r in rows):
+            raise ValueError(f"{sp.name}: no rows or SQLite output differs from ingested records")
+        db_rows += len(rows)
+    recs = [r for r in folders if 0 < r.byte_length <= 512_000][:6]
+    if not recs or not db_rows:
+        raise ValueError("missing folder or memory_db evidence")
     with tempfile.TemporaryDirectory(prefix="cca_pq_") as td:
         p = Path(td) / "media.parquet"
         blobs = [r.read_bytes() for r in recs]
@@ -134,9 +152,10 @@ def _verify_parquet(cat: DataCatalog) -> None:
             f'[[sources]]\nname="pq"\nkind="parquet"\npaths=["{p}"]\n'
         )
         got = pq_cat.by_source("pq")
-        if len(got) != len(recs) or any(g.read_bytes() != b for g, b in zip(got, blobs)):
-            raise AssertionError("Parquet round-trip mismatch")
-        print(f"[1] TOML Backing Stores: folder+memory_db PASS ({len(cat.records)} recs) | "
+        if len(got) != len(recs) or any((g.name, g.mime, g.read_bytes()) != (r.name, r.mime, b)
+                                       for g, r, b in zip(got, recs, blobs, strict=True)):
+            raise ValueError("Parquet round-trip mismatch")
+        print(f"[1] TOML Backing Stores: folder rows={len(folders)}, SQLite matched={db_rows} | "
               f"PAR1+GZIP Parquet PASS ({len(got)} rows, {p.stat().st_size:,} B)")
 
 
@@ -149,6 +168,7 @@ def _extract_ffmpeg_motion_and_audio(
     width: int = 96,
     aud_frames: int = 8,
     aud_samples: int = 512,
+    audio_sr: int,
     seek_s: float = 30.0,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Decode genuine RGB motion frames and stereo float32 audio windows from a local media file."""
@@ -182,8 +202,8 @@ def _extract_ffmpeg_motion_and_audio(
         proc = subprocess.run(
             [
                 ffmpeg_bin, "-v", "error", "-ss", f"{seek_s:.2f}", "-i", media_path,
-                "-vn", "-ac", "2", "-ar", "16000", "-f", "f32le",
-                "-t", f"{max(0.5, aud_n / (16000.0 * 2) + 0.2):.2f}", "pipe:1",
+                "-vn", "-ac", "2", "-ar", str(audio_sr), "-f", "f32le",
+                "-t", f"{max(0.5, aud_n / (audio_sr * 2) + 0.2):.2f}", "pipe:1",
             ],
             capture_output=True,
             timeout=20,
@@ -203,23 +223,26 @@ def _extract_ffmpeg_motion_and_audio(
 
 def _load_multisource_media_from_toml(
     curriculum_path: Path,
-) -> list[tuple[str, np.ndarray, FieldGeometry]]:
+) -> tuple[list[tuple[str, np.ndarray, FieldGeometry]], list[str]]:
     """Load genuine local Steven Universe / Ghost / Animatrix / Utena motion & audio residuals."""
-    if not curriculum_path.is_file():
-        return []
-    cfg = tomllib.loads(curriculum_path.read_text(encoding="utf-8"))
-    ffmpeg_bin = str(cfg.get("binaries", {}).get("ffmpeg", "ffmpeg"))
+    cfg = load_curriculum_config(curriculum_path)
+    ffmpeg_bin = cfg.binaries.ffmpeg
     out: list[tuple[str, np.ndarray, FieldGeometry]] = []
-    for src in cfg.get("sources", ()):
-        if src.get("kind") != "media":
+    missing = []
+    for src in cfg.sources:
+        if src.kind != "media":
             continue
-        name = str(src.get("name", "media"))
+        name = src.name
         vids: list[str] = []
-        for pat in src.get("video_globs", ()):
+        for pat in src.video_globs:
             vids.extend(sorted(glob.glob(os.path.expanduser(str(pat)))))
         if not vids:
+            missing.append(f"{name} video input")
             continue
-        mot, aud = _extract_ffmpeg_motion_and_audio(ffmpeg_bin, vids[0])
+        mot, aud = _extract_ffmpeg_motion_and_audio(ffmpeg_bin, vids[0], audio_sr=cfg.media_audio_sr)
+        for kind, values in (("motion", mot), ("audio", aud)):
+            if values is None or values.shape[0] < 2:
+                missing.append(f"{name} {kind}")
         if mot is not None and mot.shape[0] >= 2:
             mot_res = mot[1:] - mot[:-1]
             out.append((
@@ -234,7 +257,7 @@ def _load_multisource_media_from_toml(
                 aud_res,
                 FieldGeometry(tuple(aud_res.shape[:2]), 1, 2, quant_scale=4096.0),
             ))
-    return out
+    return out, missing or ([] if out else ["curriculum media"])
 
 
 def main() -> None:
@@ -250,8 +273,9 @@ def main() -> None:
 
     stills = [r for r in cat.records if r.mime in ("image/png", "image/jpeg")]
     pcms = [r for r in cat.records if r.mime == "audio/x-raw-f32le"]
-    if not stills:
-        raise RuntimeError("TOML catalog contains no raster images")
+    motions = [r for r in cat.records if r.mime == "video/x-raw-rgb24"]
+    if not stills or not pcms or not motions:
+        raise ValueError(f"real inputs required: stills={len(stills)}, audio={len(pcms)}, motion={len(motions)}")
 
     # 2. Real LLVM-21 ClosureStripperPass over unmodified 8,000-line upstream stb_image.h IR!
     with tempfile.TemporaryDirectory(prefix="cca_ir_strip_") as td:
@@ -273,13 +297,22 @@ def main() -> None:
     print(f"\n[2] Upstream LLVM-21 IR ClosureStripperPass on unmodified stb_image.h "
           f"({len(bc_bytes):,} B .bc, {len(stripper.func_names)} instrumented IR functions)")
 
+    namespace = BeamNamespace(cat, ir_stripper=stripper)
+    path = f"/items/{stills[0].item_id}"
+    full = namespace.read(path + "/beam/full/raw")
+    namespace_ok = full.status == 200 and full.data == stills[0].read_bytes()
+    print(f"  {path}: full namespace beam exact={namespace_ok}")
     png_raw = stills[0].read_bytes()
+    if Image.open(io.BytesIO(png_raw)).format != "PNG":
+        buf = io.BytesIO()
+        Image.open(io.BytesIO(png_raw)).save(buf, format="PNG")
+        png_raw = buf.getvalue()
     jbuf = io.BytesIO()
     Image.open(io.BytesIO(png_raw)).convert("RGB").save(jbuf, format="JPEG", quality=85, progressive=True)
     jpg_raw = jbuf.getvalue()
 
-    _verify_dag("LLVM-IR(stb_image) -> real PNG", png_raw, stripper.strip_buffer(png_raw))
-    _verify_dag("LLVM-IR(stb_image) -> real JPEG", jpg_raw, stripper.strip_buffer(jpg_raw))
+    _verify_dag("LLVM-IR(stb_image) -> catalog-derived PNG", png_raw, stripper.strip_buffer(png_raw))
+    _verify_dag("LLVM-IR(stb_image) -> re-encoded JPEG", jpg_raw, stripper.strip_buffer(jpg_raw))
     _verify_dag("LLVM-Bitstream -> stb_driver.bc", bc_bytes, list(_cca_llvm.strip_llvm_bitcode(bc_bytes)))
 
     # 3. Upstream libavformat AVIOContext demuxer closures (MPEG-2, MP4, MP3 — zero hand-written parsers!)
@@ -289,30 +322,32 @@ def main() -> None:
         for r in stills[:8]
     ]
     rgb_buf = b"".join(f.tobytes() for f in frames)
-    pcm_buf = b"".join(r.read_bytes() for r in pcms[:8]) if pcms else b""
+    pcm_buf = b"".join(r.read_bytes() for r in pcms[:8])
     mpg_raw = _cca_media.encode_media(rgb_buf, len(frames), 360, 640, pcm_buf, 48000, 2, 6, "mpeg")
     mp4_raw = _cca_media.encode_media(rgb_buf, len(frames), 360, 640, pcm_buf, 48000, 2, 6, "mp4")
-    mp3_raw = _cca_media.encode_media(b"", 0, 0, 0, pcm_buf, 48000, 2, 1, "mp3") if pcm_buf else b""
+    mp3_raw = _cca_media.encode_media(b"", 0, 0, 0, pcm_buf, 48000, 2, 1, "mp3")
 
-    _verify_dag("libavformat -> real MPEG-2 PS", mpg_raw, list(_cca_media.demux_packet_spans(mpg_raw)))
-    _verify_dag("libavformat -> real MP4 H264+AAC", mp4_raw, list(_cca_media.demux_packet_spans(mp4_raw)))
-    if mp3_raw:
-        _verify_dag("libavformat -> real MP3 128k", mp3_raw, list(_cca_media.demux_packet_spans(mp3_raw)))
+    _verify_dag("libavformat -> muxed MPEG-2 PS", mpg_raw, list(_cca_media.demux_packet_spans(mpg_raw)))
+    _verify_dag("libavformat -> muxed MP4 H264+AAC", mp4_raw, list(_cca_media.demux_packet_spans(mp4_raw)))
+    _verify_dag("libavformat -> muxed MP3 128k", mp3_raw, list(_cca_media.demux_packet_spans(mp3_raw)))
 
     # 4. One Coarse-to-Fine Causal CCA3 Bridge Across Genuine Multi-Source Media (zero modality branches, zero fake stand-ins!)
     print("\n[4] One Coarse-to-Fine Causal CCA3 Bridge Across Genuine Local Multi-Source Media")
 
     def _snr_db(ref: np.ndarray, rec: np.ndarray) -> float:
+        if rec.shape != ref.shape or not np.isfinite(rec).all() or not np.isfinite(ref).all():
+            raise ValueError("invalid reconstruction shape or nonfinite values")
         sig = float(np.mean(ref * ref))
         err = float(np.mean((ref - rec) ** 2))
-        return 99.9 if err <= 1e-12 else 10.0 * np.log10(max(sig, 1e-12) / err)
+        if err == 0:
+            return float("inf") if sig > 0 else float("nan")
+        return 10.0 * np.log10(sig / err) if sig > 0 else float("-inf")
 
     # 4a. Real TOML catalog sources (Ghost stills, stereo audio windows + residuals, motion windows + residuals)
     img_arr = np.asarray(Image.open(io.BytesIO(png_raw)).convert("RGB"), dtype=np.float64)[200:456, 400:656] / 255.0
-    aud_raw = np.frombuffer(pcms[0].read_bytes(), dtype="<f4") if pcms else np.zeros(8 * 512 * 2, dtype=np.float32)
+    aud_raw = np.frombuffer(pcms[0].read_bytes(), dtype="<f4")
     aud_arr = aud_raw[: 8 * 512 * 2].astype(np.float64).reshape(8, 512, 2)
-    motions = [r for r in cat.records if r.mime == "video/x-raw-rgb24"]
-    mot_raw = np.frombuffer(motions[0].read_bytes(), dtype=np.uint8) if motions else np.zeros(8 * 54 * 96 * 3, dtype=np.uint8)
+    mot_raw = np.frombuffer(motions[0].read_bytes(), dtype=np.uint8)
     mot_arr = mot_raw[: 8 * 54 * 96 * 3].astype(np.float64).reshape(8, 54, 96, 3) / 255.0
 
     modalities: list[tuple[str, np.ndarray, FieldGeometry]] = [
@@ -323,38 +358,56 @@ def main() -> None:
         ("catalog:motion_resid (R=3,T=1,C=3)", mot_arr[1:] - mot_arr[:-1], FieldGeometry((7, 54, 96), 1, 3, quant_scale=256.0)),
     ]
     # 4b. Genuine local Steven Universe / Ghost / Animatrix / Utena motion residuals & audio residuals from TOML!
-    modalities.extend(_load_multisource_media_from_toml(args.curriculum))
+    residuals, missing = _load_multisource_media_from_toml(args.curriculum)
+    modalities.extend(residuals)
 
     for label, arr, geom in modalities:
         w_st = lower_field_to_cca2(arr, geom, progressive_bitplanes=False)
         f_st = detokenize(w_st)
         rec_st, g_out, info_st = restore_field_from_cca2(w_st)
         if not f_st.strict_valid or g_out != geom or info_st["lifted_count"] != 0:
-            raise AssertionError(f"{label}: scale-stage CCA3 roundtrip invalid")
+            raise ValueError(f"{label}: scale-stage CCA3 roundtrip invalid")
         # Verify Bricken Pervasion: ONLY root enclosure 0 emits SPAN_META (0 repeated meta bytes across arrivals!)
         meta_spans = sum(1 for s in f_st.spans if s.kind == 4)
         if meta_spans != 1:
-            raise AssertionError(f"{label}: expected exactly 1 shared SPAN_META via Pervasion, got {meta_spans}")
-        # Verify strict temporal causality: prefix arrivals have bit-for-bit identical wire bytes (0 future leakage!).
-        if geom.temporal_rank >= 1 and geom.axis_extents[0] >= 4:
-            k_pref = 2
-            sub_geom = FieldGeometry((k_pref, *geom.axis_extents[1:]), geom.temporal_rank, geom.channels, geom.quant_scale)
-            w_sub = lower_field_to_cca2(arr[:k_pref], sub_geom, progressive_bitplanes=False, close_stream=False)
-            if not w_st.startswith(w_sub[:-1]):  # exclude root closing 0x00
-                raise AssertionError(f"{label}: causal prefix invariance failed (future arrival leaked into header!)")
+            raise ValueError(f"{label}: expected exactly 1 shared SPAN_META via Pervasion, got {meta_spans}")
+        # Compare against the quantized source hierarchy. Matching two
+        # erroneous decoders or their rounded SNRs would be insufficient.
+        reference = []
+        for frame in (arr if geom.temporal_rank else (arr,)):
+            h = dyadic_analyze_hierarchy(frame, quant_scale=geom.quant_scale)
+            reference.append(dyadic_synthesize_hierarchy(h.stages, h.spatial_shape, h.channels, geom.quant_scale))
+        expected = np.asarray(reference) if geom.temporal_rank else reference[0]
+        if info_st["releases_decoded"] != len(reference) or not np.array_equal(rec_st, expected):
+            raise ValueError(f"{label}: source hierarchy reconstruction differs")
         snr_full = _snr_db(arr, rec_st)
 
         # Per-stage progressive bit-plane stream + literal wire[:cut] prefix truncation!
         w_bp = lower_field_to_cca2(arr, geom, progressive_bitplanes=True)
+        prefix_count = 0
+        if geom.temporal_rank:
+            for progressive, epsilon, full_wire in (
+                (False, 0.0, w_st), (True, 0.0, w_bp),
+                (False, 0.15, lower_field_to_cca2(arr, geom, epsilon=0.15)),
+            ):
+                for k in range(1, geom.axis_extents[0]):
+                    sub_geom = geom._replace(axis_extents=(k, *geom.axis_extents[1:]))
+                    sub = lower_field_to_cca2(arr[:k], sub_geom, progressive_bitplanes=progressive,
+                                              epsilon=epsilon, close_stream=False)
+                    # close_stream=False still emits the enclosing root close.
+                    if not sub.endswith(b"\x00") or not full_wire.startswith(sub[:-1]):
+                        raise ValueError(f"{label}: changed prefix at {k}, progressive={progressive}, epsilon={epsilon}")
+                    prefix_count += 1
         snrs = []
         t_exp = geom.axis_extents[:geom.temporal_rank] if geom.temporal_rank > 0 else None
         for frac in (0.25, 0.50, 0.75, 1.00):
             cut = max(64, int(len(w_bp) * frac))
-            r_cut, _, _ = restore_field_from_cca2(w_bp[:cut], expected_temporal_extents=t_exp)
+            r_cut, cut_geom, cut_info = restore_field_from_cca2(w_bp[:cut], expected_temporal_extents=t_exp)
             snrs.append(_snr_db(arr, r_cut))
-        if snrs[-1] < snr_full - 0.1:
-            raise AssertionError(f"{label}: full progressive bit-plane SNR {snrs[-1]:.2f} < scale SNR {snr_full:.2f}")
-        print(f"  {label:<34} rels={info_st['releases_total']:>2} (meta=1,causal=PASS)  "
+        if (not cut_info["strict_valid"] or cut_info["releases_decoded"] != len(reference)
+                or cut_geom != geom or not np.array_equal(r_cut, expected)):
+            raise ValueError(f"{label}: progressive inverse differs from source hierarchy")
+        print(f"  {label:<34} rels={info_st['releases_total']:>2} (meta=1, temporal cuts={prefix_count})  "
               f"stage={len(w_st):>7,} B ({snr_full:5.1f}dB)  "
               f"bp={len(w_bp):>7,} B  [:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
 
@@ -368,23 +421,28 @@ def main() -> None:
     eps_grid = (0.0, 0.05, 0.15, 0.30, 0.60)
     for label, sl, geom in ztc_targets:
         hier = dyadic_analyze_hierarchy(sl, quant_scale=geom.quant_scale)
-        for e_hi, e_lo in zip(eps_grid[1:], eps_grid[:-1]):
+        for e_hi, e_lo in zip(eps_grid[1:], eps_grid[:-1], strict=True):
             if not verify_blackwell_nesting(hier, e_hi, e_lo):
-                raise AssertionError(f"{label}: Blackwell nesting failed for eps={e_hi} >= {e_lo}")
+                raise ValueError(f"{label}: Blackwell nesting failed for eps={e_hi} >= {e_lo}")
         w0 = lower_field_to_cca2(sl, geom, epsilon=0.0)
         parts = []
         for eps in eps_grid:
             res = apply_epsilon_ztc(hier, eps)
             w_e = lower_field_to_cca2(sl, geom, epsilon=eps)
-            rec_e, _, _ = restore_field_from_cca2(w_e)
+            rec_e, g_e, info_e = restore_field_from_cca2(w_e)
+            expected_e = dyadic_synthesize_hierarchy(res.pruned_stages, hier.spatial_shape,
+                                                     hier.channels, geom.quant_scale)
+            if not info_e["strict_valid"] or g_e != geom or not np.array_equal(rec_e, expected_e):
+                raise ValueError(f"{label}: wire differs from pruned hierarchy at epsilon={eps}")
             parts.append(f"e={eps:.2f}:{100*res.void_fraction:4.1f}%void/{100*len(w_e)/len(w0):4.1f}%B/{_snr_db(sl, rec_e):4.1f}dB")
         print(f"  {label:<24} Blackwell=PASS  " + " | ".join(parts))
 
-    # 6. Direct ProductRefinementIndex + PackedBasisRows -> CCA3, Causal Window RMS, Empty Void Stage & V* Totality
-    print("\n[6] Direct PRI1 -> CCA3, Causal Window RMS (NaN/Inf-immune), Explicit Empty Void Stage & V* Totality")
+    # 6. Ordered projection of motion rows with four temporal keys.
+    print("\n[6] Ordered PRI1 projection, causal window RMS, empty stage and partial replay")
     import torch
 
     class _RootSpans(NamedTuple):
+        document_ids: torch.Tensor
         temporal_precedence_key_values: torch.Tensor
         temporal_precedence_key_offsets: torch.Tensor
 
@@ -396,6 +454,7 @@ def main() -> None:
         coefficient_node_positions: torch.Tensor
 
     class _RowLayout(NamedTuple):
+        refinement_node_positions: torch.Tensor
         valid_counts: torch.Tensor
 
     class _PackedRows(NamedTuple):
@@ -435,6 +494,7 @@ def main() -> None:
 
     pri = _PRIndex(
         root_spans=_RootSpans(
+            document_ids=torch.zeros(n_keys, dtype=torch.int64),
             temporal_precedence_key_values=torch.arange(n_keys, dtype=torch.int64),
             temporal_precedence_key_offsets=torch.arange(n_keys + 1, dtype=torch.int64),
         ),
@@ -445,7 +505,7 @@ def main() -> None:
     )
     packed_rows = _PackedRows(
         values=torch.from_numpy(np.concatenate(val_parts, axis=0)),
-        layout=_RowLayout(valid_counts=torch.from_numpy(np.concatenate(vc_parts))),
+        layout=_RowLayout(pri.coefficient_node_positions, torch.from_numpy(np.concatenate(vc_parts))),
     )
     win_ids = np.concatenate(win_parts)
 
@@ -455,83 +515,97 @@ def main() -> None:
     ref_l2 = torch.linalg.vector_norm(live_3, dim=1)
     ref_sigma = float(torch.sqrt(torch.mean(ref_l2 * ref_l2)).item())
     ref_log_eps = torch.log(torch.clamp(ref_l2 / max(ref_sigma, 1e-12), min=1e-30))
-    got_crit, got_log_eps, got_sigma = compute_critical_epsilon_rows(
+    _, got_log_eps, got_sigma = compute_critical_epsilon_rows(
         packed_rows.values, pri.coefficient_node_positions, pri.parent_positions,
         valid_counts=packed_rows.layout.valid_counts,
     )
-    if abs(got_sigma - ref_sigma) > 1e-12 or float(np.max(np.abs(got_log_eps - ref_log_eps.numpy()))) > 1e-12:
-        raise AssertionError("document_coefficient_row_l2_rms_v1 parity failed!")
+    if not (abs(got_sigma - ref_sigma) <= 1e-12 and np.allclose(
+            got_log_eps, ref_log_eps.numpy(), atol=1e-12, rtol=0)):
+        raise ValueError("document_coefficient_row_l2_rms_v1 parity failed!")
 
     cw_norms, cw_sigmas = causal_window_rms(
         packed_rows.values, win_ids, valid_counts=packed_rows.layout.valid_counts,
     )
-    if not np.all(np.isfinite(cw_norms)) or not np.all(np.isfinite(cw_sigmas)):
-        raise AssertionError("causal_window_rms leaked NaN/Inf from padded lane!")
+    expected_sigmas = np.empty_like(cw_sigmas)
+    for key in range(n_keys):
+        rows = win_ids == key
+        expected_sigmas[rows] = np.sqrt(np.mean(ref_l2.numpy()[rows] ** 2))
+    if not (np.allclose(cw_norms, ref_l2.numpy(), atol=1e-12, rtol=0)
+            and np.allclose(cw_sigmas, expected_sigmas, atol=1e-12, rtol=0)):
+        raise ValueError("causal_window_rms differs from live lanes within arrival")
     if not verify_blackwell_nesting_rows(
         packed_rows.values, pri.coefficient_node_positions, pri.parent_positions,
         0.30, 0.10, valid_counts=packed_rows.layout.valid_counts,
         node_stages=pri.node_stages, rms_mode=RMS_MODE_CAUSAL_WINDOW, window_ids=win_ids,
     ):
-        raise AssertionError("causal_window_rms Blackwell nesting failed!")
+        raise ValueError("causal_window_rms Blackwell nesting failed!")
 
     w_pri = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=False)
     f_pri = detokenize(w_pri)
     rec_pri, pri_info = restore_product_refinement_from_cca2(w_pri)
     meta_pri = sum(1 for s in f_pri.spans if s.kind == 4)
     if not f_pri.strict_valid or meta_pri != 1 or pri_info["lifted_count"] != 0:
-        raise AssertionError(f"PRI1 CCA3 roundtrip invalid (meta_spans={meta_pri})")
+        raise ValueError(f"PRI1 CCA3 roundtrip invalid (meta_spans={meta_pri})")
     if float(np.max(np.abs(rec_pri[:, 3]))) != 0.0:
-        raise AssertionError("PRI1 padded lane leaked into CCA3 output!")
+        raise ValueError("PRI1 padded lane leaked into CCA3 output!")
     max_q_err = float(np.max(np.abs(rec_pri[:, :3] - live_3.numpy())))
-    if max_q_err > 1.0 / 256.0 + 1e-9:
-        raise AssertionError(f"PRI1 quantization roundtrip error too large: {max_q_err}")
+    if max_q_err != 0.0:
+        raise ValueError(f"PRI1 quantization roundtrip error too large: {max_q_err}")
 
     w_pri_bp = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=True)
     rec_pri_bp, _ = restore_product_refinement_from_cca2(w_pri_bp)
-    if not np.allclose(rec_pri_bp, rec_pri, atol=1e-12):
-        raise AssertionError("PRI1 progressive bit-plane decode != scale-stage decode!")
+    if not detokenize(w_pri_bp).strict_valid or not np.array_equal(rec_pri_bp, rec_pri):
+        raise ValueError("PRI1 progressive bit-plane decode != scale-stage decode!")
 
     w_pri_ztc = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, epsilon=0.15)
+
+    rec_ztc, info_ztc = restore_product_refinement_from_cca2(w_pri_ztc)
+    critical, _, _ = compute_critical_epsilon_rows(
+        packed_rows.values, pri.coefficient_node_positions, pri.parent_positions,
+        valid_counts=packed_rows.layout.valid_counts, window_ids=win_ids, rms_mode=RMS_MODE_CAUSAL_WINDOW,
+    )
+    retained = ((critical >= 0.15) | (pri.node_stages.numpy() == 0))[pri.coefficient_node_positions.numpy()]
+    if not info_ztc["strict_valid"] or not np.array_equal(rec_ztc, np.where(retained[:, None], rec_pri, 0)):
+        raise ValueError("PRI1 decoded values disagree with the per-arrival selection")
 
     # Verify explicit empty void stage preservation: drop all rows from stage 1 of arrival 0
     # and verify stage_row_counts[0] == (s0, 0, s2, s3) (stage 2 NEVER shifts into stage 1!).
     row_stages = pri.node_stages.numpy()[pri.coefficient_node_positions.numpy()]
     keep_mask = ~((win_ids == 0) & (row_stages == 1))
-    pri_hole = _PRIndex(
-        root_spans=pri.root_spans,
-        node_root_span_positions=pri.node_root_span_positions,
-        node_stages=pri.node_stages,
-        parent_positions=pri.parent_positions,
-        coefficient_node_positions=pri.coefficient_node_positions[keep_mask],
-    )
     rows_hole = _PackedRows(
         values=packed_rows.values[keep_mask],
-        layout=_RowLayout(valid_counts=packed_rows.layout.valid_counts[keep_mask]),
+        layout=_RowLayout(*(column[keep_mask] for column in packed_rows.layout)),
     )
-    w_hole = lower_product_refinement_to_cca2(pri_hole, rows_hole, quant_scale=256.0, progressive_bitplanes=False)
+    w_hole = lower_product_refinement_to_cca2(pri, rows_hole, quant_scale=256.0, progressive_bitplanes=False)
     _rec_hole, hole_info = restore_product_refinement_from_cca2(w_hole)
     if hole_info["stage_row_counts"][0][1] != 0 or hole_info["stage_row_counts"][0][2] == 0:
-        raise AssertionError(f"PRI1 empty void stage shifted stage 2 into stage 1: {hole_info['stage_row_counts'][0]}")
+        raise ValueError(f"PRI1 empty void stage shifted stage 2 into stage 1: {hole_info['stage_row_counts'][0]}")
 
-    # Verify 100% totality over arbitrary / lifted V* streams (never raises!).
-    rng_v = np.random.default_rng(20261226)
-    adversarial_wires = [
-        b"", b"CCA3", b"CCA3\xff\xff\x80", b"NOT_CCA3_GARBAGE",
-        w_pri[:7], w_pri[:24], w_pri[:12] + b"\xff\xfe\x80" + w_pri[15:],
-        bytes(rng_v.integers(0, 256, size=128, dtype=np.uint8)),
-    ]
-    for bad_w in adversarial_wires:
-        _a, _g, fi = restore_field_from_cca2(bad_w)
-        _p, pi = restore_product_refinement_from_cca2(bad_w)
-        _c, ci = restore_chirplet_description_from_cca2(bad_w, return_info=True)
-        if "lifted_count" not in fi or "lifted_count" not in pi or "lifted_count" not in ci:
-            raise AssertionError("total restore missing lifted_count in info")
+    if not hole_info["strict_valid"] or not np.array_equal(_rec_hole, rec_pri[keep_mask]):
+        raise ValueError("empty stage changed surviving row values")
+    # Account for every byte at incomplete cuts of real field projections.
+    # These cases measure leaf replay, not universal totality.
+    partials = (w_pri[:7], w_pri[:24], w_pri[:-3], w_pri_bp[:-3], w_hole[:-3])
+    for fragment in partials:
+        forest = detokenize(fragment)
+        if forest.replay_leaves() != fragment:
+            raise ValueError(f"literal replay lost bytes at cut {len(fragment)}")
+        _, _, field = restore_field_from_cca2(fragment)
+        _, product = restore_product_refinement_from_cca2(fragment)
+        _, chirplet = restore_chirplet_description_from_cca2(fragment, return_info=True)
+        if any(info["lifted_count"] != forest.lifted_count for info in (field, product, chirplet)):
+            raise ValueError(f"inconsistent lifted count at cut {len(fragment)}")
 
     print(f"  PRI1 (4 temporal keys, {packed_rows.values.shape[0]:,} rows, NaN/Inf pad4->live3): "
-          f"row_l2_rms_v1+causal_window_rms=EXACT (<1e-12)  meta=1  void_stage_align=PASS  V*_totality=PASS  "
+          f"live and window RMS error <=1e-12  meta=1  void_stage_align=PASS  partial leaf replays={len(partials)}  "
           f"stage={len(w_pri):,} B  bp={len(w_pri_bp):,} B  eps0.15={len(w_pri_ztc):,} B ({100*len(w_pri_ztc)/len(w_pri):.1f}%)")
 
-    print("\nALL UPSTREAM LLVM-IR, MULTI-SOURCE CCA3 VOID-ALGEBRA, PRI1, CAUSAL EPS-ZTC & V* TOTALITY CHECKS PASSED.")
+    if not namespace_ok:
+        raise ValueError(f"{path}: namespace full beam differs from original bytes")
+    if missing:
+        print("PENDING missing residual measurements for " + ", ".join(missing))
+        raise SystemExit(2)
+    print("Completed finite measurements on the inputs listed above.")
 
 
 if __name__ == "__main__":

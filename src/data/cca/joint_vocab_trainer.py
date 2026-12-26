@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from fractions import Fraction
 import heapq
 import json
 import math
@@ -36,6 +37,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .. import header as cca_header
+from ..cca_speedrun_shards import VOCAB_METHODS
 from .multimodal_sampler import (
     DEFAULT_CURRICULUM_PATH,
     MultimodalSpeedrunSampler,
@@ -54,7 +56,6 @@ LAND_SHIFT = 0xF7   # 247: title-case single-character shift
 LAND_CAPS = 0xF8    # 248: all-caps run (>= 4 invertible uppercase letters)
 LAND_ESCAPE = 0xF9  # 249: literal escape for octets 0xF5..0xF9
 
-_TEXT_FOURCCS = frozenset((b"TEXT", b"CHAT"))
 _CCV1_HDR = struct.Struct("<4sBI")
 _CCV1_ENTRY = struct.Struct("<Id")
 _ATOMS: tuple[bytes, ...] = tuple(bytes((i,)) for i in range(256))
@@ -63,12 +64,12 @@ _ATOMS: tuple[bytes, ...] = tuple(bytes((i,)) for i in range(256))
 class VocabTrainConfig(NamedTuple):
     mingram_vocab_size: int = 2048
     mingram_max_piece_len: int = 12
-    mingram_overshoot: float = 1.35
+    mingram_overshoot: float = 1.15
     mingram_em_iters: int = 2
     mingram_floor: float = 1e-30
     clodgram_vocab_size: int = 2048
     clodgram_max_piece_len: int = 12
-    clodgram_overshoot: float = 1.35
+    clodgram_overshoot: float = 1.15
     clodgram_em_iters: int = 2
     clodgram_floor: float = 1e-30
     docs_per_source: int = 256
@@ -97,34 +98,23 @@ class ValueLeaf(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# 1. Exact Reversible Land UTF-8 Marking (delegated to native C++ header)
-# ---------------------------------------------------------------------------
-
-def land_mark(data: bytes, capscode: bool = True) -> bytes:
-    """Reversible Land UTF-8 content marking delegated to src.data.header.land_mark."""
-    return cca_header.land_mark(data, capscode=capscode)
-
-
-def land_unmark(data: bytes) -> bytes:
-    """Exact inverse of land_mark delegated to src.data.header.land_unmark."""
-    return cca_header.land_unmark(data)[0]
-
-
-# ---------------------------------------------------------------------------
 # 2. CCV1 Binary Serialization & Sealed SPAN_VALUES Extraction
 # ---------------------------------------------------------------------------
+
+def _validate_ccv1_entries(pieces: tuple[bytes, ...], scores: tuple[float, ...]) -> None:
+    if len(pieces) != len(scores) or not 256 <= len(pieces) <= 65536:
+        raise ValueError("CCV1 requires 256..65536 scored entries")
+    if pieces[:256] != _ATOMS or len(set(pieces)) != len(pieces):
+        raise ValueError("CCV1 requires ordered byte atoms followed by unique compounds")
+    if not all(map(math.isfinite, scores)):
+        raise ValueError("CCV1 scores must be finite")
+
 
 def pack_ccv1(method: int, pieces: tuple[bytes, ...], scores: tuple[float, ...]) -> bytes:
     """Serialize (method, pieces, scores) to exact CCV1 binary format for Vocab::load_ccv1."""
     if method not in (0, 1, 2, 3, 4):
         raise ValueError(f"CCV1 method must be in 0..4, got {method}")
-    if len(pieces) != len(scores):
-        raise ValueError("pieces and scores length mismatch")
-    if len(pieces) < 256 or len(pieces) > 65536:
-        raise ValueError(f"CCV1 vocab_size must be in [256, 65536], got {len(pieces)}")
-    for i in range(256):
-        if pieces[i] != bytes((i,)):
-            raise ValueError(f"atom {i} must be bytes([{i}]), got {pieces[i]!r}")
+    _validate_ccv1_entries(pieces, scores)
     buf = bytearray()
     buf.extend(_CCV1_HDR.pack(b"CCV1", method, len(pieces)))
     for w, sc in zip(pieces, scores, strict=True):
@@ -157,18 +147,16 @@ def unpack_ccv1(raw: bytes) -> tuple[int, tuple[bytes, ...], tuple[float, ...]]:
         pos += wlen
     if pos != len(raw):
         raise ValueError("trailing bytes in CCV1 file")
-    return method, tuple(pieces), tuple(scores)
+    entries = tuple(pieces), tuple(scores)
+    _validate_ccv1_entries(*entries)
+    return method, *entries
 
 
 def retie_mingram_last(mingram_ccv1: bytes) -> bytes:
     """Create the exact-count method=1 twin (mingram-last.ccv) with identical pieces & scores."""
-    if len(mingram_ccv1) < 9 or mingram_ccv1[:4] != b"CCV1":
+    if len(mingram_ccv1) < 9 or mingram_ccv1[:5] != b"CCV1\x02":
         raise ValueError("expected valid CCV1 bytes")
     return b"CCV1\x01" + mingram_ccv1[5:]
-
-
-def is_text_fourcc(meta_tag: bytes) -> bool:
-    return meta_tag[:4] in _TEXT_FOURCCS
 
 
 def extract_span_value_leaves(
@@ -182,7 +170,7 @@ def extract_span_value_leaves(
     enclosures = forest.enclosures
     leaves: list[ValueLeaf] = []
     for sp in forest.spans:
-        if sp.kind != SPAN_VALUES_KIND:
+        if sp.kind != SPAN_VALUES_KIND or not enclosures[sp.owner].intact or not enclosures[sp.owner].complete:
             continue
         lo, hi = int(sp.wire_lo), int(sp.wire_hi)
         if hi <= lo:
@@ -194,7 +182,7 @@ def extract_span_value_leaves(
             mlo, mhi = int(enc.meta_lo), int(enc.meta_hi)
             if mhi - mlo >= 4:
                 meta_tag = wire[mlo : mlo + 4]
-            is_text = is_text_fourcc(meta_tag) and ((int(enc.val_spec) & 0x2F) == 4)
+            is_text = forest.is_text_u8_enclosure(sp.owner)
         leaves.append(
             ValueLeaf(
                 source=source,
@@ -364,6 +352,7 @@ def _em_recount_and_prune(
     final_vocab_size: int,
     em_iters: int,
     floor: float,
+    source_weights: dict[str, float],
     tile_method: int = 2,
 ) -> tuple[tuple[bytes, ...], tuple[float, ...], dict[str, float]]:
     """Run hard-EM Viterbi/DP recount passes via native C++ CCAVocab::tile with equal per-source weight."""
@@ -389,8 +378,7 @@ def _em_recount_and_prune(
                     src_counts += np.bincount(tiled, minlength=n_v)
             src_toks = float(src_counts.sum()) or 1.0
             tpb_by_src[src_name] = src_toks / max(1, raw_bytes)
-            # Equal weight per source (4 webtext sources = 50%, 4 multimodal sources = 50%!)
-            balanced_counts += src_counts.astype(np.float64) / src_toks
+            balanced_counts += src_counts * (source_weights[src_name] / src_toks)
         return balanced_counts, tpb_by_src
 
     counts = np.zeros(len(pieces), dtype=np.float64)
@@ -428,7 +416,10 @@ def collect_balanced_value_leaves(
 ) -> list[ValueLeaf]:
     """Sample sealed train-split CCA3 SPAN_VALUES leaves at strict 50/50 Webtext/Multimodal balance."""
     all_leaves: list[ValueLeaf] = []
+    weights = sampler.cfg.source_weights(False)
     for src in sampler.cfg.sources:
+        if src.name not in weights:
+            continue
         docs: list[SampledDocument] = sampler.sample_batch(
             "train",
             docs_per_source,
@@ -441,12 +432,14 @@ def collect_balanced_value_leaves(
         used_bytes = 0
         for doc in docs:
             for leaf in extract_span_value_leaves(doc.wire, source=src.name, arm=src.arm):
-                if used_bytes + len(leaf.payload) > max_bytes_per_source and used_bytes > 0:
-                    break
+                if used_bytes + len(leaf.payload) > max_bytes_per_source:
+                    continue
                 all_leaves.append(leaf)
                 used_bytes += len(leaf.payload)
             if used_bytes >= max_bytes_per_source:
                 break
+        if not used_bytes:
+            raise ValueError(f"No complete value leaves fit the vocabulary budget for {src.name}")
     return all_leaves
 
 
@@ -461,52 +454,47 @@ def _train_single_vocab(
     em_iters: int,
     floor: float,
     min_pair_freq: int,
-    apply_land_on_text: bool,
+    source_weights: dict[str, float],
     out_path: Path,
 ) -> VocabArtifact:
     t0 = time.perf_counter()
     leaves_by_source: dict[str, list[bytes]] = defaultdict(list)
     bytes_by_source: dict[str, int] = defaultdict(int)
     bytes_by_arm: dict[str, int] = defaultdict(int)
-    src_is_text_map: dict[str, bool] = {}
     text_leaf_count = 0
     binary_leaf_count = 0
-
+    payloads: list[tuple[ValueLeaf, bytes]] = []
     for leaf in raw_leaves:
+        payload = leaf.payload
         if leaf.is_text:
-            src_is_text_map[leaf.source] = True
-        else:
-            src_is_text_map.setdefault(leaf.source, False)
-        if apply_land_on_text and leaf.is_text:
-            payload = land_mark(leaf.payload, capscode=(method == 4))
+            if method in (3, 4):
+                payload = cca_header.land_mark(payload, capscode=(method == 4))
             text_leaf_count += 1
         else:
-            payload = leaf.payload
-            if leaf.is_text:
-                text_leaf_count += 1
-            else:
-                binary_leaf_count += 1
-        if payload:
-            leaves_by_source[leaf.source].append(payload)
-            bytes_by_source[leaf.source] += len(payload)
-            bytes_by_arm[leaf.arm] += len(payload)
+            binary_leaf_count += 1
+        leaves_by_source[leaf.source].append(payload)
+        bytes_by_source[leaf.source] += len(payload)
+        bytes_by_arm[leaf.arm] += len(payload)
+        payloads.append((leaf, payload))
 
-    # Equalize per-source byte weight for BPE seeding (strictly 12.5% per source -> 50/50 arms!)
-    max_src_bytes = max(bytes_by_source.values()) if bytes_by_source else 1
+    # Exact integer pair counts with common denominator. A rounded multiplier
+    # of one used to erase the correction for every source in the live corpus.
+    per_byte = {
+        name: Fraction(str(source_weights[name])) / size for name, size in bytes_by_source.items()
+    }
+    denominator = math.lcm(*(w.denominator for w in per_byte.values()))
+    scale = {name: int(w * denominator) for name, w in per_byte.items()}
     weighted_chunks: Counter[bytes] = Counter()
-    for src_name, payloads in leaves_by_source.items():
-        scale = max(1, int(round(max_src_bytes / max(1, bytes_by_source[src_name]))))
-        src_is_text = src_is_text_map.get(src_name, False)
-        for p in payloads:
-            for ch in _chunk_payload_for_bpe(p, is_text=src_is_text):
-                weighted_chunks[ch] += scale
+    for leaf, payload in payloads:
+        for chunk in _chunk_payload_for_bpe(payload, is_text=leaf.is_text):
+            weighted_chunks[chunk] += scale[leaf.source]
 
-    seed_target = max(vocab_size, int(math.ceil(vocab_size * overshoot)))
+    seed_target = min(65536, max(vocab_size, int(math.ceil(vocab_size * overshoot))))
     seed_pieces, seed_scores = _bpe_seed_pieces(
         weighted_chunks,
         target_size=seed_target,
         max_piece_len=min(64, max_piece_len),
-        min_pair_freq=min_pair_freq,
+        min_pair_freq=min_pair_freq * min(scale.values()),
     )
     final_pieces, final_scores, tpb_by_src = _em_recount_and_prune(
         leaves_by_source,
@@ -515,9 +503,13 @@ def _train_single_vocab(
         final_vocab_size=vocab_size,
         em_iters=em_iters,
         floor=floor,
+        source_weights=source_weights,
         tile_method=method,
     )
+    if len(final_pieces) != vocab_size:
+        raise ValueError(f"{name}: requested {vocab_size} pieces, corpus yielded {len(final_pieces)}")
     ccv1_bytes = pack_ccv1(method, final_pieces, final_scores)
+    cca_header.vocab(ccv1_bytes)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(ccv1_bytes)
 
@@ -535,6 +527,7 @@ def _train_single_vocab(
         "max_piece_len": max(len(p) for p in final_pieces),
         "text_leaf_count": text_leaf_count,
         "binary_leaf_count": binary_leaf_count,
+        "source_weights": source_weights,
         "bytes_by_source": dict(bytes_by_source),
         "bytes_by_arm": dict(bytes_by_arm),
         "tokens_per_byte_by_source": {k: round(v, 4) for k, v in tpb_by_src.items()},
@@ -564,21 +557,7 @@ def train_joint_vocabularies(
 ) -> dict[str, VocabArtifact]:
     """Train mingram.ccv (method=2), mingram-last.ccv (method=1), and clodgram.ccv (method=3)."""
     if train_cfg is None:
-        vr = sampler.cfg.vocab_raw
-        train_cfg = VocabTrainConfig(
-            mingram_vocab_size=int(vr.get("mingram_vocab_size", 2048)),
-            mingram_max_piece_len=int(vr.get("mingram_max_piece_len", 12)),
-            mingram_overshoot=float(vr.get("mingram_overshoot", 1.35)),
-            mingram_em_iters=int(vr.get("mingram_em_iters", 2)),
-            mingram_floor=float(vr.get("mingram_floor", 1e-30)),
-            clodgram_vocab_size=int(vr.get("clodgram_vocab_size", 2048)),
-            clodgram_max_piece_len=int(vr.get("clodgram_max_piece_len", 12)),
-            clodgram_overshoot=float(vr.get("clodgram_overshoot", 1.35)),
-            clodgram_em_iters=int(vr.get("clodgram_em_iters", 2)),
-            clodgram_floor=float(vr.get("clodgram_floor", 1e-30)),
-            docs_per_source=int(vr.get("docs_per_source", 256)),
-            max_bytes_per_source=int(vr.get("max_bytes_per_source", 1_048_576)),
-        )
+        train_cfg = VocabTrainConfig(**sampler.cfg.vocab_raw)
 
     out_path = Path(out_dir).expanduser().resolve()
     out_path.mkdir(parents=True, exist_ok=True)
@@ -594,7 +573,7 @@ def train_joint_vocabularies(
 
     mingram = _train_single_vocab(
         "mingram",
-        2,
+        VOCAB_METHODS["mingram"],
         leaves,
         vocab_size=train_cfg.mingram_vocab_size,
         max_piece_len=train_cfg.mingram_max_piece_len,
@@ -602,28 +581,24 @@ def train_joint_vocabularies(
         em_iters=train_cfg.mingram_em_iters,
         floor=train_cfg.mingram_floor,
         min_pair_freq=train_cfg.min_pair_freq,
-        apply_land_on_text=False,
+        source_weights=sampler.cfg.source_weights(False),
         out_path=out_path / "mingram.ccv",
     )
 
     mingram_last_bytes = retie_mingram_last(mingram.ccv1_bytes)
     mingram_last_path = out_path / "mingram-last.ccv"
     mingram_last_path.write_bytes(mingram_last_bytes)
-    mingram_last = VocabArtifact(
+    mingram_last = mingram._replace(
         name="mingram-last",
-        method=1,
-        vocab_size=mingram.vocab_size,
-        max_piece_len=mingram.max_piece_len,
+        method=VOCAB_METHODS["mingram-last"],
         ccv1_path=mingram_last_path,
         ccv1_bytes=mingram_last_bytes,
-        pieces=mingram.pieces,
-        scores=mingram.scores,
         stats=dict(mingram.stats, retied_from="mingram.ccv"),
     )
 
     clodgram = _train_single_vocab(
         "clodgram",
-        3,
+        VOCAB_METHODS["clodgram"],
         leaves,
         vocab_size=train_cfg.clodgram_vocab_size,
         max_piece_len=train_cfg.clodgram_max_piece_len,
@@ -631,7 +606,7 @@ def train_joint_vocabularies(
         em_iters=train_cfg.clodgram_em_iters,
         floor=train_cfg.clodgram_floor,
         min_pair_freq=train_cfg.min_pair_freq,
-        apply_land_on_text=True,
+        source_weights=sampler.cfg.source_weights(False),
         out_path=out_path / "clodgram.ccv",
     )
 
@@ -658,25 +633,27 @@ def _main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Train joint multimodal CCV1 vocabularies (mingram, mingram-last, clodgram).")
     ap.add_argument("--config", type=Path, default=DEFAULT_CURRICULUM_PATH)
     ap.add_argument("--out-dir", type=Path, default=REPO_ROOT / "data" / "multimodal_speedrun" / "vocabs")
-    ap.add_argument("--mingram-vocab-size", type=int, default=2048)
-    ap.add_argument("--clodgram-vocab-size", type=int, default=2048)
-    ap.add_argument("--max-piece-len", type=int, default=12)
-    ap.add_argument("--docs-per-source", type=int, default=256)
-    ap.add_argument("--max-bytes-per-source", type=int, default=1_048_576)
+    ap.add_argument("--mingram-vocab-size", type=int)
+    ap.add_argument("--clodgram-vocab-size", type=int)
+    ap.add_argument("--max-piece-len", type=int)
+    ap.add_argument("--docs-per-source", type=int)
+    ap.add_argument("--max-bytes-per-source", type=int)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args(argv)
 
     cfg = load_curriculum_config(args.config)
     sampler = MultimodalSpeedrunSampler(cfg, repo_root=REPO_ROOT, fetch_su_if_missing=True)
-    tcfg = VocabTrainConfig(
-        mingram_vocab_size=args.mingram_vocab_size,
-        mingram_max_piece_len=args.max_piece_len,
-        clodgram_vocab_size=args.clodgram_vocab_size,
-        clodgram_max_piece_len=args.max_piece_len,
-        docs_per_source=args.docs_per_source,
-        max_bytes_per_source=args.max_bytes_per_source,
-    )
+    tcfg = VocabTrainConfig(**cfg.vocab_raw)._replace(**{
+        k: v for k, v in {
+            "mingram_vocab_size": args.mingram_vocab_size,
+            "mingram_max_piece_len": args.max_piece_len,
+            "clodgram_vocab_size": args.clodgram_vocab_size,
+            "clodgram_max_piece_len": args.max_piece_len,
+            "docs_per_source": args.docs_per_source,
+            "max_bytes_per_source": args.max_bytes_per_source,
+        }.items() if v is not None
+    })
     arts = train_joint_vocabularies(sampler, args.out_dir, train_cfg=tcfg, seed=args.seed, workers=args.workers)
     for name, art in arts.items():
         print(f"[vocab] {name}: method={art.method} V={art.vocab_size} max_len={art.max_piece_len} -> {art.ccv1_path}")
@@ -699,9 +676,6 @@ __all__ = (
     "VocabTrainConfig",
     "collect_balanced_value_leaves",
     "extract_span_value_leaves",
-    "is_text_fourcc",
-    "land_mark",
-    "land_unmark",
     "pack_ccv1",
     "retie_mingram_last",
     "train_joint_vocabularies",

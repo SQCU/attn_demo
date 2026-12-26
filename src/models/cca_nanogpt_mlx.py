@@ -1,4 +1,4 @@
-"""Authentic nanogptspeedrun -> nanochat autoregressive decoder on MLX Metal 4 GPU.
+"""Speedrun-inspired nanochat autoregressive decoder on MLX Metal 4 GPU.
 
 Implements:
   - Token embedding + configurable Dual / Dual-Mixed Gated Engram Memory:
@@ -8,10 +8,12 @@ Implements:
   - Alternating SWA (window=256) + Global Causal Attention with 3:1 GQA and QK-RMSNorm
     using native `mx.fast.scaled_dot_product_attention`
   - ReLU^2 MLP (4 * d_model, zero bias)
+  - Per-layer mixing of the residual stream and Engram-enriched input x0
+  - Shared Engram values with per-KV-head gates on global layers
   - U-Net Speedrun residual skip connections (`lambda_skip`) from encoder half to decoder half
   - Logit softcap (`30.0 * tanh(logits / 30.0)`)
-  - Pure `bfloat16` compute on Metal 4 GPU (`mx.default_device() == mx.gpu`)
-  - Muon (5-step BF16 Newton-Schulz, Nesterov 0.95) + AdamW (betas=(0.8, 0.95)) with
+  - BF16 supervised compute and FP32 policy replay on Metal GPU
+  - Muon (5-step BF16 Newton-Schulz, Nesterov 0.85 to 0.95) + AdamW (betas=(0.8, 0.95)) with
     trapezoidal LR schedule (5% warmup, constant, 40% linear warmdown)
   - Strict multi-GPU distributed guard (`world_size >= 2` AND `mx.gpu` — zero silent fallbacks)
 """
@@ -32,7 +34,7 @@ import mlx.utils as mutils
 # ---------------------------------------------------------------------------
 
 class CCANanoGPTConfig(NamedTuple):
-    vocab_size: int = 8192
+    vocab_size: int = 2048
     d_model: int = 768
     n_layer: int = 12
     n_head: int = 12
@@ -53,9 +55,9 @@ class CCANanoGPTConfig(NamedTuple):
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> CCANanoGPTConfig:
-        defaults = cls()._asdict()
-        merged = {k: raw[k] if k in raw else v for k, v in defaults.items()}
-        cfg = cls(**merged)
+        cfg = cls(**raw)
+        if cfg.swa_window < 0:
+            raise ValueError("swa_window must be zero (global) or positive")
         if cfg.d_model % cfg.n_head != 0:
             raise ValueError(f"d_model ({cfg.d_model}) must be divisible by n_head ({cfg.n_head})")
         if cfg.n_head % cfg.n_kv_head != 0:
@@ -66,7 +68,7 @@ class CCANanoGPTConfig(NamedTuple):
             raise ValueError(f"unsupported pos_encoding: {cfg.pos_encoding!r}")
         if cfg.memory_rows <= 0 or (cfg.memory_rows & (cfg.memory_rows - 1)) != 0:
             raise ValueError(f"memory_rows ({cfg.memory_rows}) must be a power of 2")
-        if cfg.engram_mode == "dual_mixed" and cfg.memory_dim % cfg.engram_heads != 0:
+        if cfg.engram_heads <= 0 or cfg.memory_dim % cfg.engram_heads != 0:
             raise ValueError(
                 f"memory_dim ({cfg.memory_dim}) must be divisible by engram_heads ({cfg.engram_heads})"
             )
@@ -76,6 +78,8 @@ class CCANanoGPTConfig(NamedTuple):
 class OptimizerConfig(NamedTuple):
     muon_lr: float = 0.025
     muon_momentum: float = 0.95
+    muon_momentum_start: float = 0.85
+    muon_momentum_warmup_steps: int = 40
     muon_ns_steps: int = 5
     muon_weight_decay: float = 0.01
     adam_embed_lr: float = 0.008
@@ -93,13 +97,21 @@ class OptimizerConfig(NamedTuple):
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> OptimizerConfig:
-        defaults = cls()._asdict()
-        return cls(**{k: raw[k] if k in raw else v for k, v in defaults.items()})
+        return cls(**raw)
 
 
 class KVCacheLayer(NamedTuple):
     k: mx.array   # (B, n_kv_head, T_kv, head_dim)
     v: mx.array   # (B, n_kv_head, T_kv, head_dim)
+    history: mx.array | None = None  # Shifted Engram lags, stored once in layer zero.
+
+
+class AttentionTile(NamedTuple):
+    q_start: int
+    q_end: int
+    k_start: int
+    k_end: int
+    mask: mx.array | str | None
 
 
 class DistributedContext(NamedTuple):
@@ -154,22 +166,6 @@ def init_distributed_gpu(
     return DistributedContext(group=group, rank=rank, world_size=world_size, backend=backend)
 
 
-def all_reduce_sum(x: mx.array, dist_ctx: DistributedContext) -> mx.array:
-    return mx.distributed.all_sum(x, group=dist_ctx.group)
-
-
-def all_reduce_mean(x: mx.array, dist_ctx: DistributedContext) -> mx.array:
-    return mx.distributed.all_sum(x, group=dist_ctx.group) * (1.0 / float(dist_ctx.world_size))
-
-
-def all_reduce_scalar(value: float, dist_ctx: DistributedContext, mean: bool = False) -> float:
-    arr = mx.array(float(value), dtype=mx.float32)
-    red = mx.distributed.all_sum(arr, group=dist_ctx.group)
-    mx.eval(red)
-    out = float(red.item())
-    return out / float(dist_ctx.world_size) if mean else out
-
-
 def broadcast_model_from_rank0(model: nn.Module, dist_ctx: DistributedContext) -> None:
     """Broadcast all parameters from rank 0 so every rank starts bit-identical."""
     flat = mutils.tree_flatten(model.parameters())
@@ -195,23 +191,15 @@ def _u32(val: int) -> mx.array:
     return mx.array(val, dtype=mx.uint32)
 
 
-def _hash_mix3(a: mx.array, b: mx.array, c: mx.array, mask: mx.array, seed: int = 0) -> mx.array:
-    h = (
-        (a * _u32(2654435761))
-        ^ (b * _u32(2246822519))
-        ^ (c * _u32(3266489917))
-        ^ _u32((seed * 668265263) & 0xFFFFFFFF)
-    )
-    h = (h ^ (h >> _u32(16))) * _u32(2246822519)
-    h = (h ^ (h >> _u32(13))) * _u32(3266489917)
-    return (h ^ (h >> _u32(16))) & mask
-
-
-def _hash_mix2(a: mx.array, b: mx.array, mask: mx.array) -> mx.array:
-    h = (a * _u32(2654435761)) ^ (b * _u32(374761393))
-    h = (h ^ (h >> _u32(16))) * _u32(3266489917)
-    h = (h ^ (h >> _u32(13))) * _u32(2246822519)
-    return (h ^ (h >> _u32(16))) & mask
+def _addresses(rows: int, heads: int, *operands: mx.array) -> mx.array:
+    """Disjoint head banks. Salt before mixing each operand so collisions can separate."""
+    lane = mx.arange(heads, dtype=mx.uint32)
+    h = (lane + _u32(1)) * _u32(2654435761)
+    for x in operands:
+        h = (h ^ x[..., None]) * _u32(2246822519)
+        h = h ^ (h >> _u32(13))
+    h = h * _u32(3266489917)
+    return lane * _u32(rows) + ((h ^ (h >> _u32(16))) & _u32(rows - 1))
 
 
 def _compute_doc_lags(
@@ -225,180 +213,61 @@ def _compute_doc_lags(
     Token IDs are shifted by +1 so literal token 0 is distinct from out-of-doc 0.
     Supports both sequence training (T >= 1) and incremental KV decode (T == 1).
     """
-    bsz, seq_len = token_ids.shape
+    bsz, _ = token_ids.shape
     one = _u32(1)
     zero = _u32(0)
     x0 = token_ids.astype(mx.uint32) + one
 
-    if prev1_ids is not None and prev2_ids is not None:
-        return x0, prev1_ids.astype(mx.uint32), prev2_ids.astype(mx.uint32)
-
-    z1 = mx.zeros((bsz, 1), dtype=mx.uint32)
-    if seq_len == 1:
-        return x0, z1, z1
-
-    x1 = mx.concatenate([z1, x0[:, :-1]], axis=1)
-    if seq_len >= 2:
-        z2 = mx.zeros((bsz, 2), dtype=mx.uint32)
-        x2 = mx.concatenate([z2, x0[:, :-2]], axis=1)
-    else:
-        x2 = z1
-
+    pad = mx.zeros((bsz, 1), dtype=mx.uint32)
+    history = mx.concatenate([
+        pad if prev2_ids is None else prev2_ids,
+        pad if prev1_ids is None else prev1_ids,
+        x0,
+    ], axis=1)
+    x1, x2 = history[:, 1:-1], history[:, :-2]
     if doc_ids is not None:
-        same1 = mx.concatenate(
-            [mx.zeros((bsz, 1), dtype=mx.bool_), doc_ids[:, 1:] == doc_ids[:, :-1]],
-            axis=1,
-        )
-        x1 = mx.where(same1, x1, zero)
-        if seq_len >= 2:
-            same2 = mx.concatenate(
-                [mx.zeros((bsz, 2), dtype=mx.bool_), doc_ids[:, 2:] == doc_ids[:, :-2]],
-                axis=1,
-            )
-            x2 = mx.where(same2, x2, zero)
+        same = mx.concatenate([pad.astype(mx.bool_), doc_ids[:, 1:] == doc_ids[:, :-1]], axis=1)
+        x1 = mx.where(same, x1, zero)
+        x2 = mx.where(same & mx.concatenate([pad.astype(mx.bool_), same[:, :-1]], axis=1), x2, zero)
     return x0, x1, x2
 
 
 class _EngramBranch(nn.Module):
-    """Single RMSNorm-gated Engram lookup branch: sigmoid(rms(x) . rms(k) / sqrt(d)) * v."""
-
-    def __init__(
-        self,
-        memory_rows: int,
-        memory_dim: int,
-        d_model: int,
-        rms_norm_eps: float,
-        dtype: mx.Dtype,
-    ) -> None:
-        super().__init__()
-        self.rms_norm_eps = rms_norm_eps
-        self.inv_sqrt_d = float(d_model) ** -0.5
-        self.table = (
-            mx.random.normal((memory_rows, memory_dim)) * (memory_dim ** -0.5)
-        ).astype(dtype)
-        self.proj_k = nn.Linear(memory_dim, d_model, bias=False)
-        self.proj_v = nn.Linear(memory_dim, d_model, bias=False)
-        # Small non-zero proj_v init ensures immediate smooth residual blend and live K/V gradients.
-        self.proj_k.weight = (
-            mx.random.normal((d_model, memory_dim)) * (memory_dim ** -0.5)
-        ).astype(dtype)
-        self.proj_v.weight = (
-            mx.random.normal((d_model, memory_dim)) * (0.02 * (memory_dim ** -0.5))
-        ).astype(dtype)
-
-    def __call__(self, x_norm: mx.array, indices: mx.array) -> mx.array:
-        mem = self.table[indices]
-        k = mx.fast.rms_norm(self.proj_k(mem), None, self.rms_norm_eps)
-        v = self.proj_v(mem)
-        # Dot product in fp32 for sharp, numerically stable sigmoid gating.
-        dot = mx.sum(
-            x_norm.astype(mx.float32) * k.astype(mx.float32),
-            axis=-1,
-            keepdims=True,
-        ) * self.inv_sqrt_d
-        gate = mx.sigmoid(dot).astype(v.dtype)
-        return gate * v
-
-
-class _MixedEngramBranch(nn.Module):
-    """4-head mixed (scope_t, id_{t-2}, id_t) Engram lookup with RMSNorm gating."""
-
-    def __init__(
-        self,
-        memory_rows: int,
-        memory_dim: int,
-        engram_heads: int,
-        d_model: int,
-        rms_norm_eps: float,
-        dtype: mx.Dtype,
-    ) -> None:
-        super().__init__()
-        self.engram_heads = engram_heads
-        self.head_dim = memory_dim // engram_heads
-        self.rms_norm_eps = rms_norm_eps
-        self.inv_sqrt_d = float(d_model) ** -0.5
-        self.tables = [
-            (mx.random.normal((memory_rows, self.head_dim)) * (self.head_dim ** -0.5)).astype(dtype)
-            for _ in range(engram_heads)
-        ]
-        self.proj_k = nn.Linear(memory_dim, d_model, bias=False)
-        self.proj_v = nn.Linear(memory_dim, d_model, bias=False)
-        self.proj_k.weight = (
-            mx.random.normal((d_model, memory_dim)) * (memory_dim ** -0.5)
-        ).astype(dtype)
-        self.proj_v.weight = (
-            mx.random.normal((d_model, memory_dim)) * (0.02 * (memory_dim ** -0.5))
-        ).astype(dtype)
-
-    def __call__(
-        self,
-        x_norm: mx.array,
-        scopes_u32: mx.array,
-        x2: mx.array,
-        x0: mx.array,
-        row_mask: mx.array,
-    ) -> mx.array:
-        parts = [
-            self.tables[h][_hash_mix3(scopes_u32, x2, x0, row_mask, seed=h + 1)]
-            for h in range(self.engram_heads)
-        ]
-        mem = mx.concatenate(parts, axis=-1)
-        k = mx.fast.rms_norm(self.proj_k(mem), None, self.rms_norm_eps)
-        v = self.proj_v(mem)
-        dot = mx.sum(
-            x_norm.astype(mx.float32) * k.astype(mx.float32),
-            axis=-1,
-            keepdims=True,
-        ) * self.inv_sqrt_d
-        gate = mx.sigmoid(dot).astype(v.dtype)
-        return gate * v
-
-
-class GatedEngramMemory(nn.Module):
-    """Configurable Dual / Dual-Mixed Gated Engram Memory (S, E, optional 4-head M)."""
+    """One gather and K/V projection per branch, with constant total table capacity."""
 
     def __init__(self, cfg: CCANanoGPTConfig, dtype: mx.Dtype) -> None:
         super().__init__()
-        self.mode = cfg.engram_mode
-        self.row_mask_int = cfg.memory_rows - 1
-        self.rms_norm_eps = cfg.rms_norm_eps
+        self.rows = cfg.memory_rows
+        self.heads = cfg.engram_heads
+        self.eps = cfg.rms_norm_eps
+        d, m = cfg.d_model, cfg.memory_dim
+        self.table = (mx.random.normal((self.rows * self.heads, m // self.heads)) * m**-0.5).astype(dtype)
+        self.proj = nn.Linear(m, 2 * d, bias=False)
+        self.proj.weight = (mx.random.normal((2 * d, m)) * m**-0.5).astype(dtype)
 
-        match self.mode:
-            case "none":
-                self.serial = None
-                self.enclosure = None
-                self.mixed = None
-            case "serial":
-                self.serial = _EngramBranch(
-                    cfg.memory_rows, cfg.memory_dim, cfg.d_model, cfg.rms_norm_eps, dtype
-                )
-                self.enclosure = None
-                self.mixed = None
-            case "dual":
-                self.serial = _EngramBranch(
-                    cfg.memory_rows, cfg.memory_dim, cfg.d_model, cfg.rms_norm_eps, dtype
-                )
-                self.enclosure = _EngramBranch(
-                    cfg.memory_rows, cfg.memory_dim, cfg.d_model, cfg.rms_norm_eps, dtype
-                )
-                self.mixed = None
-            case "dual_mixed":
-                self.serial = _EngramBranch(
-                    cfg.memory_rows, cfg.memory_dim, cfg.d_model, cfg.rms_norm_eps, dtype
-                )
-                self.enclosure = _EngramBranch(
-                    cfg.memory_rows, cfg.memory_dim, cfg.d_model, cfg.rms_norm_eps, dtype
-                )
-                self.mixed = _MixedEngramBranch(
-                    cfg.memory_rows,
-                    cfg.memory_dim,
-                    cfg.engram_heads,
-                    cfg.d_model,
-                    cfg.rms_norm_eps,
-                    dtype,
-                )
-            case _:
-                raise ValueError(f"unsupported engram_mode: {self.mode!r}")
+    def __call__(self, x_norm: mx.array, *operands: mx.array) -> mx.array:
+        indices = _addresses(self.rows, self.heads, *operands)
+        mem = self.table[indices].flatten(start_axis=-2)
+        k, v = mx.split(self.proj(mem), 2, axis=-1)
+        k = mx.fast.rms_norm(k, None, self.eps)
+        dot = mx.sum(x_norm.astype(mx.float32) * k.astype(mx.float32), axis=-1, keepdims=True)
+        gate = mx.sigmoid(dot * (k.shape[-1] ** -0.5))
+        return gate.astype(v.dtype) * v
+
+
+class GatedEngramMemory(nn.Module):
+    """Share the gated S/E/M features across depth without replicating lookup tables."""
+
+    def __init__(self, cfg: CCANanoGPTConfig, dtype: mx.Dtype) -> None:
+        super().__init__()
+        self.serial = _EngramBranch(cfg, dtype) if cfg.engram_mode != "none" else None
+        self.enclosure = _EngramBranch(cfg, dtype) if cfg.engram_mode in ("dual", "dual_mixed") else None
+        self.mixed = _EngramBranch(cfg, dtype) if cfg.engram_mode == "dual_mixed" else None
+        self.scale = max(1, sum(b is not None for b in (self.serial, self.enclosure, self.mixed))) ** -0.5
+        if self.serial is not None:
+            self.kv_width = cfg.d_model // cfg.n_head * cfg.n_kv_head
+            self.value = nn.Linear(cfg.d_model, self.kv_width, bias=False)
+            self.value.weight = self.value.weight.astype(dtype)
 
     def __call__(
         self,
@@ -408,25 +277,18 @@ class GatedEngramMemory(nn.Module):
         doc_ids: mx.array | None,
         prev1_ids: mx.array | None = None,
         prev2_ids: mx.array | None = None,
-    ) -> mx.array:
-        if self.mode == "none":
-            return x
-        row_mask = _u32(self.row_mask_int)
-        x_norm = mx.fast.rms_norm(x, None, self.rms_norm_eps)
-        x0, x1, x2 = _compute_doc_lags(token_ids, doc_ids, prev1_ids=prev1_ids, prev2_ids=prev2_ids)
-
-        delta = self.serial(x_norm, _hash_mix3(x0, x1, x2, row_mask, seed=0))
-
+    ) -> tuple[mx.array, mx.array | None]:
+        if self.serial is None:
+            return x, None
+        x0, x1, x2 = _compute_doc_lags(token_ids, doc_ids, prev1_ids, prev2_ids)
+        delta = self.serial(x, x0, x1, x2)
         if self.enclosure is not None:
-            sc_u32 = (
-                mx.zeros_like(x0)
-                if scopes is None
-                else scopes.astype(mx.uint32) + _u32(1)
-            )
-            delta = delta + self.enclosure(x_norm, _hash_mix2(x0, sc_u32, row_mask))
+            sc = mx.zeros_like(x0) if scopes is None else scopes.astype(mx.uint32) + _u32(1)
+            delta = delta + self.enclosure(x, x0, sc)
             if self.mixed is not None:
-                delta = delta + self.mixed(x_norm, sc_u32, x2, x0, row_mask)
-        return x + delta
+                delta = delta + self.mixed(x, sc, x2, x0)
+        delta = self.scale * delta
+        return x + delta, self.value(delta)
 
 
 # ---------------------------------------------------------------------------
@@ -455,6 +317,11 @@ class SpeedrunAttention(nn.Module):
         self.wk = nn.Linear(cfg.d_model, kv_dim, bias=False)
         self.wv = nn.Linear(cfg.d_model, kv_dim, bias=False)
         self.wo = nn.Linear(q_dim, cfg.d_model, bias=False)
+        self.value_gate = None
+        if not is_swa and cfg.engram_mode != "none":
+            # Zero gate logits start at half strength, with a live derivative.
+            self.value_gate = nn.Linear(min(32, cfg.d_model), cfg.n_kv_head, bias=False)
+            self.value_gate.weight = mx.zeros_like(self.value_gate.weight).astype(dtype)
 
         self.wq.weight = (mx.random.normal((q_dim, cfg.d_model)) * std).astype(dtype)
         self.wk.weight = (mx.random.normal((kv_dim, cfg.d_model)) * std).astype(dtype)
@@ -467,14 +334,19 @@ class SpeedrunAttention(nn.Module):
     def __call__(
         self,
         x: mx.array,
-        mask: mx.array | str | None,
+        tiles: tuple[AttentionTile, ...],
+        memory_value: mx.array | None,
         cache: KVCacheLayer | None = None,
         rope_offset: int = 0,
     ) -> tuple[mx.array, KVCacheLayer | None]:
         bsz, seq_len, _ = x.shape
         q = self.wq(x).reshape(bsz, seq_len, self.n_head, self.head_dim).transpose(0, 2, 1, 3)
         k = self.wk(x).reshape(bsz, seq_len, self.n_kv_head, self.head_dim).transpose(0, 2, 1, 3)
-        v = self.wv(x).reshape(bsz, seq_len, self.n_kv_head, self.head_dim).transpose(0, 2, 1, 3)
+        v = self.wv(x).reshape(bsz, seq_len, self.n_kv_head, self.head_dim)
+        if self.value_gate is not None:
+            gate = mx.sigmoid(self.value_gate(x[..., :32]))
+            v = v + gate[..., None] * memory_value.reshape(v.shape)
+        v = v.transpose(0, 2, 1, 3)
 
         # QK-RMSNorm stabilizes high-LR Muon training and prevents attention logit drift.
         q = mx.fast.rms_norm(q, None, self.rms_norm_eps)
@@ -488,31 +360,26 @@ class SpeedrunAttention(nn.Module):
                 k, self.head_dim, traditional=False, base=self.rope_base, scale=1.0, offset=rope_offset
             )
 
-        new_cache: KVCacheLayer | None = None
+        new_cache = None
         if cache is not None:
-            k_full = mx.concatenate([cache.k, k], axis=2)
-            v_full = mx.concatenate([cache.v, v], axis=2)
-            if self.is_swa and k_full.shape[2] > self.swa_window:
-                k_keep = k_full[:, :, -self.swa_window :, :]
-                v_keep = v_full[:, :, -self.swa_window :, :]
+            if cache.k.shape[2]:
+                k = mx.concatenate([cache.k, k], axis=2)
+                v = mx.concatenate([cache.v, v], axis=2)
+            if self.is_swa and k.shape[2] > self.swa_window:
+                new_cache = KVCacheLayer(mx.contiguous(k[:, :, -self.swa_window:]),
+                                         mx.contiguous(v[:, :, -self.swa_window:]))
             else:
-                k_keep = k_full
-                v_keep = v_full
-            if self.is_swa and seq_len == 1 and k_full.shape[2] > self.swa_window:
-                k_attn = k_keep
-                v_attn = v_keep
-            else:
-                k_attn = k_full
-                v_attn = v_full
-            new_cache = KVCacheLayer(k=k_keep, v=v_keep)
-            out = mx.fast.scaled_dot_product_attention(
-                q, k_attn, v_attn, scale=self.scale, mask=mask
-            )
-        else:
-            out = mx.fast.scaled_dot_product_attention(
-                q, k, v, scale=self.scale, mask=mask
-            )
+                new_cache = KVCacheLayer(k, v)
 
+        # A boolean local mask alone still computes T x T scores in MLX's training VJP.
+        outputs = [
+            mx.fast.scaled_dot_product_attention(
+                q[:, :, lo:hi], k[:, :, left:right], v[:, :, left:right],
+                scale=self.scale, mask=mask,
+            )
+            for lo, hi, left, right, mask in tiles
+        ]
+        out = outputs[0] if len(outputs) == 1 else mx.concatenate(outputs, axis=2)
         out = out.transpose(0, 2, 1, 3).reshape(bsz, seq_len, self.d_model)
         return self.wo(out), new_cache
 
@@ -545,13 +412,15 @@ class SpeedrunBlock(nn.Module):
     def __call__(
         self,
         x: mx.array,
-        mask: mx.array | str | None,
+        tiles: tuple[AttentionTile, ...],
+        memory_value: mx.array | None,
         cache: KVCacheLayer | None = None,
         rope_offset: int = 0,
     ) -> tuple[mx.array, KVCacheLayer | None]:
         attn_out, new_cache = self.attn(
             mx.fast.rms_norm(x, None, self.rms_norm_eps),
-            mask=mask,
+            tiles=tiles,
+            memory_value=memory_value,
             cache=cache,
             rope_offset=rope_offset,
         )
@@ -576,28 +445,29 @@ def _resolve_dtype(name: str) -> mx.Dtype:
             raise ValueError(f"unsupported dtype: {name!r}")
 
 
-def build_attention_masks(
-    seq_len: int,
-    swa_window: int,
-    doc_ids: mx.array | None = None,
-) -> tuple[mx.array | str, mx.array]:
-    """Build (global_mask, swa_mask) for ragged document-boundary-respecting attention.
-
-    Returns boolean masks `[B, 1, T, T]` when `doc_ids` is provided so packed
-    documents in `(B, T)` never cross-attend across document boundaries.
-    """
-    pos = mx.arange(seq_len, dtype=mx.int32)
-    diff = pos[:, None] - pos[None, :]
-    causal = diff >= 0
-    swa_base = causal & (diff < swa_window)
-
-    if doc_ids is None:
-        return "causal", swa_base[None, None, :, :]
-
-    same_doc = doc_ids[:, None, :, None] == doc_ids[:, None, None, :]
-    global_mask = same_doc & causal[None, None, :, :]
-    swa_mask = same_doc & swa_base[None, None, :, :]
-    return global_mask, swa_mask
+def _attention_tiles(
+    length: int, past: int, window: int, doc_ids: mx.array | None,
+) -> tuple[AttentionTile, ...]:
+    """Align queries to each layer's actual retained keys. Zero window means global."""
+    tiles = []
+    stride = window or length
+    for lo in range(0, length, stride):
+        hi = min(length, lo + stride)
+        left = max(0, past + lo + 1 - window) if window else 0
+        right = past + hi
+        if doc_ids is None and (not window or right - left <= window):
+            mask = None if hi - lo == 1 else "causal"
+        else:
+            q = mx.arange(past + lo, right, dtype=mx.int32)
+            k = mx.arange(left, right, dtype=mx.int32)
+            diff = q[:, None] - k[None, :]
+            mask = diff >= 0
+            if window:
+                mask = mask & (diff < window)
+            if doc_ids is not None:
+                mask = mask & (doc_ids[:, None, lo:hi, None] == doc_ids[:, None, None, left:right])
+        tiles.append(AttentionTile(lo, hi, left, right, mask))
+    return tuple(tiles)
 
 
 class CCANanoGPT(nn.Module):
@@ -620,118 +490,90 @@ class CCANanoGPT(nn.Module):
         self.blocks = [
             SpeedrunBlock(
                 cfg,
-                is_swa=((i % 2 == 0) and (i != cfg.n_layer - 1)),
+                is_swa=(cfg.swa_window > 0 and i % 2 == 0 and i != cfg.n_layer - 1),
                 dtype=self.compute_dtype,
             )
             for i in range(cfg.n_layer)
         ]
 
-        # U-Net Speedrun skip mixing scalars (encoder layer n_half - 1 - j -> decoder layer n_half + j).
-        # Use compute_dtype (bfloat16) to match all other params so nn.average_gradients keeps 32 MiB ring fusion.
+        # Reinject the same gated memory at every depth without additional table reads.
+        self.resid_lambdas = mx.linspace(1.15, 1.05, cfg.n_layer).astype(self.compute_dtype)
+        self.x0_lambdas = mx.linspace(0.20, 0.05, cfg.n_layer).astype(self.compute_dtype)
         if cfg.unet_skip and self.n_half > 0:
             self.lambda_skip = mx.zeros((self.n_half,), dtype=self.compute_dtype)
         else:
             self.lambda_skip = None
 
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
-        # Zero-init lm_head (modded-nanogpt speedrun convention: exact uniform initial entropy ln(V)).
-        self.lm_head.weight = mx.zeros((cfg.vocab_size, cfg.d_model), dtype=self.compute_dtype)
+        # A zero head cuts off all first-step gradients to the trunk and memory.
+        self.lm_head.weight = (mx.random.normal((cfg.vocab_size, cfg.d_model)) * 0.001).astype(
+            self.compute_dtype
+        )
 
     def __call__(
         self,
         token_ids: mx.array,
         scopes: mx.array | None = None,
         doc_ids: mx.array | None = None,
+        *,
+        logit_start: int = 0,
     ) -> mx.array:
-        _, seq_len = token_ids.shape
-        global_mask, swa_mask = build_attention_masks(
-            seq_len, self.cfg.swa_window, doc_ids=doc_ids
-        )
-
-        x = self.wte(token_ids.astype(mx.int32))
-        x = mx.fast.rms_norm(x, None, self.rms_norm_eps)
-        x = self.engram(x, token_ids=token_ids, scopes=scopes, doc_ids=doc_ids)
-
-        skips: list[mx.array] = []
-        for idx, block in enumerate(self.blocks):
-            if self.lambda_skip is not None and idx >= self.n_half and (idx - self.n_half) < self.n_half:
-                skip_j = idx - self.n_half
-                lam = self.lambda_skip[skip_j].astype(x.dtype)
-                x = x + lam * skips[self.n_half - 1 - skip_j]
-
-            mask = swa_mask if block.is_swa else global_mask
-            x, _ = block(x, mask=mask, cache=None, rope_offset=0)
-
-            if self.lambda_skip is not None and idx < self.n_half:
-                skips.append(x)
-
-        x = mx.fast.rms_norm(x, None, self.rms_norm_eps)
-        logits = self.lm_head(x).astype(mx.float32)
-        if self.logit_softcap > 0.0:
-            logits = self.logit_softcap * mx.tanh(logits / self.logit_softcap)
+        logits, _ = self._forward(token_ids, scopes, doc_ids, None, 0, logit_start)
         return logits
 
     def forward_with_cache(
         self,
         token_ids: mx.array,
         scopes: mx.array | None,
-        caches: list[KVCacheLayer] | None,
-        rope_offset: int,
-        prev1_ids: mx.array | None = None,
-        prev2_ids: mx.array | None = None,
+        caches: list[KVCacheLayer] | None = None,
+        rope_offset: int | None = None,
+        *,
+        logit_start: int = 0,
     ) -> tuple[mx.array, list[KVCacheLayer]]:
-        """Prefill (caches=None) or single/multi-token KV-cached decode for unconstrained rollouts."""
-        _, seq_len = token_ids.shape
-        prev_kv = 0 if caches is None else max((int(c.k.shape[2]) for c in caches), default=0)
-        if prev_kv == 0 and seq_len > 1:
-            global_mask, swa_mask = build_attention_masks(seq_len, self.cfg.swa_window, doc_ids=None)
-        elif seq_len == 1:
-            global_mask = None
-            swa_mask = None
-        else:
-            q_pos = mx.arange(prev_kv, prev_kv + seq_len, dtype=mx.int32)[:, None]
-            k_pos = mx.arange(0, prev_kv + seq_len, dtype=mx.int32)[None, :]
-            diff = q_pos - k_pos
-            causal = diff >= 0
-            global_mask = causal[None, None, :, :]
-            swa_mask = (causal & (diff < self.cfg.swa_window))[None, None, :, :]
+        """Single-document prefill or chunked decode. The final layer is always global."""
+        if caches is None:
+            caches = self.init_empty_kv_cache(token_ids.shape[0])
+        offset = caches[-1].k.shape[2] if rope_offset is None else rope_offset
+        return self._forward(token_ids, scopes, None, caches, offset, logit_start)
 
-        x = self.wte(token_ids.astype(mx.int32))
-        x = mx.fast.rms_norm(x, None, self.rms_norm_eps)
-        x = self.engram(
-            x,
-            token_ids=token_ids,
-            scopes=scopes,
-            doc_ids=None,
-            prev1_ids=prev1_ids,
-            prev2_ids=prev2_ids,
+    def _forward(self, token_ids, scopes, doc_ids, caches, rope_offset, logit_start):
+        bsz, length = token_ids.shape
+        past = caches[-1].k.shape[2] if caches is not None else 0
+        w = self.cfg.swa_window
+        global_tiles = _attention_tiles(length, past, 0, doc_ids)
+        local_tiles = global_tiles if not w or past + length <= w else _attention_tiles(
+            length, min(past, w), w, doc_ids
         )
-
-        skips: list[mx.array] = []
-        new_caches: list[KVCacheLayer] = []
+        history = caches[0].history if caches is not None else None
+        x = mx.fast.rms_norm(self.wte(token_ids.astype(mx.int32)), None, self.rms_norm_eps)
+        x0, memory_value = self.engram(
+            x, token_ids, scopes, doc_ids,
+            None if history is None else history[:, 1:],
+            None if history is None else history[:, :1],
+        )
+        x = x0
+        skips, new_caches = [], []
         for idx, block in enumerate(self.blocks):
-            if self.lambda_skip is not None and idx >= self.n_half and (idx - self.n_half) < self.n_half:
-                skip_j = idx - self.n_half
-                lam = self.lambda_skip[skip_j].astype(x.dtype)
-                x = x + lam * skips[self.n_half - 1 - skip_j]
-
-            layer_cache = None if caches is None else caches[idx]
-            mask = swa_mask if block.is_swa else global_mask
-            x, out_cache = block(
-                x,
-                mask=mask,
-                cache=layer_cache,
-                rope_offset=rope_offset,
+            x = self.resid_lambdas[idx] * x + self.x0_lambdas[idx] * x0
+            skip_j = idx - (self.cfg.n_layer - self.n_half)
+            if self.lambda_skip is not None and skip_j >= 0:
+                x = x + self.lambda_skip[skip_j] * skips.pop()
+            x, updated = block(
+                x, local_tiles if block.is_swa else global_tiles, memory_value,
+                None if caches is None else caches[idx], rope_offset,
             )
-            if out_cache is None:
-                # Prefill path: initialize KV cache directly from block projections.
-                raise RuntimeError("forward_with_cache expects initialized cache handling")
-            new_caches.append(out_cache)
-
+            if updated is not None:
+                new_caches.append(updated)
             if self.lambda_skip is not None and idx < self.n_half:
                 skips.append(x)
 
-        x = mx.fast.rms_norm(x, None, self.rms_norm_eps)
+        if new_caches and self.cfg.engram_mode != "none":
+            if history is None:
+                history = mx.zeros((bsz, 2), dtype=mx.uint32)
+            history = mx.concatenate([history, token_ids.astype(mx.uint32) + _u32(1)], axis=1)
+            new_caches[0] = new_caches[0]._replace(history=history[:, -2:])
+
+        x = mx.fast.rms_norm(x[:, logit_start:], None, self.rms_norm_eps)
         logits = self.lm_head(x).astype(mx.float32)
         if self.logit_softcap > 0.0:
             logits = self.logit_softcap * mx.tanh(logits / self.logit_softcap)
@@ -742,8 +584,8 @@ class CCANanoGPT(nn.Module):
         empty_shape = (batch_size, self.cfg.n_kv_head, 0, head_dim)
         return [
             KVCacheLayer(
-                k=mx.zeros(empty_shape, dtype=self.compute_dtype),
-                v=mx.zeros(empty_shape, dtype=self.compute_dtype),
+                k=mx.zeros(empty_shape, dtype=self.wte.weight.dtype),
+                v=mx.zeros(empty_shape, dtype=self.wte.weight.dtype),
             )
             for _ in range(self.cfg.n_layer)
         ]
@@ -776,15 +618,15 @@ class CCANanoGPT(nn.Module):
         }
 
     def estimate_train_flops_per_token(self, seq_len: int) -> float:
-        """Exact 6*P_active + 12*L*d*avg_window training FLOPs per token for MFU telemetry."""
+        """Nominal dense projection and causal pair FLOPs, before document cuts."""
         counts = self.param_summary()
-        p_active = float(counts["active_non_table"])
+        p_active = float(counts["transformer"] + counts["engram_proj"] + self.lm_head.weight.size)
         swa_layers = sum(1 for b in self.blocks if b.is_swa)
         glob_layers = self.cfg.n_layer - swa_layers
         # Average causal keys per token in a length-T sequence:
-        avg_glob = 0.5 * float(seq_len)
+        avg_glob = 0.5 * (seq_len + 1)
         w = min(float(self.cfg.swa_window), float(seq_len))
-        avg_swa = w - (w * w) / (2.0 * float(seq_len))
+        avg_swa = w - (w * (w - 1)) / (2.0 * float(seq_len))
         # Forward attn = 4 * d * avg_keys per layer; fwd+bwd = 3x => 12 * d * avg_keys.
         attn_flops = 12.0 * float(self.cfg.d_model) * (glob_layers * avg_glob + swa_layers * avg_swa)
         return 6.0 * p_active + attn_flops
@@ -835,6 +677,8 @@ def trapezoidal_lr_mult(
 
 
 def _classify_param(name: str, param: mx.array) -> str:
+    if name.endswith(".value_gate.weight"):
+        return "scalar"
     if name.startswith("blocks.") and param.ndim == 2:
         return "muon"
     if name.startswith("wte."):
@@ -917,13 +761,14 @@ class MuonAdamW:
             mx.array(1.0, dtype=mx.float32),
             mx.array(self.cfg.grad_clip, dtype=mx.float32) / (grad_norm + mx.array(1e-6, dtype=mx.float32)),
         )
-        mx.eval(grad_norm, clip_coef)
 
         b1 = self.cfg.adam_beta1
         b2 = self.cfg.adam_beta2
         bc1 = 1.0 - (b1 ** t)
         bc2 = 1.0 - (b2 ** t)
-        muon_beta = self.cfg.muon_momentum
+        warmup = self.cfg.muon_momentum_warmup_steps
+        frac = min(1.0, (t - 1) / warmup) if warmup > 0 else 1.0
+        muon_beta = (1.0 - frac) * self.cfg.muon_momentum_start + frac * self.cfg.muon_momentum
 
         updated: list[tuple[str, mx.array]] = []
         chunk_eval: list[mx.array] = []
@@ -939,9 +784,9 @@ class MuonAdamW:
             if grp == "muon":
                 lr = self.cfg.muon_lr * lr_mult
                 wd = self.cfg.muon_weight_decay
-                buf = muon_beta * self.muon_buf[name] + g
+                buf = muon_beta * self.muon_buf[name] + (1.0 - muon_beta) * g
                 self.muon_buf[name] = buf
-                nesterov_g = g + muon_beta * buf
+                nesterov_g = (1.0 - muon_beta) * g + muon_beta * buf
                 ortho = zeropower_via_newtonschulz5(
                     nesterov_g, steps=self.cfg.muon_ns_steps
                 ).astype(mx.float32)
@@ -1006,7 +851,9 @@ def save_checkpoint(
     weights_path = path.with_suffix(".safetensors")
     meta_path = path.with_suffix(".json")
     flat = dict(mutils.tree_flatten(model.parameters()))
-    mx.save_safetensors(str(weights_path), flat)
+    partial = path.with_suffix(".partial.safetensors")
+    mx.save_safetensors(str(partial), flat)
+    partial.replace(weights_path)
     payload = {
         "model_config": model.cfg._asdict(),
         "extra": extra_meta or {},
@@ -1024,8 +871,9 @@ def load_checkpoint(
     cfg = CCANanoGPTConfig.from_dict(payload["model_config"])
     if model is None:
         model = CCANanoGPT(cfg)
-    loaded = mx.load(str(weights_path))
-    model.update(mutils.tree_unflatten(list(loaded.items())))
+    elif model.cfg != cfg:
+        raise ValueError("Checkpoint and decoder configurations differ")
+    model.load_weights(str(weights_path), strict=True)
     mx.eval(model.parameters())
     return model, payload.get("extra", {})
 
@@ -1042,9 +890,11 @@ def nucleus_log_probs(
     """Single shared unconstrained temperature + nucleus top-p log-probability law.
 
     Used identically by both autoregressive sampling and token-in-token-out replay
-    so `exp(logp_replay - logp_behavior) == 1.0` holds exactly even under ties.
+    with the same tie ordering. Cached/full numerical drift is measured at replay.
     """
-    scaled = logits.astype(mx.float32) / max(float(temperature), 1e-6)
+    if temperature <= 0.0 or not 0.0 < top_p <= 1.0:
+        raise ValueError("Sampling requires positive temperature and top_p in (0, 1]")
+    scaled = logits.astype(mx.float32) / float(temperature)
     log_probs = scaled - mx.logsumexp(scaled, axis=-1, keepdims=True)
     if top_p >= 1.0:
         return log_probs
@@ -1053,10 +903,10 @@ def nucleus_log_probs(
     order = mx.argsort(-probs, axis=-1)
     sorted_probs = mx.take_along_axis(probs, order, axis=-1)
     cum_probs = mx.cumsum(sorted_probs, axis=-1)
-    keep_sorted = (cum_probs - sorted_probs) <= top_p
+    keep_sorted = (cum_probs - sorted_probs) < top_p
     inv_order = mx.argsort(order, axis=-1)
     in_nucleus = mx.stop_gradient(mx.take_along_axis(keep_sorted, inv_order, axis=-1))
-    masked_logits = mx.where(in_nucleus, scaled, mx.array(-1e9, dtype=mx.float32))
+    masked_logits = mx.where(in_nucleus, scaled, mx.array(-math.inf, dtype=mx.float32))
     return masked_logits - mx.logsumexp(masked_logits, axis=-1, keepdims=True)
 
 
@@ -1067,9 +917,9 @@ def _sample_top_p_token(
 ) -> tuple[int, float]:
     """Unconstrained temperature + nucleus top-p sampling over the FULL vocabulary."""
     log_probs = nucleus_log_probs(logits_1d, temperature=temperature, top_p=top_p)
-    tok = int(mx.random.categorical(log_probs).item())
-    beh_logp = float(log_probs[tok].item())
-    return tok, beh_logp
+    tok = mx.random.categorical(log_probs)
+    result = mx.stack([tok.astype(mx.float32), log_probs[tok]]).tolist()
+    return int(result[0]), float(result[1])
 
 
 def sample_unconstrained(
@@ -1080,6 +930,8 @@ def sample_unconstrained(
     temperature: float = 0.9,
     top_p: float = 0.95,
     scope_stepper: Callable[[int], int] | None = None,
+    *,
+    prefill: tuple[mx.array, list[KVCacheLayer]] | None = None,
 ) -> RolloutSample:
     """Generate a genuine unconstrained autoregressive continuation using KV caching.
 
@@ -1089,29 +941,18 @@ def sample_unconstrained(
     """
     if not prompt_ids:
         raise ValueError("prompt_ids must be non-empty")
-    max_ctx = model.cfg.max_seq_len
-    if len(prompt_ids) + max_new_tokens > max_ctx:
-        keep_prompt = max(1, max_ctx - max_new_tokens)
-        prompt_ids = prompt_ids[-keep_prompt:]
-        prompt_scopes = prompt_scopes[-keep_prompt:]
+    if len(prompt_ids) != len(prompt_scopes) or len(prompt_ids) + max_new_tokens > model.cfg.max_seq_len:
+        raise ValueError("Sample and scope tracker must use the same in-context prompt")
+    if model.cfg.engram_mode in ("dual", "dual_mixed") and scope_stepper is None:
+        raise ValueError("Enclosure memory requires a live pre-action scope tracker")
 
-    caches = model.init_empty_kv_cache(batch_size=1)
-    p_ids_arr = mx.array([prompt_ids], dtype=mx.uint16)
-    p_sc_arr = mx.array([prompt_scopes], dtype=mx.uint16)
-
-    logits, caches = model.forward_with_cache(
-        token_ids=p_ids_arr,
-        scopes=p_sc_arr,
-        caches=caches,
-        rope_offset=0,
-    )
-    mx.eval(logits)
-
-    # Track lag-disambiguated shifted uint32 IDs (token_id + 1, 0 outside doc start).
-    prev1 = int(prompt_ids[-1]) + 1
-    prev2 = (int(prompt_ids[-2]) + 1) if len(prompt_ids) >= 2 else 0
-    cur_offset = len(prompt_ids)
-
+    if prefill is None:
+        prefill = model.forward_with_cache(
+            mx.array([prompt_ids], dtype=mx.uint16),
+            mx.array([prompt_scopes], dtype=mx.uint16),
+            logit_start=-1,
+        )
+    logits, caches = prefill
     gen_ids: list[int] = []
     gen_scopes: list[int] = []
     beh_logps: list[float] = []
@@ -1136,22 +977,8 @@ def sample_unconstrained(
 
         step_ids = mx.array([[tok]], dtype=mx.uint16)
         step_sc = mx.array([[sc]], dtype=mx.uint16)
-        step_p1 = mx.array([[prev1]], dtype=mx.uint32)
-        step_p2 = mx.array([[prev2]], dtype=mx.uint32)
-
-        step_logits, caches = model.forward_with_cache(
-            token_ids=step_ids,
-            scopes=step_sc,
-            caches=caches,
-            rope_offset=cur_offset,
-            prev1_ids=step_p1,
-            prev2_ids=step_p2,
-        )
-        mx.eval(step_logits)
+        step_logits, caches = model.forward_with_cache(step_ids, step_sc, caches)
         next_logits = step_logits[0, 0, :]
-        prev2 = prev1
-        prev1 = tok + 1
-        cur_offset += 1
 
     return RolloutSample(
         prompt_ids=tuple(int(x) for x in prompt_ids),

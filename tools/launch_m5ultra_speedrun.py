@@ -6,15 +6,14 @@ Workflow:
   2. Rsyncs the committed repository + `data/multimodal_speedrun/<vocab>` shards in parallel
      to all 4 Apple M5 Ultra Mac Studios (`~/attn_demo_speedrun/`), and compiles the native
      C++20 `_enclosure` extension on each node via `/usr/bin/clang++`.
-  3. Writes `/tmp/mlx_m5ultra_hosts.json` on all 4 nodes in exact MLX `ring` hostfile format
-     and launches all 4 ranks in parallel with `MLX_RANK={r}` + `MLX_HOSTFILE=...`,
-     streaming rank 0 output live and failing non-zero if any rank fails.
-  4. Rsyncs rank-0 outputs (`metrics.jsonl`, `rollouts_*.json`, `summary.json`, `artifacts/`,
-     `checkpoints/`) back to local `reports/speedrun_m5ultra/<run_name>/`.
+  3. Launches the configured JACCL RDMA ring or TCP ring and streams rank 0.
+  4. Mirrors rank 0 artifacts throughout execution and collects a final copy on exit.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
@@ -22,6 +21,7 @@ import shlex
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from typing import Any, NamedTuple
 
@@ -97,15 +97,6 @@ def _ssh_base(host: str) -> list[str]:
     ]
 
 
-def _remote_shell_path(path_str: str) -> str:
-    """Convert leading '~' to '$HOME' so paths expand reliably inside PYTHONPATH and flags."""
-    if path_str == "~":
-        return "$HOME"
-    if path_str.startswith("~/"):
-        return "$HOME/" + path_str[2:]
-    return path_str
-
-
 def _sync_and_build_node(
     node: ClusterNode,
     remote_dir: str,
@@ -115,10 +106,12 @@ def _sync_and_build_node(
     hostfile_path: str,
     ring_hostfile_json: str,
     skip_shards: bool,
+    backend: str,
+    snapshot: Path,
 ) -> str:
     """Sync committed repo + shards, write MLX hostfile, and build native `_enclosure` on one M5 Ultra."""
-    rdir = _remote_shell_path(remote_dir)
-    rpy = _remote_shell_path(remote_python)
+    rdir = shlex.quote(remote_dir)
+    rpy = shlex.quote(remote_python)
 
     # 1. Ensure remote directories exist and write exact MLX ring hostfile.
     prep_cmd = (
@@ -138,11 +131,12 @@ def _sync_and_build_node(
         "--delete",
         "--exclude=__pycache__/",
         "--exclude=*.pyc",
+        "--exclude=*.so",
         "--exclude=.DS_Store",
-        str(REPO_ROOT / "src"),
-        str(REPO_ROOT / "tools"),
-        str(REPO_ROOT / "configs"),
-        str(REPO_ROOT / "AGENTS.md"),
+        str(snapshot / "src"),
+        str(snapshot / "tools"),
+        str(snapshot / "configs"),
+        str(snapshot / "AGENTS.md"),
         f"{node.host}:{remote_dir}/",
     ]
     _run_checked(rsync_repo, capture=True)
@@ -182,9 +176,9 @@ def _sync_and_build_node(
         f"SUF=$($PY -c 'import sysconfig; print(sysconfig.get_config_var(\"EXT_SUFFIX\"))'); "
         f"/usr/bin/clang++ -std=c++20 -O3 -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup "
         f"-I\"$PB\" -I\"$INC\" src/data/enclosure_module.cc -o .native_lib/_enclosure$SUF; "
-        f"PYTHONPATH={rdir}:{rdir}/.native_lib $PY -c "
-        f"'import _enclosure, mlx.core as mx; assert mx.default_device() == mx.gpu; "
-        f"assert mx.distributed.is_available(\"ring\"); print(\"OK\", mx.default_device())'"
+        f"PYTHONPATH={rdir}/.native_lib:{rdir} $PY -c "
+        f'\'import _enclosure, mlx.core as mx; print(mx.default_device()); '
+        f'raise SystemExit(0 if mx.default_device() == mx.gpu and mx.distributed.is_available("{backend}") else 1)\''
     )
     verify = _run_checked(_ssh_base(node.host) + [build_script], capture=True)
     return f"rank {node.rank} ({node.host}): synced + built _enclosure ({verify.stdout.strip()})"
@@ -245,20 +239,20 @@ def launch_all_ranks(
     signal.signal(signal.SIGTERM, _on_signal)
 
     try:
-        rdir = _remote_shell_path(remote_dir)
-        rpy = _remote_shell_path(remote_python)
+        rdir = shlex.quote(remote_dir)
+        rpy = shlex.quote(remote_python)
         train_args_str = " ".join(shlex.quote(a) for a in extra_train_args)
         for node in ordered:
-            remote_out = f"{rdir}/reports/speedrun_m5ultra/{run_name}"
+            remote_out = f"{remote_dir}/reports/speedrun_m5ultra/{run_name}"
             remote_cmd = (
                 f"cd {rdir} && "
-                f"PYTHONPATH={rdir}:{rdir}/.native_lib "
+                f"PYTHONPATH={rdir}/.native_lib:{rdir} "
                 f"MLX_RANK={node.rank} "
                 f"MLX_HOSTFILE={shlex.quote(hostfile_path)} "
                 f"{rpy} -u tools/train_cca_nanogpt_speedrun.py "
                 f"--config {shlex.quote(config_rel)} "
                 f"--run-name {shlex.quote(run_name)} "
-                f"--output-dir {remote_out} "
+                f"--output-dir {shlex.quote(remote_out)} "
                 f"{train_args_str}"
             )
             proc = subprocess.Popen(
@@ -279,14 +273,12 @@ def launch_all_ranks(
             t.start()
             threads.append(t)
 
-        failed: list[tuple[int, str, int]] = []
-        for node in ordered:
-            rc = procs[node.rank].wait()
-            if rc != 0:
-                failed.append((node.rank, node.host, rc))
-                # Stop remaining ranks promptly so distributed collectives never hang.
-                _terminate_all()
-                break
+        # Any worker can fail while rank zero is blocked inside a collective.
+        with ThreadPoolExecutor(max_workers=len(procs)) as pool:
+            for done in as_completed([pool.submit(p.wait) for p in procs.values()]):
+                if done.result():
+                    _terminate_all()
+                    break
 
         for t in threads:
             t.join(timeout=5.0)
@@ -303,6 +295,7 @@ def launch_all_ranks(
                 sys.stderr.write(f"\n=== [rank {r} ({h}) FAILED rc={rc}] ===\n{tail}\n")
             raise RuntimeError(f"Distributed speedrun failed on ranks: {failed}")
     finally:
+        _terminate_all()
         signal.signal(signal.SIGINT, prev_sigint)
         signal.signal(signal.SIGTERM, prev_sigterm)
 
@@ -319,8 +312,8 @@ def launch_jaccl_ring(
     mlx_launch = Path.home() / ".venv-mesh-uv" / "bin" / "mlx.launch"
     if not mlx_launch.is_file():
         raise FileNotFoundError(f"mlx.launch not found at {mlx_launch}")
-    rdir = remote_dir.replace("~", "/Users/mdot")
-    rpy = remote_python.replace("~", "/Users/mdot")
+    rdir = remote_dir
+    rpy = remote_python
     remote_out = f"{rdir}/reports/speedrun_m5ultra/{run_name}"
     cmd = [
         str(mlx_launch),
@@ -331,7 +324,7 @@ def launch_jaccl_ring(
         "--cwd",
         rdir,
         "--env",
-        f"PYTHONPATH={rdir}:{rdir}/.native_lib",
+        f"PYTHONPATH={rdir}/.native_lib:{rdir}",
         "--env",
         "PYTHONUNBUFFERED=1",
         "--python",
@@ -347,13 +340,12 @@ def launch_jaccl_ring(
         *extra_train_args,
     ]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-    assert proc.stdout is not None
     tail: list[str] = []
     rank_error = False
     for line in iter(proc.stdout.readline, ""):
         sys.stdout.write(line)
         sys.stdout.flush()
-        if "[WARN] Node with rank" in line and ("exited with code" in line or "was killed" in line):
+        if "Node with rank" in line and ("exited with code" in line or "was killed" in line):
             rank_error = True
         tail.append(line)
         if len(tail) > 80:
@@ -368,12 +360,45 @@ def collect_rank0_outputs(
     remote_dir: str,
     run_name: str,
     local_out_dir: Path,
+    *,
+    finished: bool = False,
 ) -> None:
     """Rsync rank-0 metrics.jsonl, rollouts_*.json, summary.json, artifacts/, and checkpoints/ locally."""
     local_out_dir.mkdir(parents=True, exist_ok=True)
     remote_src = f"{rank0.host}:{remote_dir}/reports/speedrun_m5ultra/{run_name}/"
-    cmd = ["rsync", "-az", "--progress", remote_src, f"{local_out_dir}/"]
-    _run_checked(cmd, capture=False)
+    cmd = ["rsync", "-az", "--timeout=60", "--exclude=*.partial.*"]
+    if finished:
+        # Remove only successfully transferred remote files after all ranks exit.
+        cmd.extend(["--checksum", "--remove-source-files"])
+    _run_checked([*cmd, remote_src, f"{local_out_dir}/"], capture=True)
+
+
+@contextmanager
+def mirror_run(rank0, remote_dir, run_name, local_out_dir):
+    stop = threading.Event()
+
+    def mirror():
+        while not stop.wait(30):
+            try:
+                collect_rank0_outputs(rank0, remote_dir, run_name, local_out_dir)
+            except RuntimeError as exc:
+                print(f"[launcher] Retrying live artifact sync after {exc}", file=sys.stderr)
+
+    worker = threading.Thread(target=mirror, daemon=True)
+    worker.start()
+    complete = False
+    try:
+        yield
+        complete = True
+    finally:
+        stop.set()
+        worker.join()
+        try:
+            collect_rank0_outputs(rank0, remote_dir, run_name, local_out_dir, finished=complete)
+        except RuntimeError as exc:
+            if complete:
+                raise
+            print(f"[launcher] Partial collection failed: {exc}", file=sys.stderr)
 
 
 def main() -> None:
@@ -394,6 +419,9 @@ def main() -> None:
     cfg = json.loads(args.config.read_text(encoding="utf-8"))
     run_name = args.run_name or str(cfg.get("run_name", "cca_nanogpt_speedrun"))
     vocab_name = args.vocab_name or str(cfg["data"]["vocab_name"])
+    for name in (run_name, vocab_name):
+        if not name or name in (".", "..") or any(not (c.isalnum() or c in "._-") for c in name):
+            raise ValueError(f"Expected one safe path component, got {name!r}")
     shard_root = Path(cfg["data"]["shard_root"])
     local_shard_dir = (shard_root if shard_root.is_absolute() else REPO_ROOT / shard_root) / vocab_name
 
@@ -405,8 +433,8 @@ def main() -> None:
     if len(nodes) < 2:
         raise RuntimeError(f"Multi-GPU cluster requires >= 2 nodes, got {len(nodes)}")
 
-    remote_dir = str(cluster_cfg.get("remote_dir", "~/attn_demo_speedrun"))
-    remote_python = str(cluster_cfg.get("python", "~/.venv-mesh-uv/bin/python"))
+    remote_dir = str(Path(cluster_cfg["remote_dir"]).expanduser())
+    remote_python = str(Path(cluster_cfg["python"]).expanduser())
     hostfile_path = str(cluster_cfg.get("hostfile_path", "/tmp/mlx_m5ultra_hosts.json"))
     ring_base_port = int(cluster_cfg.get("ring_base_port", 32323))
     conns_per_ip = int(cluster_cfg.get("connections_per_ip", 1))
@@ -422,12 +450,37 @@ def main() -> None:
     commit_sha = verify_clean_git_worktree(REPO_ROOT)
     print(f"[launcher] Verified clean git worktree at commit {commit_sha[:12]}", flush=True)
 
+    backend = cluster_cfg["distributed_backend"]
+    config_rel = str(args.config.resolve().relative_to(REPO_ROOT))
+    if not config_rel.startswith("configs/"):
+        raise ValueError("The selected config must be in the synchronized configs directory")
+    ordered = sorted(nodes, key=lambda n: n.rank)
+    if [n.rank for n in ordered] != list(range(cluster_cfg["expected_world_size"])):
+        raise ValueError("Cluster ranks and expected world size disagree")
+    if backend == "jaccl":
+        jaccl_hf = REPO_ROOT / cluster_cfg["jaccl_hostfile"]
+        ring = json.loads(jaccl_hf.read_text(encoding="utf-8"))
+        if ring["backend"] != "jaccl-ring" or [
+            (h["ssh"], h["ips"][0]) for h in ring["hosts"]
+        ] != [(n.host, n.ip) for n in ordered]:
+            raise ValueError("JACCL host order differs from the deployment and collection ranks")
+    elif backend != "ring":
+        raise ValueError(f"Unsupported cluster launcher backend {backend!r}")
+
     ring_hosts = build_ring_hostfile(nodes, base_port=ring_base_port, connections_per_ip=conns_per_ip)
     ring_json = json.dumps(ring_hosts, indent=2)
 
     # Step 2: Parallel sync + native C++20 `_enclosure` build across all 4 M5 Ultras.
     print(f"[launcher] Syncing repo + shards ({vocab_name}) and building _enclosure on {len(nodes)} M5 Ultras...", flush=True)
-    with ThreadPoolExecutor(max_workers=len(nodes)) as pool:
+    # Export exactly the checked revision once, excluding ignored files and
+    # concurrent worktree changes from every rank's source tree.
+    with tempfile.TemporaryDirectory() as staging, ThreadPoolExecutor(max_workers=len(nodes)) as pool:
+        snapshot = Path(staging)
+        archive = snapshot / "source.tar"
+        _run_checked(["git", "archive", "--output", str(archive), commit_sha,
+                      "src", "tools", "configs", "AGENTS.md"], cwd=REPO_ROOT)
+        _run_checked(["tar", "-xf", str(archive), "-C", staging])
+
         futs = [
             pool.submit(
                 _sync_and_build_node,
@@ -439,6 +492,8 @@ def main() -> None:
                 hostfile_path,
                 ring_json,
                 args.skip_shards,
+                backend,
+                snapshot,
             )
             for node in nodes
         ]
@@ -450,7 +505,10 @@ def main() -> None:
         return
 
     # Step 3: Launch all 4 ranks in parallel.
-    extra_train_args: list[str] = []
+    extra_train_args = ["--revision", commit_sha, "--shard-root", "data/multimodal_speedrun"]
+    manifest = local_shard_dir / "meta.json"
+    if manifest.is_file():
+        extra_train_args.extend(["--metadata-sha256", hashlib.sha256(manifest.read_bytes()).hexdigest()])
     if args.vocab_name:
         extra_train_args.extend(["--vocab-name", args.vocab_name])
     if args.engram_mode:
@@ -462,48 +520,38 @@ def main() -> None:
     if args.rlaif_steps is not None:
         extra_train_args.extend(["--rlaif-steps", str(args.rlaif_steps)])
 
-    try:
-        config_rel = str(args.config.resolve().relative_to(REPO_ROOT.resolve()))
-    except ValueError:
-        config_rel = "configs/cca_nanogpt_speedrun_m5ultra.json"
+    with mirror_run(rank0, remote_dir, run_name, local_out_dir):
+        if backend == "jaccl":
+            print(
+                f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
+                f"(backend=jaccl-ring Thunderbolt 5 RDMA, hostfile={jaccl_hf})",
+                flush=True,
+            )
+            launch_jaccl_ring(
+                jaccl_hostfile=jaccl_hf,
+                remote_dir=remote_dir,
+                remote_python=remote_python,
+                config_rel=config_rel,
+                run_name=run_name,
+                extra_train_args=extra_train_args,
+            )
+        else:
+            print(
+                f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
+                f"(hostfile={hostfile_path}, ring={ring_hosts})",
+                flush=True,
+            )
+            launch_all_ranks(
+                nodes=nodes,
+                remote_dir=remote_dir,
+                remote_python=remote_python,
+                hostfile_path=hostfile_path,
+                config_rel=config_rel,
+                run_name=run_name,
+                extra_train_args=extra_train_args,
+                verbose_all_ranks=args.verbose_ranks,
+            )
 
-    cluster_cfg = cfg["cluster"]
-    backend = str(cluster_cfg.get("distributed_backend", "ring"))
-    if backend == "jaccl":
-        jaccl_hf = REPO_ROOT / str(cluster_cfg.get("jaccl_hostfile", "configs/m5ultra_jaccl_ring_hosts.json"))
-        print(
-            f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
-            f"(backend=jaccl-ring Thunderbolt 5 RDMA, hostfile={jaccl_hf})",
-            flush=True,
-        )
-        launch_jaccl_ring(
-            jaccl_hostfile=jaccl_hf,
-            remote_dir=remote_dir,
-            remote_python=remote_python,
-            config_rel=config_rel,
-            run_name=run_name,
-            extra_train_args=extra_train_args,
-        )
-    else:
-        print(
-            f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
-            f"(hostfile={hostfile_path}, ring={ring_hosts})",
-            flush=True,
-        )
-        launch_all_ranks(
-            nodes=nodes,
-            remote_dir=remote_dir,
-            remote_python=remote_python,
-            hostfile_path=hostfile_path,
-            config_rel=config_rel,
-            run_name=run_name,
-            extra_train_args=extra_train_args,
-            verbose_all_ranks=args.verbose_ranks,
-        )
-
-    # Step 4: Collect rank-0 metrics, rollouts, summary, artifacts, and checkpoints locally.
-    print(f"[launcher] Collecting rank-0 outputs -> {local_out_dir}", flush=True)
-    collect_rank0_outputs(rank0, remote_dir, run_name, local_out_dir)
     print(f"[launcher] Done. Local artifacts in {local_out_dir}", flush=True)
 
 

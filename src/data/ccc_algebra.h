@@ -300,7 +300,7 @@ static inline void unpack_values(const U8* src, U64 n, U8 spec, I64* dst) noexce
   const bool obs_zero  = spec_observed_zero(spec);
   if (!n) return;
   if (b == 0) {
-    const I64 v = (is_signed && !obs_zero) ? 1 : 0;
+    const I64 v = (is_signed && !obs_zero) ? zigzag_nz_decode(0) : 0;
     for (U64 i = 0; i < n; ++i) dst[i] = v;
     return;
   }
@@ -463,7 +463,7 @@ static inline void append_enclosure(
   const bool explicit_bw = (enc.bit_width != 0xFF && enc.bit_width != 0xFE);
   const bool inherit_spec = (enc.bit_width == 0xFE && inherited.val_spec != 0xFF);
 
-  std::vector<U8> sup_body;
+  std::vector<U8> sup_body, octets;
   std::vector<U64> codes;
   U8 eff_bw = 0;
   bool eff_signed   = inherit_spec ? spec_is_signed(inherited.val_spec) : enc.is_signed;
@@ -472,6 +472,12 @@ static inline void append_enclosure(
                                     : (enc.prior_xor || !enc.prior_bytes.empty());
   bool actually_has_support = false;
   bool actually_has_values  = false;
+
+  const auto code_width = [&](U64 peak) {
+    if (!inherit_spec && !explicit_bw) return min_power2_width(peak, !codes.empty());
+    const U8 spec = inherit_spec ? inherited.val_spec : make_val_spec(enc.bit_width, eff_signed);
+    return std::max(spec_bit_width(spec), min_power2_width(peak, peak != 0));
+  };
 
   if (enc.emit_support && eff_ext > 0 &&
       (!enc.raw_bytes.empty() || !enc.dense_i64.empty() ||
@@ -482,7 +488,7 @@ static inline void append_enclosure(
       std::array<std::vector<U64>, kMaxLevels> levels;
       const U64 leaf_words = (eff_ext + 63) >> 6;
       levels[0].resize(leaf_words);
-      codes.reserve(eff_ext);
+      octets.reserve(eff_ext);
       if (!enc.prior_bytes.empty()) eff_prior_xor = true;
       const bool use_prior = eff_prior_xor;
       for (U64 w = 0; w < leaf_words; ++w) {
@@ -494,7 +500,7 @@ static inline void append_enclosure(
           U64 bits = m;
           while (bits) {
             const unsigned k = unsigned(std::countr_zero(bits));
-            codes.push_back(enc.raw_bytes[base + k]);
+            octets.push_back(enc.raw_bytes[base + k]);
             bits &= bits - 1;
           }
         } else {
@@ -510,12 +516,12 @@ static inline void append_enclosure(
           U64 bits = m;
           while (bits) {
             const unsigned k = unsigned(std::countr_zero(bits));
-            codes.push_back(xbuf[k]);
+            octets.push_back(xbuf[k]);
             bits &= bits - 1;
           }
         }
       }
-      actually_has_values = enc.emit_values && !codes.empty();
+      actually_has_values = enc.emit_values && !octets.empty();
       const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
       emit_pyramid_dense_levels(H, levels, sup_body, rbytes);
       if (!explicit_bw) {
@@ -547,11 +553,10 @@ static inline void append_enclosure(
       actually_has_values = enc.emit_values && !codes.empty();
       const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
       emit_pyramid_dense_levels(H, levels, sup_body, rbytes);
-      eff_bw = (enc.bit_width == 0xFF) ? min_power2_width(max_code, !codes.empty())
-                                       : (inherit_spec ? spec_bit_width(inherited.val_spec) : enc.bit_width);
+      eff_bw = code_width(max_code);
     } else {
       // Sparse (including empty void pyramid when sparse_sites is empty).
-      if (!explicit_bw && !inherit_spec && eff_signed && !eff_obs_zero) {
+      if (eff_signed && !eff_obs_zero) {
         for (size_t i = 0; i < enc.sparse_sites.size(); ++i) {
           const I64 v = (i < enc.sparse_values.size()) ? enc.sparse_values[i] : 0;
           if (v == 0) { eff_obs_zero = true; break; }
@@ -568,20 +573,22 @@ static inline void append_enclosure(
       actually_has_values = enc.emit_values && !codes.empty();
       const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
       emit_pyramid_sparse(eff_ext, enc.sparse_sites, sup_body, rbytes);
-      eff_bw = (enc.bit_width == 0xFF) ? min_power2_width(max_code, !codes.empty())
-                                       : (inherit_spec ? spec_bit_width(inherited.val_spec) : enc.bit_width);
+      eff_bw = code_width(max_code);
     }
   } else if (!enc.emit_support && enc.emit_values && !enc.sparse_values.empty()) {
     // Inherited-support value enclosure (e.g. progressive bit-plane refinement!):
     // 0 support pyramid bytes!
     actually_has_values = true;
-    eff_bw = inherit_spec ? spec_bit_width(inherited.val_spec)
-                          : (enc.bit_width == 0xFF ? U8(1) : enc.bit_width);
+    if (eff_signed && !eff_obs_zero)
+      eff_obs_zero = std::find(enc.sparse_values.begin(), enc.sparse_values.end(), I64(0)) != enc.sparse_values.end();
+    U64 max_code = 0;
     codes.resize(enc.sparse_values.size());
     for (size_t i = 0; i < enc.sparse_values.size(); ++i) {
       const I64 v = enc.sparse_values[i];
       codes[i] = eff_signed ? (eff_obs_zero ? zigzag_std_encode(v) : zigzag_nz_encode(v)) : U64(v);
+      max_code = std::max(max_code, codes[i]);
     }
+    eff_bw = code_width(max_code);
   } else {
     // Pure container / empty enclosure (may still set inherited val_spec!).
     if (explicit_bw) {
@@ -608,7 +615,7 @@ static inline void append_enclosure(
   if (actually_has_values)     mark |= BIT_VALUES;
   if (is_leaf)                 mark |= BIT_LEAF;
   if (enc.accum_support && actually_has_support) mark |= BIT_ACCUM;
-  if (mark == 0)               mark = BIT_LEAF; // minimal 1B empty leaf mark
+  if (mark == 0)               mark = BIT_EXTENT; // non-leaf repeating its inherited extent
 
   wire.push_back(mark);
   if (mark & BIT_EXTENT) append_varint(eff_ext, wire);
@@ -620,10 +627,9 @@ static inline void append_enclosure(
   if (mark & BIT_SUPPORT) wire.insert(wire.end(), sup_body.begin(), sup_body.end());
   if (mark & BIT_VALUES) {
     if (!enc.raw_bytes.empty() && eff_bw == 8 && !eff_signed) {
-      const size_t base = wire.size();
-      wire.resize(base + codes.size());
-      for (size_t i = 0; i < codes.size(); ++i) wire[base + i] = U8(codes[i]);
+      wire.insert(wire.end(), octets.begin(), octets.end());
     } else {
+      if (!octets.empty()) codes.assign(octets.begin(), octets.end());
       pack_codes(codes.data(), codes.size(), eff_bw, wire);
     }
   }
@@ -706,6 +712,13 @@ static inline std::vector<U8> encode_spans(
         on_stack[open_stack.back()] = 0;
         open_stack.pop_back();
       }
+      // Reserve the reader's stream frame, the root container and this span.
+      // The source mask still closes the original edge when physical nesting is full.
+      if (open_stack.size() + 3 >= kMaxDepth) {
+        on_stack[open_stack.back()] = 0;
+        open_stack.pop_back();
+        target = open_stack.back();
+      }
       kids[target].push_back(i);
     }
     open_stack.push_back(i);
@@ -738,41 +751,6 @@ static inline std::vector<U8> encode_spans(
   return encode_enclosure(container);
 }
 
-// Convenience 3: coarse-to-fine signed stages -> ordered sibling BIT_LEAF stages
-// under a single meta container (sole canonical stage encoding; zero BIT_LEAF future-occupancy leak!).
-// Dropping tail stages leaves prefix [0, stage_{s+1}.wire_lo) 100% bit-identical and
-// beam_enclosures satisfies P_q E(X) == E_q(R_q X).
-static inline std::vector<U8> encode_stages(
-    U32 kind_tag,
-    std::span<const U8> meta,
-    std::span<const std::span<const I64>> stages,
-    bool /*nest_chain*/ = false) {
-  std::vector<U8> m(4 + meta.size());
-  store_le32(m.data(), kind_tag);
-  if (!meta.empty()) std::memcpy(m.data() + 4, meta.data(), meta.size());
-
-  EnclosureSpec root{};
-  root.meta         = m;
-  root.emit_support = false;
-  root.emit_values  = false;
-
-  if (stages.empty()) return encode_enclosure(root);
-
-  root.children.reserve(stages.size());
-  for (size_t s = 0; s < stages.size(); ++s) {
-    EnclosureSpec e{};
-    e.extent       = stages[s].size();
-    e.has_extent   = true;
-    e.is_signed    = true;
-    e.bit_width    = 0xFF;
-    e.emit_support = (e.extent > 0);
-    e.emit_values  = (e.extent > 0);
-    e.dense_i64    = stages[s];
-    root.children.push_back(std::move(e));
-  }
-  return encode_enclosure(root);
-}
-
 // Convenience 4: In-wire MSB-first progressive bit-planes using PURE Bricken Pervasion!
 // Outer enclosure declares (extent=N, val_spec=1-bit unsigned, meta=[kind_tag, top_p, user_meta]) ONCE.
 // Inside it:
@@ -782,24 +760,13 @@ static inline std::vector<U8> encode_stages(
 static inline void append_progressive_bitplane_children(
     std::span<const I64> dense,
     U8 min_plane,
-    U8& out_top_plane,
+    U8 top_plane,
     std::vector<U8>& wire,
     const ScopeBindings& parent_scope) {
   const U64 N = dense.size();
-  U64 max_mag = 0;
-  for (I64 v : dense) {
-    const U64 m = v < 0 ? (U64(-(v + 1)) + 1) : U64(v);
-    if (m > max_mag) max_mag = m;
-  }
-  if (max_mag == 0 || N == 0) {
-    out_top_plane = min_plane;
-    return;
-  }
-  const int top_p = int(std::bit_width(max_mag)) - 1;
-  out_top_plane = U8(top_p);
   std::vector<U64> sig_mags;
 
-  for (int p = top_p; p >= int(min_plane); --p) {
+  for (int p = top_plane; p >= int(min_plane); --p) {
     const U64 bit = U64(1) << p;
     // 1. Refinement bits for inherited active sites: 1-BYTE MARK (0x30) + ceil(|sig|/8) bytes!
     if (!sig_mags.empty()) {
@@ -844,7 +811,8 @@ static inline void append_progressive_bitplane_children(
   }
 }
 
-static inline std::vector<U8> encode_progressive_bitplanes(
+static inline void append_progressive_enclosure(
+    std::vector<U8>& wire,
     U32 kind_tag,
     std::span<const U8> meta,
     std::span<const I64> dense,
@@ -857,26 +825,60 @@ static inline std::vector<U8> encode_progressive_bitplanes(
   }
   const U8 top_p = (max_mag && N) ? U8(std::bit_width(max_mag) - 1) : min_plane;
 
-  // Meta layout for progressive bit-plane root: [u32 kind_tag, u8 top_plane, u8 min_plane, user_meta...]
-  std::vector<U8> full_meta(6 + meta.size());
-  store_le32(full_meta.data(), kind_tag);
-  full_meta[4] = top_p;
-  full_meta[5] = min_plane;
-  if (!meta.empty()) std::memcpy(full_meta.data() + 6, meta.data(), meta.size());
-
-  std::vector<U8> wire(kMagic, kMagic + 4);
-  const U8 root_mark = BIT_EXTENT | BIT_SPEC | BIT_META; // non-leaf container!
-  const U8 root_spec = make_val_spec(1, false);          // 1-bit unsigned inherited by ALL planes!
-  wire.push_back(root_mark);
+  // Compute the peak only over this stage. Its siblings may arrive later.
+  const U8 spec = make_val_spec(1, false);
+  wire.push_back(BIT_EXTENT | BIT_SPEC | BIT_META);
   append_varint(N, wire);
-  wire.push_back(root_spec);
-  append_varint(full_meta.size(), wire);
-  wire.insert(wire.end(), full_meta.begin(), full_meta.end());
-
-  ScopeBindings sc{N, root_spec, true};
-  U8 dummy_top = 0;
-  append_progressive_bitplane_children(dense, min_plane, dummy_top, wire, sc);
+  wire.push_back(spec);
+  append_varint(6 + meta.size(), wire);
+  U8 tag[4];
+  store_le32(tag, kind_tag);
+  wire.insert(wire.end(), tag, tag + 4);
+  wire.push_back(top_p);
+  wire.push_back(min_plane);
+  if (!meta.empty()) wire.insert(wire.end(), meta.begin(), meta.end());
+  if (max_mag) append_progressive_bitplane_children(dense, min_plane, top_p, wire, {N, spec, true});
   wire.push_back(kClose);
+}
+
+static inline std::vector<U8> encode_progressive_bitplanes(
+    U32 kind_tag, std::span<const U8> meta, std::span<const I64> dense, U8 min_plane = 0) {
+  std::vector<U8> wire(kMagic, kMagic + 4);
+  append_progressive_enclosure(wire, kind_tag, meta, dense, min_plane);
+  return wire;
+}
+
+// Each stage is a sibling, including empty stages. No mark or peak depends on a later stage.
+static inline void append_stage_children(
+    std::vector<U8>& wire, U32 kind_tag, std::span<const std::span<const I64>> stages,
+    bool progressive, U8 min_plane, ScopeBindings parent_scope = {0, 0xFF, true}) {
+  for (auto stage : stages) {
+    if (progressive) {
+      append_progressive_enclosure(wire, kind_tag, {}, stage, min_plane);
+    } else {
+      EnclosureSpec e{};
+      e.extent = stage.size();
+      e.has_extent = true;
+      e.is_signed = true;
+      e.dense_i64 = stage;
+      append_enclosure(e, parent_scope, wire);
+    }
+  }
+}
+
+static inline std::vector<U8> encode_stages(
+    U32 kind_tag, std::span<const U8> meta, std::span<const std::span<const I64>> stages,
+    bool /*nest_chain*/ = false, bool progressive = false, U8 min_plane = 0) {
+  std::vector<U8> wire(kMagic, kMagic + 4);
+  wire.push_back(BIT_EXTENT | BIT_META | (stages.empty() ? BIT_LEAF : 0));
+  append_varint(0, wire);
+  append_varint(4 + meta.size(), wire);
+  U8 tag[4];
+  store_le32(tag, kind_tag);
+  wire.insert(wire.end(), tag, tag + 4);
+  if (!meta.empty()) wire.insert(wire.end(), meta.begin(), meta.end());
+  append_stage_children(wire, kind_tag, stages, progressive, min_plane);
+  if (!stages.empty()) wire.push_back(kClose);
   return wire;
 }
 
@@ -900,7 +902,7 @@ public:
       std::span<const U8> meta = {},
       bool observed_zero = false,
       bool prior_xor = false) {
-    if (stream_closed_ || depth_ + 1 >= kMaxDepth) return false;
+    if (stream_closed_ || depth_ + 2 >= kMaxDepth) return false;
     const ScopeBindings& inh = stack_[depth_];
     const U64 eff_ext = has_extent ? extent : inh.extent;
     const bool need_ext = has_extent && (!inh.has_ext || eff_ext != inh.extent);
@@ -960,6 +962,12 @@ public:
     write_leaf(e);
   }
 
+  void write_stages(U32 kind_tag, std::span<const std::span<const I64>> stages,
+                    bool progressive, U8 min_plane) {
+    if (!stream_closed_)
+      append_stage_children(wire_, kind_tag, stages, progressive, min_plane, stack_[depth_]);
+  }
+
   void write_dense_i64(std::span<const I64> data, bool is_signed = true,
                        U8 bit_width = 0xFF, std::span<const U8> meta = {}) {
     EnclosureSpec e{};
@@ -988,7 +996,7 @@ public:
     e.sparse_sites  = sites;
     e.sparse_values = values;
     e.emit_support  = (extent > 0);
-    e.emit_values   = !sites.empty();
+    e.emit_values   = true;  // Empty sites still declare an explicit void pyramid.
     write_leaf(e);
   }
 
@@ -1060,12 +1068,16 @@ struct Forest {
   std::vector<U64>       sites;
   std::vector<I64>       values;
   U64                    lifted_count = 0;
+  U64                    invalid_ids = 0;
+  U64                    misplaced_compounds = 0;
+  U64                    noncanonical_spans = 0;
   bool                   closed       = false;
   bool                   pending      = false;
   U8                     pending_kind = 0;
 
   bool is_strict_valid() const noexcept {
-    return lifted_count == 0 && !pending && !enclosures.empty() &&
+    return lifted_count == 0 && !invalid_ids && !misplaced_compounds && !noncanonical_spans &&
+           !pending && !enclosures.empty() &&
            std::all_of(enclosures.begin(), enclosures.end(),
                        [](const Enclosure& e) { return e.complete && e.intact; });
   }
@@ -1138,8 +1150,9 @@ struct Forest {
                                  U64 limit_bytes = kMaxDenseRestore) const {
     if (root_enc_idx >= enclosures.size()) return false;
     const auto& root = enclosures[root_enc_idx];
-    if (root.meta_hi - root.meta_lo < 6) return false;
+    if (root.meta_hi > wire.size() || root.meta_hi - root.meta_lo < 6) return false;
     const U8 top_p = wire[root.meta_lo + 4];
+    if (top_p > 63) return false;
     const U64 N = root.extent;
     if (N > limit_bytes / sizeof(I64)) return false;
     dense.assign(size_t(N), 0);
@@ -1160,11 +1173,11 @@ struct Forest {
         if (seen_first_sig && sig_sites.empty()) --cur_p;
         seen_first_sig = true;
         if (cur_p < 0) break;
-        const I64 mag = I64(U64(1) << cur_p);
+        const U64 mag = U64(1) << cur_p;
         for (U64 k = ch.data_lo; k < ch.data_hi; ++k) {
           const U64 idx = sites[k];
           if (idx < N) {
-            dense[size_t(idx)] = values[k] ? -mag : mag;
+            dense[size_t(idx)] = I64(values[k] ? -mag : mag);
             sig_sites.push_back(idx);
           }
         }
@@ -1172,12 +1185,13 @@ struct Forest {
         // Refinement bits for already-significant sites at plane (cur_p - 1)!
         --cur_p;
         if (cur_p < 0) break;
-        const I64 mag = I64(U64(1) << cur_p);
+        const U64 mag = U64(1) << cur_p;
         const U64 cnt = std::min<U64>(sig_sites.size(), ch.data_hi - ch.data_lo);
         for (U64 j = 0; j < cnt; ++j) {
           if (values[ch.data_lo + j]) {
             const U64 idx = sig_sites[j];
-            dense[size_t(idx)] += (dense[size_t(idx)] < 0) ? -mag : mag;
+            auto& v = dense[size_t(idx)];
+            v = I64(U64(v) + (v < 0 ? -mag : mag));
           }
         }
       }
@@ -1220,7 +1234,7 @@ struct Forest {
     };
     U64 total = 0;
     std::vector<U32> parts;
-    for (U32 i = root_enc_idx + 1; i < enclosures.size(); ++i) {
+    for (U32 i = root_enc_idx; i < enclosures.size(); ++i) {
       if (!is_desc(i)) break;
       const auto& e = enclosures[i];
       if (!e.complete || !e.intact) return false;
@@ -1287,6 +1301,16 @@ struct Forest {
 // ---------------------------------------------------------------------------
 // 5. Defunctionalized POD Pushdown Transducer (Pure Void-Algebra + Q50)
 // ---------------------------------------------------------------------------
+
+static inline bool is_text_u8_enclosure(const Forest& f, U32 enc_idx) noexcept {
+  if (enc_idx >= f.enclosures.size()) return false;
+  const auto& e = f.enclosures[enc_idx];
+  if (spec_bit_width(e.val_spec) != 8 || spec_is_signed(e.val_spec) || spec_prior_xor(e.val_spec))
+    return false;
+  if (e.meta_hi - e.meta_lo < 4 || e.meta_hi > f.wire.size()) return false;
+  const U8* m = f.wire.data() + e.meta_lo;
+  return (std::memcmp(m, "TEXT", 4) == 0 || std::memcmp(m, "CHAT", 4) == 0);
+}
 
 enum FrameKind : U8 {
   FR_ABSORB    = 0, // post-close or non-magic pass-through
@@ -1382,6 +1406,12 @@ class Transducer {
       out_.spans[bad.span_idx].flags &= U8(~FLAG_INTACT);
     }
     scope_sites_.resize(bad.saved_scope_sites);
+    // A malformed accumulated sign payload must also roll back the parent's active range.
+    if (sp_ > 1 && (bad.mark & BIT_ACCUM)) {
+      Frame& parent = stack_[sp_ - 1];
+      parent.sites_hi = std::min(parent.sites_hi, bad.saved_scope_sites);
+      parent.sites_lo = std::min(parent.sites_lo, parent.sites_hi);
+    }
     const U32 pspan = sp_ > 0 ? stack_[sp_ - 1].span_idx : 0;
     const U32 penc  = sp_ > 0 ? stack_[sp_ - 1].enc_idx  : kNoParent;
     emit_literal(pspan, penc, bad_lo, bad_hi);
@@ -1398,7 +1428,9 @@ class Transducer {
     e.wire_hi  = wire_pos_;
     out_.spans[f.span_idx].wire_hi = wire_pos_;
     out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
-    if (!(f.mark & BIT_ACCUM)) scope_sites_.resize(f.saved_scope_sites);
+    const U64 keep = (f.mark & BIT_ACCUM) && sp_ > 1
+        ? std::max(stack_[sp_ - 1].sites_hi, f.saved_scope_sites) : f.saved_scope_sites;
+    scope_sites_.resize(keep);
     --sp_;
   }
 
@@ -1570,7 +1602,8 @@ class Transducer {
         f.sites_hi = scope_sites_.size();
       }
     } else {
-      // Explicit void support (0 occupied sites): no values follow!
+      // Explicit void shadows all inherited sites for children of this frame.
+      f.sites_lo = f.sites_hi = scope_sites_.size();
       push_span(f.span_idx, f.enc_idx, SPAN_SUPPORT, FLAG_COMPLETE | FLAG_INTACT,
                 cur_sup_lo_, wire_pos_, f.val_spec, f.mark, 0, 0);
       if (f.mark & BIT_LEAF) { finish_enclosure_complete(); return; }
@@ -1615,13 +1648,7 @@ public:
     return stack_[sp_].kind == FR_VALUES ? stack_[sp_].rem : U64(0);
   }
   bool current_enclosure_is_text_u8() const noexcept {
-    const Frame& f = stack_[sp_];
-    if (f.enc_idx == kNoParent) return false;
-    if (spec_bit_width(f.val_spec) != 8 || spec_is_signed(f.val_spec) || spec_prior_xor(f.val_spec))
-      return false;
-    if (f.meta_hi - f.meta_lo < 4 || f.meta_hi > out_.wire.size()) return false;
-    const U8* m = out_.wire.data() + f.meta_lo;
-    return (std::memcmp(m, "TEXT", 4) == 0 || std::memcmp(m, "CHAT", 4) == 0);
+    return is_text_u8_enclosure(out_, current_enc_idx());
   }
   bool last_values_completed(U32 enc_idx) const noexcept {
     if (enc_idx >= out_.enclosures.size()) return false;
@@ -1947,9 +1974,19 @@ static inline std::vector<U8> close_ancestors(
   std::vector<U8> closed(E, 0);
   const size_t n = std::min(E, keep_mask.size());
   for (size_t i = 0; i < n; ++i) closed[i] = keep_mask[i] ? 1 : 0;
+  // An inherited refinement reads the accumulated sites and advances the
+  // bit-plane cursor. Earlier significance and refinement siblings are
+  // prerequisites even though they are not structural parents.
+  std::vector<U8> need_prefix(E, 0);
   for (size_t i = E; i-- > 0;) {
-    const U32 p = f.enclosures[i].parent;
-    if (closed[i] && p != kNoParent && p < i) closed[p] = 1;
+    const auto& e = f.enclosures[i];
+    const U32 p = e.parent;
+    if (p >= i) continue;
+    if ((e.mark & BIT_ACCUM) || ((e.mark & BIT_VALUES) && !(e.mark & BIT_SUPPORT))) {
+      closed[i] |= need_prefix[p];
+      need_prefix[p] = closed[i];
+    }
+    if (closed[i]) closed[p] = 1;
   }
   return closed;
 }
@@ -2578,16 +2615,6 @@ struct Vocab {
   }
 };
 
-static inline bool is_text_u8_enclosure(const Forest& f, U32 enc_idx) noexcept {
-  if (enc_idx >= f.enclosures.size()) return false;
-  const auto& e = f.enclosures[enc_idx];
-  if (spec_bit_width(e.val_spec) != 8 || spec_is_signed(e.val_spec) || spec_prior_xor(e.val_spec))
-    return false;
-  if (e.meta_hi - e.meta_lo < 4 || e.meta_hi > f.wire.size()) return false;
-  const U8* m = f.wire.data() + e.meta_lo;
-  return (std::memcmp(m, "TEXT", 4) == 0 || std::memcmp(m, "CHAT", 4) == 0);
-}
-
 static inline std::vector<U16> encode_ids(const Forest& canonical, const Vocab& vocab) {
   std::vector<U16> ids;
   ids.reserve(canonical.wire.size());
@@ -2711,14 +2738,11 @@ class IDTransducer {
       f.pending = true;
       if (!f.spans.empty()) f.spans[0].flags &= U8(~FLAG_INTACT);
     }
-    const U64 errs = bad_ids_ + bad_compounds_ + noncanonical_spans_;
-    if (errs > 0) {
-      f.lifted_count += errs;
-      if (!f.spans.empty()) f.spans[0].flags &= U8(~FLAG_INTACT);
-      if (bad_ids_ > 0 || bad_compounds_ > 0) {
-        for (auto& e : f.enclosures) e.intact = false;
-      }
-    }
+    f.invalid_ids = bad_ids_;
+    f.misplaced_compounds = bad_compounds_;
+    f.noncanonical_spans = noncanonical_spans_;
+    if ((bad_ids_ || bad_compounds_ || noncanonical_spans_) && !f.spans.empty())
+      f.spans[0].flags &= U8(~FLAG_INTACT);
   }
 
 public:
@@ -2737,6 +2761,7 @@ public:
       w = vocab_->word(id);
     } else {
       ++bad_ids_;
+      tx_.mark_enclosure_noncanonical(tx_.current_enc_idx());
       oor_bytes[0] = U8(id & 0xFFu);
       oor_bytes[1] = U8(id >> 8);
       w = oor_bytes;
@@ -2744,7 +2769,10 @@ public:
 
     maybe_enter_values();
     if (!in_values_) {
-      if (id >= 256) ++bad_compounds_;
+      if (id >= 256 && vocab_ && id < vocab_->size) {
+        ++bad_compounds_;
+        tx_.mark_enclosure_noncanonical(tx_.current_enc_idx());
+      }
       feed_outside_bytes(w);
       return;
     }
@@ -2772,7 +2800,10 @@ public:
     const auto sub = w.subspan(0, take);
     span_raw_bytes_.insert(span_raw_bytes_.end(), sub.begin(), sub.end());
     tx_.feed(sub);
-    if (take < w.size()) ++bad_compounds_;
+    if (take < w.size()) {
+      ++bad_compounds_;
+      tx_.mark_enclosure_noncanonical(active_enc_idx_);
+    }
     if (!tx_.in_values_frame()) {
       audit_completed_span(false, false);
       in_values_ = false;

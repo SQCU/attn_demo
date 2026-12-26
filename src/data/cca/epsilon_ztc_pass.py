@@ -24,11 +24,12 @@ are automatically downward ancestor-closed and satisfy exact Blackwell nesting:
 """
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from .refinement_bridge import RefinementHierarchy
+if TYPE_CHECKING:
+    from ..header import RefinementHierarchy
 
 RMS_MODE_DOCUMENT = "document_coefficient_row_l2_rms_v1"
 RMS_MODE_CAUSAL_WINDOW = "causal_window_rms"
@@ -126,6 +127,7 @@ def compute_critical_epsilon_rows(
     tiny: float = 1e-30,
     rms_mode: str = RMS_MODE_DOCUMENT,
     window_ids=None,
+    node_window_ids=None,
 ) -> tuple[np.ndarray, np.ndarray, float | np.ndarray]:
     """Exact row-level critical epsilon field matching `basis_refinement_graph.critical_epsilon_field`.
 
@@ -145,14 +147,16 @@ def compute_critical_epsilon_rows(
             row_eps = row_norms / denom
         case "causal_window_rms":
             if window_ids is None:
-                wids = np.zeros(rnodes.size, dtype=np.int64)
-            else:
-                wids = _as_i64_1d(window_ids)
+                raise ValueError("causal_window_rms requires explicit arrival identities")
+            wids = _as_i64_1d(window_ids)
             row_norms, row_sigmas = causal_window_rms(row_values, wids, valid_counts=valid_counts)
             denom = np.maximum(row_sigmas, 1e-12)
             row_eps = row_norms / denom
             sigma_out = row_sigmas
-            if n_nodes > 0 and rnodes.size > 0:
+            if node_window_ids is not None:
+                # Source-owned windows include connector nodes with no rows.
+                node_win = _as_i64_1d(node_window_ids)
+            elif n_nodes > 0 and rnodes.size > 0:
                 node_win = np.full(n_nodes, -1, dtype=np.int64)
                 valid_r = (rnodes >= 0) & (rnodes < n_nodes)
                 node_win[rnodes[valid_r]] = wids[valid_r]
@@ -212,7 +216,7 @@ def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, flo
     row_parts: list[np.ndarray] = []
     node_parts: list[np.ndarray] = []
     c = hier.channels
-    for s_idx, (st, _sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
+    for s_idx, (st, _sh) in enumerate(zip(hier.stages, hier.stage_shapes, strict=True)):
         lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
         n_nodes = hi - lo
         rows = st.reshape(-1, c)
@@ -235,7 +239,7 @@ def apply_epsilon_ztc(hier: RefinementHierarchy, epsilon: float) -> EpsilonZTCRe
     keep[:root_end] = True
 
     pruned: list[np.ndarray] = []
-    for s_idx, (st, _sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
+    for s_idx, (st, _sh) in enumerate(zip(hier.stages, hier.stage_shapes, strict=True)):
         lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
         n_nodes = hi - lo
         mask = keep[lo:hi]
@@ -266,7 +270,7 @@ def verify_blackwell_nesting(hier: RefinementHierarchy, eps_coarse: float, eps_f
         raise ValueError("Blackwell nesting requires eps_coarse >= eps_fine")
     direct = apply_epsilon_ztc(hier, eps_coarse)
     fine = apply_epsilon_ztc(hier, eps_fine)
-    for s_direct, s_fine in zip(direct.pruned_stages, fine.pruned_stages):
+    for s_direct, s_fine in zip(direct.pruned_stages, fine.pruned_stages, strict=True):
         nz_d = s_direct != 0
         nz_f = s_fine != 0
         if not bool(np.all(nz_f[nz_d])) or not bool(np.array_equal(s_direct[nz_d], s_fine[nz_d])):

@@ -44,7 +44,7 @@ LN2 = math.log(2.0)
 
 def select_accelerator() -> tuple[str, str]:
     """Report the active vectorized math backend without mislabeling CPU as GPU."""
-    if _mx is not None:
+    if _mx is not None and _mx.default_device() == _mx.gpu:
         return ("mlx", str(_mx.default_device()))
     if _torch is not None:
         if _torch.backends.mps.is_available():
@@ -105,6 +105,8 @@ class FlopLedger(NamedTuple):
     total_fwd_flops: int
     cross_beam_evals: int
     prefill_branch_delta: int
+    extra_cross_score_flops: int
+    total_with_cross_scores: int
 
 
 class StratifiedRLOOResult(NamedTuple):
@@ -136,6 +138,15 @@ class FrozenBetaMIResult(NamedTuple):
 # ---------------------------------------------------------------------------
 
 
+def _beam_weights(rhos, counts=None):
+    rho = np.asarray(rhos, dtype=np.float64).reshape(-1)
+    if not np.isfinite(rho).all() or np.any(rho < 0) or not np.any(rho > 0):
+        raise ValueError("Beam prior must have finite nonnegative weights and positive mass")
+    if counts is not None and np.any((counts == 0) & (rho > 0)):
+        raise ValueError("A stratified estimate requires draws for every positive-mass beam")
+    return rho / rho.sum()
+
+
 def compute_stratified_rloo(
     beam_indices: np.ndarray,
     rhos: np.ndarray,
@@ -159,11 +170,8 @@ def compute_stratified_rloo(
         return StratifiedRLOOResult(empty, empty, empty, np.zeros(n_beams, dtype=np.int64))
     if np.any((b_idx < 0) | (b_idx >= n_beams)):
         raise ValueError("beam_indices out of range [0, len(rhos))")
-    rho_sum = float(np.sum(rho_arr))
-    if not math.isclose(rho_sum, 1.0, rel_tol=1e-9, abs_tol=1e-9):
-        rho_arr = rho_arr / rho_sum
-
     counts = np.bincount(b_idx, minlength=n_beams).astype(np.int64)
+    rho_arr = _beam_weights(rho_arr, counts)
     sums = np.bincount(b_idx, weights=rew, minlength=n_beams).astype(np.float64)
     present = counts > 0
     beam_means = np.zeros(n_beams, dtype=np.float64)
@@ -208,62 +216,47 @@ def stratified_rloo_loss(
 ) -> Any:
     """Exact Q19 stratified Bricken-beam RLOO / clipped-PPO surrogate loss.
 
-    Accepts padded 2D [N, T] or trajectory-summed 1D [N] tensors/arrays in either
-    PyTorch (differentiable autograd on MPS/CUDA/CPU) or NumPy.
-    Always applies stop_gradient to advantages (credit).
+    Accepts [N,T] action log probabilities or [N] sequence sums. Remove
+    unscored positions before arithmetic, including -inf padding and seams.
     """
-    is_torch = _torch is not None and isinstance(logprobs_new, _torch.Tensor)
-    if is_torch:
-        lp = logprobs_new
-        rw = _torch.as_tensor(row_weights, dtype=lp.dtype, device=lp.device)
-        credit = _torch.as_tensor(advantages, dtype=lp.dtype, device=lp.device).detach()
-        if lp.ndim == 2:
-            mask = (
-                _torch.ones_like(lp)
-                if action_mask is None
-                else _torch.as_tensor(action_mask, dtype=lp.dtype, device=lp.device)
-            )
-            if old_logprobs is not None and clip_eps is not None:
-                old_lp = _torch.as_tensor(old_logprobs, dtype=lp.dtype, device=lp.device).detach()
-                ratio = _torch.exp((lp - old_lp) * mask)
-                clipped = _torch.clamp(ratio, 1.0 - clip_eps, 1.0 + clip_eps)
-                adv_2d = credit[:, None]
-                surr = _torch.minimum(ratio * adv_2d, clipped * adv_2d) * mask
-                traj_obj = surr.sum(dim=1)
-            else:
-                traj_obj = (lp * mask).sum(dim=1) * credit
-        else:
-            if old_logprobs is not None and clip_eps is not None:
-                old_lp = _torch.as_tensor(old_logprobs, dtype=lp.dtype, device=lp.device).detach()
-                ratio = _torch.exp(lp - old_lp)
-                clipped = _torch.clamp(ratio, 1.0 - clip_eps, 1.0 + clip_eps)
-                traj_obj = _torch.minimum(ratio * credit, clipped * credit)
-            else:
-                traj_obj = lp * credit
-        return -(rw * traj_obj).sum()
+    lp = logprobs_new
+    if _torch is not None and isinstance(lp, _torch.Tensor):
+        xp = _torch
 
-    lp_np = np.asarray(logprobs_new, dtype=np.float64)
-    rw_np = np.asarray(row_weights, dtype=np.float64)
-    credit_np = np.asarray(advantages, dtype=np.float64)
-    if lp_np.ndim == 2:
-        mask_np = np.ones_like(lp_np) if action_mask is None else np.asarray(action_mask, dtype=np.float64)
-        if old_logprobs is not None and clip_eps is not None:
-            old_np = np.asarray(old_logprobs, dtype=np.float64)
-            ratio = np.exp((lp_np - old_np) * mask_np)
-            clipped = np.clip(ratio, 1.0 - clip_eps, 1.0 + clip_eps)
-            adv_2d = credit_np[:, None]
-            traj_obj = np.sum(np.minimum(ratio * adv_2d, clipped * adv_2d) * mask_np, axis=1)
-        else:
-            traj_obj = np.sum(lp_np * mask_np, axis=1) * credit_np
+        def constant(x):
+            return xp.as_tensor(x, dtype=lp.dtype, device=lp.device).detach()
+    elif _mx is not None and isinstance(lp, _mx.array):
+        xp = _mx
+
+        def constant(x):
+            return xp.stop_gradient(x.astype(lp.dtype) if isinstance(x, xp.array) else xp.array(x, dtype=lp.dtype))
     else:
-        if old_logprobs is not None and clip_eps is not None:
-            old_np = np.asarray(old_logprobs, dtype=np.float64)
-            ratio = np.exp(lp_np - old_np)
-            clipped = np.clip(ratio, 1.0 - clip_eps, 1.0 + clip_eps)
-            traj_obj = np.minimum(ratio * credit_np, clipped * credit_np)
-        else:
-            traj_obj = lp_np * credit_np
-    return float(-np.sum(rw_np * traj_obj))
+        xp = np
+
+        def constant(x):
+            return np.asarray(x, dtype=np.float64)
+
+        lp = constant(lp)
+
+    weights, credit = constant(row_weights).reshape(-1), constant(advantages).reshape(-1)
+    if lp.ndim == 2:
+        weights, credit = weights[:, None], credit[:, None]
+    mask = None if action_mask is None else constant(action_mask) != 0
+    if mask is not None:
+        lp = xp.where(mask, lp, 0.0)
+    if old_logprobs is not None and clip_eps is not None:
+        old = constant(old_logprobs)
+        if mask is not None:
+            old = xp.where(mask, old, 0.0)
+        ratio = xp.exp(lp - old)
+        clipped = xp.clip(ratio, 1.0 - clip_eps, 1.0 + clip_eps)
+        objective = xp.minimum(ratio * credit, clipped * credit)
+        if mask is not None:
+            objective = xp.where(mask, objective, 0.0)
+    else:
+        objective = lp * credit
+    loss = -(weights * objective).sum()
+    return float(loss) if xp is np else loss
 
 
 # ---------------------------------------------------------------------------
@@ -272,9 +265,7 @@ def stratified_rloo_loss(
 
 
 def _logsumexp_np(x: np.ndarray, axis: int = -1) -> np.ndarray:
-    m = np.max(x, axis=axis, keepdims=True)
-    out = m + np.log(np.sum(np.exp(x - m), axis=axis, keepdims=True))
-    return np.squeeze(out, axis=axis)
+    return np.logaddexp.reduce(x, axis=axis)
 
 
 def sequence_mixture_mi(
@@ -304,15 +295,19 @@ def sequence_mixture_mi(
     n, n_beams = lp.shape
     if rho.size != n_beams or b_idx.size != n:
         raise ValueError("shape mismatch between traj_logprobs_matrix, rhos, and focal_beam_indices")
-    rho = rho / np.sum(rho)
+    if np.any((b_idx < 0) | (b_idx >= n_beams)):
+        raise ValueError("Focal beam outside trajectory matrix")
+    counts = np.bincount(b_idx, minlength=n_beams)
+    rho = _beam_weights(rho, counts)
     log_rho = np.where(rho > 0.0, np.log(np.maximum(rho, 1e-300)), -np.inf)
 
     # Sequence-level mixture log m(y_i) = logsumexp_{b'}(ln rho_{b'} + ln q_{b'}(y_i))
     log_mix = _logsumexp_np(lp + log_rho[None, :], axis=1)
     focal_lp = lp[np.arange(n), b_idx]
+    if not np.isfinite(focal_lp).all() or not np.isfinite(log_mix).all():
+        raise ValueError("Recorded action outside the generating policy or mixture support")
     rewards_bits = (focal_lp - log_mix) / LN2
 
-    counts = np.bincount(b_idx, minlength=n_beams).astype(np.int64)
     beam_kl = np.zeros(n_beams, dtype=np.float64)
     for b in range(n_beams):
         if counts[b] > 0:
@@ -338,17 +333,18 @@ def exact_discrete_mi_and_beta_grad(
 ) -> FrozenBetaMIResult:
     """Exact discrete enumeration of I(B; Y), d_beta I, and d_alpha I for 1-action beams."""
     z = np.asarray(logits_per_beam, dtype=np.float64)  # [B, A]
-    rho = np.asarray(rhos, dtype=np.float64).reshape(-1)
-    rho = rho / np.sum(rho)
+    rho = _beam_weights(rhos)
     bz = float(beta) * z
     log_z = _logsumexp_np(bz, axis=1)
     log_q = bz - log_z[:, None]
     q = np.exp(log_q)
 
     # Mixture m(a) = sum_b rho_b q_b(a)
-    log_rho = np.log(np.maximum(rho, 1e-300))
+    log_rho = np.where(rho > 0, np.log(np.maximum(rho, 1e-300)), -np.inf)
     log_m = _logsumexp_np(log_q + log_rho[:, None], axis=0)  # [A]
-    r_bits = (log_q - log_m[None, :]) / LN2  # [B, A]
+    active = (q > 0) & (rho[:, None] > 0)
+    r_bits = np.subtract(log_q, log_m[None, :], out=np.zeros_like(q), where=active) / LN2
+    z = np.where(active, z, 0.0)
 
     beam_kl = np.sum(q * r_bits, axis=1)
     mi_bits = float(np.sum(rho * beam_kl))
@@ -380,13 +376,37 @@ def mc_frozen_beta_mi_grad(
     Uses PyTorch MPS/CUDA or MLX GPU when available; falls back to vectorized NumPy.
     """
     z_np = np.asarray(logits_per_beam, dtype=np.float64)  # [B, A]
-    rho_np = np.asarray(rhos, dtype=np.float64).reshape(-1)
-    rho_np = rho_np / np.sum(rho_np)
+    rho_np = _beam_weights(rhos)
     n_beams, n_actions = z_np.shape
     per_beam = max(1, n_samples // n_beams)
     total_n = per_beam * n_beams
 
     backend, device = select_accelerator()
+    if backend == "mlx" and _mx is not None:
+        z = _mx.array(z_np.astype(np.float32))
+        rho = _mx.array(rho_np.astype(np.float32))
+        scaled = float(beta) * z
+        log_q = scaled - _mx.logsumexp(scaled, axis=-1, keepdims=True)
+        q = _mx.exp(log_q)
+        log_m = _mx.logsumexp(log_q + _mx.log(rho)[:, None], axis=0)
+        r = _mx.where(rho[:, None] > 0, (log_q - log_m) / LN2, 0.0)
+        z = _mx.where(q > 0, z, 0.0)
+        score = z - _mx.sum(q * z, axis=1, keepdims=True)
+        # Bound the Gumbel working set for large action spaces.
+        chunk = max(1, (1 << 22) // (n_beams * n_actions))
+        acc = _mx.zeros((2, n_beams))
+        key = _mx.random.key(seed)
+        for start in range(0, per_beam, chunk):
+            key, draw_key = _mx.random.split(key)
+            draws = _mx.random.categorical(log_q, num_samples=min(per_beam - start, chunk), key=draw_key)
+            credit = _mx.take_along_axis(r, draws, axis=1)
+            slope = credit * _mx.take_along_axis(score, draws, axis=1)
+            acc = acc + _mx.stack([credit.sum(axis=1), slope.sum(axis=1)])
+            _mx.eval(acc)
+        kl, derivative = np.asarray(acc.tolist(), dtype=np.float64) / per_beam
+        mi = float(rho_np @ kl)
+        return FrozenBetaMIResult(mi, float(rho_np @ derivative), rho_np * (kl - mi), backend, device, total_n)
+
     if backend == "torch" and _torch is not None and device in ("mps", "cuda"):
         # Compute in float32 on GPU (MPS does not support float64), accumulate reductions in float64 on host.
         gen = _torch.Generator(device=device)
@@ -397,6 +417,7 @@ def mc_frozen_beta_mi_grad(
         q = _torch.exp(log_q)
         log_m = _torch.logsumexp(log_q + _torch.log(rho_t)[:, None], dim=0)  # [A]
         r_bits = (log_q - log_m[None, :]) / LN2  # [B, A]
+        z_t = _torch.where(q > 0, z_t, 0.0)
         ez = (q * z_t).sum(dim=-1, keepdim=True)
         s_beta_tbl = z_t - ez  # [B, A]
 
@@ -426,6 +447,7 @@ def mc_frozen_beta_mi_grad(
     q = np.exp(log_q)
     log_m = _logsumexp_np(log_q + np.log(np.maximum(rho_np, 1e-300))[:, None], axis=0)
     r_bits = (log_q - log_m[None, :]) / LN2
+    z_np = np.where(q > 0, z_np, 0.0)
     s_beta_tbl = z_np - np.sum(q * z_np, axis=1, keepdims=True)
 
     cdf = np.cumsum(q, axis=1)
@@ -633,30 +655,34 @@ def compute_forward_flops_ledger(
     if len(p_lens) != len(k_lens):
         raise ValueError("prompt_lens and decision_lens must have equal length")
     n_seq = len(p_lens)
-    total_lens = np.array([p + k for p, k in zip(p_lens, k_lens)], dtype=np.float64)
+    # The prefill predicts the first draw. The last sampled action needs
+    # no further decoder forward, even though it earns a log probability.
+    total_decisions = sum(k_lens)
+    tails = [max(0, k - 1) for k in k_lens]
+    total_lens = np.array([p + t for p, t in zip(p_lens, tails, strict=True)], dtype=np.float64)
+    scored_rows = total_decisions
 
     if branch_group_ids is None:
         # No KV-cache prefix sharing: charge every sequence full prompt + decisions
         total_prefill = sum(p_lens)
-        total_decisions = sum(k_lens)
-        total_positions = total_prefill + total_decisions
-        sum_attn = sum(attention_pairs_windowed(p + k, window) for p, k in zip(p_lens, k_lens))
+        total_positions = total_prefill + sum(tails)
+        sum_attn = sum(attention_pairs_windowed(p + k, window) for p, k in zip(p_lens, tails, strict=True))
     else:
         b_ids = [int(x) for x in branch_group_ids]
         if len(b_ids) != n_seq:
             raise ValueError("branch_group_ids must match sequence count")
         trunk = int(shared_trunk_len)
         seen_branches: dict[int, int] = {}
-        for b, p in zip(b_ids, p_lens):
+        for b, p in zip(b_ids, p_lens, strict=True):
             if p < trunk:
                 raise ValueError(f"prompt_len {p} < shared_trunk_len {trunk}")
-            seen_branches[b] = max(seen_branches.get(b, trunk), p)
+            if seen_branches.setdefault(b, p) != p:
+                raise ValueError("One shared branch must have one fixed prompt length")
 
         # Charge shared trunk once + distinct branch suffixes once + each decision tail incrementally
         branch_suffix_pos = sum(p - trunk for p in seen_branches.values())
         total_prefill = trunk + branch_suffix_pos
-        total_decisions = sum(k_lens)
-        total_positions = total_prefill + total_decisions
+        total_positions = total_prefill + sum(tails)
 
         trunk_attn = attention_pairs_windowed(trunk, window)
         branch_attn = sum(
@@ -664,15 +690,31 @@ def compute_forward_flops_ledger(
         )
         tail_attn = sum(
             attention_pairs_windowed(p + k, window) - attention_pairs_windowed(p, window)
-            for p, k in zip(p_lens, k_lens)
+            for p, k in zip(p_lens, tails, strict=True)
         )
         sum_attn = trunk_attn + branch_attn + tail_attn
+        # Reusing the final prefill logits saves one head call per duplicate branch.
+        active = [b for b, k in zip(b_ids, k_lens, strict=True) if k]
+        scored_rows -= len(active) - len(set(active))
 
-    scored_rows = total_decisions
     linear_flops = 2 * int(active_non_head_params) * total_positions
     attention_flops = 4 * int(n_layers) * int(d_model) * sum_attn
     head_flops = 2 * int(d_model) * int(vocab_size) * scored_rows
     total_fwd = linear_flops + attention_flops + head_flops
+
+    # Generation already supplies the focal scores. Charge additional
+    # full-sequence sibling evaluations separately from actor-only parity.
+    extra = 0
+    if cross_beam_evals > n_seq:
+        if branch_group_ids is None or cross_beam_evals != n_seq * len(seen_branches):
+            raise ValueError("Cross-scoring requires the full draw-by-branch layout")
+        for own, k, tail in zip(b_ids, k_lens, tails, strict=True):
+            for other, p in seen_branches.items():
+                if other == own or not k:
+                    continue
+                extra += 2 * active_non_head_params * (p + tail)
+                extra += 4 * n_layers * d_model * attention_pairs_windowed(p + tail, window)
+                extra += 2 * d_model * vocab_size * k
 
     delta_prefill = (
         0 if control_prefill_positions is None else total_prefill - int(control_prefill_positions)
@@ -693,6 +735,8 @@ def compute_forward_flops_ledger(
         total_fwd_flops=total_fwd,
         cross_beam_evals=int(cross_beam_evals if cross_beam_evals > 0 else n_seq),
         prefill_branch_delta=delta_prefill,
+        extra_cross_score_flops=extra,
+        total_with_cross_scores=total_fwd + extra,
     )
 
 
@@ -712,7 +756,7 @@ def run_calibration_suite(
     rhos = np.array([0.5, 0.5], dtype=np.float64)
     h2_quarter = -(0.25 * math.log2(0.25) + 0.75 * math.log2(0.75))
     exact_mi_ref = 1.0 - h2_quarter  # 0.1887218755408671 bits
-    exact_dbeta_ref = (3.0 * (ln3 ** 2)) / (16.0 * LN2)  # 0.3278349956793026 bits
+    exact_dbeta_ref = (3.0 * (ln3 ** 2)) / (16.0 * LN2)  # 0.3264861151 bits
 
     analytic = exact_discrete_mi_and_beta_grad(logits, rhos, beta=1.0)
     eps = 1e-6
@@ -723,7 +767,7 @@ def run_calibration_suite(
     mc = mc_frozen_beta_mi_grad(logits, rhos, beta=1.0, n_samples=mc_samples, seed=seed)
 
     # Stop-gradient cancellation check: autodiff of exact I(theta) == E[sg(r_B) grad ln q_B]
-    stopgrad_max_err = 0.0
+    stopgrad_max_err = None
     if _torch is not None:
         z_t = _torch.tensor(logits, dtype=_torch.float64, requires_grad=True)
         rho_t = _torch.tensor(rhos, dtype=_torch.float64)
@@ -752,7 +796,7 @@ def run_calibration_suite(
         and float(np.max(np.abs(analytic.d_alpha_bits))) < 1e-12
         and abs(mc.mi_bits - exact_mi_ref) <= 0.004
         and abs(mc.d_beta_mi_bits - exact_dbeta_ref) <= 0.008
-        and stopgrad_max_err < 1e-12
+        and (stopgrad_max_err is None or stopgrad_max_err < 1e-12)
         and abs(seq_res.mi_bits - 1.0) < 1e-12
         and abs(naive_per_token_mi - 2.0) < 1e-12
     )
@@ -860,7 +904,7 @@ def run_calibration_suite(
 
     all_passed = anchor1_pass and anchor2_pass and q28.passed and anchor4_pass and rloo_ok and dissoc_ok
     return {
-        "all_passed": all_passed,
+        "all_passed": None if all_passed and stopgrad_max_err is None else all_passed,
         "accelerator": {"backend": mc.backend, "device": mc.device},
         "binary_3_4_anchor": {
             "exact_mi_ref_bits": exact_mi_ref,
@@ -871,6 +915,7 @@ def run_calibration_suite(
             "finite_diff_dbeta_bits": fd_dbeta,
             "mc_dbeta_bits": mc.d_beta_mi_bits,
             "d_alpha_bits": analytic.d_alpha_bits.tolist(),
+            "stopgrad_autodiff_ran": stopgrad_max_err is not None,
             "stopgrad_autodiff_max_err": stopgrad_max_err,
             "sequence_mixture_2step_bits": seq_res.mi_bits,
             "naive_per_token_mixture_2step_bits": naive_per_token_mi,
@@ -923,13 +968,15 @@ def _main() -> None:
         f"all_passed={receipt['all_passed']}\n"
         f"  Binary(3/4,1/4): I={a1['analytic_mi_bits']:.6f} (MC {a1['mc_mi_bits']:.6f}) bits | "
         f"d_beta I={a1['analytic_dbeta_bits']:.6f} (MC {a1['mc_dbeta_bits']:.6f}, FD {a1['finite_diff_dbeta_bits']:.6f}) bits | "
-        f"sg_err={a1['stopgrad_autodiff_max_err']:.2e}\n"
+        f"sg_err={a1['stopgrad_autodiff_max_err']}\n"
         f"  XOR relabeling:  physical I={a2['physical_mi_bits']:.6f} bits vs raw-ID I={a2['raw_local_id_mi_bits']:.6f} bits\n"
         f"  Q28 replay:      max|r-1|={q28['max_ratio_err']:.2e} (can={q28['canonical_max_err']:.2e}, ali={q28['alias_max_err']:.2e}) | "
         f"seam_straddles={q28['seam_straddle_count']} | 6x inversion={q28['inversion_factor']:.2f}x\n"
         f"  Q19 FLOP ledger: prefill_delta(4x2 vs 1x8)=+{fl['prefill_branch_delta_4x2_vs_1x8']:,} pos | "
         f"quad_var_attn_delta=+{fl['quadratic_variance_attn_delta']:,}"
     )
+    if receipt["all_passed"] is None:
+        raise SystemExit(2)
     if not receipt["all_passed"]:
         raise SystemExit(1)
 

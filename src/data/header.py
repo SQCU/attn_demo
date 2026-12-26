@@ -22,6 +22,29 @@ class EngramKeys(NamedTuple):
     buckets_24head: bytes
 
 
+_BRIDGE_EXPORTS = (
+    "FieldGeometry",
+    "lower_field_to_cca2",
+    "restore_field_from_cca2",
+    "lower_product_refinement_to_cca2",
+    "restore_product_refinement_from_cca2",
+    "RefinementHierarchy",
+    "dyadic_analyze_hierarchy",
+    "dyadic_synthesize_hierarchy",
+    "lower_chirplet_description_to_cca2",
+    "restore_chirplet_description_from_cca2",
+)
+
+_ZTC_EXPORTS = (
+    "RMS_MODE_CAUSAL_WINDOW",
+    "causal_window_rms",
+    "verify_blackwell_nesting",
+    "verify_blackwell_nesting_rows",
+    "apply_epsilon_ztc",
+    "compute_critical_epsilon_rows",
+    "document_row_l2_rms",
+)
+
 _PUBLIC_CCA = (
     "IdsWithScopes",
     "EngramKeys",
@@ -45,14 +68,8 @@ _PUBLIC_CCA = (
     "engram_extract_keys",
     "land_mark",
     "land_unmark",
-    "FieldGeometry",
-    "lower_field_to_cca2",
-    "restore_field_from_cca2",
-    "lower_product_refinement_to_cca2",
-    "restore_product_refinement_from_cca2",
-    "apply_epsilon_ztc",
-    "compute_critical_epsilon_rows",
-    "document_row_l2_rms",
+    *_BRIDGE_EXPORTS,
+    *_ZTC_EXPORTS,
 )
 
 
@@ -65,9 +82,13 @@ def tokenize(data, kind_tag=0x45545942, prior_bytes=None):
     return _native().cca_tokenize_bytes(data, kind_tag, prior_bytes)
 
 
-def tokenize_stages(kind_tag, meta, stages, nest_chain=False):
-    """Encode causal int64 stages as ordered sibling BIT_LEAF CCA3 void-algebra enclosures."""
-    return _native().cca_tokenize_stages(kind_tag, meta, stages, bool(nest_chain))
+def tokenize_stages(kind_tag, meta, stages, nest_chain=False, *, progressive_bitplanes=False,
+                    min_plane=0):
+    """Encode sibling stages, optionally as independent progressive bit-plane enclosures."""
+    return _native().cca_tokenize_stages(
+        kind_tag, meta, stages, bool(nest_chain), bool(progressive_bitplanes),
+        int(min_plane),
+    )
 
 
 def tokenize_bitplanes(kind_tag, meta, dense, min_plane=0):
@@ -76,7 +97,7 @@ def tokenize_bitplanes(kind_tag, meta, dense, min_plane=0):
 
 
 def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, min_plane=0, close_stream=True):
-    """Encode multi-arrival nested CCA3 stream with 0-byte pervasion of shared metadata."""
+    """Encode a shared root, one enclosure per arrival, and one child per stage."""
     return _native().cca_encode_stream(
         kind_tag, shared_meta, arrivals, bool(progressive_bitplanes), int(min_plane), bool(close_stream)
     )
@@ -98,7 +119,7 @@ def detokenize_outer_bytes(wire, limit=64 << 20):
 
 
 def close_ancestors(forest, keep_mask):
-    """Compute downward ancestor closure C = down(keep_mask) over Forest::enclosures."""
+    """Close over enclosure ancestors and inherited bit-plane prerequisites."""
     return _native().cca_close_ancestors(forest, [int(bool(x)) for x in keep_mask])
 
 
@@ -176,15 +197,12 @@ def land_unmark(data):
 def __getattr__(name):
     if name.startswith("_") and name != "__all__":
         raise AttributeError(name)
-    if name in (
-        "FieldGeometry", "lower_field_to_cca2", "restore_field_from_cca2",
-        "lower_product_refinement_to_cca2", "restore_product_refinement_from_cca2",
-    ):
+    if name in _BRIDGE_EXPORTS:
         from .cca import refinement_bridge as bridge
         val = getattr(bridge, name)
         globals()[name] = val
         return val
-    if name in ("apply_epsilon_ztc", "compute_critical_epsilon_rows", "document_row_l2_rms"):
+    if name in _ZTC_EXPORTS:
         from .cca import epsilon_ztc_pass as ztc
         val = getattr(ztc, name)
         globals()[name] = val

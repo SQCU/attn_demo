@@ -11,15 +11,11 @@ from __future__ import annotations
 import argparse
 import ctypes
 import importlib
-import io
 import json
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
-
-import numpy as np
-from PIL import Image
 
 from src.data.cca.loader import DataCatalog, OctetRecord
 from src.data.header import beam, close_ancestors, detokenize, tokenize_spans
@@ -58,7 +54,7 @@ def strip_via_upstream(data: bytes, mime: str, ir_stripper: UpstreamIRStripper |
         return "llvm-bc", list(llvm_mod.strip_llvm_bitcode(data))
     if ir_stripper is not None and (data[:2] == b"\xff\xd8" or data[:8] == b"\x89PNG\r\n\x1a\n"):
         return ("jpeg" if data[:2] == b"\xff\xd8" else "png"), ir_stripper.strip_buffer(data)
-    if mime.startswith(("video/", "audio/")) and mime != "audio/x-raw-f32le":
+    if mime.startswith(("video/", "audio/")) and not mime.startswith(("video/x-raw", "audio/x-raw")):
         med = importlib.import_module("_cca_media")
         return mime.split("/", 1)[1], list(med.demux_packet_spans(data))
     return "raw", ([(0, len(data), 0xFFFF, 0x20574152)] if data else [])
@@ -71,7 +67,7 @@ class BeamNamespace:
         self.catalog = catalog
         self.ir_stripper = ir_stripper
         self._items: dict[str, OctetRecord] = {
-            r.item_id: r for r in catalog.records if r.mime != "audio/x-raw-f32le"
+            r.item_id: r for r in catalog.records
         }
         self._cache: dict[str, tuple[str, bytes, list[tuple[int, int, int, int]], bytes, object]] = {}
 
@@ -88,10 +84,21 @@ class BeamNamespace:
             self._cache[iid] = (fmt, raw, spans, wire, detokenize(wire))
         return self._cache[iid]
 
+    @staticmethod
+    def _span_mask(spans, selected):
+        # A muxed packet can depend on an earlier, already closed source span.
+        # Close those edges before mapping span i to native enclosure i + 1.
+        mask = [1, *selected]
+        for i in range(len(spans) - 1, -1, -1):
+            parent = spans[i][2]
+            if mask[i + 1] and parent != 0xFFFF and 0 <= parent < i:
+                mask[parent + 1] = 1
+        return mask
+
     def _beams(self, fmt: str, spans: list[tuple[int, int, int, int]]) -> dict[str, tuple[str, list[int]]]:
         n = len(spans)
         if n <= 1:
-            return {"full": ("full lossless", [1] * n)}
+            return {"full": ("full lossless", self._span_mask(spans, [1] * n))}
         out: dict[str, tuple[str, list[int]]] = {
             "header_only": ("root/header closure only", [1 if i == 0 else 0 for i in range(n)]),
         }
@@ -102,11 +109,12 @@ class BeamNamespace:
         out["prefix_25"] = ("first 25% causal closures", [1 if i < max(1, n // 4) else 0 for i in range(n)])
         out["prefix_50"] = ("first 50% causal closures", [1 if i < max(1, n // 2) else 0 for i in range(n)])
         out["full"] = ("full lossless", [1] * n)
-        return out
+        # CCA3 enclosure zero is the container. Public span IDs stay zero-based.
+        return {name: (label, self._span_mask(spans, mask)) for name, (label, mask) in out.items()}
 
     def read(self, raw_path: str) -> OctetResponse:
         parsed = urllib.parse.urlsplit(raw_path)
-        path = urllib.parse.unquote(parsed.path)
+        path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
         if path in ("", "/", "/index.html"):
             return OctetResponse(_UI.encode(), "text/html; charset=utf-8")
@@ -114,42 +122,41 @@ class BeamNamespace:
             items = [{"item_id": k, "source": r.source, "name": r.name, "mime": r.mime, "byte_length": r.byte_length}
                      for k, r in self._items.items()]
             return OctetResponse(json.dumps({"title": self.catalog.title, "items": items}).encode(), "application/json")
-        parts = [p for p in path.split("/") if p]
+        parts = [urllib.parse.unquote(p) for p in path.split("/") if p]
         if len(parts) < 3 or parts[0] != "items" or parts[1] not in self._items:
             return OctetResponse(b"not found\n", "text/plain", 404)
         iid = parts[1]
         fmt, raw, spans, wire, forest = self._load(iid)
-        beams = self._beams(fmt, spans)
+        if parts[2:4] == ["beam", "custom"]:
+            ks = {int(x) for x in qs.get("keep", [""])[0].split(",") if x.strip().isdigit()}
+            beams = {"custom": ("custom", self._span_mask(spans, (i in ks for i in range(len(spans)))))}
+        else:
+            beams = self._beams(fmt, spans)
         match parts[2:]:
             case ["info.json"]:
                 bmeta = []
                 for name, (lbl, mask) in beams.items():
                     wb = beam(forest, mask)
                     c = list(close_ancestors(forest, mask))
-                    bmeta.append({"name": name, "label": lbl, "kept": sum(c), "total": len(spans),
+                    bmeta.append({"name": name, "label": lbl, "kept": sum(c[1:]), "total": len(spans),
                                   "wire_bytes": len(wb), "pct": round(100.0 * len(wb) / len(wire), 2)})
                 return OctetResponse(json.dumps({"item_id": iid, "name": self._items[iid].name, "format": fmt,
                                                  "raw_bytes": len(raw), "wire_bytes": len(wire),
                                                  "spans": len(spans), "beams": bmeta}).encode(), "application/json")
             case ["raw"]: return OctetResponse(raw, self._items[iid].mime)
             case ["wire"]: return OctetResponse(wire, "application/octet-stream")
-            case ["beam", "custom", target]:
-                ks = {int(x) for x in qs.get("keep", [""])[0].split(",") if x.strip().isdigit()}
-                wb = beam(forest, [1 if i in ks else 0 for i in range(len(spans))])
-                return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0),
-                                     "application/octet-stream" if target == "wire" else self._items[iid].mime)
             case ["beam", policy, target] if policy in beams:
                 wb = beam(forest, beams[policy][1])
-                return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0),
+                return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0, limit=len(raw)),
                                      "application/octet-stream" if target == "wire" else self._items[iid].mime)
         return OctetResponse(b"not found\n", "text/plain", 404)
 
 
-_UI = """<!DOCTYPE html><meta charset="utf-8"><title>CCA1 Plan-9 Namespace</title>
+_UI = """<!DOCTYPE html><meta charset="utf-8"><title>CCA3 Plan-9 Namespace</title>
 <style>body{margin:0;background:#0d1015;color:#e6ecf5;font:13px/1.45 system-ui;display:grid;grid-template-columns:260px 1fr;min-height:100vh}
 aside{border-right:1px solid #253042;padding:12px;overflow:auto}main{padding:16px}button{display:block;width:100%;text-align:left;background:#141922;color:#e6ecf5;border:1px solid #253042;border-radius:4px;padding:6px;margin:4px 0;cursor:pointer}
 .tabs button{display:inline-block;width:auto;margin:3px}pre{background:#090c11;padding:10px;border-radius:6px;overflow:auto;max-height:70vh}</style>
-<aside><strong id="t">CCA1</strong><div id="l"></div></aside><main><h3 id="h">Select item</h3><div class="tabs" id="b"></div><pre id="p"></pre></main>
+<aside><strong id="t">CCA3</strong><div id="l"></div></aside><main><h3 id="h">Select item</h3><div class="tabs" id="b"></div><pre id="p"></pre></main>
 <script>
 fetch('/catalog.json').then(r=>r.json()).then(c=>{t.textContent=c.title;c.items.forEach(it=>{
   const bt=document.createElement('button');bt.textContent=`${it.name} (${it.source})`;

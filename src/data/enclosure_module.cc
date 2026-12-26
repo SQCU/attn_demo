@@ -3,6 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -16,11 +17,25 @@ using Unlock = py::gil_scoped_release;
 namespace {
 template <class T>
 std::span<const T> view(const py::buffer_info& b) {
-  if (b.ndim != 1 || b.itemsize != sizeof(T) ||
+  if (b.ndim != 1 || b.itemsize != sizeof(T) || (sizeof(T) > 1 && !b.item_type_is_equivalent_to<T>()) ||
       (b.size && b.strides[0] != sizeof(T)))
     throw std::invalid_argument("expected a contiguous 1D buffer");
   return {static_cast<const T*>(b.ptr), size_t(b.size)};
 }
+
+struct StageViews {
+  std::vector<py::buffer_info> infos;
+  std::vector<std::span<const int64_t>> stages;
+
+  explicit StageViews(const std::vector<py::buffer>& buffers) {
+    infos.reserve(buffers.size());
+    stages.reserve(buffers.size());
+    for (const auto& buffer : buffers) {
+      infos.push_back(buffer.request());
+      stages.push_back(view<int64_t>(infos.back()));
+    }
+  }
+};
 
 py::bytes to_bytes(const std::vector<uint8_t>& v) {
   return py::bytes(reinterpret_cast<const char*>(v.data()), v.size());
@@ -40,11 +55,7 @@ py::bytes to_u64_bytes(const std::vector<uint64_t>& v) {
 
 std::span<const uint16_t> view_u16_any(const py::buffer_info& b) {
   if (b.ndim != 1) throw std::invalid_argument("expected a contiguous 1D buffer");
-  if (b.itemsize == sizeof(uint16_t)) {
-    if (b.size && b.strides[0] != sizeof(uint16_t))
-      throw std::invalid_argument("expected a contiguous 1D uint16 buffer");
-    return {static_cast<const uint16_t*>(b.ptr), size_t(b.size)};
-  }
+  if (b.itemsize == sizeof(uint16_t)) return view<uint16_t>(b);
   if (b.itemsize == 1) {
     if (b.size && b.strides[0] != 1)
       throw std::invalid_argument("expected a contiguous 1D byte buffer");
@@ -104,6 +115,10 @@ PYBIND11_MODULE(_enclosure, m) {
       .def_readonly("sites", &cca::Forest::sites)
       .def_readonly("values", &cca::Forest::values)
       .def_readonly("lifted_count", &cca::Forest::lifted_count)
+      .def_readonly("invalid_ids", &cca::Forest::invalid_ids)
+      .def_readonly("misplaced_compounds", &cca::Forest::misplaced_compounds)
+      .def_readonly("noncanonical_spans", &cca::Forest::noncanonical_spans)
+      .def("is_text_u8_enclosure", &cca::is_text_u8_enclosure)
       .def_readonly("closed", &cca::Forest::closed)
       .def_readonly("pending", &cca::Forest::pending)
       .def_readonly("pending_kind", &cca::Forest::pending_kind)
@@ -131,7 +146,7 @@ PYBIND11_MODULE(_enclosure, m) {
         {
           Unlock unlock;
           ok = f.restore_bytes(root_enc_idx, out, prior, limit);
-          if (!ok) out = f.outer_bytes(limit);
+          if (!ok) out.clear();
         }
         return to_bytes(out);
       }, py::arg("root_enc_idx") = 0, py::arg("prior") = py::none(),
@@ -211,6 +226,13 @@ PYBIND11_MODULE(_enclosure, m) {
         Unlock unlock;
         w.write_bytes(data, meta, prior);
       }, py::arg("data"), py::arg("meta") = py::bytes(""), py::arg("prior_bytes") = py::none())
+      .def("write_stages", [](cca::StreamWriter& w, uint32_t kind_tag,
+                              const std::vector<py::buffer>& buffers, bool progressive, uint8_t min_plane) {
+        StageViews views(buffers);
+        Unlock unlock;
+        w.write_stages(kind_tag, views.stages, progressive, min_plane);
+      }, py::arg("kind_tag"), py::arg("stages"), py::arg("progressive_bitplanes") = false,
+         py::arg("min_plane") = 0)
       .def("write_dense_i64", [](cca::StreamWriter& w, py::buffer data_buf, bool is_signed,
                                  uint8_t bit_width, py::bytes meta_bytes) {
         auto db = data_buf.request();
@@ -229,6 +251,10 @@ PYBIND11_MODULE(_enclosure, m) {
         auto vb = vals_buf.request();
         auto sites = view<uint64_t>(sb);
         auto vals  = view<int64_t>(vb);
+        if (sites.size() != vals.size() || extent > cca::kMaxExtent ||
+            (!sites.empty() && sites.back() >= extent) ||
+            std::adjacent_find(sites.begin(), sites.end(), std::greater_equal<uint64_t>()) != sites.end())
+          throw std::invalid_argument("sparse sites must be increasing, in range and aligned with values");
         std::string ms = meta_bytes;
         std::span<const uint8_t> meta(reinterpret_cast<const uint8_t*>(ms.data()), ms.size());
         Unlock unlock;
@@ -258,7 +284,8 @@ PYBIND11_MODULE(_enclosure, m) {
            py::call_guard<Unlock>())
       .def_property_readonly("current_scope_u16", &cca::IDTransducer::current_scope_u16)
       .def_property_readonly("tokens_pushed", &cca::IDTransducer::tokens_pushed)
-      .def_property_readonly("handoff_count", &cca::IDTransducer::handoff_count);
+      .def_property_readonly("handoff_count", &cca::IDTransducer::handoff_count)
+      .def_property_readonly("handoff_positions", &cca::IDTransducer::handoff_positions);
 
   py::class_<cca::EngramCursor>(m, "CCAEngramCursor")
       .def(py::init<>())
@@ -307,21 +334,16 @@ PYBIND11_MODULE(_enclosure, m) {
      py::arg("prior_bytes") = py::none());
 
   m.def("cca_tokenize_stages", [](uint32_t kind_tag, py::buffer meta_buf,
-                                  const std::vector<py::buffer>& stage_bufs, bool nest_chain) {
+                                  const std::vector<py::buffer>& stage_bufs, bool nest_chain,
+                                  bool progressive, uint8_t min_plane) {
     auto mb = meta_buf.request();
     auto meta = view<uint8_t>(mb);
-    std::vector<py::buffer_info> infos;
-    infos.reserve(stage_bufs.size());
-    std::vector<std::span<const int64_t>> stages;
-    stages.reserve(stage_bufs.size());
-    for (const auto& sb : stage_bufs) {
-      infos.push_back(sb.request());
-      stages.push_back(view<int64_t>(infos.back()));
-    }
+    StageViews views(stage_bufs);
     std::vector<uint8_t> out;
-    { Unlock unlock; out = cca::encode_stages(kind_tag, meta, stages, nest_chain); }
+    { Unlock unlock; out = cca::encode_stages(kind_tag, meta, views.stages, nest_chain, progressive, min_plane); }
     return to_bytes(out);
-  }, py::arg("kind_tag"), py::arg("meta"), py::arg("stages"), py::arg("nest_chain") = false);
+  }, py::arg("kind_tag"), py::arg("meta"), py::arg("stages"), py::arg("nest_chain") = false,
+     py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0);
 
   m.def("cca_tokenize_bitplanes", [](uint32_t kind_tag, py::buffer meta_buf,
                                      py::buffer dense_buf, uint8_t min_plane) {
@@ -340,84 +362,21 @@ PYBIND11_MODULE(_enclosure, m) {
                                 const std::vector<std::vector<py::buffer>>& arrivals,
                                 bool progressive_bitplanes, uint8_t min_plane, bool close_stream) {
     std::string sm = shared_meta;
-    std::vector<std::vector<py::buffer_info>> infos(arrivals.size());
-    std::vector<std::vector<std::span<const int64_t>>> spans(arrivals.size());
-    for (size_t i = 0; i < arrivals.size(); ++i) {
-      infos[i].reserve(arrivals[i].size());
-      spans[i].reserve(arrivals[i].size());
-      for (const auto& b : arrivals[i]) {
-        infos[i].push_back(b.request());
-        spans[i].push_back(view<int64_t>(infos[i].back()));
-      }
-    }
-    std::vector<uint8_t> wire(cca::kMagic, cca::kMagic + 4);
-    {
+    std::vector<uint8_t> root_meta(4 + sm.size());
+    cca::store_le32(root_meta.data(), kind_tag);
+    if (!sm.empty()) std::memcpy(root_meta.data() + 4, sm.data(), sm.size());
+    cca::StreamWriter writer;
+    writer.begin_enclosure(0, false, 0xFE, false, root_meta);
+    for (const auto& arrival : arrivals) {
+      StageViews views(arrival);
       Unlock unlock;
-      std::vector<uint8_t> root_meta(4 + sm.size());
-      cca::store_le32(root_meta.data(), kind_tag);
-      if (!sm.empty()) std::memcpy(root_meta.data() + 4, sm.data(), sm.size());
-
-      if (progressive_bitplanes) {
-        // Outer scope declares 1-bit unsigned + shared meta ONCE via Bricken Pervasion!
-        const uint8_t root_spec = cca::make_val_spec(1, false);
-        wire.push_back(cca::BIT_SPEC | cca::BIT_META);
-        wire.push_back(root_spec);
-        cca::append_varint(root_meta.size(), wire);
-        wire.insert(wire.end(), root_meta.begin(), root_meta.end());
-        for (size_t i = 0; i < spans.size(); ++i) {
-          const auto dense = spans[i].empty() ? std::span<const int64_t>{} : spans[i][0];
-          uint64_t max_mag = 0;
-          for (int64_t v : dense) {
-            const uint64_t m = v < 0 ? (uint64_t(-(v + 1)) + 1) : uint64_t(v);
-            if (m > max_mag) max_mag = m;
-          }
-          const uint8_t top_p = (max_mag && !dense.empty()) ? uint8_t(std::bit_width(max_mag) - 1) : min_plane;
-          // Child arrival inherits root's 1-bit unsigned val_spec; carries 6B [kind_tag, top_p, min_plane] + extent!
-          uint8_t arr_meta[6];
-          cca::store_le32(arr_meta, kind_tag);
-          arr_meta[4] = top_p;
-          arr_meta[5] = min_plane;
-          wire.push_back(cca::BIT_EXTENT | cca::BIT_META);
-          cca::append_varint(dense.size(), wire);
-          cca::append_varint(6, wire);
-          wire.insert(wire.end(), arr_meta, arr_meta + 6);
-          cca::ScopeBindings sc{dense.size(), root_spec, true};
-          uint8_t dummy = 0;
-          cca::append_progressive_bitplane_children(dense, min_plane, dummy, wire, sc);
-          wire.push_back(cca::kClose);
-        }
-        wire.push_back(cca::kClose);
-      } else {
-        // Outer container carries shared meta ONCE; each temporal arrival is a child enclosure
-        // (inheriting shared meta via Bricken Pervasion with ZERO repeated header bytes!).
-        wire.push_back(cca::BIT_META);
-        cca::append_varint(root_meta.size(), wire);
-        wire.insert(wire.end(), root_meta.begin(), root_meta.end());
-        cca::ScopeBindings sc{};
-        for (size_t i = 0; i < spans.size(); ++i) {
-          cca::EnclosureSpec arr{};
-          arr.emit_support = false;
-          arr.emit_values  = false;
-          arr.children.reserve(spans[i].size());
-          // Ordered sibling BIT_LEAF stages inside each arrival (zero BIT_LEAF future-occupancy leak!).
-          for (size_t s = 0; s < spans[i].size(); ++s) {
-            cca::EnclosureSpec e{};
-            e.extent       = spans[i][s].size();
-            e.has_extent   = true;
-            e.is_signed    = true;
-            e.bit_width    = 0xFF;
-            e.emit_support = (e.extent > 0);
-            e.emit_values  = (e.extent > 0);
-            e.dense_i64    = spans[i][s];
-            arr.children.push_back(std::move(e));
-          }
-          cca::append_enclosure(arr, sc, wire);
-        }
-        wire.push_back(cca::kClose);
-      }
-      if (close_stream) wire.push_back(cca::kClose);
+      writer.begin_enclosure(0, true);
+      writer.write_stages(kind_tag, views.stages, progressive_bitplanes, min_plane);
+      writer.end_enclosure();
     }
-    return to_bytes(wire);
+    writer.end_enclosure();
+    if (close_stream) writer.write_close_stream();
+    return to_bytes(writer.bytes());
   }, py::arg("kind_tag"), py::arg("shared_meta"), py::arg("arrivals"),
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
 

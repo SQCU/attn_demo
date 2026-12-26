@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import array
+import hashlib
 import json
 import math
 import random
@@ -30,6 +31,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from src.data import header as cca_header
+from src.data.cca_speedrun_shards import DocMeta, VOCAB_METHODS, read_documents, split_files
 from src.models.cca_nanogpt_mlx import (
     CCANanoGPT,
     CCANanoGPTConfig,
@@ -37,31 +39,18 @@ from src.models.cca_nanogpt_mlx import (
     MuonAdamW,
     OptimizerConfig,
     RolloutSample,
-    all_reduce_scalar,
     barrier,
     broadcast_model_from_rank0,
     compute_top_p_logp_for_sequence,
     init_distributed_gpu,
-    load_checkpoint,
     sample_unconstrained,
     save_checkpoint,
 )
 
 
 LN2 = math.log(2.0)
+MAX_PHYSICAL_ROWS = 4  # M5 Ultra at T=1024. Preserve logical batch size by accumulating.
 TARGET_BPB_THRESHOLDS: tuple[float, ...] = (6.0, 5.0, 4.5, 4.0, 3.5, 3.0)
-
-DEFAULT_SOURCES = (
-    (0, "su_text", "webtext", "text"),
-    (1, "gamefaqs", "webtext", "text"),
-    (2, "wikipedia", "webtext", "text"),
-    (3, "reddit", "webtext", "text"),
-    (4, "su_media", "multimodal_media", "image"),
-    (5, "ghost_media", "multimodal_media", "image"),
-    (6, "animatrix_media", "multimodal_media", "audio_residual"),
-    (7, "utena_media", "multimodal_media", "motion_residual"),
-)
-
 
 # ---------------------------------------------------------------------------
 # Pure Data Products (NamedTuple Only — Zero Dataclasses)
@@ -71,26 +60,14 @@ class SourceInfo(NamedTuple):
     src_id: int
     name: str
     group: str      # "webtext" | "multimodal_media"
-    modality: str   # "text" | "image" | "audio_residual" | "motion_residual"
-
-
-class DocMeta(NamedTuple):
-    doc_index: int
-    tok_lo: int
-    tok_hi: int
-    src_id: int
-    raw_bytes: int
-    modality: str = ""
-    prompt_tok_len: int = 0
 
 
 class PackedBatch(NamedTuple):
     input_ids: mx.array      # (B, T) uint16
     target_ids: mx.array     # (B, T) uint16
     scopes: mx.array         # (B, T) uint16
-    doc_ids: mx.array        # (B, T) int32
+    doc_ids: mx.array | None  # Omitted for rows with one causal domain.
     loss_mask: mx.array      # (B, T) float32
-    src_ids: mx.array        # (B, T) uint8
     valid_tokens: int
     raw_bytes: float = 0.0
 
@@ -110,16 +87,13 @@ class RolloutDecodeStats(NamedTuple):
     premature_closure_lifted_byte_frac: float
     outer_bytes: bytes
     error_msg: str
+    pending: bool = False
+    prefix_intact: bool = False
 
 
 class BeamRolloutRecord(NamedTuple):
-    beam_idx: int
-    rho: float
     sample: RolloutSample
-    r_mi_bits: float
-    r_struct: float
     total_reward: float
-    max_ratio_err: float
 
 
 # ---------------------------------------------------------------------------
@@ -135,6 +109,9 @@ class OnlineCCA3ScopeTracker:
             u16_bytes = array.array("H", (int(t) & 0xFFFF for t in initial_ids)).tobytes()
             self._id_tx.push_ids(u16_bytes)
 
+    def snapshot(self):
+        return self._id_tx.snapshot()
+
     def step(self, emitted_token_id: int) -> int:
         """Return strictly pre-action scope for `emitted_token_id`, then advance transducer."""
         pre_scope = int(self._id_tx.current_scope_u16)
@@ -142,25 +119,20 @@ class OnlineCCA3ScopeTracker:
         return pre_scope
 
 
-def _extract_outer_bytes(forest: Any) -> bytes:
-    """Call native C++20 `src.data.header.detokenize_outer_bytes(forest.wire)`."""
-    return bytes(cca_header.detokenize_outer_bytes(forest.wire))
-
-
 def decode_cca3_rollout(
-    token_ids: list[int] | tuple[int, ...],
+    sample: RolloutSample,
     cca_vocab: Any,
+    prefix: Any,
+    tracker: OnlineCCA3ScopeTracker,
     useful_ratio_threshold: float = 1.15,
 ) -> RolloutDecodeStats:
-    """Decode any unconstrained token sequence through C++20 CCA3 detokenize_ids + outer bytes."""
-    vocab_size = int(cca_vocab.size)
-    escape_count = sum(1 for tid in token_ids if tid < 0 or tid >= vocab_size)
-    u16_arr = array.array("H", (int(tid) & 0xFFFF for tid in token_ids))
-    id_bytes = u16_arr.tobytes()
-
+    """Parse in the original reader state and attribute outcomes only beyond the prompt."""
+    escape_count = sum(tid < 0 or tid >= cca_vocab.size for tid in sample.gen_ids)
     try:
-        forest = cca_header.detokenize_ids(id_bytes, cca_vocab)
-        outer_bytes = _extract_outer_bytes(forest)
+        # A token budget is a transport pause. Keep pending Land digits
+        # and native audit flags instead of forcing an end-of-stream flush.
+        forest = tracker.snapshot()
+        outer_bytes = bytes(forest.outer_bytes())
     except Exception as exc:
         return RolloutDecodeStats(
             crashed=True,
@@ -169,46 +141,64 @@ def decode_cca3_rollout(
             total_enclosures=0,
             has_valid_enclosure=False,
             strict_valid=False,
-            lifted_count=max(1, len(id_bytes)),
+            lifted_count=0,
             useful_sparsity=False,
             max_sparsity_ratio=0.0,
-            lifted_bytes=len(id_bytes),
-            total_wire_bytes=max(1, len(id_bytes)),
+            lifted_bytes=0,
+            total_wire_bytes=0,
             premature_closure_lifted_byte_frac=1.0,
             outer_bytes=b"",
             error_msg=f"{type(exc).__name__}: {exc}",
         )
 
-    wire_len = len(forest.wire)
+    cut = len(prefix.wire)
+    wire_len = len(forest.wire) - cut
     lifted_bytes = 0
+    generated_support, generated_values = set(), set()
     for sp in forest.spans:
-        if int(sp.kind) == 0:  # SPAN_LITERAL (Q50 lifted / unbound exterior bytes)
-            lifted_bytes += int(sp.wire_hi - sp.wire_lo)
+        if sp.wire_hi <= cut:
+            continue
+        match int(sp.kind):
+            case 0:  # SPAN_LITERAL. SPAN_PENDING is a pause, never a lift.
+                lifted_bytes += sp.wire_hi - max(cut, sp.wire_lo)
+            case 5:  # SPAN_SUPPORT
+                generated_support.add(sp.owner)
+            case 6:  # SPAN_VALUES
+                if sp.wire_hi > sp.wire_lo:
+                    generated_values.add(sp.owner)
 
+    enclosures = forest.enclosures
+    prefix_intact = all(
+        not enc.intact or (i < len(enclosures) and enclosures[i].intact)
+        for i, enc in enumerate(prefix.enclosures)
+    )
     intact_cnt = 0
     max_ratio = 0.0
     useful_sparse = False
-    for enc in forest.enclosures:
-        if enc.complete and enc.intact:
-            intact_cnt += 1
-            ewire = int(enc.wire_hi - enc.wire_lo)
-            ext = int(enc.extent)
-            if ewire > 0 and ext > 0:
-                ratio = float(ext) / float(ewire)
-                if ratio > max_ratio:
-                    max_ratio = ratio
-                if ratio > useful_ratio_threshold:
-                    useful_sparse = True
+    values = forest.values
+    for i in generated_values:
+        enc = enclosures[i]
+        occupied = enc.data_hi - enc.data_lo
+        if not (enc.complete and enc.intact and occupied > 0):
+            continue
+        intact_cnt += 1
+        # An inherited extent, empty container or a closing byte alone is
+        # insufficient. Require sparse occupancy and generated support + values.
+        if i not in generated_support or occupied >= enc.extent or not any(values[enc.data_lo:enc.data_hi]):
+            continue
+        ratio = enc.extent / (enc.wire_hi - enc.wire_lo)
+        max_ratio = max(max_ratio, ratio)
+        useful_sparse |= useful_ratio_threshold < ratio <= 64.0
 
-    lifted_frac = float(lifted_bytes) / float(max(1, wire_len))
+    lifted_frac = lifted_bytes / max(1, wire_len)
     return RolloutDecodeStats(
         crashed=False,
         escape_token_count=escape_count,
         intact_enclosures=intact_cnt,
-        total_enclosures=len(forest.enclosures),
+        total_enclosures=sum(e.wire_hi > cut or e.wire_lo >= cut for e in enclosures),
         has_valid_enclosure=(intact_cnt > 0),
         strict_valid=bool(forest.strict_valid),
-        lifted_count=int(forest.lifted_count),
+        lifted_count=int(forest.lifted_count - prefix.lifted_count),
         useful_sparsity=useful_sparse,
         max_sparsity_ratio=max_ratio,
         lifted_bytes=lifted_bytes,
@@ -216,6 +206,8 @@ def decode_cca3_rollout(
         premature_closure_lifted_byte_frac=lifted_frac,
         outer_bytes=outer_bytes,
         error_msg="",
+        pending=bool(forest.pending),
+        prefix_intact=prefix_intact,
     )
 
 
@@ -241,106 +233,31 @@ def _read_u8_array(path: Path) -> array.array:
     return arr
 
 
-def _parse_docs_jsonl(
-    path: Path,
-    src_id_arr: array.array,
-    name_to_src_id: dict[str, int],
-) -> tuple[DocMeta, ...]:
-    docs: list[DocMeta] = []
-    running_off = 0
-    with path.open("r", encoding="utf-8") as fh:
-        for idx, line in enumerate(fh):
-            line = line.strip()
-            if not line:
-                continue
-            rec = json.loads(line)
-            if "tok_start" in rec and "tok_len" in rec:
-                lo = int(rec["tok_start"])
-                hi = lo + int(rec["tok_len"])
-            elif "tok_lo" in rec and "tok_hi" in rec:
-                lo, hi = int(rec["tok_lo"]), int(rec["tok_hi"])
-            elif "start" in rec and "end" in rec:
-                lo, hi = int(rec["start"]), int(rec["end"])
-            elif "offset" in rec and ("length" in rec or "n_tokens" in rec):
-                lo = int(rec["offset"])
-                hi = lo + int(rec.get("length", rec.get("n_tokens", 0)))
-            else:
-                n_toks = int(rec.get("n_tokens", rec.get("tokens", rec.get("len", 0))))
-                lo = running_off
-                hi = lo + n_toks
-            running_off = hi
-            if hi <= lo:
-                continue
-
-            if "src_id" in rec:
-                sid = int(rec["src_id"])
-            elif "source_id" in rec:
-                sid = int(rec["source_id"])
-            elif "source" in rec and rec["source"] in name_to_src_id:
-                sid = name_to_src_id[rec["source"]]
-            elif lo < len(src_id_arr):
-                sid = int(src_id_arr[lo])
-            else:
-                sid = 0
-
-            raw_b = int(
-                rec.get(
-                    "raw_bytes",
-                    rec.get(
-                        "source_bytes",
-                        rec.get("n_raw_bytes", rec.get("orig_bytes", rec.get("bytes", max(1, hi - lo)))),
-                    ),
-                )
-            )
-            mod_str = str(rec.get("modality", ""))
-            p_tok_len = int(rec.get("prompt_tok_len", 0))
-            docs.append(
-                DocMeta(
-                    doc_index=idx,
-                    tok_lo=lo,
-                    tok_hi=hi,
-                    src_id=sid,
-                    raw_bytes=max(1, raw_b),
-                    modality=mod_str,
-                    prompt_tok_len=p_tok_len,
-                )
-            )
-    return tuple(docs)
-
-
 class SpeedrunShardSplit:
-    """Zero-NumPy memory-backed reader for the shared binary speedrun shard contract."""
+    """Read the same document boundaries as the credit evaluator, using stdlib arrays."""
 
-    def __init__(
-        self,
-        shard_dir: Path,
-        split_name: str,
-        name_to_src_id: dict[str, int],
-    ) -> None:
+    def __init__(self, shard_dir: Path, split_name: str, meta: dict, cca_vocab: Any) -> None:
         self.split_name = split_name
-        ids_path = shard_dir / f"{split_name}.ids.u16"
-        scopes_path = shard_dir / f"{split_name}.scopes.u16"
-        mask_path = shard_dir / f"{split_name}.loss_mask.u8"
-        src_path = shard_dir / f"{split_name}.src_id.u8"
-        docs_path = shard_dir / f"{split_name}.docs.jsonl"
-
-        for p in (ids_path, scopes_path, mask_path, src_path, docs_path):
-            if not p.exists():
-                raise FileNotFoundError(f"Missing required shard artifact: {p}")
-
-        self.ids = _read_u16_array(ids_path)
-        self.scopes = _read_u16_array(scopes_path)
-        self.loss_mask = _read_u8_array(mask_path)
-        self.src_id = _read_u8_array(src_path)
-        n = len(self.ids)
-        if not (len(self.scopes) == n and len(self.loss_mask) == n and len(self.src_id) == n):
-            raise ValueError(
-                f"Shard length mismatch in {split_name}: ids={len(self.ids)} scopes={len(self.scopes)} "
-                f"mask={len(self.loss_mask)} src={len(self.src_id)}"
-            )
-        self.docs = _parse_docs_jsonl(docs_path, self.src_id, name_to_src_id)
-        if not self.docs:
-            raise ValueError(f"Shard split {split_name} has zero documents in {docs_path}")
+        files = split_files(split_name)
+        self.ids = _read_u16_array(shard_dir / files["ids"])
+        self.scopes = _read_u16_array(shard_dir / files["scopes"])
+        self.loss_mask = _read_u8_array(shard_dir / files["loss_mask"])
+        self.docs = read_documents(
+            shard_dir, split_name, meta, self.ids, self.scopes,
+            _read_u8_array(shard_dir / files["src_id"]), self.loss_mask,
+        )
+        self.scored_bytes = [d.raw_bytes for d in self.docs]
+        if split_name == "chat_val":
+            # Only the response is scored for text. Media refines one whole field.
+            for d in self.docs:
+                if d.modality != "chat":
+                    continue
+                forest = cca_header.detokenize_ids(self.ids[d.tok_lo:d.tok_hi], cca_vocab)
+                children = [e for e in forest.enclosures if e.parent == 0]
+                if (not forest.strict_valid or len(children) != 2 or not children[1].extent
+                        or sum(e.extent for e in children) != d.raw_bytes):
+                    raise ValueError(f"Invalid CHAT response layout for {d.doc_id}")
+                self.scored_bytes[d.doc_index] = children[1].extent
 
     def total_tokens(self) -> int:
         return len(self.ids)
@@ -352,7 +269,7 @@ class SpeedrunShardSplit:
 class RankRaggedPacker:
     """Disjoint rank-sharded random document-boundary-respecting ragged packer.
 
-    - Strictly partitions documents by `doc_index % world_size == rank` (disjoint across ranks).
+    - Partitions usable document indices into disjoint rank strides.
     - Randomly shuffles documents across all 8 sources uniformly every epoch (no shape bucketing).
     - Packs variable-length documents into `(B, T)` sequences with explicit `doc_ids` and masked
       cross-document boundaries so attention, loss, and Engram lags never leak across documents.
@@ -363,21 +280,19 @@ class RankRaggedPacker:
         split: SpeedrunShardSplit,
         rank: int,
         world_size: int,
-        batch_size: int,
         seq_len: int,
         seed: int,
     ) -> None:
         self.split = split
         self.rank = rank
         self.world_size = world_size
-        self.batch_size = batch_size
         self.seq_len = seq_len
         self.seed = seed
 
-        self.rank_docs = [d for i, d in enumerate(split.docs) if (i % world_size) == rank]
-        if not self.rank_docs:
-            # Fallback only when a tiny split has fewer docs than world_size.
-            self.rank_docs = [split.docs[rank % len(split.docs)]]
+        usable = [d for d in split.docs if d.tok_hi - d.tok_lo >= 2]
+        if len(usable) < world_size:
+            raise ValueError("Disjoint training requires a document with targets on each rank")
+        self.rank_docs = usable[rank::world_size]
 
         self.epoch = 0
         self._order: list[DocMeta] = []
@@ -400,8 +315,7 @@ class RankRaggedPacker:
         else:
             self._tok_cursor = self._order[self._doc_cursor].tok_lo
 
-    def next_batch(self) -> PackedBatch:
-        bsz = self.batch_size
+    def next_batch(self, bsz: int) -> PackedBatch:
         seq = self.seq_len
         n_total = bsz * seq
 
@@ -410,12 +324,11 @@ class RankRaggedPacker:
         sc_arr = array.array("H", [0]) * n_total
         doc_arr = array.array("i", [0]) * n_total
         mask_arr = array.array("f", [0.0]) * n_total
-        src_arr = array.array("B", [0]) * n_total
+        packed = False
 
         ids_all = self.split.ids
         sc_all = self.split.scopes
         lm_all = self.split.loss_mask
-        sid_all = self.split.src_id
 
         valid_tokens = 0
         batch_raw_bytes = 0.0
@@ -434,18 +347,15 @@ class RankRaggedPacker:
                 rem_row = seq - pos
                 take = min(rem_row, rem_doc - 1)
                 lo = self._tok_cursor
-                for k in range(take):
-                    dst = row_off + pos + k
-                    src_i = lo + k
-                    in_ids[dst] = ids_all[src_i]
-                    tgt_ids[dst] = ids_all[src_i + 1]
-                    sc_arr[dst] = sc_all[src_i]
-                    doc_arr[dst] = doc_slot
-                    src_arr[dst] = sid_all[src_i + 1]
-                    m = 1.0 if lm_all[src_i + 1] else 0.0
-                    mask_arr[dst] = m
-                    if m > 0.0:
-                        valid_tokens += 1
+                dst = slice(row_off + pos, row_off + pos + take)
+                in_ids[dst] = ids_all[lo:lo + take]
+                tgt_ids[dst] = ids_all[lo + 1:lo + take + 1]
+                sc_arr[dst] = sc_all[lo:lo + take]
+                doc_arr[dst] = array.array("i", [doc_slot]) * take
+                packed |= pos > 0
+                targets = lm_all[lo + 1:lo + take + 1]
+                mask_arr[dst] = array.array("f", targets)
+                valid_tokens += targets.count(1)
 
                 doc_pairs = max(1, doc.tok_hi - doc.tok_lo - 1)
                 batch_raw_bytes += float(doc.raw_bytes) * (float(take) / float(doc_pairs))
@@ -459,9 +369,8 @@ class RankRaggedPacker:
             input_ids=mx.array(memoryview(in_ids)).reshape(bsz, seq),
             target_ids=mx.array(memoryview(tgt_ids)).reshape(bsz, seq),
             scopes=mx.array(memoryview(sc_arr)).reshape(bsz, seq),
-            doc_ids=mx.array(memoryview(doc_arr)).reshape(bsz, seq),
+            doc_ids=mx.array(memoryview(doc_arr)).reshape(bsz, seq) if packed else None,
             loss_mask=mx.array(memoryview(mask_arr)).reshape(bsz, seq),
-            src_ids=mx.array(memoryview(src_arr)).reshape(bsz, seq),
             valid_tokens=valid_tokens,
             raw_bytes=batch_raw_bytes,
         )
@@ -484,42 +393,29 @@ def evaluate_split_bpb(
     docs = split.docs[:max_docs] if (max_docs and max_docs > 0) else split.docs
     rank_docs = [d for i, d in enumerate(docs) if (i % dist_ctx.world_size) == dist_ctx.rank]
 
-    n_sources = max(max(sources.keys(), default=7) + 1, 8)
+    n_sources = len(sources)
     sum_nll = [0.0] * n_sources
-    sum_toks = [0.0] * n_sources
-    sum_corr = [0.0] * n_sources
-    sum_bytes = [0.0] * n_sources
+    sum_toks = [0] * n_sources
+    sum_corr = [0] * n_sources
+    sum_bytes = [0] * n_sources
 
     ids_all = split.ids
     sc_all = split.scopes
     lm_all = split.loss_mask
 
     # Build contiguous evaluation windows preserving exact document boundaries & raw bytes.
-    windows: list[tuple[int, int, int, float]] = []  # (lo, take, src_id, window_raw_bytes)
+    windows: list[tuple[int, int, int]] = []
     for d in rank_docs:
-        n_pairs = d.tok_hi - d.tok_lo - 1
-        if n_pairs <= 0:
-            continue
-        # Count total masked target tokens in this doc so raw_bytes is accounted exactly once.
-        total_doc_scored = 0
-        for p in range(d.tok_lo + 1, d.tok_hi):
-            if lm_all[p]:
-                total_doc_scored += 1
-        if total_doc_scored == 0:
-            continue
-        cursor = d.tok_lo
-        while cursor < d.tok_hi - 1:
-            take = min(seq_len, (d.tok_hi - 1) - cursor)
-            win_scored = 0
-            for p in range(cursor + 1, cursor + 1 + take):
-                if lm_all[p]:
-                    win_scored += 1
-            if win_scored > 0:
-                win_bytes = float(d.raw_bytes) * (float(win_scored) / float(total_doc_scored))
-                windows.append((cursor, take, d.src_id, win_bytes))
-            cursor += take
+        before = len(windows)
+        for cursor in range(d.tok_lo, d.tok_hi - 1, seq_len):
+            take = min(seq_len, d.tok_hi - 1 - cursor)
+            if any(lm_all[cursor + 1:cursor + take + 1]):
+                windows.append((cursor, take, d.src_id))
+        if len(windows) > before:
+            sum_bytes[d.src_id] += split.scored_bytes[d.doc_index]
 
     # Process evaluation windows in microbatches on Metal 4 GPU.
+    batch_size = min(batch_size, MAX_PHYSICAL_ROWS)
     for start in range(0, len(windows), batch_size):
         chunk = windows[start : start + batch_size]
         cur_b = len(chunk)
@@ -528,27 +424,22 @@ def evaluate_split_bpb(
         in_buf = array.array("H", [0]) * (cur_b * max_t)
         tgt_buf = array.array("H", [0]) * (cur_b * max_t)
         sc_buf = array.array("H", [0]) * (cur_b * max_t)
-        doc_buf = array.array("i", [0]) * (cur_b * max_t)
         msk_buf = array.array("f", [0.0]) * (cur_b * max_t)
 
-        for bi, (lo, take, _, _) in enumerate(chunk):
-            off = bi * max_t
-            for k in range(take):
-                in_buf[off + k] = ids_all[lo + k]
-                tgt_buf[off + k] = ids_all[lo + k + 1]
-                sc_buf[off + k] = sc_all[lo + k]
-                doc_buf[off + k] = bi + 1
-                msk_buf[off + k] = 1.0 if lm_all[lo + k + 1] else 0.0
-            for k in range(take, max_t):
-                doc_buf[off + k] = -(bi + 1)
+        for bi, (lo, take, _) in enumerate(chunk):
+            dst = slice(bi * max_t, bi * max_t + take)
+            in_buf[dst] = ids_all[lo:lo + take]
+            tgt_buf[dst] = ids_all[lo + 1:lo + take + 1]
+            sc_buf[dst] = sc_all[lo:lo + take]
+            msk_buf[dst] = array.array("f", lm_all[lo + 1:lo + take + 1])
 
         x_ids = mx.array(memoryview(in_buf)).reshape(cur_b, max_t)
         y_ids = mx.array(memoryview(tgt_buf)).reshape(cur_b, max_t)
         x_sc = mx.array(memoryview(sc_buf)).reshape(cur_b, max_t)
-        x_doc = mx.array(memoryview(doc_buf)).reshape(cur_b, max_t)
         x_msk = mx.array(memoryview(msk_buf)).reshape(cur_b, max_t)
 
-        logits = model(x_ids, scopes=x_sc, doc_ids=x_doc)
+        # Right padding follows every scored position in this single-document row.
+        logits = model(x_ids, scopes=x_sc)
         per_tok_nll = nn.losses.cross_entropy(logits, y_ids.astype(mx.int32), reduction="none") * x_msk
         preds = mx.argmax(logits, axis=-1)
         per_tok_corr = (preds == y_ids.astype(mx.int32)).astype(mx.float32) * x_msk
@@ -561,29 +452,23 @@ def evaluate_split_bpb(
         nll_list = row_nll.tolist()
         tok_list = row_tok.tolist()
         corr_list = row_corr.tolist()
-        for bi, (_, _, sid, win_bytes) in enumerate(chunk):
-            sidx = sid if 0 <= sid < n_sources else 0
+        for bi, (_, _, sidx) in enumerate(chunk):
             sum_nll[sidx] += float(nll_list[bi])
-            sum_toks[sidx] += float(tok_list[bi])
-            sum_corr[sidx] += float(corr_list[bi])
-            sum_bytes[sidx] += win_bytes
+            sum_toks[sidx] += int(tok_list[bi])
+            sum_corr[sidx] += int(corr_list[bi])
 
-    # All-reduce exact per-source statistics across all ranks.
-    local_vec = mx.array(
-        [sum_nll[i] for i in range(n_sources)]
-        + [sum_toks[i] for i in range(n_sources)]
-        + [sum_corr[i] for i in range(n_sources)]
-        + [sum_bytes[i] for i in range(n_sources)],
-        dtype=mx.float32,
-    )
-    red_vec = mx.distributed.all_sum(local_vec, group=dist_ctx.group)
-    mx.eval(red_vec)
-    vals = red_vec.tolist()
-
-    g_nll = vals[0:n_sources]
-    g_tok = vals[n_sources : 2 * n_sources]
-    g_cor = vals[2 * n_sources : 3 * n_sources]
-    g_byt = vals[3 * n_sources : 4 * n_sources]
+    # Preserve integer counts above the FP32 exact-integer range. Each
+    # rank contributes base-65536 limbs to the same compact sum collective.
+    counts = sum_toks + sum_corr + sum_bytes
+    local = sum_nll + [v & 65535 for v in counts] + [v >> 16 for v in counts]
+    reduced = mx.distributed.all_sum(mx.array(local, dtype=mx.float32), group=dist_ctx.group).tolist()
+    g_nll = reduced[:n_sources]
+    totals = [int(lo) + (int(hi) << 16) for lo, hi in zip(
+        reduced[n_sources:4 * n_sources], reduced[4 * n_sources:], strict=True
+    )]
+    g_tok, g_cor, g_byt = totals[:n_sources], totals[n_sources:2 * n_sources], totals[2 * n_sources:]
+    if not sum(g_byt):
+        raise ValueError(f"No scored bytes in {split.split_name}")
 
     per_source: dict[str, dict[str, float]] = {}
     group_totals: dict[str, list[float]] = {
@@ -592,8 +477,11 @@ def evaluate_split_bpb(
     }
 
     tot_nll = tot_tok = tot_cor = tot_byt = 0.0
+    modalities = {sid: set() for sid in sources}
+    for doc in docs:
+        modalities[doc.src_id].add(doc.modality)
     for sid in range(n_sources):
-        info = sources.get(sid, SourceInfo(sid, f"src_{sid}", "multimodal_media", "unknown"))
+        info = sources[sid]
         nll_s, tok_s, cor_s, byt_s = g_nll[sid], g_tok[sid], g_cor[sid], g_byt[sid]
         tot_nll += nll_s
         tot_tok += tok_s
@@ -608,7 +496,7 @@ def evaluate_split_bpb(
         per_source[info.name] = {
             "src_id": sid,
             "group": info.group,
-            "modality": info.modality,
+            "modality": ", ".join(sorted(modalities.get(sid, ()))),
             "tokens": tok_s,
             "raw_bytes": byt_s,
             "nats_per_tok": nll_s / max(1.0, tok_s),
@@ -628,10 +516,12 @@ def evaluate_split_bpb(
 
     return {
         "split": split.split_name,
+        "bpb_denominator": "response bytes for CHAT, raw field bytes for media" if split.split_name == "chat_val" else "raw source bytes",
         "tokens": tot_tok,
         "raw_bytes": tot_byt,
         "nats_per_tok": tot_nll / max(1.0, tot_tok),
         "bpb": (tot_nll / LN2) / max(1.0, tot_byt),
+        "uniform_bpb": tot_tok * math.log2(model.cfg.vocab_size) / max(1.0, tot_byt),
         "acc": tot_cor / max(1.0, tot_tok),
         "groups": groups_summary,
         "per_source": per_source,
@@ -641,20 +531,6 @@ def evaluate_split_bpb(
 # ---------------------------------------------------------------------------
 # On-Policy Unconstrained Rollout & CCA3 Unenclosure Telemetry
 # ---------------------------------------------------------------------------
-
-def _normalize_eval_modality(raw_mod: str) -> str:
-    match raw_mod.lower():
-        case "text" | "chat":
-            return "text"
-        case "image":
-            return "image"
-        case "audio" | "audio_residual":
-            return "audio_residual"
-        case "motion" | "motion_residual":
-            return "motion_residual"
-        case _:
-            return raw_mod
-
 
 def evaluate_unconstrained_rollouts(
     phase: str,
@@ -670,29 +546,27 @@ def evaluate_unconstrained_rollouts(
 ) -> dict[str, Any]:
     """Run genuine unconstrained autoregressive rollouts across Text/Image/Audio/Motion.
 
-    Passes every sampled continuation through C++20 `detokenize_ids` + `detokenize_outer_bytes`
+    Reads sampled IDs through native CCA3 snapshots and outer-byte recovery
     and records crash_count (must be 0), valid_enclosure_frac, useful_sparsity_frac (>1.15x),
     mean_lifted_count, prefix_intact_frac, premature_closure_lifted_byte_frac,
     escape_token_count (must be 0), and decoded artifacts.
     """
-    modalities = ("text", "image", "audio_residual", "motion_residual")
+    modalities = ("text", "image", "audio", "motion")
     n_per_mod = int(eval_cfg.get("n_prompts_per_modality", 8))
-    prompt_len = int(eval_cfg.get("prompt_len", 256))
     max_new = int(eval_cfg.get("max_new_tokens", 128))
+    prompt_len = min(int(eval_cfg.get("prompt_len", 256)), model.cfg.max_seq_len - max_new)
     temperature = float(eval_cfg.get("temperature", 0.9))
-    top_p = float(eval_cfg.get("top_p", 0.95))
+    top_p = float(eval_cfg.get("top_p", 1.0))
     useful_thresh = float(eval_cfg.get("useful_sparsity_ratio_threshold", 1.15))
     save_samples = int(eval_cfg.get("save_samples_per_modality", 4))
 
-    # Bucket held-out documents deterministically by modality (preferring per-doc modality tag).
+    # Bucket held-out documents deterministically by modality (using the actual sampled modality).
     by_mod: dict[str, list[DocMeta]] = {m: [] for m in modalities}
     for d in split.docs:
         if (d.tok_hi - d.tok_lo) < 16:
             continue
-        raw_m = d.modality or (sources[d.src_id].modality if d.src_id in sources else "")
-        norm_m = _normalize_eval_modality(raw_m)
-        if norm_m in by_mod:
-            by_mod[norm_m].append(d)
+        if d.modality in by_mod:
+            by_mod[d.modality].append(d)
 
     # Select deterministic global prompt list across all 4 modalities, then shard by rank.
     selected: list[tuple[str, str, DocMeta]] = []
@@ -703,29 +577,28 @@ def evaluate_unconstrained_rollouts(
             continue
         rng.shuffle(pool)
         for d in pool[:n_per_mod]:
-            src_name = sources[d.src_id].name if d.src_id in sources else f"src_{d.src_id}"
+            src_name = sources[d.src_id].name
             selected.append((mod, src_name, d))
 
     rank_items = [item for i, item in enumerate(selected) if (i % dist_ctx.world_size) == dist_ctx.rank]
 
-    # Per-modality accumulators:
-    # [0:count, 1:crashes, 2:valid_enc, 3:strict_valid, 4:intact_sum, 5:useful_sparse,
-    #  6:lifted_frac_sum, 7:escape_sum, 8:lifted_count_sum, 9:prefix_intact_cnt, 10:outer_bytes_sum]
     mod_idx = {m: i for i, m in enumerate(modalities)}
-    n_stats = 11
+    n_stats = 18
     local_acc = [0.0] * (len(modalities) * n_stats)
+    saved = dict.fromkeys(modalities, 0)
     rank_samples: list[dict[str, Any]] = []
 
     artifacts_dir = output_dir / "artifacts" / phase
     if dist_ctx.rank == 0:
         artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    for idx_in_rank, (mod, src_name, doc) in enumerate(rank_items):
-        p_hi = min(doc.tok_hi, doc.tok_lo + prompt_len)
+    for mod, src_name, doc in rank_items:
+        p_hi = doc.tok_lo + min(prompt_len, (doc.tok_hi - doc.tok_lo) // 2)
         p_ids = [int(split.ids[p]) for p in range(doc.tok_lo, p_hi)]
         p_sc = [int(split.scopes[p]) for p in range(doc.tok_lo, p_hi)]
 
         tracker = OnlineCCA3ScopeTracker(p_ids, cca_vocab)
+        prefix = tracker.snapshot()
         rollout = sample_unconstrained(
             model=model,
             prompt_ids=p_ids,
@@ -736,27 +609,32 @@ def evaluate_unconstrained_rollouts(
             scope_stepper=tracker.step,
         )
 
-        # Decode full sequence (prompt + generated continuation) AND standalone continuation.
-        full_ids = list(rollout.prompt_ids) + list(rollout.gen_ids)
-        full_dec = decode_cca3_rollout(full_ids, cca_vocab, useful_ratio_threshold=useful_thresh)
-        cont_dec = decode_cca3_rollout(rollout.gen_ids, cca_vocab, useful_ratio_threshold=useful_thresh)
-
+        full_dec = decode_cca3_rollout(rollout, cca_vocab, prefix, tracker, useful_thresh)
+        # Conditional probability under the sampled policy and under the
+        # untruncated model are different quantities at non-unit T or top-p.
+        model_lp = _score_completion_under_prompt(
+            model, p_ids, p_sc, rollout.gen_ids, rollout.gen_scopes, 1.0, 1.0
+        )
+        behavior_nll = -math.fsum(rollout.behavior_logps)
+        ref_hi = min(p_hi + max_new, doc.tok_hi)
+        ref_ids = tuple(split.ids[p_hi:ref_hi])
+        ref_lp = _score_completion_under_prompt(
+            model, p_ids, p_sc, ref_ids, tuple(split.scopes[p_hi:ref_hi]), 1.0, 1.0
+        )
+        model_nll, ref_nll = (-mx.stack([mx.sum(model_lp), mx.sum(ref_lp)])).tolist()
         base = mod_idx[mod] * n_stats
-        local_acc[base + 0] += 1.0
-        local_acc[base + 1] += 1.0 if (full_dec.crashed or cont_dec.crashed) else 0.0
-        local_acc[base + 2] += 1.0 if full_dec.has_valid_enclosure else 0.0
-        local_acc[base + 3] += 1.0 if full_dec.strict_valid else 0.0
-        local_acc[base + 4] += float(full_dec.intact_enclosures)
-        local_acc[base + 5] += 1.0 if full_dec.useful_sparsity else 0.0
-        local_acc[base + 6] += full_dec.premature_closure_lifted_byte_frac
-        local_acc[base + 7] += float(full_dec.escape_token_count + cont_dec.escape_token_count)
-        local_acc[base + 8] += float(full_dec.lifted_count)
-        local_acc[base + 9] += 1.0 if full_dec.lifted_count == 0 else 0.0
-        local_acc[base + 10] += float(len(full_dec.outer_bytes))
+        for i, value in enumerate((
+            1, full_dec.crashed, full_dec.has_valid_enclosure, full_dec.strict_valid,
+            full_dec.intact_enclosures, full_dec.useful_sparsity, full_dec.lifted_bytes,
+            full_dec.escape_token_count, full_dec.lifted_count, full_dec.prefix_intact,
+            len(full_dec.outer_bytes), full_dec.pending, full_dec.lifted_count > 0,
+            behavior_nll, model_nll, full_dec.total_wire_bytes, ref_nll, len(ref_ids),
+        )):
+            local_acc[base + i] += value
 
-        if dist_ctx.rank == 0 and idx_in_rank < save_samples * len(modalities):
+        if dist_ctx.rank == 0 and saved[mod] < save_samples:
+            saved[mod] += 1
             preview_utf8 = full_dec.outer_bytes[:400].decode("utf-8", errors="replace")
-            cont_utf8 = cont_dec.outer_bytes[:240].decode("utf-8", errors="replace")
             art_path = artifacts_dir / f"{mod}_{src_name}_doc{doc.doc_index}.bin"
             art_path.write_bytes(full_dec.outer_bytes)
             rank_samples.append(
@@ -764,10 +642,19 @@ def evaluate_unconstrained_rollouts(
                     "modality": mod,
                     "source": src_name,
                     "doc_index": doc.doc_index,
+                    "doc_id": doc.doc_id,
+                    "external_doc_id": doc.external_doc_id,
                     "prompt_tokens": len(rollout.prompt_ids),
                     "gen_tokens": len(rollout.gen_ids),
-                    "crashed": full_dec.crashed or cont_dec.crashed,
-                    "escape_token_count": full_dec.escape_token_count + cont_dec.escape_token_count,
+                    "crashed": full_dec.crashed,
+                    "escape_token_count": full_dec.escape_token_count,
+                    "prefix_intact": full_dec.prefix_intact,
+                    "pending": full_dec.pending,
+                    "behavior_logp": -behavior_nll,
+                    "model_logp": -model_nll,
+                    "heldout_logp": -ref_nll,
+                    "heldout_ids": ref_ids,
+                    **rollout._asdict(),
                     "intact_enclosures": full_dec.intact_enclosures,
                     "total_enclosures": full_dec.total_enclosures,
                     "strict_valid": full_dec.strict_valid,
@@ -777,13 +664,9 @@ def evaluate_unconstrained_rollouts(
                     "premature_closure_lifted_byte_frac": round(
                         full_dec.premature_closure_lifted_byte_frac, 6
                     ),
-                    "cont_lifted_byte_frac": round(
-                        cont_dec.premature_closure_lifted_byte_frac, 6
-                    ),
                     "outer_bytes_len": len(full_dec.outer_bytes),
                     "artifact_file": str(art_path.relative_to(output_dir)),
                     "outer_preview_utf8": preview_utf8 if mod == "text" else "",
-                    "cont_preview_utf8": cont_utf8 if mod == "text" else "",
                     "outer_head_hex": full_dec.outer_bytes[:32].hex(),
                 }
             )
@@ -792,63 +675,42 @@ def evaluate_unconstrained_rollouts(
     mx.eval(red)
     vals = red.tolist()
 
-    tot = [0.0] * n_stats
-    by_mod_summary: dict[str, dict[str, float]] = {}
-    for m in modalities:
-        b = mod_idx[m] * n_stats
-        cnt = vals[b + 0]
-        for k in range(n_stats):
-            tot[k] += vals[b + k]
-        denom = max(1.0, cnt)
-        m_prefix_intact = vals[b + 9] / denom
-        m_unenclosure = ((cnt - vals[b + 9]) / denom) if cnt > 0.0 else 0.0
-        by_mod_summary[m] = {
-            "total_rollouts": int(round(cnt)),
-            "n_rollouts": int(round(cnt)),
-            "crash_count": int(round(vals[b + 1])),
-            "exception_count": int(round(vals[b + 1])),
-            "valid_enclosure_frac": vals[b + 2] / denom,
-            "strict_valid_frac": vals[b + 3] / denom,
-            "strict_valid_rate": vals[b + 3] / denom,
-            "mean_intact_enclosures": vals[b + 4] / denom,
-            "mean_lifted_count": vals[b + 8] / denom,
-            "prefix_intact_frac": m_prefix_intact,
-            "unenclosure_rate": m_unenclosure,
-            "useful_sparsity_frac": vals[b + 5] / denom,
-            "useful_sparsity": vals[b + 5] / denom,
-            "premature_closure_lifted_byte_frac": vals[b + 6] / denom,
-            "mean_bytes_recovered": vals[b + 10] / denom,
-            "escape_token_count": int(round(vals[b + 7])),
+    def summarize(row):
+        (count, crashes, valid, strict, intact, sparse, lifted, escapes, lifts,
+         prefix_ok, recovered, pending, unenclosed, behavior_nll, model_nll, wire, ref_nll, ref_count) = row
+        n = max(1, count)
+        return {
+            "total_rollouts": int(count),
+            "n_rollouts": int(count),
+            "crash_count": int(crashes),
+            "exception_count": int(crashes),
+            "valid_enclosure_frac": valid / n,
+            "strict_valid_frac": strict / n,
+            "strict_valid_rate": strict / n,
+            "mean_intact_enclosures": intact / n,
+            "mean_lifted_count": lifts / n,
+            "prefix_intact_frac": prefix_ok / n,
+            "pending_frac": pending / n,
+            "unenclosure_rate": unenclosed / n,
+            "useful_sparsity_frac": sparse / n,
+            "useful_sparsity": sparse / n,
+            "p_useful_given_valid": sparse / valid if valid else None,
+            "premature_closure_lifted_byte_frac": lifted / max(1, wire),
+            "mean_bytes_recovered": recovered / n,
+            "escape_token_count": int(escapes),
+            "behavior_nats_per_token": behavior_nll / (n * max_new),
+            "model_nats_per_token": model_nll / (n * max_new),
+            "heldout_conditional_nats_per_token": ref_nll / ref_count if ref_count else None,
         }
 
-    tot_cnt = max(1.0, tot[0])
-    total_rollouts_int = int(round(tot[0]))
-    crash_count_int = int(round(tot[1]))
-    strict_valid_rate = tot[3] / tot_cnt
-    useful_sparsity_rate = tot[5] / tot_cnt
-    mean_lifted_count = tot[8] / tot_cnt
-    prefix_intact_frac = tot[9] / tot_cnt
-    unenclosure_rate = ((tot[0] - tot[9]) / tot_cnt) if tot[0] > 0.0 else 0.0
+    rows = [vals[b:b + n_stats] for b in range(0, len(vals), n_stats)]
     summary = {
         "phase": phase,
         "step": int(step),
-        "total_rollouts": total_rollouts_int,
-        "n_rollouts": total_rollouts_int,
-        "crash_count": crash_count_int,
-        "exception_count": crash_count_int,
-        "valid_enclosure_frac": tot[2] / tot_cnt,
-        "strict_valid_frac": strict_valid_rate,
-        "strict_valid_rate": strict_valid_rate,
-        "mean_intact_enclosures": tot[4] / tot_cnt,
-        "mean_lifted_count": mean_lifted_count,
-        "prefix_intact_frac": prefix_intact_frac,
-        "unenclosure_rate": unenclosure_rate,
-        "useful_sparsity_frac": useful_sparsity_rate,
-        "useful_sparsity": useful_sparsity_rate,
-        "premature_closure_lifted_byte_frac": tot[6] / tot_cnt,
-        "mean_bytes_recovered": tot[10] / tot_cnt,
-        "escape_token_count": int(round(tot[7])),
-        "by_modality": by_mod_summary,
+        "temperature": temperature,
+        "top_p": top_p,
+        **summarize(map(sum, zip(*rows, strict=True))),
+        "by_modality": {m: summarize(row) for m, row in zip(modalities, rows, strict=True)},
         "samples_rank0": rank_samples,
     }
 
@@ -856,7 +718,6 @@ def evaluate_unconstrained_rollouts(
         out_json = output_dir / f"rollouts_{phase}.json"
         out_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
-    # Hard invariant assertions from specification:
     if summary["crash_count"] != 0:
         raise RuntimeError(
             f"[{phase}] CCA3 decoder crashed on {summary['crash_count']} unconstrained rollouts!"
@@ -871,6 +732,21 @@ def evaluate_unconstrained_rollouts(
 # ---------------------------------------------------------------------------
 # Stage 1 & Stage 2a Supervised Training Loop (Pretrain / Nanochat SFT)
 # ---------------------------------------------------------------------------
+
+def _accumulate(total, grads):
+    if total is None:
+        return mutils.tree_map(lambda g: g.astype(mx.float32), grads)
+    return mutils.tree_map(lambda a, g: a + g.astype(mx.float32), total, grads)
+
+
+def _sync_gradients(grads, dist_ctx: DistributedContext, scale: float):
+    # One homogeneous communication dtype keeps MLX fusion for the scalar
+    # and Engram parameters. Reduce once per optimizer update.
+    wire = mutils.tree_map(lambda g: (g * scale).astype(mx.bfloat16), grads)
+    avg = nn.average_gradients(wire, group=dist_ctx.group, all_reduce_size=32 * 1024**2)
+    mx.eval(avg)
+    return avg
+
 
 def run_supervised_stage(
     stage_name: str,
@@ -902,7 +778,6 @@ def run_supervised_stage(
         split=train_split,
         rank=dist_ctx.rank,
         world_size=dist_ctx.world_size,
-        batch_size=micro_bs,
         seq_len=seq_len,
         seed=seed,
     )
@@ -912,19 +787,16 @@ def run_supervised_stage(
         x_ids: mx.array,
         y_ids: mx.array,
         x_sc: mx.array,
-        x_doc: mx.array,
+        x_doc: mx.array | None,
         x_msk: mx.array,
     ) -> mx.array:
         logits = mdl(x_ids, scopes=x_sc, doc_ids=x_doc)
         nll = nn.losses.cross_entropy(logits, y_ids.astype(mx.int32), reduction="none") * x_msk
-        denom = mx.maximum(mx.sum(x_msk), mx.array(1.0, dtype=mx.float32))
-        return mx.sum(nll) / denom
+        return mx.sum(nll)
 
     loss_and_grad_fn = nn.value_and_grad(model, microbatch_loss)
 
     mx.reset_peak_memory()
-    last_val: dict[str, Any] = {}
-    best_val_bpb: float | None = None
     target_bpb_crossings: dict[str, dict[str, Any] | None] = {
         f"{thr:.1f}": None for thr in TARGET_BPB_THRESHOLDS
     }
@@ -932,54 +804,62 @@ def run_supervised_stage(
     total_train_step_wall_s = 0.0
     cum_raw_bytes = 0.0
 
+    initial_val = evaluate_split_bpb(
+        model, val_split, sources, dist_ctx, seq_len, micro_bs, val_max_docs
+    )
+    if dist_ctx.rank == 0:
+        metrics_fh.write(json.dumps({"event": "val_eval", "stage": stage_name, "step": 0, **initial_val}) + "\n")
+        metrics_fh.flush()
+    last_val = initial_val
+    best_val_bpb = initial_val["bpb"]
+    for thr in TARGET_BPB_THRESHOLDS:
+        if best_val_bpb <= thr:
+            target_bpb_crossings[f"{thr:.1f}"] = {
+                "target_bpb": thr, "step": 0, "val_bpb": best_val_bpb,
+                "wall_sec": 0.0, "raw_bytes_consumed": 0, "tokens_consumed": 0,
+            }
+
     for step in range(1, steps + 1):
         t0 = time.perf_counter()
         accum_grads: dict[str, Any] | None = None
-        loss_sum = 0.0
+        loss_sum = mx.array(0.0, dtype=mx.float32)
         local_raw_bytes = 0.0
-
-        for _ in range(grad_accum):
-            batch = packer.next_batch()
+        local_targets = 0
+        rows = grad_accum * micro_bs
+        physical = min(micro_bs, MAX_PHYSICAL_ROWS)
+        for start in range(0, rows, physical):
+            batch = packer.next_batch(min(rows - start, physical))
             local_raw_bytes += batch.raw_bytes
-            loss_val, grads = loss_and_grad_fn(
-                model,
-                batch.input_ids,
-                batch.target_ids,
-                batch.scopes,
-                batch.doc_ids,
-                batch.loss_mask,
-            )
-            if accum_grads is None:
-                accum_grads = grads
-            else:
-                accum_grads = mutils.tree_map(lambda a, b: a + b, accum_grads, grads)
-            mx.eval(loss_val, accum_grads)
-            loss_sum += float(loss_val.item())
+            local_targets += batch.valid_tokens
+            if not batch.valid_tokens:
+                continue
+            loss_val, grads = loss_and_grad_fn(model, *batch[:5])
+            accum_grads = _accumulate(accum_grads, grads)
+            loss_sum = loss_sum + loss_val
+            mx.eval(loss_sum, accum_grads)
+            del grads
 
-        inv_acc = 1.0 / float(grad_accum)
-        mean_local_grads = mutils.tree_map(lambda g: g * inv_acc, accum_grads)
-
+        # Each scored target has identical weight, even with prompt-only rows/ranks.
         t_ar0 = time.perf_counter()
-        avg_grads = nn.average_gradients(
-            mean_local_grads,
+        stats = mx.distributed.all_sum(
+            mx.stack([loss_sum, mx.array(float(local_targets)), mx.array(local_raw_bytes)]),
             group=dist_ctx.group,
-            all_reduce_size=32 * 1024 * 1024,
         )
-        mx.eval(avg_grads)
+        nll_sum, targets, raw_bytes = stats.tolist()
+        cum_raw_bytes += raw_bytes
+        if not targets:
+            total_train_step_wall_s += time.perf_counter() - t0
+            continue
+        if accum_grads is None:
+            accum_grads = mutils.tree_map(mx.zeros_like, model.trainable_parameters())
+        avg_grads = _sync_gradients(accum_grads, dist_ctx, dist_ctx.world_size / targets)
+        del accum_grads
         allreduce_ms = (time.perf_counter() - t_ar0) * 1000.0
-
         lr_mult, grad_norm = opt.step(model, avg_grads)
+        del avg_grads
+        global_loss = nll_sum / targets
         step_wall_s = time.perf_counter() - t0
         total_train_step_wall_s += step_wall_s
-
-        local_loss = loss_sum * inv_acc
-        step_stats_global = mx.distributed.all_sum(
-            mx.array([local_loss, local_raw_bytes], dtype=mx.float32),
-            group=dist_ctx.group,
-        )
-        mx.eval(step_stats_global)
-        global_loss = float(step_stats_global[0].item()) / float(dist_ctx.world_size)
-        cum_raw_bytes += float(step_stats_global[1].item())
 
         toks_per_sec = float(global_tokens_per_step) / max(step_wall_s, 1e-6)
         mfu_est = (toks_per_sec * flops_per_tok) / (roof_tflops_total * 1e12)
@@ -992,6 +872,7 @@ def run_supervised_stage(
                 "step": step,
                 "total_steps": steps,
                 "loss_nats": round(global_loss, 6),
+                "scored_targets": int(targets),
                 "lr_mult": round(lr_mult, 6),
                 "grad_norm": round(grad_norm, 6),
                 "world_size": dist_ctx.world_size,
@@ -1026,7 +907,7 @@ def run_supervised_stage(
                 max_docs=val_max_docs,
             )
             cur_val_bpb = float(last_val["bpb"])
-            if best_val_bpb is None or cur_val_bpb < best_val_bpb:
+            if cur_val_bpb < best_val_bpb:
                 best_val_bpb = cur_val_bpb
             elapsed_wall_s = time.perf_counter() - t_stage_start
             for thr in TARGET_BPB_THRESHOLDS:
@@ -1066,8 +947,9 @@ def run_supervised_stage(
         "global_tokens_processed": steps * global_tokens_per_step,
         "raw_bytes_consumed": int(round(cum_raw_bytes)),
         "tok_per_sec": round(mean_tok_per_sec, 1),
-        "best_val_bpb": round(best_val_bpb, 6) if best_val_bpb is not None else None,
+        "best_val_bpb": round(best_val_bpb, 6),
         "target_bpb_crossings": target_bpb_crossings,
+        "initial_val": initial_val,
         "final_val": last_val,
     }
 
@@ -1076,49 +958,24 @@ def run_supervised_stage(
 # Stage 2b — On-Policy Bricken-Beam RLAIF / MI Policy Gradient
 # ---------------------------------------------------------------------------
 
-def _construct_coarse_beam_prompt(
-    doc_ids: list[int],
-    doc_scopes: list[int],
-    cca_vocab: Any,
-    coarse_frac: float,
-    prompt_tok_len: int = 0,
-    max_prompt: int = 256,
-) -> tuple[list[int], list[int]]:
-    """Construct nested coarse Bricken beam disclosure for beam 0.
-
-    Detokenizes the COMPLETE document so `detokenize_ids` sees closed strict-valid
-    CCA3 enclosures and executes literal zero-edit `src.data.header.beam` before
-    capping to `max_prompt`. Falls back to `prompt_tok_len` (when `8 <= prompt_tok_len <= max_prompt`
-    and strictly shorter than the fine prompt) or the causal coarse prefix slice.
-    """
-    fine_len = min(len(doc_ids), max_prompt)
-    fine_ids = doc_ids[:fine_len]
-
-    u16_bytes = array.array("H", (x & 0xFFFF for x in doc_ids)).tobytes()
-    try:
-        forest = cca_header.detokenize_ids(u16_bytes, cca_vocab)
-        e_cnt = len(forest.enclosures)
-        if forest.strict_valid and e_cnt >= 3:
-            keep_n = max(2, min(e_cnt - 1, int(round(e_cnt * coarse_frac))))
-            keep_mask = [1 if i < keep_n else 0 for i in range(e_cnt)]
-            beamed_wire = cca_header.beam(forest, keep_mask)
-            beamed_pair = cca_header.encode_to_ids_with_scopes(beamed_wire, cca_vocab)
-            c_ids_arr = array.array("H")
-            c_ids_arr.frombytes(beamed_pair.ids_u16)
-            c_sc_arr = array.array("H")
-            c_sc_arr.frombytes(beamed_pair.scopes_u16)
-            c_ids = [int(x) for x in c_ids_arr][:max_prompt]
-            c_scopes = [int(x) for x in c_sc_arr][:max_prompt]
-            if len(c_ids) >= 8 and c_ids != fine_ids:
-                return c_ids, c_scopes
-    except Exception:
-        pass
-
-    if 8 <= prompt_tok_len <= max_prompt and prompt_tok_len < fine_len:
-        return doc_ids[:prompt_tok_len], doc_scopes[:prompt_tok_len]
-
-    cut = max(8, min(fine_len - 1, int(round(fine_len * coarse_frac))))
-    return doc_ids[:cut], doc_scopes[:cut]
+def _beam_prompts(split, doc, vocab, max_prompt, coarse_frac):
+    """Nested evidence only. Never disclose a target or append a synthetic close."""
+    end = doc.tok_lo + min(max_prompt, doc.prompt_tok_len)
+    ids = split.ids[doc.tok_lo:end].tolist()
+    scopes = split.scopes[doc.tok_lo:end].tolist()
+    prefix = OnlineCCA3ScopeTracker(ids, vocab).snapshot()
+    # A prefix through an earlier sibling is the zero-edit beam before the
+    # ancestor closes. A single partial leaf allows only a shorter ID prefix.
+    wire = prefix.wire
+    boundaries = [enc.wire_hi for enc in prefix.enclosures if enc.complete and enc.intact
+                  and enc.wire_hi < len(wire)]
+    cut = round(len(ids) * coarse_frac)
+    if boundaries:
+        index = max(0, min(len(boundaries) - 1, round(coarse_frac * len(boundaries)) - 1))
+        coarse = cca_header.detokenize(wire[:sorted(boundaries)[index]])
+        cut = len(cca_header.encode_ids(coarse, vocab)) // 2
+    cut = max(1, min(len(ids) - 1, cut))
+    return ((ids[:cut], scopes[:cut]), (ids, scopes))
 
 
 def _score_completion_under_prompt(
@@ -1135,11 +992,9 @@ def _score_completion_under_prompt(
     full_sc = list(prompt_scopes) + list(gen_scopes)
     # Input is full[:-1], target is full[1:]; generated tokens are predicted at positions [P-1 .. P+G-2].
     p_len = len(prompt_ids)
-    g_len = len(gen_ids)
     x_ids = mx.array([full_ids[:-1]], dtype=mx.uint16)
     x_sc = mx.array([full_sc[:-1]], dtype=mx.uint16)
-    logits = model(x_ids, scopes=x_sc, doc_ids=None)
-    act_logits = logits[0, p_len - 1 : p_len - 1 + g_len, :]
+    act_logits = model(x_ids, scopes=x_sc, logit_start=p_len - 1)[0]
     act_targets = mx.array(list(gen_ids), dtype=mx.uint16)
     return compute_top_p_logp_for_sequence(act_logits, act_targets, temperature=temperature, top_p=top_p)
 
@@ -1168,8 +1023,10 @@ def run_bricken_beam_rlaif_stage(
     n_beams = int(rlaif_cfg.get("n_beams", 2))
     k_per_beam = int(rlaif_cfg.get("k_per_beam", 2))
     coarse_frac = float(rlaif_cfg.get("coarse_prompt_frac", 0.5))
-    max_prompt = int(rlaif_cfg.get("max_prompt_tokens", 256))
     max_new = int(rlaif_cfg.get("max_new_tokens", 96))
+    max_prompt = min(int(rlaif_cfg.get("max_prompt_tokens", 256)), model.cfg.max_seq_len - max_new)
+    useful_threshold = float(rlaif_cfg["useful_sparsity_ratio_threshold"])
+    judge_weight = float(rlaif_cfg["judge_weight"])
     temperature = float(rlaif_cfg.get("temperature", 0.9))
     top_p = float(rlaif_cfg.get("top_p", 0.95))
     mi_weight = float(rlaif_cfg.get("mi_weight", 1.0))
@@ -1185,12 +1042,10 @@ def run_bricken_beam_rlaif_stage(
     row_weight = rho / float(k_per_beam)
     gpu_cores_total = dist_ctx.world_size * int(cluster_cfg.get("gpu_cores_per_rank", 64))
 
-    rank_docs = [
-        d for i, d in enumerate(prompt_split.docs)
-        if (i % dist_ctx.world_size) == dist_ctx.rank and (d.tok_hi - d.tok_lo) >= 32
-    ]
-    if not rank_docs:
-        rank_docs = [prompt_split.docs[dist_ctx.rank % len(prompt_split.docs)]]
+    eligible = [d for d in prompt_split.docs if min(max_prompt, d.prompt_tok_len) >= 2]
+    if len(eligible) < dist_ctx.world_size:
+        raise ValueError("Need distinct prompt disclosures on each rank")
+    rank_docs = eligible[dist_ctx.rank::dist_ctx.world_size]
     rng = random.Random(seed + 4242 + dist_ctx.rank * 997)
     doc_cursor = 0
     rng.shuffle(rank_docs)
@@ -1203,194 +1058,107 @@ def run_bricken_beam_rlaif_stage(
     for step in range(1, steps + 1):
         t0 = time.perf_counter()
 
-        # 1. Collect on-policy nested coarse/fine beam groups + exact sequence-level MI + rewards.
-        batch_rows: list[tuple[list[int], list[int], tuple[int, ...], tuple[int, ...], float, float]] = []
-        # Each tuple: (prompt_ids, prompt_scopes, gen_ids, gen_scopes, advantage * row_weight, ref_logp_sum)
-        step_mi_sum = 0.0
-        step_struct_sum = 0.0
-        step_rew_sum = 0.0
-        step_ratio_max_err = 0.0
-        step_useful_sparse = 0.0
-        step_lifted_sum = 0.0
-        step_rollouts = 0
-
+        # Estimate MI over exact action IDs. This is not decoded-answer MI
+        # when the vocabulary admits multiple spellings of one observation.
+        batch_rows = []
+        totals = [0.0] * 7
         for _ in range(groups_per_rank):
             doc = rank_docs[doc_cursor % len(rank_docs)]
             doc_cursor += 1
             if doc_cursor % len(rank_docs) == 0:
                 rng.shuffle(rank_docs)
-
-            doc_ids = [int(prompt_split.ids[p]) for p in range(doc.tok_lo, doc.tok_hi)]
-            doc_sc = [int(prompt_split.scopes[p]) for p in range(doc.tok_lo, doc.tok_hi)]
-            fine_cap = min(len(doc_ids), max_prompt)
-            fine_ids = doc_ids[:fine_cap]
-            fine_sc = doc_sc[:fine_cap]
-            coarse_ids, coarse_sc = _construct_coarse_beam_prompt(
-                doc_ids,
-                doc_sc,
-                cca_vocab,
-                coarse_frac=coarse_frac,
-                prompt_tok_len=doc.prompt_tok_len,
-                max_prompt=max_prompt,
-            )
-            beam_prompts = [(coarse_ids, coarse_sc), (fine_ids, fine_sc)]
-
-            beam_records: list[list[BeamRolloutRecord]] = [[], []]
-
-            for b_idx in range(n_beams):
-                p_ids, p_sc = beam_prompts[b_idx]
-                for _k in range(k_per_beam):
-                    tracker = OnlineCCA3ScopeTracker(p_ids, cca_vocab)
+            prompts = _beam_prompts(prompt_split, doc, cca_vocab, max_prompt, coarse_frac)
+            for b_idx, (ids, scopes) in enumerate(prompts):
+                records = []
+                # Caches are functional, so all draws of this beam can branch
+                # from the exact same logits, keys, values and shifted history.
+                prefill = model.forward_with_cache(
+                    mx.array([ids], dtype=mx.uint16), mx.array([scopes], dtype=mx.uint16),
+                    logit_start=-1,
+                )
+                for _ in range(k_per_beam):
+                    tracker = OnlineCCA3ScopeTracker(ids, cca_vocab)
+                    prefix = tracker.snapshot()
                     sample = sample_unconstrained(
-                        model=model,
-                        prompt_ids=p_ids,
-                        prompt_scopes=p_sc,
-                        max_new_tokens=max_new,
-                        temperature=temperature,
-                        top_p=top_p,
-                        scope_stepper=tracker.step,
+                        model, ids, scopes, max_new, temperature, top_p, tracker.step, prefill=prefill
                     )
+                    dec = decode_cca3_rollout(sample, cca_vocab, prefix, tracker, useful_threshold)
+                    if dec.crashed or dec.escape_token_count:
+                        raise RuntimeError(f"CCA3 rollout failed: {dec.error_msg}, escapes={dec.escape_token_count}")
 
-                    # Exact token-in-token-out replay WITHOUT retokenizing under every beam!
-                    seq_logps_by_beam: list[float] = []
-                    max_r_err = 0.0
-                    for b_eval in range(n_beams):
-                        if b_eval == b_idx:
-                            ep_ids = list(sample.prompt_ids)
-                            ep_sc = list(sample.prompt_scopes)
-                            eval_gen_sc = sample.gen_scopes
-                        else:
-                            ep_ids, ep_sc = beam_prompts[b_eval]
-                            x_tracker = OnlineCCA3ScopeTracker(ep_ids, cca_vocab)
-                            eval_gen_sc = tuple(x_tracker.step(tid) for tid in sample.gen_ids)
-                        lp_vec = _score_completion_under_prompt(
-                            model, ep_ids, ep_sc, sample.gen_ids, eval_gen_sc, temperature, top_p
-                        )
-                        mx.eval(lp_vec)
-                        lp_list = lp_vec.tolist()
-                        seq_logps_by_beam.append(sum(lp_list))
-
-                        if b_eval == b_idx:
-                            for lp_new, lp_old in zip(lp_list, sample.behavior_logps):
-                                r_it = math.exp(max(-20.0, min(20.0, lp_new - lp_old)))
-                                err = abs(r_it - 1.0)
-                                if err > max_r_err:
-                                    max_r_err = err
-
-                    # Exact sequence-level mixture MI in bits (Section 3 & 4):
-                    # ln m(y) = logsumexp_b' (ln rho + L_b'(y)); r_MI = (L_b(y) - ln m(y)) / ln 2
-                    m_max = max(seq_logps_by_beam)
-                    ln_m = math.log(rho) + m_max + math.log(
-                        sum(math.exp(l_val - m_max) for l_val in seq_logps_by_beam)
+                    # Regenerate bindings under the sibling reader without changing any sampled ID.
+                    other_ids, other_sc = prompts[1 - b_idx]
+                    other = OnlineCCA3ScopeTracker(other_ids, cca_vocab)
+                    other_gen_sc = tuple(other.step(tid) for tid in sample.gen_ids)
+                    other_lp = _score_completion_under_prompt(
+                        model, other_ids, other_sc, sample.gen_ids, other_gen_sc, temperature, top_p
                     )
-                    r_mi_bits = (seq_logps_by_beam[b_idx] - ln_m) / LN2
-
-                    # Non-degenerate CCA3 structural & useful-sparsity reward via pure C++20 decoder.
-                    dec = decode_cca3_rollout(
-                        list(sample.prompt_ids) + list(sample.gen_ids),
-                        cca_vocab,
-                        useful_ratio_threshold=1.15,
-                    )
-                    if dec.crashed or dec.escape_token_count > 0:
-                        raise RuntimeError(
-                            f"Bricken RLAIF rollout decode invariant violated: crash={dec.crashed} esc={dec.escape_token_count}"
-                        )
-                    non_degen_sparse = dec.useful_sparsity and (dec.max_sparsity_ratio <= 64.0)
-                    r_struct = (
-                        (0.5 if dec.has_valid_enclosure else 0.0)
-                        + (1.0 if non_degen_sparse else 0.0)
-                        - dec.premature_closure_lifted_byte_frac
-                    )
-                    tot_r = mi_weight * r_mi_bits + struct_weight * r_struct
-
-                    beam_records[b_idx].append(
-                        BeamRolloutRecord(
-                            beam_idx=b_idx,
-                            rho=rho,
-                            sample=sample,
-                            r_mi_bits=r_mi_bits,
-                            r_struct=r_struct,
-                            total_reward=tot_r,
-                            max_ratio_err=max_r_err,
-                        )
-                    )
-
-                    step_mi_sum += r_mi_bits
-                    step_struct_sum += r_struct
-                    step_rew_sum += tot_r
-                    step_ratio_max_err = max(step_ratio_max_err, max_r_err)
-                    step_useful_sparse += 1.0 if non_degen_sparse else 0.0
-                    step_lifted_sum += dec.premature_closure_lifted_byte_frac
-                    step_rollouts += 1
-
-            # Within-beam leave-one-out baseline (RLOO, unbiased for K_b >= 2).
-            for b_idx in range(n_beams):
-                recs = beam_records[b_idx]
-                sum_r = sum(r.total_reward for r in recs)
-                for r in recs:
-                    baseline = (sum_r - r.total_reward) / float(k_per_beam - 1)
-                    adv = r.total_reward - baseline
-                    p_ids = list(r.sample.prompt_ids)
-                    p_sc = list(r.sample.prompt_scopes)
+                    # The frozen SFT teacher scores both draws with identical fine evidence.
+                    # A separate full-support reference at the actor's own prompt anchors KL.
                     ref_lp = _score_completion_under_prompt(
-                        ref_model, p_ids, p_sc, r.sample.gen_ids, r.sample.gen_scopes, temperature, top_p
+                        ref_model, ids, scopes, sample.gen_ids, sample.gen_scopes, temperature, 1.0
                     )
-                    mx.eval(ref_lp)
-                    ref_lp_mean = float(mx.mean(ref_lp).item())
-                    batch_rows.append(
-                        (p_ids, p_sc, r.sample.gen_ids, r.sample.gen_scopes, row_weight * adv, ref_lp_mean)
+                    teacher_lp = ref_lp if b_idx == 1 else _score_completion_under_prompt(
+                        ref_model, other_ids, other_sc, sample.gen_ids, other_gen_sc, temperature, 1.0
                     )
+                    sibling, ref, judge = mx.stack([
+                        mx.sum(other_lp), mx.sum(ref_lp), mx.mean(teacher_lp)
+                    ]).tolist()
+                    focal = math.fsum(sample.behavior_logps)
+                    # Stable log-sum-exp of two full trajectory probabilities.
+                    delta = sibling - focal
+                    mi = -(math.log(rho) + max(delta, 0.0) + math.log1p(math.exp(-abs(delta)))) / LN2
+                    structure = (0.5 * dec.has_valid_enclosure + float(dec.useful_sparsity)
+                                 - dec.premature_closure_lifted_byte_frac)
+                    # A detached log likelihood ratio gives the score-function
+                    # gradient of sequence KL. The omitted constant has zero expectation.
+                    kl = focal - ref
+                    reward = mi_weight * mi + struct_weight * structure + judge_weight * judge - kl_beta * kl
+                    records.append(BeamRolloutRecord(sample, reward))
+                    for i, value in enumerate((mi, structure, reward, dec.useful_sparsity,
+                                               dec.premature_closure_lifted_byte_frac, judge, kl)):
+                        totals[i] += row_weight * value / groups_per_rank
 
-        # Collectively verify token-in-token-out replay fidelity across all ranks so every rank agrees on abort.
-        g_ratio_err_arr = mx.distributed.all_max(
-            mx.array(step_ratio_max_err, dtype=mx.float32),
-            group=dist_ctx.group,
-        )
-        mx.eval(g_ratio_err_arr)
-        g_ratio_err = float(g_ratio_err_arr.item())
-        worst_ratio_err = max(worst_ratio_err, g_ratio_err)
-        if g_ratio_err > ratio_tol:
-            raise RuntimeError(
-                f"Token-in-token-out replay drift exceeded tolerance: global max |r_it - 1| = "
-                f"{g_ratio_err:.6f} (local={step_ratio_max_err:.6f}) > {ratio_tol}"
-            )
+                reward_sum = math.fsum(r.total_reward for r in records)
+                for r in records:
+                    baseline = (reward_sum - r.total_reward) / (k_per_beam - 1)
+                    batch_rows.append((r.sample, row_weight * (r.total_reward - baseline)))
 
-        # 2. Exact Bricken-Beam RLOO policy gradient step with Muon+AdamW across all 4 GPUs.
-        def rlaif_loss_fn(mdl: CCANanoGPT) -> mx.array:
-            total_obj = mx.array(0.0, dtype=mx.float32)
-            for p_ids, p_sc, g_ids, g_sc, w_adv, ref_lp_mean in batch_rows:
-                lp_vec = _score_completion_under_prompt(
-                    mdl, p_ids, p_sc, g_ids, g_sc, temperature, top_p
-                )
-                seq_lp = mx.sum(lp_vec)
-                pg_term = -mx.array(w_adv, dtype=mx.float32) * seq_lp
-                kl_pen = mx.array(kl_beta, dtype=mx.float32) * (
-                    (mx.mean(lp_vec) - mx.array(ref_lp_mean, dtype=mx.float32)) ** 2
-                )
-                total_obj = total_obj + pg_term + kl_pen
-            return total_obj / mx.array(float(max(1, groups_per_rank)), dtype=mx.float32)
+        # Differentiate one draw at a time. Check the actual gradient-bearing
+        # replay, including Metal's training attention path, before updating.
+        def replay(mdl, sample, credit):
+            lp = _score_completion_under_prompt(mdl, *sample[:4], temperature, top_p)
+            ratio = mx.exp(lp - mx.array(sample.behavior_logps, dtype=mx.float32))
+            err = mx.max(mx.abs(ratio - 1.0))
+            return -credit * mx.sum(lp), mx.where(mx.isfinite(err), err, math.inf)
 
-        loss_val, grads = nn.value_and_grad(model, rlaif_loss_fn)(model)
-        mx.eval(loss_val, grads)
-
+        loss_and_grad = nn.value_and_grad(model, replay)
+        accum = None
+        max_err = mx.array(0.0)
+        for sample, credit in batch_rows:
+            (_, err), grads = loss_and_grad(model, sample, credit)
+            max_err = mx.maximum(max_err, err)
+            accum = _accumulate(accum, grads)
+            mx.eval(max_err, accum)
+            del grads
         t_ar0 = time.perf_counter()
-        avg_grads = nn.average_gradients(
-            grads,
-            group=dist_ctx.group,
-            all_reduce_size=32 * 1024 * 1024,
+        # Rank slots use the same sum collective as JACCL gradient buckets.
+        stats = mx.concatenate([mx.array(totals, dtype=mx.float32),
+                                mx.where(mx.arange(dist_ctx.world_size) == dist_ctx.rank, max_err, 0.0)])
+        reduced = mx.distributed.all_sum(stats, group=dist_ctx.group).tolist()
+        g_ratio_err = max(reduced[len(totals):])
+        worst_ratio_err = max(worst_ratio_err, g_ratio_err)
+        if not math.isfinite(g_ratio_err) or g_ratio_err > ratio_tol:
+            raise RuntimeError(f"Token-in-token-out replay drift {g_ratio_err:.6g} exceeds {ratio_tol}")
+        g_mi, g_struct, g_rew, g_sparse, g_lifted, g_judge, g_kl = (
+            value / dist_ctx.world_size for value in reduced[:len(totals)]
         )
-        mx.eval(avg_grads)
+        avg_grads = _sync_gradients(accum, dist_ctx, 1.0 / groups_per_rank)
+        del accum
         allreduce_ms = (time.perf_counter() - t_ar0) * 1000.0
-
         lr_mult, grad_norm = opt.step(model, avg_grads)
+        del avg_grads
         step_wall_s = time.perf_counter() - t0
-
-        denom = float(max(1, step_rollouts))
-        g_mi = all_reduce_scalar(step_mi_sum / denom, dist_ctx, mean=True)
-        g_struct = all_reduce_scalar(step_struct_sum / denom, dist_ctx, mean=True)
-        g_rew = all_reduce_scalar(step_rew_sum / denom, dist_ctx, mean=True)
-        g_sparse = all_reduce_scalar(step_useful_sparse / denom, dist_ctx, mean=True)
-        g_lifted = all_reduce_scalar(step_lifted_sum / denom, dist_ctx, mean=True)
         peak_mem_gib = float(mx.get_peak_memory()) / float(1 << 30)
         final_mean_mi = g_mi
         final_mean_reward = g_rew
@@ -1402,6 +1170,9 @@ def run_bricken_beam_rlaif_stage(
                 "step": step,
                 "total_steps": steps,
                 "mi_bits": round(g_mi, 5),
+                "mi_observation": "sampled_token_ids",
+                "teacher_nats_per_token": round(-g_judge, 6),
+                "sampled_sequence_kl_nats": round(g_kl, 6),
                 "struct_reward": round(g_struct, 5),
                 "total_reward": round(g_rew, 5),
                 "useful_sparsity_frac": round(g_sparse, 4),
@@ -1431,7 +1202,7 @@ def run_bricken_beam_rlaif_stage(
         "wall_seconds": round(time.perf_counter() - t_stage_start, 2),
         "final_mi_bits": round(final_mean_mi, 5),
         "final_reward": round(final_mean_reward, 5),
-        "worst_tito_ratio_err": round(worst_ratio_err, 6),
+        "worst_tito_ratio_err": worst_ratio_err,
         "ratio_tol": ratio_tol,
     }
 
@@ -1440,63 +1211,28 @@ def run_bricken_beam_rlaif_stage(
 # Main Orchestrator
 # ---------------------------------------------------------------------------
 
-def _load_sources(cfg: dict[str, Any], meta: dict[str, Any]) -> tuple[dict[int, SourceInfo], dict[str, int]]:
-    cfg_by_name: dict[str, SourceInfo] = {}
-    for sid, name, grp, mod in DEFAULT_SOURCES:
-        cfg_by_name[name] = SourceInfo(sid, name, grp, mod)
-    for item in cfg.get("data", {}).get("sources", []):
-        if isinstance(item, dict) and "name" in item:
-            sid = int(item["src_id"])
-            name = str(item["name"])
-            cfg_by_name[name] = SourceInfo(
-                src_id=sid,
-                name=name,
-                group=str(item.get("group", "webtext" if sid < 4 else "multimodal_media")),
-                modality=str(item.get("modality", "text" if sid < 4 else "image")),
-            )
-
-    sources: dict[int, SourceInfo] = {}
-    meta_sources = meta.get("sources")
-    if isinstance(meta_sources, list) and meta_sources and all(isinstance(x, str) for x in meta_sources):
-        for idx, name in enumerate(meta_sources):
-            base = cfg_by_name.get(
-                name,
-                SourceInfo(idx, name, "webtext" if idx < 4 else "multimodal_media", "text" if idx < 4 else "image"),
-            )
-            sources[idx] = base._replace(src_id=idx)
-    else:
-        for info in cfg_by_name.values():
-            sources[info.src_id] = info
-    name_to_id = {info.name: sid for sid, info in sources.items()}
-    return sources, name_to_id
+def _load_sources(cfg: dict[str, Any], meta: dict[str, Any]) -> dict[int, SourceInfo]:
+    sources = {item["src_id"]: SourceInfo(**item) for item in cfg["data"]["sources"]}
+    if (len(sources) != len(cfg["data"]["sources"])
+            or {i: s.name for i, s in sources.items()} != dict(enumerate(meta["sources"]))):
+        raise ValueError("Configured source IDs disagree with the selected shard")
+    groups = {"webtext": "webtext", "multimodal": "multimodal_media"}
+    if any(s.group != groups[meta["source_arms"][s.name]] for s in sources.values()):
+        raise ValueError("Configured reporting groups disagree with curriculum arms")
+    return sources
 
 
 def _locate_ccv1(shard_dir: Path, meta: dict[str, Any]) -> Path:
-    candidates: list[Path] = []
-    for key in ("vocab_path", "vocab_ccv1_path", "vocab_ccv1", "ccv1_path"):
-        val = meta.get(key)
-        if isinstance(val, str) and val:
-            p = Path(val)
-            candidates.append(p if p.is_absolute() else shard_dir / p)
-            candidates.append(REPO_ROOT / p)
-            # Remote-host relocatable lookup when meta.json recorded a local absolute path.
-            candidates.append(shard_dir.parent / "vocabs" / p.name)
-            candidates.append(shard_dir / p.name)
-    candidates.extend([
-        shard_dir.parent / "vocabs" / f"{shard_dir.name}.ccv",
-        shard_dir / "vocab.ccv",
-        shard_dir / "vocab.ccv1",
-        shard_dir / f"{shard_dir.name}.ccv1",
-    ])
-    for c in candidates:
-        if c.exists():
-            return c
-    raise FileNotFoundError(f"Could not locate CCV1 vocab file in {shard_dir} (checked {candidates})")
+    # Absolute authoring paths in meta.json may refer to stale local books on a worker.
+    return shard_dir.parent / "vocabs" / Path(meta["vocab_path"]).name
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Multi-GPU M5 Ultra CCA3 nanogptspeedrun -> nanochat trainer")
     ap.add_argument("--config", type=Path, required=True)
+    ap.add_argument("--revision", type=str)
+    ap.add_argument("--metadata-sha256", type=str)
+    ap.add_argument("--shard-root", type=str)
     ap.add_argument("--run-name", type=str, default=None)
     ap.add_argument("--output-dir", type=Path, default=None)
     ap.add_argument("--vocab-name", type=str, default=None)
@@ -1511,6 +1247,8 @@ def main() -> None:
         cfg["run_name"] = args.run_name
     if args.vocab_name:
         cfg["data"]["vocab_name"] = args.vocab_name
+    if args.shard_root:
+        cfg["data"]["shard_root"] = args.shard_root
     if args.engram_mode:
         cfg["model"]["engram_mode"] = args.engram_mode
     if args.pretrain_steps is not None:
@@ -1536,34 +1274,57 @@ def main() -> None:
     meta_path = shard_dir / "meta.json"
     if not meta_path.exists():
         raise FileNotFoundError(f"Missing shard metadata: {meta_path}")
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-
-    # Align model vocab_size with shard meta.json.
-    if "vocab_size" in meta:
-        cfg["model"]["vocab_size"] = int(meta["vocab_size"])
+    manifest = meta_path.read_bytes()
+    meta = json.loads(manifest)
+    digest = hashlib.sha256(manifest).digest()
+    if dist_ctx.world_size > 1:
+        slots = mx.arange(dist_ctx.world_size)[:, None] == dist_ctx.rank
+        local = mx.where(slots, mx.array(list(digest), dtype=mx.float32), 0.0)
+        hashes = mx.distributed.all_sum(local, group=dist_ctx.group)
+        if not mx.all(hashes == hashes[:1]).item():
+            raise ValueError("Ranks selected different shard manifests")
+    if args.metadata_sha256 and digest.hex() != args.metadata_sha256:
+        raise ValueError("Worker shard manifest differs from the launcher's selection")
 
     ccv1_path = _locate_ccv1(shard_dir, meta)
     ccv1_bytes = ccv1_path.read_bytes()
     cca_vocab = cca_header.vocab(ccv1_bytes)
-    if int(cca_vocab.size) != int(cfg["model"]["vocab_size"]):
-        cfg["model"]["vocab_size"] = int(cca_vocab.size)
+    if (meta["vocab_name"], meta["vocab_size"], meta["vocab_method"]) != (
+        shard_dir.name, cca_vocab.size, cca_vocab.method
+    ):
+        raise ValueError(f"Shard metadata does not match the selected CCV1 book {ccv1_path}")
+    cfg["model"]["vocab_size"] = int(cca_vocab.size)
+    provenance = {
+        "revision": args.revision,
+        "vocab_name": shard_dir.name,
+        "vocab_sha256": hashlib.sha256(ccv1_bytes).hexdigest(),
+        "metadata_sha256": digest.hex(),
+    }
+    if (ccv1_path.name != f"{shard_dir.name}.ccv" or cca_vocab.method != VOCAB_METHODS[shard_dir.name]
+            or provenance["vocab_sha256"] != meta.get("vocab_sha256")):
+        raise ValueError(f"Selected dictionary differs from the shard encoder at {ccv1_path}")
+    cfg["provenance"] = provenance
 
-    sources, name_to_id = _load_sources(cfg, meta)
+    sources = _load_sources(cfg, meta)
 
     run_name = str(cfg.get("run_name", "cca_nanogpt_speedrun"))
     output_dir = args.output_dir or (REPO_ROOT / "reports" / "speedrun_m5ultra" / run_name)
     if dist_ctx.rank == 0:
         output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / ccv1_path.name).write_bytes(ccv1_bytes)
         (output_dir / "resolved_config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     barrier(dist_ctx)
 
     # Load all 4 splits via pure stdlib zero-NumPy readers.
-    pretrain_train = SpeedrunShardSplit(shard_dir, "pretrain_train", name_to_id)
-    pretrain_val = SpeedrunShardSplit(shard_dir, "pretrain_val", name_to_id)
-    chat_train = SpeedrunShardSplit(shard_dir, "chat_train", name_to_id)
-    chat_val = SpeedrunShardSplit(shard_dir, "chat_val", name_to_id)
+    pretrain_train = SpeedrunShardSplit(shard_dir, "pretrain_train", meta, cca_vocab)
+    pretrain_val = SpeedrunShardSplit(shard_dir, "pretrain_val", meta, cca_vocab)
+    chat_train = SpeedrunShardSplit(shard_dir, "chat_train", meta, cca_vocab)
+    chat_val = SpeedrunShardSplit(shard_dir, "chat_val", meta, cca_vocab)
 
     model_cfg = CCANanoGPTConfig.from_dict(cfg["model"])
+    for stage in ("pretrain", "nanochat_sft"):
+        if not 0 < cfg[stage]["seq_len"] <= model_cfg.max_seq_len:
+            raise ValueError(f"{stage} sequence length exceeds the configured context")
     opt_cfg = OptimizerConfig.from_dict(cfg["optimizer"])
 
     model = CCANanoGPT(model_cfg)
@@ -1574,7 +1335,7 @@ def main() -> None:
     mx.random.seed(seed + dist_ctx.rank * 7919)
 
     p_summary = model.param_summary()
-    metrics_fh = (output_dir / "metrics.jsonl").open("a", encoding="utf-8") if dist_ctx.rank == 0 else None
+    metrics_fh = (output_dir / "metrics.jsonl").open("w", encoding="utf-8") if dist_ctx.rank == 0 else None
 
     if dist_ctx.rank == 0:
         print(
@@ -1646,9 +1407,10 @@ def main() -> None:
         seed=seed + 101,
     )
 
+    del opt_pretrain
     ckpt_stage1 = output_dir / "checkpoints" / "stage1_pretrain"
     if dist_ctx.rank == 0:
-        save_checkpoint(ckpt_stage1, model, extra_meta={"stage": "pretrain", "val": pretrain_res["final_val"]})
+        save_checkpoint(ckpt_stage1, model, extra_meta={**provenance, "stage": "pretrain", "val": pretrain_res["final_val"]})
     barrier(dist_ctx)
 
     # Eval 1: End of Pretraining Unconstrained Rollouts & Unenclosure
@@ -1677,12 +1439,7 @@ def main() -> None:
         )
 
     # ------------------------------------------------------------------
-    # Stage 2a: nanochat SFT (Reloading Stage-1 Checkpoint on Rank 0 -> Broadcast)
-    # ------------------------------------------------------------------
-    if dist_ctx.rank == 0:
-        load_checkpoint(ckpt_stage1, model=model)
-    broadcast_model_from_rank0(model, dist_ctx)
-
+    # Stage 2a continues from synchronized in-memory weights.
     sft_cfg = cfg["nanochat_sft"]
     opt_sft = MuonAdamW(
         model,
@@ -1704,15 +1461,22 @@ def main() -> None:
         seed=seed + 202,
     )
 
+    del opt_sft
+    retention_args = dict(
+        model=model,
+        split=pretrain_val,
+        sources=sources,
+        dist_ctx=dist_ctx,
+        seq_len=int(cfg["pretrain"]["seq_len"]),
+        batch_size=int(cfg["pretrain"]["micro_batch_size"]),
+        max_docs=int(cfg["pretrain"].get("val_max_docs", 0)),
+    )
+    post_sft_pretrain_val = evaluate_split_bpb(**retention_args)
     ckpt_sft = output_dir / "checkpoints" / "stage2a_sft"
     if dist_ctx.rank == 0:
-        save_checkpoint(ckpt_sft, model, extra_meta={"stage": "nanochat_sft", "val": sft_res["final_val"]})
+        save_checkpoint(ckpt_sft, model, extra_meta={**provenance, "stage": "nanochat_sft", "val": sft_res["final_val"],
+                                             "pretrain_val": post_sft_pretrain_val})
     barrier(dist_ctx)
-
-    # Frozen SFT reference model for KL anchor in Bricken-Beam RLAIF.
-    ref_model = CCANanoGPT(model_cfg)
-    ref_model.update(mutils.tree_unflatten([(k, mx.array(v)) for k, v in mutils.tree_flatten(model.parameters())]))
-    mx.eval(ref_model.parameters())
 
     # ------------------------------------------------------------------
     # Stage 2b: On-Policy Bricken-Beam RLAIF / MI Policy Gradient
@@ -1724,6 +1488,12 @@ def main() -> None:
         "ratio_tol": float(rlaif_cfg.get("ratio_tol", 0.02)),
     }
     if int(rlaif_cfg.get("steps", 0)) > 0:
+        # Cached decode and differentiable replay use different Metal kernels.
+        # Keep this short policy stage in FP32, including the frozen reference.
+        model.set_dtype(mx.float32)
+        ref_model = CCANanoGPT(model_cfg._replace(dtype="float32"))
+        ref_model.update(model.parameters())
+        mx.eval(ref_model.parameters())
         opt_rlaif = MuonAdamW(
             model,
             opt_cfg,
@@ -1742,6 +1512,9 @@ def main() -> None:
             metrics_fh=metrics_fh,
             seed=seed + 303,
         )
+        del opt_rlaif, ref_model
+        model.set_dtype(model.compute_dtype)
+        mx.eval(model.parameters())
 
     final_chat_val = evaluate_split_bpb(
         model=model,
@@ -1752,22 +1525,14 @@ def main() -> None:
         batch_size=int(sft_cfg["micro_batch_size"]),
         max_docs=int(sft_cfg.get("val_max_docs", 0)),
     )
-    final_pretrain_val = evaluate_split_bpb(
-        model=model,
-        split=pretrain_val,
-        sources=sources,
-        dist_ctx=dist_ctx,
-        seq_len=int(cfg["pretrain"]["seq_len"]),
-        batch_size=int(cfg["pretrain"]["micro_batch_size"]),
-        max_docs=int(cfg["pretrain"].get("val_max_docs", 0)),
-    )
+    final_pretrain_val = evaluate_split_bpb(**retention_args) if rlaif_steps else post_sft_pretrain_val
 
     ckpt_stage2 = output_dir / "checkpoints" / "stage2_nanochat"
     if dist_ctx.rank == 0:
         save_checkpoint(
             ckpt_stage2,
             model,
-            extra_meta={"stage": "nanochat_final", "chat_val": final_chat_val, "pretrain_val": final_pretrain_val},
+            extra_meta={**provenance, "stage": "nanochat_final", "chat_val": final_chat_val, "pretrain_val": final_pretrain_val},
         )
     barrier(dist_ctx)
 
@@ -1831,6 +1596,7 @@ def main() -> None:
 
         summary = {
             "run_name": run_name,
+            "provenance": provenance,
             "vocab_name": str(cfg["data"]["vocab_name"]),
             "engram_mode": str(model_cfg.engram_mode),
             "steps": total_steps,
@@ -1848,7 +1614,7 @@ def main() -> None:
             "param_summary": p_summary,
             "peak_gpu_mem_gib": round(float(mx.get_peak_memory()) / float(1 << 30), 3),
             "stage1_pretrain": pretrain_res,
-            "stage2a_nanochat_sft": sft_res,
+            "stage2a_nanochat_sft": {**sft_res, "pretrain_val": post_sft_pretrain_val},
             "stage2b_bricken_rlaif": rlaif_res,
             "final_pretrain_val": final_pretrain_val,
             "final_chat_val": final_chat_val,

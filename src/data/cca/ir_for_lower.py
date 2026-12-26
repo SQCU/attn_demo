@@ -1,4 +1,4 @@
-"""Shared register-transfer SSA IR (`IR_for_lower`) and the nine CCA1 algebraic kernels.
+"""Shared register-transfer SSA IR (`IR_for_lower`) and CCA3 algebraic kernels.
 
 Designed to lower 1-to-1 with zero rewrites into:
   - Apple Silicon GPU AIR (binary LLVM-14 bitcode + MTLB .metallib)
@@ -80,37 +80,23 @@ def build_cuckoo_vocab_table(
     """Build a 0-drop 2-choice Cuckoo hash table for `cca_vocab_probe16` over any CCV1 (V <= 65536).
 
     - `method == 1` (`mingram-last`): stores exact integer edge cost `(1 << 32)` (0 floating-point ties).
-    - `method == 2` (`mingram` / `binary64`): stores exact 64-bit IEEE-754 order-preserving key
+    - Methods 2, 3 and 4 (MinGram, Land and Land47): stores exact 64-bit IEEE-754 order-preserving key
       `float64_to_ordered_u64(-score)` (smaller uint64 <=> strictly larger binary64 score, 0 truncation).
     """
-    raw = bytes(ccv1_bytes)
-    if len(raw) < 9 or raw[:4] != b"CCV1":
-        raise ValueError("invalid CCV1 header")
-    hdr_method = int(raw[4])
-    eff_method = hdr_method if method is None else int(method)
-    if eff_method not in (1, 2):
-        raise ValueError(f"unsupported CCV1 method {eff_method}")
-    v_cnt = struct.unpack_from("<I", raw, 5)[0]
-    if v_cnt < 256 or v_cnt > 65536:
-        raise ValueError(f"CCV1 vocab size {v_cnt} out of [256, 65536]")
+    from .joint_vocab_trainer import unpack_ccv1
 
-    pos = 9
+    hdr_method, pieces, scores = unpack_ccv1(bytes(ccv1_bytes))
+    eff_method = hdr_method if method is None else int(method)
+    if eff_method not in (1, 2, 3, 4):
+        raise ValueError(f"unsupported CCV1 method {eff_method}")
+    v_cnt = len(pieces)
     entries: list[tuple[int, int, int, int, int]] = []  # (key64, h1_s, h2, cost64, tok_id)
-    scores_f64 = np.zeros(v_cnt, dtype=np.float64)
-    max_len = 1
+    scores_f64 = np.asarray(scores, dtype=np.float64)
+    max_len = max(map(len, pieces))
+    if max_len > 16:
+        raise ValueError(f"cca_vocab_probe16 cannot represent length {max_len}")
     seen_keys: set[int] = set()
-    for tok_id in range(v_cnt):
-        if pos + 12 > len(raw):
-            raise ValueError(f"truncated CCV1 record at {tok_id}")
-        plen, sc = struct.unpack_from("<Id", raw, pos)
-        pos += 12
-        if plen == 0 or plen > 16 or pos + plen > len(raw):
-            raise ValueError(f"invalid CCV1 piece length {plen} at {tok_id}")
-        pw = raw[pos : pos + plen]
-        pos += plen
-        scores_f64[tok_id] = sc
-        if plen > max_len:
-            max_len = plen
+    for tok_id, (pw, sc) in enumerate(zip(pieces, scores, strict=True)):
         h1_s, h2, key64 = vocab_hash64(pw)
         if key64 == 0:
             raise ValueError(f"reserved zero hash key for token {tok_id}")
@@ -119,8 +105,6 @@ def build_cuckoo_vocab_table(
         seen_keys.add(key64)
         cost64 = (1 << 32) if eff_method == 1 else float64_to_ordered_u64(-sc)
         entries.append((key64, h1_s, h2, cost64, tok_id))
-    if pos != len(raw):
-        raise ValueError(f"trailing bytes in CCV1 ({len(raw) - pos} bytes)")
 
     min_cap = max(512, v_cnt * max(2, int(load_factor_inv)))
     table_size = 1 << (min_cap - 1).bit_length()
@@ -243,7 +227,7 @@ def tile_from_vocab_edges(
 
     - `method == 1` (`mingram-last`): pure exact integer DP minimizing token count with deterministic
       last/longest-piece tie-breaking (0 floating-point ties!).
-    - `method == 2` (`mingram`): exact binary64 score comparison recovered losslessly from the
+    - Methods 2, 3 and 4 (MinGram, Land and Land47): exact binary64 score comparison recovered losslessly from the
       64-bit IEEE-754 order-preserving `edge_cost` key (`ordered_u64_to_float64`).
     """
     n = int(edge_id.shape[0])
@@ -281,7 +265,10 @@ def tile_from_vocab_edges(
         out.reverse()
         return out
 
-    if method == 2:
+    if method in (2, 3, 4):
+        # Edges for Land are over marked payloads. Atom IDs equal the exact
+        # input octets, including markers, so column zero determines digit runs.
+        digit_ties = method in (3, 4)
         inf_c = n + 1
         neg_inf = float("-inf")
         dp_cnt = [inf_c] * (n + 1)
@@ -296,7 +283,9 @@ def tile_from_vocab_edges(
             best_sc = neg_inf
             best_id = 0
             best_k = 1
+            numeric = digit_ties
             for k in range(1, max_k + 1):
+                numeric = numeric and 48 <= int(edge_id[i + k - 1, 0]) <= 57
                 tid = int(edge_id[i, k - 1])
                 c_u64 = int(edge_cost[i, k - 1])
                 if tid == VOCAB_NO_ID or c_u64 == VOCAB_INF_U64:
@@ -305,6 +294,8 @@ def tile_from_vocab_edges(
                 if cand_c > best_c:
                     continue
                 cand_sc = dp_sc[i + k] + (-ordered_u64_to_float64(c_u64))
+                if numeric and cand_c == best_c and cand_sc == best_sc:
+                    continue
                 if cand_c < best_c or cand_sc >= best_sc:
                     best_c = cand_c
                     best_sc = cand_sc
@@ -479,7 +470,7 @@ class Builder:
 
         # Patch back-edges onto header PHIs.
         hdr_insts = self._blocks[hdr_bb][1]
-        for k, (pos, (_, init_r)) in enumerate(zip(phi_pos, init_vals)):
+        for k, (pos, (_, init_r)) in enumerate(zip(phi_pos, init_vals, strict=True)):
             old = hdr_insts[pos]
             hdr_insts[pos] = Inst(old.dst, Op.PHI, old.ty, ((init_r, pre_bb), (next_vals[k], latch_bb)))
 
@@ -640,7 +631,9 @@ def _k_zigzag_encode() -> Kernel:
         sign = b.emit(Op.ASHR, Scalar.I64, v, b.const(Scalar.I64, 63))
         z = b.emit(Op.SUB, Scalar.I64, b.emit(Op.XOR, Scalar.I64, shl1, sign),
                    b.const(Scalar.I64, 1))
-        b.store(1, tid, z)
+        zero = b.const(Scalar.I64, 0)
+        nonzero = b.emit(Op.ICMP_NE, Scalar.I1, v, zero)
+        b.store(1, tid, b.emit(Op.SELECT, Scalar.I64, nonzero, z, zero))
 
     b.if_then(ok, body)
     b.ret()

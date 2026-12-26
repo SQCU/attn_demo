@@ -1,7 +1,7 @@
 """O(1) Multimodal Speedrun Sampler emitting canonical CCA3 enclosures via src.data.header.
 
 Balanced 50/50 Webtext (su_text, gamefaqs, wikipedia, reddit) and Multimodal Media
-(su_media, ghost_media, animatrix_media, utena_media) with zero corpus enumeration,
+(su_media, ghost_media, animatrix_media, utena_media) with a one-time TSV offset index,
 deterministic train/holdout partitioning, real 2D/1D integer Haar wavelet lifting,
 and aligned conversational + cross-modal Bricken-beam coarse->fine continuation pairs.
 
@@ -9,6 +9,7 @@ Zero dataclasses: immutable NamedTuple records and structural pattern matching o
 """
 from __future__ import annotations
 
+from array import array
 from concurrent.futures import ThreadPoolExecutor
 import glob
 import hashlib
@@ -102,6 +103,8 @@ class SourceConfig(NamedTuple):
     video_globs: tuple[str, ...] = ()
     stills_globs: tuple[str, ...] = ()
     opus_donor_dir: str = ""
+    stills_manifest: str = ""
+    opus_media_names: tuple[str, ...] = ()
 
 
 class CurriculumConfig(NamedTuple):
@@ -131,10 +134,27 @@ class CurriculumConfig(NamedTuple):
     binaries: BinaryPaths
     sources: tuple[SourceConfig, ...]
     vocab_raw: dict[str, object]
+    webtext_chat_weight: float
+    multimodal_beam_weight: float
+    require_nonempty_media: bool
+
+    def source_weights(self, is_chat: bool) -> dict[str, float]:
+        arms = {
+            "webtext": self.webtext_chat_weight if is_chat else self.webtext_weight,
+            "multimodal": self.multimodal_beam_weight if is_chat else self.multimodal_weight,
+        }
+        totals = {arm: sum(s.weight for s in self.sources if s.arm == arm) for arm in arms}
+        weights = {
+            s.name: arms[s.arm] * s.weight / totals[s.arm]
+            for s in self.sources if s.weight > 0 and arms[s.arm] > 0
+        }
+        total = sum(weights.values())
+        return {name: weight / total for name, weight in weights.items()}
 
 
 class SampledDocument(NamedTuple):
     doc_id: str
+    external_doc_id: str
     src_id: int
     source: str
     modality: str
@@ -200,6 +220,8 @@ def load_curriculum_config(path: str | Path = DEFAULT_CURRICULUM_PATH) -> Curric
                 video_globs=tuple(str(g) for g in raw.get("video_globs", ())),
                 stills_globs=tuple(str(g) for g in raw.get("stills_globs", ())),
                 opus_donor_dir=str(raw.get("opus_donor_dir", "")),
+                stills_manifest=str(raw.get("stills_manifest", "")),
+                opus_media_names=tuple(raw.get("opus_media_names", ())),
             )
         )
     sources.sort(key=lambda s: s.src_id)
@@ -234,6 +256,9 @@ def load_curriculum_config(path: str | Path = DEFAULT_CURRICULUM_PATH) -> Curric
         ),
         sources=tuple(sources),
         vocab_raw=dict(data.get("vocab", {})),
+        webtext_chat_weight=float(chat["webtext_chat_weight"]),
+        multimodal_beam_weight=float(chat["multimodal_beam_weight"]),
+        require_nonempty_media=bool(cur["require_nonempty_media"]),
     )
 
 
@@ -608,49 +633,17 @@ def ensure_su_text_cache(
 # 3. O(1) Index-Seek Helpers (Zero Exhaustive Corpus Enumeration!)
 # ---------------------------------------------------------------------------
 
-def _sample_tsv_line_o1(
-    tsv_path: Path,
-    split: str,
-    rng: random.Random,
-    *,
-    min_cols: int,
-    max_attempts: int = 96,
-) -> list[str]:
-    """O(1) random byte-offset seek into a TSV index returning a row matching `split`."""
-    fsize = tsv_path.stat().st_size
-    if fsize <= 0:
-        raise ValueError(f"Empty TSV index: {tsv_path}")
-    with tsv_path.open("rb") as f:
-        for _ in range(max_attempts):
-            pos = rng.randrange(0, fsize)
-            f.seek(pos)
-            if pos > 0:
-                f.readline()  # advance to start of next complete line
-            raw = f.readline()
-            if not raw:
-                f.seek(0)
-                raw = f.readline()
-            if not raw:
-                continue
-            parts = raw.decode("utf-8", errors="replace").rstrip("\r\n").split("\t")
-            if len(parts) >= min_cols and parts[0] == split:
-                return parts
-        # Deterministic linear fallback from random start offset (still bounded)
-        pos = rng.randrange(0, fsize)
-        f.seek(pos)
-        if pos > 0:
-            f.readline()
-        for _ in range(4096):
-            raw = f.readline()
-            if not raw:
-                f.seek(0)
-                raw = f.readline()
-            if not raw:
-                break
-            parts = raw.decode("utf-8", errors="replace").rstrip("\r\n").split("\t")
-            if len(parts) >= min_cols and parts[0] == split:
-                return parts
-    raise RuntimeError(f"Could not find split={split!r} row in {tsv_path}")
+def _index_offsets(path: Path) -> dict[str, array]:
+    """Read only the TSV once. Every member in a split gets one uint64 seek offset."""
+    offsets = {"train": array("Q"), "holdout": array("Q")}
+    pos = 0
+    with path.open("rb") as f:
+        for line in f:
+            split = line.partition(b"\t")[0].decode("ascii")
+            if split in offsets:
+                offsets[split].append(pos)
+            pos += len(line)
+    return offsets
 
 
 def _read_jsonl_record_o1(jsonl_path: Path, byte_offset: int, byte_len: int) -> dict:
@@ -697,12 +690,11 @@ def _slice_text_window(text: str, rng: random.Random, max_bytes: int) -> str:
         start = nl + 2
     chunk = text[start : start + max_bytes]
     # Trim cleanly to UTF-8 byte limit
-    while len(chunk.encode("utf-8")) > max_bytes:
-        chunk = chunk[: int(len(chunk) * 0.9)]
+    chunk = chunk.encode("utf-8")[:max_bytes].decode("utf-8", errors="ignore")
     end_nl = chunk.rfind("\n\n")
     if end_nl > len(chunk) // 2:
         chunk = chunk[:end_nl]
-    return chunk.strip() or text[: max_bytes // 2]
+    return chunk.strip() or raw[:max_bytes].decode("utf-8", errors="ignore")
 
 
 def _encode_chat_pair_cca3(prompt_text: str, response_text: str) -> tuple[bytes, int, int]:
@@ -713,16 +705,14 @@ def _encode_chat_pair_cca3(prompt_text: str, response_text: str) -> tuple[bytes,
         p_bytes = b"User:\n"
     if not r_bytes:
         r_bytes = b"\n"
-    joined = p_bytes + r_bytes
-    spans = [
-        (0, len(p_bytes), 0xFFFF, FOURCC_PRMT),
-        (len(p_bytes), len(joined), 0xFFFF, FOURCC_RESP),
-    ]
-    wire = cca_header.tokenize_spans(joined, spans, kind_tag=FOURCC_CHAT)
-    forest = cca_header.detokenize(wire)
-    # Enclosure 0 = root CHAT container, Enclosure 1 = prompt span, Enclosure 2 = response span
-    prompt_byte_cut = int(forest.enclosures[2].wire_lo) if len(forest.enclosures) >= 3 else len(wire) // 2
-    return wire, len(joined), prompt_byte_cut
+    # The prompt must be identical for every response, including its root header.
+    writer = cca_header.stream_writer()
+    writer.begin_enclosure(bit_width=8, meta=b"CHAT")
+    writer.write_bytes(p_bytes)
+    cut = writer.size
+    writer.write_bytes(r_bytes)
+    writer.end_enclosure()
+    return writer.bytes(), len(p_bytes) + len(r_bytes), cut
 
 
 def _encode_stages_with_beam_cut(
@@ -733,19 +723,20 @@ def _encode_stages_with_beam_cut(
     is_chat: bool,
     coarse_stage_fraction: float,
 ) -> tuple[bytes, int]:
-    """Encode coarse-to-fine stages into nested CCA3 enclosures and compute exact Bricken-beam prompt_byte_cut."""
-    wire = cca_header.tokenize_stages(kind_tag, meta, stages, nest_chain=True)
+    """Encode coarse-to-fine stages into sibling CCA3 enclosures and compute exact Bricken-beam prompt_byte_cut."""
+    wire = cca_header.tokenize_stages(kind_tag, meta, stages)
     if not is_chat:
         return wire, 0
     forest = cca_header.detokenize(wire)
-    # Enclosures: 0=root container, 1..S = nested stage enclosures (stage 0..S-1)
+    # Enclosures: 0=root container, 1..S = sibling stage enclosures (stage 0..S-1)
     n_stages = len(stages)
-    if len(forest.enclosures) <= 2 or n_stages < 2:
+    enclosures = forest.enclosures
+    if len(enclosures) <= 2 or n_stages < 2:
         return wire, 0
     coarse_stages = max(1, min(n_stages - 1, int(round(n_stages * coarse_stage_fraction))))
     fine_enc_idx = 1 + coarse_stages
-    if fine_enc_idx < len(forest.enclosures):
-        return wire, int(forest.enclosures[fine_enc_idx].wire_lo)
+    if fine_enc_idx < len(enclosures):
+        return wire, int(enclosures[fine_enc_idx].wire_lo)
     return wire, 0
 
 
@@ -766,11 +757,14 @@ class MultimodalSpeedrunSampler:
         self.cfg = cfg
         self.repo_root = repo_root
         self._sources_by_name: dict[str, SourceConfig] = {s.name: s for s in cfg.sources}
+        self._weights = {chat: cfg.source_weights(chat) for chat in (False, True)}
+        self._offsets: dict[Path, dict[str, array]] = {}
         self._duration_cache: dict[str, float] = {}
         self._duration_lock = threading.Lock()
 
         # Partition media file lists deterministically by sha256(path) % holdout_mod == 0
         self._media_videos: dict[str, dict[str, tuple[str, ...]]] = {}
+        self._still_origins: dict[str, str] = {}
         self._media_stills: dict[str, dict[str, tuple[str, ...]]] = {}
         self._opus_tiles: dict[str, dict[str, tuple[_OpusTileRef, ...]]] = {}
         self._opus_blob_paths: dict[str, Path] = {}
@@ -780,10 +774,19 @@ class MultimodalSpeedrunSampler:
                 case "su_text":
                     if fetch_su_if_missing:
                         ensure_su_text_cache(src, repo_root=repo_root, holdout_mod=cfg.holdout_mod)
+                    path = _resolve_repo_path(src.cache_index, repo_root)
                 case "media":
                     self._init_media_partitions(src)
+                    continue
                 case _:
-                    pass
+                    path = Path(src.index_tsv).expanduser()
+            self._offsets[path] = _index_offsets(path)
+
+    def _sample_tsv_line_o1(self, path: Path, split: str, rng: random.Random) -> list[str]:
+        offset = rng.choice(self._offsets[path][split])
+        with path.open("rb") as f:
+            f.seek(offset)
+            return f.readline().decode("utf-8").rstrip("\r\n").split("\t")
 
     def _partition_paths(self, paths: list[str]) -> dict[str, tuple[str, ...]]:
         unique = sorted(set(p for p in paths if os.path.isfile(p)))
@@ -813,7 +816,23 @@ class MultimodalSpeedrunSampler:
         stills: list[str] = []
         for pat in src.stills_globs:
             stills.extend(glob.glob(os.path.expanduser(pat)))
-        self._media_stills[src.name] = self._partition_paths(stills)
+        # A still or audio tile has the split of its source episode, including
+        # the deterministic small-catalog correction made by _partition_paths.
+        by_name = {
+            Path(path).name: split
+            for split, paths in self._media_videos[src.name].items() for path in paths
+        }
+        if src.stills_manifest:
+            manifest_path = _resolve_repo_path(src.stills_manifest, self.repo_root)
+            members = json.loads(manifest_path.read_text(encoding="utf-8"))["members"]
+            origins = {str(manifest_path.parent / m["path"]): m["provenance"]["media_name"] for m in members}
+            self._still_origins.update(origins)
+            self._media_stills[src.name] = {
+                split: tuple(p for p in sorted(set(stills)) if by_name[origins[p]] == split)
+                for split in ("train", "holdout")
+            }
+        else:
+            self._media_stills[src.name] = self._partition_paths(stills)
 
         if src.opus_donor_dir:
             odir = Path(src.opus_donor_dir).expanduser()
@@ -830,18 +849,8 @@ class MultimodalSpeedrunSampler:
                         byte_offset=int(t["container_byte_offset"]),
                         byte_length=int(t["container_byte_length"]),
                     )
-                    part_key = f"{src.name}:opus_media_{ref.media_index}"
-                    if _path_is_holdout(part_key, self.cfg.holdout_mod):
-                        t_holdout.append(ref)
-                    else:
-                        t_train.append(ref)
-                # Ensure zero media_index overlap and both splits populated if >=2 media indices
-                if t_train and not t_holdout:
-                    m_ids = sorted({r.media_index for r in t_train})
-                    if len(m_ids) >= 2:
-                        ho_m = m_ids[0]
-                        t_holdout = [r for r in t_train if r.media_index == ho_m]
-                        t_train = [r for r in t_train if r.media_index != ho_m]
+                    media_name = src.opus_media_names[ref.media_index]
+                    (t_holdout if by_name[media_name] == "holdout" else t_train).append(ref)
                 self._opus_tiles[src.name] = {"train": tuple(t_train), "holdout": tuple(t_holdout)}
                 self._opus_blob_paths[src.name] = blob_p
 
@@ -880,7 +889,7 @@ class MultimodalSpeedrunSampler:
     def _sample_su_text(self, src: SourceConfig, split: str, rng: random.Random, is_chat: bool) -> SampledDocument:
         jsonl_path = _resolve_repo_path(src.cache_jsonl, self.repo_root)
         index_path = _resolve_repo_path(src.cache_index, self.repo_root)
-        parts = _sample_tsv_line_o1(index_path, split, rng, min_cols=6)
+        parts = self._sample_tsv_line_o1(index_path, split, rng)
         doc_id, _api, _clen, off_s, blen_s = parts[1], parts[2], parts[3], parts[4], parts[5]
         rec = _read_jsonl_record_o1(jsonl_path, int(off_s), int(blen_s))
         title = str(rec.get("title") or doc_id)
@@ -899,6 +908,7 @@ class MultimodalSpeedrunSampler:
             wire, raw_n, cut = _encode_chat_pair_cca3(prompt, response)
             return SampledDocument(
                 doc_id=f"{doc_id}:chat:{rng.randrange(1 << 24):06x}",
+                external_doc_id=doc_id,
                 src_id=src.src_id,
                 source=src.name,
                 modality="chat",
@@ -914,6 +924,7 @@ class MultimodalSpeedrunSampler:
         wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"{doc_id}:{rng.randrange(1 << 24):06x}",
+            external_doc_id=doc_id,
             src_id=src.src_id,
             source=src.name,
             modality="text",
@@ -943,7 +954,7 @@ class MultimodalSpeedrunSampler:
 
     def _sample_gamefaqs(self, src: SourceConfig, split: str, rng: random.Random, is_chat: bool) -> SampledDocument:
         index_path = Path(src.index_tsv).expanduser()
-        parts = _sample_tsv_line_o1(index_path, split, rng, min_cols=6)
+        parts = self._sample_tsv_line_o1(index_path, split, rng)
         gen, plat, game_slug, _sz, rel = parts[1], parts[2], parts[3], parts[4], parts[5]
         raw_text = self._read_gamefaqs_member(src, gen, rel).decode("utf-8", errors="ignore")
         raw_text = re.sub(r"\r\n?", "\n", raw_text)
@@ -962,12 +973,13 @@ class MultimodalSpeedrunSampler:
                 response = _slice_text_window(after, rng, self.cfg.max_doc_bytes // 2)
             else:
                 window = _slice_text_window(raw_text, rng, self.cfg.max_doc_bytes)
-                cut_pt = max(128, len(window) // 3)
+                cut_pt = min(max(1, len(window) // 3), len(window) - 1)
                 prompt = f"User: Continue this {game_title} ({plat_label}) GameFAQs guide:\n\n{window[:cut_pt]}\nAssistant: "
-                response = window[cut_pt:].strip() or window
+                response = window[cut_pt:].strip() or window[cut_pt:]
             wire, raw_n, cut = _encode_chat_pair_cca3(prompt, response)
             return SampledDocument(
                 doc_id=f"gfaqs:{plat}:{faq_stem}:chat:{rng.randrange(1 << 24):06x}",
+                external_doc_id=rel,
                 src_id=src.src_id,
                 source=src.name,
                 modality="chat",
@@ -983,6 +995,7 @@ class MultimodalSpeedrunSampler:
         wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"gfaqs:{plat}:{faq_stem}:{rng.randrange(1 << 24):06x}",
+            external_doc_id=rel,
             src_id=src.src_id,
             source=src.name,
             modality="text",
@@ -996,7 +1009,7 @@ class MultimodalSpeedrunSampler:
     def _sample_wikipedia(self, src: SourceConfig, split: str, rng: random.Random, is_chat: bool) -> SampledDocument:
         index_path = Path(src.index_tsv).expanduser()
         jsonl_path = Path(src.jsonl_path).expanduser()
-        parts = _sample_tsv_line_o1(index_path, split, rng, min_cols=6)
+        parts = self._sample_tsv_line_o1(index_path, split, rng)
         cid, _nu, _clen, off_s, blen_s = parts[1], parts[2], parts[3], parts[4], parts[5]
         rec = _read_jsonl_record_o1(jsonl_path, int(off_s), int(blen_s))
         title = str(rec.get("article_title") or f"AfD #{cid}")
@@ -1020,12 +1033,14 @@ class MultimodalSpeedrunSampler:
                 split_idx = max(1, min(len(formatted) - 1, len(formatted) // 2))
                 prompt_lines = "\n\n".join(formatted[:split_idx])
                 resp_lines = "\n\n".join(formatted[split_idx:])
-                if outcome:
-                    resp_lines += f"\n\nClosing verdict: {outcome}."
-                    if rationale:
-                        resp_lines += f" {rationale[:600]}"
-                prompt = f"User: Wikipedia Articles for Deletion nomination for '{title}':\n\n{_slice_text_window(prompt_lines, rng, self.cfg.max_doc_bytes // 2)}\n\nProvide the deliberation and closing verdict.\nAssistant: "
-                response = _slice_text_window(resp_lines, rng, self.cfg.max_doc_bytes // 2)
+                verdict = f"\n\nClosing verdict: {outcome}." if outcome else ""
+                if outcome and rationale:
+                    verdict += f" {rationale[:600]}"
+                instruction = "Provide the deliberation and closing verdict." if outcome else "Continue the deliberation."
+                excerpt = _slice_text_window(prompt_lines, rng, self.cfg.max_doc_bytes // 2)
+                prompt = f"User: Wikipedia Articles for Deletion nomination for '{title}':\n\n{excerpt}\n\n{instruction}\nAssistant: "
+                budget = self.cfg.max_doc_bytes // 2 - len(verdict.encode())
+                response = _slice_text_window(resp_lines, rng, max(1, budget)) + verdict
             else:
                 doc_text = f"=== Wikipedia AfD: {title} ===\n\n" + "\n\n".join(formatted)
                 if outcome:
@@ -1036,13 +1051,14 @@ class MultimodalSpeedrunSampler:
                 if len(window) > 1:
                     cut_pt = min(max(1, len(window) // 3), len(window) - 1)
                     prompt = f"User: Continue this Wikipedia Articles for Deletion discussion for '{title}':\n\n{window[:cut_pt]}\nAssistant: "
-                    response = window[cut_pt:].strip() or window
+                    response = window[cut_pt:].strip() or window[cut_pt:]
                 else:
                     prompt = f"User: Discuss the Wikipedia Articles for Deletion nomination for '{title}'.\nAssistant: "
                     response = window or title
             wire, raw_n, cut = _encode_chat_pair_cca3(prompt, response)
             return SampledDocument(
                 doc_id=f"wp_afd:{cid}:chat:{rng.randrange(1 << 24):06x}",
+                external_doc_id=cid,
                 src_id=src.src_id,
                 source=src.name,
                 modality="chat",
@@ -1059,6 +1075,7 @@ class MultimodalSpeedrunSampler:
         wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"wp_afd:{cid}:{rng.randrange(1 << 24):06x}",
+            external_doc_id=cid,
             src_id=src.src_id,
             source=src.name,
             modality="text",
@@ -1072,7 +1089,7 @@ class MultimodalSpeedrunSampler:
     def _sample_reddit(self, src: SourceConfig, split: str, rng: random.Random, is_chat: bool) -> SampledDocument:
         index_path = Path(src.index_tsv).expanduser()
         jsonl_path = Path(src.jsonl_path).expanduser()
-        parts = _sample_tsv_line_o1(index_path, split, rng, min_cols=8)
+        parts = self._sample_tsv_line_o1(index_path, split, rng)
         sr, lid, off_s, blen_s = parts[1], parts[2], parts[6], parts[7]
         rec = _read_jsonl_record_o1(jsonl_path, int(off_s), int(blen_s))
         sub = rec.get("submission") or {}
@@ -1102,18 +1119,19 @@ class MultimodalSpeedrunSampler:
                 prompt = "\n\n".join(prompt_parts) + "\nAssistant: "
                 response = str(reply_c.get("body") or "").strip()[: self.cfg.max_doc_bytes // 2]
             else:
-                fallback_body = selftext or title
-                window = _slice_text_window(fallback_body, rng, self.cfg.max_doc_bytes)
+                window = _slice_text_window(selftext or title, rng, self.cfg.max_doc_bytes)
+                subject = f" '{title}'" if selftext else ""
                 if len(window) > 1:
                     cut_pt = min(max(1, len(window) // 3), len(window) - 1)
-                    prompt = f"User: Continue this r/{sr} post '{title}':\n\n{window[:cut_pt]}\nAssistant: "
-                    response = window[cut_pt:].strip() or window
+                    prompt = f"User: Continue this r/{sr} post{subject}:\n\n{window[:cut_pt]}\nAssistant: "
+                    response = window[cut_pt:].strip() or window[cut_pt:]
                 else:
                     prompt = f"User: Discuss this r/{sr} post titled '{title}'.\nAssistant: "
                     response = window or title
             wire, raw_n, cut = _encode_chat_pair_cca3(prompt, response)
             return SampledDocument(
                 doc_id=f"reddit:{sr}:{lid}:chat:{rng.randrange(1 << 24):06x}",
+                external_doc_id=lid,
                 src_id=src.src_id,
                 source=src.name,
                 modality="chat",
@@ -1135,6 +1153,7 @@ class MultimodalSpeedrunSampler:
         wire = cca_header.tokenize(raw_b, kind_tag=FOURCC_TEXT)
         return SampledDocument(
             doc_id=f"reddit:{sr}:{lid}:{rng.randrange(1 << 24):06x}",
+            external_doc_id=lid,
             src_id=src.src_id,
             source=src.name,
             modality="text",
@@ -1158,6 +1177,7 @@ class MultimodalSpeedrunSampler:
             "-i", video_path,
             "-an", "-sn",
             "-vframes", str(n_frames),
+            "-fps_mode", "passthrough",
             "-vf", f"scale={sz}:{sz}:flags=bilinear",
             "-f", "rawvideo",
             "-pix_fmt", "rgb24",
@@ -1199,7 +1219,7 @@ class MultimodalSpeedrunSampler:
             return None
         return np.frombuffer(proc.stdout[:need], dtype=np.int16)
 
-    def _decode_opus_tile_pcm(self, blob_path: Path, ref: _OpusTileRef) -> np.ndarray | None:
+    def _decode_opus_tile_pcm(self, blob_path: Path, ref: _OpusTileRef, rng: random.Random) -> np.ndarray | None:
         sr = self.cfg.media_audio_sr
         n_samp = self.cfg.media_audio_samples
         with blob_path.open("rb") as f:
@@ -1225,7 +1245,7 @@ class MultimodalSpeedrunSampler:
             return None
         pcm = np.frombuffer(proc.stdout, dtype=np.int16)
         if len(pcm) > n_samp:
-            off = (ref.tile_id * 997) % (len(pcm) - n_samp)
+            off = rng.randrange(len(pcm) - n_samp + 1)
             pcm = pcm[off : off + n_samp]
         return pcm[:n_samp]
 
@@ -1257,7 +1277,7 @@ class MultimodalSpeedrunSampler:
         modality = forced_modality or rng.choice(src.modalities or ("image", "motion", "audio"))
         sz = self.cfg.media_image_size
 
-        for attempt in range(6):
+        for _ in range(32):
             match modality:
                 case "image":
                     rgb: np.ndarray | None = None
@@ -1266,6 +1286,7 @@ class MultimodalSpeedrunSampler:
                         sp = rng.choice(stills)
                         rgb = self._load_still_rgb(sp)
                         origin_tag = Path(sp).stem
+                        origin = self._still_origins.get(sp, Path(sp).name)
                     elif vids:
                         vp = rng.choice(vids)
                         dur = self._get_video_duration(vp)
@@ -1274,6 +1295,7 @@ class MultimodalSpeedrunSampler:
                         if frames is not None:
                             rgb = frames[0]
                             origin_tag = f"{Path(vp).stem}@{ts:.1f}s"
+                            origin = Path(vp).name
                     if rgb is None:
                         continue
                     stages = haar2d_int_lifting_stages(
@@ -1282,13 +1304,16 @@ class MultimodalSpeedrunSampler:
                         quant_shift=self.cfg.media_image_quant_shift,
                         deadzone=0,
                     )
+                    if self.cfg.require_nonempty_media and not any(stage.any() for stage in stages):
+                        continue
                     use_bp = (not is_chat) and (rng.random() < self.cfg.image_bitplane_prob)
                     meta = _IMG_META_STRUCT.pack(
                         sz, sz, 3, len(stages) - 1, self.cfg.media_image_quant_shift, 1 if use_bp else 0
                     )
                     if use_bp:
-                        dense = np.ascontiguousarray(np.concatenate(stages), dtype=np.int64)
-                        wire = cca_header.tokenize_bitplanes(FOURCC_IMG2, meta, dense, min_plane=0)
+                        wire = cca_header.tokenize_stages(
+                            FOURCC_IMG2, meta, stages, progressive_bitplanes=True,
+                        )
                         cut = 0
                     else:
                         wire, cut = _encode_stages_with_beam_cut(
@@ -1300,6 +1325,7 @@ class MultimodalSpeedrunSampler:
                         )
                     return SampledDocument(
                         doc_id=f"{src.name}:img:{origin_tag}:{rng.randrange(1 << 20):05x}",
+                        external_doc_id=origin,
                         src_id=src.src_id,
                         source=src.name,
                         modality="image",
@@ -1312,8 +1338,7 @@ class MultimodalSpeedrunSampler:
 
                 case "motion":
                     if not vids:
-                        modality = "image"
-                        continue
+                        raise RuntimeError(f"No videos for motion in {src.name} {split}")
                     vp = rng.choice(vids)
                     dur = self._get_video_duration(vp)
                     ts = rng.uniform(0.05 * dur, max(0.06 * dur, 0.92 * dur))
@@ -1327,6 +1352,8 @@ class MultimodalSpeedrunSampler:
                         quant_shift=self.cfg.media_motion_quant_shift,
                         deadzone=self.cfg.media_motion_deadzone,
                     )
+                    if self.cfg.require_nonempty_media and not any(stage.any() for stage in stages):
+                        continue
                     meta = _IMG_META_STRUCT.pack(
                         sz, sz, 3, len(stages) - 1, self.cfg.media_motion_quant_shift, 2
                     )
@@ -1339,12 +1366,15 @@ class MultimodalSpeedrunSampler:
                     )
                     return SampledDocument(
                         doc_id=f"{src.name}:mot:{Path(vp).stem}@{ts:.1f}s:{rng.randrange(1 << 20):05x}",
+                        external_doc_id=Path(vp).name,
                         src_id=src.src_id,
                         source=src.name,
                         modality="motion",
                         split=split,
                         wire=wire,
-                        raw_bytes=int(frames.nbytes),
+                        # Rate denominator is one RGB24 target frame. The first
+                        # frame is acquisition context for a difference only.
+                        raw_bytes=int(frames[1].nbytes),
                         is_chat=is_chat,
                         prompt_byte_cut=cut,
                     )
@@ -1354,14 +1384,16 @@ class MultimodalSpeedrunSampler:
                     origin_tag = ""
                     if opus_tiles and (not vids or rng.random() < 0.45):
                         ref = rng.choice(opus_tiles)
-                        pcm = self._decode_opus_tile_pcm(self._opus_blob_paths[src.name], ref)
+                        pcm = self._decode_opus_tile_pcm(self._opus_blob_paths[src.name], ref, rng)
                         origin_tag = f"opus_tile_{ref.tile_id}"
+                        origin = src.opus_media_names[ref.media_index]
                     elif vids:
                         vp = rng.choice(vids)
                         dur = self._get_video_duration(vp)
                         ts = rng.uniform(0.05 * dur, max(0.06 * dur, 0.92 * dur))
                         pcm = self._ffmpeg_extract_audio_pcm(vp, ts)
                         origin_tag = f"{Path(vp).stem}@{ts:.1f}s"
+                        origin = Path(vp).name
                     if pcm is None:
                         continue
                     stages = haar1d_int_lifting_stages(
@@ -1370,6 +1402,8 @@ class MultimodalSpeedrunSampler:
                         quant_shift=self.cfg.media_audio_quant_shift,
                         deadzone=self.cfg.media_audio_deadzone,
                     )
+                    if self.cfg.require_nonempty_media and not any(stage.any() for stage in stages):
+                        continue
                     meta = _AUD_META_STRUCT.pack(
                         self.cfg.media_audio_sr,
                         int(pcm.shape[0]),
@@ -1386,6 +1420,7 @@ class MultimodalSpeedrunSampler:
                     )
                     return SampledDocument(
                         doc_id=f"{src.name}:aud:{origin_tag}:{rng.randrange(1 << 20):05x}",
+                        external_doc_id=origin,
                         src_id=src.src_id,
                         source=src.name,
                         modality="audio",
@@ -1401,15 +1436,10 @@ class MultimodalSpeedrunSampler:
 
         raise RuntimeError(f"Failed to sample media modality={modality} from {src.name} split={split} after retries")
 
-    def _pick_source(self, rng: random.Random) -> SourceConfig:
-        total = sum(s.weight for s in self.cfg.sources)
-        u = rng.random() * total
-        acc = 0.0
-        for s in self.cfg.sources:
-            acc += s.weight
-            if u <= acc:
-                return s
-        return self.cfg.sources[-1]
+    def _pick_source(self, rng: random.Random, is_chat: bool) -> SourceConfig:
+        weights = self._weights[is_chat]
+        name = rng.choices(tuple(weights), weights=tuple(weights.values()))[0]
+        return self._sources_by_name[name]
 
     def sample_one(
         self,
@@ -1426,21 +1456,25 @@ class MultimodalSpeedrunSampler:
             raise ValueError(f"split must be 'train' or 'holdout', got {split!r}")
         base_seed = self.cfg.seed if seed is None else seed
         rng = _derive_rng(base_seed, split, int(is_chat), index, source_name or "mix", forced_modality or "any")
-        src = self._sources_by_name[source_name] if source_name is not None else self._pick_source(rng)
+        src = self._sources_by_name[source_name] if source_name is not None else self._pick_source(rng, is_chat)
 
-        match src.kind:
-            case "su_text":
-                return self._sample_su_text(src, split, rng, is_chat)
-            case "gamefaqs":
-                return self._sample_gamefaqs(src, split, rng, is_chat)
-            case "wikipedia":
-                return self._sample_wikipedia(src, split, rng, is_chat)
-            case "reddit":
-                return self._sample_reddit(src, split, rng, is_chat)
-            case "media":
-                return self._sample_media(src, split, rng, is_chat, forced_modality=forced_modality)
-            case other:
-                raise ValueError(f"Unsupported source kind: {other!r}")
+        if src.kind == "media":
+            return self._sample_media(src, split, rng, is_chat, forced_modality=forced_modality)
+        for _ in range(32):
+            match src.kind:
+                case "su_text":
+                    doc = self._sample_su_text(src, split, rng, is_chat)
+                case "gamefaqs":
+                    doc = self._sample_gamefaqs(src, split, rng, is_chat)
+                case "wikipedia":
+                    doc = self._sample_wikipedia(src, split, rng, is_chat)
+                case "reddit":
+                    doc = self._sample_reddit(src, split, rng, is_chat)
+                case other:
+                    raise ValueError(f"Unsupported source kind: {other!r}")
+            if self.cfg.min_doc_bytes <= doc.raw_bytes <= self.cfg.max_doc_bytes:
+                return doc
+        raise RuntimeError(f"No document within configured byte limits for {src.name} {split}")
 
     def sample_batch(
         self,

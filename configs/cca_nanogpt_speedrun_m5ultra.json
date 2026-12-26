@@ -42,50 +42,42 @@
       {
         "src_id": 0,
         "name": "su_text",
-        "group": "webtext",
-        "modality": "text"
+        "group": "webtext"
       },
       {
         "src_id": 1,
         "name": "gamefaqs",
-        "group": "webtext",
-        "modality": "text"
+        "group": "webtext"
       },
       {
         "src_id": 2,
         "name": "wikipedia",
-        "group": "webtext",
-        "modality": "text"
+        "group": "webtext"
       },
       {
         "src_id": 3,
         "name": "reddit",
-        "group": "webtext",
-        "modality": "text"
+        "group": "webtext"
       },
       {
         "src_id": 4,
         "name": "su_media",
-        "group": "multimodal_media",
-        "modality": "image"
+        "group": "multimodal_media"
       },
       {
         "src_id": 5,
         "name": "ghost_media",
-        "group": "multimodal_media",
-        "modality": "image"
+        "group": "multimodal_media"
       },
       {
         "src_id": 6,
         "name": "animatrix_media",
-        "group": "multimodal_media",
-        "modality": "audio_residual"
+        "group": "multimodal_media"
       },
       {
         "src_id": 7,
         "name": "utena_media",
-        "group": "multimodal_media",
-        "modality": "motion_residual"
+        "group": "multimodal_media"
       }
     ]
   },
@@ -112,6 +104,8 @@
   "optimizer": {
     "muon_lr": 0.025,
     "muon_momentum": 0.95,
+    "muon_momentum_start": 0.85,
+    "muon_momentum_warmup_steps": 40,
     "muon_ns_steps": 5,
     "muon_weight_decay": 0.01,
     "adam_embed_lr": 0.008,
@@ -157,6 +151,8 @@
     "temperature": 0.9,
     "top_p": 1.0,
     "mi_weight": 1.0,
+    "judge_weight": 0.1,
+    "useful_sparsity_ratio_threshold": 1.15,
     "struct_weight": 0.5,
     "kl_beta": 0.02,
     "lr_scale": 0.1,
@@ -168,7 +164,7 @@
     "prompt_len": 256,
     "max_new_tokens": 128,
     "temperature": 0.9,
-    "top_p": 0.95,
+    "top_p": 1.0,
     "useful_sparsity_ratio_threshold": 1.15,
     "save_samples_per_modality": 4
   }
