@@ -294,11 +294,9 @@ def eval_haar_topic(media_dir: Path | None) -> dict:
         fname = f"{slug}.png"
         crop_name = f"{slug}_roi.png"
         if media_dir is not None:
-            # Save clean decoded full-res PNG (downscaled 960x540 preview? No, save exact 1:1 decoded pixels!)
-            Image.fromarray(rec).save(media_dir / fname, optimize=True)
-            # Save exact 1:1 320x320 crop centered on the 256x256 ROI (includes 32px exterior border!)
+            Image.fromarray(rec).save(media_dir / fname, compress_level=1)
             crop = rec[y0 - 32:y1 + 32, x0 - 32:x1 + 32]
-            Image.fromarray(crop).save(media_dir / crop_name, optimize=True)
+            Image.fromarray(crop).save(media_dir / crop_name, compress_level=1)
         items.append({
             "slug": slug, "label": label, "file": f"media/{fname}", "crop": f"media/{crop_name}",
             "wire_bytes": len(w_b), "pct_cca1": round(100.0 * len(w_b) / len(full_wire), 2),
@@ -397,7 +395,7 @@ def _render_mpeg_audio_beam(beam_wire: bytes, tmp: Path, out_mp3: Path) -> None:
     fb = detokenize(beam_wire)
     mp2 = tmp / f"{out_mp3.stem}.mp2"
     mp2.write_bytes(_stage_bytes_from_forest(fb, {tag4(b"PESD")}))
-    _run_ffmpeg(["-f", "mp2", "-i", str(mp2), "-c:a", "libmp3lame", "-b:a", "128k", str(out_mp3)])
+    _run_ffmpeg(["-i", str(mp2), "-c:a", "libmp3lame", "-b:a", "128k", str(out_mp3)])
 
 
 def _zero_fill_mp4_beam(raw_mp4: bytes, spans, closed: list[int]) -> bytes:
