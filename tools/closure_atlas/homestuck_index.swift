@@ -130,6 +130,8 @@ var markupWords=0, mixed=0
 var previous="", previousByColor=[String:String]()
 var matchPrevious=0, matchPreviousColor=0, switched=0, switchedMatched=0
 var lastColor=""
+var previousOnChange=0, sameFieldKnown=0, sameFieldMatch=0, sameFieldPrevious=0
+var unknownColor=0
 var entities=[String:Int]()
 let entity=try NSRegularExpression(pattern:#"&(#[0-9]{1,6}|#x[0-9a-fA-F]{1,6}|[a-zA-Z]{2,10});"#)
 var cues = [String:[String:Int]](), late = [String:[String:Int]]()
@@ -158,6 +160,7 @@ for id in pages {
             let name=String(tag.dropFirst().prefix(while:{$0 != " " && $0 != ">"}))
             tagCounts[name,default:0] += 1
         }
+        var local=[String:String](), localLast=""
         for m in matches(label,s) {
             let c=String(s[Range(m.range(at:1),in:s)!])
             let l=String(s[Range(m.range(at:2),in:s)!])
@@ -166,11 +169,20 @@ for id in pages {
                 late[c,default:[:]][l,default:0] += 1
                 if l == previous { matchPrevious += 1 }
                 if previousByColor[c] == l { matchPreviousColor += 1 }
+                if previousByColor[c] == nil { unknownColor += 1 }
+                if local[c] != nil {
+                    sameFieldKnown += 1
+                    if local[c] == l { sameFieldMatch += 1 }
+                    if localLast == l { sameFieldPrevious += 1 }
+                }
                 if c != lastColor {
                     switched += 1
+                    if l == previous { previousOnChange += 1 }
                     if previousByColor[c] == l { switchedMatched += 1 }
                 }
             }
+            local[c]=l
+            localLast=l
             previous=l
             previousByColor[c]=l
             lastColor=c
@@ -218,8 +230,8 @@ for (c,histogram) in late {
     correct += histogram[prediction] ?? 0
     unconditional += histogram[mostFrequent] ?? 0
 }
-try write("cue.tsv","before_8400\tlater\tlater_known_color\tcorrect_global\tcorrect_per_color\tprevious_label\tprevious_same_color\tcolor_changed\tcorrect_same_color_after_change\n" +
-    "\(marginal.values.reduce(0,+))\t\(nLate)\t\(known)\t\(unconditional)\t\(correct)\t\(matchPrevious)\t\(matchPreviousColor)\t\(switched)\t\(switchedMatched)\n")
+try write("cue.tsv","before_8400\tlater\tlater_known_color\tcorrect_global\tcorrect_per_color\tprevious_label\tprevious_same_color\tcolor_changed\tcorrect_same_color_after_change\tcorrect_previous_after_change\tseen_in_field\tcorrect_same_color_in_field\tcorrect_previous_in_field\tnew_color\n" +
+    "\(marginal.values.reduce(0,+))\t\(nLate)\t\(known)\t\(unconditional)\t\(correct)\t\(matchPrevious)\t\(matchPreviousColor)\t\(switched)\t\(switchedMatched)\t\(previousOnChange)\t\(sameFieldKnown)\t\(sameFieldMatch)\t\(sameFieldPrevious)\t\(unknownColor)\n")
 try write("entities.tsv","entity\tcount\n"+entities.keys.sorted().map{"\($0)\t\(entities[$0]!)\n"}.joined())
 var groups="view\tblock\tcount\n", locations="view\tpage\tnon_ascii\n"
 var points="view\tcodepoint\tname\tcount\tpages\n"

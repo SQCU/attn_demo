@@ -2,6 +2,7 @@
 // are evaluated on the same boundaries. Neither source spelling nor the
 // upstream reconstruction is used to restore the output.
 #include "homestuck_markup.h"
+#include "clodtok_fit.h"
 #include <numeric>
 #include <map>
 #include <iomanip>
@@ -94,7 +95,7 @@ struct Reference {
   }
   U64 extra_bow=0,extra_bow_empty=0,retile_cost=0,retile_same=0,retile_pieces=0,reader_exact=0;
   ScalarCounts chars;
-  std::ofstream divergence;
+  U64 quote=0,spacing=0,symbol=0,other=0;
   Buffer unmarked;
   void consume(const Vocab& v,const IDs& ids,Bytes source,bool wide) {
     const size_t start=pos;
@@ -118,17 +119,14 @@ struct Reference {
         std::ranges::equal(Bytes(expected).subspan(1),ours)) {
       ++extra_bow;
       extra_bow_empty+=source.empty();
-    } else if (expected!=ours && divergence.is_open()) {
+    } else if (expected!=ours) {
       const size_t h=!expected.empty() && expected.front()==kLandBow && (ours.empty() || ours.front()!=kLandBow);
       const auto base=Bytes(expected).subspan(h);
-      const auto q=std::mismatch(base.begin(),base.end(),ours.begin(),ours.end()).first-base.begin();
-      divergence<<n<<'\t'<<h<<'\t'<<q<<'\t'<<std::ptrdiff_t(base.size())-std::ptrdiff_t(ours.size());
-      for (auto b:{base,Bytes(ours)}) {
-        divergence<<'\t';
-        for (auto c:b.subspan(q>5?q-5:0,std::min<size_t>(q,5)+std::min<size_t>(b.size()-q,6)))
-          divergence<<std::hex<<std::setw(2)<<std::setfill('0')<<unsigned(c)<<std::dec;
-      }
-      divergence<<'\n';
+      const size_t q=std::mismatch(base.begin(),base.end(),ours.begin(),ours.end()).first-base.begin();
+      if (q+1<base.size() && base[q]==' ' && base[q+1]=='\'') ++quote;
+      else if (q+1<base.size() && base[q]==' ' && base[q+1]==' ') ++spacing;
+      else if (q && base[q-1]>=128 && base[q-1]<kLandBow && q<base.size() && base[q]==kLandEow) ++symbol;
+      else ++other;
     }
     reader_exact+=land_unmark(expected,unmarked) && std::ranges::equal(unmarked,source);
     const auto tiled=v.tile(expected);
@@ -155,15 +153,16 @@ struct Reference {
 void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::path& oracle,
              const fs::path& store,const std::string& view,tags::Mode mode,Run& r) {
   const bool original=mode==tags::literal;
-  const bool save=book.name=="clodtok-768";
+  const bool suffix=view=="later";
+  const bool save=!suffix && book.name=="clodtok-768";
   const auto key=original?view:view+"-"+tags::names[mode];
-  const auto data=read(input/(view+".nul"));
+  const std::string source_view=suffix ? "markup" : view;
+  const auto data=read(input/(source_view+".nul"));
   const bool paired=original && !book.ref.empty();
   Reference ref;
   ScalarCounts chars;
-  if (paired && view=="markup") ref.divergence.open(store.parent_path()/(book.ref+"-exceptions.tsv"));
   if (paired) ref.tape=read(oracle/(book.ref+"-"+view+".bin"));
-  std::ifstream manifest(input/(view+".index"));
+  std::ifstream manifest(input/(source_view+".index"));
   Writer files;
   if (save) files.open(store,key);
   std::vector<Row> freq(v.size);
@@ -174,6 +173,11 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
   IDs bare,full,recode;
   Buffer restored,expanded;
   fields(data,[&](Bytes source) {
+    if (suffix) {
+      std::string row;
+      if (!std::getline(manifest,row)) throw std::runtime_error("missing input field");
+      if (row.compare(0,6,"008400")<0) return;
+    }
     ++docs; nonempty+=!source.empty();
     const auto rewritten=tags::encode(source,mode,m);
     bare.clear();
@@ -241,11 +245,12 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
     r.agreement<<book.name<<'\t'<<view;
     for (auto x:{ref.n,ref.empty,ref.positions,ref.imported,ref.same_count,ref.same_marker,ref.same_stream,
                  ref.same_ids,ref.first_equal,ref.alt_ties,ref.changed_cost,ref.reference_cost_same,ref.reference_cost_diff,
-                 ref.extra_bow,ref.extra_bow_empty,ref.retile_cost,ref.retile_same,ref.retile_pieces,ref.reader_exact})
+                 ref.extra_bow,ref.extra_bow_empty,ref.retile_cost,ref.retile_same,ref.retile_pieces,ref.reader_exact,
+                 ref.quote,ref.spacing,ref.symbol,ref.other})
       r.agreement<<'\t'<<x;
     r.agreement<<'\n';
   }
-  if (save) {
+  if (save || (suffix && book.name=="clodtok-768")) {
     r.edits<<key;
     for (auto x:{m.input,m.output,m.open,m.tag_bytes,m.literals,m.paired,m.verbatim_close,m.changed,m.copied,
                  m.distinct_bytes,m.max_depth,m.escaped,m.labels,m.reused_labels,m.label_bytes}) r.edits<<'\t'<<x;
@@ -261,7 +266,7 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
     if (f[SPAN_VALUES]) typed.add(word,f[SPAN_VALUES],!original);
     const bool st=f[3]||f[4]||f[5]||f[7];
     shared+=st && f[6]; used+=st||f[6]; structural+=st;
-    if ((save || book.name=="clodtok-2048") && (f[0] || f[6] || st)) {
+    if ((save || suffix || book.name=="clodtok-2048") && (f[0] || f[6] || st)) {
       r.frequencies<<book.name<<'\t'<<key<<'\t'<<i<<'\t'<<f[0];
       for (size_t j=3;j<8;++j) r.frequencies<<'\t'<<f[j];
       r.frequencies<<'\n';
@@ -281,13 +286,54 @@ void execute(const Book& book,Run& r,const fs::path& input,const fs::path& oracl
   Vocab v;
   if (!v.load_ccv1(read(book.path))) throw std::runtime_error("unreadable CCV1 dictionary");
   Counts vocab;
-  for (U32 i=0;i<v.size;++i) vocab.add(v.word(i));
+  for (U32 i=0;i<v.size;++i) vocab.add(v.word(i),1,false,marks_text(v.method));
   vocab.print(r.markers,book.name,"vocabulary","available");
+  if (book.ref.empty()) {
+    for (auto mode:{tags::literal,tags::delta,tags::label})
+      measure(book,v,input,oracle,store,"later",mode,r);
+    if (book.name.starts_with("prefix-")) return;
+  }
   for (auto view:{"markup","reading","record","damara","game"}) {
     measure(book,v,input,oracle,store,view,tags::literal,r);
     if (std::string_view(view)=="markup" || std::string_view(view)=="game" || std::string_view(view)=="damara")
       for (auto m:{tags::delimiters,tags::recent,tags::nested,tags::delta,tags::label})
         measure(book,v,input,oracle,store,view,m,r);
+  }
+}
+
+void fit_prefix(const fs::path& index,const fs::path& folder,const fs::path& stats,std::vector<Book>& books) {
+  // The only fitting data are complete TEXT disclosures ending before page
+  // 008400. All later pages and all four secrets are excluded. The exact
+  // same fields and the same budget go to each fit in a column.
+  const auto data=read(index/"markup.nul");
+  fs::create_directories(folder);
+  std::ofstream report(stats/"prefix-fit.tsv");
+  report<<"book\tmethod\tmode\tsize\tseed\tfields\tsource_bytes\twire_bytes\tatoms\tccc_ids\tbytes_in_book\n";
+  for (auto mode:{tags::literal,tags::delta,tags::label}) {
+    std::ifstream rows(index/"markup.index");
+    std::vector<Buffer> wires;
+    tags::Stats s;
+    fields(data,[&](Bytes source) {
+      std::string row;
+      if (!std::getline(rows,row)) throw std::runtime_error("missing input field");
+      if (row.compare(0,6,"008400")<0)
+        wires.push_back(encode_bytes(tags::encode(source,mode,s),fourcc('T','E','X','T')));
+    });
+    clodtok::Source training{1.,{}};
+    for (const auto& wire:wires) training.documents.emplace_back(wire);
+    for (auto [method,size]:{std::pair{3,768},std::pair{3,2048},std::pair{2,768}}) {
+      const clodtok::FitOptions opt{U8(method),U32(size),12,1.15,2,1e-30,2,8,UINT64_MAX};
+      auto built=clodtok::fit(std::span(&training,1),opt);
+      const auto name=std::string("prefix-")+tags::names[mode]+(method==3?"-clodtok-":"-mingram-")+std::to_string(size);
+      const auto path=folder/(name+".ccv");
+      std::ofstream file(path,std::ios::binary);
+      file.exceptions(std::ios::failbit|std::ios::badbit);
+      file.write(reinterpret_cast<const char*>(built.ccv.data()),built.ccv.size());
+      books.push_back(Book{name,path,""});
+      const auto& m=built.sources.at(0);
+      report<<name<<'\t'<<method<<'\t'<<tags::names[mode]<<'\t'<<size<<'\t'<<built.seed_size<<'\t'
+            <<m.documents<<'\t'<<s.input<<'\t'<<m.wire_bytes<<'\t'<<m.atoms<<'\t'<<m.tokens<<'\t'<<built.ccv.size()<<'\n';
+    }
   }
 }
 }
@@ -301,6 +347,7 @@ int main(int argc,char** argv) {
                           {"mingram-768",books/"mingram-768.ccv",""},
                           {"import-3.0",oracle/"ctok-3.0.ccv","ctok-3.0"},
                           {"import-4.7",oracle/"ctok-4.7.ccv","ctok-4.7"}};
+  fit_prefix(input,store.parent_path()/"books",stats,jobs);
   std::vector<Run> runs(jobs.size());
   std::vector<std::jthread> pool;
   for (size_t i=0;i<jobs.size();++i) pool.emplace_back([&,i]{execute(jobs[i],runs[i],input,oracle,store);});
@@ -318,12 +365,12 @@ int main(int argc,char** argv) {
              "\tequal_stream\tequal_pieces\tcommon_prefix_ids\tsame_stream_alternate_tiling"
              "\tsame_stream_different_price\tctok_ids_equal_stream\tctok_ids_different_stream"
              "\tonly_extra_initial_bow\tof_which_empty\tretiling_ctok_stream_ids\tretiled_equal_cost\tretiled_equal_pieces"
-             "\treference_expansion_decodes_exactly\n";
+             "\treference_expansion_decodes_exactly\tfirst_quote\tfirst_space_run\tfirst_nonascii_border\tfirst_other\n";
   edits<<"view\tbytes\trewritten\topening_tags\ttag_bytes\tliteral_open\trecovered_close\tliteral_close"
          "\tpatches\tcopied_bytes\tchanged_bytes\tdepth\tescapes\tlabels\treused_labels\tlabel_bytes\tref_0\tref_1\tref_2\tref_3\tref_4\n";
   for (const auto& r:runs) {
     glyphs<<r.glyphs.str(); markers<<r.markers.str(); totals<<r.totals.str(); freq<<r.frequencies.str();
     agreement<<r.agreement.str(); edits<<r.edits.str();
   }
-  std::cerr<<"processed "<<jobs.size()<<" fixed dictionaries\n";
+  std::cerr<<"processed "<<jobs.size()<<" dictionaries\n";
 }
