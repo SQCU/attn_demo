@@ -190,6 +190,10 @@ std::vector<std::string> instrument_module_closures(
   };
 
   std::vector<std::string> names{"<root>"};
+  // Normalize thread-local globals so ORC LLJIT materializes cleanly without emutls.
+  for (GlobalVariable& GV : M.globals()) {
+    if (GV.isThreadLocal()) GV.setThreadLocalMode(GlobalValue::NotThreadLocal);
+  }
   for (Function& F : M) {
     if (F.isDeclaration()) continue;
     StringRef fname = F.getName();

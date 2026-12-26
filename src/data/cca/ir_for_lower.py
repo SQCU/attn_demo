@@ -486,8 +486,8 @@ def _k_add_group_offs() -> Kernel:
 def _k_tropical_matmul16() -> Kernel:
     """Batch 16x16 tropical (min, +) matrix multiply: C[b,u,v] = min_w (A[b,u,w] + B[b,w,v]).
 
-    Costs are packed uint64 (count << 32 | penalty32) with INF = 0x3FFFFFFFFFFFFFFF
-    so a + b never overflows uint64 and (min, +) is 100% branchless register algebra.
+    Uses `while_loop` over w = 0..15 so register pressure stays <= 45 on SM90/AIR.
+    Costs are packed uint64 (count << 32 | penalty32) with INF = 0x3FFFFFFFFFFFFFFF.
     """
     R, W = Access.READ, Access.WRITE
     b = Builder("cca_tropical_matmul16", [
@@ -497,28 +497,33 @@ def _k_tropical_matmul16() -> Kernel:
         ("total_elems", Scalar.I32, R),  # batch * 256
     ])
     tid = b.tid()
-    n = b.load(3, b.const(Scalar.I32, 0))
-    ok = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
+    c0, c1, c4, c8, c15, c16 = (b.const(Scalar.I32, x) for x in (0, 1, 4, 8, 15, 16))
+    inf64 = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
+    n = b.load(3, c0)
 
     def body():
-        c15 = b.const(Scalar.I32, 15)
-        c4 = b.const(Scalar.I32, 4)
-        c8 = b.const(Scalar.I32, 8)
         batch_base = b.emit(Op.SHL, Scalar.I32, b.emit(Op.LSHR, Scalar.I32, tid, c8), c8)
         u = b.emit(Op.AND, Scalar.I32, b.emit(Op.LSHR, Scalar.I32, tid, c4), c15)
         v = b.emit(Op.AND, Scalar.I32, tid, c15)
         row_a = b.emit(Op.ADD, Scalar.I32, batch_base, b.emit(Op.SHL, Scalar.I32, u, c4))
-        acc = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
-        for w in range(16):
-            cw = b.const(Scalar.I32, w)
-            va = b.load(0, b.emit(Op.ADD, Scalar.I32, row_a, cw))
-            vb = b.load(1, b.emit(Op.ADD, Scalar.I32, batch_base,
-                                  b.emit(Op.ADD, Scalar.I32, b.const(Scalar.I32, w * 16), v)))
-            s = b.emit(Op.ADD, Scalar.I64, va, vb)
-            acc = b.emit(Op.SELECT, Scalar.I64, b.emit(Op.ICMP_ULT, Scalar.I1, s, acc), s, acc)
-        b.store(2, tid, acc)
 
-    b.if_then(ok, body)
+        def step(st):
+            w, acc = st
+            va = b.load(0, b.emit(Op.ADD, Scalar.I32, row_a, w))
+            vb = b.load(1, b.emit(Op.ADD, Scalar.I32, batch_base,
+                                  b.emit(Op.ADD, Scalar.I32, b.emit(Op.SHL, Scalar.I32, w, c4), v)))
+            s = b.emit(Op.ADD, Scalar.I64, va, vb)
+            acc_n = b.emit(Op.SELECT, Scalar.I64, b.emit(Op.ICMP_ULT, Scalar.I1, s, acc), s, acc)
+            return (b.emit(Op.ADD, Scalar.I32, w, c1), acc_n)
+
+        _, acc_final = b.while_loop(
+            ((Scalar.I32, c0), (Scalar.I64, inf64)),
+            lambda st: b.emit(Op.ICMP_ULT, Scalar.I1, st[0], c16),
+            step,
+        )
+        b.store(2, tid, acc_final)
+
+    b.if_then(b.emit(Op.ICMP_ULT, Scalar.I1, tid, n), body)
     b.ret()
     return b.build()
 
@@ -537,54 +542,61 @@ def _k_vocab_probe16() -> Kernel:
         ("params", Scalar.I32, R),  # [0]=n_bytes, [1]=ht_mask, [2]=max_len
     ])
     tid = b.tid()
-    c0 = b.const(Scalar.I32, 0)
+    c0, c1, c2, c4, c16 = (b.const(Scalar.I32, x) for x in (0, 1, 2, 4, 16))
+    c32_64 = b.const(Scalar.I64, 32)
+    inf64 = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
+    p1, p2 = b.const(Scalar.I32, 0x01000193), b.const(Scalar.I32, 0x9E3779B1)
+    h1_0, h2_0 = b.const(Scalar.I32, 0x811C9DC5), b.const(Scalar.I32, 0x243F6A88)
     n = b.load(6, c0)
-    ok = b.emit(Op.ICMP_ULT, Scalar.I1, tid, n)
 
     def body():
-        ht_mask = b.load(6, b.const(Scalar.I32, 1))
-        max_len = b.load(6, b.const(Scalar.I32, 2))
-        inf64 = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
-        out_base = b.emit(Op.SHL, Scalar.I32, tid, b.const(Scalar.I32, 4))
-        p1 = b.const(Scalar.I32, 0x01000193)
-        p2 = b.const(Scalar.I32, 0x9E3779B1)
-        h1 = b.const(Scalar.I32, 0x811C9DC5)
-        h2 = b.const(Scalar.I32, 0x243F6A88)
-        c32_64 = b.const(Scalar.I64, 32)
-        c1_32 = b.const(Scalar.I32, 1)
+        ht_mask = b.load(6, c1)
+        max_len = b.load(6, c2)
+        out_base = b.emit(Op.SHL, Scalar.I32, tid, c4)
 
-        for k in range(1, 17):
-            ck = b.const(Scalar.I32, k)
-            pos = b.emit(Op.ADD, Scalar.I32, tid, b.const(Scalar.I32, k - 1))
+        def k_step(kst):
+            k_idx, h1, h2 = kst
+            ck = b.emit(Op.ADD, Scalar.I32, k_idx, c1)
+            pos = b.emit(Op.ADD, Scalar.I32, tid, k_idx)
             valid_pos = b.emit(Op.ICMP_ULT, Scalar.I1, pos, n)
-            valid_len = b.emit(Op.ICMP_ULE, Scalar.I1, ck, max_len)
-            valid = b.emit(Op.AND, Scalar.I1, valid_pos, valid_len)
+            valid = b.emit(Op.AND, Scalar.I1, valid_pos, b.emit(Op.ICMP_ULE, Scalar.I1, ck, max_len))
             safe_pos = b.emit(Op.SELECT, Scalar.I32, valid_pos, pos, c0)
             byte_v = b.emit(Op.ZEXT, Scalar.I32, b.load(0, safe_pos))
-            h1 = b.emit(Op.MUL, Scalar.I32, b.emit(Op.XOR, Scalar.I32, h1, byte_v), p1)
-            h2 = b.emit(Op.MUL, Scalar.I32, b.emit(Op.XOR, Scalar.I32, h2, byte_v), p2)
-            # Combine dual 32-bit hashes + length salt into 64-bit lookup key
-            h1_s = b.emit(Op.XOR, Scalar.I32, h1, ck)
+            h1_n = b.emit(Op.MUL, Scalar.I32, b.emit(Op.XOR, Scalar.I32, h1, byte_v), p1)
+            h2_n = b.emit(Op.MUL, Scalar.I32, b.emit(Op.XOR, Scalar.I32, h2, byte_v), p2)
+            h1_s = b.emit(Op.XOR, Scalar.I32, h1_n, ck)
             key64 = b.emit(Op.OR, Scalar.I64,
                            b.emit(Op.SHL, Scalar.I64, b.emit(Op.ZEXT, Scalar.I64, h1_s), c32_64),
-                           b.emit(Op.ZEXT, Scalar.I64, h2))
-            slot = b.emit(Op.AND, Scalar.I32, h1_s, ht_mask)
-            best_c = inf64
-            best_id = c0
-            # Branchless 4-probe open-addressed hash lookup (load factor < 0.25 -> 0 collisions missed)
-            for _ in range(4):
-                tk = b.load(1, slot)
-                hit = b.emit(Op.AND, Scalar.I1, valid, b.emit(Op.ICMP_EQ, Scalar.I1, tk, key64))
-                tc = b.load(2, slot)
-                ti = b.load(3, slot)
-                best_c = b.emit(Op.SELECT, Scalar.I64, hit, tc, best_c)
-                best_id = b.emit(Op.SELECT, Scalar.I32, hit, ti, best_id)
-                slot = b.emit(Op.AND, Scalar.I32, b.emit(Op.ADD, Scalar.I32, slot, c1_32), ht_mask)
-            o_idx = b.emit(Op.ADD, Scalar.I32, out_base, b.const(Scalar.I32, k - 1))
+                           b.emit(Op.ZEXT, Scalar.I64, h2_n))
+            slot0 = b.emit(Op.AND, Scalar.I32, h1_s, ht_mask)
+
+            def p_step(pst):
+                pr, sl, bc, bi = pst
+                hit = b.emit(Op.AND, Scalar.I1, valid, b.emit(Op.ICMP_EQ, Scalar.I1, b.load(1, sl), key64))
+                return (
+                    b.emit(Op.ADD, Scalar.I32, pr, c1),
+                    b.emit(Op.AND, Scalar.I32, b.emit(Op.ADD, Scalar.I32, sl, c1), ht_mask),
+                    b.emit(Op.SELECT, Scalar.I64, hit, b.load(2, sl), bc),
+                    b.emit(Op.SELECT, Scalar.I32, hit, b.load(3, sl), bi),
+                )
+
+            _, _, best_c, best_id = b.while_loop(
+                ((Scalar.I32, c0), (Scalar.I32, slot0), (Scalar.I64, inf64), (Scalar.I32, c0)),
+                lambda pst: b.emit(Op.ICMP_ULT, Scalar.I1, pst[0], c4),
+                p_step,
+            )
+            o_idx = b.emit(Op.ADD, Scalar.I32, out_base, k_idx)
             b.store(4, o_idx, best_c)
             b.store(5, o_idx, best_id)
+            return (ck, h1_n, h2_n)
 
-    b.if_then(ok, body)
+        b.while_loop(
+            ((Scalar.I32, c0), (Scalar.I32, h1_0), (Scalar.I32, h2_0)),
+            lambda kst: b.emit(Op.ICMP_ULT, Scalar.I1, kst[0], c16),
+            k_step,
+        )
+
+    b.if_then(b.emit(Op.ICMP_ULT, Scalar.I1, tid, n), body)
     b.ret()
     return b.build()
 
