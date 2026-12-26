@@ -173,23 +173,31 @@ class Pyramid {
     }
     void release(U32 i) {pool[i].q[0].child=free;free=i;--work.live;}
 
-    // A run touches a path once per affected child. No other branch
-    // is decomposed and no background tile is generated.
-    void paint(U32 id,U depth,U x,U y,U lo,U hi,U row,U32 value) {
-        const U shift=g.depth()-depth;
-        const U yi=(row>>shift)&1;
-        for (U xi=(lo>>shift)&1;xi<=(((hi-1)>>shift)&1);++xi) {
-            U col=x*2+xi,which=yi*2+xi;
-            auto c=pool[id].q[which];
-            if (c.child==empty && c.paint==value) continue;
-            pool[id].dirty|=U8(1<<which);
-            if (!shift) {pool[id].q[which].paint=value;continue;}
-            if (c.child==empty) {
-                c.child=allocate(c.paint);
-                pool[id].q[which].child=c.child;
+    // Split at existing scale boundaries, visiting each affected child
+    // once. A solid rectangle covering a flat child changes its average
+    // in place. It never allocates that child's constant descendants.
+    void paint(U32 id,U shift,U left,U top,U right,U bottom,U32 value) {
+        for (U yi=(top>>shift)&1;yi<=(((bottom-1)>>shift)&1);++yi) {
+            const U y0=((top>>(shift+1))*2+yi)<<shift;
+            const U y1=std::min(g.h,y0+(U(1)<<shift));
+            for (U xi=(left>>shift)&1;xi<=(((right-1)>>shift)&1);++xi) {
+                auto which=yi*2+xi;
+                auto c=pool[id].q[which];
+                if (c.child==empty && c.paint==value) continue;
+                pool[id].dirty|=U8(1<<which);
+                const U x0=((left>>(shift+1))*2+xi)<<shift;
+                const U x1=std::min(g.w,x0+(U(1)<<shift));
+                if (c.child==empty && left<=x0 && top<=y0 && right>=x1 && bottom>=y1) {
+                    pool[id].q[which].paint=value;
+                    continue;
+                }
+                if (c.child==empty) {
+                    c.child=allocate(c.paint);
+                    pool[id].q[which].child=c.child;
+                }
+                paint(c.child,shift-1,std::max(left,x0),std::max(top,y0),
+                      std::min(right,x1),std::min(bottom,y1),value);
             }
-            paint(c.child,depth+1,col,y*2+yi,std::max(lo,col<<shift),
-                  std::min(hi,(col+1)<<shift),row,value);
         }
     }
     Bands bands(U32 id,bool right,bool bottom) const {
@@ -236,16 +244,18 @@ public:
         }
         return base;
     }
-    void set(U y,U lo,U hi,U32 value) {
-        if (lo>=hi || hi>g.w || y>=g.h) throw invalid_argument("field update outside declared image");
-        work.painted+=hi-lo;
-        if (!g.depth()) {base=value;return;}
+    void set(U left,U top,U right,U bottom,U32 value) {
+        if (left>=right || top>=bottom || right>g.w || bottom>g.h)
+            throw invalid_argument("field update outside declared image");
+        work.painted+=(right-left)*(bottom-top);
         if(root==empty) {
             if (base==value) return;
+            if (!left && !top && right==g.w && bottom==g.h) {base=value;return;}
             root=allocate(base);
         }
-        paint(root,1,0,0,lo,hi,y,value);
+        paint(root,g.depth()-1,left,top,right,bottom,value);
     }
+    void set(U y,U lo,U hi,U32 value) {set(lo,y,hi,y+1,value);}
     void finish(U32 tick,Updates& out) {
         if (root!=empty && pool[root].dirty) base=commit(root,1,0,0,tick,out);
         emit(0,0,tick,difference(channels(base),channels(last)),out);

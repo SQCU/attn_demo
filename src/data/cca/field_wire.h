@@ -50,8 +50,6 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,Layout::Buckets&
     root.has_extent=true;root.extent=timing.size();root.bit_width=8;
     root.meta=tag;root.raw_bytes=timing;
     const auto env=append_enclosure(root,{},wire,true);
-    Index sites;
-    std::vector<I64> digits;
     Buffer role,extra;
     for (U id=0;id<layers.size();++id) {
         auto& b=layers[id];
@@ -60,18 +58,18 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,Layout::Buckets&
         ++count.layers;
         role.clear();
         append_varint(id,role);
-        sites.clear(); digits.clear(); extra.clear();
-        sites.reserve(b.size()); digits.reserve(b.size());
+        extra.clear();
+        SparseOctets body(layout.layers[id].size);
+        body.values.reserve(b.size());
         for (auto [site,value]:b) {
             const U code=zigzag_nz_encode(value);
-            sites.push_back(site);
-            digits.push_back(std::min<U>(255,code));
+            body.add(site,U8(std::min<U>(255,code)));
             if (code>=255) append_varint(code-255,extra);
         }
         std::vector<Layout::Point>().swap(b);
         EnclosureSpec e;
         e.has_extent=true;e.extent=layout.layers[id].size;e.meta=role;e.bit_width=8;
-        e.sparse_sites=sites;e.sparse_values=digits;
+        e.sparse_octets=&body;
         const auto local=append_enclosure(e,env,wire,true);
         if (!extra.empty()) {
             count.carry_bytes+=extra.size();

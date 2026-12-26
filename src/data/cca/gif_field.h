@@ -34,6 +34,7 @@ struct GifReader {
     static constexpr U32 clear=0x00ffffff;
     struct Control {int disposal=0,transparent=-1,delay=0;};
     struct Run {int y,left,right;U32 value;};
+    struct Area {int left,right,top; U32 value;};
     struct Rect {int x,y,w,h; U32 fill;};
     struct Analysis {
         Updates events;
@@ -47,6 +48,9 @@ struct GifReader {
         std::optional<Pyramid> pyramid;
         Analysis a;
         std::vector<GifPixelType> row;
+        // Merge exactly equal runs in consecutive scanlines. The worklist
+        // spans at most two rows, even when a descriptor covers the canvas.
+        std::vector<Area> active,incoming;
         Control control;
         Rect erase{};
         std::vector<Run> undo;
@@ -73,9 +77,9 @@ struct GifReader {
             auto& tree=*pyramid;
             // Disposal and the next update form one transition. The temporary
             // cleared state has no display time and contributes no coefficient.
-            for (int y=erase.y;y<erase.y+erase.h;++y) {
-                tree.set(y,erase.x,erase.x+erase.w,erase.fill);
-                a.restored+=erase.w;
+            if (erase.w) {
+                tree.set(erase.x,erase.y,erase.x+erase.w,erase.y+erase.h,erase.fill);
+                a.restored+=U(erase.w)*erase.h;
             }
             erase={};
             for (auto r:undo) {tree.set(r.y,r.left,r.right,r.value);a.restored+=r.right-r.left;}
@@ -83,11 +87,22 @@ struct GifReader {
             const int right=std::min<int>(g.w,d.Left+d.Width);
             const int bottom=std::min<int>(g.h,d.Top+d.Height);
             row.resize(d.Width);
+            int next_y=-1;
+            const auto drain=[&](size_t i) {
+                for (;i<active.size();++i) {
+                    auto& r=active[i];
+                    tree.set(r.left,r.top,r.right,next_y,r.value);
+                }
+                active.clear();
+            };
             auto line=[&](int scan) {
                 step(DGifGetLine(file,row.data(),d.Width));
                 a.decoded+=d.Width;
                 int y=d.Top+scan;
                 if (y>=bottom) return;
+                if (next_y!=y) drain(0);
+                size_t prev=0;
+                incoming.clear();
                 for (int x=d.Left,h;x<right;x=h) {
                     const int entry=row[x-d.Left];
                     h=x+1;
@@ -102,14 +117,26 @@ struct GifReader {
                             if (p!=value) undo.push_back({y,i,j,p});
                         }
                     }
-                    tree.set(y,x,h,value);
+                    while(prev<active.size() && active[prev].left<x) {
+                        auto& r=active[prev++];
+                        tree.set(r.left,r.top,r.right,y,r.value);
+                    }
+                    int top=y;
+                    if (prev<active.size() && active[prev].left==x &&
+                        active[prev].right==h && active[prev].value==value)
+                        top=active[prev++].top;
+                    incoming.push_back({x,h,top,value});
                     ++a.runs;
                 }
+                drain(prev);
+                active.swap(incoming);
+                next_y=y+1;
             };
             if (d.Interlace) {
                 constexpr int first[]={0,4,2,1},stride[]={8,8,4,2};
                 for(int i=0;i<4;++i) for(int y=first[i];y<d.Height;y+=stride[i]) line(y);
             } else for (int y=0;y<d.Height;++y) line(y);
+            drain(0);
             if (control.disposal==2 && right>d.Left && bottom>d.Top)
                 erase={d.Left,d.Top,right-d.Left,bottom-d.Top,control.transparent<0?background:clear};
             U before=a.events.size();

@@ -351,6 +351,50 @@ struct ScopeBindings {
   bool has_ext = false;
 };
 
+// Sorted positive support is sufficient. One new nonempty word requires
+// at most one parent bit. Keep only the words that actually go on wire.
+struct SparsePyramid {
+  std::array<std::vector<U64>, kMaxLevels> level;
+  std::array<U64,kMaxLevels> back;
+  U32 height;
+  explicit SparsePyramid(U64 extent):height(pyramid_height(extent)) {back.fill(UINT64_MAX);}
+
+  void add(U64 site) {
+    for (U32 i=0;i<height;++i) {
+      const U64 word=site>>6, bit=U64(1)<<(site&63);
+      if (back[i]==word) {
+        level[i].back()|=bit;
+        break;
+      }
+      level[i].push_back(bit);
+      back[i]=word;
+      site=word;
+    }
+  }
+  void write(std::vector<U8>& out,U32 root_bytes) const {
+    if (height==1 || level[height-1].empty()) {
+      const U64 mask=level[0].empty()?0:level[0][0];
+      for (U32 b=0;b<root_bytes;++b) out.push_back(U8(mask>>(b*8)));
+      return;
+    }
+    for (U32 i=height;i-->0;) {
+      const auto& src=level[i];
+      const size_t base=out.size();
+      out.resize(base+src.size()*8);
+      for (size_t j=0;j<src.size();++j) store_le64(out.data()+base+8*j,src[j]);
+    }
+  }
+};
+struct SparseOctets {
+  SparsePyramid support;
+  std::vector<U8> values;
+  explicit SparseOctets(U64 extent):support(extent) {}
+  void add(U64 site,U8 byte) {
+    support.add(site);
+    values.push_back(byte);
+  }
+};
+
 struct EnclosureSpec {
   U64 extent = 0;
   bool has_extent = false;
@@ -368,51 +412,8 @@ struct EnclosureSpec {
   std::span<const U64> sparse_sites;
   std::span<const I64> sparse_values;
   std::vector<EnclosureSpec> children;
+  const SparseOctets* sparse_octets = nullptr;
 };
-
-static inline void emit_pyramid_sparse(
-    U64 N, std::span<const U64> sites, std::vector<U8>& out, U32 root_bytes = 8) {
-  const U32 H = pyramid_height(N);
-  if (H == 1) {
-    U64 mask = 0;
-    for (U64 site : sites) {
-      if (site < 64) mask |= U64(1) << site;
-    }
-    for (U32 b = 0; b < root_bytes; ++b) out.push_back(U8((mask >> (b * 8)) & 0xFFu));
-    return;
-  }
-  struct Node { U64 idx; U64 mask; };
-  std::vector<Node> cur;
-  for (U64 site : sites) {
-    const U64 widx = site >> 6;
-    const U64 bit  = U64(1) << (site & 63);
-    if (cur.empty() || cur.back().idx != widx) cur.push_back({widx, bit});
-    else cur.back().mask |= bit;
-  }
-  std::array<std::vector<U64>, kMaxLevels> compact;
-  for (U32 l = 0; l < H; ++l) {
-    if (l + 1 == H) {
-      compact[l].push_back(cur.empty() ? U64(0) : cur[0].mask);
-      break;
-    }
-    compact[l].reserve(cur.size());
-    std::vector<Node> next;
-    for (auto [idx, m] : cur) {
-      compact[l].push_back(m);
-      const U64 pidx = idx >> 6;
-      const U64 pbit = U64(1) << (idx & 63);
-      if (next.empty() || next.back().idx != pidx) next.push_back({pidx, pbit});
-      else next.back().mask |= pbit;
-    }
-    cur.swap(next);
-  }
-  for (U32 l = H; l-- > 0;) {
-    const size_t base = out.size();
-    out.resize(base + compact[l].size() * 8);
-    for (size_t j = 0; j < compact[l].size(); ++j)
-      store_le64(out.data() + base + j * 8, compact[l][j]);
-  }
-}
 
 static inline void emit_pyramid_dense_levels(
     U32 H, std::array<std::vector<U64>, kMaxLevels>& levels, std::vector<U8>& out, U32 root_bytes = 8) {
@@ -476,10 +477,15 @@ static inline ScopeBindings append_enclosure(
 
   if (enc.emit_support && eff_ext > 0 &&
       (!enc.raw_bytes.empty() || !enc.dense_i64.empty() ||
-       !enc.sparse_sites.empty() || enc.emit_values)) {
+       !enc.sparse_sites.empty() || enc.sparse_octets || enc.emit_values)) {
     actually_has_support = true;
     const U32 H = pyramid_height(eff_ext);
-    if (!enc.raw_bytes.empty()) {
+    if (enc.sparse_octets) {
+      actually_has_values = enc.emit_values && !enc.sparse_octets->values.empty();
+      eff_bw=8;
+      eff_signed=false;
+      eff_obs_zero=false;
+    } else if (!enc.raw_bytes.empty()) {
       std::array<std::vector<U64>, kMaxLevels> levels;
       const U64 leaf_words = (eff_ext + 63) >> 6;
       levels[0].resize(leaf_words);
@@ -567,7 +573,9 @@ static inline ScopeBindings append_enclosure(
       }
       actually_has_values = enc.emit_values && !codes.empty();
       const U32 rbytes = (H == 1) ? root_support_bytes(eff_ext, actually_has_values ? U8(BIT_SUPPORT | BIT_VALUES) : BIT_SUPPORT) : 8u;
-      emit_pyramid_sparse(eff_ext, enc.sparse_sites, sup_body, rbytes);
+      SparsePyramid support(eff_ext);
+      for (auto site:enc.sparse_sites) support.add(site);
+      support.write(sup_body,rbytes);
       eff_bw = code_width(max_code);
     }
   } else if (!enc.emit_support && enc.emit_values && !enc.sparse_values.empty()) {
@@ -619,9 +627,17 @@ static inline ScopeBindings append_enclosure(
     append_varint(enc.meta.size(), wire);
     wire.insert(wire.end(), enc.meta.begin(), enc.meta.end());
   }
-  if (mark & BIT_SUPPORT) wire.insert(wire.end(), sup_body.begin(), sup_body.end());
+  if (mark & BIT_SUPPORT) {
+    if (enc.sparse_octets) {
+      const auto& support = enc.sparse_octets->support;
+      support.write(wire,support.height==1 ? root_support_bytes(eff_ext,mark) : 8);
+    } else wire.insert(wire.end(), sup_body.begin(), sup_body.end());
+  }
   if (mark & BIT_VALUES) {
-    if (!enc.raw_bytes.empty() && eff_bw == 8 && !eff_signed) {
+    if (enc.sparse_octets) {
+      const auto& data=enc.sparse_octets->values;
+      wire.insert(wire.end(),data.begin(),data.end());
+    } else if (!enc.raw_bytes.empty() && eff_bw == 8 && !eff_signed) {
       wire.insert(wire.end(), octets.begin(), octets.end());
     } else {
       if (!octets.empty()) codes.assign(octets.begin(), octets.end());
