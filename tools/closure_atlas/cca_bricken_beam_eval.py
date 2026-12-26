@@ -145,21 +145,26 @@ def main() -> None:
                 import math, _cca_media
                 dec_b, _, _ = _cca_media.decode_audio_f32(p_resp.data, "mp3")
                 dec_pcm = np.frombuffer(dec_b, dtype=np.float32)
-                # Align decoded PCM length (skip encoder/repack priming offset if any)
-                m_len = min(len(ref_pcm), len(dec_pcm))
-                # Find small priming shift minimizing MSE (MP3 Xing encoder delay is 576 samples/ch)
-                best_snr = -999.0
-                for lag in (0, -1152, 1152, -2304, 2304):
-                    if lag >= 0:
-                        a, b_arr = ref_pcm[lag:m_len], dec_pcm[:m_len - lag]
-                    else:
-                        a, b_arr = ref_pcm[:m_len + lag], dec_pcm[-lag:m_len]
-                    if len(a) < 4096: continue
-                    sig = float(np.mean(a.astype(np.float64) ** 2))
-                    err = float(np.mean((a.astype(np.float64) - b_arr.astype(np.float64)) ** 2))
-                    snr = float("inf") if err == 0.0 else (10.0 * math.log10(sig / err) if sig > 0 else 0.0)
-                    if snr > best_snr: best_snr = snr
-                extra += f" | SNR={best_snr:.2f} dB"
+                # Exact sample alignment via FFT cross-correlation (accounts for Xing LAME encoder delay)
+                r0, d0 = ref_pcm[0::2].astype(np.float64), dec_pcm[0::2].astype(np.float64)
+                n_fft = 1 << int(math.ceil(math.log2(len(r0) + len(d0))))
+                cc = np.fft.irfft(np.fft.rfft(d0, n_fft) * np.conj(np.fft.rfft(r0, n_fft)), n_fft)
+                best_s = int(np.argmax(cc))
+                if best_s > n_fft // 2:
+                    best_s -= n_fft
+                lag = best_s * 2
+                if lag >= 0:
+                    m_len = min(len(ref_pcm), len(dec_pcm) - lag)
+                    a, c_arr = ref_pcm[:m_len], dec_pcm[lag : lag + m_len]
+                else:
+                    m_len = min(len(ref_pcm) + lag, len(dec_pcm))
+                    a, c_arr = ref_pcm[-lag : -lag + m_len], dec_pcm[:m_len]
+                sig = float(np.mean(a.astype(np.float64) ** 2))
+                err = float(np.mean((a.astype(np.float64) - c_arr.astype(np.float64)) ** 2))
+                snr = float("inf") if err < 1e-14 else 10.0 * math.log10(sig / err)
+                if bname == "full" and not math.isinf(snr):
+                    raise AssertionError(f"MP3 full closure repack was not PCM-exact (SNR={snr:.2f} dB)")
+                extra += f" | SNR={snr:.2f} dB"
             elif fmt == "haar":
                 it = ns._items[iid]
                 dec = np.asarray(Image.open(io.BytesIO(p_resp.data)).convert("RGB"))
