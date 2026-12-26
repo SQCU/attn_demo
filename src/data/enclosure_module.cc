@@ -418,7 +418,7 @@ PYBIND11_MODULE(_enclosure, m) {
 
   m.def("cca_tokenize_spans", [](py::buffer data_buf,
                                  const std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>>& spans_list,
-                                 uint32_t kind_tag) {
+                                 uint32_t kind_tag, bool retain_tags) {
     auto b = data_buf.request();
     auto bytes = view<uint8_t>(b);
     std::vector<cca::ByteSpan> spans;
@@ -428,9 +428,10 @@ PYBIND11_MODULE(_enclosure, m) {
       spans.push_back({lo, hi, parent, tag});
     }
     std::vector<uint8_t> out;
-    { Unlock unlock; out = cca::encode_spans(bytes, spans, kind_tag); }
+    { Unlock unlock; out = cca::encode_spans(bytes, spans, kind_tag, retain_tags); }
     return to_bytes(out);
-  }, py::arg("data"), py::arg("spans"), py::arg("kind_tag") = cca::fourcc('S', 'P', 'A', 'N'));
+  }, py::arg("data"), py::arg("spans"), py::arg("kind_tag") = cca::fourcc('S', 'P', 'A', 'N'),
+     py::arg("retain_tags") = false);
 
   m.def("cca_detokenize", [](py::buffer wire_buf) {
     auto b = wire_buf.request();

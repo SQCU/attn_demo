@@ -37,9 +37,9 @@ def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, 
     )
 
 
-def tokenize_spans(data, spans, kind_tag=0x4E415053):
-    """Encode byte spans [(lo, hi, parent, tag), ...] into a true nested CCA3 enclosure tree."""
-    return _native().cca_tokenize_spans(data, spans, kind_tag)
+def tokenize_spans(data, spans, kind_tag=0x4E415053, *, retain_tags=False):
+    """Encode spans (lo, hi, parent, tag). retain_tags keeps the parsed four-byte roles."""
+    return _native().cca_tokenize_spans(data, spans, kind_tag, retain_tags)
 
 
 def detokenize(wire):

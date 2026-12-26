@@ -684,7 +684,7 @@ struct ByteSpan {
 static inline std::vector<U8> encode_spans(
     std::span<const U8> src,
     std::span<const ByteSpan> spans,
-    U32 kind_tag = fourcc('S','P','A','N')) {
+    U32 kind_tag = fourcc('S','P','A','N'), bool retain_tags = false) {
   if (spans.empty()) return encode_bytes(src, kind_tag);
   // Build a true well-nested Bricken enclosure tree whose DFS preorder is ALWAYS exact
   // physical byte order [0, 1, ..., N-1]: attach each span i to its nearest ancestor
@@ -721,8 +721,16 @@ static inline std::vector<U8> encode_spans(
     open_stack.push_back(i);
     on_stack[i] = 1;
   }
-  auto build_node = [&](auto&& self, U32 idx) -> EnclosureSpec {
+  // A parser can declare node roles as part of the observation. Store the
+  // existing little-endian kind word only where the inherited binding changes.
+  // The tag storage outlives the entire recursive emission.
+  std::vector<std::array<U8,4>> roles(retain_tags ? spans.size() : 0);
+  auto build_node = [&](auto&& self, U32 idx, U32 inherited) -> EnclosureSpec {
     EnclosureSpec e{};
+    if (retain_tags && spans[idx].tag != inherited) {
+      store_le32(roles[idx].data(), spans[idx].tag);
+      e.meta = roles[idx];
+    }
     const U64 len = spans[idx].hi - spans[idx].lo;
     e.extent       = len;
     e.has_extent   = true;
@@ -732,7 +740,7 @@ static inline std::vector<U8> encode_spans(
     e.emit_values  = (len > 0);
     if (len > 0) e.raw_bytes = src.subspan(spans[idx].lo, len);
     e.children.reserve(kids[idx].size());
-    for (U32 c : kids[idx]) e.children.push_back(self(self, c));
+    for (U32 c : kids[idx]) e.children.push_back(self(self, c, spans[idx].tag));
     return e;
   };
   EnclosureSpec container{};
@@ -744,7 +752,7 @@ static inline std::vector<U8> encode_spans(
   container.emit_values  = false;
   container.meta         = root_meta;
   container.children.reserve(roots.size());
-  for (U32 r : roots) container.children.push_back(build_node(build_node, r));
+  for (U32 r : roots) container.children.push_back(build_node(build_node, r, kind_tag));
   return encode_enclosure(container);
 }
 
