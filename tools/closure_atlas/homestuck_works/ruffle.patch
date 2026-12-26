@@ -18,7 +18,7 @@
          use std::iter::repeat_n;
 -        let this = TranslationUnitData {
 +        let this = TranslationUnitData {
-+            trace_id: crate::record::next_unit(),
++            trace_id: crate::record::next_unit(movie.data()),
              domain,
 @@ -140,3 +142,4 @@
      // Retrieve the name associated with the original `DoAbc2` tag
@@ -31,7 +31,7 @@
 @@ -513,3 +513,4 @@
      pub fn run_actions(&mut self, code: SwfSlice) -> Result<ReturnType<'gc>, Error<'gc>> {
 -        let mut read = Reader::new(&code.entire_data()[code.start..]);
-+        crate::record::event(1, 0, code.start as u32, code.start, code.end);
++        if crate::record::is_source(code.entire_data()) { crate::record::event(1, 0, code.start as u32, code.start, code.end); }
 +        let mut read = Reader::new(&code.entire_data()[code.start..]);
 
 @@ -1563,4 +1564,7 @@
@@ -40,7 +40,7 @@
 -            reader.seek(data.entire_data(), action.offset);
 +        let taken = val.as_bool(self.swf_version());
 +        let next = data.entire_data().len() - reader.get_ref().len();
-+        crate::record::event(2, 0, data.start as u32, next, taken as usize);
++        if crate::record::is_source(data.entire_data()) { crate::record::event(2, 0, data.start as u32, next, taken as usize); }
 +        if taken {
 +            reader.seek(data.entire_data(), action.offset);
          }

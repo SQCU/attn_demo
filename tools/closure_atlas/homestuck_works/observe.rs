@@ -41,9 +41,9 @@ impl Input {
 struct Frame { frame:u32, events:Vec<[u32;5]> }
 type Trace=Vec<Frame>;
 fn run(raw:&[u8],input:Input,warm:usize,steps:usize) -> io::Result<Trace> {
-    record::begin();
     let movie=SwfMovieData::from_data(raw,"file:///collection/movie.swf".into(),None,None)
         .map_err(|e|io::Error::other(e.to_string()))?;
+    record::begin(movie.data());
     let (w,h)=(movie.width().to_pixels().ceil() as u32,movie.height().to_pixels().ceil() as u32);
     let player=PlayerBuilder::new().with_movie(movie)
         .with_autoplay(true).with_load_behavior(LoadBehavior::Blocking)
@@ -79,27 +79,30 @@ fn replay(path:&str,warm:usize,steps:usize) -> io::Result<(Document,String)> {
     let raw=fs::read(path)?;
     let mut out=Product::default();
     let root=out.words(ROOT,b"PLAY",&[warm as u32,steps as u32,2]);
-    let mut prefix=Trace::new();
+    let mut baseline=run(&raw,Input::Idle,warm,steps)?;
+    let baseline_tail=baseline.split_off(warm);
+    let before=out.words(root,b"INIT",&[]);
+    emit(&mut out,before,&baseline);
+    let mut first=Some(baseline_tail);
     let mut results:Vec<Trace>=Vec::new();
     let mut ids=Vec::new();
     let mut branches=[0,0]; let mut entries=[0,0];
     let mut unstable=0;
     let mut drift=0;
     let mut distinct_frames=std::collections::BTreeSet::new();
-    for (i,&input) in CHOICES.iter().enumerate() {
+    for &input in CHOICES {
         let node=out.words(root,b"INPT",&input.describe());
         for trial in 0..2 {
-            let mut t=run(&raw,input,warm,steps)?;
-            let tail=t.split_off(warm);
-            if i==0 && trial==0 {
-                prefix=t;
-                let before=out.words(node,b"INIT",&[]);
-                emit(&mut out,before,&prefix);
-            } else if t!=prefix {
-                drift+=1;
-                let before=out.words(node,b"INIT",&[]);
-                emit(&mut out,before,&t);
-            }
+            let tail=if let Some(tail)=first.take() {tail} else {
+                let mut t=run(&raw,input,warm,steps)?;
+                let tail=t.split_off(warm);
+                if t!=baseline {
+                    drift+=1;
+                    let before=out.words(node,b"INIT",&[]);
+                    emit(&mut out,before,&t);
+                }
+                tail
+            };
             let id=results.iter().position(|s|*s==tail).unwrap_or(results.len());
             if trial==1 && Some(&id)!=ids.last() {unstable+=1;}
             if id==results.len() {
@@ -113,7 +116,7 @@ fn replay(path:&str,warm:usize,steps:usize) -> io::Result<(Document,String)> {
             ids.push(id);
         }
     }
-    for e in prefix.iter().chain(results.iter().flatten()).flat_map(|s|&s.events) {
+    for e in baseline.iter().chain(results.iter().flatten()).flat_map(|s|&s.events) {
         match e[0] {1=>entries[0]+=1u64,2=>branches[0]+=1u64,3=>entries[1]+=1u64,_=>branches[1]+=1u64}
     }
     let mut stats=format!("{path}\tok\t{warm}\t{steps}\t{drift}\t{unstable}\t{}\t{}\t{}\t{}\t{}\t{}",
