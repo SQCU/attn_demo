@@ -111,7 +111,7 @@ class CalibrationReceipt(NamedTuple):
 
 
 def shard_identity(vocab_dir: Path) -> dict[str, str]:
-    files = [Path(__file__), REPO_ROOT / "src/data/ccc_algebra.h", REPO_ROOT / "src/data/enclosure_module.cc",
+    files = [Path(__file__), REPO_ROOT / "src/data/ccctok.h", REPO_ROOT / "src/data/clodtok.h", REPO_ROOT / "src/data/enclosure_module.cc",
              REPO_ROOT / "src/data/header.py", REPO_ROOT / "src/data/cca_speedrun_shards.py",
              REPO_ROOT / "src/data/cca/joint_vocab_trainer.py", vocab_dir / "meta.json", vocab_dir.parent / "vocabs" / f"{vocab_dir.name}.ccv"]
     if vocab_dir.name == "mingram":
@@ -1040,7 +1040,7 @@ def _replay_shard(split: ShardSplit, vocab, twin) -> dict[str, Any]:
                 parity_errors += 1
                 witnesses.setdefault("twin_document", d.doc_id)
             for span in forest.spans:
-                if span.kind != SPAN_VALUES_KIND or span.wire_hi <= span.wire_lo:
+                if span.kind not in (3, 4, 5, 6, 7) or span.wire_hi <= span.wire_lo:
                     continue
                 leaf = wire[span.wire_lo:span.wire_hi]
                 left, right = vocab.tile(leaf), twin.tile(leaf)
@@ -1169,17 +1169,25 @@ def _compound_coverage(directory: Path) -> dict[str, Any]:
                 restored = cca_header.detokenize_ids(ids, vocab)
                 expected = best if i and j and len(sections) == 1 else tuple(k for k in (i, j) if k)
                 actual = []
-                # Control bytes are atoms. Use the reference value lengths
-                # to locate the corresponding ID slices, including empty leaves.
-                shift = 0
+                # Independently recover each sealed interval from the
+                # published expansions. Metadata can have compound IDs too.
+                cursor = 0
+                flat = memoryview(ids).cast("H")
                 for span in forest.spans:
-                    if span.kind == SPAN_VALUES_KIND and span.wire_hi > span.wire_lo:
-                        start = span.wire_lo - shift
-                        width = 1 if len(sections) == 2 else len(expected)
-                        actual.extend(memoryview(ids).cast("H")[start:start + width])
-                        shift += span.wire_hi - span.wire_lo - width
+                    if span.kind not in (3, 4, 5, 6, 7):
+                        continue
+                    first = cursor
+                    pos = span.wire_lo
+                    while pos < span.wire_hi and cursor < len(flat):
+                        pos += len(words[flat[cursor]])
+                        cursor += 1
+                    if pos != span.wire_hi:
+                        errors[route] += 1
+                        examples.setdefault(route, [i, j, "crossing", pos, span.wire_hi])
+                    if span.kind == SPAN_VALUES_KIND:
+                        actual.extend(flat[first:cursor])
                 compounds[route].update(k for k in actual if k >= 256)
-                if (tuple(actual) != expected or len(ids) != 2 * (len(wire) - shift)
+                if (tuple(actual) != expected or cursor != len(flat)
                         or not restored.strict_valid or restored.wire != wire
                         or len(restored.enclosures) != len(dense)
                         or any(restored.restore_bytes(k) != row for k, row in enumerate(dense))):

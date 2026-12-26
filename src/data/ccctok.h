@@ -1,4 +1,4 @@
-// Register-native Void-Algebra Closure Codec (CCA3).
+// ccctok — causal closure collapsing tokenizer. CCA3 is its byte grammar.
 //
 // Pure nested Bricken enclosure calculus — zero StageDesc, zero HeaderDesc,
 // zero parent-index pointers, zero encoding enums, zero coroutines, zero exceptions:
@@ -34,8 +34,6 @@
 #include <cstring>
 #include <limits>
 #include <span>
-#include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -62,7 +60,6 @@ static constexpr U32 kMaxLevels       = 9;
 static constexpr U32 kMaxMeta         = 65535;
 static constexpr U32 kMaxDepth        = 256;          // POD pushdown stack depth
 static constexpr U32 kNoParent        = UINT32_MAX;   // root-level enclosure (derived, never on wire)
-static constexpr U32 kMaxPieceLen     = 64;           // max CCV1 piece width (Land/clodgram)
 
 static constexpr U8  kClose       = 0x00;         // Unmark / close one enclosure (or stream)
 static constexpr U8  BIT_EXTENT   = 0x01;         // varint(extent) follows
@@ -1351,6 +1348,7 @@ class Transducer {
   Frame    stack_[kMaxDepth]{};
   U32      sp_ = 1;
   U64      wire_pos_ = 0;
+  U32      last_leaf_ = 0;
 
   U8       acc_[16]{};
   U32      acc_len_ = 0;
@@ -1363,12 +1361,17 @@ class Transducer {
   std::vector<U64> level_bases_;
   std::vector<U64> next_level_bases_;
   std::vector<U64> scope_sites_;
-  std::vector<U8>  val_buf_;
+  // clodtok consumes the same traversal as detokenization, with only
+  // wire intervals requested. Final support words then need popcounts
+  // instead of an address, value and active-site copy per occupied site.
+  bool bind_;
+  U64 scope_count_ = 0, leaf_count_ = 0;
 
   U32 push_span(U32 parent, U32 owner, SpanKind k, U8 flags, U64 lo, U64 hi,
                 U8 spec = 0, U8 mark = 0, U64 dlo = 0, U64 dhi = 0) {
     const U32 idx = U32(out_.spans.size());
     out_.spans.push_back({parent, owner, k, flags, spec, mark, lo, hi, dlo, dhi});
+    if (hi > lo && k != SPAN_ENCLOSURE) last_leaf_ = idx;
     return idx;
   }
 
@@ -1405,7 +1408,8 @@ class Transducer {
       out_.spans[bad.span_idx].wire_hi = bad_hi;
       out_.spans[bad.span_idx].flags &= U8(~FLAG_INTACT);
     }
-    scope_sites_.resize(bad.saved_scope_sites);
+    scope_count_ = bad.saved_scope_sites;
+    if (bind_) scope_sites_.resize(scope_count_);
     // A malformed accumulated sign payload must also roll back the parent's active range.
     if (sp_ > 1 && (bad.mark & BIT_ACCUM)) {
       Frame& parent = stack_[sp_ - 1];
@@ -1430,7 +1434,8 @@ class Transducer {
     out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
     const U64 keep = (f.mark & BIT_ACCUM) && sp_ > 1
         ? std::max(stack_[sp_ - 1].sites_hi, f.saved_scope_sites) : f.saved_scope_sites;
-    scope_sites_.resize(keep);
+    scope_count_ = keep;
+    if (bind_) scope_sites_.resize(keep);
     --sp_;
   }
 
@@ -1439,11 +1444,13 @@ class Transducer {
     if (f.mark & BIT_SUPPORT) {
       cur_height_ = pyramid_height(f.extent);
       cur_sup_lo_ = wire_pos_;
+      leaf_count_ = 0;
       level_bases_.assign(1, 0);
       next_level_bases_.clear();
       if (root_support_bytes(f.extent, f.mark) == 0) {
         // Compact <64-site fast path: extent == 1 && (mark & BIT_VALUES) -> 0 support bytes, site {0}.
-        next_level_bases_.push_back(0);
+        if (bind_) next_level_bases_.push_back(0);
+        leaf_count_ = 1;
         f.kind      = FR_SUPPORT;
         f.level     = 0;
         f.rem       = 0;
@@ -1475,17 +1482,18 @@ class Transducer {
     if (!(f.mark & BIT_SUPPORT)) {
       occ = f.sites_hi - f.sites_lo;
       dlo = out_.sites.size();
-      out_.sites.insert(out_.sites.end(),
-                        scope_sites_.begin() + f.sites_lo,
-                        scope_sites_.begin() + f.sites_hi);
-      out_.values.resize(dlo + occ);
+      if (bind_) {
+        out_.sites.insert(out_.sites.end(), scope_sites_.begin() + f.sites_lo,
+                          scope_sites_.begin() + f.sites_hi);
+        out_.values.resize(dlo + occ);
+      }
       e.data_lo = dlo;
       e.data_hi = dlo + occ;
     }
     const U8 bw = spec_bit_width(f.val_spec);
     const U64 val_bytes = (occ * bw + 7) >> 3;
     if (val_bytes == 0) {
-      unpack_values(nullptr, occ, f.val_spec, out_.values.data() + dlo);
+      if (bind_ && occ) unpack_values(nullptr, occ, f.val_spec, out_.values.data() + dlo);
       push_span(f.span_idx, f.enc_idx, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
                 wire_pos_, wire_pos_, f.val_spec, f.mark, dlo, dlo + occ);
       if (f.mark & BIT_LEAF) finish_enclosure_complete();
@@ -1493,7 +1501,6 @@ class Transducer {
       return;
     }
     cur_val_lo_ = wire_pos_;
-    val_buf_.clear();
     f.kind      = FR_VALUES;
     f.rem       = val_bytes;
     f.aux       = dlo;
@@ -1550,6 +1557,12 @@ class Transducer {
       return false;
     }
 
+    if (!bind_ && !shift) {
+      leaf_count_ += std::popcount(w);
+      ++f.aux;
+      --f.rem;
+      return true;
+    }
     const U64 step = U64(1) << shift;
     U64 bits = w;
     while (bits) {
@@ -1573,37 +1586,31 @@ class Transducer {
       return;
     }
 
-    const U64 occ = next_level_bases_.size();
+    const U64 occ = bind_ ? next_level_bases_.size() : leaf_count_;
     auto& e = out_.enclosures[f.enc_idx];
     if (occ > 0) {
       const U64 dlo = out_.sites.size();
-      out_.sites.insert(out_.sites.end(), next_level_bases_.begin(), next_level_bases_.end());
-      out_.values.resize(dlo + occ, 0);
+      if (bind_) {
+        out_.sites.insert(out_.sites.end(), next_level_bases_.begin(), next_level_bases_.end());
+        out_.values.resize(dlo + occ, 0);
+        scope_sites_.insert(scope_sites_.end(), next_level_bases_.begin(), next_level_bases_.end());
+      }
       e.data_lo = dlo;
       e.data_hi = dlo + occ;
       push_span(f.span_idx, f.enc_idx, SPAN_SUPPORT, FLAG_COMPLETE | FLAG_INTACT,
                 cur_sup_lo_, wire_pos_, f.val_spec, f.mark, dlo, dlo + occ);
 
-      if (f.mark & BIT_ACCUM) {
-        // Union newly occupied sites onto the enclosing parent's active sites slice!
-        const U64 prev_end = scope_sites_.size();
-        scope_sites_.insert(scope_sites_.end(), next_level_bases_.begin(), next_level_bases_.end());
-        if (sp_ > 1) {
-          Frame& pf = stack_[sp_ - 1];
-          if (pf.sites_hi == pf.sites_lo) pf.sites_lo = prev_end;
-          pf.sites_hi = scope_sites_.size();
-        }
-        f.sites_lo = prev_end;
-        f.sites_hi = scope_sites_.size();
-      } else {
-        const U64 slo = scope_sites_.size();
-        scope_sites_.insert(scope_sites_.end(), next_level_bases_.begin(), next_level_bases_.end());
-        f.sites_lo = slo;
-        f.sites_hi = scope_sites_.size();
+      f.sites_lo = scope_count_;
+      scope_count_ += occ;
+      f.sites_hi = scope_count_;
+      if ((f.mark & BIT_ACCUM) && sp_ > 1) {
+        Frame& pf = stack_[sp_ - 1];
+        if (pf.sites_hi == pf.sites_lo) pf.sites_lo = f.sites_lo;
+        pf.sites_hi = scope_count_;
       }
     } else {
       // Explicit void shadows all inherited sites for children of this frame.
-      f.sites_lo = f.sites_hi = scope_sites_.size();
+      f.sites_lo = f.sites_hi = scope_count_;
       push_span(f.span_idx, f.enc_idx, SPAN_SUPPORT, FLAG_COMPLETE | FLAG_INTACT,
                 cur_sup_lo_, wire_pos_, f.val_spec, f.mark, 0, 0);
       if (f.mark & BIT_LEAF) { finish_enclosure_complete(); return; }
@@ -1628,7 +1635,7 @@ class Transducer {
   }
 
 public:
-  Transducer() {
+  explicit Transducer(bool bind = true) : bind_(bind) {
     out_.spans.push_back({0, 0, SPAN_STREAM, FLAG_INTACT, 0, 0, 0, 0, 0, 0});
     stack_[0] = {FR_ABSORB, 0, 0, 0, 0, kNoParent, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false};
     stack_[1] = {FR_MAGIC,  0, 0, 0, 0, kNoParent, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, false, false};
@@ -1650,36 +1657,24 @@ public:
   bool current_enclosure_is_text_u8() const noexcept {
     return is_text_u8_enclosure(out_, current_enc_idx());
   }
-  bool last_values_completed(U32 enc_idx) const noexcept {
-    if (enc_idx >= out_.enclosures.size()) return false;
-    for (size_t i = out_.spans.size(); i-- > 0;) {
-      if (out_.spans[i].owner == enc_idx && out_.spans[i].kind == SPAN_VALUES) {
-        return (out_.spans[i].flags & FLAG_COMPLETE) != 0;
-      }
-      if (out_.spans[i].kind == SPAN_ENCLOSURE && out_.spans[i].owner == enc_idx) break;
-    }
-    return false;
-  }
+  const Forest& forest() const noexcept { return out_; }
+  const Span& last_leaf() const noexcept { return out_.spans[last_leaf_]; }
   void mark_enclosure_noncanonical(U32 enc_idx) noexcept {
-    if (enc_idx < out_.enclosures.size()) {
-      mark_ancestors_not_intact(enc_idx);
-      for (size_t i = out_.spans.size(); i-- > 0;) {
-        if (out_.spans[i].owner == enc_idx && out_.spans[i].kind == SPAN_VALUES) {
-          out_.spans[i].flags &= U8(~FLAG_INTACT);
-          break;
-        }
-      }
-    }
+    if (enc_idx < out_.enclosures.size()) mark_ancestors_not_intact(enc_idx);
     out_.spans[0].flags &= U8(~FLAG_INTACT);
   }
 
-  void feed(std::span<const U8> chunk) {
-    if (chunk.empty()) return;
+  // Stop on the same positive-width span the byte reader commits. Empty
+  // consequences (e.g. a forced support) consume no dictionary input.
+  size_t consume(std::span<const U8> chunk, bool stop_on_leaf) {
+    if (chunk.empty()) return 0;
+    const U32 initial_leaf = last_leaf_;
     out_.wire.insert(out_.wire.end(), chunk.begin(), chunk.end());
     const U8* in  = chunk.data();
     const U8* end = in + chunk.size();
 
     while (in < end) {
+      if (stop_on_leaf && initial_leaf != last_leaf_) break;
       Frame& f = stack_[sp_];
       switch (f.kind) {
         case FR_ABSORB: {
@@ -1687,7 +1682,7 @@ public:
           emit_literal(0, kNoParent, wire_pos_, wire_pos_ + n);
           wire_pos_ += n;
           in = end;
-          return;
+          break;
         }
 
         case FR_MAGIC: {
@@ -1755,7 +1750,7 @@ public:
           child.hdr_lo     = tlo;
           child.sites_lo   = f.sites_lo;
           child.sites_hi   = f.sites_hi;
-          child.saved_scope_sites = scope_sites_.size();
+          child.saved_scope_sites = scope_count_;
           child.scope_hash = splitmix64(f.scope_hash ^ (U64(b) << 8) ^ U64(sp_ + 1));
           child.has_ext    = f.has_ext;
           child.has_spec   = f.has_spec;
@@ -1849,7 +1844,8 @@ public:
           if (wbytes == 8 && acc_len_ == 0 && U64(end - in) >= 8) {
             const U64 avail = U64(end - in) >> 3;
             const U64 batch = std::min<U64>(f.rem, avail);
-            next_level_bases_.reserve(next_level_bases_.size() + popcnt_sum_words(in, batch));
+            if (bind_ || f.level)
+              next_level_bases_.reserve(next_level_bases_.size() + popcnt_sum_words(in, batch));
             for (U64 k = 0; k < batch; ++k) {
               const U64 w = load_le64(in);
               in += 8; wire_pos_ += 8;
@@ -1874,7 +1870,7 @@ public:
         case FR_VALUES: {
           const U64 take = std::min<U64>(f.rem, U64(end - in));
           const U64 dlo  = f.aux;
-          const U64 occ  = out_.sites.size() - dlo;
+          const U64 occ  = out_.enclosures[f.enc_idx].data_hi - dlo;
           const U8  bw   = spec_bit_width(f.val_spec);
 
           auto finish_vals = [&](const U8* src, U64 nbytes) {
@@ -1887,30 +1883,28 @@ public:
               unenclose_one_level(cur_val_lo_, wire_pos_);
               return;
             }
-            unpack_values(src, occ, f.val_spec, out_.values.data() + dlo);
+            if (bind_) unpack_values(src, occ, f.val_spec, out_.values.data() + dlo);
             push_span(f.span_idx, f.enc_idx, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
                       cur_val_lo_, wire_pos_, f.val_spec, f.mark, dlo, dlo + occ);
             if (f.mark & BIT_LEAF) finish_enclosure_complete();
             else f.kind = FR_BODY;
           };
 
-          if (val_buf_.empty() && take == f.rem) {
-            const U8* src = in;
-            in += take; wire_pos_ += take; f.rem = 0;
-            finish_vals(src, take);
-          } else {
-            val_buf_.insert(val_buf_.end(), in, in + take);
-            in += take; wire_pos_ += take; f.rem -= take;
-            if (f.rem > 0) return;
-            finish_vals(val_buf_.data(), val_buf_.size());
-            val_buf_.clear();
-          }
+          in += take;
+          wire_pos_ += take;
+          f.rem -= take;
+          if (f.rem > 0) return chunk.size();
+          finish_vals(out_.wire.data()+cur_val_lo_, wire_pos_-cur_val_lo_);
           break;
         }
       }
     next_outer:;
     }
+    if (in < end) out_.wire.resize(wire_pos_);
+    return size_t(in - chunk.data());
   }
+
+  void feed(std::span<const U8> chunk) { consume(chunk, false); }
 
   // Const non-destructive snapshot of the current streaming parse state.
   Forest snapshot() const {
@@ -2030,1002 +2024,5 @@ static inline bool enclosure_can_attend(const Forest& f, U32 query_enc, U32 key_
   return false;
 }
 
-// ---------------------------------------------------------------------------
-// 6. Reversible Land (0xF5..0xF9) Markers & Band-Limited Tropical Dictionary
-// ---------------------------------------------------------------------------
-
-static constexpr U8 kLandBow    = 0xF5; // 245
-static constexpr U8 kLandEow    = 0xF6; // 246
-static constexpr U8 kLandShift  = 0xF7; // 247
-static constexpr U8 kLandCaps   = 0xF8; // 248
-static constexpr U8 kLandEscape = 0xF9; // 249
-
-enum LandKind : U8 { LAND_WORD = 0, LAND_PUNCT = 1, LAND_OTHER = 2 };
-
-static inline U32 land_scalar(std::span<const U8> s, size_t& i) noexcept {
-  const U8 b = s[i++];
-  if (b < 128) return b;
-  const unsigned n = (b < 194 || b > 244) ? 0u : (b < 224 ? 1u : (b < 240 ? 2u : 3u));
-  if (!n || n > s.size() - i) return 0x110000u;
-  U32 c = b & ((1u << (6u - n)) - 1u);
-  for (unsigned j = 0; j < n; ++j) {
-    const U8 x = s[i + j];
-    if ((x & 192u) != 128u) return 0x110000u;
-    c = (c << 6) | (x & 63u);
-  }
-  if ((n == 2 && c < 2048u) || (n == 3 && c < 65536u) ||
-      (c >= 0xD800u && c <= 0xDFFFu) || c > 0x10FFFFu) return 0x110000u;
-  i += n;
-  return c;
-}
-
-static inline size_t land_put_buf(U8 dst[4], U32 c) noexcept {
-  if (c < 128u) { dst[0] = U8(c); return 1; }
-  const int count = c < 2048u ? 1 : (c < 65536u ? 2 : 3);
-  dst[0] = U8((count == 1 ? 192u : (count == 2 ? 224u : 240u)) | (c >> (6 * count)));
-  for (int k = 1; k <= count; ++k) dst[k] = U8(128u | ((c >> (6 * (count - k))) & 63u));
-  return size_t(count + 1);
-}
-
-static inline void land_put(std::vector<U8>& out, U32 c) {
-  U8 buf[4];
-  const size_t n = land_put_buf(buf, c);
-  out.insert(out.end(), buf, buf + n);
-}
-
-static inline bool land_is_upper(U32 c) noexcept {
-  if (c >= 'A' && c <= 'Z') return true;
-  if ((c >= 0xC0u && c <= 0xD6u) || (c >= 0xD8u && c <= 0xDEu)) return true;
-  if (c >= 0x100u && c <= 0x12Eu && (c & 1u) == 0u) return true;
-  if (c >= 0x132u && c <= 0x136u && (c & 1u) == 0u) return true;
-  if (c >= 0x139u && c <= 0x147u && (c & 1u) == 1u) return true;
-  if (c >= 0x14Au && c <= 0x176u && (c & 1u) == 0u) return true;
-  if (c >= 0x179u && c <= 0x17Du && (c & 1u) == 1u) return true;
-  if ((c >= 0x391u && c <= 0x3A1u) || (c >= 0x3A3u && c <= 0x3ABu)) return true;
-  if ((c >= 0x400u && c <= 0x40Fu) || (c >= 0x410u && c <= 0x42Fu)) return true;
-  return false;
-}
-
-static inline U32 land_to_lower(U32 c) noexcept {
-  if (c >= 'A' && c <= 'Z') return c + 32u;
-  if ((c >= 0xC0u && c <= 0xD6u) || (c >= 0xD8u && c <= 0xDEu)) return c + 32u;
-  if (c >= 0x100u && c <= 0x12Eu && (c & 1u) == 0u) return c + 1u;
-  if (c >= 0x132u && c <= 0x136u && (c & 1u) == 0u) return c + 1u;
-  if (c >= 0x139u && c <= 0x147u && (c & 1u) == 1u) return c + 1u;
-  if (c >= 0x14Au && c <= 0x176u && (c & 1u) == 0u) return c + 1u;
-  if (c >= 0x179u && c <= 0x17Du && (c & 1u) == 1u) return c + 1u;
-  if ((c >= 0x391u && c <= 0x3A1u) || (c >= 0x3A3u && c <= 0x3ABu)) return c + 32u;
-  if (c >= 0x400u && c <= 0x40Fu) return c + 80u;
-  if (c >= 0x410u && c <= 0x42Fu) return c + 32u;
-  return c;
-}
-
-static inline U32 land_to_upper(U32 c) noexcept {
-  if (c >= 'a' && c <= 'z') return c - 32u;
-  if ((c >= 0xE0u && c <= 0xF6u) || (c >= 0xF8u && c <= 0xFEu)) return c - 32u;
-  if (c >= 0x101u && c <= 0x12Fu && (c & 1u) == 1u) return c - 1u;
-  if (c >= 0x133u && c <= 0x137u && (c & 1u) == 1u) return c - 1u;
-  if (c >= 0x13Au && c <= 0x148u && (c & 1u) == 0u) return c - 1u;
-  if (c >= 0x14Bu && c <= 0x177u && (c & 1u) == 1u) return c - 1u;
-  if (c >= 0x17Au && c <= 0x17Eu && (c & 1u) == 0u) return c - 1u;
-  if ((c >= 0x3B1u && c <= 0x3C1u) || (c >= 0x3C3u && c <= 0x3CBu)) return c - 32u;
-  if (c >= 0x450u && c <= 0x45Fu) return c - 80u;
-  if (c >= 0x430u && c <= 0x44Fu) return c - 32u;
-  return c;
-}
-
-static inline bool land_is_alpha(U32 c) noexcept {
-  if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return true;
-  if ((c >= 0xC0u && c <= 0xD6u) || (c >= 0xD8u && c <= 0xF6u) || (c >= 0xF8u && c <= 0x2AFu)) return true;
-  if ((c >= 0x370u && c <= 0x52Fu) || (c >= 0x531u && c <= 0x587u)) return true;
-  if ((c >= 0x5D0u && c <= 0x5EAu) || (c >= 0x620u && c <= 0x64Au)) return true;
-  if ((c >= 0x904u && c <= 0x939u) || (c >= 0x3041u && c <= 0x3096u) || (c >= 0x30A1u && c <= 0x30FAu)) return true;
-  return false;
-}
-
-static inline LandKind land_kind(U32 c) noexcept {
-  if (c >= 0x10000u || (c >= 0x3400u && c <= 0x4DBFu) || (c >= 0x4E00u && c <= 0x9FFFu) ||
-      (c >= 0xF900u && c <= 0xFAFFu) || (c >= 0xAC00u && c <= 0xD7A3u) ||
-      c == 0x3005u || c == 0x3006u || (c >= 0x3031u && c <= 0x3035u) ||
-      c == 0x303Bu || c == 0x303Cu) return LAND_OTHER;
-  if (land_is_alpha(c)) return LAND_WORD;
-  if (c > 32u && c < 127u && !(c >= '0' && c <= '9')) return LAND_PUNCT;
-  return LAND_OTHER;
-}
-
-static inline bool land_is_contraction(std::span<const U8> run) noexcept {
-  const std::string_view sv(reinterpret_cast<const char*>(run.data()), run.size());
-  return sv == "s" || sv == "t" || sv == "d" || sv == "m" ||
-         sv == "ll" || sv == "re" || sv == "ve";
-}
-
-// Reversible UTF-8 content marking after Land (2026) / Claude 4.7 (0xF5..0xF9).
-static inline std::vector<U8> land_mark(std::span<const U8> s, bool capscode = true) {
-  std::vector<U8> out;
-  out.reserve(s.size() + (s.size() >> 2));
-  bool space = false, apostrophe = false;
-  for (size_t i = 0; i < s.size();) {
-    const size_t a = i;
-    U32 c = land_scalar(s, i);
-    const LandKind role = land_kind(c);
-    if (role == LAND_OTHER) {
-      apostrophe = false;
-      if (s[a] >= kLandBow && s[a] <= kLandEscape) out.push_back(kLandEscape);
-      out.insert(out.end(), s.begin() + a, s.begin() + i);
-      continue;
-    }
-    bool title = land_is_upper(c);
-    bool all = capscode;
-    size_t length = 0;
-    for (;;) {
-      const U32 lower = land_to_lower(c);
-      const bool upper = land_is_upper(c);
-      const bool invertible = upper && lower != c && land_to_upper(lower) == c && land_kind(lower) == LAND_WORD;
-      title = title && (length ? !upper : invertible);
-      all = all && invertible;
-      ++length;
-      if (i == s.size()) break;
-      size_t next = i;
-      c = land_scalar(s, next);
-      if (land_kind(c) != role) break;
-      i = next;
-    }
-    const auto run = s.subspan(a, i - a);
-    const bool contracted = apostrophe && land_is_contraction(run);
-    apostrophe = (run.size() == 1 && run[0] == '\'');
-    const bool left = (role == LAND_WORD && !contracted) || (a > 0 && s[a - 1] == ' ');
-    const bool right = (role == LAND_WORD) || (i < s.size() && s[i] == ' ');
-    if (space && left && !out.empty()) out.pop_back(); // unique inter-run space
-    space = false;
-    all = all && (length >= 4);
-    if (all || title) out.push_back(all ? kLandCaps : kLandShift);
-    if (left) out.push_back(kLandBow);
-    if (title || all) {
-      size_t j = a;
-      do { land_put(out, land_to_lower(land_scalar(s, j))); } while (all && j < i);
-      out.insert(out.end(), s.begin() + j, s.begin() + i);
-    } else {
-      out.insert(out.end(), s.begin() + a, s.begin() + i);
-    }
-    if (right) out.push_back(kLandEow);
-    if (right && i + 1 < s.size() && s[i] == ' ') {
-      size_t k = i + 1;
-      space = (land_kind(land_scalar(s, k)) != LAND_OTHER);
-    }
-  }
-  return out;
-}
-
-// Streaming, non-throwing reversible Land unmarker with exact decoded byte count.
-struct LandUnmarker {
-  U64  count       = 0;
-  U64  produced    = 0;
-  bool end         = false;
-  bool one         = false;
-  bool all         = false;
-  bool last_word   = false;
-  bool done        = false;
-  bool malformed   = false;
-  U8   pending[4]{};
-  U8   pending_len = 0;
-
-  void reset(U64 expected_count) noexcept {
-    count = expected_count;
-    produced = 0;
-    end = one = all = last_word = malformed = false;
-    done = (expected_count == 0);
-    pending_len = 0;
-  }
-
-  void push(std::span<const U8> chunk, std::vector<U8>& out_decoded, std::vector<U8>& out_leftover) {
-    if (done) {
-      out_leftover.insert(out_leftover.end(), chunk.begin(), chunk.end());
-      return;
-    }
-    std::vector<U8> scratch;
-    std::span<const U8> s = chunk;
-    if (pending_len > 0) {
-      scratch.reserve(pending_len + chunk.size());
-      scratch.insert(scratch.end(), pending, pending + pending_len);
-      scratch.insert(scratch.end(), chunk.begin(), chunk.end());
-      pending_len = 0;
-      s = scratch;
-    }
-
-    size_t i = 0;
-    while (i < s.size() && !done) {
-      if (produced >= count) {
-        if (last_word) {
-          if (s[i] == kLandEow) { ++i; done = true; break; }
-          malformed = true;
-          done = true;
-          break;
-        }
-        done = true;
-        break;
-      }
-      const U8 b = s[i];
-      if (b == kLandShift || b == kLandCaps) {
-        one = (b == kLandShift);
-        all = (b == kLandCaps);
-        ++i;
-        continue;
-      }
-      if (b == kLandBow) {
-        if (end) {
-          out_decoded.push_back(' ');
-          ++produced;
-        }
-        end = false;
-        ++i;
-        continue;
-      }
-      if (b == kLandEow) {
-        end = true;
-        one = all = false;
-        ++i;
-        continue;
-      }
-      end = false;
-      if (b == kLandEscape) {
-        if (i + 1 == s.size()) {
-          pending[0] = kLandEscape;
-          pending_len = 1;
-          i = s.size();
-          break;
-        }
-        out_decoded.push_back(s[i + 1]);
-        ++produced;
-        i += 2;
-        last_word = false;
-        one = false;
-        continue;
-      }
-      const U64 left = count - produced;
-      const size_t width = (b < 194u || b > 244u) ? 1u : (b < 224u ? 2u : (b < 240u ? 3u : 4u));
-      if (width > s.size() - i && (one || all || width <= left)) {
-        const size_t rem = s.size() - i;
-        std::memcpy(pending, s.data() + i, rem);
-        pending_len = U8(rem);
-        i = s.size();
-        break;
-      }
-      std::span<const U8> win = s;
-      if (!one && !all && left < s.size() - i) win = s.subspan(0, i + size_t(left));
-      const size_t j = i;
-      const U32 c = land_scalar(win, i);
-      last_word = (land_kind(c) == LAND_WORD);
-      if ((one || all) && last_word) {
-        U8 buf[4];
-        const size_t n = land_put_buf(buf, land_to_upper(c));
-        if (produced + n > count) {
-          malformed = true;
-          const size_t take = size_t(count - produced);
-          out_decoded.insert(out_decoded.end(), buf, buf + take);
-          produced = count;
-          done = true;
-          break;
-        }
-        out_decoded.insert(out_decoded.end(), buf, buf + n);
-        produced += n;
-      } else {
-        const size_t n = i - j;
-        if (produced + n > count) {
-          malformed = true;
-          const size_t take = size_t(count - produced);
-          out_decoded.insert(out_decoded.end(), s.begin() + j, s.begin() + j + take);
-          produced = count;
-          done = true;
-          break;
-        }
-        out_decoded.insert(out_decoded.end(), s.begin() + j, s.begin() + i);
-        produced += n;
-      }
-      one = false;
-    }
-
-    if (!done && produced >= count && !last_word) done = true;
-    if (done && i < s.size()) {
-      out_leftover.insert(out_leftover.end(), s.begin() + i, s.end());
-    }
-  }
-
-  void flush_pending(std::vector<U8>& out_raw) {
-    if (pending_len > 0) {
-      out_raw.insert(out_raw.end(), pending, pending + pending_len);
-      pending_len = 0;
-      malformed = true;
-    }
-  }
-};
-
-// Non-throwing whole-buffer Land unmarker (for exact round-trip checks and tools).
-static inline bool land_unmark(std::span<const U8> s, std::vector<U8>& out) {
-  out.clear();
-  out.reserve(s.size());
-  bool end = false, one = false, all = false, ok = true;
-  for (size_t i = 0; i < s.size();) {
-    const U8 b = s[i];
-    if (b == kLandShift || b == kLandCaps) { one = (b == kLandShift); all = (b == kLandCaps); ++i; continue; }
-    if (b == kLandBow) { if (end) out.push_back(' '); end = false; ++i; continue; }
-    if (b == kLandEow) { end = true; one = all = false; ++i; continue; }
-    end = false;
-    if (b == kLandEscape) {
-      if (i + 1 == s.size()) { out.push_back(b); ok = false; break; }
-      out.push_back(s[i + 1]);
-      i += 2;
-      one = false;
-      continue;
-    }
-    const size_t j = i;
-    const U32 c = land_scalar(s, i);
-    if ((one || all) && land_kind(c) == LAND_WORD) land_put(out, land_to_upper(c));
-    else out.insert(out.end(), s.begin() + j, s.begin() + i);
-    one = false;
-  }
-  return ok;
-}
-
-struct TropicalCost {
-  U32    count = UINT32_MAX;
-  double score = -std::numeric_limits<double>::infinity();
-
-  static constexpr TropicalCost zero() noexcept { return {}; }
-  static constexpr TropicalCost one()  noexcept { return {0, 0.0}; }
-
-  TropicalCost otimes(double w) const noexcept {
-    return count == UINT32_MAX ? zero() : TropicalCost{count + 1, score + w};
-  }
-};
-
-// CCV1 dictionary methods:
-//   0 = Literal (byte atoms 0..255)
-//   1 = PathPiece-L (longest-last min-count)
-//   2 = MinGram (tropical (min, +) semiring)
-//   3 = Land v3.0 clodgram (0xF5..0xF9 text markers, capscode=false, right-grouped digit tie-break)
-//   4 = Land47 v4.7 clodgram (0xF5..0xF9 text markers, capscode=true, right-grouped digit tie-break)
-struct Vocab {
-  U8               method    = 0;
-  U32              size      = 0;
-  U32              max_len   = 1;
-  std::vector<U8>  pool;
-  std::vector<U32> off;
-  std::vector<double> scores;
-  std::vector<U8>  numeric; // 1 iff all bytes in piece are ASCII digits '0'..'9'
-
-  struct Slot { U64 h = 0; U32 id = UINT32_MAX; };
-  std::vector<Slot> table;
-  U32               mask = 0;
-  std::array<U64, 256 * 4> prefix_pair{};
-  std::array<U64, 256 * 4> suffix_pair{};
-  std::array<U8,  256>     prefix_max{};
-  std::array<U8,  256>     suffix_max{};
-
-  static inline U64 hash_step(U64 h, U8 byte) noexcept {
-    return (h ^ byte) * 0x94d049bb133111ebULL;
-  }
-  static inline U64 hash_finish(U64 h, U32 len) noexcept {
-    h ^= U64(len) * 0xbf58476d1ce4e5b9ULL;
-    return (h ^ (h >> 31)) | 1ULL;
-  }
-  static inline U64 hash_word(const U8* p, U32 len) noexcept {
-    U64 h = 0x9e3779b97f4a7c15ULL;
-    for (U32 i = 0; i < len; ++i) h = hash_step(h, p[i]);
-    return hash_finish(h, len);
-  }
-
-  std::span<const U8> word(U32 id) const noexcept {
-    return {pool.data() + off[id], off[id + 1] - off[id]};
-  }
-
-  U32 lookup_hashed(const U8* p, U32 len, U64 h) const noexcept {
-    U32 idx = U32(h) & mask;
-    while (true) {
-      const Slot s = table[idx];
-      if (s.h == 0) return UINT32_MAX;
-      if (s.h == h) {
-        const U32 lo = off[s.id], wlen = off[s.id + 1] - lo;
-        if (wlen == len && std::memcmp(pool.data() + lo, p, len) == 0) return s.id;
-      }
-      idx = (idx + 1) & mask;
-    }
-  }
-
-  U32 lookup(const U8* p, U32 len) const noexcept {
-    if (len == 1) return p[0];
-    if (table.empty() || len > max_len) return UINT32_MAX;
-    return lookup_hashed(p, len, hash_word(p, len));
-  }
-
-  bool has_prefix_pair(U8 a, U8 b) const noexcept {
-    return (prefix_pair[U32(a) * 4 + (b >> 6)] >> (b & 63)) & 1ULL;
-  }
-  bool has_suffix_pair(U8 a, U8 b) const noexcept {
-    return (suffix_pair[U32(a) * 4 + (b >> 6)] >> (b & 63)) & 1ULL;
-  }
-
-  bool load_ccv1(std::span<const U8> raw) {
-    if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
-    const U8 m = raw[4];
-    if (m > 4) return false; // 0=Literal, 1=PathPiece-L, 2=MinGram, 3=Land, 4=Land47
-    const U32 n = load_le32(raw.data() + 5);
-    if (n < 256 || n > 65536) return false;
-
-    std::vector<U8>  new_pool;
-    std::vector<U32> new_off(n + 1, 0);
-    std::vector<double> new_scores(n);
-    std::vector<U8>  new_numeric(n, 0);
-    U32 new_max_len = 1;
-
-    size_t pos = 9;
-    for (U32 i = 0; i < n; ++i) {
-      if (pos + 12 > raw.size()) return false;
-      const U32 len = load_le32(raw.data() + pos);
-      double sc = 0;
-      std::memcpy(&sc, raw.data() + pos + 4, 8);
-      pos += 12;
-      if (pos + len > raw.size() || len == 0 || len > kMaxPieceLen || !std::isfinite(sc)) return false;
-      // Strictly validate byte atoms 0..255!
-      if (i < 256 && (len != 1 || raw[pos] != U8(i))) return false;
-      if (i >= 256 && len == 1) return false;
-      new_off[i] = U32(new_pool.size());
-      new_pool.insert(new_pool.end(), raw.data() + pos, raw.data() + pos + len);
-      new_scores[i] = sc;
-      bool all_digits = true;
-      for (U32 k = 0; k < len; ++k) {
-        if (raw[pos + k] < '0' || raw[pos + k] > '9') { all_digits = false; break; }
-      }
-      new_numeric[i] = all_digits ? 1u : 0u;
-      new_max_len = std::max(new_max_len, len);
-      pos += len;
-    }
-    new_off[n] = U32(new_pool.size());
-    if (pos != raw.size()) return false;
-
-    U32 cap = 1024;
-    while (cap < n * 4) cap <<= 1;
-    std::vector<Slot> new_table(cap, Slot{});
-    const U32 new_mask = cap - 1;
-    std::array<U64, 256 * 4> new_pp{};
-    std::array<U64, 256 * 4> new_sp{};
-    std::array<U8,  256>     new_pm{};
-    std::array<U8,  256>     new_sm{};
-    new_pm.fill(1);
-    new_sm.fill(1);
-
-    for (U32 i = 256; i < n; ++i) {
-      const U32 lo = new_off[i], wlen = new_off[i + 1] - lo;
-      const U8* wp = new_pool.data() + lo;
-      const U64 h = hash_word(wp, wlen);
-      U32 idx = U32(h) & new_mask;
-      while (new_table[idx].h != 0) {
-        if (new_table[idx].h == h) {
-          const U32 elo = new_off[new_table[idx].id], elen = new_off[new_table[idx].id + 1] - elo;
-          if (elen == wlen && std::memcmp(new_pool.data() + elo, wp, wlen) == 0) return false; // duplicate
-        }
-        idx = (idx + 1) & new_mask;
-      }
-      new_table[idx] = {h, i};
-      new_pp[U32(wp[0]) * 4 + (wp[1] >> 6)] |= U64(1) << (wp[1] & 63);
-      new_sp[U32(wp[wlen - 2]) * 4 + (wp[wlen - 1] >> 6)] |= U64(1) << (wp[wlen - 1] & 63);
-      new_pm[wp[0]]        = std::max<U8>(new_pm[wp[0]], U8(wlen));
-      new_sm[wp[wlen - 1]] = std::max<U8>(new_sm[wp[wlen - 1]], U8(wlen));
-    }
-
-    method      = m;
-    size        = n;
-    max_len     = new_max_len;
-    pool        = std::move(new_pool);
-    off         = std::move(new_off);
-    scores      = std::move(new_scores);
-    numeric     = std::move(new_numeric);
-    table       = std::move(new_table);
-    mask        = new_mask;
-    prefix_pair = new_pp;
-    suffix_pair = new_sp;
-    prefix_max  = new_pm;
-    suffix_max  = new_sm;
-    return true;
-  }
-
-  std::vector<U16> tile(std::span<const U8> s) const {
-    const size_t n = s.size();
-    std::vector<U16> ids;
-    if (n == 0) return ids;
-    if (method == 0 || size <= 256) {
-      ids.resize(n);
-      for (size_t i = 0; i < n; ++i) ids[i] = s[i];
-      return ids;
-    }
-
-    if (method == 1) {
-      std::vector<U32> dp_cnt(n + 1, UINT32_MAX);
-      std::vector<U16> choice(n + 1, 0);
-      std::vector<U8>  width(n + 1, 1);
-      dp_cnt[0] = 0;
-      for (size_t i = 1; i <= n; ++i) {
-        const U8 last_b = s[i - 1];
-        U32 best_c  = dp_cnt[i - 1] + 1;
-        U16 best_id = last_b;
-        U8  best_k  = 1;
-        if (i >= 2 && has_suffix_pair(s[i - 2], last_b)) {
-          const U32 L = U32(std::min<size_t>(suffix_max[last_b], i));
-          for (U32 k = 2; k <= L; ++k) {
-            if (dp_cnt[i - k] + 1 > best_c) continue;
-            const U32 id = lookup(s.data() + i - k, k);
-            if (id != UINT32_MAX) {
-              best_c  = dp_cnt[i - k] + 1;
-              best_id = U16(id);
-              best_k  = U8(k);
-            }
-          }
-        }
-        dp_cnt[i] = best_c;
-        choice[i] = best_id;
-        width[i]  = best_k;
-      }
-      ids.reserve(dp_cnt[n]);
-      for (size_t i = n; i > 0; i -= width[i]) ids.push_back(choice[i]);
-      std::reverse(ids.begin(), ids.end());
-      return ids;
-    }
-
-    // method == 2 (MinGram), 3 (Land v3.0 clodgram), 4 (Land47 v4.7 clodgram)
-    const bool digit_ties = (method == 3 || method == 4);
-    std::vector<TropicalCost> dp(n + 1, TropicalCost::zero());
-    std::vector<U16> choice(n, 0);
-    std::vector<U8>  width(n, 1);
-    dp[n] = TropicalCost::one();
-    for (size_t i = n; i-- > 0;) {
-      const U8 b0 = s[i];
-      TropicalCost best = dp[i + 1].otimes(scores[b0]);
-      U16 best_id = b0;
-      U8  best_k  = 1;
-      if (i + 1 < n && has_prefix_pair(b0, s[i + 1])) {
-        const U32 L = U32(std::min<size_t>(prefix_max[b0], n - i));
-        U64 h = hash_step(0x9e3779b97f4a7c15ULL, b0);
-        for (U32 k = 2; k <= L; ++k) {
-          h = hash_step(h, s[i + k - 1]);
-          if (dp[i + k].count + 1 > best.count) continue;
-          const U32 id = lookup_hashed(s.data() + i, k, hash_finish(h, k));
-          if (id == UINT32_MAX) continue;
-          const TropicalCost cand = dp[i + k].otimes(scores[id]);
-          if (cand.count < best.count) {
-            best    = cand;
-            best_id = U16(id);
-            best_k  = U8(k);
-          } else if (cand.count == best.count) {
-            if (cand.score < best.score) continue;
-            // Right-grouped digit tie-break (Land / Claude 4.7): visiting shortest-first,
-            // ignore a longer all-digit piece on an exact (count, score) tie!
-            if (digit_ties && cand.score == best.score && numeric[id]) continue;
-            best    = cand;
-            best_id = U16(id);
-            best_k  = U8(k);
-          }
-        }
-      }
-      dp[i]     = best;
-      choice[i] = best_id;
-      width[i]  = best_k;
-    }
-    ids.reserve(dp[0].count);
-    for (size_t i = 0; i < n; i += width[i]) ids.push_back(choice[i]);
-    return ids;
-  }
-};
-
-static inline std::vector<U16> encode_ids(const Forest& canonical, const Vocab& vocab) {
-  std::vector<U16> ids;
-  ids.reserve(canonical.wire.size());
-  const bool use_land = (vocab.method == 3 || vocab.method == 4);
-  const bool capscode = (vocab.method == 4);
-  for (const auto& s : canonical.spans) {
-    if (s.kind == SPAN_HEADER || s.kind == SPAN_META || s.kind == SPAN_SUPPORT ||
-        s.kind == SPAN_CLOSE || s.kind == SPAN_LITERAL || s.kind == SPAN_PENDING) {
-      for (U64 p = s.wire_lo; p < s.wire_hi; ++p) ids.push_back(canonical.wire[p]);
-    } else if (s.kind == SPAN_VALUES) {
-      const auto slice = std::span<const U8>(canonical.wire.data() + s.wire_lo, s.wire_hi - s.wire_lo);
-      if (use_land && is_text_u8_enclosure(canonical, s.owner)) {
-        const auto marked = land_mark(slice, capscode);
-        const auto tiled  = vocab.tile(marked);
-        ids.insert(ids.end(), tiled.begin(), tiled.end());
-      } else {
-        const auto tiled = vocab.tile(slice);
-        ids.insert(ids.end(), tiled.begin(), tiled.end());
-      }
-    }
-  }
-  return ids;
-}
-
-// Native streaming uint16 ID transducer with:
-//   - strictly pre-action scope hash (`current_scope_u16`)
-//   - Land/Land47 streaming text-leaf unmarking (`0xF5..0xF9`)
-//   - canonical re-tiling audit on every intact SPAN_VALUES slice
-//   - actor turn handoff checkpoints (`commit_actor_handoff`)
-class IDTransducer {
-  const Vocab*     vocab_ = nullptr;
-  Transducer       tx_;
-  U64              bad_ids_            = 0;
-  U64              bad_compounds_      = 0;
-  U64              noncanonical_spans_ = 0;
-  U64              tokens_pushed_      = 0;
-  U64              handoff_count_      = 0;
-  std::vector<U64> handoff_positions_;
-
-  bool             in_values_          = false;
-  bool             in_text_land_       = false;
-  U32              active_enc_idx_     = kNoParent;
-  std::vector<U16> span_ids_;
-  std::vector<U8>  span_raw_bytes_;
-  LandUnmarker     unmarker_;
-
-  void maybe_enter_values() {
-    if (!in_values_ && tx_.in_values_frame()) {
-      in_values_ = true;
-      active_enc_idx_ = tx_.current_enc_idx();
-      span_ids_.clear();
-      span_raw_bytes_.clear();
-      const bool use_land = vocab_ && (vocab_->method == 3 || vocab_->method == 4);
-      in_text_land_ = use_land && tx_.current_enclosure_is_text_u8();
-      if (in_text_land_) unmarker_.reset(tx_.current_values_rem());
-    }
-  }
-
-  void audit_completed_span(bool was_text_land, bool unmarker_malformed) {
-    if (!vocab_ || !tx_.last_values_completed(active_enc_idx_)) return;
-    bool ok = !unmarker_malformed;
-    if (ok) {
-      if (was_text_land) {
-        const auto marked = land_mark(span_raw_bytes_, vocab_->method == 4);
-        const auto expected = vocab_->tile(marked);
-        ok = (expected == span_ids_);
-      } else {
-        const auto expected = vocab_->tile(span_raw_bytes_);
-        ok = (expected == span_ids_);
-      }
-    }
-    if (!ok) {
-      ++noncanonical_spans_;
-      tx_.mark_enclosure_noncanonical(active_enc_idx_);
-    }
-  }
-
-  void feed_outside_bytes(std::span<const U8> bytes) {
-    size_t pos = 0;
-    while (pos < bytes.size()) {
-      maybe_enter_values();
-      if (in_values_) {
-        // Remainder of an out-of-place compound entered SPAN_VALUES.
-        if (in_text_land_) {
-          std::vector<U8> dec, leftover;
-          unmarker_.push(bytes.subspan(pos), dec, leftover);
-          if (!dec.empty()) {
-            span_raw_bytes_.insert(span_raw_bytes_.end(), dec.begin(), dec.end());
-            tx_.feed(dec);
-          }
-          if (unmarker_.done) {
-            if (unmarker_.malformed || !leftover.empty()) ++bad_compounds_;
-            audit_completed_span(true, unmarker_.malformed);
-            in_values_ = false;
-            in_text_land_ = false;
-            if (!leftover.empty()) feed_outside_bytes(leftover);
-          }
-          return;
-        }
-        const U64 rem = tx_.current_values_rem();
-        const size_t take = size_t(std::min<U64>(bytes.size() - pos, rem));
-        const auto sub = bytes.subspan(pos, take);
-        span_raw_bytes_.insert(span_raw_bytes_.end(), sub.begin(), sub.end());
-        tx_.feed(sub);
-        pos += take;
-        if (!tx_.in_values_frame()) {
-          audit_completed_span(false, false);
-          in_values_ = false;
-        }
-        continue;
-      }
-      // Feed 1 byte at a time outside SPAN_VALUES so we catch the exact transition into FR_VALUES!
-      tx_.feed(bytes.subspan(pos, 1));
-      ++pos;
-    }
-    maybe_enter_values();
-  }
-
-  void apply_audit_flags(Forest& f) const noexcept {
-    if (in_values_ && in_text_land_ && !unmarker_.done && unmarker_.produced >= unmarker_.count) {
-      f.pending = true;
-      if (!f.spans.empty()) f.spans[0].flags &= U8(~FLAG_INTACT);
-    }
-    f.invalid_ids = bad_ids_;
-    f.misplaced_compounds = bad_compounds_;
-    f.noncanonical_spans = noncanonical_spans_;
-    if ((bad_ids_ || bad_compounds_ || noncanonical_spans_) && !f.spans.empty())
-      f.spans[0].flags &= U8(~FLAG_INTACT);
-  }
-
-public:
-  explicit IDTransducer(const Vocab* vocab) : vocab_(vocab) {}
-
-  U16 current_scope_u16() const noexcept { return tx_.current_scope_u16(); }
-  U64 tokens_pushed() const noexcept { return tokens_pushed_; }
-  U64 handoff_count() const noexcept { return handoff_count_; }
-  const std::vector<U64>& handoff_positions() const noexcept { return handoff_positions_; }
-
-  void push_id(U16 id) {
-    ++tokens_pushed_;
-    U8 oor_bytes[2];
-    std::span<const U8> w;
-    if (vocab_ && id < vocab_->size) {
-      w = vocab_->word(id);
-    } else {
-      ++bad_ids_;
-      tx_.mark_enclosure_noncanonical(tx_.current_enc_idx());
-      oor_bytes[0] = U8(id & 0xFFu);
-      oor_bytes[1] = U8(id >> 8);
-      w = oor_bytes;
-    }
-
-    maybe_enter_values();
-    if (!in_values_) {
-      if (id >= 256 && vocab_ && id < vocab_->size) {
-        ++bad_compounds_;
-        tx_.mark_enclosure_noncanonical(tx_.current_enc_idx());
-      }
-      feed_outside_bytes(w);
-      return;
-    }
-
-    span_ids_.push_back(id);
-    if (in_text_land_) {
-      std::vector<U8> dec, leftover;
-      unmarker_.push(w, dec, leftover);
-      if (!dec.empty()) {
-        span_raw_bytes_.insert(span_raw_bytes_.end(), dec.begin(), dec.end());
-        tx_.feed(dec);
-      }
-      if (unmarker_.done) {
-        if (unmarker_.malformed || !leftover.empty()) ++bad_compounds_;
-        audit_completed_span(true, unmarker_.malformed);
-        in_values_ = false;
-        in_text_land_ = false;
-        if (!leftover.empty()) feed_outside_bytes(leftover);
-      }
-      return;
-    }
-
-    const U64 rem = tx_.current_values_rem();
-    const size_t take = size_t(std::min<U64>(w.size(), rem));
-    const auto sub = w.subspan(0, take);
-    span_raw_bytes_.insert(span_raw_bytes_.end(), sub.begin(), sub.end());
-    tx_.feed(sub);
-    if (take < w.size()) {
-      ++bad_compounds_;
-      tx_.mark_enclosure_noncanonical(active_enc_idx_);
-    }
-    if (!tx_.in_values_frame()) {
-      audit_completed_span(false, false);
-      in_values_ = false;
-      if (take < w.size()) feed_outside_bytes(w.subspan(take));
-    }
-  }
-
-  void push_ids(std::span<const U16> ids) {
-    for (U16 id : ids) push_id(id);
-  }
-
-  Forest snapshot() const {
-    Forest f = tx_.snapshot();
-    apply_audit_flags(f);
-    return f;
-  }
-
-  // Record an actor handoff boundary and return the committed Forest snapshot
-  // without tearing down the live streaming transducer state.
-  Forest commit_actor_handoff(bool emit_close = false) {
-    if (emit_close) push_id(kClose);
-    ++handoff_count_;
-    handoff_positions_.push_back(tokens_pushed_);
-    return snapshot();
-  }
-
-  Forest finish() && {
-    if (in_values_ && in_text_land_) {
-      std::vector<U8> tail;
-      unmarker_.flush_pending(tail);
-      if (!tail.empty()) tx_.feed(tail);
-    }
-    Forest f = std::move(tx_).finish();
-    apply_audit_flags(f);
-    return f;
-  }
-};
-
-static inline Forest detokenize_ids(std::span<const U16> ids, const Vocab& vocab) {
-  IDTransducer tx(&vocab);
-  tx.push_ids(ids);
-  return std::move(tx).finish();
-}
-
-// Encode CCA3 wire into (ids_u16, scopes_u16) where scopes_u16[i] is the
-// strictly pre-action enclosing closure scope hash for token i.
-static inline std::pair<std::vector<U16>, std::vector<U16>> encode_to_ids_with_scopes(
-    std::span<const U8> wire,
-    const Vocab& vocab) {
-  const Forest f = detokenize(wire);
-  std::vector<U16> ids = encode_ids(f, vocab);
-  std::vector<U16> scopes(ids.size(), 0);
-  IDTransducer tx(&vocab);
-  for (size_t i = 0; i < ids.size(); ++i) {
-    scopes[i] = tx.current_scope_u16();
-    tx.push_id(ids[i]);
-  }
-  return {std::move(ids), std::move(scopes)};
-}
-
-// ---------------------------------------------------------------------------
-// 7. Pre-Action Engram Cursor (12S / 8E / 4M = 24 SplitMix64 Heads)
-// ---------------------------------------------------------------------------
-
-static constexpr U32 kEngramSerialHeads    = 12;
-static constexpr U32 kEngramEnclosureHeads = 8;
-static constexpr U32 kEngramMixedHeads     = 4;
-static constexpr U32 kEngramTotalHeads     = 24;
-
-struct EngramStepKeys {
-  std::array<U64, kEngramSerialHeads>    serial{};
-  std::array<U64, kEngramEnclosureHeads> enclosure{};
-  std::array<U64, kEngramMixedHeads>     mixed{};
-  std::array<U32, kEngramTotalHeads>     buckets{};
-};
-
-class EngramCursor {
-  struct ScopeSlot {
-    U16 tag   = 0;
-    U16 prev1 = 0;
-    U16 prev2 = 0;
-    U8  count = 0;
-    U8  valid = 0;
-  };
-
-  std::array<U16, 4>       id_hist_{};
-  std::array<U16, 4>       sc_hist_{};
-  U64                      step_count_ = 0;
-  std::array<ScopeSlot, 64> scope_cache_{};
-
-  static constexpr std::array<U64, 12> kSaltS = {
-      0x243f6a8885a308d3ULL, 0x13198a2e03707344ULL, 0xa4093822299f31d0ULL, 0x082efa98ec4e6c89ULL,
-      0x452821e638d01377ULL, 0xbe5466cf34e90c6cULL, 0xc0ac29b7c97c50ddULL, 0x3f84d5b5b5470917ULL,
-      0x9216d5d98979fb1bULL, 0xd1310ba698dfb5acULL, 0x2ffd72dbd01adfb7ULL, 0xb8e1afed6a267e96ULL,
-  };
-  static constexpr std::array<U64, 8> kSaltE = {
-      0xba7c9045f12c7f99ULL, 0x24a19947b3916cf7ULL, 0x0801f2e2858efc16ULL, 0x636920d871574e69ULL,
-      0xa458fea3f4933d7eULL, 0x0d95748f728eb658ULL, 0x718bcd5882154aeeULL, 0x7b54a41dc25a59b5ULL,
-  };
-  static constexpr std::array<U64, 4> kSaltM = {
-      0x9c30d5392af26013ULL, 0xc5d1b023286085f0ULL, 0xca417918b8db38efULL, 0x8e79dcb0603a180eULL,
-  };
-
-  static inline U64 mix2(U64 salt, U64 a, U64 b) noexcept {
-    return splitmix64(splitmix64(salt ^ a) ^ b);
-  }
-  static inline U64 mix3(U64 salt, U64 a, U64 b, U64 c) noexcept {
-    return splitmix64(mix2(salt, a, b) ^ c);
-  }
-  static inline U64 mix4(U64 salt, U64 a, U64 b, U64 c, U64 d) noexcept {
-    return splitmix64(mix3(salt, a, b, c) ^ d);
-  }
-  static inline U64 mix5(U64 salt, U64 a, U64 b, U64 c, U64 d, U64 e) noexcept {
-    return splitmix64(mix4(salt, a, b, c, d) ^ e);
-  }
-
-public:
-  void reset() noexcept {
-    id_hist_.fill(0);
-    sc_hist_.fill(0);
-    step_count_ = 0;
-    scope_cache_.fill(ScopeSlot{});
-  }
-
-  // Strictly causal step using ONLY (ids[0..t], pre-action scopes[0..t]).
-  EngramStepKeys step(U16 id_t, U16 scope_t, U64 num_buckets = 131072) noexcept {
-    const U64 x0 = U64(id_t);
-    const U64 x1 = (step_count_ >= 1) ? U64(id_hist_[0]) : 0x10001ULL;
-    const U64 x2 = (step_count_ >= 2) ? U64(id_hist_[1]) : 0x10002ULL;
-    const U64 x3 = (step_count_ >= 3) ? U64(id_hist_[2]) : 0x10003ULL;
-
-    const U64 s0 = U64(scope_t);
-    const U64 s1 = (step_count_ >= 1) ? U64(sc_hist_[0]) : 0x20001ULL;
-    const U64 s2 = (step_count_ >= 2) ? U64(sc_hist_[1]) : 0x20002ULL;
-
-    ScopeSlot& slot = scope_cache_[scope_t & 63u];
-    const bool hit = (slot.valid != 0 && slot.tag == scope_t);
-    const U64 e1 = (hit && slot.count >= 1) ? U64(slot.prev1) : 0x30001ULL;
-    const U64 e2 = (hit && slot.count >= 2) ? U64(slot.prev2) : 0x30002ULL;
-
-    EngramStepKeys out{};
-
-    // 12 Serial heads: 4x 2-gram, 4x 3-gram, 4x 4-gram
-    for (U32 h = 0; h < 4; ++h) out.serial[h]     = mix2(kSaltS[h],     x1, x0);
-    for (U32 h = 0; h < 4; ++h) out.serial[4 + h] = mix3(kSaltS[4 + h], x2, x1, x0);
-    for (U32 h = 0; h < 4; ++h) out.serial[8 + h] = mix4(kSaltS[8 + h], x3, x2, x1, x0);
-
-    // 8 Enclosure-scoped heads: 2x (s0,x0), 2x (s0,e1,x0), 2x (s0,e2,e1,x0), 2x (s1,s0,x0)
-    for (U32 h = 0; h < 2; ++h) out.enclosure[h]     = mix2(kSaltE[h],     s0, x0);
-    for (U32 h = 0; h < 2; ++h) out.enclosure[2 + h] = mix3(kSaltE[2 + h], s0, e1, x0);
-    for (U32 h = 0; h < 2; ++h) out.enclosure[4 + h] = mix4(kSaltE[4 + h], s0, e2, e1, x0);
-    for (U32 h = 0; h < 2; ++h) out.enclosure[6 + h] = mix3(kSaltE[6 + h], s1, s0, x0);
-
-    // 4 Mixed heads: serial-x-enclosure cross terms
-    out.mixed[0] = mix3(kSaltM[0], s0, x1, x0);
-    out.mixed[1] = mix4(kSaltM[1], s0, x2, x1, x0);
-    out.mixed[2] = mix4(kSaltM[2], s2, s1, s0, x0);
-    out.mixed[3] = mix5(kSaltM[3], s0, x3, x2, x1, x0);
-
-    if (num_buckets > 0) {
-      const bool pow2 = (num_buckets & (num_buckets - 1)) == 0;
-      const U64 bmask = num_buckets - 1;
-      auto bkt = [&](U64 k) noexcept -> U32 { return U32(pow2 ? (k & bmask) : (k % num_buckets)); };
-      for (U32 h = 0; h < kEngramSerialHeads; ++h)    out.buckets[h]      = bkt(out.serial[h]);
-      for (U32 h = 0; h < kEngramEnclosureHeads; ++h) out.buckets[12 + h] = bkt(out.enclosure[h]);
-      for (U32 h = 0; h < kEngramMixedHeads; ++h)     out.buckets[20 + h] = bkt(out.mixed[h]);
-    }
-
-    // Update rolling histories AFTER emitting step t keys.
-    id_hist_[3] = id_hist_[2];
-    id_hist_[2] = id_hist_[1];
-    id_hist_[1] = id_hist_[0];
-    id_hist_[0] = id_t;
-
-    sc_hist_[3] = sc_hist_[2];
-    sc_hist_[2] = sc_hist_[1];
-    sc_hist_[1] = sc_hist_[0];
-    sc_hist_[0] = scope_t;
-
-    if (hit) {
-      slot.prev2 = slot.prev1;
-      slot.prev1 = id_t;
-      if (slot.count < 2) ++slot.count;
-    } else {
-      slot.tag   = scope_t;
-      slot.prev1 = id_t;
-      slot.prev2 = 0;
-      slot.count = 1;
-      slot.valid = 1;
-    }
-    ++step_count_;
-    return out;
-  }
-};
-
-struct EngramBatchKeys {
-  std::vector<U64> serial_keys;    // T * 12
-  std::vector<U64> enclosure_keys; // T * 8
-  std::vector<U64> mixed_keys;     // T * 4
-  std::vector<U32> buckets_24head; // T * 24
-};
-
-static inline EngramBatchKeys engram_extract_keys(
-    std::span<const U16> ids,
-    std::span<const U16> scopes,
-    U64 num_buckets = 131072) {
-  const size_t T = std::min(ids.size(), scopes.size());
-  EngramBatchKeys out{};
-  out.serial_keys.resize(T * kEngramSerialHeads);
-  out.enclosure_keys.resize(T * kEngramEnclosureHeads);
-  out.mixed_keys.resize(T * kEngramMixedHeads);
-  out.buckets_24head.resize(T * kEngramTotalHeads);
-
-  EngramCursor cursor;
-  for (size_t t = 0; t < T; ++t) {
-    const auto st = cursor.step(ids[t], scopes[t], num_buckets);
-    std::memcpy(out.serial_keys.data()    + t * kEngramSerialHeads,    st.serial.data(),    sizeof(st.serial));
-    std::memcpy(out.enclosure_keys.data() + t * kEngramEnclosureHeads, st.enclosure.data(), sizeof(st.enclosure));
-    std::memcpy(out.mixed_keys.data()     + t * kEngramMixedHeads,     st.mixed.data(),     sizeof(st.mixed));
-    std::memcpy(out.buckets_24head.data() + t * kEngramTotalHeads,     st.buckets.data(),   sizeof(st.buckets));
-  }
-  return out;
-}
 
 } // namespace cca

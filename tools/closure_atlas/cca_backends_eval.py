@@ -1,6 +1,6 @@
 """Real natural-media ISA lowering evaluation for Closure Codec Algebra (CCA3).
 
-Evaluates the ONE native CCA3 core (`_enclosure` / `src/data/ccc_algebra.h`) and
+Evaluates the ONE native CCA3 core (`_enclosure` / `src/data/ccctok.h` and `src/data/clodtok.h`) and
 its shared `IR_for_lower` kernels across all three hardware lowering targets:
   1. Shared `IR_for_lower` -> in-process LLVM-21 ORC LLJIT native ARM64 (`lower_cpu.py`)
   2. Shared `IR_for_lower` -> Apple Metal AIR `.metallib` on Apple Silicon GPU (`lower_air.py`)

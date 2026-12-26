@@ -14,9 +14,9 @@
 //   - Fragmentation invariance (1B, 7B, 64B, 4096B, whole-buffer splits -> identical Forest)
 //   - Total closure over V* + bijective leaf replay (replay_leaves() == wire under corruption
 //     of magic, header flags, stage bit_width, stage parent, interior/tail support masks,
-//     packed value tail bits, multi-pub streams, and out-of-range / compound-in-control IDs)
+//     packed value tail bits, multi-pub streams, and out-of-range IDs / altered stream magic)
 //   - Aggregate encode / decode throughput (MB/s)
-#include "ccc_algebra.h"
+#include "clodtok.h"
 
 #include <chrono>
 #include <cstdio>
@@ -631,14 +631,14 @@ int main(int argc, char** argv) {
                   (unsigned long long)f1.lifted_count, ok1 ? "PASS" : "FAIL");
 
       ++total_checks;
-      // Put a compound ID (id=256) right inside the header controls!
+      // Change the stream magic to an unrelated expansion from this dictionary.
       auto bad_ctl = ids;
       bad_ctl[0] = 256;
       const Forest f2 = detokenize_ids(bad_ctl, v);
       const bool ok2 = !f2.is_strict_valid() && f2.lifted_count > 0;
       if (ok2) ++passed_checks;
       std::printf("    %-34s strict=%s lifted=%llu -> %s\n",
-                  "vocab compound ID in header", f2.is_strict_valid() ? "yes" : "no ",
+                  "vocab altered stream magic", f2.is_strict_valid() ? "yes" : "no ",
                   (unsigned long long)f2.lifted_count, ok2 ? "PASS" : "FAIL");
     }
   }

@@ -1,5 +1,5 @@
 // Python binding for Register-native Void-Algebra Closure Codec (CCA3).
-// Wraps only src/data/ccc_algebra.h — zero StageDesc, zero HeaderDesc, zero parent pointers.
+// ccctok owns CCA3 bytes. clodtok spells their disclosed intervals.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include <string>
 #include <tuple>
 #include <vector>
-#include "ccc_algebra.h"
+#include "clodtok.h"
 
 namespace py = pybind11;
 using Unlock = py::gil_scoped_release;
