@@ -22,11 +22,13 @@ pub fn build(paths:&[String],dir:&str,owned:Option<&String>)->io::Result<()> {
     let mut sources=BTreeMap::new();
     let mut audio=crate::log(dir,"tracks","track\tbandcamp_id\tpages\tlocal_recording\tbytes")?;
     let mut links=crate::log(dir,"credits","page\ttrack\tasset\tpresent\tbandcamp_id")?;
-    let mut packet_paths=fs::File::create(format!("{dir}/audiovisual.lst"))?;
+    let mut packets=Vec::new();
+    let mut packet_source=|src:&str|packets.push(Document::new(src,"packet-stream",
+        &crate::extension(src),"packets",Spans::default()));
     for src in paths {
         if matches!(&crate::extension(src)[..],"ogg"|"oga"|"mp3"|"mpga"|"wav"|"m4a"|
                                                "flv"|"mov"|"mp4"|"webm"|"wmv") {
-            writeln!(packet_paths,"{src}")?;
+            packet_source(src);
         }
     }
     if let Some(list)=owned {
@@ -41,7 +43,7 @@ pub fn build(paths:&[String],dir:&str,owned:Option<&String>)->io::Result<()> {
             fs::create_dir_all("views/owned")?;
             let len=fs::copy(src,&dst)?;
             docs.push(Document::new(&dst,"local-recording","audio","binary",Spans::default()));
-            writeln!(packet_paths,"{dst}")?;
+            packet_source(&dst);
             sources.insert(key.to_owned(),(dst,len));
         }
     }
@@ -77,5 +79,6 @@ pub fn build(paths:&[String],dir:&str,owned:Option<&String>)->io::Result<()> {
     }
     docs.push(p.save("views/music/credits.bin","track-links","soundtrack")?);
     audio.flush()?;links.flush()?;
+    manifest(&format!("{dir}/packets"),packets)?;
     manifest(dir,docs)
 }

@@ -68,6 +68,12 @@ struct InFmt {
   ~InFmt() { if (fmt) avformat_close_input(&fmt); if (io) { av_freep(&io->buffer); avio_context_free(&io); } }
 };
 
+inline uint32_t role(int type,bool key) {
+  if (type==AVMEDIA_TYPE_VIDEO) return key ? 0x4B444956u : 0x50444956u;
+  if (type==AVMEDIA_TYPE_AUDIO) return 0x4B445541u;
+  return 0x41544144u;
+}
+
 // Upstream libavformat closure extractor: emits contiguous causal DAG from real
 // demuxer packet byte positions (stream header -> keyframes -> dependent packets).
 inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spans_ram(const uint8_t* p, size_t len) {
@@ -76,7 +82,8 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spa
   std::vector<PktSpan> pkts;
   AVPacket* pkt = av_packet_alloc();
   while (av_read_frame(in.fmt, pkt) >= 0) {
-    if (pkt->pos >= 0 && pkt->size > 0 && uint64_t(pkt->pos + pkt->size) <= len) {
+    if (pkt->pos >= 0 && pkt->size > 0 && uint64_t(pkt->pos) + uint64_t(pkt->size) <= len &&
+        !std::memcmp(p+pkt->pos,pkt->data,pkt->size)) {
       int mt = in.fmt->streams[pkt->stream_index]->codecpar->codec_type;
       pkts.push_back({uint64_t(pkt->pos), uint64_t(pkt->pos + pkt->size), pkt->stream_index,
                       (pkt->flags & AV_PKT_FLAG_KEY) != 0, mt});
@@ -89,11 +96,6 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spa
   std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
   uint64_t cur = 0;
   std::vector<uint32_t> last_key(in.fmt->nb_streams, 0);
-  auto tag_of = [](int mt, bool key) -> uint32_t {
-    if (mt == AVMEDIA_TYPE_VIDEO) return key ? 0x4B444956u : 0x50444956u; // VIDK / VIDP
-    if (mt == AVMEDIA_TYPE_AUDIO) return 0x4B445541u;                      // AUDK
-    return 0x41544144u;                                                    // DATA
-  };
   for (const auto& pk : pkts) {
     if (pk.lo < cur) continue;
     if (pk.lo > cur) {
@@ -103,7 +105,7 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spa
     }
     uint32_t par = out.empty() ? UINT32_MAX : (pk.key ? uint32_t(0) : last_key[size_t(pk.st)]);
     uint32_t id = uint32_t(out.size());
-    out.emplace_back(pk.lo, pk.hi, par, tag_of(pk.media, pk.key));
+    out.emplace_back(pk.lo, pk.hi, par, role(pk.media, pk.key));
     if (pk.key) last_key[size_t(pk.st)] = id;
     cur = pk.hi;
   }

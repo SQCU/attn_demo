@@ -1,7 +1,7 @@
 // All HS2 assets plus off-tree inline images. No rendering, audio synthesis,
 // Flash execution, network access, OCR or replacement of the source bytes.
 #include "homestuck_counts.h"
-#include "cca/media_spans.h"
+#include "cca/packet_view.h"
 #include <map>
 #include <numeric>
 #include <sstream>
@@ -68,12 +68,28 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
   std::ofstream coded(prefix.string()+".ccctok-clodtok.u16",std::ios::binary);
   std::ofstream index(prefix.string()+".tsv");
   for (auto* o : {&raw,&coded,&index}) o->exceptions(std::ios::badbit|std::ios::failbit);
-  index<<"path\tkind\trelation\tdirect\tinline\tbanner\tbytes\tbare_offset\tbare_ids\tccc_offset\tccc_ids\twire_bytes\treleases\tbare_exact\tccc_exact\ttext\tdeclared\tmatching\tprior_parent\n";
+  index<<"path\tkind\trelation\tdirect\tinline\tbanner\tbytes\tbare_offset\tbare_ids\tccc_offset\tccc_ids\twire_bytes\trelease_ids\tbare_exact\tccc_exact\ttext\tdeclared\tmatching\tprior_parent\n";
   U64 ar=0,ac=0;
   for (const auto& src : worker.inputs) {
     Totals t;
     t.files=1;
-    const auto bytes=read(root/src.path);
+    auto bytes=read(root/src.path);
+    std::string name=src.path;
+    std::vector<ByteSpan> parts;
+    if (typed && src.packets) {
+      // The declared observation is the demuxer's actual packet stream.
+      // Retain its bytes independently so the replay comparison can reopen it.
+      media::PacketView p(bytes);
+      bytes=std::move(p.bytes);
+      parts=std::move(p.spans);
+      name="views/packets/"+name+".pk01";
+      auto path=root/name;
+      fs::create_directories(path.parent_path());
+      std::ofstream f(path,std::ios::binary);
+      f.exceptions(std::ios::badbit|std::ios::failbit);
+      f.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+      f.close();
+    }
     t.bytes=bytes.size();
     auto& hist=worker.hist[src.type];
     hist.resize(v.size);
@@ -88,41 +104,36 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
       expand_content(ids,src.text,v,scratch,recovered);
       t.exact_bare=bytes==recovered;
     }
-    using Packet=std::tuple<U64,U64,U32,U32>;
-    std::vector<Packet> pkts;
-    if (typed) {
+    if (typed && !src.packets) {
       // The source parser supplies the physical partition. No codec inference.
       struct Entry { U64 end; U32 parent, role; };
       std::vector<Entry> data(src.count);
       spans.seekg(src.first*16);
       if (src.count) spans.read(reinterpret_cast<char*>(data.data()),src.count*16);
       U64 start=0;
-      pkts.reserve(src.count);
+      parts.reserve(src.count);
       for (const auto& e:data) {
-        if (e.end<start || e.end>bytes.size() || (e.parent!=UINT32_MAX && e.parent>=pkts.size()))
+        if (e.end<start || e.end>bytes.size() || (e.parent!=UINT32_MAX && e.parent>=parts.size()))
           throw std::runtime_error("broken source declaration "+src.path);
-        pkts.emplace_back(start,e.end,e.parent,e.role);
+        parts.push_back({start,e.end,e.parent,e.role});
         start=e.end;
       }
       if (src.count && start!=bytes.size()) throw std::runtime_error("missing literal suffix "+src.path);
-    } else if (src.packets) {
+    } else if (!typed && src.packets) {
       try {
         for (const auto& [lo,hi,parent,role] : media::demux_spans_ram(bytes.data(),bytes.size()))
-          pkts.emplace_back(lo,hi,parent,role);
+          parts.push_back({lo,hi,parent,role});
       }
       catch (const std::runtime_error&) { ++t.demux_fail; }
     }
-    for (const auto& p : pkts) {
-      auto tag=std::get<3>(p);
+    for (const auto& p : parts) {
+      auto tag=p.tag;
       t.video+=tag==0x4B444956u || tag==0x50444956u;
       t.audio+=tag==0x4B445541u;
     }
     t.packet_files=(t.video+t.audio)>0;
     t.multi_video=t.video>1;
     // The parser owns the release. Buffer boundaries never create documents.
-    std::vector<ByteSpan> parts;
-    parts.reserve(pkts.size());
-    for (const auto& [lo,hi,parent,tag]:pkts) parts.push_back({lo,hi,parent,tag});
     bool exact=true;
     {
       const Bytes input=bytes;
@@ -168,7 +179,7 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     }
     t.exact_ccc=exact;
     worker.counts[{src.relation,src.type}].add(t);
-    index<<src.path<<'\t'<<src.type<<'\t'<<src.relation<<'\t'<<src.direct<<'\t'<<src.inlined<<'\t'<<src.banner
+    index<<name<<'\t'<<src.type<<'\t'<<src.relation<<'\t'<<src.direct<<'\t'<<src.inlined<<'\t'<<src.banner
          <<'\t'<<t.bytes<<'\t'<<ar<<'\t'<<t.standalone<<'\t'<<ac<<'\t'<<t.ids<<'\t'<<t.wire<<'\t';
     index<<t.ids;
     index<<'\t'<<t.exact_bare<<'\t'<<t.exact_ccc<<'\t'<<src.text<<'\t'<<t.declared<<'\t'<<t.matching<<'\t'<<t.prior_parent<<'\n';
@@ -200,6 +211,7 @@ int main_impl(int argc,char** argv) {
       std::istringstream spec(line);
       if (!(spec>>s.relation>>s.type>>mode>>s.first>>s.count)) throw std::runtime_error("incomplete declaration");
       s.text=mode=="text";
+      s.packets=mode=="packets";
       s.size=fs::file_size(root/s.path);
       all.push_back(std::move(s));
       continue;
