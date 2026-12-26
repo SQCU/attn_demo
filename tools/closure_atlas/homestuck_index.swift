@@ -68,16 +68,37 @@ func write(_ name: String, _ text: String) throws {
 }
 struct Outline {
     var docs=0, bytes=0, scalars=0, nonASCII=0, controls=0, nfc=0, clusters=0
+    var nfkc=0, nonAsciiBytes=0, scalarGroups=[String:Int](), distribution=[String:Int]()
     var pages=Set<String>(), points=[UInt32:Int](), seen=[UInt32:Set<String>]()
     mutating func count(_ text: String, _ page: String) {
         docs += 1
         bytes += text.utf8.count
         clusters += text.count
         if !text.utf8.elementsEqual(text.precomposedStringWithCanonicalMapping.utf8) { nfc += 1 }
+        if !text.utf8.elementsEqual(text.precomposedStringWithCompatibilityMapping.utf8) { nfkc += 1 }
         for u in text.unicodeScalars {
             scalars += 1
             if (32...126).contains(u.value) || u.value==10 || u.value==13 || u.value==9 { continue }
-            if u.value>=128 { nonASCII += 1; pages.insert(page) }
+            if u.value>=128 {
+                nonASCII += 1
+                nonAsciiBytes += u.utf8.count
+                pages.insert(page)
+                distribution[page,default:0] += 1
+                let group:String
+                switch u.value {
+                case 0x80...0xff: group="Latin-1 Supplement"
+                case 0x100...0x17f: group="Latin Extended-A"
+                case 0x370...0x3ff: group="Greek and Coptic"
+                case 0x2000...0x206f: group="General Punctuation"
+                case 0x3000...0x303f: group="CJK Symbols and Punctuation"
+                case 0x3040...0x309f: group="Hiragana"
+                case 0x30a0...0x30ff: group="Katakana"
+                case 0x4e00...0x9fff: group="CJK Unified Ideographs"
+                case 0xff00...0xffef: group="Halfwidth and Fullwidth Forms"
+                default: group="Other"
+                }
+                scalarGroups[group,default:0] += 1
+            }
             if u.properties.generalCategory == .control { controls += 1 }
             points[u.value,default:0] += 1
             seen[u.value,default:[]].insert(page)
@@ -106,6 +127,11 @@ func refer(_ uri:String,_ kind:Int) {
 }
 var tagCounts=[String:Int](), templates=Set<String>(), colors=[String:Int]()
 var markupWords=0, mixed=0
+var previous="", previousByColor=[String:String]()
+var matchPrevious=0, matchPreviousColor=0, switched=0, switchedMatched=0
+var lastColor=""
+var entities=[String:Int]()
+let entity=try NSRegularExpression(pattern:#"&(#[0-9]{1,6}|#x[0-9a-fA-F]{1,6}|[a-zA-Z]{2,10});"#)
 var cues = [String:[String:Int]](), late = [String:[String:Int]]()
 for id in pages {
     guard let page=story[id],let raw=properties[id],page["pageId"] as? String == id else {
@@ -117,6 +143,7 @@ for id in pages {
     for key in ["title","content","scratchTooltip"] {
         guard let s=page[key] as? String else { continue }
         append("markup",id,key,s)
+        for e in matches(entity,s) { entities[String(s[Range(e.range,in:s)!]),default:0] += 1 }
         let visible=reading(s)
         append("reading",id,key,visible)
         for match in matches(asciiWords,visible) {
@@ -135,7 +162,18 @@ for id in pages {
             let c=String(s[Range(m.range(at:1),in:s)!])
             let l=String(s[Range(m.range(at:2),in:s)!])
             if (Int(id) ?? 10031) < 8400 { cues[c,default:[:]][l,default:0] += 1 }
-            else { late[c,default:[:]][l,default:0] += 1 }
+            else {
+                late[c,default:[:]][l,default:0] += 1
+                if l == previous { matchPrevious += 1 }
+                if previousByColor[c] == l { matchPreviousColor += 1 }
+                if c != lastColor {
+                    switched += 1
+                    if previousByColor[c] == l { switchedMatched += 1 }
+                }
+            }
+            previous=l
+            previousByColor[c]=l
+            lastColor=c
         }
         for m in matches(color,s) { colors[String(s[Range(m.range(at:1),in:s)!]),default:0] += 1 }
     }
@@ -180,15 +218,19 @@ for (c,histogram) in late {
     correct += histogram[prediction] ?? 0
     unconditional += histogram[mostFrequent] ?? 0
 }
-try write("cue.tsv","before_8400\tlater\tlater_known_color\tcorrect_global\tcorrect_per_color\n" +
-    "\(marginal.values.reduce(0,+))\t\(nLate)\t\(known)\t\(unconditional)\t\(correct)\n")
+try write("cue.tsv","before_8400\tlater\tlater_known_color\tcorrect_global\tcorrect_per_color\tprevious_label\tprevious_same_color\tcolor_changed\tcorrect_same_color_after_change\n" +
+    "\(marginal.values.reduce(0,+))\t\(nLate)\t\(known)\t\(unconditional)\t\(correct)\t\(matchPrevious)\t\(matchPreviousColor)\t\(switched)\t\(switchedMatched)\n")
+try write("entities.tsv","entity\tcount\n"+entities.keys.sorted().map{"\($0)\t\(entities[$0]!)\n"}.joined())
+var groups="view\tblock\tcount\n", locations="view\tpage\tnon_ascii\n"
 var points="view\tcodepoint\tname\tcount\tpages\n"
-var summary="view\tfields\tbytes\tscalars\tgraphemes\tnon_ascii\tpages_non_ascii\tother_controls\tfields_changed_by_nfc\n"
+var summary="view\tfields\tbytes\tscalars\tgraphemes\tnon_ascii\tpages_non_ascii\tother_controls\tfields_changed_by_nfc\tfields_changed_by_nfkc\tnon_ascii_bytes\tnon_ascii_types\n"
 for k in texts.keys.sorted() {
     let q=summaries[k]!
     try texts[k]!.write(to:output.appendingPathComponent(k+".nul"))
     try write(k+".index",indexes[k]!)
-    summary += "\(k)\t\(q.docs)\t\(q.bytes)\t\(q.scalars)\t\(q.clusters)\t\(q.nonASCII)\t\(q.pages.count)\t\(q.controls)\t\(q.nfc)\n"
+    summary += "\(k)\t\(q.docs)\t\(q.bytes)\t\(q.scalars)\t\(q.clusters)\t\(q.nonASCII)\t\(q.pages.count)\t\(q.controls)\t\(q.nfc)\t\(q.nfkc)\t\(q.nonAsciiBytes)\t\(q.points.keys.filter{$0>=128}.count)\n"
+    for p in q.scalarGroups.keys.sorted() { groups += "\(k)\t\(p)\t\(q.scalarGroups[p]!)\n" }
+    for p in q.distribution.keys.sorted() { locations += "\(k)\t\(p)\t\(q.distribution[p]!)\n" }
     for code in q.points.keys.sorted() {
         let u=Unicode.Scalar(code)!
         let name=u.properties.name ?? (code==7 ? "BELL" : (code==17 ? "DEVICE CONTROL ONE" : "CONTROL"))
@@ -196,6 +238,8 @@ for k in texts.keys.sorted() {
     }
 }
 try write("unicode.tsv",points)
+try write("unicode-blocks.tsv",groups)
+try write("unicode-locations.tsv",locations)
 try write("views.tsv",summary)
 tagCounts["distinct_tag_spellings"]=templates.count
 tagCounts["reading_ascii_alnum_runs"]=markupWords
