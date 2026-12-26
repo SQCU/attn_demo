@@ -1,11 +1,17 @@
-// Register-native Closure Codec Algebra (CCA1).
+// Register-native Closure Codec Algebra (CCA2).
 //
-// Three closed algebraic primitives — zero coroutines, zero exceptions,
-// zero const char* scope tags, zero heap pointer chasing:
+// Interleaved, zero-lookahead, streaming closure-causal codec — zero coroutines,
+// zero exceptions, zero const char* tags, zero heap pointer chasing:
 //   1. 64-ary hierarchical bit-vector pyramid (void omission + popcnt/scan+)
-//   2. Branchless zigzag + power-of-2 bit-width packed value streams
-//   3. Defunctionalized POD pushdown transducer with absorbing bottom state
-//   4. Band-limited tropical (min, +) semiring vocabulary tiling (L <= 16)
+//   2. Branchless zigzag + power-of-2 bit-width + progressive MSB bit-plane streams
+//   3. Defunctionalized POD pushdown transducer with 1-level unenclosure (Q50)
+//   4. Bricken release header inheritance (0x01 0x00 = 2B unchanged header, Q11)
+//   5. Band-limited tropical (min, +) semiring vocabulary tiling (L <= 16)
+//
+// Wire grammar (zero upfront StageDesc table -> zero future leakage, Q41/Q46):
+//   stream   = "CCA2"  release*  [0x00]
+//   release  = 0x01  hdr_flags  [u32(kind) u16(meta_len) meta]  stage*  0x00
+//   stage    = 0x02  StageDesc(16B)  [support_pyramid]  [packed_values]
 //
 // Compiles cleanly with -std=c++20 -fno-exceptions -fno-rtti.
 #pragma once
@@ -37,28 +43,34 @@ using I64 = int64_t;
 // 1. Wire Constants & POD Descriptors
 // ---------------------------------------------------------------------------
 
-static constexpr U8  kMagic[4]    = {'C', 'C', 'A', '1'};
+static constexpr U8  kMagic[4]    = {'C', 'C', 'A', '2'};
 static constexpr U64 kMaxExtent   = U64(1) << 54; // <= 9 levels of 64-ary pyramid
 static constexpr U32 kMaxLevels   = 9;
 static constexpr U16 kRootParent  = 0xFFFFu;
-static constexpr U32 kHeaderBytes = 16;
 static constexpr U32 kStageBytes  = 16;
+static constexpr U8  kTagClose    = 0x00;
+static constexpr U8  kTagRelease  = 0x01;
+static constexpr U8  kTagStage    = 0x02;
+static constexpr U8  kHdrInherit  = 0x00;
+static constexpr U8  kHdrExplicit = 0x01;
 
 enum Encoding : U8 {
   ENC_RAW_UNSIGNED = 0, // occupied values in [0, 2^b - 1]
   ENC_ZIGZAG_NZ    = 1, // nonzero signed values, surjectively mapped onto [0, 2^b - 1]
+  ENC_BITPLANE_SIG = 2, // newly-significant sites at plane p=bit_width (1 sign bit each)
+  ENC_BITPLANE_REF = 3, // refinement bits at plane p=bit_width (0 support pyramid; inherits parent sites)
 };
 
 struct StageDesc {
   U64 extent    = 0;
-  U8  bit_width = 8; // {0, 1, 2, 4, 8, 16, 32, 64}
+  U8  bit_width = 8; // {0,1,2,4,8,16,32,64} for RAW/ZIGZAG; plane p in [0..62] for BITPLANE_*
   U8  encoding  = ENC_RAW_UNSIGNED;
   U16 parent    = kRootParent;
   U32 stride    = 0;
 };
 
 struct HeaderDesc {
-  U16 num_stages = 0; // 0 = stream close; 1..65535 causal stages
+  U16 num_stages = 0; // populated dynamically as stages arrive (never read upfront!)
   U16 meta_bytes = 0;
   U32 kind_tag   = 0;
   U32 reserved   = 0;
@@ -450,39 +462,197 @@ static inline void append_pyramid_and_values(
   }
 }
 
+static inline void append_stage_wire(const StageInput& st, std::vector<U8>& wire) {
+  StageDesc desc{};
+  desc.extent    = st.extent;
+  desc.parent    = st.parent;
+  desc.stride    = st.stride;
+  desc.encoding  = st.encoding;
+  desc.bit_width = st.bit_width;
+
+  std::vector<U8> body;
+  if (st.encoding == ENC_BITPLANE_REF) {
+    // Inherited support: 0 pyramid bytes! Pack 1 refinement bit per inherited site directly.
+    std::vector<U64> bits(st.sparse_values.size());
+    for (size_t i = 0; i < st.sparse_values.size(); ++i) bits[i] = U64(st.sparse_values[i] != 0);
+    pack_codes(bits.data(), bits.size(), 1, body);
+  } else if (st.encoding == ENC_BITPLANE_SIG) {
+    // Significance shell at plane p = st.bit_width: pyramid of newly-significant sites + 1 sign bit each.
+    StageInput sig_in = st;
+    sig_in.encoding = ENC_RAW_UNSIGNED;
+    sig_in.bit_width = 1;
+    StageDesc tmp_desc = desc;
+    append_pyramid_and_values(sig_in, tmp_desc, body);
+    desc.encoding = ENC_BITPLANE_SIG;
+    desc.bit_width = st.bit_width;
+  } else {
+    append_pyramid_and_values(st, desc, body);
+  }
+
+  const size_t base = wire.size();
+  wire.resize(base + 1 + kStageBytes);
+  wire[base] = kTagStage;
+  U8* sd = wire.data() + base + 1;
+  store_le64(sd, desc.extent);
+  sd[8] = desc.bit_width;
+  sd[9] = desc.encoding;
+  store_le16(sd + 10, desc.parent);
+  store_le32(sd + 12, desc.stride);
+  wire.insert(wire.end(), body.begin(), body.end());
+}
+
+static inline void append_release_wire(
+    std::vector<U8>& wire,
+    U32 kind_tag,
+    std::span<const U8> meta,
+    std::span<const StageInput> stages,
+    bool inherit_hdr = false) {
+  wire.push_back(kTagRelease);
+  if (inherit_hdr) {
+    wire.push_back(kHdrInherit);
+  } else {
+    wire.push_back(kHdrExplicit);
+    const size_t hpos = wire.size();
+    wire.resize(hpos + 6 + meta.size());
+    store_le32(wire.data() + hpos, kind_tag);
+    store_le16(wire.data() + hpos + 4, U16(meta.size()));
+    if (!meta.empty()) std::memcpy(wire.data() + hpos + 6, meta.data(), meta.size());
+  }
+  for (size_t s = 0; s < stages.size(); ++s) append_stage_wire(stages[s], wire);
+  wire.push_back(kTagClose); // end of release
+}
+
 static inline std::vector<U8> encode_publication(
     U32 kind_tag,
     std::span<const U8> meta,
     std::span<const StageInput> stages) {
-  std::vector<U8> body;
-  std::vector<StageDesc> descs(stages.size());
-  for (size_t s = 0; s < stages.size(); ++s) {
-    descs[s].extent = stages[s].extent;
-    descs[s].parent = stages[s].parent;
-    descs[s].stride = stages[s].stride;
-    append_pyramid_and_values(stages[s], descs[s], body);
+  std::vector<U8> wire(kMagic, kMagic + 4);
+  append_release_wire(wire, kind_tag, meta, stages, false);
+  return wire;
+}
+
+// Encode a multi-release streaming sequence with Bricken header inheritance (0x01 0x00 = 2 B
+// whenever a release shares the previous release's kind_tag and metadata).
+struct ReleaseInput {
+  U32 kind_tag = 0;
+  std::vector<U8> meta;
+  std::vector<StageInput> stages;
+};
+
+static inline std::vector<U8> encode_stream(std::span<const ReleaseInput> releases, bool close_stream = true) {
+  std::vector<U8> wire(kMagic, kMagic + 4);
+  for (size_t i = 0; i < releases.size(); ++i) {
+    const bool same = (i > 0 && releases[i].kind_tag == releases[i - 1].kind_tag &&
+                       releases[i].meta == releases[i - 1].meta);
+    append_release_wire(wire, releases[i].kind_tag, releases[i].meta, releases[i].stages, same);
+  }
+  if (close_stream) wire.push_back(kTagClose);
+  return wire;
+}
+
+static inline void append_progressive_bitplane_stages(
+    std::vector<U8>& wire,
+    std::span<const I64> dense,
+    U32 stride = 0,
+    U8 min_plane = 0,
+    U16 parent_base = kRootParent,
+    U16* stage_count_io = nullptr) {
+  const U64 N = dense.size();
+  U64 max_mag = 0;
+  for (I64 v : dense) {
+    const U64 m = v < 0 ? (U64(-(v + 1)) + 1) : U64(v);
+    if (m > max_mag) max_mag = m;
+  }
+  U16 stage_count = stage_count_io ? *stage_count_io : U16(0);
+  U16 last_stage = parent_base;
+
+  if (max_mag == 0 || N == 0) {
+    StageInput empty{};
+    empty.extent = std::max<U64>(1, N);
+    empty.encoding = ENC_BITPLANE_SIG;
+    empty.bit_width = min_plane;
+    empty.parent = last_stage;
+    empty.stride = stride;
+    append_stage_wire(empty, wire);
+    ++stage_count;
+    if (stage_count_io) *stage_count_io = stage_count;
+    return;
   }
 
-  std::vector<U8> wire;
-  wire.resize(kHeaderBytes + kStageBytes * descs.size() + meta.size());
-  U8* h = wire.data();
-  std::memcpy(h, kMagic, 4);
-  store_le16(h + 4, U16(descs.size()));
-  store_le16(h + 6, U16(meta.size()));
-  store_le32(h + 8, kind_tag);
-  store_le32(h + 12, 0);
+  const int top_p = int(std::bit_width(max_mag)) - 1;
+  std::vector<U64> sig_sites;
+  std::vector<U64> sig_mags;
+  const U16 initial_count = stage_count;
 
-  U8* sd = h + kHeaderBytes;
-  for (size_t s = 0; s < descs.size(); ++s) {
-    store_le64(sd, descs[s].extent);
-    sd[8] = descs[s].bit_width;
-    sd[9] = descs[s].encoding;
-    store_le16(sd + 10, descs[s].parent);
-    store_le32(sd + 12, descs[s].stride);
-    sd += kStageBytes;
+  for (int p = top_p; p >= int(min_plane); --p) {
+    const U64 bit = U64(1) << p;
+    // 1. Refinement bits for already-significant sites (0 support pyramid bytes — inherited!)
+    if (!sig_sites.empty()) {
+      std::vector<I64> ref_bits(sig_sites.size());
+      for (size_t i = 0; i < sig_sites.size(); ++i) ref_bits[i] = (sig_mags[i] & bit) ? 1 : 0;
+      StageInput rs{};
+      rs.extent        = N;
+      rs.bit_width     = U8(p);
+      rs.encoding      = ENC_BITPLANE_REF;
+      rs.parent        = last_stage;
+      rs.stride        = stride;
+      rs.sparse_values = ref_bits;
+      append_stage_wire(rs, wire);
+      last_stage = stage_count++;
+    }
+    // 2. Newly-significant sites crossing [2^p, 2^(p+1))
+    std::vector<U64> new_sites;
+    std::vector<I64> new_signs;
+    const U64 hi_mask = ~((bit << 1) - 1);
+    for (U64 i = 0; i < N; ++i) {
+      const I64 v = dense[i];
+      if (!v) continue;
+      const U64 m = v < 0 ? (U64(-(v + 1)) + 1) : U64(v);
+      if ((m & hi_mask) == 0 && (m & bit) != 0) {
+        new_sites.push_back(i);
+        new_signs.push_back(v < 0 ? 1 : 0);
+      }
+    }
+    if (!new_sites.empty() || stage_count == initial_count) {
+      StageInput ss{};
+      ss.extent        = N;
+      ss.bit_width     = U8(p);
+      ss.encoding      = ENC_BITPLANE_SIG;
+      ss.parent        = last_stage;
+      ss.stride        = stride;
+      ss.sparse_sites  = new_sites;
+      ss.sparse_values = new_signs;
+      append_stage_wire(ss, wire);
+      last_stage = stage_count++;
+      for (U64 idx : new_sites) {
+        const I64 v = dense[idx];
+        sig_sites.push_back(idx);
+        sig_mags.push_back(v < 0 ? (U64(-(v + 1)) + 1) : U64(v));
+      }
+    }
   }
-  if (!meta.empty()) std::memcpy(sd, meta.data(), meta.size());
-  wire.insert(wire.end(), body.begin(), body.end());
+  if (stage_count_io) *stage_count_io = stage_count;
+}
+
+// Encode dense int64 coefficients as a single in-wire MSB-first progressive bit-plane CCA2 stream.
+// Truncating the raw wire bytes after any stage yields the exact coarse precision q_p = sign*(|v|>>p<<p);
+// full wire reconstructs exact lossless int64 values!
+static inline std::vector<U8> encode_progressive_bitplanes(
+    U32 kind_tag,
+    std::span<const U8> meta,
+    std::span<const I64> dense,
+    U32 stride = 0,
+    U8 min_plane = 0) {
+  std::vector<U8> wire(kMagic, kMagic + 4);
+  wire.push_back(kTagRelease);
+  wire.push_back(kHdrExplicit);
+  const size_t hpos = wire.size();
+  wire.resize(hpos + 6 + meta.size());
+  store_le32(wire.data() + hpos, kind_tag);
+  store_le16(wire.data() + hpos + 4, U16(meta.size()));
+  if (!meta.empty()) std::memcpy(wire.data() + hpos + 6, meta.data(), meta.size());
+  append_progressive_bitplane_stages(wire, dense, stride, min_plane);
+  wire.push_back(kTagClose);
   return wire;
 }
 
@@ -535,9 +705,7 @@ static inline std::vector<U8> encode_spans(
 }
 
 static inline std::vector<U8> encode_close() {
-  std::vector<U8> wire(kHeaderBytes, 0);
-  std::memcpy(wire.data(), kMagic, 4);
-  return wire;
+  return {kTagClose};
 }
 
 // ---------------------------------------------------------------------------
@@ -614,6 +782,46 @@ struct Forest {
     return out;
   }
 
+  // Restore progressive bit-plane (or direct) dense reconstruction for a record,
+  // even if the record was truncated mid-stream (consumes all completed stages!).
+  bool restore_progressive_dense(U32 record_idx, std::vector<I64>& dense) const {
+    if (record_idx >= records.size()) return false;
+    const auto& rec = records[record_idx];
+    if (rec.stage_hi <= rec.stage_lo) return false;
+    const U64 N = stages[rec.stage_lo].extent;
+    dense.assign(N, 0);
+    std::vector<U64> sig_sites;
+    for (const auto& s : spans) {
+      if (s.kind != SPAN_VALUES || s.owner < rec.stage_lo || s.owner >= rec.stage_hi) continue;
+      if (!(s.flags & FLAG_COMPLETE)) continue;
+      const auto& sd = stages[s.owner];
+      if (sd.encoding == ENC_BITPLANE_SIG) {
+        const I64 mag = I64(U64(1) << sd.bit_width);
+        for (U64 k = s.data_lo; k < s.data_hi; ++k) {
+          const U64 idx = sites[k];
+          if (idx < N) {
+            dense[idx] = values[k] ? -mag : mag;
+            sig_sites.push_back(idx);
+          }
+        }
+      } else if (sd.encoding == ENC_BITPLANE_REF) {
+        const I64 mag = I64(U64(1) << sd.bit_width);
+        const U64 cnt = std::min<U64>(sig_sites.size(), s.data_hi - s.data_lo);
+        for (U64 j = 0; j < cnt; ++j) {
+          if (values[s.data_lo + j]) {
+            const U64 idx = sig_sites[j];
+            dense[idx] += (dense[idx] < 0) ? -mag : mag;
+          }
+        }
+      } else {
+        for (U64 k = s.data_lo; k < s.data_hi; ++k) {
+          if (sites[k] < N) dense[sites[k]] = values[k];
+        }
+      }
+    }
+    return true;
+  }
+
   // Restore raw bytes for a single BYTE/TEXT record (or project stage s into dense buffer).
   bool restore_stage_dense(U32 stage_global_idx, std::vector<I64>& dense) const {
     if (stage_global_idx >= stages.size()) return false;
@@ -673,29 +881,31 @@ struct Forest {
 };
 
 // ---------------------------------------------------------------------------
-// 5. Defunctionalized POD Pushdown Transducer with Absorbing Bottom State
+// 5. Defunctionalized POD Pushdown Transducer (CCA2, 1-Level Unenclosure Q50)
 // ---------------------------------------------------------------------------
 
 enum FrameKind : U8 {
-  FR_ABSORB_LITERAL = 0, // absorbing bottom state: O(1) pass-through
-  FR_STREAM         = 1, // waiting for 16-byte HeaderDesc
-  FR_STAGE_DESCS    = 2, // reading num_stages * 16 bytes
-  FR_META           = 3, // reading meta_bytes verbatim
-  FR_STAGE_LOOP     = 4, // iterating stages [cur_stage .. num_stages)
-  FR_SUPPORT_LEVEL  = 5, // reading pyramid level words + computing child bases
-  FR_VALUES         = 6, // reading exact ceil(occupied * b / 8) value bytes
+  FR_ABSORB_LITERAL = 0, // post-close or non-magic pass-through
+  FR_MAGIC          = 1, // matching 4-byte "CCA2"
+  FR_STREAM         = 2, // dispatch 0x01 release / 0x00 close / literal lift
+  FR_RELEASE_HDR    = 3, // reading hdr_flags (0x00 inherit | 0x01 explicit 6B)
+  FR_META           = 4, // reading meta_bytes verbatim
+  FR_RELEASE_BODY   = 5, // dispatch 0x02 stage / 0x00 end-release / 1-level literal lift
+  FR_STAGE_HDR      = 6, // reading 16-byte StageDesc right before its own support & values
+  FR_SUPPORT_LEVEL  = 7, // reading 64-ary pyramid level words
+  FR_VALUES         = 8, // reading packed values (or 1-bit sign/refinement bits)
 };
 
 struct Frame {
   FrameKind kind      = FR_ABSORB_LITERAL;
   U8        level     = 0;
-  U8        bit_width = 0;
+  U8        bit_width = 0; // or bit-plane p for ENC_BITPLANE_*
   U8        encoding  = 0;
   U32       span_idx  = 0;
-  U32       owner     = 0; // record idx or global stage idx
-  U64       rem       = 0; // remaining bytes (or words for FR_SUPPORT_LEVEL)
-  U64       aux       = 0; // auxiliary count (e.g. next stage or occupied count)
-  U64       start_pos = 0; // wire offset where this frame started
+  U32       owner     = 0;
+  U64       rem       = 0;
+  U64       aux       = 0;
+  U64       start_pos = 0;
 };
 
 class Transducer {
@@ -704,20 +914,27 @@ class Transducer {
   U32      sp_ = 1;
   U64      wire_pos_ = 0;
 
-  // Small fixed staging buffer for cross-chunk partial words/headers (<= 16 bytes).
   U8       acc_[16]{};
   U32      acc_len_ = 0;
 
-  // Current record / stage scratch (flat contiguous buffers, reused across stages).
+  // Prior release header for Bricken inheritance (0x01 0x00 = 2B repeated header).
+  bool     has_prior_hdr_  = false;
+  U32      prior_kind_tag_ = 0;
+  U64      prior_meta_lo_  = 0;
+  U64      prior_meta_hi_  = 0;
+
   U32      cur_record_ = 0;
   U32      cur_stage_global_ = 0;
   U64      cur_stage_extent_ = 0;
   U32      cur_stage_height_ = 0;
   U64      cur_support_start_ = 0;
   U64      cur_values_start_  = 0;
-  std::vector<U64> level_bases_;      // base site offset for each word in current level
-  std::vector<U64> next_level_bases_; // base site offsets for next level (or leaf sites at l==0)
-  std::vector<U8>  val_buf_;          // buffered value bytes only when split across chunks
+  std::vector<U64> level_bases_;
+  std::vector<U64> next_level_bases_;
+  std::vector<U64> record_sig_sites_; // accumulated significant sites for active bit-plane chain
+  U32      record_sig_stride_ = UINT32_MAX;
+  U64      record_sig_extent_ = 0;
+  std::vector<U8>  val_buf_;
 
   U32 push_span(U32 parent, U32 owner, SpanKind k, U8 flags, U64 lo, U64 hi,
                 U8 bw = 0, U8 enc = 0, U64 dlo = 0, U64 dhi = 0) {
@@ -728,13 +945,10 @@ class Transducer {
 
   void emit_literal(U32 parent_span, U64 lo, U64 hi) {
     if (hi <= lo) return;
-    // Mark enclosing record non-intact if inside a record.
     if (parent_span > 0 && cur_record_ < out_.records.size()) {
       out_.records[cur_record_].intact = false;
       out_.spans[out_.records[cur_record_].span_idx].flags &= U8(~FLAG_INTACT);
     }
-    // Coalesce adjacent literal spans under the same parent so lifted_count
-    // is a pure function of the byte stream (100% fragmentation-invariant).
     if (!out_.spans.empty()) {
       auto& back = out_.spans.back();
       if (back.kind == SPAN_LITERAL && back.parent == parent_span && back.wire_hi == lo) {
@@ -746,55 +960,15 @@ class Transducer {
     push_span(parent_span, 0, SPAN_LITERAL, FLAG_COMPLETE, lo, hi);
   }
 
-  // Uniform absorbing unenclosure rule:
-  // Dissolve stack_[sp_], lift [bad_lo, bad_hi) as LITERAL under stack_[sp_ - 1],
-  // and let the parent continue. If sp_ reaches 0, stack_[0] IS FR_ABSORB_LITERAL.
-  void unenclose(U64 bad_lo, U64 bad_hi) {
+  // Q50 One-Level Unenclosure: dissolve ONLY stack_[sp_], lift [bad_lo, bad_hi)
+  // under stack_[sp_ - 1], and let the parent frame keep parsing sibling closures!
+  void unenclose_one_level(U64 bad_lo, U64 bad_hi) {
     const U32 parent_span = sp_ > 0 ? stack_[sp_ - 1].span_idx : 0;
     emit_literal(parent_span, bad_lo, bad_hi);
     acc_len_ = 0;
     if (sp_ > 0) --sp_;
   }
 
-  // Start the next causal stage for cur_record_, or complete cur_record_.
-  void advance_stage_loop() {
-    auto& f = stack_[sp_];
-    const auto& rec = out_.records[f.owner];
-    if (f.aux >= rec.stage_hi) {
-      // Record completed cleanly!
-      out_.records[f.owner].complete = true;
-      out_.spans[rec.span_idx].wire_hi = wire_pos_;
-      out_.spans[rec.span_idx].flags |= FLAG_COMPLETE;
-      --sp_; // pop FR_STAGE_LOOP -> back to FR_STREAM
-      return;
-    }
-    const U32 gidx = U32(f.aux++);
-    const auto& sd = out_.stages[gidx];
-    cur_stage_global_  = gidx;
-    cur_stage_extent_  = sd.extent;
-    cur_stage_height_  = pyramid_height(sd.extent);
-    cur_support_start_ = wire_pos_;
-
-    const U32 st_span = push_span(rec.span_idx, gidx, SPAN_STAGE, FLAG_INTACT,
-                                  wire_pos_, wire_pos_, sd.bit_width, sd.encoding);
-    level_bases_.assign(1, 0);
-    next_level_bases_.clear();
-
-    Frame sf{};
-    sf.kind      = FR_SUPPORT_LEVEL;
-    sf.level     = U8(cur_stage_height_ - 1);
-    sf.bit_width = sd.bit_width;
-    sf.encoding  = sd.encoding;
-    sf.span_idx  = st_span;
-    sf.owner     = gidx;
-    sf.rem       = 1; // 1 root word at level H - 1
-    sf.aux       = 0; // word cursor inside level_bases_
-    sf.start_pos = wire_pos_;
-    stack_[++sp_] = sf;
-  }
-
-  // Process a single validated 64-bit support word at level `f.level`, word index `f.aux`.
-  // Returns false if invalid (calls unenclose).
   bool consume_support_word(Frame& f, U64 w, U64 word_wire_hi) {
     const U32 shift = U32(f.level) * 6u;
     const U64 base  = level_bases_[f.aux];
@@ -802,17 +976,12 @@ class Transducer {
     const bool is_root = (f.level + 1 == cur_stage_height_);
 
     if ((w & ~vmask) != 0 || (!is_root && w == 0)) {
-      // Invalid bit-vector claim: lift the ENTIRE unclosed support prefix of this stage
-      // (or the offending word) cleanly and dissolve this stage!
-      // Already-bound earlier stages remain intact.
       out_.spans[f.span_idx].wire_hi = word_wire_hi;
       out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
-      unenclose(cur_support_start_, word_wire_hi);
-      // Note: sp_ now points back to FR_STAGE_LOOP, which proceeds cleanly to the next stage!
+      unenclose_one_level(cur_support_start_, word_wire_hi); // pops back to FR_RELEASE_BODY!
       return false;
     }
 
-    // Expand set bits into child base offsets (at level 0, these ARE the occupied site ordinals!).
     const U64 step = U64(1) << shift;
     U64 bits = w;
     while (bits) {
@@ -828,7 +997,6 @@ class Transducer {
   void finish_support_level() {
     Frame f = stack_[sp_];
     if (f.level > 0 && !next_level_bases_.empty()) {
-      // Descend to level - 1: popcount conservation determines exact word count!
       level_bases_.swap(next_level_bases_);
       next_level_bases_.clear();
       --stack_[sp_].level;
@@ -837,45 +1005,42 @@ class Transducer {
       return;
     }
 
-    // Support pyramid complete! Commit SPAN_SUPPORT.
     push_span(f.span_idx, f.owner, SPAN_SUPPORT, FLAG_COMPLETE | FLAG_INTACT,
               cur_support_start_, wire_pos_);
 
     const U64 occupied = next_level_bases_.size();
     if (occupied == 0) {
-      // True void stage: 0 value bytes! Close stage immediately and advance stage loop.
       out_.spans[f.span_idx].wire_hi = wire_pos_;
       out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
-      --sp_; // back to FR_STAGE_LOOP
-      advance_stage_loop();
+      --sp_; // pop back to FR_RELEASE_BODY
       return;
     }
 
-    // Commit site ordinals once into Forest::sites.
     const U64 dlo = out_.sites.size();
     out_.sites.insert(out_.sites.end(), next_level_bases_.begin(), next_level_bases_.end());
     out_.values.resize(dlo + occupied);
+    if (f.encoding == ENC_BITPLANE_SIG) {
+      record_sig_sites_.insert(record_sig_sites_.end(), next_level_bases_.begin(), next_level_bases_.end());
+    }
 
-    const U64 val_bytes = (occupied * f.bit_width + 7) >> 3;
+    const U8 eff_bw = (f.encoding == ENC_BITPLANE_SIG) ? U8(1) : f.bit_width;
+    const U64 val_bytes = (occupied * eff_bw + 7) >> 3;
     if (val_bytes == 0) {
-      // Presence-only stage (bit_width == 0): 0 wire bytes!
       unpack_values(nullptr, occupied, 0, f.encoding, out_.values.data() + dlo);
       push_span(f.span_idx, f.owner, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
                 wire_pos_, wire_pos_, f.bit_width, f.encoding, dlo, dlo + occupied);
       out_.spans[f.span_idx].wire_hi = wire_pos_;
       out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
       --sp_;
-      advance_stage_loop();
       return;
     }
 
-    // Transition in-place from FR_SUPPORT_LEVEL -> FR_VALUES.
     cur_values_start_ = wire_pos_;
     val_buf_.clear();
     auto& vf = stack_[sp_];
     vf.kind      = FR_VALUES;
     vf.rem       = val_bytes;
-    vf.aux       = dlo; // start index in sites/values; count = out_.sites.size() - dlo
+    vf.aux       = dlo;
     vf.start_pos = wire_pos_;
   }
 
@@ -883,11 +1048,10 @@ public:
   Transducer() {
     out_.spans.push_back({0, 0, SPAN_STREAM, FLAG_INTACT, 0, 0, 0, 0, 0, 0});
     stack_[0] = {FR_ABSORB_LITERAL, 0, 0, 0, 0, 0, 0, 0, 0};
-    stack_[1] = {FR_STREAM, 0, 0, 0, 0, 0, kHeaderBytes, 0, 0};
+    stack_[1] = {FR_MAGIC, 0, 0, 0, 0, 0, 4, 0, 0};
     sp_ = 1;
   }
 
-  // Feed arbitrary chunk of bytes. Bit-for-bit identical under any fragmentation.
   void feed(std::span<const U8> chunk) {
     if (chunk.empty()) return;
     out_.wire.insert(out_.wire.end(), chunk.begin(), chunk.end());
@@ -905,184 +1069,256 @@ public:
           return;
         }
 
-        case FR_STREAM: {
-          // Accumulate 16-byte header, checking magic byte-by-byte immediately so a
-          // non-magic byte drops to FR_ABSORB_LITERAL on byte 0 (never swallows 15 bytes!).
-          if (acc_len_ < 4) {
-            if (*in != kMagic[acc_len_]) {
-              const U64 bad_lo = wire_pos_ - acc_len_;
-              ++in;
-              ++wire_pos_;
-              unenclose(bad_lo, wire_pos_); // pops FR_STREAM -> stack_[0] = FR_ABSORB_LITERAL
-              break;
-            }
-            acc_[acc_len_++] = *in++;
-            ++wire_pos_;
+        case FR_MAGIC: {
+          if (*in != kMagic[acc_len_]) {
+            const U64 bad_lo = wire_pos_ - acc_len_;
+            ++in; ++wire_pos_;
+            unenclose_one_level(bad_lo, wire_pos_); // pops to FR_ABSORB_LITERAL
             break;
           }
-          const U32 take = U32(std::min<U64>(kHeaderBytes - acc_len_, U64(end - in)));
-          std::memcpy(acc_ + acc_len_, in, take);
-          acc_len_  += take;
-          in        += take;
-          wire_pos_ += take;
-          if (acc_len_ < kHeaderBytes) return;
-
-          // Parse 16-byte HeaderDesc.
-          HeaderDesc hd{};
-          hd.num_stages = load_le16(acc_ + 4);
-          hd.meta_bytes = load_le16(acc_ + 6);
-          hd.kind_tag   = load_le32(acc_ + 8);
-          hd.reserved   = load_le32(acc_ + 12);
-          const U64 hdr_lo = wire_pos_ - kHeaderBytes;
-          acc_len_ = 0;
-
-          if (hd.reserved != 0) {
-            unenclose(hdr_lo, wire_pos_); // bad stream header -> absorbing literal
-            break;
+          acc_[acc_len_++] = *in++;
+          ++wire_pos_;
+          if (acc_len_ == 4) {
+            push_span(0, 0, SPAN_HEADER, FLAG_COMPLETE | FLAG_INTACT, wire_pos_ - 4, wire_pos_);
+            acc_len_ = 0;
+            f.kind = FR_STREAM;
           }
-          if (hd.num_stages == 0) {
-            if (hd.meta_bytes != 0 || hd.kind_tag != 0) {
-              unenclose(hdr_lo, wire_pos_);
-              break;
-            }
-            push_span(0, 0, SPAN_CLOSE, FLAG_COMPLETE | FLAG_INTACT, hdr_lo, wire_pos_);
-            out_.closed = true;
-            --sp_; // pop FR_STREAM -> trailing bytes after close enter FR_ABSORB_LITERAL
-            break;
-          }
-
-          // Start a new publication record.
-          const U32 rec_idx  = U32(out_.records.size());
-          const U32 rec_span = push_span(0, rec_idx, SPAN_RECORD, FLAG_INTACT, hdr_lo, hdr_lo);
-          RecordView rv{};
-          rv.span_idx = rec_span;
-          rv.header   = hd;
-          rv.stage_lo = U32(out_.stages.size());
-          rv.stage_hi = rv.stage_lo;
-          rv.intact   = true;
-          out_.records.push_back(rv);
-          cur_record_ = rec_idx;
-
-          Frame sf{};
-          sf.kind      = FR_STAGE_DESCS;
-          sf.span_idx  = rec_span;
-          sf.owner     = rec_idx;
-          sf.rem       = hd.num_stages; // remaining StageDesc records
-          sf.start_pos = hdr_lo;
-          stack_[++sp_] = sf;
           break;
         }
 
-        case FR_STAGE_DESCS: {
-          // Consume 16-byte StageDesc records.
-          while (f.rem > 0 && in < end) {
-            const U8* p = nullptr;
-            if (acc_len_ == 0 && U64(end - in) >= kStageBytes) {
-              p = in;
-              in += kStageBytes;
-              wire_pos_ += kStageBytes;
-            } else {
-              const U32 take = U32(std::min<U64>(kStageBytes - acc_len_, U64(end - in)));
-              std::memcpy(acc_ + acc_len_, in, take);
-              acc_len_  += take;
-              in        += take;
-              wire_pos_ += take;
-              if (acc_len_ < kStageBytes) return;
-              p = acc_;
-              acc_len_ = 0;
-            }
-
-            StageDesc sd{};
-            sd.extent    = load_le64(p);
-            sd.bit_width = p[8];
-            sd.encoding  = p[9];
-            sd.parent    = load_le16(p + 10);
-            sd.stride    = load_le32(p + 12);
-
-            const auto& rec = out_.records[f.owner];
-            const U32 local_idx = U32(out_.stages.size()) - rec.stage_lo;
-            const bool ok =
-                sd.extent >= 1 && sd.extent <= kMaxExtent &&
-                valid_bit_width(sd.bit_width) &&
-                sd.encoding <= ENC_ZIGZAG_NZ &&
-                (sd.parent == kRootParent || sd.parent < local_idx);
-            if (!ok) {
-              // Invalid header/stage descriptor: lift the entire failed header under STREAM,
-              // discard partial stage descriptors, and let STREAM resume on the next byte!
-              out_.stages.resize(rec.stage_lo);
-              out_.records[f.owner].stage_hi = rec.stage_lo;
-              out_.spans[rec.span_idx].wire_hi = wire_pos_;
-              out_.spans[rec.span_idx].flags &= U8(~FLAG_INTACT);
-              unenclose(f.start_pos, wire_pos_);
-              goto next_outer;
-            }
-
-            out_.stages.push_back(sd);
-            --f.rem;
+        case FR_STREAM: {
+          const U8 tag = *in++;
+          const U64 tlo = wire_pos_;
+          ++wire_pos_;
+          if (tag == kTagClose) {
+            push_span(0, 0, SPAN_CLOSE, FLAG_COMPLETE | FLAG_INTACT, tlo, wire_pos_);
+            out_.closed = true;
+            --sp_; // trailing bytes after explicit stream close become literal
+          } else if (tag == kTagRelease) {
+            const U32 rec_idx  = U32(out_.records.size());
+            const U32 rec_span = push_span(0, rec_idx, SPAN_RECORD, FLAG_INTACT, tlo, tlo);
+            RecordView rv{};
+            rv.span_idx = rec_span;
+            rv.stage_lo = U32(out_.stages.size());
+            rv.stage_hi = rv.stage_lo;
+            rv.intact   = true;
+            out_.records.push_back(rv);
+            cur_record_ = rec_idx;
+            record_sig_sites_.clear();
+            record_sig_stride_ = UINT32_MAX;
+            record_sig_extent_ = 0;
+            acc_len_ = 0;
+            stack_[++sp_] = {FR_RELEASE_HDR, 0, 0, 0, rec_span, rec_idx, 1, 0, tlo};
+          } else {
+            // 1-level literal lift: bad byte at stream level does NOT destroy later releases!
+            emit_literal(0, tlo, wire_pos_);
           }
-          if (f.rem == 0) {
-            auto& rec = out_.records[f.owner];
-            rec.stage_hi = U32(out_.stages.size());
-            push_span(rec.span_idx, f.owner, SPAN_HEADER, FLAG_COMPLETE | FLAG_INTACT,
-                      f.start_pos, wire_pos_);
-            if (rec.header.meta_bytes > 0) {
-              rec.meta_lo = wire_pos_;
-              rec.meta_hi = wire_pos_ + rec.header.meta_bytes;
-              f.kind      = FR_META;
-              f.rem       = rec.header.meta_bytes;
-              f.start_pos = wire_pos_;
+          break;
+        }
+
+        case FR_RELEASE_HDR: {
+          if (f.aux == 0) {
+            // Reading 1-byte hdr_flags
+            const U8 flg = *in++;
+            ++wire_pos_;
+            if (flg == kHdrInherit) {
+              if (!has_prior_hdr_) {
+                out_.spans[f.span_idx].wire_hi = wire_pos_;
+                out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
+                unenclose_one_level(f.start_pos, wire_pos_);
+                break;
+              }
+              auto& rec = out_.records[f.owner];
+              rec.header.kind_tag   = prior_kind_tag_;
+              rec.header.meta_bytes = U16(prior_meta_hi_ - prior_meta_lo_);
+              rec.meta_lo           = prior_meta_lo_;
+              rec.meta_hi           = prior_meta_hi_;
+              push_span(f.span_idx, f.owner, SPAN_HEADER, FLAG_COMPLETE | FLAG_INTACT,
+                        f.start_pos, wire_pos_);
+              f.kind = FR_RELEASE_BODY;
+              break;
+            } else if (flg == kHdrExplicit) {
+              f.aux = 1;
+              f.rem = 6; // u32(kind_tag) + u16(meta_len)
+              acc_len_ = 0;
+              break;
             } else {
-              rec.meta_lo = rec.meta_hi = wire_pos_;
-              f.kind = FR_STAGE_LOOP;
-              f.aux  = rec.stage_lo;
-              advance_stage_loop();
+              out_.spans[f.span_idx].wire_hi = wire_pos_;
+              out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
+              unenclose_one_level(f.start_pos, wire_pos_);
+              break;
             }
+          }
+          const U32 take = U32(std::min<U64>(6 - acc_len_, U64(end - in)));
+          std::memcpy(acc_ + acc_len_, in, take);
+          acc_len_ += take; in += take; wire_pos_ += take;
+          if (acc_len_ < 6) return;
+          auto& rec = out_.records[f.owner];
+          rec.header.kind_tag   = load_le32(acc_);
+          rec.header.meta_bytes = load_le16(acc_ + 4);
+          acc_len_ = 0;
+          push_span(f.span_idx, f.owner, SPAN_HEADER, FLAG_COMPLETE | FLAG_INTACT,
+                    f.start_pos, wire_pos_);
+          if (rec.header.meta_bytes > 0) {
+            rec.meta_lo = wire_pos_;
+            rec.meta_hi = wire_pos_ + rec.header.meta_bytes;
+            f.kind      = FR_META;
+            f.rem       = rec.header.meta_bytes;
+            f.start_pos = wire_pos_;
+          } else {
+            rec.meta_lo = rec.meta_hi = wire_pos_;
+            has_prior_hdr_  = true;
+            prior_kind_tag_ = rec.header.kind_tag;
+            prior_meta_lo_  = rec.meta_lo;
+            prior_meta_hi_  = rec.meta_hi;
+            f.kind = FR_RELEASE_BODY;
           }
           break;
         }
 
         case FR_META: {
           const U64 take = std::min<U64>(f.rem, U64(end - in));
-          in        += take;
-          wire_pos_ += take;
-          f.rem     -= take;
+          in += take; wire_pos_ += take; f.rem -= take;
           if (f.rem == 0) {
             const auto& rec = out_.records[f.owner];
             push_span(rec.span_idx, f.owner, SPAN_META, FLAG_COMPLETE | FLAG_INTACT,
                       f.start_pos, wire_pos_);
-            f.kind = FR_STAGE_LOOP;
-            f.aux  = rec.stage_lo;
-            advance_stage_loop();
+            has_prior_hdr_  = true;
+            prior_kind_tag_ = rec.header.kind_tag;
+            prior_meta_lo_  = rec.meta_lo;
+            prior_meta_hi_  = rec.meta_hi;
+            f.kind = FR_RELEASE_BODY;
           }
           break;
         }
 
-        case FR_STAGE_LOOP: {
-          advance_stage_loop();
+        case FR_RELEASE_BODY: {
+          const U8 tag = *in++;
+          const U64 tlo = wire_pos_;
+          ++wire_pos_;
+          if (tag == kTagClose) {
+            auto& rec = out_.records[f.owner];
+            push_span(rec.span_idx, f.owner, SPAN_CLOSE, FLAG_COMPLETE | FLAG_INTACT, tlo, wire_pos_);
+            rec.complete = true;
+            rec.stage_hi = U32(out_.stages.size());
+            rec.header.num_stages = U16(rec.stage_hi - rec.stage_lo);
+            out_.spans[rec.span_idx].wire_hi = wire_pos_;
+            out_.spans[rec.span_idx].flags |= FLAG_COMPLETE;
+            --sp_; // pop back to FR_STREAM!
+          } else if (tag == kTagStage) {
+            acc_len_ = 0;
+            stack_[++sp_] = {FR_STAGE_HDR, 0, 0, 0, f.span_idx, f.owner, kStageBytes, 0, tlo};
+          } else {
+            // Q50 1-level literal lift inside release: preserves subsequent 0x02 stages & 0x00 end!
+            emit_literal(f.span_idx, tlo, wire_pos_);
+          }
+          break;
+        }
+
+        case FR_STAGE_HDR: {
+          const U8* p = nullptr;
+          if (acc_len_ == 0 && U64(end - in) >= kStageBytes) {
+            p = in; in += kStageBytes; wire_pos_ += kStageBytes;
+          } else {
+            const U32 take = U32(std::min<U64>(kStageBytes - acc_len_, U64(end - in)));
+            std::memcpy(acc_ + acc_len_, in, take);
+            acc_len_ += take; in += take; wire_pos_ += take;
+            if (acc_len_ < kStageBytes) return;
+            p = acc_; acc_len_ = 0;
+          }
+
+          StageDesc sd{};
+          sd.extent    = load_le64(p);
+          sd.bit_width = p[8];
+          sd.encoding  = p[9];
+          sd.parent    = load_le16(p + 10);
+          sd.stride    = load_le32(p + 12);
+
+          auto& rec = out_.records[f.owner];
+          const U32 local_idx = U32(out_.stages.size()) - rec.stage_lo;
+          const bool bw_ok = (sd.encoding <= ENC_ZIGZAG_NZ) ? valid_bit_width(sd.bit_width)
+                                                            : (sd.bit_width <= 62);
+          const bool ref_ok = (sd.encoding != ENC_BITPLANE_REF) ||
+                              (sd.parent != kRootParent && !record_sig_sites_.empty() &&
+                               sd.stride == record_sig_stride_ && sd.extent == record_sig_extent_);
+          const bool ok = sd.extent >= 1 && sd.extent <= kMaxExtent &&
+                          sd.encoding <= ENC_BITPLANE_REF && bw_ok && ref_ok &&
+                          (sd.parent == kRootParent || sd.parent < local_idx);
+          if (!ok) {
+            // Q50 1-level unenclosure: lift ONLY this bad 17B stage header, stay in FR_RELEASE_BODY!
+            unenclose_one_level(f.start_pos, wire_pos_);
+            break;
+          }
+
+          if (sd.encoding == ENC_BITPLANE_SIG &&
+              (sd.stride != record_sig_stride_ || sd.extent != record_sig_extent_)) {
+            record_sig_sites_.clear();
+            record_sig_stride_ = sd.stride;
+            record_sig_extent_ = sd.extent;
+          }
+
+          const U32 gidx = U32(out_.stages.size());
+          out_.stages.push_back(sd);
+          rec.stage_hi = U32(out_.stages.size());
+          rec.header.num_stages = U16(rec.stage_hi - rec.stage_lo);
+
+          const U32 st_span = push_span(rec.span_idx, gidx, SPAN_STAGE, FLAG_INTACT,
+                                        f.start_pos, wire_pos_, sd.bit_width, sd.encoding);
+          push_span(st_span, gidx, SPAN_HEADER, FLAG_COMPLETE | FLAG_INTACT, f.start_pos, wire_pos_);
+
+          cur_stage_global_ = gidx;
+          cur_stage_extent_ = sd.extent;
+          cur_stage_height_ = pyramid_height(sd.extent);
+
+          if (sd.encoding == ENC_BITPLANE_REF) {
+            // Inherited support (0 pyramid bytes!): jump straight to 1-bit refinement values.
+            const U64 occ = record_sig_sites_.size();
+            const U64 dlo = out_.sites.size();
+            out_.sites.insert(out_.sites.end(), record_sig_sites_.begin(), record_sig_sites_.end());
+            out_.values.resize(dlo + occ);
+            cur_values_start_ = wire_pos_;
+            val_buf_.clear();
+            f.kind      = FR_VALUES;
+            f.bit_width = sd.bit_width;
+            f.encoding  = sd.encoding;
+            f.span_idx  = st_span;
+            f.owner     = gidx;
+            f.rem       = (occ + 7) >> 3;
+            f.aux       = dlo;
+            f.start_pos = wire_pos_;
+            break;
+          }
+
+          cur_support_start_ = wire_pos_;
+          level_bases_.assign(1, 0);
+          next_level_bases_.clear();
+          f.kind      = FR_SUPPORT_LEVEL;
+          f.level     = U8(cur_stage_height_ - 1);
+          f.bit_width = sd.bit_width;
+          f.encoding  = sd.encoding;
+          f.span_idx  = st_span;
+          f.owner     = gidx;
+          f.rem       = 1;
+          f.aux       = 0;
+          f.start_pos = wire_pos_;
           break;
         }
 
         case FR_SUPPORT_LEVEL: {
-          // Bulk fast path: when aligned (acc_len_ == 0) and we have whole 8-byte words.
           if (acc_len_ == 0 && U64(end - in) >= 8) {
             const U64 avail_words = U64(end - in) >> 3;
             const U64 batch = std::min<U64>(f.rem, avail_words);
-            // Pre-reserve exact child count via SIMD popcnt sum!
             next_level_bases_.reserve(next_level_bases_.size() + popcnt_sum_words(in, batch));
             for (U64 k = 0; k < batch; ++k) {
               const U64 w = load_le64(in);
-              in += 8;
-              wire_pos_ += 8;
+              in += 8; wire_pos_ += 8;
               if (!consume_support_word(f, w, wire_pos_)) goto next_outer;
             }
           }
-          // Tail / chunk-split bridge (< 8 bytes).
           if (f.rem > 0 && in < end) {
             const U32 take = U32(std::min<U64>(8 - acc_len_, U64(end - in)));
             std::memcpy(acc_ + acc_len_, in, take);
-            acc_len_  += take;
-            in        += take;
-            wire_pos_ += take;
+            acc_len_ += take; in += take; wire_pos_ += take;
             if (acc_len_ == 8) {
               const U64 w = load_le64(acc_);
               acc_len_ = 0;
@@ -1097,48 +1333,38 @@ public:
           const U64 take = std::min<U64>(f.rem, U64(end - in));
           const U64 dlo  = f.aux;
           const U64 occ  = out_.sites.size() - dlo;
-          if (val_buf_.empty() && take == f.rem) {
-            // Zero-copy bulk unpack straight from input chunk!
-            const U8* src = in;
-            in        += take;
-            wire_pos_ += take;
-            f.rem      = 0;
-            // Validate unused padding bits in the final byte (only possible for b in {1,2,4}).
-            const U32 tail_bits = U32((occ * f.bit_width) & 7u);
-            if (tail_bits && (src[take - 1] >> tail_bits) != 0) {
+          const U8 eff_bw = (f.encoding >= ENC_BITPLANE_SIG) ? U8(1) : f.bit_width;
+          const U8 eff_enc = (f.encoding >= ENC_BITPLANE_SIG) ? U8(ENC_RAW_UNSIGNED) : f.encoding;
+
+          auto finish_vals = [&](const U8* src, U64 nbytes) {
+            const U32 tail_bits = U32((occ * eff_bw) & 7u);
+            if (tail_bits && (src[nbytes - 1] >> tail_bits) != 0) {
               out_.sites.resize(dlo);
               out_.values.resize(dlo);
               out_.spans[f.span_idx].wire_hi = wire_pos_;
               out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
-              unenclose(cur_values_start_, wire_pos_);
-              break;
+              unenclose_one_level(cur_values_start_, wire_pos_); // pops to FR_RELEASE_BODY!
+              return;
             }
-            unpack_values(src, occ, f.bit_width, f.encoding, out_.values.data() + dlo);
+            unpack_values(src, occ, eff_bw, eff_enc, out_.values.data() + dlo);
+            push_span(f.span_idx, f.owner, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
+                      cur_values_start_, wire_pos_, f.bit_width, f.encoding, dlo, dlo + occ);
+            out_.spans[f.span_idx].wire_hi = wire_pos_;
+            out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
+            --sp_; // pop back to FR_RELEASE_BODY
+          };
+
+          if (val_buf_.empty() && take == f.rem) {
+            const U8* src = in;
+            in += take; wire_pos_ += take; f.rem = 0;
+            finish_vals(src, take);
           } else {
             val_buf_.insert(val_buf_.end(), in, in + take);
-            in        += take;
-            wire_pos_ += take;
-            f.rem     -= take;
+            in += take; wire_pos_ += take; f.rem -= take;
             if (f.rem > 0) return;
-            const U32 tail_bits = U32((occ * f.bit_width) & 7u);
-            if (tail_bits && (val_buf_.back() >> tail_bits) != 0) {
-              out_.sites.resize(dlo);
-              out_.values.resize(dlo);
-              out_.spans[f.span_idx].wire_hi = wire_pos_;
-              out_.spans[f.span_idx].flags &= U8(~FLAG_INTACT);
-              unenclose(cur_values_start_, wire_pos_);
-              break;
-            }
-            unpack_values(val_buf_.data(), occ, f.bit_width, f.encoding, out_.values.data() + dlo);
+            finish_vals(val_buf_.data(), val_buf_.size());
             val_buf_.clear();
           }
-
-          push_span(f.span_idx, f.owner, SPAN_VALUES, FLAG_COMPLETE | FLAG_INTACT,
-                    cur_values_start_, wire_pos_, f.bit_width, f.encoding, dlo, dlo + occ);
-          out_.spans[f.span_idx].wire_hi = wire_pos_;
-          out_.spans[f.span_idx].flags |= FLAG_COMPLETE;
-          --sp_; // pop FR_VALUES -> back to FR_STAGE_LOOP
-          advance_stage_loop();
           break;
         }
       }
@@ -1147,7 +1373,6 @@ public:
   }
 
   Forest finish() && {
-    // Handle any open/truncated frame cleanly so leaf spans ALWAYS partition [0, wire.size()).
     const Frame& top = stack_[sp_];
     if (top.kind != FR_ABSORB_LITERAL &&
         !(top.kind == FR_STREAM && acc_len_ == 0)) {
@@ -1164,7 +1389,6 @@ public:
         emit_literal(top.span_idx, committed, wire_pos_);
       }
       if (top.kind == FR_VALUES) {
-        // Truncated values: roll back uncommitted site/value slots.
         out_.sites.resize(top.aux);
         out_.values.resize(top.aux);
       }
@@ -1272,7 +1496,7 @@ static inline std::vector<U8> beam_stages(
     StageInput in{};
     in.extent    = st_span[s].extent;
     in.encoding  = st_span[s].encoding;
-    in.bit_width = (st_span[s].encoding == ENC_RAW_UNSIGNED) ? st_span[s].bit_width : U8(0xFF);
+    in.bit_width = (st_span[s].encoding == ENC_ZIGZAG_NZ) ? U8(0xFF) : st_span[s].bit_width;
     in.parent    = (st_span[s].parent == kRootParent) ? kRootParent : remap[st_span[s].parent];
     in.stride    = st_span[s].stride;
     total_extent += in.extent;
@@ -1390,9 +1614,9 @@ static inline std::vector<U8> beam_sites(
     StageInput& in = out_stages[s];
     in.extent        = st_span[s].extent;
     in.encoding      = st_span[s].encoding;
-    in.bit_width     = (in.encoding == ENC_RAW_UNSIGNED)
-                           ? (ks.empty() ? U8(0) : st_span[s].bit_width)
-                           : U8(0xFF);
+    in.bit_width     = (in.encoding == ENC_ZIGZAG_NZ)
+                           ? U8(0xFF)
+                           : (in.encoding == ENC_RAW_UNSIGNED && ks.empty() ? U8(0) : st_span[s].bit_width);
     in.parent        = st_span[s].parent;
     in.stride        = st_span[s].stride;
     in.sparse_sites  = ks;

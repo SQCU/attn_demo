@@ -22,6 +22,15 @@ limit = 16
 mime = "audio/x-raw-f32le"
 
 [[sources]]
+name = "motion_windows"
+kind = "folder"
+root = "~/datasets/ghost_chirplet_windows_20260930"
+select = ["motion_*.rgb24"]
+recursive = false
+limit = 16
+mime = "video/x-raw-rgb24"
+
+[[sources]]
 name = "opus_donor"
 kind = "folder"
 root = "~/datasets/ghost_in_the_shell_audio_opus_donor_v1-20260828-rebuild"

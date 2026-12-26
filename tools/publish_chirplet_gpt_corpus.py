@@ -18,7 +18,9 @@ from src.artifact_publication import file_sha256, write_json_atomic
 from src.data.header import (
     chirplet_parameter_chart, normalized_chirplet_coordinates, fit_parametric_chirplets,
     evaluate_parametric_chirplets, encode_chirplet_description, decode_chirplet_description,
-    tokenize, detokenize,
+)
+from src.data.cca.refinement_bridge import (
+    lower_chirplet_description_to_cca2, restore_chirplet_description_from_cca2,
 )
 from src.data.dataset_service import DatasetBlobDescriptor, make_dataset_descriptor, publish_dataset_descriptor
 
@@ -75,18 +77,18 @@ def main():
                     descriptions.append((source, payload, geometry["temporal_rank"], 0, metrics))
             for source, payload, temporal_rank, law, metrics in descriptions:
                 decoded = decode_chirplet_description(payload, device="cuda")
-                # Preserve the input slots. Low bits must not affect the order
-                # in which the reader sees the coarse parameters.
+                # Preserve the input slots in coarse-to-fine MSB-first CCA2 bit-planes.
+                # Low bits never affect the order in which the reader sees coarse parameters.
                 r = decoded.chart.rank
-                tokens = tokenize(payload)
-                recovered = detokenize(tokens)
+                tokens = lower_chirplet_description_to_cca2(payload)
+                recovered_payload = restore_chirplet_description_from_cca2(tokens)
                 member = {"ordinal": len(members), "source": source, "anchor_ordinal": ordinal,
                     "temporal_rank": temporal_rank, "presentation_law": law, "support_rank": r, "extents": list(decoded.extents),
                     "split": "validation" if anchor["provenance"]["media_name"] in config["heldout_media"] else "train",
                     "provenance": anchor["provenance"], "token_offset": tokens_file.tell(),
                     "token_count": len(tokens), "description_offset": descriptions_file.tell(), "description_bytes": len(payload),
                     "description_sha256": hashlib.sha256(payload).hexdigest(),
-                    "grammar_roundtrip_byte_equal": recovered.restore_bytes() == payload,
+                    "grammar_roundtrip_byte_equal": recovered_payload == payload,
                     "ordering": config["ordering"], **metrics}
                 tokens_file.write(memoryview(tokens).cast("B"))
                 descriptions_file.write(payload)

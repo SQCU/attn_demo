@@ -25,8 +25,13 @@ import _cca_media
 import numpy as np
 from PIL import Image
 
+from src.data.cca.epsilon_ztc_pass import apply_epsilon_ztc, verify_blackwell_nesting
 from src.data.cca.loader import DataCatalog, write_parquet_columns
 from src.data.cca.namespace import UpstreamIRStripper
+from src.data.cca.refinement_bridge import (
+    FieldGeometry, dyadic_analyze_hierarchy, dyadic_synthesize_hierarchy,
+    lower_field_to_cca2, restore_field_from_cca2,
+)
 from src.data.header import beam, close_ancestors, detokenize, tokenize_spans
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -91,7 +96,7 @@ def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) 
                 raise AssertionError(f"{label}: Blackwell projection mismatch")
         sizes.append(f"{100.0 * len(w) / len(wire):.1f}%")
         prev_c, prev_w = c, w
-    print(f"  {label:<34} raw={len(raw):>9,} B  spans={n:>5}  CCA1={len(wire):>9,} B  "
+    print(f"  {label:<34} raw={len(raw):>9,} B  spans={n:>5}  CCA2={len(wire):>9,} B  "
           f"beams(hdr/25/50/full)={'/'.join(sizes)}  Blackwell=PASS")
 
 
@@ -119,7 +124,7 @@ def main() -> None:
     ap.add_argument("--stb-dir", type=Path, default=Path("/Users/mdot/ghostty-fork/src/stb"))
     args = ap.parse_args()
 
-    print("=== Real LLVM-21 IR Closure-Stripper & Open-Domain CCA1 Bricken Beam Eval ===")
+    print("=== Real LLVM-21 IR Closure-Stripper, 4-Modality CCA2 Bridge & Optional eps-ZTC Eval ===")
     cat = DataCatalog.from_toml(args.config)
     _verify_parquet(cat)
 
@@ -174,7 +179,82 @@ def main() -> None:
     if mp3_raw:
         _verify_dag("libavformat -> real MP3 128k", mp3_raw, list(_cca_media.demux_packet_spans(mp3_raw)))
 
-    print("\nALL UPSTREAM LLVM-IR / BITCODE / LIBAVFORMAT CLOSURE CHECKS PASSED.")
+    # 4. One Coarse-to-Fine Causal CCA2 Bridge Across All 4 Modalities (zero modality branches!)
+    print("\n[4] One Coarse-to-Fine Causal CCA2 Bridge Across All 4 Modalities (R, T, C pure-data geometry)")
+
+    def _snr_db(ref: np.ndarray, rec: np.ndarray) -> float:
+        sig = float(np.mean(ref * ref))
+        err = float(np.mean((ref - rec) ** 2))
+        return 99.9 if err <= 1e-12 else 10.0 * np.log10(max(sig, 1e-12) / err)
+
+    # 4a. Haar Image (R=2, T=0, C=3) from real TOML still (cropped 256x256 patch for crisp timing)
+    img_arr = np.asarray(Image.open(io.BytesIO(png_raw)).convert("RGB"), dtype=np.float64)[200:456, 400:656] / 255.0
+    # 4b. Audio (R=2, T=1, C=2) from real TOML audio_windows: 8 temporal frames x 512 samples x 2 ch
+    aud_raw = np.frombuffer(pcms[0].read_bytes(), dtype="<f4") if pcms else np.zeros(8 * 512 * 2, dtype=np.float32)
+    aud_arr = aud_raw[: 8 * 512 * 2].astype(np.float64).reshape(8, 512, 2)
+    # 4c. Motion / Video (R=3, T=1, C=3) from real TOML motion_windows: [8, 54, 96, 3]
+    motions = [r for r in cat.records if r.mime == "video/x-raw-rgb24"]
+    mot_raw = np.frombuffer(motions[0].read_bytes(), dtype=np.uint8) if motions else np.zeros(8 * 54 * 96 * 3, dtype=np.uint8)
+    mot_arr = mot_raw[: 8 * 54 * 96 * 3].astype(np.float64).reshape(8, 54, 96, 3) / 255.0
+    # 4d. Pulse-Echo 4D (R=4, T=2, C=1): real 32x32 luminance slices phase-shifted across (4 pulses x 4 echoes)
+    lum = img_arr[:128, :128].mean(axis=-1)
+    pe_arr = np.stack([[lum[p * 16 : p * 16 + 32, t * 16 : t * 16 + 32] for t in range(4)] for p in range(4)], axis=0)[..., None]
+
+    modalities = [
+        ("Haar Image (R=2,T=0,C=3)", img_arr, FieldGeometry((256, 256), 0, 3, quant_scale=512.0)),
+        ("Audio      (R=2,T=1,C=2)", aud_arr, FieldGeometry((8, 512), 1, 2, quant_scale=4096.0)),
+        ("Motion     (R=3,T=1,C=3)", mot_arr, FieldGeometry((8, 54, 96), 1, 3, quant_scale=256.0)),
+        ("Pulse-Echo (R=4,T=2,C=1)", pe_arr,  FieldGeometry((4, 4, 32, 32), 2, 1, quant_scale=512.0)),
+    ]
+
+    for label, arr, geom in modalities:
+        w_st = lower_field_to_cca2(arr, geom, progressive_bitplanes=False)
+        f_st = detokenize(w_st)
+        rec_st, g_out, info_st = restore_field_from_cca2(w_st)
+        if not f_st.strict_valid or g_out != geom:
+            raise AssertionError(f"{label}: scale-stage CCA2 roundtrip invalid")
+        inh_cnt = sum(1 for s in f_st.spans if s.kind == 3 and s.parent > 0 and (s.wire_hi - s.wire_lo) == 2)
+        expected_inh = max(0, info_st["releases_total"] - 1)
+        if inh_cnt != expected_inh:
+            raise AssertionError(f"{label}: expected {expected_inh} 2B inherited headers, got {inh_cnt}")
+        snr_full = _snr_db(arr, rec_st)
+
+        # In-wire progressive bit-plane stream + literal wire[:cut] prefix truncation (25%, 50%, 75%, 100%)
+        w_bp = lower_field_to_cca2(arr, geom, progressive_bitplanes=True)
+        snrs = []
+        for frac in (0.25, 0.50, 0.75, 1.00):
+            cut = max(64, int(len(w_bp) * frac))
+            r_cut, _, _ = restore_field_from_cca2(w_bp[:cut])
+            snrs.append(_snr_db(arr, r_cut))
+        if snrs[-1] < snr_full - 0.1:
+            raise AssertionError(f"{label}: full progressive bit-plane SNR {snrs[-1]:.2f} < scale SNR {snr_full:.2f}")
+        print(f"  {label}  rels={info_st['releases_total']:>2} (inh2B={inh_cnt:>2})  "
+              f"stage_CCA2={len(w_st):>7,} B (SNR={snr_full:5.1f}dB)  "
+              f"bp_CCA2={len(w_bp):>7,} B  wire[:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
+
+    # 5. Optional Lossy epsilon-ZTC Void-Pruning Preprocessor Sweep (exact Blackwell nesting!)
+    print("\n[5] Optional Lossy epsilon-ZTC Void-Pruning Pass (document-local RMS -> explicit void)")
+    ztc_targets = [
+        ("Haar Image (256x256x3)", img_arr, FieldGeometry((256, 256), 0, 3, quant_scale=512.0)),
+        ("Audio Frame (512x2)",    aud_arr[0], FieldGeometry((512,), 0, 2, quant_scale=4096.0)),
+        ("Motion Frame (54x96x3)", mot_arr[0], FieldGeometry((54, 96), 0, 3, quant_scale=256.0)),
+    ]
+    eps_grid = (0.0, 0.05, 0.15, 0.30, 0.60)
+    for label, sl, geom in ztc_targets:
+        hier = dyadic_analyze_hierarchy(sl, quant_scale=geom.quant_scale)
+        for e_hi, e_lo in zip(eps_grid[1:], eps_grid[:-1]):
+            if not verify_blackwell_nesting(hier, e_hi, e_lo):
+                raise AssertionError(f"{label}: Blackwell nesting failed for eps={e_hi} >= {e_lo}")
+        w0 = lower_field_to_cca2(sl, geom, epsilon=0.0)
+        parts = []
+        for eps in eps_grid:
+            res = apply_epsilon_ztc(hier, eps)
+            w_e = lower_field_to_cca2(sl, geom, epsilon=eps)
+            rec_e, _, _ = restore_field_from_cca2(w_e)
+            parts.append(f"e={eps:.2f}:{100*res.void_fraction:4.1f}%void/{100*len(w_e)/len(w0):4.1f}%B/{_snr_db(sl, rec_e):4.1f}dB")
+        print(f"  {label:<24} Blackwell=PASS  " + " | ".join(parts))
+
+    print("\nALL UPSTREAM LLVM-IR, 4-MODALITY CCA2 BRIDGE & OPTIONAL EPS-ZTC CHECKS PASSED.")
 
 
 if __name__ == "__main__":

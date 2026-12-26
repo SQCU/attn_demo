@@ -28,7 +28,7 @@ from src.data.cca import (
     emit_metallib,
     lower_sass,
 )
-from src.data.header import detokenize, tokenize, tokenize_stages
+from src.data.header import detokenize, encode_stream, tokenize, tokenize_bitplanes, tokenize_stages
 
 _METAL_RUNNER_MM = r"""
 #import <Foundation/Foundation.h>
@@ -325,17 +325,17 @@ def main() -> None:
     chrp_recs = cat.by_source("chirplet_tokens")
     chrp_bytes = chrp_recs[0].read_bytes() if chrp_recs else doc_bytes[:65536]
 
-    print(f"=== CCA1 Cross-Backend Equivalence & ISA Lowering Evaluation ===")
+    print(f"=== CCA2 Cross-Backend Equivalence & ISA Lowering Evaluation ===")
     print(f"Real inputs: docs/*.md ({len(doc_bytes)/1e6:.2f} MB), chirplet tokens ({len(chrp_bytes)/1e3:.1f} KB)\n")
 
     # Warm up native extension import before timing.
     _ = tokenize(b"warmup")
 
-    # 2. Cross-verify C++20 SIMD <-> NumPy <-> PyTorch (CPU + MPS) on clean + multi-stage + corrupted wires!
+    # 2. Cross-verify C++20 SIMD <-> NumPy <-> PyTorch (CPU + MPS) on clean + multi-stage + bitplanes + stream + corrupted!
     t0 = time.perf_counter(); w_cpp = tokenize(doc_bytes); t_cpp_e = time.perf_counter() - t0
     t0 = time.perf_counter(); w_np  = cca_np.encode_bytes(doc_bytes); t_np_e  = time.perf_counter() - t0
     t0 = time.perf_counter(); w_pt  = cca_pt.encode_bytes(doc_bytes, device="cpu"); t_pt_e = time.perf_counter() - t0
-    assert w_cpp == w_np == w_pt, "Encoded CCA1 wire mismatch between C++, NumPy, and PyTorch!"
+    assert w_cpp == w_np == w_pt, "Encoded CCA2 wire mismatch between C++, NumPy, and PyTorch!"
 
     t0 = time.perf_counter(); f_cpp = detokenize(w_cpp); t_cpp_d = time.perf_counter() - t0
     t0 = time.perf_counter(); f_np  = cca_np.detokenize(w_np); t_np_d  = time.perf_counter() - t0
@@ -351,8 +351,35 @@ def main() -> None:
                                          [(x, cca_np.ENC_ZIGZAG_NZ, i - 1 if i else cca_np.ROOT_PARENT, 0) for i, x in enumerate(chunks)])
     w_st_pt  = cca_pt.encode_publication(cca_pt.fourcc(b"CHRP"), b"testmeta",
                                          [(torch.from_numpy(x.copy()), cca_pt.ENC_ZIGZAG_NZ, i - 1 if i else cca_pt.ROOT_PARENT, 0) for i, x in enumerate(chunks)])
-    assert w_st_cpp == w_st_np == w_st_pt, "Multi-stage signed CCA1 wire mismatch!"
+    assert w_st_cpp == w_st_np == w_st_pt, "Multi-stage signed CCA2 wire mismatch!"
     _check_forest_match("chirplet_4stage_clean", detokenize(w_st_cpp), cca_np.detokenize(w_st_np), cca_pt.detokenize(w_st_pt))
+
+    # Progressive bit-plane wire (ENC_BITPLANE_SIG + ENC_BITPLANE_REF) + prefix truncation parity!
+    bp_arr = np.ascontiguousarray(c_arr[:4096], dtype=np.int64)
+    w_bp_cpp = tokenize_bitplanes(cca_np.fourcc(b"BPLN"), b"bp", bp_arr)
+    w_bp_np  = cca_np.encode_progressive_bitplanes(cca_np.fourcc(b"BPLN"), b"bp", bp_arr)
+    w_bp_pt  = cca_pt.encode_progressive_bitplanes(cca_pt.fourcc(b"BPLN"), b"bp", torch.from_numpy(bp_arr.copy()))
+    assert w_bp_cpp == w_bp_np == w_bp_pt, "Progressive bit-plane CCA2 wire mismatch!"
+    for cut in (len(w_bp_cpp) // 3, (2 * len(w_bp_cpp)) // 3, len(w_bp_cpp)):
+        sl = w_bp_cpp[:cut]
+        fc, fn, fp = detokenize(sl), cca_np.detokenize(sl), cca_pt.detokenize(sl)
+        _check_forest_match(f"bitplanes_cut_{cut}", fc, fn, fp)
+        dc = np.asarray(fc.restore_progressive_dense(0), dtype=np.int64)
+        dn = fn.restore_progressive_dense(0)
+        dp = fp.restore_progressive_dense(0).cpu().numpy()
+        assert np.array_equal(dc, dn) and np.array_equal(dn, dp), f"progressive dense mismatch at cut={cut}"
+        if cut == len(w_bp_cpp):
+            assert np.array_equal(dc, bp_arr), "full progressive bit-plane decode not exact!"
+
+    # Multi-release stream with Bricken 2-byte header inheritance (0x01 0x00) parity!
+    rels_cpp = [(cca_np.fourcc(b"STRM"), b"shared12", [np.ascontiguousarray(x)]) for x in chunks]
+    rels_np  = [(cca_np.fourcc(b"STRM"), b"shared12", [(x, cca_np.ENC_ZIGZAG_NZ, cca_np.ROOT_PARENT, 0)]) for x in chunks]
+    rels_pt  = [(cca_pt.fourcc(b"STRM"), b"shared12", [(torch.from_numpy(x.copy()), cca_pt.ENC_ZIGZAG_NZ, cca_pt.ROOT_PARENT, 0)]) for x in chunks]
+    w_str_cpp = encode_stream(rels_cpp)
+    w_str_np  = cca_np.encode_stream(rels_np)
+    w_str_pt  = cca_pt.encode_stream(rels_pt)
+    assert w_str_cpp == w_str_np == w_str_pt, "Multi-release stream CCA2 wire mismatch!"
+    _check_forest_match("stream_hdr_inherit", detokenize(w_str_cpp), cca_np.detokenize(w_str_np), cca_pt.detokenize(w_str_pt))
 
     # Also test PyTorch on Apple Silicon MPS GPU if available!
     mps_ok = "N/A"
@@ -363,23 +390,26 @@ def main() -> None:
         assert f_mps.strict_valid and f_mps.restore_bytes(0) == chrp_bytes
         mps_ok = "PASS (bit-exact)"
 
-    # Corrupted wires: verify IDENTICAL Forest + unenclosure across C++, NumPy, and PyTorch!
+    # Corrupted wires: verify IDENTICAL Forest + Q50 1-level unenclosure across C++, NumPy, and PyTorch!
+    st0_lo = next(s.wire_lo for s in detokenize(w_st_cpp).spans if s.kind == 5)
+    bad_bw = bytearray(w_st_cpp)
+    bad_bw[st0_lo + 9] = 3  # invalid bit_width inside stage 0 descriptor
     corrupt_cases = [
         ("raw_prose", doc_bytes[:2048]),
-        ("bad_bit_width", bytearray(w_st_cpp[:24]) + b"\x03" + w_st_cpp[25:]),
+        ("bad_bit_width_q50", bytes(bad_bw)),
         ("truncated_mid_stage", w_st_cpp[: len(w_st_cpp) // 2]),
     ]
     for name, cw in corrupt_cases:
         b = bytes(cw)
         _check_forest_match(f"corrupt_{name}", detokenize(b), cca_np.detokenize(b), cca_pt.detokenize(b))
 
-    print(f"[1] Bit-Exact Wire & Forest Equivalence (C++20 SIMD == NumPy == PyTorch)")
+    print(f"[1] Bit-Exact CCA2 Wire & Forest Equivalence (C++20 SIMD == NumPy == PyTorch)")
     print(f"    docs/*.md ({len(doc_bytes)/1e6:.2f} MB) -> wire={len(w_cpp)/1e6:.2f} MB")
     print(f"      C++20 SIMD : enc={len(doc_bytes)/1e6/t_cpp_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_cpp_d:7.1f} MB/s")
     print(f"      NumPy      : enc={len(doc_bytes)/1e6/t_np_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_np_d:7.1f} MB/s")
     print(f"      PyTorch CPU: enc={len(doc_bytes)/1e6/t_pt_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_pt_d:7.1f} MB/s")
     print(f"      PyTorch MPS: {mps_ok}")
-    print(f"    4-stage signed chirplets + 3 corrupted unenclosure cases: 100% IDENTICAL spans/sites/values!\n")
+    print(f"    4-stage signed + progressive bit-planes + 0x01 0x00 stream + 3 Q50 corruptions: 100% IDENTICAL!\n")
 
     # 3. Shared `IR_for_lower` -> in-process LLVM-21 -O3 ORC LLJIT native ARM64 (zero subprocess!)
     with tempfile.TemporaryDirectory(prefix="cca_eval_") as tmp:

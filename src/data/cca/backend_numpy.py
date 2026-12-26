@@ -1,4 +1,4 @@
-"""Vectorized NumPy algebra backend for Closure Codec Algebra (CCA1)."""
+"""Vectorized NumPy algebra backend for Closure Codec Algebra (CCA2)."""
 from __future__ import annotations
 
 import struct
@@ -6,7 +6,9 @@ import struct
 import numpy as np
 
 from .transducer import (
-    ENC_RAW_UNSIGNED, ENC_ZIGZAG_NZ, HDR_STRUCT, MAGIC, ROOT_PARENT, SPAN_VALUES, STG_STRUCT,
+    ENC_BITPLANE_REF, ENC_BITPLANE_SIG, ENC_RAW_UNSIGNED, ENC_ZIGZAG_NZ,
+    FLAG_COMPLETE, HDR_EXPLICIT, HDR_INHERIT, MAGIC, REL_HDR_STRUCT, ROOT_PARENT,
+    SPAN_VALUES, STG_STRUCT, TAG_CLOSE, TAG_RELEASE, TAG_STAGE,
     Forest, Transducer as _Transducer, encode_close, fourcc, pyramid_height,
 )
 
@@ -62,6 +64,21 @@ def _pack_codes(codes: np.ndarray, b: int) -> bytes:
         case 1:
             return np.packbits(codes.astype(np.uint8), bitorder="little").tobytes()
     raise ValueError(f"unsupported bit width {b}")
+
+
+def _encode_pyramid_from_mask(nz: np.ndarray) -> bytes:
+    n = int(nz.size)
+    h = pyramid_height(n)
+    levels = [_pack_u64_masks(nz)]
+    for _ in range(h - 1):
+        levels.append(_pack_u64_masks(levels[-1] != 0))
+    root = levels[-1][:1].astype("<u8")
+    out = [root.tobytes()]
+    if int(root[0]) != 0:
+        for l in range(h - 2, -1, -1):
+            lv = levels[l]
+            out.append(lv[lv != 0].astype("<u8").tobytes())
+    return b"".join(out)
 
 
 class _NumPyOps:
@@ -127,6 +144,33 @@ class _NumPyOps:
                 return out
         return out
 
+    def restore_progressive_dense(self, forest: Forest, record_idx: int = 0) -> np.ndarray:
+        rec = forest.records[record_idx]
+        n = forest.stages[rec.stage_lo].extent
+        out = np.zeros(n, dtype=np.int64)
+        sig_parts: list[np.ndarray] = []
+        for s in forest.spans:
+            if s.kind != SPAN_VALUES or not (rec.stage_lo <= s.owner < rec.stage_hi):
+                continue
+            if not (s.flags & FLAG_COMPLETE):
+                continue
+            sd = forest.stages[s.owner]
+            sites = forest.sites[s.data_lo:s.data_hi]
+            vals = forest.values[s.data_lo:s.data_hi]
+            if sd.encoding == ENC_BITPLANE_SIG:
+                mag = np.int64(1 << sd.bit_width)
+                out[sites] = np.where(vals != 0, -mag, mag)
+                sig_parts.append(sites)
+            elif sd.encoding == ENC_BITPLANE_REF:
+                mag = np.int64(1 << sd.bit_width)
+                sig = np.concatenate(sig_parts) if sig_parts else np.empty(0, dtype=np.uint64)
+                cnt = min(sig.size, vals.size)
+                sel = sig[:cnt][vals[:cnt] != 0]
+                out[sel] += np.where(out[sel] < 0, -mag, mag)
+            else:
+                out[sites] = vals
+        return out
+
     def restore_bytes(self, forest: Forest, record_idx: int = 0) -> bytes:
         rec = forest.records[record_idx]
         if not (rec.complete and rec.intact and rec.meta_hi - rec.meta_lo == 8
@@ -156,28 +200,86 @@ class _NumPyOps:
 _OPS = _NumPyOps()
 
 
-def encode_publication(kind_tag: int, meta: bytes, stages: list[tuple[np.ndarray, int, int, int]]) -> bytes:
-    descs, body = [], []
+def _encode_release_body(kind_tag: int, meta: bytes, stages: list[tuple[np.ndarray, int, int, int]],
+                         inherit: bool = False) -> bytes:
+    parts = [bytes((TAG_RELEASE, HDR_INHERIT))] if inherit else [
+        bytes((TAG_RELEASE, HDR_EXPLICIT)), REL_HDR_STRUCT.pack(kind_tag, len(meta)), meta
+    ]
     for arr, enc, parent, stride in stages:
         a = np.asarray(arr)
         n = int(a.size)
-        h = pyramid_height(n)
         nz = a != 0
-        levels = [_pack_u64_masks(nz)]
-        for _ in range(h - 1):
-            levels.append(_pack_u64_masks(levels[-1] != 0))
         occ_vals = a[nz]
         codes = zigzag_encode(occ_vals) if enc == ENC_ZIGZAG_NZ else occ_vals.astype(np.uint64, copy=False)
         bw = 8 if (enc == ENC_RAW_UNSIGNED and a.dtype == np.uint8) else _min_width(codes)
-        descs.append(STG_STRUCT.pack(n, bw, enc, parent, stride))
-        root = levels[-1][:1].astype("<u8")
-        body.append(root.tobytes())
-        if int(root[0]) != 0:
-            for l in range(h - 2, -1, -1):
-                lv = levels[l]
-                body.append(lv[lv != 0].astype("<u8").tobytes())
-            body.append(_pack_codes(codes, bw))
-    return b"".join((HDR_STRUCT.pack(MAGIC, len(descs), len(meta), kind_tag, 0), *descs, meta, *body))
+        parts.append(bytes((TAG_STAGE,)))
+        parts.append(STG_STRUCT.pack(n, bw, enc, parent, stride))
+        parts.append(_encode_pyramid_from_mask(nz))
+        if occ_vals.size:
+            parts.append(_pack_codes(codes, bw))
+    parts.append(bytes((TAG_CLOSE,)))
+    return b"".join(parts)
+
+
+def encode_publication(kind_tag: int, meta: bytes, stages: list[tuple[np.ndarray, int, int, int]]) -> bytes:
+    return MAGIC + _encode_release_body(kind_tag, meta, stages, inherit=False)
+
+
+def encode_stream(releases: list[tuple[int, bytes, list[tuple[np.ndarray, int, int, int]]]],
+                  close_stream: bool = True) -> bytes:
+    out = [MAGIC]
+    prev = None
+    for ktag, meta, stages in releases:
+        inherit = prev is not None and prev == (ktag, meta)
+        out.append(_encode_release_body(ktag, meta, stages, inherit=inherit))
+        prev = (ktag, meta)
+    if close_stream:
+        out.append(bytes((TAG_CLOSE,)))
+    return b"".join(out)
+
+
+def encode_progressive_bitplanes(kind_tag: int, meta: bytes, dense: np.ndarray,
+                                 stride: int = 0, min_plane: int = 0) -> bytes:
+    a = np.asarray(dense, dtype=np.int64).reshape(-1)
+    n = int(a.size)
+    mags = np.abs(a).astype(np.uint64)
+    max_mag = int(mags.max()) if n else 0
+    parts = [MAGIC, bytes((TAG_RELEASE, HDR_EXPLICIT)), REL_HDR_STRUCT.pack(kind_tag, len(meta)), meta]
+    if max_mag == 0 or n == 0:
+        parts.append(bytes((TAG_STAGE,)))
+        parts.append(STG_STRUCT.pack(max(1, n), min_plane, ENC_BITPLANE_SIG, ROOT_PARENT, stride))
+        parts.append(b"\x00" * 8)
+        parts.append(bytes((TAG_CLOSE,)))
+        return b"".join(parts)
+    top_p = max_mag.bit_length() - 1
+    sig_mags_list: list[np.ndarray] = []
+    stage_count = 0
+    last_stage = ROOT_PARENT
+    for p in range(top_p, min_plane - 1, -1):
+        bit = np.uint64(1 << p)
+        if sig_mags_list:
+            sm = np.concatenate(sig_mags_list)
+            ref_bits = ((sm & bit) != 0).astype(np.uint64)
+            parts.append(bytes((TAG_STAGE,)))
+            parts.append(STG_STRUCT.pack(n, p, ENC_BITPLANE_REF, last_stage, stride))
+            parts.append(_pack_codes(ref_bits, 1))
+            last_stage = stage_count
+            stage_count += 1
+        hi_mask = np.uint64(~((1 << (p + 1)) - 1) & 0xFFFFFFFFFFFFFFFF)
+        newly = (mags != 0) & ((mags & hi_mask) == 0) & ((mags & bit) != 0)
+        if np.any(newly) or stage_count == 0:
+            signs = (a[newly] < 0).astype(np.uint64)
+            parts.append(bytes((TAG_STAGE,)))
+            parts.append(STG_STRUCT.pack(n, p, ENC_BITPLANE_SIG, last_stage, stride))
+            parts.append(_encode_pyramid_from_mask(newly))
+            if signs.size:
+                parts.append(_pack_codes(signs, 1))
+            last_stage = stage_count
+            stage_count += 1
+            if signs.size:
+                sig_mags_list.append(mags[newly])
+    parts.append(bytes((TAG_CLOSE,)))
+    return b"".join(parts)
 
 
 def encode_bytes(data: bytes, kind_tag: int = fourcc(b"BYTE")) -> bytes:
@@ -197,7 +299,8 @@ def detokenize(wire: bytes) -> Forest:
 
 
 __all__ = [
-    "ENC_RAW_UNSIGNED", "ENC_ZIGZAG_NZ", "ROOT_PARENT", "Forest", "Transducer",
-    "detokenize", "encode_bytes", "encode_close", "encode_publication", "fourcc",
-    "zigzag_decode", "zigzag_encode",
+    "ENC_BITPLANE_REF", "ENC_BITPLANE_SIG", "ENC_RAW_UNSIGNED", "ENC_ZIGZAG_NZ",
+    "ROOT_PARENT", "Forest", "Transducer", "detokenize", "encode_bytes",
+    "encode_close", "encode_progressive_bitplanes", "encode_publication",
+    "encode_stream", "fourcc", "zigzag_decode", "zigzag_encode",
 ]

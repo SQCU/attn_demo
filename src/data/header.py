@@ -1,7 +1,7 @@
-"""Single public surface for CCA1 byte/closure tokenization and continuous models.
+"""Single public surface for CCA2 byte/closure tokenization and continuous models.
 
 Byte and closure tokenization uses the Python standard library and the native
-CCA1 core (`_enclosure`) alone. Continuous neural basis exports are loaded
+CCA2 core (`_enclosure`) alone. Continuous neural basis exports are loaded
 lazily from `_basis_header` only when requested.
 """
 from __future__ import annotations
@@ -11,6 +11,8 @@ import importlib
 _PUBLIC_CCA = (
     "tokenize",
     "tokenize_stages",
+    "tokenize_bitplanes",
+    "encode_stream",
     "tokenize_spans",
     "detokenize",
     "beam",
@@ -28,17 +30,27 @@ def _native():
 
 
 def tokenize(data, kind_tag=0x45545942):
-    """Encode raw bytes via the CCA1 64-ary bit-vector pyramid algebra."""
+    """Encode raw bytes via the CCA2 64-ary bit-vector pyramid algebra."""
     return _native().cca_tokenize_bytes(data, kind_tag)
 
 
 def tokenize_stages(kind_tag, meta, stages):
-    """Encode causal int64 stages via the CCA1 bit-vector pyramid and zigzag packing."""
+    """Encode causal int64 stages via the CCA2 bit-vector pyramid and zigzag packing."""
     return _native().cca_tokenize_stages(kind_tag, meta, stages)
 
 
+def tokenize_bitplanes(kind_tag, meta, dense, stride=0, min_plane=0):
+    """Encode dense int64 coefficients into in-wire MSB-first progressive CCA2 bit-planes."""
+    return _native().cca_tokenize_bitplanes(kind_tag, meta, dense, int(stride), int(min_plane))
+
+
+def encode_stream(releases, progressive_bitplanes=False, min_plane=0, close_stream=True):
+    """Encode multi-release streaming CCA2 wire with 2-byte 0x01 0x00 header inheritance."""
+    return _native().cca_encode_stream(releases, bool(progressive_bitplanes), int(min_plane), bool(close_stream))
+
+
 def tokenize_spans(data, spans, kind_tag=0x4E415053):
-    """Encode byte spans [(lo, hi, parent, tag), ...] into a CCA1 publication."""
+    """Encode byte spans [(lo, hi, parent, tag), ...] into a CCA2 publication."""
     return _native().cca_tokenize_spans(data, spans, kind_tag)
 
 

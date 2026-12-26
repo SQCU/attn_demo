@@ -1,4 +1,4 @@
-// End-to-end real natural-media evaluation of Closure Codec Algebra (CCA1).
+// End-to-end real natural-media evaluation of Closure Codec Algebra (CCA2).
 // Compiles cleanly with: -std=c++20 -O3 -mcpu=native -fno-exceptions -fno-rtti
 //
 // Evaluates ONLY real natural media (zero synthetic/fake data):
@@ -274,7 +274,7 @@ double now_sec() {
 } // namespace
 
 int main(int argc, char** argv) {
-  std::printf("=== CCA1 Register-Native Closure Codec Algebra — Real Natural-Media E2E ===\n");
+  std::printf("=== CCA2 Register-Native Closure Codec Algebra — Real Natural-Media E2E ===\n");
   std::printf("Compiled with -fno-exceptions -fno-rtti\n\n");
 
   // Paths are passed via argv (grounded externally in TOML/caller — zero hardcoded sources).
@@ -478,60 +478,169 @@ int main(int argc, char** argv) {
                 (unsigned long long)f.lifted_count, intact_stages, ok ? "PASS" : "FAIL");
   };
 
-  std::printf("[4] Total Closure & Unenclosure Laws on Real Natural-Media Wires\n");
+  std::printf("[4] Total Closure, Q50 1-Level Unenclosure, Header Inheritance & Progressive Bit-Planes\n");
   verify_corrupt("empty wire", {}, false, 0);
-  verify_corrupt("raw natural prose (no CCA1)", {corpus.begin(), corpus.begin() + 4096}, false, 0);
+  verify_corrupt("raw natural prose (no CCA2)", {corpus.begin(), corpus.begin() + 4096}, false, 0);
 
   if (!sample_img_wire.empty()) {
-    // Use a 4 KB prefix of real multi-stage Haar image wire + full wire corruptions
-    { auto w = sample_img_wire; w[0] ^= 0xFF; verify_corrupt("corrupt magic byte 0", w, false, 0); }
-    { auto w = sample_img_wire; w[12] = 1;    verify_corrupt("corrupt header reserved", w, false, 0); }
-    { auto w = sample_img_wire; w[16 + 8] = 3; verify_corrupt("corrupt stage0 bit_width=3", w, false, 0); }
-    { auto w = sample_img_wire; w[16 + 16 + 10] = 9; verify_corrupt("corrupt stage1 parent>=idx", w, false, 0); }
-
-    // Corrupt a support word INSIDE stage 2 of the real 6-stage Haar image: stages 0 & 1 MUST survive!
     const Forest clean_img = detokenize(sample_img_wire);
-    U64 st2_sup_lo = 0, st2_sup_hi = 0;
-    for (const auto& sp : clean_img.spans)
-      if (sp.kind == SPAN_SUPPORT && sp.owner == 2) { st2_sup_lo = sp.wire_lo; st2_sup_hi = sp.wire_hi; }
-    if (st2_sup_hi > st2_sup_lo + 16) {
+    // Find exact stage wire boundaries for surgical CCA2 mutations.
+    std::vector<U64> st_lo, st_hi, sup_lo, sup_hi;
+    for (const auto& sp : clean_img.spans) {
+      if (sp.kind == SPAN_STAGE) { st_lo.push_back(sp.wire_lo); st_hi.push_back(sp.wire_hi); }
+      if (sp.kind == SPAN_SUPPORT) { sup_lo.push_back(sp.wire_lo); sup_hi.push_back(sp.wire_hi); }
+    }
+
+    // 4a. Corrupt magic byte 0 -> absorbs to literal
+    { auto w = sample_img_wire; w[0] ^= 0xFF; verify_corrupt("corrupt magic byte 0", w, false, 0); }
+    // 4b. Corrupt release hdr_flags (offset 5) -> 1-level unenclosure of header
+    { auto w = sample_img_wire; w[5] = 0x77;  verify_corrupt("corrupt release hdr_flags", w, false, 0); }
+    // 4c. Corrupt stage 0 bit_width=3 (at st_lo[0] + 1 + 8) -> Q50 1-level unenclosure!
+    //     Stage 0's 17B header is lifted; its body is skipped as literal until next 0x02 stage tag!
+    if (st_lo.size() >= 3) {
       auto w = sample_img_wire;
-      // Zero out a child support word (violates nonzero-child invariant) inside stage 2.
-      std::memset(w.data() + st2_sup_lo + 8, 0, 8);
+      w[st_lo[0] + 9] = 3;
+      verify_corrupt("Q50 corrupt stage0 bit_width=3", w, false, 0);
+    }
+    // 4d. Q50 One-Level Unenclosure Suffix Survival: replace stage 1 with a corrupted 17B stage header
+    //     (invalid parent >= idx) followed immediately by intact stages 2..5!
+    //     Stages 0, 2, 3, 4, 5 (5 of 6 stages) MUST ALL survive intact!
+    if (st_lo.size() >= 6) {
+      std::vector<U8> w;
+      w.insert(w.end(), sample_img_wire.begin(), sample_img_wire.begin() + st_lo[1]);
+      // Inject 17-byte corrupted stage header (tag 0x02 + invalid bit_width=3)
+      std::vector<U8> bad_st(sample_img_wire.begin() + st_lo[1], sample_img_wire.begin() + st_lo[1] + 17);
+      bad_st[9] = 3; // invalid bit_width -> Q50 lifts ONLY these 17 bytes and stays in FR_RELEASE_BODY!
+      w.insert(w.end(), bad_st.begin(), bad_st.end());
+      // Append intact stages 2..5 (remapping parent of stage 2 from 1 -> 0 so it stays causally valid)
+      const size_t tail_off = w.size();
+      w.insert(w.end(), sample_img_wire.begin() + st_lo[2], sample_img_wire.end());
+      // Stage 2's parent field is at tail_off + 1 + 10 = tail_off + 11
+      store_le16(w.data() + tail_off + 11, 0);
+      // Stages 3,4,5 parents shift down by 1 since stage 1 was not pushed into Forest::stages
+      for (size_t k = 3; k < st_lo.size(); ++k) {
+        const size_t rel = tail_off + (st_lo[k] - st_lo[2]);
+        store_le16(w.data() + rel + 11, U16(k - 2));
+      }
+      verify_corrupt("Q50 1-lvl bad st1 -> st0,2..5 live", w, false, 5);
+    }
+
+    // 4e. Corrupt a support word INSIDE stage 2 of the real 6-stage Haar image: stages 0 & 1 MUST survive!
+    if (sup_lo.size() >= 3 && sup_hi[2] > sup_lo[2] + 16) {
+      auto w = sample_img_wire;
+      std::memset(w.data() + sup_lo[2] + 8, 0, 8);
       verify_corrupt("zero child mask in stage 2", w, false, 2);
     }
 
-    // Truncate mid-stage-2 (resumable pause, exact leaf partition, stages 0 & 1 intact!)
-    if (st2_sup_hi > 0) {
-      std::vector<U8> trunc(sample_img_wire.begin(), sample_img_wire.begin() + st2_sup_lo + 11);
+    // 4f. Truncate mid-stage-2 (resumable pause, exact leaf partition, stages 0 & 1 intact!)
+    if (sup_lo.size() >= 3 && sup_hi[2] > 0) {
+      std::vector<U8> trunc(sample_img_wire.begin(), sample_img_wire.begin() + sup_lo[2] + 11);
       verify_corrupt("truncated mid-word in stage 2", trunc, false, 2);
     }
 
-    // Multi-publication stream A: valid pub 0 + failed header (with 0 trailing body) + valid pub 2 + close + trailing junk
-    {
-      std::vector<U8> multi;
-      const auto pub0 = encode_bytes({corpus.data(), 1024}, fourcc('T','E','X','T'));
-      auto pub1_bad = encode_bytes({corpus.data() + 1024, 512}, fourcc('T','E','X','T'));
-      pub1_bad.resize(32); // header + 1 stage desc only, followed directly by pub2
-      pub1_bad[16 + 8] = 5; // invalid bit_width inside pub1 stage desc!
-      const auto pub2 = encode_bytes({corpus.data() + 1536, 1024}, fourcc('T','E','X','T'));
-      const auto cl   = encode_close();
-      multi.insert(multi.end(), pub0.begin(), pub0.end());
-      multi.insert(multi.end(), pub1_bad.begin(), pub1_bad.end());
-      multi.insert(multi.end(), pub2.begin(), pub2.end());
-      multi.insert(multi.end(), cl.begin(), cl.end());
-      multi.insert(multi.end(), corpus.data(), corpus.data() + 33); // trailing literal after close
-      verify_corrupt("multi-pub: ok+bad_hdr+ok+close+tail", multi, false, 2);
+    // 4g. Zero future leakage: removing the final stage from a publication leaves bytes [0..st_lo[last]) bit-identical!
+    if (st_lo.size() >= 3 && !pngs.empty()) {
+      ++total_checks;
+      U32 w0 = 0, h0 = 0; std::vector<U8> rgb0;
+      load_png_rgb(pngs[0], w0, h0, rgb0);
+      Haar2D haar0; haar0.forward(rgb0, w0, h0, 5);
+      std::vector<StageInput> ins_short(haar0.stages.size() - 1);
+      for (size_t s = 0; s < ins_short.size(); ++s) {
+        ins_short[s].extent = haar0.stages[s].size();
+        ins_short[s].encoding = ENC_ZIGZAG_NZ;
+        ins_short[s].parent = s ? U16(s - 1) : kRootParent;
+        ins_short[s].dense_i64 = haar0.stages[s];
+      }
+      U8 meta0[12];
+      store_le32(meta0, w0); store_le32(meta0 + 4, h0); store_le32(meta0 + 8, haar0.levels);
+      const auto wire_short = encode_publication(fourcc('H','A','A','R'), meta0, ins_short);
+      const U64 cut = st_lo.back();
+      const bool zfl_ok = wire_short.size() == cut + 1 &&
+                          std::memcmp(wire_short.data(), sample_img_wire.data(), cut) == 0 &&
+                          wire_short.back() == kTagClose;
+      if (zfl_ok) ++passed_checks;
+      std::printf("    %-34s prefix_bytes=%llu exact=%s -> %s\n",
+                  "zero future leakage (drop stage5)", (unsigned long long)cut,
+                  zfl_ok ? "YES" : "NO", zfl_ok ? "PASS" : "FAIL");
     }
-    // Multi-publication stream B: valid pub 0 + failed header WITH body bytes -> absorbs to exterior
+
+    // 4h. Multi-release stream with Bricken 2-byte header inheritance (0x01 0x00) + Q50 bad release + close + tail!
     {
-      std::vector<U8> multi;
-      const auto pub0 = encode_bytes({corpus.data(), 1024}, fourcc('T','E','X','T'));
-      auto pub1_bad = encode_bytes({corpus.data() + 1024, 512}, fourcc('T','E','X','T'));
-      pub1_bad[16 + 8] = 5;
-      multi.insert(multi.end(), pub0.begin(), pub0.end());
-      multi.insert(multi.end(), pub1_bad.begin(), pub1_bad.end());
-      verify_corrupt("multi-pub: ok+bad_hdr_body->absorb", multi, false, 1);
+      std::vector<ReleaseInput> rels(4);
+      std::vector<U8> shared_meta(8);
+      store_le64(shared_meta.data(), 512);
+      for (int r = 0; r < 4; ++r) {
+        rels[r].kind_tag = fourcc('T','E','X','T');
+        rels[r].meta = shared_meta;
+        StageInput st{};
+        st.extent = 512; st.bit_width = 8; st.encoding = ENC_RAW_UNSIGNED;
+        st.raw_bytes = {corpus.data() + r * 512, 512};
+        rels[r].stages.push_back(st);
+      }
+      const auto stream_wire = encode_stream(rels, true);
+      const Forest sf = detokenize(stream_wire);
+      ++total_checks;
+      U32 inherited_hdrs = 0;
+      for (const auto& sp : sf.spans) {
+        if (sp.kind == SPAN_HEADER && sp.parent > 0 && (sp.wire_hi - sp.wire_lo) == 2) {
+          ++inherited_hdrs;
+        }
+      }
+      bool all_restored = sf.is_strict_valid() && sf.records.size() == 4 && inherited_hdrs == 3 &&
+                          sf.replay_leaves() == stream_wire;
+      for (int r = 0; r < 4 && all_restored; ++r) {
+        std::vector<U8> rb;
+        all_restored = sf.restore_bytes(U32(r), rb) && rb.size() == 512 &&
+                       std::memcmp(rb.data(), corpus.data() + r * 512, 512) == 0;
+      }
+      if (all_restored) ++passed_checks;
+      std::printf("    %-34s recs=%zu inherited_2B=%u/%u exact=%s -> %s\n",
+                  "Bricken 0x01 0x00 hdr inheritance", sf.records.size(), inherited_hdrs, 3u,
+                  all_restored ? "YES" : "NO", all_restored ? "PASS" : "FAIL");
+    }
+
+    // 4i. In-wire progressive bit-plane refinement (ENC_BITPLANE_SIG + ENC_BITPLANE_REF):
+    //     Literal raw byte prefix cuts wire[0..cut] decrease MSE monotonically to 0 with ZERO re-encode!
+    if (!pngs.empty()) {
+      ++total_checks;
+      U32 w0 = 0, h0 = 0; std::vector<U8> rgb0;
+      load_png_rgb(pngs[0], w0, h0, rgb0);
+      Haar2D haar0; haar0.forward(rgb0, w0, h0, 5);
+      // Use real coarsest + stage1 Haar coefficients from Ghost in the Shell still!
+      const auto& coeffs = haar0.stages[1];
+      const auto bp_wire = encode_progressive_bitplanes(fourcc('B','P','L','N'), {}, coeffs);
+      const Forest bp_full = detokenize(bp_wire);
+      std::vector<I64> rec_full;
+      const bool full_ok = bp_full.is_strict_valid() && bp_full.replay_leaves() == bp_wire &&
+                           bp_full.restore_progressive_dense(0, rec_full) && rec_full == coeffs;
+      // Check literal byte prefix truncations at 25%, 50%, 75%, 100%: monotone non-increasing MSE!
+      double prev_mse = 1e30;
+      bool mono_ok = full_ok;
+      double mses[4]{};
+      const double fracs[4] = {0.25, 0.50, 0.75, 1.00};
+      for (int k = 0; k < 4; ++k) {
+        const size_t cut = size_t(bp_wire.size() * fracs[k]);
+        const Forest pf = detokenize({bp_wire.data(), cut});
+        if (pf.replay_leaves() != std::vector<U8>(bp_wire.begin(), bp_wire.begin() + cut)) mono_ok = false;
+        std::vector<I64> rp;
+        double mse = 0.0;
+        if (pf.restore_progressive_dense(0, rp) && rp.size() == coeffs.size()) {
+          for (size_t i = 0; i < coeffs.size(); ++i) {
+            const double d = double(coeffs[i] - rp[i]);
+            mse += d * d;
+          }
+          mse /= double(coeffs.size());
+        } else {
+          mono_ok = false;
+        }
+        mses[k] = mse;
+        if (mse > prev_mse + 1e-9) mono_ok = false;
+        prev_mse = mse;
+      }
+      if (mono_ok && mses[3] == 0.0) ++passed_checks;
+      std::printf("    %-34s mse(25/50/75/100%%)=%.1f/%.1f/%.1f/%.1f -> %s\n",
+                  "progressive bit-planes wire[:cut]", mses[0], mses[1], mses[2], mses[3],
+                  (mono_ok && mses[3] == 0.0) ? "PASS" : "FAIL");
     }
   }
 

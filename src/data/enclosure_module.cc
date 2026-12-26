@@ -1,4 +1,4 @@
-// Python binding for Register-native Closure Codec Algebra (CCA1).
+// Python binding for Register-native Closure Codec Algebra (CCA2).
 // Wraps only src/data/ccc_algebra.h — zero legacy enclosure/zlib dependencies.
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -90,7 +90,14 @@ PYBIND11_MODULE(_enclosure, m) {
         { Unlock unlock; ok = f.restore_stage_dense(stage_idx, out); }
         if (!ok) throw std::invalid_argument("invalid stage index");
         return out;
-      }, py::arg("stage_idx") = 0);
+      }, py::arg("stage_idx") = 0)
+      .def("restore_progressive_dense", [](const cca::Forest& f, uint32_t record_idx) {
+        std::vector<int64_t> out;
+        bool ok = false;
+        { Unlock unlock; ok = f.restore_progressive_dense(record_idx, out); }
+        if (!ok) throw std::invalid_argument("invalid record index or empty record");
+        return out;
+      }, py::arg("record_idx") = 0);
 
   py::class_<cca::Transducer>(m, "CCATransducer")
       .def(py::init<>())
@@ -149,6 +156,83 @@ PYBIND11_MODULE(_enclosure, m) {
     { Unlock unlock; out = cca::encode_publication(kind_tag, meta, stages); }
     return to_bytes(out);
   }, py::arg("kind_tag"), py::arg("meta"), py::arg("stages"));
+
+  m.def("cca_tokenize_bitplanes", [](uint32_t kind_tag, py::buffer meta_buf,
+                                     py::buffer dense_buf, uint32_t stride, uint8_t min_plane) {
+    auto mb = meta_buf.request();
+    auto db = dense_buf.request();
+    auto meta = view<uint8_t>(mb);
+    auto dense = view<int64_t>(db);
+    std::vector<uint8_t> out;
+    { Unlock unlock; out = cca::encode_progressive_bitplanes(kind_tag, meta, dense, stride, min_plane); }
+    return to_bytes(out);
+  }, py::arg("kind_tag"), py::arg("meta"), py::arg("dense"),
+     py::arg("stride") = 0, py::arg("min_plane") = 0);
+
+  m.def("cca_encode_stream", [](const std::vector<std::tuple<uint32_t, py::bytes, std::vector<py::buffer>>>& rels,
+                                bool progressive_bitplanes, uint8_t min_plane, bool close_stream) {
+    struct Held {
+      uint32_t kind_tag;
+      std::string meta;
+      std::vector<py::buffer_info> infos;
+      std::vector<std::span<const int64_t>> stages;
+    };
+    std::vector<Held> held;
+    held.reserve(rels.size());
+    for (const auto& [ktag, mbytes, sbufs] : rels) {
+      Held h;
+      h.kind_tag = ktag;
+      h.meta = mbytes;
+      h.infos.reserve(sbufs.size());
+      h.stages.reserve(sbufs.size());
+      for (const auto& sb : sbufs) {
+        h.infos.push_back(sb.request());
+        h.stages.push_back(view<int64_t>(h.infos.back()));
+      }
+      held.push_back(std::move(h));
+    }
+    std::vector<uint8_t> wire(cca::kMagic, cca::kMagic + 4);
+    {
+      Unlock unlock;
+      for (size_t i = 0; i < held.size(); ++i) {
+        const bool same = (i > 0 && held[i].kind_tag == held[i - 1].kind_tag &&
+                           held[i].meta == held[i - 1].meta);
+        wire.push_back(cca::kTagRelease);
+        if (same) {
+          wire.push_back(cca::kHdrInherit);
+        } else {
+          wire.push_back(cca::kHdrExplicit);
+          const size_t hpos = wire.size();
+          wire.resize(hpos + 6 + held[i].meta.size());
+          cca::store_le32(wire.data() + hpos, held[i].kind_tag);
+          cca::store_le16(wire.data() + hpos + 4, uint16_t(held[i].meta.size()));
+          if (!held[i].meta.empty()) {
+            std::memcpy(wire.data() + hpos + 6, held[i].meta.data(), held[i].meta.size());
+          }
+        }
+        uint16_t sc = 0;
+        for (size_t s = 0; s < held[i].stages.size(); ++s) {
+          if (progressive_bitplanes) {
+            const uint16_t par = sc ? uint16_t(sc - 1) : cca::kRootParent;
+            cca::append_progressive_bitplane_stages(wire, held[i].stages[s], uint32_t(s), min_plane, par, &sc);
+          } else {
+            cca::StageInput st{};
+            st.extent = held[i].stages[s].size();
+            st.encoding = cca::ENC_ZIGZAG_NZ;
+            st.parent = sc ? uint16_t(sc - 1) : cca::kRootParent;
+            st.stride = uint32_t(s);
+            st.dense_i64 = held[i].stages[s];
+            cca::append_stage_wire(st, wire);
+            ++sc;
+          }
+        }
+        wire.push_back(cca::kTagClose);
+      }
+      if (close_stream) wire.push_back(cca::kTagClose);
+    }
+    return to_bytes(wire);
+  }, py::arg("releases"), py::arg("progressive_bitplanes") = false,
+     py::arg("min_plane") = 0, py::arg("close_stream") = true);
 
   m.def("cca_tokenize_spans", [](py::buffer data_buf,
                                  const std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>>& spans_list,
