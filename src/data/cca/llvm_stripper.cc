@@ -309,6 +309,7 @@ std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> strip_llvm_bc_by
   if (!magic || *magic != 0xdec04342) throw std::runtime_error("expected LLVM bitcode");
 
   struct Blk { unsigned id; uint16_t par; uint64_t end; };
+  std::optional<BitstreamBlockInfo> info;
   std::vector<Blk> stk{{0, 0, blen}};
   size_t first = base + 4;
   out.emplace_back(0, first, kRootParent, fnv_tag4("BC_HDR"));
@@ -339,7 +340,8 @@ std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> strip_llvm_bc_by
       if (entry->ID == bitc::BLOCKINFO_BLOCK_ID) {
         auto bi = cursor.ReadBlockInfoBlock();
         if (!bi || !*bi) throw std::runtime_error("bad BLOCKINFO");
-        cursor.setBlockInfo(&**bi);
+        info = std::move(*bi);
+        cursor.setBlockInfo(&*info);
         emit(base + cursor.getCurrentByteNo(), par, fnv_tag4("BLKINFO"));
       } else {
         unsigned words = 0;

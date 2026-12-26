@@ -134,8 +134,8 @@ def main() -> None:
         drv_bc = Path(td) / "stb_driver.bc"
         drv_c.write_text(_STB_DRIVER_C, encoding="utf-8")
         subprocess.run([
-            str(CLANG21), "-O1", "-emit-llvm", "-c", f"-I{args.stb_dir}",
-            str(drv_c), "-o", str(drv_bc),
+            str(CLANG21), "-O0", "-Xclang", "-disable-O0-optnone", "-emit-llvm", "-c",
+            f"-I{args.stb_dir}", str(drv_c), "-o", str(drv_bc),
         ], check=True)
         bc_bytes = drv_bc.read_bytes()
 
