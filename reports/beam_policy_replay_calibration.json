@@ -1,0 +1,119 @@
+{
+  "all_passed": true,
+  "accelerator": {
+    "backend": "torch",
+    "device": "mps"
+  },
+  "binary_3_4_anchor": {
+    "exact_mi_ref_bits": 0.18872187554086717,
+    "analytic_mi_bits": 0.18872187554086706,
+    "mc_mi_bits": 0.18866048008203506,
+    "exact_dbeta_ref_bits": 0.32648611506945,
+    "analytic_dbeta_bits": 0.32648611506945,
+    "finite_diff_dbeta_bits": 0.3264861150875653,
+    "mc_dbeta_bits": 0.3265121728181839,
+    "d_alpha_bits": [
+      0.0,
+      0.0
+    ],
+    "stopgrad_autodiff_max_err": 2.7755575615628914e-17,
+    "sequence_mixture_2step_bits": 1.0,
+    "naive_per_token_mixture_2step_bits": 2.0,
+    "mc_samples": 524288,
+    "passed": true
+  },
+  "xor_port_relabeling_control": {
+    "physical_mi_bits": 0.0,
+    "raw_local_id_mi_bits": 1.0,
+    "passed": true
+  },
+  "q28_frozen_policy_replay": {
+    "label": "q28_frozen_replay_and_6x_alias_inversion",
+    "max_ratio_err": 0.0,
+    "mean_ratio": 1.0,
+    "canonical_max_err": 0.0,
+    "alias_max_err": 0.0,
+    "seam_straddle_count": 0,
+    "inversion_true_ratio": 2.0,
+    "inversion_retok_ratio": 0.33333333333333337,
+    "inversion_factor": 5.999999999999999,
+    "passed": true
+  },
+  "q19_flop_ledger": {
+    "rlaif_1x8": {
+      "label": "rlaif_1x8_shared_prompt",
+      "num_sequences": 8,
+      "total_positions": 4480,
+      "total_prefill_positions": 4096,
+      "total_decision_positions": 384,
+      "scored_logit_rows": 384,
+      "mean_seq_len": 4144.0,
+      "var_seq_len": 0.0,
+      "sum_attention_pairs": 9972928,
+      "linear_flops": 2240000000000,
+      "attention_flops": 980378714112,
+      "head_flops": 805306368,
+      "total_fwd_flops": 3221184020480,
+      "cross_beam_evals": 8,
+      "prefill_branch_delta": 0
+    },
+    "beam_4x2": {
+      "label": "beam_4x2_shared_3072_trunk",
+      "num_sequences": 8,
+      "total_positions": 7552,
+      "total_prefill_positions": 7168,
+      "total_decision_positions": 384,
+      "scored_logit_rows": 384,
+      "mean_seq_len": 4144.0,
+      "var_seq_len": 0.0,
+      "sum_attention_pairs": 20984512,
+      "linear_flops": 3776000000000,
+      "attention_flops": 2062861467648,
+      "head_flops": 805306368,
+      "total_fwd_flops": 5839666774016,
+      "cross_beam_evals": 32,
+      "prefill_branch_delta": 3072
+    },
+    "control_4x2": {
+      "label": "rlaif_4x2_matched_trunk_control",
+      "num_sequences": 8,
+      "total_positions": 7552,
+      "total_prefill_positions": 7168,
+      "total_decision_positions": 384,
+      "scored_logit_rows": 384,
+      "mean_seq_len": 4144.0,
+      "var_seq_len": 0.0,
+      "sum_attention_pairs": 20984512,
+      "linear_flops": 3776000000000,
+      "attention_flops": 2062861467648,
+      "head_flops": 805306368,
+      "total_fwd_flops": 5839666774016,
+      "cross_beam_evals": 8,
+      "prefill_branch_delta": 0
+    },
+    "prefill_branch_delta_4x2_vs_1x8": 3072,
+    "matched_trunk_rel_flop_diff": 0.0,
+    "quadratic_variance_attn_delta": 1048576,
+    "passed": true
+  },
+  "stratified_rloo_and_dissociation": {
+    "rloo_weight_sums": [
+      0.25,
+      0.75
+    ],
+    "rloo_baselines_exact": true,
+    "copier": {
+      "mi_bits": 1.0,
+      "error_rate": 0.0
+    },
+    "coin": {
+      "mi_bits": 0.0,
+      "error_rate": 0.5
+    },
+    "swap": {
+      "mi_bits": 1.0,
+      "error_rate": 1.0
+    },
+    "passed": true
+  }
+}
