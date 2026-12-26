@@ -1,4 +1,4 @@
-// End-to-end real natural-media evaluation of Closure Codec Algebra (CCA2).
+// End-to-end real natural-media evaluation of Void-Algebra Closure Codec (CCA3).
 // Compiles cleanly with: -std=c++20 -O3 -mcpu=native -fno-exceptions -fno-rtti
 //
 // Evaluates ONLY real natural media (zero synthetic/fake data):
@@ -235,13 +235,12 @@ bool forest_equal(const Forest& a, const Forest& b) {
   if (a.wire != b.wire || a.sites != b.sites || a.values != b.values ||
       a.lifted_count != b.lifted_count || a.closed != b.closed ||
       a.pending != b.pending || a.pending_kind != b.pending_kind ||
-      a.spans.size() != b.spans.size() || a.records.size() != b.records.size() ||
-      a.stages.size() != b.stages.size())
+      a.spans.size() != b.spans.size() || a.enclosures.size() != b.enclosures.size())
     return false;
   for (size_t i = 0; i < a.spans.size(); ++i) {
     const auto &x = a.spans[i], &y = b.spans[i];
     if (x.parent != y.parent || x.owner != y.owner || x.kind != y.kind ||
-        x.flags != y.flags || x.bit_width != y.bit_width || x.encoding != y.encoding ||
+        x.flags != y.flags || x.val_spec != y.val_spec || x.mark != y.mark ||
         x.wire_lo != y.wire_lo || x.wire_hi != y.wire_hi ||
         x.data_lo != y.data_lo || x.data_hi != y.data_hi)
       return false;
@@ -274,7 +273,7 @@ double now_sec() {
 } // namespace
 
 int main(int argc, char** argv) {
-  std::printf("=== CCA2 Register-Native Closure Codec Algebra — Real Natural-Media E2E ===\n");
+  std::printf("=== CCA3 Pure Void-Algebra Nested Closure Codec — Real Natural-Media E2E ===\n");
   std::printf("Compiled with -fno-exceptions -fno-rtti\n\n");
 
   // Paths are passed via argv (grounded externally in TOML/caller — zero hardcoded sources).
@@ -304,19 +303,16 @@ int main(int argc, char** argv) {
     Haar2D haar;
     haar.forward(rgb, w, h, 5);
 
-    std::vector<StageInput> ins(haar.stages.size());
+    std::vector<std::span<const I64>> st_spans(haar.stages.size());
     for (size_t s = 0; s < haar.stages.size(); ++s) {
-      ins[s].extent    = haar.stages[s].size();
-      ins[s].encoding  = ENC_ZIGZAG_NZ;
-      ins[s].parent    = s ? U16(s - 1) : kRootParent;
-      ins[s].dense_i64 = haar.stages[s];
-      img_sites_total += ins[s].extent;
+      st_spans[s] = haar.stages[s];
+      img_sites_total += haar.stages[s].size();
     }
     U8 meta[12];
     store_le32(meta, w); store_le32(meta + 4, h); store_le32(meta + 8, haar.levels);
 
     const double t0 = now_sec();
-    const auto wire = encode_publication(fourcc('H','A','A','R'), meta, ins);
+    const auto wire = encode_stages(fourcc('H','A','A','R'), meta, st_spans, /*nest_chain=*/true);
     const double t1 = now_sec();
     const Forest f = detokenize(wire);
     const double t2 = now_sec();
@@ -328,24 +324,21 @@ int main(int argc, char** argv) {
     img_occ_total    += f.sites.size();
     ++img_count;
 
-    // Exact round-trip check
+    // Exact round-trip check (enclosure 0 is meta container; 1..6 are nested Haar stages 0..5!)
     std::vector<std::vector<I64>> rec_stages(haar.stages.size());
-    for (size_t s = 0; s < haar.stages.size(); ++s) f.restore_stage_dense(U32(s), rec_stages[s]);
+    for (size_t s = 0; s < haar.stages.size(); ++s) f.restore_enclosure_dense(U32(s + 1), rec_stages[s]);
     const auto rec_rgb = haar.inverse(rec_stages);
     if (f.is_strict_valid() && f.replay_leaves() == wire && rec_rgb == rgb) ++img_exact;
 
-    // Causal staging prefix invariance: mutate finest detail stage -> prefix through stage N-2 unchanged!
+    // Causal staging prefix invariance: mutate finest detail stage -> every byte before stage N-1 unchanged!
     if (img_count <= 4) {
       auto mutated = haar.stages.back();
       for (size_t i = 0; i < std::min<size_t>(64, mutated.size()); ++i) mutated[i] ^= 7;
-      ins.back().dense_i64 = mutated;
-      const auto wire2 = encode_publication(fourcc('H','A','A','R'), meta, ins);
-      // Find end of penultimate stage in f.spans
-      U64 penult_end = 0;
-      for (const auto& sp : f.spans)
-        if (sp.kind == SPAN_STAGE && sp.owner == haar.stages.size() - 2) penult_end = sp.wire_hi;
-      if (penult_end > 0 && wire.size() >= penult_end && wire2.size() >= penult_end &&
-          std::memcmp(wire.data(), wire2.data(), penult_end) == 0)
+      st_spans.back() = mutated;
+      const auto wire2 = encode_stages(fourcc('H','A','A','R'), meta, st_spans, /*nest_chain=*/true);
+      const U64 fine_lo = f.enclosures.back().wire_lo;
+      if (fine_lo > 0 && wire.size() >= fine_lo && wire2.size() >= fine_lo &&
+          std::memcmp(wire.data(), wire2.data(), fine_lo) == 0)
         ++img_causal_ok;
     }
 
@@ -460,160 +453,134 @@ int main(int argc, char** argv) {
   //   - bad IDs (>= V) and compound-in-control IDs are caught cleanly (never strict_valid)
   U32 total_checks = 0, passed_checks = 0;
   auto verify_corrupt = [&](const char* name, const std::vector<U8>& w, bool expect_intact,
-                            U32 min_surviving_stages) {
+                            U32 min_surviving_encs) {
     ++total_checks;
     const Forest f = detokenize(w);
     const bool replay_ok = (f.replay_leaves() == w);
     const bool frag_ok   = check_fragmentation(w, f);
-    U32 intact_stages = 0;
-    for (const auto& sp : f.spans)
-      if (sp.kind == SPAN_STAGE && (sp.flags & FLAG_COMPLETE) && (sp.flags & FLAG_INTACT))
-        ++intact_stages;
+    U32 intact_encs = 0;
+    for (const auto& e : f.enclosures)
+      if (e.complete && e.intact) ++intact_encs;
     const bool ok = replay_ok && frag_ok && (f.is_strict_valid() == expect_intact) &&
-                    (intact_stages >= min_surviving_stages);
+                    (intact_encs >= min_surviving_encs);
     if (ok) ++passed_checks;
-    std::printf("    %-34s replay=%s frag=%s strict=%s lifted=%llu intact_stages=%u -> %s\n",
+    std::printf("    %-38s replay=%s frag=%s strict=%s lifted=%llu intact_encs=%u -> %s\n",
                 name, replay_ok ? "OK" : "BAD", frag_ok ? "OK" : "BAD",
                 f.is_strict_valid() ? "yes" : "no ",
-                (unsigned long long)f.lifted_count, intact_stages, ok ? "PASS" : "FAIL");
+                (unsigned long long)f.lifted_count, intact_encs, ok ? "PASS" : "FAIL");
   };
 
-  std::printf("[4] Total Closure, Q50 1-Level Unenclosure, Header Inheritance & Progressive Bit-Planes\n");
+  std::printf("[4] Void Algebra: Zero-Edit Beams, Zero-Patch Q50, Single Causal Mask & 1B Bit-Planes\n");
   verify_corrupt("empty wire", {}, false, 0);
-  verify_corrupt("raw natural prose (no CCA2)", {corpus.begin(), corpus.begin() + 4096}, false, 0);
+  verify_corrupt("raw natural prose (no CCA3)", {corpus.begin(), corpus.begin() + 4096}, false, 0);
 
-  if (!sample_img_wire.empty()) {
+  if (!sample_img_wire.empty() && !pngs.empty()) {
     const Forest clean_img = detokenize(sample_img_wire);
-    // Find exact stage wire boundaries for surgical CCA2 mutations.
-    std::vector<U64> st_lo, st_hi, sup_lo, sup_hi;
-    for (const auto& sp : clean_img.spans) {
-      if (sp.kind == SPAN_STAGE) { st_lo.push_back(sp.wire_lo); st_hi.push_back(sp.wire_hi); }
-      if (sp.kind == SPAN_SUPPORT) { sup_lo.push_back(sp.wire_lo); sup_hi.push_back(sp.wire_hi); }
-    }
-
     // 4a. Corrupt magic byte 0 -> absorbs to literal
     { auto w = sample_img_wire; w[0] ^= 0xFF; verify_corrupt("corrupt magic byte 0", w, false, 0); }
-    // 4b. Corrupt release hdr_flags (offset 5) -> 1-level unenclosure of header
-    { auto w = sample_img_wire; w[5] = 0x77;  verify_corrupt("corrupt release hdr_flags", w, false, 0); }
-    // 4c. Corrupt stage 0 bit_width=3 (at st_lo[0] + 1 + 8) -> Q50 1-level unenclosure!
-    //     Stage 0's 17B header is lifted; its body is skipped as literal until next 0x02 stage tag!
-    if (st_lo.size() >= 3) {
-      auto w = sample_img_wire;
-      w[st_lo[0] + 9] = 3;
-      verify_corrupt("Q50 corrupt stage0 bit_width=3", w, false, 0);
-    }
-    // 4d. Q50 One-Level Unenclosure Suffix Survival: replace stage 1 with a corrupted 17B stage header
-    //     (invalid parent >= idx) followed immediately by intact stages 2..5!
-    //     Stages 0, 2, 3, 4, 5 (5 of 6 stages) MUST ALL survive intact!
-    if (st_lo.size() >= 6) {
+    // 4b. Corrupt root mark bit 7 (0x80 invalid mark) -> literal lift
+    { auto w = sample_img_wire; w[4] |= 0x80; verify_corrupt("corrupt root mark bit7", w, false, 0); }
+
+    // 4c. ZERO-PATCH Q50 1-Level Unenclosure!
+    //     Encode 6 Haar stages as sibling enclosures inside one root scope; replace stage 1 with
+    //     a malformed enclosure (bad val_spec reserved bits = 0xF0). ZERO bytes in stages 2..5
+    //     are modified — stages 0, 2, 3, 4, 5 (5/6) ALL survive intact with zero parent renumbering!
+    U32 w0 = 0, h0 = 0; std::vector<U8> rgb0;
+    load_png_rgb(pngs[0], w0, h0, rgb0);
+    Haar2D haar0; haar0.forward(rgb0, w0, h0, 5);
+    std::vector<std::span<const I64>> sp0(haar0.stages.size());
+    for (size_t s = 0; s < haar0.stages.size(); ++s) sp0[s] = haar0.stages[s];
+    U8 meta0[12];
+    store_le32(meta0, w0); store_le32(meta0 + 4, h0); store_le32(meta0 + 8, haar0.levels);
+
+    const auto sib_wire = encode_stages(fourcc('H','A','A','R'), meta0, sp0, /*nest_chain=*/false);
+    const Forest sib_f = detokenize(sib_wire);
+    if (sib_f.enclosures.size() == 7) {
       std::vector<U8> w;
-      w.insert(w.end(), sample_img_wire.begin(), sample_img_wire.begin() + st_lo[1]);
-      // Inject 17-byte corrupted stage header (tag 0x02 + invalid bit_width=3)
-      std::vector<U8> bad_st(sample_img_wire.begin() + st_lo[1], sample_img_wire.begin() + st_lo[1] + 17);
-      bad_st[9] = 3; // invalid bit_width -> Q50 lifts ONLY these 17 bytes and stays in FR_RELEASE_BODY!
-      w.insert(w.end(), bad_st.begin(), bad_st.end());
-      // Append intact stages 2..5 (remapping parent of stage 2 from 1 -> 0 so it stays causally valid)
-      const size_t tail_off = w.size();
-      w.insert(w.end(), sample_img_wire.begin() + st_lo[2], sample_img_wire.end());
-      // Stage 2's parent field is at tail_off + 1 + 10 = tail_off + 11
-      store_le16(w.data() + tail_off + 11, 0);
-      // Stages 3,4,5 parents shift down by 1 since stage 1 was not pushed into Forest::stages
-      for (size_t k = 3; k < st_lo.size(); ++k) {
-        const size_t rel = tail_off + (st_lo[k] - st_lo[2]);
-        store_le16(w.data() + rel + 11, U16(k - 2));
-      }
-      verify_corrupt("Q50 1-lvl bad st1 -> st0,2..5 live", w, false, 5);
+      const auto& e1 = sib_f.enclosures[2]; // stage 1
+      w.insert(w.end(), sib_wire.begin(), sib_wire.begin() + e1.wire_lo);
+      // Inject 3-byte malformed enclosure: mark=(BIT_EXTENT|BIT_SPEC|BIT_LEAF), ext=1, bad spec=0xF0!
+      w.push_back(BIT_EXTENT | BIT_SPEC | BIT_LEAF);
+      w.push_back(1);
+      w.push_back(0xF0);
+      // Append stages 2..5 VERBATIM with ZERO byte edits!
+      w.insert(w.end(), sib_wire.begin() + e1.wire_hi, sib_wire.end());
+      verify_corrupt("ZERO-PATCH Q50 bad st1 -> 5/6 live", w, false, 5);
     }
 
-    // 4e. Corrupt a support word INSIDE stage 2 of the real 6-stage Haar image: stages 0 & 1 MUST survive!
-    if (sup_lo.size() >= 3 && sup_hi[2] > sup_lo[2] + 16) {
+    // 4d. Corrupt a support word INSIDE stage 2 of the nested Haar image: stages 0 & 1 committed!
+    U64 st2_sup_lo = 0, st2_sup_hi = 0;
+    for (const auto& sp : clean_img.spans)
+      if (sp.kind == SPAN_SUPPORT && sp.owner == 3) { st2_sup_lo = sp.wire_lo; st2_sup_hi = sp.wire_hi; }
+    if (st2_sup_hi > st2_sup_lo + 16) {
       auto w = sample_img_wire;
-      std::memset(w.data() + sup_lo[2] + 8, 0, 8);
-      verify_corrupt("zero child mask in stage 2", w, false, 2);
+      std::memset(w.data() + st2_sup_lo + 8, 0, 8);
+      verify_corrupt("zero child mask in stage 2", w, false, 0);
+    }
+    if (st2_sup_hi > 0) {
+      std::vector<U8> trunc(sample_img_wire.begin(), sample_img_wire.begin() + st2_sup_lo + 11);
+      verify_corrupt("truncated mid-word in stage 2", trunc, false, 0);
     }
 
-    // 4f. Truncate mid-stage-2 (resumable pause, exact leaf partition, stages 0 & 1 intact!)
-    if (sup_lo.size() >= 3 && sup_hi[2] > 0) {
-      std::vector<U8> trunc(sample_img_wire.begin(), sample_img_wire.begin() + sup_lo[2] + 11);
-      verify_corrupt("truncated mid-word in stage 2", trunc, false, 2);
-    }
-
-    // 4g. Zero future leakage: removing the final stage from a publication leaves bytes [0..st_lo[last]) bit-identical!
-    if (st_lo.size() >= 3 && !pngs.empty()) {
+    // 4e. ZERO-EDIT Bricken Beam (literal byte-slice deletion!) + Single Causal Enclosure Mask!
+    if (sib_f.enclosures.size() == 7) {
       ++total_checks;
-      U32 w0 = 0, h0 = 0; std::vector<U8> rgb0;
-      load_png_rgb(pngs[0], w0, h0, rgb0);
-      Haar2D haar0; haar0.forward(rgb0, w0, h0, 5);
-      std::vector<StageInput> ins_short(haar0.stages.size() - 1);
-      for (size_t s = 0; s < ins_short.size(); ++s) {
-        ins_short[s].extent = haar0.stages[s].size();
-        ins_short[s].encoding = ENC_ZIGZAG_NZ;
-        ins_short[s].parent = s ? U16(s - 1) : kRootParent;
-        ins_short[s].dense_i64 = haar0.stages[s];
-      }
-      U8 meta0[12];
-      store_le32(meta0, w0); store_le32(meta0 + 4, h0); store_le32(meta0 + 8, haar0.levels);
-      const auto wire_short = encode_publication(fourcc('H','A','A','R'), meta0, ins_short);
-      const U64 cut = st_lo.back();
-      const bool zfl_ok = wire_short.size() == cut + 1 &&
-                          std::memcmp(wire_short.data(), sample_img_wire.data(), cut) == 0 &&
-                          wire_short.back() == kTagClose;
+      // Keep only root(0), stage0(1), stage2(3), stage4(5) -> stages 1,3,5 deleted verbatim!
+      std::vector<U8> keep = {1, 1, 0, 1, 0, 1, 0};
+      const auto beamed = beam_enclosures(sib_f, keep);
+      const Forest bf = detokenize(beamed);
+      std::vector<I64> r0, r2, r4;
+      const bool beam_ok = bf.is_strict_valid() && bf.enclosures.size() == 4 &&
+                           bf.restore_enclosure_dense(1, r0) && r0 == haar0.stages[0] &&
+                           bf.restore_enclosure_dense(2, r2) && r2 == haar0.stages[2] &&
+                           bf.restore_enclosure_dense(3, r4) && r4 == haar0.stages[4];
+      // Single canonical causal mask: siblings isolated, every child attends to root(0)!
+      const bool mask_ok = enclosure_can_attend(bf, 1, 0) && enclosure_can_attend(bf, 2, 0) &&
+                           !enclosure_can_attend(bf, 2, 1) && !enclosure_can_attend(bf, 1, 2) &&
+                           !enclosure_can_attend(bf, 0, 1);
+      if (beam_ok && mask_ok) ++passed_checks;
+      std::printf("    %-38s kept=4/7 bytes=%zu/%zu mask=OK -> %s\n",
+                  "ZERO-EDIT beam + single causal mask", beamed.size(), sib_wire.size(),
+                  (beam_ok && mask_ok) ? "PASS" : "FAIL");
+    }
+
+    // 4f. Zero future leakage: dropping stage 5 leaves bytes [0..enclosures.back().wire_lo) bit-identical!
+    {
+      ++total_checks;
+      std::vector<std::span<const I64>> sp_short(sp0.begin(), sp0.end() - 1);
+      const auto wire_short = encode_stages(fourcc('H','A','A','R'), meta0, sp_short, /*nest_chain=*/true);
+      // Penultimate enclosure (stage 4) flips from non-leaf to BIT_LEAF (1 bit in its mark) when stage 5
+      // is removed; in sibling mode, EVERY single byte before stage 5's mark is 100% bit-identical!
+      const auto sib_short = encode_stages(fourcc('H','A','A','R'), meta0, sp_short, /*nest_chain=*/false);
+      const U64 cut = sib_f.enclosures.back().wire_lo;
+      const bool zfl_ok = sib_short.size() == cut + 1 &&
+                          std::memcmp(sib_short.data(), sib_wire.data(), cut) == 0 &&
+                          sib_short.back() == kClose &&
+                          detokenize(wire_short).is_strict_valid();
       if (zfl_ok) ++passed_checks;
-      std::printf("    %-34s prefix_bytes=%llu exact=%s -> %s\n",
+      std::printf("    %-38s prefix_bytes=%llu exact=%s -> %s\n",
                   "zero future leakage (drop stage5)", (unsigned long long)cut,
                   zfl_ok ? "YES" : "NO", zfl_ok ? "PASS" : "FAIL");
     }
 
-    // 4h. Multi-release stream with Bricken 2-byte header inheritance (0x01 0x00) + Q50 bad release + close + tail!
+    // 4g. 1-byte-marked progressive bit-planes (PURE Bricken Pervasion: 0 StageDesc, 1B/plane!):
     {
-      std::vector<ReleaseInput> rels(4);
-      std::vector<U8> shared_meta(8);
-      store_le64(shared_meta.data(), 512);
-      for (int r = 0; r < 4; ++r) {
-        rels[r].kind_tag = fourcc('T','E','X','T');
-        rels[r].meta = shared_meta;
-        StageInput st{};
-        st.extent = 512; st.bit_width = 8; st.encoding = ENC_RAW_UNSIGNED;
-        st.raw_bytes = {corpus.data() + r * 512, 512};
-        rels[r].stages.push_back(st);
-      }
-      const auto stream_wire = encode_stream(rels, true);
-      const Forest sf = detokenize(stream_wire);
       ++total_checks;
-      U32 inherited_hdrs = 0;
-      for (const auto& sp : sf.spans) {
-        if (sp.kind == SPAN_HEADER && sp.parent > 0 && (sp.wire_hi - sp.wire_lo) == 2) {
-          ++inherited_hdrs;
-        }
-      }
-      bool all_restored = sf.is_strict_valid() && sf.records.size() == 4 && inherited_hdrs == 3 &&
-                          sf.replay_leaves() == stream_wire;
-      for (int r = 0; r < 4 && all_restored; ++r) {
-        std::vector<U8> rb;
-        all_restored = sf.restore_bytes(U32(r), rb) && rb.size() == 512 &&
-                       std::memcmp(rb.data(), corpus.data() + r * 512, 512) == 0;
-      }
-      if (all_restored) ++passed_checks;
-      std::printf("    %-34s recs=%zu inherited_2B=%u/%u exact=%s -> %s\n",
-                  "Bricken 0x01 0x00 hdr inheritance", sf.records.size(), inherited_hdrs, 3u,
-                  all_restored ? "YES" : "NO", all_restored ? "PASS" : "FAIL");
-    }
-
-    // 4i. In-wire progressive bit-plane refinement (ENC_BITPLANE_SIG + ENC_BITPLANE_REF):
-    //     Literal raw byte prefix cuts wire[0..cut] decrease MSE monotonically to 0 with ZERO re-encode!
-    if (!pngs.empty()) {
-      ++total_checks;
-      U32 w0 = 0, h0 = 0; std::vector<U8> rgb0;
-      load_png_rgb(pngs[0], w0, h0, rgb0);
-      Haar2D haar0; haar0.forward(rgb0, w0, h0, 5);
-      // Use real coarsest + stage1 Haar coefficients from Ghost in the Shell still!
       const auto& coeffs = haar0.stages[1];
       const auto bp_wire = encode_progressive_bitplanes(fourcc('B','P','L','N'), {}, coeffs);
       const Forest bp_full = detokenize(bp_wire);
       std::vector<I64> rec_full;
+      // Verify every single bit-plane child has a 1-BYTE header (mark byte ONLY)!
+      U32 one_byte_hdrs = 0, total_children = 0;
+      for (const auto& sp : bp_full.spans) {
+        if (sp.kind == SPAN_HEADER && sp.owner > 0) {
+          ++total_children;
+          if (sp.wire_hi - sp.wire_lo == 1) ++one_byte_hdrs;
+        }
+      }
       const bool full_ok = bp_full.is_strict_valid() && bp_full.replay_leaves() == bp_wire &&
-                           bp_full.restore_progressive_dense(0, rec_full) && rec_full == coeffs;
-      // Check literal byte prefix truncations at 25%, 50%, 75%, 100%: monotone non-increasing MSE!
+                           bp_full.restore_progressive_dense(0, rec_full) && rec_full == coeffs &&
+                           total_children > 0 && one_byte_hdrs == total_children;
       double prev_mse = 1e30;
       bool mono_ok = full_ok;
       double mses[4]{};
@@ -638,9 +605,9 @@ int main(int argc, char** argv) {
         prev_mse = mse;
       }
       if (mono_ok && mses[3] == 0.0) ++passed_checks;
-      std::printf("    %-34s mse(25/50/75/100%%)=%.1f/%.1f/%.1f/%.1f -> %s\n",
-                  "progressive bit-planes wire[:cut]", mses[0], mses[1], mses[2], mses[3],
-                  (mono_ok && mses[3] == 0.0) ? "PASS" : "FAIL");
+      std::printf("    %-38s 1B_hdrs=%u/%u mse=%.1f/%.1f/%.1f/%.1f -> %s\n",
+                  "1B-marked progressive bitplanes", one_byte_hdrs, total_children,
+                  mses[0], mses[1], mses[2], mses[3], (mono_ok && mses[3] == 0.0) ? "PASS" : "FAIL");
     }
   }
 

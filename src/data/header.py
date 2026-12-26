@@ -1,7 +1,7 @@
-"""Single public surface for CCA2 byte/closure tokenization and continuous models.
+"""Single public surface for CCA3 void-algebra tokenization and continuous models.
 
 Byte and closure tokenization uses the Python standard library and the native
-CCA2 core (`_enclosure`) alone. Continuous neural basis exports are loaded
+CCA3 core (`_enclosure`) alone. Continuous neural basis exports are loaded
 lazily from `_basis_header` only when requested.
 """
 from __future__ import annotations
@@ -16,7 +16,6 @@ _PUBLIC_CCA = (
     "tokenize_spans",
     "detokenize",
     "beam",
-    "beam_sites",
     "close_ancestors",
     "transducer",
     "vocab",
@@ -38,27 +37,29 @@ def _native():
 
 
 def tokenize(data, kind_tag=0x45545942):
-    """Encode raw bytes via the CCA2 64-ary bit-vector pyramid algebra."""
+    """Encode raw bytes via CCA3 void-algebra 64-ary bit-vector pyramid."""
     return _native().cca_tokenize_bytes(data, kind_tag)
 
 
-def tokenize_stages(kind_tag, meta, stages):
-    """Encode causal int64 stages via the CCA2 bit-vector pyramid and zigzag packing."""
-    return _native().cca_tokenize_stages(kind_tag, meta, stages)
+def tokenize_stages(kind_tag, meta, stages, nest_chain=True):
+    """Encode causal int64 stages as nested CCA3 void-algebra enclosures."""
+    return _native().cca_tokenize_stages(kind_tag, meta, stages, bool(nest_chain))
 
 
-def tokenize_bitplanes(kind_tag, meta, dense, stride=0, min_plane=0):
-    """Encode dense int64 coefficients into in-wire MSB-first progressive CCA2 bit-planes."""
-    return _native().cca_tokenize_bitplanes(kind_tag, meta, dense, int(stride), int(min_plane))
+def tokenize_bitplanes(kind_tag, meta, dense, min_plane=0):
+    """Encode dense int64 coefficients into 1-byte-marked progressive CCA3 bit-planes."""
+    return _native().cca_tokenize_bitplanes(kind_tag, meta, dense, int(min_plane))
 
 
-def encode_stream(releases, progressive_bitplanes=False, min_plane=0, close_stream=True):
-    """Encode multi-release streaming CCA2 wire with 2-byte 0x01 0x00 header inheritance."""
-    return _native().cca_encode_stream(releases, bool(progressive_bitplanes), int(min_plane), bool(close_stream))
+def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, min_plane=0, close_stream=True):
+    """Encode multi-arrival nested CCA3 stream with 0-byte pervasion of shared metadata."""
+    return _native().cca_encode_stream(
+        kind_tag, shared_meta, arrivals, bool(progressive_bitplanes), int(min_plane), bool(close_stream)
+    )
 
 
 def tokenize_spans(data, spans, kind_tag=0x4E415053):
-    """Encode byte spans [(lo, hi, parent, tag), ...] into a CCA2 publication."""
+    """Encode byte spans [(lo, hi, parent, tag), ...] into a true nested CCA3 enclosure tree."""
     return _native().cca_tokenize_spans(data, spans, kind_tag)
 
 
@@ -67,27 +68,18 @@ def detokenize(wire):
     return _native().cca_detokenize(wire)
 
 
-def close_ancestors(forest, keep_mask, record_idx=0):
-    """Compute downward ancestor closure C = down(keep_mask) over a record's stage DAG."""
-    return _native().cca_close_ancestors(forest, record_idx, [int(bool(x)) for x in keep_mask])
+def close_ancestors(forest, keep_mask):
+    """Compute downward ancestor closure C = down(keep_mask) over Forest::enclosures."""
+    return _native().cca_close_ancestors(forest, [int(bool(x)) for x in keep_mask])
 
 
-def beam(forest, keep_mask, drop_pruned=True, ext_shift_r=64, record_idx=0):
-    """Bricken beam: zero-tree-prune unrequested subtrees directly on a CCA1 Forest."""
-    return _native().cca_beam_stages(
-        forest, [int(bool(x)) for x in keep_mask], bool(drop_pruned), int(ext_shift_r), int(record_idx)
-    )
-
-
-def beam_sites(forest, stage_modes, keep_sites, ext_shift_r=64, record_idx=0):
-    """Coordinate-level Bricken beam with exact ROI retention and exterior deadzone shift r."""
-    return _native().cca_beam_sites(
-        forest, [int(m) for m in stage_modes], keep_sites, int(ext_shift_r), int(record_idx)
-    )
+def beam(forest, keep_mask):
+    """Zero-edit Bricken beam: prune unkept subtrees by contiguous byte-slice deletion."""
+    return _native().cca_beam(forest, [int(bool(x)) for x in keep_mask])
 
 
 def transducer():
-    """Incremental streaming CCA1 POD pushdown transducer."""
+    """Incremental streaming CCA3 POD pushdown transducer."""
     return _native().CCATransducer()
 
 

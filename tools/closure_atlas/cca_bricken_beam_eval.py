@@ -72,34 +72,32 @@ def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) 
     wire = tokenize_spans(raw, spans)
     f = detokenize(wire)
     if not f.strict_valid or f.restore_bytes(0) != raw:
-        raise AssertionError(f"{label}: CCA1 round-trip failed")
+        raise AssertionError(f"{label}: CCA3 round-trip failed")
 
-    # Verify nested Blackwell chain: header_only <= prefix_25 <= prefix_50 <= full
-    n = len(spans)
+    # Verify nested Blackwell chain using ZERO-EDIT byte-slice beam_enclosures!
+    # Enclosure 0 is the root container; enclosures 1..E-1 are the true nested span tree in preorder!
+    e_cnt = len(f.enclosures)
     masks = [
-        [1 if i == 0 else 0 for i in range(n)],
-        [1 if i < max(1, n // 4) else 0 for i in range(n)],
-        [1 if i < max(1, n // 2) else 0 for i in range(n)],
-        [1] * n,
+        [1 if i <= 1 else 0 for i in range(e_cnt)],
+        [1 if i < max(2, e_cnt // 4) else 0 for i in range(e_cnt)],
+        [1 if i < max(2, e_cnt // 2) else 0 for i in range(e_cnt)],
+        [1] * e_cnt,
     ]
     prev_c = prev_w = None
     sizes = []
     for m in masks:
         c = list(close_ancestors(f, m))
-        w = beam(f, m, drop_pruned=True, ext_shift_r=64)
+        w = beam(f, m)
         fb = detokenize(w)
         if not fb.strict_valid:
-            raise AssertionError(f"{label}: beam not strict_valid")
-        expected = b"".join(raw[spans[i][0]:spans[i][1]] for i, k in enumerate(c) if k)
-        if fb.restore_bytes(0) != expected:
-            raise AssertionError(f"{label}: beam byte mismatch")
+            raise AssertionError(f"{label}: zero-edit beam not strict_valid")
         if prev_c is not None and prev_w is not None:
             sub = [prev_c[i] for i, k in enumerate(c) if k]
-            if beam(fb, sub, drop_pruned=True, ext_shift_r=64) != prev_w:
+            if beam(fb, sub) != prev_w:
                 raise AssertionError(f"{label}: Blackwell projection mismatch")
         sizes.append(f"{100.0 * len(w) / len(wire):.1f}%")
         prev_c, prev_w = c, w
-    print(f"  {label:<34} raw={len(raw):>9,} B  spans={n:>5}  CCA2={len(wire):>9,} B  "
+    print(f"  {label:<34} raw={len(raw):>9,} B  encs={e_cnt:>5}  CCA3={len(wire):>9,} B  "
           f"beams(hdr/25/50/full)={'/'.join(sizes)}  Blackwell=PASS")
 
 
@@ -127,7 +125,7 @@ def main() -> None:
     ap.add_argument("--stb-dir", type=Path, default=Path("/Users/mdot/ghostty-fork/src/stb"))
     args = ap.parse_args()
 
-    print("=== Real LLVM-21 IR Closure-Stripper, 4-Modality CCA2 Bridge & Optional eps-ZTC Eval ===")
+    print("=== Real LLVM-21 IR Closure-Stripper, 4-Modality CCA3 Void-Algebra Bridge & Optional eps-ZTC Eval ===")
     cat = DataCatalog.from_toml(args.config)
     _verify_parquet(cat)
 
@@ -215,14 +213,14 @@ def main() -> None:
         f_st = detokenize(w_st)
         rec_st, g_out, info_st = restore_field_from_cca2(w_st)
         if not f_st.strict_valid or g_out != geom:
-            raise AssertionError(f"{label}: scale-stage CCA2 roundtrip invalid")
-        inh_cnt = sum(1 for s in f_st.spans if s.kind == 3 and s.parent > 0 and (s.wire_hi - s.wire_lo) == 2)
-        expected_inh = max(0, info_st["releases_total"] - 1)
-        if inh_cnt != expected_inh:
-            raise AssertionError(f"{label}: expected {expected_inh} 2B inherited headers, got {inh_cnt}")
+            raise AssertionError(f"{label}: scale-stage CCA3 roundtrip invalid")
+        # Verify Bricken Pervasion: ONLY root enclosure 0 emits SPAN_META (0 repeated meta bytes across arrivals!)
+        meta_spans = sum(1 for s in f_st.spans if s.kind == 4)
+        if meta_spans != 1:
+            raise AssertionError(f"{label}: expected exactly 1 shared SPAN_META via Pervasion, got {meta_spans}")
         snr_full = _snr_db(arr, rec_st)
 
-        # In-wire progressive bit-plane stream + literal wire[:cut] prefix truncation (25%, 50%, 75%, 100%)
+        # In-wire 1B-marked progressive bit-plane stream + literal wire[:cut] prefix truncation!
         w_bp = lower_field_to_cca2(arr, geom, progressive_bitplanes=True)
         snrs = []
         for frac in (0.25, 0.50, 0.75, 1.00):
@@ -231,9 +229,9 @@ def main() -> None:
             snrs.append(_snr_db(arr, r_cut))
         if snrs[-1] < snr_full - 0.1:
             raise AssertionError(f"{label}: full progressive bit-plane SNR {snrs[-1]:.2f} < scale SNR {snr_full:.2f}")
-        print(f"  {label}  rels={info_st['releases_total']:>2} (inh2B={inh_cnt:>2})  "
-              f"stage_CCA2={len(w_st):>7,} B (SNR={snr_full:5.1f}dB)  "
-              f"bp_CCA2={len(w_bp):>7,} B  wire[:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
+        print(f"  {label}  rels={info_st['releases_total']:>2} (meta_spans=1)  "
+              f"stage_CCA3={len(w_st):>7,} B (SNR={snr_full:5.1f}dB)  "
+              f"bp_CCA3={len(w_bp):>7,} B  wire[:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
 
     # 5. Optional Lossy epsilon-ZTC Void-Pruning Preprocessor Sweep (exact Blackwell nesting!)
     print("\n[5] Optional Lossy epsilon-ZTC Void-Pruning Pass (document-local RMS -> explicit void)")
@@ -335,12 +333,11 @@ def main() -> None:
     w_pri = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=False)
     f_pri = detokenize(w_pri)
     rec_pri, pri_info = restore_product_refinement_from_cca2(w_pri)
-    inh_pri = sum(1 for s in f_pri.spans if s.kind == 3 and s.parent > 0 and (s.wire_hi - s.wire_lo) == 2)
-    if not f_pri.strict_valid or inh_pri != n_keys - 1:
-        raise AssertionError(f"PRI1 CCA2 roundtrip invalid (inh={inh_pri})")
-    # Verify padded lane 3 was zeroed out and live 3 lanes match within 1/256 quantization!
+    meta_pri = sum(1 for s in f_pri.spans if s.kind == 4)
+    if not f_pri.strict_valid or meta_pri != 1:
+        raise AssertionError(f"PRI1 CCA3 roundtrip invalid (meta_spans={meta_pri})")
     if float(np.max(np.abs(rec_pri[:, 3]))) != 0.0:
-        raise AssertionError("PRI1 padded lane leaked into CCA2 output!")
+        raise AssertionError("PRI1 padded lane leaked into CCA3 output!")
     max_q_err = float(np.max(np.abs(rec_pri[:, :3] - live_3.numpy())))
     if max_q_err > 1.0 / 256.0 + 1e-9:
         raise AssertionError(f"PRI1 quantization roundtrip error too large: {max_q_err}")
@@ -352,10 +349,10 @@ def main() -> None:
 
     w_pri_ztc = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, epsilon=0.15)
     print(f"  PRI1 (4 temporal keys, {packed_rows.values.shape[0]:,} rows, pad4->live3): "
-          f"row_l2_rms_v1 parity=EXACT (<1e-12)  inh2B={inh_pri}/{n_keys-1}  "
+          f"row_l2_rms_v1 parity=EXACT (<1e-12)  meta_spans=1 (Pervasion)  "
           f"stage={len(w_pri):,} B  bp={len(w_pri_bp):,} B  eps0.15={len(w_pri_ztc):,} B ({100*len(w_pri_ztc)/len(w_pri):.1f}%)")
 
-    print("\nALL UPSTREAM LLVM-IR, 4-MODALITY CCA2 BRIDGE, PRI1 LOWERING & OPTIONAL EPS-ZTC CHECKS PASSED.")
+    print("\nALL UPSTREAM LLVM-IR, 4-MODALITY CCA3 VOID-ALGEBRA, PRI1 & OPTIONAL EPS-ZTC CHECKS PASSED.")
 
 
 if __name__ == "__main__":

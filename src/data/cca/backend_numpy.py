@@ -1,4 +1,4 @@
-"""Vectorized NumPy algebra backend for Closure Codec Algebra (CCA2)."""
+"""Vectorized NumPy algebra backend for Void-Algebra Closure Codec (CCA3)."""
 from __future__ import annotations
 
 import struct
@@ -6,10 +6,10 @@ import struct
 import numpy as np
 
 from .transducer import (
-    ENC_BITPLANE_REF, ENC_BITPLANE_SIG, ENC_RAW_UNSIGNED, ENC_ZIGZAG_NZ,
-    FLAG_COMPLETE, HDR_EXPLICIT, HDR_INHERIT, MAGIC, REL_HDR_STRUCT, ROOT_PARENT,
-    SPAN_VALUES, STG_STRUCT, TAG_CLOSE, TAG_RELEASE, TAG_STAGE,
-    Forest, Transducer as _Transducer, encode_close, fourcc, pyramid_height,
+    BIT_ACCUM, BIT_EXTENT, BIT_LEAF, BIT_META, BIT_SPEC, BIT_SUPPORT, BIT_VALUES,
+    CLOSE_BYTE, MAGIC, NO_PARENT,
+    Forest, Transducer as _Transducer, encode_close, encode_varint, fourcc,
+    make_val_spec, pyramid_height,
 )
 
 _BITS64 = np.uint64(1) << np.arange(64, dtype=np.uint64)
@@ -109,11 +109,11 @@ class _NumPyOps:
     def concat_values(self, parts: list[np.ndarray]) -> np.ndarray:
         return np.concatenate(parts) if parts else np.empty(0, dtype=np.int64)
 
-    def unpack_values(self, raw: bytes, n: int, b: int, enc: int) -> np.ndarray:
+    def unpack_values(self, raw: bytes, n: int, b: int, is_signed: bool) -> np.ndarray:
         if n == 0:
             return np.empty(0, dtype=np.int64)
         if b == 0:
-            return np.full(n, 1 if enc == ENC_ZIGZAG_NZ else 0, dtype=np.int64)
+            return np.full(n, 1 if is_signed else 0, dtype=np.int64)
         match b:
             case 8:  u = np.frombuffer(raw, dtype="<u1", count=n).astype(np.uint64)
             case 16: u = np.frombuffer(raw, dtype="<u2", count=n).astype(np.uint64)
@@ -134,158 +134,189 @@ class _NumPyOps:
                 u = np.unpackbits(np.frombuffer(raw, dtype=np.uint8), bitorder="little")[:n].astype(np.uint64)
             case _:
                 raise ValueError(f"unsupported bit width {b}")
-        return zigzag_decode(u) if enc == ENC_ZIGZAG_NZ else u.astype(np.int64)
+        return zigzag_decode(u) if is_signed else u.astype(np.int64)
 
-    def restore_stage_dense(self, forest: Forest, stage_idx: int) -> np.ndarray:
-        out = np.zeros(forest.stages[stage_idx].extent, dtype=np.int64)
-        for s in forest.spans:
-            if s.kind == SPAN_VALUES and s.owner == stage_idx:
-                out[forest.sites[s.data_lo:s.data_hi]] = forest.values[s.data_lo:s.data_hi]
-                return out
+    def restore_enclosure_dense(self, forest: Forest, enc_idx: int = 0) -> np.ndarray:
+        e = forest.enclosures[enc_idx]
+        out = np.zeros(e.extent, dtype=np.int64)
+        if e.data_hi > e.data_lo:
+            out[forest.sites[e.data_lo:e.data_hi]] = forest.values[e.data_lo:e.data_hi]
         return out
 
-    def restore_progressive_dense(self, forest: Forest, record_idx: int = 0) -> np.ndarray:
-        rec = forest.records[record_idx]
-        n = forest.stages[rec.stage_lo].extent
-        out = np.zeros(n, dtype=np.int64)
+    def restore_progressive_dense(self, forest: Forest, root_enc_idx: int = 0) -> np.ndarray:
+        root = forest.enclosures[root_enc_idx]
+        top_p = forest.wire[root.meta_lo + 4]
+        out = np.zeros(root.extent, dtype=np.int64)
         sig_parts: list[np.ndarray] = []
-        for s in forest.spans:
-            if s.kind != SPAN_VALUES or not (rec.stage_lo <= s.owner < rec.stage_hi):
+        cur_p = int(top_p)
+        seen_first_sig = False
+        for i in range(root_enc_idx + 1, len(forest.enclosures)):
+            ch = forest.enclosures[i]
+            if ch.parent != root_enc_idx:
+                if ch.parent == NO_PARENT or ch.parent < root_enc_idx:
+                    break
                 continue
-            if not (s.flags & FLAG_COMPLETE):
+            if not ch.complete:
                 continue
-            sd = forest.stages[s.owner]
-            sites = forest.sites[s.data_lo:s.data_hi]
-            vals = forest.values[s.data_lo:s.data_hi]
-            if sd.encoding == ENC_BITPLANE_SIG:
-                mag = np.int64(1 << sd.bit_width)
+            sites = forest.sites[ch.data_lo:ch.data_hi]
+            vals = forest.values[ch.data_lo:ch.data_hi]
+            if ch.mark & BIT_SUPPORT:
+                if seen_first_sig and not sig_parts:
+                    cur_p -= 1
+                seen_first_sig = True
+                if cur_p < 0:
+                    break
+                mag = np.int64(1 << cur_p)
                 out[sites] = np.where(vals != 0, -mag, mag)
-                sig_parts.append(sites)
-            elif sd.encoding == ENC_BITPLANE_REF:
-                mag = np.int64(1 << sd.bit_width)
+                if sites.size:
+                    sig_parts.append(sites)
+            elif ch.mark & BIT_VALUES:
+                cur_p -= 1
+                if cur_p < 0:
+                    break
+                mag = np.int64(1 << cur_p)
                 sig = np.concatenate(sig_parts) if sig_parts else np.empty(0, dtype=np.uint64)
                 cnt = min(sig.size, vals.size)
                 sel = sig[:cnt][vals[:cnt] != 0]
                 out[sel] += np.where(out[sel] < 0, -mag, mag)
-            else:
-                out[sites] = vals
         return out
 
-    def restore_bytes(self, forest: Forest, record_idx: int = 0) -> bytes:
-        rec = forest.records[record_idx]
-        if not (rec.complete and rec.intact and rec.meta_hi - rec.meta_lo == 8
-                and rec.stage_hi > rec.stage_lo):
-            raise ValueError("record is not an intact byte publication")
-        length = struct.unpack_from("<Q", forest.wire, rec.meta_lo)[0]
-        out = np.zeros(length, dtype=np.uint8)
-        if rec.stage_hi - rec.stage_lo == 1:
-            for s in forest.spans:
-                if s.kind == SPAN_VALUES and s.owner == rec.stage_lo:
-                    out[forest.sites[s.data_lo:s.data_hi]] = forest.values[s.data_lo:s.data_hi].astype(np.uint8)
-                    break
+    def restore_bytes(self, forest: Forest, root_enc_idx: int = 0) -> bytes:
+        root = forest.enclosures[root_enc_idx]
+        if not (root.complete and root.intact):
+            raise ValueError("enclosure is not an intact byte tree")
+        if root.mark & BIT_LEAF:
+            out = np.zeros(root.extent, dtype=np.uint8)
+            if root.data_hi > root.data_lo:
+                out[forest.sites[root.data_lo:root.data_hi]] = forest.values[root.data_lo:root.data_hi].astype(np.uint8)
             return out.tobytes()
-        offs, cur = [], 0
-        for g in range(rec.stage_lo, rec.stage_hi):
-            offs.append(cur)
-            cur += forest.stages[g].extent
-        if cur != length:
-            raise ValueError("stage extents do not sum to declared length")
-        for s in forest.spans:
-            if s.kind == SPAN_VALUES and rec.stage_lo <= s.owner < rec.stage_hi:
-                base = offs[s.owner - rec.stage_lo]
-                out[base + forest.sites[s.data_lo:s.data_hi]] = forest.values[s.data_lo:s.data_hi].astype(np.uint8)
-        return out.tobytes()
+        parts = []
+        for i in range(root_enc_idx + 1, len(forest.enclosures)):
+            cur = i
+            while cur != NO_PARENT and cur != root_enc_idx:
+                cur = forest.enclosures[cur].parent
+            if cur != root_enc_idx:
+                break
+            e = forest.enclosures[i]
+            if not (e.complete and e.intact):
+                raise ValueError("descendant enclosure is not intact")
+            if e.extent > 0 and ((e.mark & BIT_SUPPORT) or (e.mark & BIT_VALUES)):
+                buf = np.zeros(e.extent, dtype=np.uint8)
+                if e.data_hi > e.data_lo:
+                    buf[forest.sites[e.data_lo:e.data_hi]] = forest.values[e.data_lo:e.data_hi].astype(np.uint8)
+                parts.append(buf.tobytes())
+        return b"".join(parts)
 
 
 _OPS = _NumPyOps()
 
 
-def _encode_release_body(kind_tag: int, meta: bytes, stages: list[tuple[np.ndarray, int, int, int]],
-                         inherit: bool = False) -> bytes:
-    parts = [bytes((TAG_RELEASE, HDR_INHERIT))] if inherit else [
-        bytes((TAG_RELEASE, HDR_EXPLICIT)), REL_HDR_STRUCT.pack(kind_tag, len(meta)), meta
-    ]
-    for arr, enc, parent, stride in stages:
-        a = np.asarray(arr)
+def _encode_signed_chain(stages: list[np.ndarray], inherited_ext: int | None,
+                         inherited_spec: int | None, nest_chain: bool = True) -> bytes:
+    if not stages:
+        return b""
+    def _emit_one(idx: int, cur_ext: int | None, cur_spec: int | None) -> bytes:
+        a = np.asarray(stages[idx], dtype=np.int64).reshape(-1)
         n = int(a.size)
         nz = a != 0
-        occ_vals = a[nz]
-        codes = zigzag_encode(occ_vals) if enc == ENC_ZIGZAG_NZ else occ_vals.astype(np.uint64, copy=False)
-        bw = 8 if (enc == ENC_RAW_UNSIGNED and a.dtype == np.uint8) else _min_width(codes)
-        parts.append(bytes((TAG_STAGE,)))
-        parts.append(STG_STRUCT.pack(n, bw, enc, parent, stride))
-        parts.append(_encode_pyramid_from_mask(nz))
-        if occ_vals.size:
-            parts.append(_pack_codes(codes, bw))
-    parts.append(bytes((TAG_CLOSE,)))
+        occ = a[nz]
+        codes = zigzag_encode(occ)
+        bw = _min_width(codes)
+        spec = make_val_spec(bw, True)
+        is_leaf = (not nest_chain) or (idx + 1 == len(stages))
+        has_sup = n > 0
+        has_val = occ.size > 0
+        need_ext = (cur_ext is None) or (n != cur_ext)
+        need_spec = (cur_spec is None) or (spec != cur_spec)
+        mark = 0
+        if need_ext: mark |= BIT_EXTENT
+        if need_spec: mark |= BIT_SPEC
+        if has_sup: mark |= BIT_SUPPORT
+        if has_val: mark |= BIT_VALUES
+        if is_leaf: mark |= BIT_LEAF
+        if mark == 0: mark = BIT_LEAF
+        parts = [bytes((mark,))]
+        if mark & BIT_EXTENT: parts.append(encode_varint(n))
+        if mark & BIT_SPEC: parts.append(bytes((spec,)))
+        if mark & BIT_SUPPORT: parts.append(_encode_pyramid_from_mask(nz))
+        if mark & BIT_VALUES: parts.append(_pack_codes(codes, bw))
+        if not is_leaf:
+            next_ext = n if (mark & BIT_EXTENT) else cur_ext
+            next_spec = spec if (mark & BIT_SPEC) else cur_spec
+            parts.append(_emit_one(idx + 1, next_ext, next_spec))
+            parts.append(bytes((CLOSE_BYTE,)))
+        return b"".join(parts)
+    if nest_chain:
+        return _emit_one(0, inherited_ext, inherited_spec)
+    return b"".join(_emit_one(i, inherited_ext, inherited_spec) for i in range(len(stages)))
+
+
+def encode_stages(kind_tag: int, meta: bytes, stages: list[np.ndarray], nest_chain: bool = True) -> bytes:
+    full_meta = struct.pack("<I", kind_tag) + meta
+    is_leaf = not stages
+    mark = BIT_EXTENT | BIT_META | (BIT_LEAF if is_leaf else 0)
+    parts = [MAGIC, bytes((mark,)), encode_varint(0), encode_varint(len(full_meta)), full_meta]
+    if not is_leaf:
+        parts.append(_encode_signed_chain(stages, 0, None, nest_chain=nest_chain))
+        parts.append(bytes((CLOSE_BYTE,)))
     return b"".join(parts)
 
 
-def encode_publication(kind_tag: int, meta: bytes, stages: list[tuple[np.ndarray, int, int, int]]) -> bytes:
-    return MAGIC + _encode_release_body(kind_tag, meta, stages, inherit=False)
-
-
-def encode_stream(releases: list[tuple[int, bytes, list[tuple[np.ndarray, int, int, int]]]],
-                  close_stream: bool = True) -> bytes:
-    out = [MAGIC]
-    prev = None
-    for ktag, meta, stages in releases:
-        inherit = prev is not None and prev == (ktag, meta)
-        out.append(_encode_release_body(ktag, meta, stages, inherit=inherit))
-        prev = (ktag, meta)
-    if close_stream:
-        out.append(bytes((TAG_CLOSE,)))
-    return b"".join(out)
-
-
-def encode_progressive_bitplanes(kind_tag: int, meta: bytes, dense: np.ndarray,
-                                 stride: int = 0, min_plane: int = 0) -> bytes:
+def encode_progressive_bitplanes(kind_tag: int, meta: bytes, dense: np.ndarray, min_plane: int = 0) -> bytes:
     a = np.asarray(dense, dtype=np.int64).reshape(-1)
     n = int(a.size)
     mags = np.abs(a).astype(np.uint64)
     max_mag = int(mags.max()) if n else 0
-    parts = [MAGIC, bytes((TAG_RELEASE, HDR_EXPLICIT)), REL_HDR_STRUCT.pack(kind_tag, len(meta)), meta]
-    if max_mag == 0 or n == 0:
-        parts.append(bytes((TAG_STAGE,)))
-        parts.append(STG_STRUCT.pack(max(1, n), min_plane, ENC_BITPLANE_SIG, ROOT_PARENT, stride))
-        parts.append(b"\x00" * 8)
-        parts.append(bytes((TAG_CLOSE,)))
-        return b"".join(parts)
-    top_p = max_mag.bit_length() - 1
-    sig_mags_list: list[np.ndarray] = []
-    stage_count = 0
-    last_stage = ROOT_PARENT
-    for p in range(top_p, min_plane - 1, -1):
-        bit = np.uint64(1 << p)
-        if sig_mags_list:
-            sm = np.concatenate(sig_mags_list)
-            ref_bits = ((sm & bit) != 0).astype(np.uint64)
-            parts.append(bytes((TAG_STAGE,)))
-            parts.append(STG_STRUCT.pack(n, p, ENC_BITPLANE_REF, last_stage, stride))
-            parts.append(_pack_codes(ref_bits, 1))
-            last_stage = stage_count
-            stage_count += 1
-        hi_mask = np.uint64(~((1 << (p + 1)) - 1) & 0xFFFFFFFFFFFFFFFF)
-        newly = (mags != 0) & ((mags & hi_mask) == 0) & ((mags & bit) != 0)
-        if np.any(newly) or stage_count == 0:
-            signs = (a[newly] < 0).astype(np.uint64)
-            parts.append(bytes((TAG_STAGE,)))
-            parts.append(STG_STRUCT.pack(n, p, ENC_BITPLANE_SIG, last_stage, stride))
-            parts.append(_encode_pyramid_from_mask(newly))
-            if signs.size:
-                parts.append(_pack_codes(signs, 1))
-            last_stage = stage_count
-            stage_count += 1
-            if signs.size:
-                sig_mags_list.append(mags[newly])
-    parts.append(bytes((TAG_CLOSE,)))
+    top_p = (max_mag.bit_length() - 1) if (max_mag and n) else min_plane
+    full_meta = struct.pack("<IBB", kind_tag, top_p, min_plane) + meta
+    root_spec = make_val_spec(1, False)
+    parts = [
+        MAGIC,
+        bytes((BIT_EXTENT | BIT_SPEC | BIT_META,)),
+        encode_varint(n),
+        bytes((root_spec,)),
+        encode_varint(len(full_meta)),
+        full_meta,
+    ]
+    if max_mag and n:
+        sig_mags_list: list[np.ndarray] = []
+        for p in range(top_p, min_plane - 1, -1):
+            bit = np.uint64(1 << p)
+            if sig_mags_list:
+                sm = np.concatenate(sig_mags_list)
+                ref_bits = ((sm & bit) != 0).astype(np.uint64)
+                parts.append(bytes((BIT_VALUES | BIT_LEAF,)))
+                parts.append(_pack_codes(ref_bits, 1))
+            hi_mask = np.uint64(~((1 << (p + 1)) - 1) & 0xFFFFFFFFFFFFFFFF)
+            newly = (mags != 0) & ((mags & hi_mask) == 0) & ((mags & bit) != 0)
+            if np.any(newly) or not sig_mags_list:
+                signs = (a[newly] < 0).astype(np.uint64)
+                mark = BIT_SUPPORT | BIT_LEAF | BIT_ACCUM | (BIT_VALUES if signs.size else 0)
+                parts.append(bytes((mark,)))
+                parts.append(_encode_pyramid_from_mask(newly))
+                if signs.size:
+                    parts.append(_pack_codes(signs, 1))
+                    sig_mags_list.append(mags[newly])
+    parts.append(bytes((CLOSE_BYTE,)))
     return b"".join(parts)
 
 
 def encode_bytes(data: bytes, kind_tag: int = fourcc(b"BYTE")) -> bytes:
     n = len(data)
-    arr = np.zeros(1, dtype=np.uint8) if n == 0 else np.frombuffer(data, dtype=np.uint8)
-    return encode_publication(kind_tag, struct.pack("<Q", n), [(arr, ENC_RAW_UNSIGNED, ROOT_PARENT, 0)])
+    meta = struct.pack("<I", kind_tag)
+    spec = make_val_spec(8, False)
+    if n == 0:
+        mark = BIT_EXTENT | BIT_SPEC | BIT_META | BIT_LEAF
+        return b"".join((MAGIC, bytes((mark,)), encode_varint(0), bytes((spec,)), encode_varint(len(meta)), meta))
+    arr = np.frombuffer(data, dtype=np.uint8)
+    nz = arr != 0
+    occ = arr[nz]
+    mark = BIT_EXTENT | BIT_SPEC | BIT_META | BIT_SUPPORT | BIT_LEAF | (BIT_VALUES if occ.size else 0)
+    parts = [MAGIC, bytes((mark,)), encode_varint(n), bytes((spec,)), encode_varint(len(meta)), meta,
+             _encode_pyramid_from_mask(nz)]
+    if occ.size:
+        parts.append(occ.tobytes())
+    return b"".join(parts)
 
 
 def Transducer() -> _Transducer:
@@ -299,8 +330,7 @@ def detokenize(wire: bytes) -> Forest:
 
 
 __all__ = [
-    "ENC_BITPLANE_REF", "ENC_BITPLANE_SIG", "ENC_RAW_UNSIGNED", "ENC_ZIGZAG_NZ",
-    "ROOT_PARENT", "Forest", "Transducer", "detokenize", "encode_bytes",
-    "encode_close", "encode_progressive_bitplanes", "encode_publication",
-    "encode_stream", "fourcc", "zigzag_decode", "zigzag_encode",
+    "Forest", "Transducer", "detokenize", "encode_bytes", "encode_close",
+    "encode_progressive_bitplanes", "encode_stages", "fourcc",
+    "zigzag_decode", "zigzag_encode",
 ]

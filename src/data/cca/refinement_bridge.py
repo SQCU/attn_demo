@@ -271,48 +271,56 @@ def lower_field_to_cca2(field: np.ndarray, geom: FieldGeometry, *,
         from .epsilon_ztc_pass import apply_epsilon_ztc
         ztc_fn = apply_epsilon_ztc
 
-    releases: list[tuple[int, bytes, list[np.ndarray]]] = []
+    arrivals: list[list[np.ndarray]] = []
     keys = [()] if geom.temporal_rank == 0 else list(itertools.product(*(range(d) for d in t_dims)))
     for key in keys:
         sl = arr[key] if key else arr
         hier = dyadic_analyze_hierarchy(sl, quant_scale=geom.quant_scale, max_levels=max_levels)
         stages = ztc_fn(hier, epsilon).pruned_stages if ztc_fn is not None else hier.stages
         if progressive_bitplanes:
-            # Concatenate coarse-to-fine stages into one flat progression so bit-plane stages
-            # refine BOTH coarse-to-fine scale and MSB-to-LSB precision in one wire!
-            releases.append((_FOURCC_FGD1, meta, [np.concatenate(stages)]))
+            arrivals.append([np.ascontiguousarray(np.concatenate(stages), dtype=np.int64)])
         else:
-            releases.append((_FOURCC_FGD1, meta, list(stages)))
-    return encode_stream(releases, progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
+            arrivals.append([np.ascontiguousarray(st, dtype=np.int64) for st in stages])
+    return encode_stream(_FOURCC_FGD1, meta, arrivals, progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
+
+
+def _descendants_in_order(enclosures, root_idx: int) -> list[int]:
+    out = []
+    for i in range(root_idx + 1, len(enclosures)):
+        cur = enclosures[i].parent
+        while cur != 0xFFFFFFFF and cur != root_idx:
+            cur = enclosures[cur].parent
+        if cur != root_idx:
+            break
+        out.append(i)
+    return out
 
 
 def restore_field_from_cca2(wire: bytes, *, max_levels: int | None = None) -> tuple[np.ndarray, FieldGeometry, dict]:
-    """Decode any CCA2 field stream (including mid-stream truncated prefixes!) back to dense float64."""
+    """Decode any CCA3 field stream (including mid-stream truncated prefixes!) back to dense float64."""
     forest = detokenize(wire)
-    if not forest.records:
-        raise ValueError("CCA2 wire contains no field records")
-    rec0 = forest.records[0]
-    meta = wire[rec0.meta_lo:rec0.meta_hi]
+    if not forest.enclosures:
+        raise ValueError("CCA3 wire contains no field enclosures")
+    root = forest.enclosures[0]
+    meta = wire[root.meta_lo + 4 : root.meta_hi]
     geom, prog_bp, eps = unpack_field_meta(meta)
     t_dims = geom.axis_extents[:geom.temporal_rank]
     s_dims = geom.axis_extents[geom.temporal_rank:] or (1,)
 
-    # Precompute expected stage element counts for one spatial slice.
     dummy = dyadic_analyze_hierarchy(np.zeros((*s_dims, geom.channels)), quant_scale=geom.quant_scale, max_levels=max_levels)
     stage_sizes = [int(st.size) for st in dummy.stages]
     total_slice = sum(stage_sizes)
 
+    arrival_indices = [i for i, e in enumerate(forest.enclosures) if e.parent == 0]
     keys = [()] if geom.temporal_rank == 0 else list(itertools.product(*(range(d) for d in t_dims)))
     out = np.zeros((*t_dims, *s_dims, geom.channels), dtype=np.float64)
     decoded_releases = 0
     for r_idx, key in enumerate(keys):
-        if r_idx >= len(forest.records):
+        if r_idx >= len(arrival_indices):
             break
-        rec = forest.records[r_idx]
-        if rec.stage_hi <= rec.stage_lo:
-            continue
+        a_idx = arrival_indices[r_idx]
         if prog_bp:
-            flat = np.asarray(forest.restore_progressive_dense(r_idx), dtype=np.int64)
+            flat = np.asarray(forest.restore_progressive_dense(a_idx), dtype=np.int64)
             if flat.size < total_slice:
                 flat = np.pad(flat, (0, total_slice - flat.size))
             stages_q, off = [], 0
@@ -320,8 +328,10 @@ def restore_field_from_cca2(wire: bytes, *, max_levels: int | None = None) -> tu
                 stages_q.append(flat[off:off + sz])
                 off += sz
         else:
-            stages_q = [np.asarray(forest.restore_stage_dense(g), dtype=np.int64)
-                        for g in range(rec.stage_lo, rec.stage_hi)]
+            desc = _descendants_in_order(forest.enclosures, a_idx)
+            stages_q = [np.asarray(forest.restore_enclosure_dense(g), dtype=np.int64) for g in desc]
+            if not stages_q:
+                continue
         rec_slice = dyadic_synthesize_hierarchy(stages_q, s_dims, geom.channels, geom.quant_scale, max_levels=max_levels)
         if key:
             out[key] = rec_slice
@@ -344,12 +354,7 @@ def restore_field_from_cca2(wire: bytes, *, max_levels: int | None = None) -> tu
 
 
 def lower_chirplet_description_to_cca2(payload: bytes) -> bytes:
-    """Lower a CHP1 chirplet description into MSB-first progressive CCA2 bit-planes.
-
-    Preserves the exact CHP1 header/extents/bounds in release metadata and emits
-    quantized atom parameters MSB-first so low bits never affect coarse order
-    and wire[:cut] progressively coarsens parameter precision.
-    """
+    """Lower a CHP1 chirplet description into 1-byte-marked progressive CCA3 bit-planes."""
     magic, rank, channels, bits, residual_bits, count, _sigma, _tau = _CHP_HDR.unpack_from(payload, 0)
     if magic != b"CHP1":
         raise ValueError(f"expected CHP1 payload, got {magic!r}")
@@ -359,9 +364,9 @@ def lower_chirplet_description_to_cca2(payload: bytes) -> bytes:
     scalar_count = count * field_count
     byte_count = (scalar_count * bits + 7) // 8
     from .backend_numpy import _OPS
-    base = _OPS.unpack_values(payload[off:off + byte_count], scalar_count, bits, 0)
+    base = _OPS.unpack_values(payload[off:off + byte_count], scalar_count, bits, False)
     if residual_bits:
-        res = _OPS.unpack_values(payload[off + byte_count:], scalar_count, residual_bits, 0)
+        res = _OPS.unpack_values(payload[off + byte_count:], scalar_count, residual_bits, False)
         codes = (base << residual_bits) | res
     else:
         codes = base
@@ -369,10 +374,10 @@ def lower_chirplet_description_to_cca2(payload: bytes) -> bytes:
 
 
 def restore_chirplet_description_from_cca2(wire: bytes) -> bytes:
-    """Reconstruct a valid CHP1 description from a full or prefix-truncated CCA2 wire."""
+    """Reconstruct a valid CHP1 description from a full or prefix-truncated CCA3 wire."""
     forest = detokenize(wire)
-    rec = forest.records[0]
-    meta = wire[rec.meta_lo:rec.meta_hi]
+    root = forest.enclosures[0]
+    meta = wire[root.meta_lo + 6 : root.meta_hi]
     _magic, rank, channels, bits, residual_bits, count, _sigma, _tau = _CHP_HDR.unpack_from(meta, 0)
     scalar_count = count * (3 * rank + 2 * channels)
     codes = np.asarray(forest.restore_progressive_dense(0), dtype=np.int64)[:scalar_count]
@@ -450,17 +455,15 @@ def lower_product_refinement_to_cca2(
 
     n_stages = int(node_stages.max()) + 1 if node_stages.size else 1
     flags = (1 if progressive_bitplanes else 0) | (2 if epsilon > 0.0 else 0)
-    # Compact shared release metadata: per-release stage counts are self-described in CCA2 StageDescs,
-    # so identical temporal keys share the exact same meta -> 2-byte 0x01 0x00 header inheritance!
+    # Compact shared metadata emitted ONCE on outer enclosure via Bricken Pervasion (0 repeated meta bytes).
     shared_meta = _PRI_HDR.pack(b"PRI1", flags, 0, max_w, n_stages, len(key_order), n_rows, float(quant_scale))
     if flags & 2:
         shared_meta += struct.pack("<d", float(epsilon))
 
-    releases: list[tuple[int, bytes, list[np.ndarray]]] = []
+    arrivals: list[list[np.ndarray]] = []
     for k in key_order:
         r_idx = np.asarray(key_to_rows[k], dtype=np.int64)
         r_st = node_stages[row_nodes[r_idx]]
-        # Partition this arrival's rows into coarse-to-fine stages (exact row-major live values).
         stages_list: list[np.ndarray] = []
         for s in range(n_stages):
             sel = r_idx[r_st == s]
@@ -470,20 +473,20 @@ def lower_product_refinement_to_cca2(
         if not stages_list:
             stages_list = [np.zeros(max_w, dtype=np.int64)]
         if progressive_bitplanes:
-            releases.append((_FOURCC_PRI1, shared_meta, [np.ascontiguousarray(np.concatenate(stages_list), dtype=np.int64)]))
+            arrivals.append([np.ascontiguousarray(np.concatenate(stages_list), dtype=np.int64)])
         else:
-            releases.append((_FOURCC_PRI1, shared_meta, stages_list))
+            arrivals.append(stages_list)
 
-    return encode_stream(releases, progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
+    return encode_stream(_FOURCC_PRI1, shared_meta, arrivals, progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
 
 
 def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]:
-    """Decode a PRI1 ProductRefinementIndex CCA2 stream (full or prefix-truncated) back to float64 rows."""
+    """Decode a PRI1 ProductRefinementIndex CCA3 stream (full or prefix-truncated) back to float64 rows."""
     forest = detokenize(wire)
-    if not forest.records:
-        raise ValueError("CCA2 wire contains no PRI1 records")
-    rec0 = forest.records[0]
-    meta = wire[rec0.meta_lo:rec0.meta_hi]
+    if not forest.enclosures:
+        raise ValueError("CCA3 wire contains no PRI1 enclosures")
+    root = forest.enclosures[0]
+    meta = wire[root.meta_lo + 4 : root.meta_hi]
     magic, flags, _pad, max_w, n_stages, n_keys, total_rows, qscale = _PRI_HDR.unpack_from(meta, 0)
     if magic != b"PRI1":
         raise ValueError(f"expected PRI1 metadata, got {magic!r}")
@@ -491,16 +494,15 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
     eps = struct.unpack_from("<d", meta, _PRI_HDR.size)[0] if (flags & 2) else 0.0
 
     inv_scale = 1.0 / qscale
+    arrival_indices = [i for i, e in enumerate(forest.enclosures) if e.parent == 0]
     chunks: list[np.ndarray] = []
-    for r_idx, rec in enumerate(forest.records):
-        if rec.stage_hi <= rec.stage_lo:
-            continue
+    for a_idx in arrival_indices:
         if prog_bp:
-            flat = np.asarray(forest.restore_progressive_dense(r_idx), dtype=np.int64)
+            flat = np.asarray(forest.restore_progressive_dense(a_idx), dtype=np.int64)
             chunks.append(flat.reshape(-1, max_w).astype(np.float64) * inv_scale)
         else:
-            for g in range(rec.stage_lo, rec.stage_hi):
-                st = np.asarray(forest.restore_stage_dense(g), dtype=np.int64)
+            for g in _descendants_in_order(forest.enclosures, a_idx):
+                st = np.asarray(forest.restore_enclosure_dense(g), dtype=np.int64)
                 chunks.append(st.reshape(-1, max_w).astype(np.float64) * inv_scale)
 
     out = np.concatenate(chunks, axis=0) if chunks else np.empty((0, max_w), dtype=np.float64)
@@ -512,7 +514,7 @@ def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]
         "max_width": max_w,
         "num_stages": n_stages,
         "num_temporal_keys": n_keys,
-        "releases_decoded": len(forest.records),
+        "releases_decoded": len(arrival_indices),
         "progressive_bitplanes": prog_bp,
         "epsilon": eps,
         "strict_valid": forest.strict_valid,
