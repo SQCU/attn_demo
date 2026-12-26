@@ -307,6 +307,59 @@ def launch_all_ranks(
         signal.signal(signal.SIGTERM, prev_sigterm)
 
 
+def launch_jaccl_ring(
+    jaccl_hostfile: Path,
+    remote_dir: str,
+    remote_python: str,
+    config_rel: str,
+    run_name: str,
+    extra_train_args: list[str],
+) -> None:
+    """Launch all 4 ranks over native Thunderbolt 5 JACCL RDMA via mlx.launch."""
+    mlx_launch = Path.home() / ".venv-mesh-uv" / "bin" / "mlx.launch"
+    if not mlx_launch.is_file():
+        raise FileNotFoundError(f"mlx.launch not found at {mlx_launch}")
+    rdir = remote_dir.replace("~", "/Users/mdot")
+    rpy = remote_python.replace("~", "/Users/mdot")
+    remote_out = f"{rdir}/reports/speedrun_m5ultra/{run_name}"
+    cmd = [
+        str(mlx_launch),
+        "--backend",
+        "jaccl-ring",
+        "--hostfile",
+        str(jaccl_hostfile.resolve()),
+        "--cwd",
+        rdir,
+        "--env",
+        f"PYTHONPATH={rdir}:{rdir}/.native_lib",
+        "--env",
+        "PYTHONUNBUFFERED=1",
+        "--python",
+        rpy,
+        "--",
+        "tools/train_cca_nanogpt_speedrun.py",
+        "--config",
+        config_rel,
+        "--run-name",
+        run_name,
+        "--output-dir",
+        remote_out,
+        *extra_train_args,
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    assert proc.stdout is not None
+    tail: list[str] = []
+    for line in iter(proc.stdout.readline, ""):
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        tail.append(line)
+        if len(tail) > 80:
+            tail.pop(0)
+    rc = proc.wait()
+    if rc != 0:
+        raise RuntimeError(f"Thunderbolt 5 JACCL RDMA launch failed (rc={rc}):\n{''.join(tail[-30:])}")
+
+
 def collect_rank0_outputs(
     rank0: ClusterNode,
     remote_dir: str,
@@ -411,21 +464,38 @@ def main() -> None:
     except ValueError:
         config_rel = "configs/cca_nanogpt_speedrun_m5ultra.json"
 
-    print(
-        f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
-        f"(hostfile={hostfile_path}, ring={ring_hosts})",
-        flush=True,
-    )
-    launch_all_ranks(
-        nodes=nodes,
-        remote_dir=remote_dir,
-        remote_python=remote_python,
-        hostfile_path=hostfile_path,
-        config_rel=config_rel,
-        run_name=run_name,
-        extra_train_args=extra_train_args,
-        verbose_all_ranks=args.verbose_ranks,
-    )
+    backend = str(cluster.get("distributed_backend", "ring"))
+    if backend == "jaccl":
+        jaccl_hf = REPO_ROOT / str(cluster.get("jaccl_hostfile", "configs/m5ultra_jaccl_ring_hosts.json"))
+        print(
+            f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
+            f"(backend=jaccl-ring Thunderbolt 5 RDMA, hostfile={jaccl_hf})",
+            flush=True,
+        )
+        launch_jaccl_ring(
+            jaccl_hostfile=jaccl_hf,
+            remote_dir=remote_dir,
+            remote_python=remote_python,
+            config_rel=config_rel,
+            run_name=run_name,
+            extra_train_args=extra_train_args,
+        )
+    else:
+        print(
+            f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
+            f"(hostfile={hostfile_path}, ring={ring_hosts})",
+            flush=True,
+        )
+        launch_all_ranks(
+            nodes=nodes,
+            remote_dir=remote_dir,
+            remote_python=remote_python,
+            hostfile_path=hostfile_path,
+            config_rel=config_rel,
+            run_name=run_name,
+            extra_train_args=extra_train_args,
+            verbose_all_ranks=args.verbose_ranks,
+        )
 
     # Step 4: Collect rank-0 metrics, rollouts, summary, artifacts, and checkpoints locally.
     print(f"[launcher] Collecting rank-0 outputs -> {local_out_dir}", flush=True)

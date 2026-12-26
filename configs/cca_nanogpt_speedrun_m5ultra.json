@@ -2,10 +2,11 @@
   "run_name": "cca_nanogpt_m5ultra_dual_engram",
   "seed": 1337,
   "cluster": {
-    "distributed_backend": "ring",
+    "distributed_backend": "jaccl",
+    "jaccl_hostfile": "configs/m5ultra_jaccl_ring_hosts.json",
     "expected_world_size": 4,
-    "python": "~/.venv-mesh-uv/bin/python",
-    "remote_dir": "~/attn_demo_speedrun",
+    "python": "/Users/mdot/.venv-mesh-uv/bin/python",
+    "remote_dir": "/Users/mdot/attn_demo_speedrun",
     "hostfile_path": "/tmp/mlx_m5ultra_hosts.json",
     "ring_base_port": 32323,
     "connections_per_ip": 1,
@@ -24,13 +25,13 @@
       },
       {
         "rank": 2,
-        "host": "mdots-Mac-Studio-2-ts",
-        "ip": "10.0.0.162"
+        "host": "mdots-Mac-Studio-3-ts",
+        "ip": "10.0.0.59"
       },
       {
         "rank": 3,
-        "host": "mdots-Mac-Studio-3-ts",
-        "ip": "10.0.0.59"
+        "host": "mdots-Mac-Studio-2-ts",
+        "ip": "10.0.0.162"
       }
     ]
   },

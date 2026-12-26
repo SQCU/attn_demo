@@ -576,7 +576,7 @@ def evaluate_split_bpb(
         + [sum_bytes[i] for i in range(n_sources)],
         dtype=mx.float32,
     )
-    red_vec = mx.distributed.all_sum(local_vec, group=dist_ctx.group, stream=mx.cpu)
+    red_vec = mx.distributed.all_sum(local_vec, group=dist_ctx.group)
     mx.eval(red_vec)
     vals = red_vec.tolist()
 
@@ -788,7 +788,7 @@ def evaluate_unconstrained_rollouts(
                 }
             )
 
-    red = mx.distributed.all_sum(mx.array(local_acc, dtype=mx.float32), group=dist_ctx.group, stream=mx.cpu)
+    red = mx.distributed.all_sum(mx.array(local_acc, dtype=mx.float32), group=dist_ctx.group)
     mx.eval(red)
     vals = red.tolist()
 
@@ -963,8 +963,7 @@ def run_supervised_stage(
         avg_grads = nn.average_gradients(
             mean_local_grads,
             group=dist_ctx.group,
-            all_reduce_size=16 * 1024 * 1024,
-            communication_stream=mx.cpu,
+            all_reduce_size=32 * 1024 * 1024,
         )
         mx.eval(avg_grads)
         allreduce_ms = (time.perf_counter() - t_ar0) * 1000.0
@@ -977,7 +976,6 @@ def run_supervised_stage(
         step_stats_global = mx.distributed.all_sum(
             mx.array([local_loss, local_raw_bytes], dtype=mx.float32),
             group=dist_ctx.group,
-            stream=mx.cpu,
         )
         mx.eval(step_stats_global)
         global_loss = float(step_stats_global[0].item()) / float(dist_ctx.world_size)
@@ -1347,7 +1345,6 @@ def run_bricken_beam_rlaif_stage(
         g_ratio_err_arr = mx.distributed.all_max(
             mx.array(step_ratio_max_err, dtype=mx.float32),
             group=dist_ctx.group,
-            stream=mx.cpu,
         )
         mx.eval(g_ratio_err_arr)
         g_ratio_err = float(g_ratio_err_arr.item())
@@ -1380,8 +1377,7 @@ def run_bricken_beam_rlaif_stage(
         avg_grads = nn.average_gradients(
             grads,
             group=dist_ctx.group,
-            all_reduce_size=16 * 1024 * 1024,
-            communication_stream=mx.cpu,
+            all_reduce_size=32 * 1024 * 1024,
         )
         mx.eval(avg_grads)
         allreduce_ms = (time.perf_counter() - t_ar0) * 1000.0

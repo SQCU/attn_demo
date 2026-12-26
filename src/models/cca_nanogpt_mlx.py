@@ -155,16 +155,16 @@ def init_distributed_gpu(
 
 
 def all_reduce_sum(x: mx.array, dist_ctx: DistributedContext) -> mx.array:
-    return mx.distributed.all_sum(x, group=dist_ctx.group, stream=mx.cpu)
+    return mx.distributed.all_sum(x, group=dist_ctx.group)
 
 
 def all_reduce_mean(x: mx.array, dist_ctx: DistributedContext) -> mx.array:
-    return mx.distributed.all_sum(x, group=dist_ctx.group, stream=mx.cpu) * (1.0 / float(dist_ctx.world_size))
+    return mx.distributed.all_sum(x, group=dist_ctx.group) * (1.0 / float(dist_ctx.world_size))
 
 
 def all_reduce_scalar(value: float, dist_ctx: DistributedContext, mean: bool = False) -> float:
     arr = mx.array(float(value), dtype=mx.float32)
-    red = mx.distributed.all_sum(arr, group=dist_ctx.group, stream=mx.cpu)
+    red = mx.distributed.all_sum(arr, group=dist_ctx.group)
     mx.eval(red)
     out = float(red.item())
     return out / float(dist_ctx.world_size) if mean else out
@@ -176,14 +176,14 @@ def broadcast_model_from_rank0(model: nn.Module, dist_ctx: DistributedContext) -
     synced: list[tuple[str, mx.array]] = []
     for name, param in flat:
         src = param if dist_ctx.rank == 0 else mx.zeros_like(param)
-        bcast = mx.distributed.all_sum(src, group=dist_ctx.group, stream=mx.cpu).astype(param.dtype)
+        bcast = mx.distributed.all_sum(src, group=dist_ctx.group).astype(param.dtype)
         synced.append((name, bcast))
     model.update(mutils.tree_unflatten(synced))
     mx.eval(model.parameters())
 
 
 def barrier(dist_ctx: DistributedContext) -> None:
-    token = mx.distributed.all_sum(mx.array(1, dtype=mx.int32), group=dist_ctx.group, stream=mx.cpu)
+    token = mx.distributed.all_sum(mx.array(1, dtype=mx.int32), group=dist_ctx.group)
     mx.eval(token)
 
 

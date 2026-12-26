@@ -1,0 +1,54 @@
+{
+    "backend": "jaccl-ring",
+    "envs": [],
+    "hosts": [
+        {
+            "ssh": "m5ult2-ts",
+            "ips": [
+                "10.0.0.56"
+            ],
+            "rdma": [
+                null,
+                "rdma_en13",
+                null,
+                "rdma_en5"
+            ]
+        },
+        {
+            "ssh": "mdots-Mac-Studio-ts",
+            "ips": [
+                "10.0.0.124"
+            ],
+            "rdma": [
+                "rdma_en13",
+                null,
+                "rdma_en5",
+                null
+            ]
+        },
+        {
+            "ssh": "mdots-Mac-Studio-3-ts",
+            "ips": [
+                "10.0.0.59"
+            ],
+            "rdma": [
+                null,
+                "rdma_en5",
+                null,
+                "rdma_en13"
+            ]
+        },
+        {
+            "ssh": "mdots-Mac-Studio-2-ts",
+            "ips": [
+                "10.0.0.162"
+            ],
+            "rdma": [
+                "rdma_en6",
+                null,
+                "rdma_en13",
+                null
+            ]
+        }
+    ]
+}
