@@ -191,4 +191,33 @@ PYBIND11_MODULE(_enclosure, m) {
   m.def("cca_encode_close", []() {
     return to_bytes(cca::encode_close());
   });
+
+  m.def("cca_close_ancestors", [](const cca::Forest& forest, uint32_t record_idx,
+                                  const std::vector<uint8_t>& keep_mask) {
+    if (record_idx >= forest.records.size())
+      throw std::invalid_argument("invalid record index");
+    const auto& rec = forest.records[record_idx];
+    const auto st = std::span<const cca::StageDesc>(
+        forest.stages.data() + rec.stage_lo, rec.stage_hi - rec.stage_lo);
+    return cca::close_ancestors(st, keep_mask);
+  }, py::arg("forest"), py::arg("record_idx") = 0, py::arg("keep_mask"));
+
+  m.def("cca_beam_stages", [](const cca::Forest& forest, const std::vector<uint8_t>& keep_mask,
+                              bool drop_pruned, uint8_t ext_shift_r, uint32_t record_idx) {
+    std::vector<uint8_t> out;
+    { Unlock unlock; out = cca::beam_stages(forest, record_idx, keep_mask, drop_pruned, ext_shift_r); }
+    if (out.empty()) throw std::invalid_argument("record is not a complete intact CCA1 publication");
+    return to_bytes(out);
+  }, py::arg("forest"), py::arg("keep_mask"), py::arg("drop_pruned") = true,
+     py::arg("ext_shift_r") = 64, py::arg("record_idx") = 0);
+
+  m.def("cca_beam_sites", [](const cca::Forest& forest, const std::vector<uint8_t>& stage_modes,
+                             const std::vector<std::vector<uint64_t>>& keep_sites,
+                             uint8_t ext_shift_r, uint32_t record_idx) {
+    std::vector<uint8_t> out;
+    { Unlock unlock; out = cca::beam_sites(forest, record_idx, stage_modes, keep_sites, ext_shift_r); }
+    if (out.empty()) throw std::invalid_argument("record is not a complete intact CCA1 publication");
+    return to_bytes(out);
+  }, py::arg("forest"), py::arg("stage_modes"), py::arg("keep_sites"),
+     py::arg("ext_shift_r") = 64, py::arg("record_idx") = 0);
 }

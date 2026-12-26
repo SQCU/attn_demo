@@ -1183,6 +1183,227 @@ static inline Forest detokenize(std::span<const U8> wire) {
 }
 
 // ---------------------------------------------------------------------------
+// 5b. Bricken Beam: Downward Ancestor Closure & Zero-Tree Semantic Pruning
+// ---------------------------------------------------------------------------
+//
+// Operates directly on a decoded CCA1 Forest without access to the source or
+// parser. Given a DAG of causal stages with parent pointers, computes
+//   C = down(keep_mask)   via a single reverse O(S) OR scan
+// and emits a valid CCA1 publication where:
+//   - Kept stages/sites retain exact values.
+//   - Pruned subtrees either vanish completely (drop_pruned=true, 0 wire bytes
+//     including 0 descendant metadata) or undergo consistent bit-plane deadzone
+//     truncation T_r(v) = sign(v) * ((|v| >> r) << r) for r in [0..64], where
+//     r >= 64 yields total zero-tree omission (0 pyramid subtrees, 0 values).
+// Satisfies exact Blackwell nesting: T_{r0}(T_{r1}(v)) == T_{r0}(v) for r0 >= r1,
+// and beam(detokenize(beam(F, C1)), C0|C1) == beam(F, C0) bit-for-bit.
+
+static inline std::vector<U8> close_ancestors(
+    std::span<const StageDesc> stages,
+    std::span<const U8> keep_mask) {
+  std::vector<U8> closed(stages.size(), 0);
+  const size_t n = std::min(stages.size(), keep_mask.size());
+  for (size_t i = 0; i < n; ++i) closed[i] = keep_mask[i] ? 1 : 0;
+  for (size_t s = stages.size(); s-- > 0;) {
+    const U16 p = stages[s].parent;
+    if (closed[s] && p != kRootParent && p < s) closed[p] = 1;
+  }
+  return closed;
+}
+
+static inline I64 truncate_deadzone(I64 v, U8 shift_r) noexcept {
+  if (shift_r == 0 || v == 0) return v;
+  if (shift_r >= 63) return 0;
+  const U64 mag = v < 0 ? U64(-(v + 1)) + 1 : U64(v);
+  const U64 q = (mag >> shift_r) << shift_r;
+  if (q == 0) return 0;
+  return v < 0 ? -I64(q) : I64(q);
+}
+
+// Helper: index SPAN_VALUES span indices for each stage of a record in O(|spans|).
+static inline std::vector<U32> record_value_spans(const Forest& f, const RecordView& rec) {
+  const U32 S = rec.stage_hi - rec.stage_lo;
+  std::vector<U32> vspan(S, UINT32_MAX);
+  for (U32 i = 0; i < f.spans.size(); ++i) {
+    const auto& sp = f.spans[i];
+    if (sp.kind == SPAN_VALUES && sp.owner >= rec.stage_lo && sp.owner < rec.stage_hi) {
+      vspan[sp.owner - rec.stage_lo] = i;
+    }
+  }
+  return vspan;
+}
+
+// Stage-level Bricken beam over a CCA1 record's causal stage DAG.
+//   keep_mask: 1 for requested tips + mandatory base; automatically ancestor-closed.
+//   drop_pruned: true => omit pruned stages completely (0 bytes, remaps parents,
+//                updates 8-byte byte-span length metadata); false => retain void
+//                (or ext_shift_r-truncated) stages for fixed coordinate alignment.
+static inline std::vector<U8> beam_stages(
+    const Forest& f,
+    U32 record_idx,
+    std::span<const U8> keep_mask,
+    bool drop_pruned = true,
+    U8 ext_shift_r = 64) {
+  if (record_idx >= f.records.size()) return {};
+  const auto& rec = f.records[record_idx];
+  if (!rec.complete || !rec.intact || rec.stage_hi <= rec.stage_lo) return {};
+
+  const U32 S = rec.stage_hi - rec.stage_lo;
+  const auto st_span = std::span<const StageDesc>(f.stages.data() + rec.stage_lo, S);
+  const auto closed  = close_ancestors(st_span, keep_mask);
+  const auto vspan   = record_value_spans(f, rec);
+
+  std::vector<U16> remap(S, kRootParent);
+  std::vector<std::vector<U64>> kept_sites;
+  std::vector<std::vector<I64>> kept_vals;
+  std::vector<StageInput> out_stages;
+  kept_sites.reserve(S);
+  kept_vals.reserve(S);
+  out_stages.reserve(S);
+
+  U64 total_extent = 0;
+  for (U32 s = 0; s < S; ++s) {
+    const bool kept = closed[s] != 0;
+    if (!kept && drop_pruned && ext_shift_r >= 64) continue;
+
+    const U16 new_idx = U16(out_stages.size());
+    remap[s] = new_idx;
+
+    StageInput in{};
+    in.extent    = st_span[s].extent;
+    in.encoding  = st_span[s].encoding;
+    in.bit_width = (st_span[s].encoding == ENC_RAW_UNSIGNED) ? st_span[s].bit_width : U8(0xFF);
+    in.parent    = (st_span[s].parent == kRootParent) ? kRootParent : remap[st_span[s].parent];
+    in.stride    = st_span[s].stride;
+    total_extent += in.extent;
+
+    kept_sites.emplace_back();
+    kept_vals.emplace_back();
+    auto& ks = kept_sites.back();
+    auto& kv = kept_vals.back();
+
+    if (vspan[s] != UINT32_MAX && (kept || ext_shift_r < 64)) {
+      const auto& sp = f.spans[vspan[s]];
+      const U64 n = sp.data_hi - sp.data_lo;
+      ks.reserve(n);
+      kv.reserve(n);
+      for (U64 k = sp.data_lo; k < sp.data_hi; ++k) {
+        const I64 v = kept ? f.values[k] : truncate_deadzone(f.values[k], ext_shift_r);
+        if (v != 0) {
+          ks.push_back(f.sites[k]);
+          kv.push_back(v);
+        }
+      }
+      if (in.encoding == ENC_RAW_UNSIGNED && ks.empty()) in.bit_width = 0;
+    } else if (in.encoding == ENC_RAW_UNSIGNED) {
+      in.bit_width = 0;
+    }
+    in.sparse_sites  = ks;
+    in.sparse_values = kv;
+    out_stages.push_back(in);
+  }
+
+  // Re-bind span pointers after vector growth (no reallocations beyond this point).
+  for (size_t i = 0; i < out_stages.size(); ++i) {
+    out_stages[i].sparse_sites  = kept_sites[i];
+    out_stages[i].sparse_values = kept_vals[i];
+  }
+
+  std::vector<U8> meta(f.wire.begin() + rec.meta_lo, f.wire.begin() + rec.meta_hi);
+  if (drop_pruned && meta.size() == 8 &&
+      (rec.header.kind_tag == fourcc('S','P','A','N') ||
+       rec.header.kind_tag == fourcc('B','Y','T','E'))) {
+    store_le64(meta.data(), total_extent);
+  }
+  if (out_stages.empty()) {
+    // Empty beam: emit a canonical 1-stage void publication with 0-length meta.
+    StageInput empty_st{};
+    empty_st.extent    = 1;
+    empty_st.bit_width = 0;
+    empty_st.encoding  = ENC_RAW_UNSIGNED;
+    return encode_publication(rec.header.kind_tag, meta, {&empty_st, 1});
+  }
+  return encode_publication(rec.header.kind_tag, meta, out_stages);
+}
+
+// Coordinate-level Bricken beam (fixed-grid fields: Haar wavelets, chirplets, etc.):
+//   stage_modes[s]: 2 = keep full stage verbatim; 1 = keep sorted sites in keep_sites[s]
+//                   verbatim and apply truncate_deadzone(v, ext_shift_r) to exterior sites;
+//                   0 = apply truncate_deadzone(v, ext_shift_r) to all sites in stage s.
+// Preserves fixed stage/grid geometry so synthesis can invert directly without the source.
+static inline std::vector<U8> beam_sites(
+    const Forest& f,
+    U32 record_idx,
+    std::span<const U8> stage_modes,
+    const std::vector<std::vector<U64>>& keep_sites,
+    U8 ext_shift_r = 64) {
+  if (record_idx >= f.records.size()) return {};
+  const auto& rec = f.records[record_idx];
+  if (!rec.complete || !rec.intact || rec.stage_hi <= rec.stage_lo) return {};
+
+  const U32 S = rec.stage_hi - rec.stage_lo;
+  const auto st_span = std::span<const StageDesc>(f.stages.data() + rec.stage_lo, S);
+  const auto vspan   = record_value_spans(f, rec);
+
+  std::vector<std::vector<U64>> out_sites(S);
+  std::vector<std::vector<I64>> out_vals(S);
+  std::vector<StageInput> out_stages(S);
+
+  for (U32 s = 0; s < S; ++s) {
+    const U8 mode = (s < stage_modes.size()) ? stage_modes[s] : U8(0);
+    auto& ks = out_sites[s];
+    auto& kv = out_vals[s];
+    if (vspan[s] != UINT32_MAX) {
+      const auto& sp = f.spans[vspan[s]];
+      const U64 n = sp.data_hi - sp.data_lo;
+      if (mode == 2) {
+        ks.assign(f.sites.begin() + sp.data_lo, f.sites.begin() + sp.data_hi);
+        kv.assign(f.values.begin() + sp.data_lo, f.values.begin() + sp.data_hi);
+      } else if (mode == 1 && s < keep_sites.size()) {
+        // Two-pointer merge against sorted keep_sites[s] in O(nnz + |keep_sites|).
+        const auto& req = keep_sites[s];
+        size_t r = 0;
+        ks.reserve(std::min<U64>(n, req.size() + (ext_shift_r < 63 ? n : 0)));
+        kv.reserve(ks.capacity());
+        for (U64 k = sp.data_lo; k < sp.data_hi; ++k) {
+          const U64 site = f.sites[k];
+          while (r < req.size() && req[r] < site) ++r;
+          const bool inside = (r < req.size() && req[r] == site);
+          const I64 v = inside ? f.values[k] : truncate_deadzone(f.values[k], ext_shift_r);
+          if (v != 0) {
+            ks.push_back(site);
+            kv.push_back(v);
+          }
+        }
+      } else if (ext_shift_r < 63) {
+        ks.reserve(n);
+        kv.reserve(n);
+        for (U64 k = sp.data_lo; k < sp.data_hi; ++k) {
+          const I64 v = truncate_deadzone(f.values[k], ext_shift_r);
+          if (v != 0) {
+            ks.push_back(f.sites[k]);
+            kv.push_back(v);
+          }
+        }
+      }
+    }
+    StageInput& in = out_stages[s];
+    in.extent        = st_span[s].extent;
+    in.encoding      = st_span[s].encoding;
+    in.bit_width     = (in.encoding == ENC_RAW_UNSIGNED)
+                           ? (ks.empty() ? U8(0) : st_span[s].bit_width)
+                           : U8(0xFF);
+    in.parent        = st_span[s].parent;
+    in.stride        = st_span[s].stride;
+    in.sparse_sites  = ks;
+    in.sparse_values = kv;
+  }
+
+  const auto meta = std::span<const U8>(f.wire.data() + rec.meta_lo, rec.meta_hi - rec.meta_lo);
+  return encode_publication(rec.header.kind_tag, meta, out_stages);
+}
+
+// ---------------------------------------------------------------------------
 // 6. Band-Limited Tropical (min, +) Semiring Dictionary (CCV1, L <= 16)
 // ---------------------------------------------------------------------------
 //

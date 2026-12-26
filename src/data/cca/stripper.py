@@ -1,21 +1,20 @@
 """Unsupervised Framing-IR stripper for closure-causal CCA1 byte spans.
 
-Abstract interpreter over four universal framing-grammar primitives:
-  - BoxGrammar       (MP4/ISOBMFF, RIFF/WAV, PNG length-prefixed containers)
-  - MarkerGrammar    (JPEG escape-marker segments + entropy-coded scans)
-  - StartCodeGrammar (MPEG-1/2 Program & Elementary Streams)
+Abstract interpreter over five universal framing-grammar primitives:
+  - BoxGrammar       (MP4/ISOBMFF + stco/stsz chunks, RIFF/WAV, PNG)
+  - MarkerGrammar    (JPEG baseline & progressive escape-marker + scan DAG)
+  - StartCodeGrammar (MPEG-1/2 Program & Elementary Streams, I/P/B + slices)
   - SyncFrameGrammar (MP3 ID3 + self-delimiting sync frames)
+  - SectionGrammar   (natural language / Markdown heading-paragraph-code DAG)
 
 Emits contiguous disjoint partitions [(lo, hi, parent, tag), ...] with strict
 causal DAG ancestry (parent == 0xFFFF or 0 <= parent < idx) without decoding
-pixels or audio samples, plus a zero-dependency CCV1 pair-merge fitter.
+pixels or audio samples.
 """
 from __future__ import annotations
 
-import math
 import struct
-from collections import Counter
-from typing import Iterable, NamedTuple
+from typing import NamedTuple
 
 ROOT_PARENT = 0xFFFF
 MAX_SPANS = 65535
@@ -35,7 +34,6 @@ _BR_V2 = {
     2: (0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
     3: (0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
 }
-_CCV1_HDR, _CCV1_ENT = struct.Struct("<4sBI"), struct.Struct("<Id")
 
 
 def tag4(label: bytes) -> int:
@@ -70,7 +68,92 @@ class SyncFrameGrammar(NamedTuple):
     allow_id3v1: bool = True
 
 
-FrameOp = BoxGrammar | MarkerGrammar | StartCodeGrammar | SyncFrameGrammar
+class SectionGrammar(NamedTuple):
+    max_heading: int = 6
+
+
+FrameOp = BoxGrammar | MarkerGrammar | StartCodeGrammar | SyncFrameGrammar | SectionGrammar
+
+
+def _extract_mp4_chunks(data: memoryview, spans: list[ByteSpan],
+                        mdat_lo: int, mdat_hi: int) -> list[tuple[int, int, int, int]]:
+    """Read ISO BMFF stco/co64 + stsc + stsz framing tables (zero codec decode)
+    to partition mdat into per-track media chunks parented to their owning trak box."""
+    # Map each span to its nearest enclosing 'trak' ancestor.
+    trak_tag, hdlr_tag = tag4(b"trak"), tag4(b"hdlr")
+    stco_tag, co64_tag = tag4(b"stco"), tag4(b"co64")
+    stsc_tag, stsz_tag = tag4(b"stsc"), tag4(b"stsz")
+    trak_of: list[int] = [-1] * len(spans)
+    trak_kind: dict[int, int] = {}
+    trak_tables: dict[int, dict[int, ByteSpan]] = {}
+    for i, sp in enumerate(spans):
+        if sp.tag == trak_tag:
+            trak_of[i] = i
+            trak_tables[i] = {}
+        elif sp.parent != ROOT_PARENT:
+            t = trak_of[sp.parent]
+            trak_of[i] = t
+            if t >= 0:
+                if sp.tag == hdlr_tag and sp.hi - sp.lo >= 20:
+                    htype = bytes(data[sp.lo + 16:sp.lo + 20])
+                    trak_kind[t] = tag4(b"VCHK") if htype == b"vide" else (
+                        tag4(b"ACHK") if htype == b"soun" else tag4(b"MCHK")
+                    )
+                elif sp.tag in (stco_tag, co64_tag, stsc_tag, stsz_tag):
+                    trak_tables[t][sp.tag] = sp
+
+    raw_chunks: list[tuple[int, int, int, int]] = []
+    for t_idx, tbl in trak_tables.items():
+        co_sp = tbl.get(stco_tag) or tbl.get(co64_tag)
+        sc_sp, sz_sp = tbl.get(stsc_tag), tbl.get(stsz_tag)
+        if not (co_sp and sc_sp and sz_sp):
+            continue
+        is64 = co_sp.tag == co64_tag
+        if co_sp.hi - co_sp.lo < 16 or sc_sp.hi - sc_sp.lo < 16 or sz_sp.hi - sz_sp.lo < 20:
+            continue
+        n_chunks = struct.unpack_from(">I", data, co_sp.lo + 12)[0]
+        esize = 8 if is64 else 4
+        if co_sp.lo + 16 + n_chunks * esize > co_sp.hi:
+            continue
+        fmt_co = ">Q" if is64 else ">I"
+        offsets = [struct.unpack_from(fmt_co, data, co_sp.lo + 16 + k * esize)[0]
+                   for k in range(n_chunks)]
+        n_sc = struct.unpack_from(">I", data, sc_sp.lo + 12)[0]
+        if sc_sp.lo + 16 + n_sc * 12 > sc_sp.hi or n_sc == 0:
+            continue
+        sc_entries = [struct.unpack_from(">III", data, sc_sp.lo + 16 + k * 12)
+                      for k in range(n_sc)]
+        const_sz, n_samples = struct.unpack_from(">II", data, sz_sp.lo + 12)
+        if const_sz == 0 and sz_sp.lo + 20 + n_samples * 4 > sz_sp.hi:
+            continue
+        sizes = [const_sz] * n_samples if const_sz else [
+            struct.unpack_from(">I", data, sz_sp.lo + 20 + k * 4)[0] for k in range(n_samples)
+        ]
+        ctag = trak_kind.get(t_idx, tag4(b"MCHK"))
+        s_cursor = 0
+        for ci in range(n_chunks):
+            c1 = ci + 1
+            # Find active stsc run for 1-based chunk index c1.
+            spc = sc_entries[-1][1]
+            for j in range(n_sc):
+                nxt_first = sc_entries[j + 1][0] if j + 1 < n_sc else n_chunks + 1
+                if sc_entries[j][0] <= c1 < nxt_first:
+                    spc = sc_entries[j][1]; break
+            chunk_len = sum(sizes[s_cursor:min(n_samples, s_cursor + spc)])
+            s_cursor += spc
+            clo = offsets[ci]
+            chi = clo + chunk_len
+            if chunk_len > 0 and mdat_lo <= clo and chi <= mdat_hi:
+                raw_chunks.append((clo, chi, t_idx, ctag))
+    raw_chunks.sort(key=lambda r: (r[0], r[1]))
+    # Keep strictly non-overlapping chunks inside [mdat_lo, mdat_hi).
+    clean: list[tuple[int, int, int, int]] = []
+    cur = mdat_lo
+    for clo, chi, par, ctag in raw_chunks:
+        if clo >= cur and chi > clo:
+            clean.append((clo, chi, par, ctag))
+            cur = chi
+    return clean
 
 
 def _eval_isobmff(data: memoryview, lo: int, hi: int, parent: int,
@@ -99,6 +182,21 @@ def _eval_isobmff(data: memoryview, lo: int, hi: int, parent: int,
             idx = len(spans)
             spans.append(ByteSpan(pos, pos + hdr, parent, tag4(fcc)))
             _eval_isobmff(data, pos + hdr, box_end, idx, containers, spans)
+        elif fcc == b"mdat" and parent == ROOT_PARENT and pos + hdr < box_end:
+            chunks = _extract_mp4_chunks(data, spans, pos + hdr, box_end)
+            if chunks:
+                mdat_idx = len(spans)
+                spans.append(ByteSpan(pos, pos + hdr, parent, tag4(b"mdat")))
+                cur = pos + hdr
+                for clo, chi, t_par, ctag in chunks:
+                    if clo > cur:
+                        spans.append(ByteSpan(cur, clo, mdat_idx, tag4(b"MGAP")))
+                    spans.append(ByteSpan(clo, chi, t_par, ctag))
+                    cur = chi
+                if cur < box_end:
+                    spans.append(ByteSpan(cur, box_end, mdat_idx, tag4(b"MGAP")))
+            else:
+                spans.append(ByteSpan(pos, box_end, parent, tag4(fcc)))
         else:
             spans.append(ByteSpan(pos, box_end, parent, tag4(fcc)))
         pos = box_end
@@ -245,7 +343,11 @@ def _strip_mpeg_es(raw: bytes, data: memoryview, lo: int, hi: int, base_parent: 
                 es_stack[1], es_stack[2] = idx, -1
             case 0x00:
                 par = es_stack[1] if es_stack[1] >= 0 else (es_stack[0] if es_stack[0] >= 0 else base_parent)
-                idx = len(spans); spans.append(ByteSpan(st, end, par, tag4(b"PICH")))
+                ptype = ((data[st + 5] >> 3) & 7) if st + 6 <= end else 0
+                ptag = tag4(b"PICI") if ptype == 1 else (
+                    tag4(b"PICP") if ptype == 2 else (tag4(b"PICB") if ptype == 3 else tag4(b"PICH"))
+                )
+                idx = len(spans); spans.append(ByteSpan(st, end, par, ptag))
                 es_stack[2] = idx
             case c if 0x01 <= c <= 0xAF:
                 par = es_stack[2] if es_stack[2] >= 0 else base_parent
@@ -416,6 +518,72 @@ def verify_partition(raw: bytes | memoryview, spans: list[ByteSpan] | tuple[Byte
     return max_d
 
 
+def _eval_section_grammar(raw: bytes, op: SectionGrammar, spans: list[ByteSpan]) -> None:
+    """Unsupervised natural-language / Markdown closure DAG: headings (H1..H6)
+    enclose nested headings, paragraphs (PARA), and fenced code blocks (CODE)."""
+    n = len(raw)
+    if n == 0:
+        return
+    # Split into exact byte-preserving lines [(lo, hi), ...].
+    lines: list[tuple[int, int]] = []
+    pos = 0
+    while pos < n:
+        nl = raw.find(b"\n", pos)
+        end = n if nl < 0 else nl + 1
+        lines.append((pos, end))
+        pos = end
+
+    # Stack of (heading_level, span_idx) for causal enclosure nesting.
+    h_stack: list[tuple[int, int]] = []
+    in_code = False
+    blk_lo, blk_tag = -1, 0
+
+    def flush(end_pos: int) -> None:
+        nonlocal blk_lo
+        if blk_lo >= 0 and end_pos > blk_lo:
+            par = h_stack[-1][1] if h_stack else ROOT_PARENT
+            spans.append(ByteSpan(blk_lo, end_pos, par, blk_tag))
+        blk_lo = -1
+
+    for lo, hi in lines:
+        line = raw[lo:hi]
+        stripped = line.lstrip(b" \t")
+        if stripped.startswith(b"```") or stripped.startswith(b"~~~"):
+            if not in_code:
+                flush(lo)
+                in_code, blk_lo, blk_tag = True, lo, tag4(b"CODE")
+            else:
+                in_code = False
+                flush(hi)
+            continue
+        if in_code:
+            continue
+        # ATX heading: 1..max_heading '#' followed by space/tab/EOL.
+        if line.startswith(b"#"):
+            lvl = 0
+            while lvl < len(line) and line[lvl] == 0x23:
+                lvl += 1
+            if 1 <= lvl <= op.max_heading and (lvl == len(line) or line[lvl] in (0x20, 0x09, 0x0A, 0x0D)):
+                flush(lo)
+                while h_stack and h_stack[-1][0] >= lvl:
+                    h_stack.pop()
+                par = h_stack[-1][1] if h_stack else ROOT_PARENT
+                idx = len(spans)
+                spans.append(ByteSpan(lo, hi, par, tag4(f"H{lvl}  ".encode())))
+                h_stack.append((lvl, idx))
+                continue
+        if stripped in (b"", b"\n", b"\r\n"):
+            if blk_lo >= 0:
+                flush(hi)
+            else:
+                blk_lo, blk_tag = lo, tag4(b"PARA")
+                flush(hi)
+            continue
+        if blk_lo < 0:
+            blk_lo, blk_tag = lo, tag4(b"PARA")
+    flush(n)
+
+
 def run_framing_ir(raw: bytes | memoryview, op: FrameOp) -> list[ByteSpan]:
     raw_b = bytes(raw)
     data = memoryview(raw_b).cast("B")
@@ -429,6 +597,7 @@ def run_framing_ir(raw: bytes | memoryview, op: FrameOp) -> list[ByteSpan]:
         case MarkerGrammar(): _eval_marker_grammar(raw_b, data, op, spans)
         case StartCodeGrammar(): _eval_startcode_grammar(raw_b, data, op, spans)
         case SyncFrameGrammar(): _eval_syncframe_grammar(raw_b, data, op, spans)
+        case SectionGrammar(): _eval_section_grammar(raw_b, op, spans)
         case _: raise TypeError(f"unsupported FrameOp: {type(op).__name__}")
     spans = _coarsen_spans(spans, MAX_SPANS)
     verify_partition(raw_b, spans)
@@ -454,57 +623,10 @@ def strip_auto(raw: bytes | memoryview) -> tuple[str, list[ByteSpan]]:
         fl0 > 0 and (fl0 == n or _mp3_frame_len(mv, fl0) > 0 or (n - fl0 == 128 and raw_b[fl0:fl0 + 3] == b"TAG"))
     ):
         return "mp3", run_framing_ir(raw_b, SyncFrameGrammar())
+    if n > 0 and b"\x00" not in raw_b[:min(n, 4096)]:
+        try:
+            raw_b[:min(n, 4096)].decode("utf-8")
+            return "text", run_framing_ir(raw_b, SectionGrammar())
+        except UnicodeDecodeError:
+            pass
     return "raw", ([ByteSpan(0, n, ROOT_PARENT, tag4(b"RAW "))] if n else [])
-
-
-def fit_ccv1_vocab(leaves: Iterable[bytes], vocab_size: int = 1024, max_len: int = 16,
-                   method: int = 2, max_train_bytes: int = 131072) -> bytes:
-    """Fit a corpus-adaptive pair-merge inner dictionary in exact CCV1 binary format."""
-    if not (256 <= vocab_size <= 65536) or not (2 <= max_len <= 16) or method not in (1, 2):
-        raise ValueError("invalid CCV1 parameters")
-    raw_leaves = [bytes(x) for x in leaves if x]
-    total_raw = sum(len(x) for x in raw_leaves)
-    samples: list[list[int]] = []
-    if total_raw <= max_train_bytes:
-        samples = [list(x) for x in raw_leaves]
-    elif raw_leaves:
-        scale = max_train_bytes / total_raw
-        budget = max_train_bytes
-        for x in raw_leaves:
-            if budget <= 0: break
-            take = min(len(x), budget, max(32, int(len(x) * scale)))
-            samples.append(list(x[:take]))
-            budget -= take
-    pieces: list[bytes] = [bytes((i,)) for i in range(256)]
-    seen: set[bytes] = set(pieces)
-    while len(pieces) < vocab_size and samples:
-        pairs: Counter[tuple[int, int]] = Counter()
-        for seq in samples:
-            if len(seq) >= 2: pairs.update(zip(seq, seq[1:]))
-        if not pairs: break
-        batch_cap = 1 if len(pieces) < 320 else min(32, vocab_size - len(pieces))
-        merges: dict[tuple[int, int], int] = {}
-        used: set[int] = set()
-        for (a, b), cnt in pairs.most_common(batch_cap * 8):
-            if cnt < 2 or len(merges) >= batch_cap: break
-            if a in used or b in used: continue
-            cand = pieces[a] + pieces[b]
-            if len(cand) > max_len or cand in seen: continue
-            merges[(a, b)] = len(pieces)
-            pieces.append(cand); seen.add(cand); used.add(a); used.add(b)
-        if not merges: break
-        for si, seq in enumerate(samples):
-            out, i, m = [], 0, len(seq)
-            while i < m:
-                nid = merges.get((seq[i], seq[i + 1])) if i + 1 < m else None
-                if nid is not None: out.append(nid); i += 2
-                else: out.append(seq[i]); i += 1
-            samples[si] = out
-    counts: Counter[int] = Counter()
-    for seq in samples: counts.update(seq)
-    total = sum(counts.values()) or 1
-    buf = bytearray(_CCV1_HDR.pack(b"CCV1", method, len(pieces)))
-    for i, w in enumerate(pieces):
-        buf.extend(_CCV1_ENT.pack(len(w), math.log((counts.get(i, 0) + 1e-6) / total)))
-        buf.extend(w)
-    return bytes(buf)

@@ -13,6 +13,9 @@ _PUBLIC_CCA = (
     "tokenize_stages",
     "tokenize_spans",
     "detokenize",
+    "beam",
+    "beam_sites",
+    "close_ancestors",
     "transducer",
     "vocab",
     "encode_ids",
@@ -42,6 +45,25 @@ def tokenize_spans(data, spans, kind_tag=0x4E415053):
 def detokenize(wire):
     """Total POD pushdown transducer over all V* returning a flat preorder CCAForest."""
     return _native().cca_detokenize(wire)
+
+
+def close_ancestors(forest, keep_mask, record_idx=0):
+    """Compute downward ancestor closure C = down(keep_mask) over a record's stage DAG."""
+    return _native().cca_close_ancestors(forest, record_idx, [int(bool(x)) for x in keep_mask])
+
+
+def beam(forest, keep_mask, drop_pruned=True, ext_shift_r=64, record_idx=0):
+    """Bricken beam: zero-tree-prune unrequested subtrees directly on a CCA1 Forest."""
+    return _native().cca_beam_stages(
+        forest, [int(bool(x)) for x in keep_mask], bool(drop_pruned), int(ext_shift_r), int(record_idx)
+    )
+
+
+def beam_sites(forest, stage_modes, keep_sites, ext_shift_r=64, record_idx=0):
+    """Coordinate-level Bricken beam with exact ROI retention and exterior deadzone shift r."""
+    return _native().cca_beam_sites(
+        forest, [int(m) for m in stage_modes], keep_sites, int(ext_shift_r), int(record_idx)
+    )
 
 
 def transducer():
