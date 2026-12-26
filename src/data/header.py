@@ -38,7 +38,7 @@ _CORPUS_EXPORTS = (
 
 _BYTE_EXPORTS = (
     "tokenize", "tokenize_stages", "tokenize_bitplanes", "encode_stream",
-    "tokenize_spans", "detokenize", "detokenize_outer_bytes", "beam",
+    "tokenize_spans", "tokenize_gif_field", "read_field", "detokenize", "detokenize_outer_bytes", "beam",
     "close_ancestors", "transducer", "stream_writer",
 )
 _ID_EXPORTS = (

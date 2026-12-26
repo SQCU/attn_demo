@@ -148,7 +148,7 @@ IDs recover(const fs::path& path) {
 }
 
 U persist(const fs::path& path,const IDs& ids) {
-    fs::create_directories(path.parent_path());
+    if (path.has_parent_path()) fs::create_directories(path.parent_path());
     const U n=ids.size()*sizeof(U16);
     Buffer z(ZSTD_compressBound(n));
     auto size=ZSTD_compress(z.data(),z.size(),ids.data(),n,3);
@@ -281,13 +281,23 @@ int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
 }
 int main(int argc,char** argv) {
     if (argc<5) {
-        std::cerr<<"hsmotion encode BOOK ROSTER GIF_TSV OUT THREADS [direct]\n"
+        std::cerr<<"hsmotion tokenize BOOK FILE.gif OUT.u16.zst\n"
+                    "hsmotion encode BOOK ROSTER GIF_TSV OUT THREADS [direct]\n"
                     "hsmotion replay BOOK INPUT.u16.zst full|key|STAGE|prefix:IDS|ids > frames.bgra\n";
         return 2;
     }
     Vocab v;
     if (!v.load_ccv1(read(argv[2]))) throw invalid_argument("CCV1 dictionary");
     if (std::string_view(argv[1])=="replay") return replay(v,argv[3],argv[4]);
+    if (std::string_view(argv[1])=="tokenize") {
+        auto wire=tokenize_gif(read(argv[3]));
+        Transducer p(false);
+        p.feed(wire);
+        auto ids=encode_ids(std::move(p).finish(),v);
+        auto stored=persist(argv[4],ids);
+        std::cerr<<wire.size()<<" CCC bytes, "<<ids.size()<<" IDs, "<<stored<<" disk bytes\n";
+        return 0;
+    }
     if (argc<7) return 2;
     auto docs=sources(argv[3],argv[4]);
     const fs::path root=argv[5];

@@ -10,6 +10,10 @@
 #include <tuple>
 #include <vector>
 #include "clodtok_fit.h"
+#include "cca/field_wire.h"
+#ifdef CCCTOK_GIFLIB
+#include "cca/gif_field.h"
+#endif
 
 namespace py = pybind11;
 using Unlock = py::gil_scoped_release;
@@ -415,6 +419,48 @@ PYBIND11_MODULE(_enclosure, m) {
     return to_bytes(writer.bytes());
   }, py::arg("kind_tag"), py::arg("shared_meta"), py::arg("arrivals"),
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
+
+  // Source adapters stop at the same CCA3 byte boundary as every other
+  // producer. Nothing in the dictionary or ID reader depends on giflib.
+#ifdef CCCTOK_GIFLIB
+  m.def("cca_tokenize_gif_field", [](py::buffer data) {
+    auto b=data.request();
+    auto bytes=view<uint8_t>(b);
+    std::vector<uint8_t> wire;
+    { Unlock unlock; wire=cca::field::tokenize_gif(bytes); }
+    return to_bytes(wire);
+  });
+#endif
+  using Field=cca::field::Field;
+  using Displays=cca::field::Displays;
+  py::class_<Displays>(m,"CCADisplays")
+      .def("__iter__",[](Displays& d)->Displays&{return d;},py::return_value_policy::reference_internal)
+      .def("__next__",[](Displays& d){
+        bool valid;
+        { Unlock unlock; valid=d.next(); }
+        if (!valid) throw py::stop_iteration();
+        return to_bytes(d.pixels);
+      });
+  py::class_<Field>(m,"CCAField")
+      .def_property_readonly("width",[](const Field& f){return f.clock.width;})
+      .def_property_readonly("height",[](const Field& f){return f.clock.height;})
+      .def_property_readonly("loops",[](const Field& f){return f.clock.loops;})
+      .def_property_readonly("durations",[](const Field& f){return f.clock.delay;})
+      .def_property_readonly("time_base",[](const Field& f){
+        return std::pair(f.clock.unit_num,f.clock.unit_den);
+      })
+      .def_readonly("image_terms",&Field::image)
+      .def_readonly("motion_terms",&Field::motion)
+      .def_property_readonly("changes",[](const Field& f){return f.changes.count;})
+      .def("displays",[](const Field& f){return Displays(f);},py::keep_alive<0,1>());
+  m.def("cca_read_field",[](py::buffer data,uint64_t through,bool key_only){
+    auto b=data.request();
+    auto wire=view<uint8_t>(b);
+    Unlock unlock;
+    cca::Transducer p(false);
+    p.feed(wire);
+    return cca::field::detokenize(std::move(p).finish(),through,key_only);
+  });
 
   m.def("cca_tokenize_spans", [](py::buffer data_buf,
                                  const std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>>& spans_list,

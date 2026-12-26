@@ -44,6 +44,19 @@ def tokenize_spans(data, spans, kind_tag=0x4E415053, *, retain_tags=False):
     return _native().cca_tokenize_spans(data, spans, kind_tag, retain_tags)
 
 
+def tokenize_gif_field(data):
+    """Parse the displayed field and clock into sparse CCA3 bytes. Build with giflib.
+
+    The original GIF transport remains a separate, byte-exact tokenize_spans observation.
+    """
+    return _native().cca_tokenize_gif_field(data)
+
+
+def read_field(wire, *, through=(1 << 64) - 1, key_only=False):
+    """Read the committed HC01 layers. The displays() iterator emits full BGRA8 frames."""
+    return _native().cca_read_field(wire, int(through), bool(key_only))
+
+
 def detokenize(wire):
     """Total POD pushdown transducer over all V* returning a flat preorder CCAForest."""
     return _native().cca_detokenize(wire)
