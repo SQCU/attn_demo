@@ -363,10 +363,10 @@ def lower_chirplet_description_to_cca2(payload: bytes) -> bytes:
     meta = payload[:off]
     scalar_count = count * field_count
     byte_count = (scalar_count * bits + 7) // 8
-    from .backend_numpy import _OPS
-    base = _OPS.unpack_values(payload[off:off + byte_count], scalar_count, bits, False)
+    from ..parametric_chirplet_codec import unpack_chirplet_unsigned_codes
+    base = unpack_chirplet_unsigned_codes(payload[off:off + byte_count], scalar_count, bits).astype(np.int64)
     if residual_bits:
-        res = _OPS.unpack_values(payload[off + byte_count:], scalar_count, residual_bits, False)
+        res = unpack_chirplet_unsigned_codes(payload[off + byte_count:], scalar_count, residual_bits).astype(np.int64)
         codes = (base << residual_bits) | res
     else:
         codes = base
@@ -381,12 +381,12 @@ def restore_chirplet_description_from_cca2(wire: bytes) -> bytes:
     _magic, rank, channels, bits, residual_bits, count, _sigma, _tau = _CHP_HDR.unpack_from(meta, 0)
     scalar_count = count * (3 * rank + 2 * channels)
     codes = np.asarray(forest.restore_progressive_dense(0), dtype=np.int64)[:scalar_count]
-    from .backend_numpy import _pack_codes
+    from ..parametric_chirplet_codec import pack_chirplet_unsigned_codes
     if residual_bits:
         base = (codes >> residual_bits).astype(np.uint64)
         res = (codes & ((1 << residual_bits) - 1)).astype(np.uint64)
-        return meta + _pack_codes(base, bits) + _pack_codes(res, residual_bits)
-    return meta + _pack_codes(codes.astype(np.uint64), bits)
+        return meta + pack_chirplet_unsigned_codes(base, bits) + pack_chirplet_unsigned_codes(res, residual_bits)
+    return meta + pack_chirplet_unsigned_codes(codes.astype(np.uint64), bits)
 
 
 def _to_np(x, dtype) -> np.ndarray:

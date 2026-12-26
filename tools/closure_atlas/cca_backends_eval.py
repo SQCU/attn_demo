@@ -1,16 +1,13 @@
-"""Cross-backend real natural-media verification for Closure Codec Algebra (CCA1).
+"""Real natural-media ISA lowering evaluation for Closure Codec Algebra (CCA3).
 
-Verifies bit-for-bit equivalence across ALL FIVE backends from one shared algebra:
-  1. C++20 SIMD (`_enclosure` / `src/data/ccc_algebra.h`)
-  2. NumPy (`src/data/cca/backend_numpy.py`)
-  3. PyTorch (`src/data/cca/backend_torch.py` — CPU + Apple Silicon MPS)
-  4. Shared `IR_for_lower` -> CPU ARM64 native `.dylib` (`lower_cpu.py`)
-  5. Shared `IR_for_lower` -> Apple Metal AIR `.metallib` executed live on Apple Silicon GPU (`lower_air.py`)
-  6. Shared `IR_for_lower` -> NVIDIA SM90/SM100 SASS assembly + 128-bit binary words (`lower_sass.py`)
+Evaluates the ONE native CCA3 core (`_enclosure` / `src/data/ccc_algebra.h`) and
+its shared `IR_for_lower` kernels across all three hardware lowering targets:
+  1. Shared `IR_for_lower` -> in-process LLVM-21 ORC LLJIT native ARM64 (`lower_cpu.py`)
+  2. Shared `IR_for_lower` -> Apple Metal AIR `.metallib` on Apple Silicon GPU (`lower_air.py`)
+  3. Shared `IR_for_lower` -> NVIDIA SM90/SM100 SASS assembly + 128-bit words (`lower_sass.py`)
 """
 from __future__ import annotations
 
-import ctypes
 import struct
 import subprocess
 import tempfile
@@ -18,17 +15,14 @@ import time
 from pathlib import Path
 
 import numpy as np
-import torch
 
 from src.data.cca import (
-    backend_numpy as cca_np,
-    backend_torch as cca_pt,
     cca_kernels,
     compile_cpu_jit,
     emit_metallib,
     lower_sass,
 )
-from src.data.header import detokenize, encode_stream, tokenize, tokenize_bitplanes, tokenize_stages
+from src.data.header import detokenize, tokenize, tokenize_bitplanes, tokenize_stages
 
 _METAL_RUNNER_MM = r"""
 #import <Foundation/Foundation.h>
@@ -289,20 +283,14 @@ int main(int argc, char** argv) {
 """
 
 
-def _check_forest_match(label: str, f_cpp, f_np: cca_np.Forest, f_pt: cca_pt.Forest) -> None:
-    assert f_cpp.wire == f_np.wire == f_pt.wire, f"{label}: wire mismatch"
-    assert f_cpp.replay_leaves() == f_np.replay_leaves() == f_pt.replay_leaves() == f_cpp.wire, f"{label}: replay mismatch"
-    assert f_cpp.lifted_count == f_np.lifted_count == f_pt.lifted_count, f"{label}: lifted mismatch"
-    assert f_cpp.pending == f_np.pending == f_pt.pending, f"{label}: pending mismatch"
-    assert f_cpp.strict_valid == f_np.strict_valid == f_pt.strict_valid, f"{label}: strict_valid mismatch"
-    assert len(f_cpp.spans) == len(f_np.spans) == len(f_pt.spans), f"{label}: span count mismatch"
-    for a, b, c in zip(f_cpp.spans, f_np.spans, f_pt.spans):
-        t_a = (a.parent, a.owner, a.kind, a.flags, a.val_spec, a.mark, a.wire_lo, a.wire_hi, a.data_lo, a.data_hi)
-        assert t_a == tuple(b) == tuple(c), f"{label}: span mismatch {t_a} vs {b} vs {c}"
-    assert np.array_equal(np.asarray(f_cpp.sites, dtype=np.uint64), f_np.sites), f"{label}: cpp vs np sites"
-    assert np.array_equal(f_np.sites.astype(np.int64), f_pt.sites.cpu().numpy()), f"{label}: np vs pt sites"
-    assert np.array_equal(np.asarray(f_cpp.values, dtype=np.int64), f_np.values), f"{label}: cpp vs np values"
-    assert np.array_equal(f_np.values, f_pt.values.cpu().numpy()), f"{label}: np vs pt values"
+_BITS64 = np.uint64(1) << np.arange(64, dtype=np.uint64)
+
+
+def _ref_pack_masks(nz_bool: np.ndarray) -> np.ndarray:
+    pad = (-nz_bool.size) & 63
+    if pad:
+        nz_bool = np.concatenate((nz_bool, np.zeros(pad, dtype=np.bool_)))
+    return (nz_bool.reshape(-1, 64).astype(np.uint64) * _BITS64).sum(axis=1, dtype=np.uint64)
 
 
 def main() -> None:
@@ -310,14 +298,13 @@ def main() -> None:
     from src.data.cca.loader import DataCatalog
 
     root = Path(__file__).resolve().parents[2]
-    ap = argparse.ArgumentParser(description="CCA1 cross-backend equivalence & ISA lowering eval")
+    ap = argparse.ArgumentParser(description="CCA3 native core & ISA lowering eval")
     ap.add_argument("--config", type=Path, default=root / "configs/data/cca_open_sources.toml")
     args = ap.parse_args()
 
     kernels = cca_kernels()
     cat = DataCatalog.from_toml(args.config)
 
-    # 1. Collect real natural language corpus + real chirplet tokens from the TOML catalog.
     doc_recs = cat.by_source("docs")
     doc_bytes = b"".join(r.read_bytes() for r in doc_recs) if doc_recs else b"".join(
         p.read_bytes() for p in sorted((root / "docs").glob("*.md"))
@@ -325,78 +312,32 @@ def main() -> None:
     chrp_recs = cat.by_source("chirplet_tokens")
     chrp_bytes = chrp_recs[0].read_bytes() if chrp_recs else doc_bytes[:65536]
 
-    print(f"=== CCA3 Void-Algebra Cross-Backend Equivalence & ISA Lowering Evaluation ===")
+    print(f"=== CCA3 Native Core & Hardware ISA Lowering Evaluation ===")
     print(f"Real inputs: docs/*.md ({len(doc_bytes)/1e6:.2f} MB), chirplet tokens ({len(chrp_bytes)/1e3:.1f} KB)\n")
 
     _ = tokenize(b"warmup")
 
-    # 2. Cross-verify C++20 SIMD <-> NumPy <-> PyTorch (CPU + MPS) on clean + nested stages + 1B bitplanes + Q50!
+    # 1. Single native C++20 SIMD core (`_enclosure`) round-trip on real natural bytes & progressive bit-planes.
     t0 = time.perf_counter(); w_cpp = tokenize(doc_bytes); t_cpp_e = time.perf_counter() - t0
-    t0 = time.perf_counter(); w_np  = cca_np.encode_bytes(doc_bytes); t_np_e  = time.perf_counter() - t0
-    t0 = time.perf_counter(); w_pt  = cca_pt.encode_bytes(doc_bytes, device="cpu"); t_pt_e = time.perf_counter() - t0
-    assert w_cpp == w_np == w_pt, "Encoded CCA3 wire mismatch between C++, NumPy, and PyTorch!"
-
     t0 = time.perf_counter(); f_cpp = detokenize(w_cpp); t_cpp_d = time.perf_counter() - t0
-    t0 = time.perf_counter(); f_np  = cca_np.detokenize(w_np); t_np_d  = time.perf_counter() - t0
-    t0 = time.perf_counter(); f_pt  = cca_pt.detokenize(w_pt, device="cpu"); t_pt_d = time.perf_counter() - t0
-    _check_forest_match("natural_docs_clean", f_cpp, f_np, f_pt)
-    assert f_cpp.restore_bytes(0) == f_np.restore_bytes(0) == f_pt.restore_bytes(0) == doc_bytes
+    assert f_cpp.strict_valid and f_cpp.replay_leaves() == w_cpp and f_cpp.restore_bytes(0) == doc_bytes
 
-    # Nested 4-stage signed enclosures (zero StageDesc, zero parent pointers!)
     c_arr = np.frombuffer(chrp_bytes[: (len(chrp_bytes) // 8) * 8], dtype=np.uint8).astype(np.int64) - 128
     chunks = [np.ascontiguousarray(x, dtype=np.int64) for x in np.array_split(c_arr, 4)]
-    w_st_cpp = tokenize_stages(cca_np.fourcc(b"CHRP"), b"testmeta", chunks, nest_chain=True)
-    w_st_np  = cca_np.encode_stages(cca_np.fourcc(b"CHRP"), b"testmeta", chunks, nest_chain=True)
-    w_st_pt  = cca_pt.encode_stages(cca_pt.fourcc(b"CHRP"), b"testmeta", [torch.from_numpy(x.copy()) for x in chunks], nest_chain=True)
-    assert w_st_cpp == w_st_np == w_st_pt, "Nested signed CCA3 wire mismatch!"
-    _check_forest_match("chirplet_4nested_clean", detokenize(w_st_cpp), cca_np.detokenize(w_st_np), cca_pt.detokenize(w_st_pt))
+    w_st = tokenize_stages(int.from_bytes(b"CHRP", "little"), b"meta", chunks, nest_chain=True)
+    f_st = detokenize(w_st)
+    assert f_st.strict_valid and f_st.replay_leaves() == w_st
+    for idx, ch in enumerate(chunks):
+        assert np.array_equal(np.asarray(f_st.restore_enclosure_dense(idx + 1), dtype=np.int64), ch)
 
-    # 1-byte-marked progressive bit-planes + prefix truncation parity across C++, NumPy, PyTorch!
     bp_arr = np.ascontiguousarray(c_arr[:4096], dtype=np.int64)
-    w_bp_cpp = tokenize_bitplanes(cca_np.fourcc(b"BPLN"), b"bp", bp_arr)
-    w_bp_np  = cca_np.encode_progressive_bitplanes(cca_np.fourcc(b"BPLN"), b"bp", bp_arr)
-    w_bp_pt  = cca_pt.encode_progressive_bitplanes(cca_pt.fourcc(b"BPLN"), b"bp", torch.from_numpy(bp_arr.copy()))
-    assert w_bp_cpp == w_bp_np == w_bp_pt, "Progressive bit-plane CCA3 wire mismatch!"
-    for cut in (len(w_bp_cpp) // 3, (2 * len(w_bp_cpp)) // 3, len(w_bp_cpp)):
-        sl = w_bp_cpp[:cut]
-        fc, fn, fp = detokenize(sl), cca_np.detokenize(sl), cca_pt.detokenize(sl)
-        _check_forest_match(f"bitplanes_cut_{cut}", fc, fn, fp)
-        dc = np.asarray(fc.restore_progressive_dense(0), dtype=np.int64)
-        dn = fn.restore_progressive_dense(0)
-        dp = fp.restore_progressive_dense(0).cpu().numpy()
-        assert np.array_equal(dc, dn) and np.array_equal(dn, dp), f"progressive dense mismatch at cut={cut}"
-        if cut == len(w_bp_cpp):
-            assert np.array_equal(dc, bp_arr), "full progressive bit-plane decode not exact!"
+    w_bp = tokenize_bitplanes(int.from_bytes(b"BPLN", "little"), b"bp", bp_arr)
+    f_bp = detokenize(w_bp)
+    assert f_bp.strict_valid and np.array_equal(np.asarray(f_bp.restore_progressive_dense(0), dtype=np.int64), bp_arr)
 
-    mps_ok = "N/A"
-    if torch.backends.mps.is_available():
-        w_mps = cca_pt.encode_bytes(chrp_bytes, device="mps")
-        assert w_mps == tokenize(chrp_bytes)
-        f_mps = cca_pt.detokenize(w_mps, device="mps")
-        assert f_mps.strict_valid and f_mps.restore_bytes(0) == chrp_bytes
-        mps_ok = "PASS (bit-exact)"
-
-    # Corrupted wires: verify IDENTICAL Forest + Q50 1-level unenclosure across C++, NumPy, and PyTorch!
-    e1 = detokenize(w_st_cpp).enclosures[1]
-    bad_spec = bytearray(w_st_cpp)
-    # Inject invalid bit7 mark on child 1
-    bad_spec[e1.wire_lo] |= 0x80
-    corrupt_cases = [
-        ("raw_prose", doc_bytes[:2048]),
-        ("bad_mark_q50", bytes(bad_spec)),
-        ("truncated_mid_enclosure", w_st_cpp[: len(w_st_cpp) // 2]),
-    ]
-    for name, cw in corrupt_cases:
-        b = bytes(cw)
-        _check_forest_match(f"corrupt_{name}", detokenize(b), cca_np.detokenize(b), cca_pt.detokenize(b))
-
-    print(f"[1] Bit-Exact CCA3 Wire & Forest Equivalence (C++20 SIMD == NumPy == PyTorch)")
-    print(f"    docs/*.md ({len(doc_bytes)/1e6:.2f} MB) -> wire={len(w_cpp)/1e6:.2f} MB")
-    print(f"      C++20 SIMD : enc={len(doc_bytes)/1e6/t_cpp_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_cpp_d:7.1f} MB/s")
-    print(f"      NumPy      : enc={len(doc_bytes)/1e6/t_np_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_np_d:7.1f} MB/s")
-    print(f"      PyTorch CPU: enc={len(doc_bytes)/1e6/t_pt_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_pt_d:7.1f} MB/s")
-    print(f"      PyTorch MPS: {mps_ok}")
-    print(f"    4-nested signed + 1B-marked progressive bitplanes + 3 Q50 corruptions: 100% IDENTICAL!\n")
+    print(f"[1] Single Native CCA3 Core (`_enclosure`, 1 thread / 1 P-core; duplicate Python copies deleted)")
+    print(f"    docs/*.md ({len(doc_bytes)/1e6:.2f} MB) -> wire={len(w_cpp)/1e6:.2f} MB  "
+          f"enc={len(doc_bytes)/1e6/t_cpp_e:7.1f} MB/s  dec={len(doc_bytes)/1e6/t_cpp_d:7.1f} MB/s  exact=YES\n")
 
     # 3. Shared `IR_for_lower` -> in-process LLVM-21 -O3 ORC LLJIT native ARM64 (zero subprocess!)
     with tempfile.TemporaryDirectory(prefix="cca_eval_") as tmp:
@@ -411,7 +352,7 @@ def main() -> None:
         t0 = time.perf_counter()
         lib.cca_mask_u8_64(src_u8.ctypes.data, dst_m.ctypes.data, cnt_u.ctypes.data, n_words)
         t_cpu_mask = time.perf_counter() - t0
-        ref_m = cca_np._pack_u64_masks(src_u8 != 0)
+        ref_m = _ref_pack_masks(src_u8 != 0)
         assert np.array_equal(dst_m, ref_m), "CPU lowered cca_mask_u8_64 mismatch!"
 
         p_words = n_words // 64
@@ -419,7 +360,7 @@ def main() -> None:
             pm_out = np.zeros(p_words, dtype=np.uint64)
             pcnt_u = np.array([p_words], dtype=np.uint32)
             lib.cca_mask_u64_64(dst_m.ctypes.data, pm_out.ctypes.data, pcnt_u.ctypes.data, p_words)
-            assert np.array_equal(pm_out, cca_np._pack_u64_masks(dst_m[: p_words * 64] != 0)), "CPU lowered mask_u64_64 mismatch!"
+            assert np.array_equal(pm_out, _ref_pack_masks(dst_m[: p_words * 64] != 0)), "CPU lowered mask_u64_64 mismatch!"
 
         pop_out = np.zeros(n_words, dtype=np.uint32)
         lib.cca_popcnt_u64(dst_m.ctypes.data, pop_out.ctypes.data, cnt_u.ctypes.data, n_words)
