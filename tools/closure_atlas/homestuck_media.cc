@@ -11,7 +11,7 @@ namespace {
 using namespace hs;
 using IDs = std::vector<U16>;
 constexpr size_t lanes = 8;
-constexpr U64 max_packet_group = 8u<<20;
+
 
 struct Source {
   std::string path, type, relation;
@@ -108,7 +108,7 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     } else if (src.packets) {
       try {
         for (const auto& [lo,hi,parent,role] : media::demux_spans_ram(bytes.data(),bytes.size()))
-          pkts.emplace_back(lo,hi,parent==65535 ? UINT32_MAX : U32(parent),role);
+          pkts.emplace_back(lo,hi,parent,role);
       }
       catch (const std::runtime_error&) { ++t.demux_fail; }
     }
@@ -119,14 +119,13 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     }
     t.packet_files=(t.video+t.audio)>0;
     t.multi_video=t.video>1;
-    // A media release ends between complete upstream spans. Express a parent
-    // prior to this release by the new release root. Never split a packet.
+    // The parser owns the release. Buffer boundaries never create documents.
     std::vector<ByteSpan> parts;
-    U64 next=0;
-    std::vector<U64> lengths;
+    parts.reserve(pkts.size());
+    for (const auto& [lo,hi,parent,tag]:pkts) parts.push_back({lo,hi,parent,tag});
     bool exact=true;
-    auto write_release=[&](U64 hi) {
-      const Bytes input=Bytes(bytes).subspan(next,hi-next);
+    {
+      const Bytes input=bytes;
       const auto wire=parts.empty() ? encode_bytes(input,src.text ? fourcc('T','E','X','T') :
                                                                    fourcc('B','Y','T','E'))
                                     : encode_spans(input,parts,fourcc('S','P','A','N'),typed);
@@ -149,12 +148,11 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
         }
       }
       write_ids(coded,ids);
-      lengths.push_back(ids.size());
       t.ids+=ids.size();
-      const auto decoded=detokenize_ids(ids,v);
+      const auto decoded=detokenize_ids(ids,v,false);
       Buffer original;
       exact &= decoded.wire==wire && decoded.is_strict_valid() &&
-               decoded.restore_bytes(0,original,{},input.size()) &&
+               decoded.restore_byte_tree(original,input.size()) &&
                std::ranges::equal(original,input);
       if (typed && !parts.empty()) {
         t.declared+=parts.size();
@@ -162,39 +160,17 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
         for (size_t i=0;i<parts.size() && i+1<decoded.enclosures.size();++i) {
           const auto& node=decoded.enclosures[i+1];
           const auto& p=parts[i];
-          const U32 parent=p.parent==0xffff ? 0 : p.parent+1;
+          const U32 parent=p.parent==kNoParent ? 0 : p.parent+1;
           t.matching+=node.parent==parent && node.extent==p.hi-p.lo &&
             node.meta_hi-node.meta_lo==4 && load_le32(decoded.wire.data()+node.meta_lo)==p.tag;
         }
       }
-      parts.clear();
-      next=hi;
-    };
-    size_t base=0;
-    for (size_t i=0;i<pkts.size();++i) {
-      const auto [lo,hi,parent,tag]=pkts[i];
-      // A typed observation may move a release cut to the next root.
-      // Its explicit parent edges must survive arbitrary group sizing.
-      size_t end=i+1;
-      if (typed && parent==UINT32_MAX) {
-        while (end<pkts.size() && std::get<2>(pkts[end])!=UINT32_MAX) ++end;
-        if (end-i>65534) throw std::runtime_error("oversized indivisible source tree "+src.path);
-      }
-      if (!parts.empty() && (!typed || parent==UINT32_MAX) &&
-          (std::get<1>(pkts[end-1])-next>max_packet_group || end-base>65534)) {
-        write_release(lo);
-        base=i;
-      }
-      t.prior_parent+=parent<base;
-      const U16 p=parent==UINT32_MAX || parent<base ? 65535 : U16(parent-base);
-      parts.push_back({lo-next,hi-next,p,tag});
     }
-    write_release(bytes.size());
     t.exact_ccc=exact;
     worker.counts[{src.relation,src.type}].add(t);
     index<<src.path<<'\t'<<src.type<<'\t'<<src.relation<<'\t'<<src.direct<<'\t'<<src.inlined<<'\t'<<src.banner
          <<'\t'<<t.bytes<<'\t'<<ar<<'\t'<<t.standalone<<'\t'<<ac<<'\t'<<t.ids<<'\t'<<t.wire<<'\t';
-    for (size_t i=0; i<lengths.size(); ++i) index<<(i ? "," : "")<<lengths[i];
+    index<<t.ids;
     index<<'\t'<<t.exact_bare<<'\t'<<t.exact_ccc<<'\t'<<src.text<<'\t'<<t.declared<<'\t'<<t.matching<<'\t'<<t.prior_parent<<'\n';
     ar+=t.standalone;
     ac+=t.ids;

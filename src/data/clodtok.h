@@ -804,8 +804,8 @@ public:
   }
 };
 
-static inline Forest detokenize_ids(std::span<const U16> ids, const Vocab& vocab) {
-  IDTransducer tx(&vocab);
+static inline Forest detokenize_ids(std::span<const U16> ids, const Vocab& vocab, bool bind_and_audit=true) {
+  IDTransducer tx(&vocab,bind_and_audit);
   tx.push_ids(ids);
   return std::move(tx).finish();
 }

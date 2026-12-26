@@ -6,7 +6,7 @@ use ruffle_core::{FloatDuration, LoadBehavior, PlayerBuilder, PlayerEvent as Eve
     backend::locale::DeterministicLocaleBackend, config::NetworkingAccessMode,
     events::{KeyDescriptor,KeyLocation,LogicalKey,MouseButton,NamedKey,PhysicalKey},
     record, tag_utils::SwfMovieData};
-use std::{fs, io::{self,Write}, time::Duration, panic::catch_unwind};
+use std::{fs, io::{self,Write}, panic::catch_unwind};
 use rayon::prelude::*;
 
 #[derive(Clone,Copy)]
@@ -49,7 +49,6 @@ fn run(raw:&[u8],input:Input,warm:usize,steps:usize) -> io::Result<Trace> {
         .with_autoplay(true).with_load_behavior(LoadBehavior::Blocking)
         .with_allow_networking(NetworkingAccessMode::None)
         .with_locale(DeterministicLocaleBackend::default())
-        .with_max_execution_duration(Duration::from_secs(2))
         .with_viewport_dimensions(w.max(1),h.max(1),1.).build();
     let mut p=player.lock().unwrap();
     let mut states=Vec::with_capacity(warm+steps);
@@ -60,8 +59,7 @@ fn run(raw:&[u8],input:Input,warm:usize,steps:usize) -> io::Result<Trace> {
         }
         p.run_frame();
         p.update_timers(dt);
-        let (events,overflow)=record::take();
-        if overflow { return Err(io::Error::other("trace-budget")); }
+        let events=record::take();
         states.push(Frame {frame:p.current_frame().unwrap_or(0) as u32,events});
     }
     Ok(states)

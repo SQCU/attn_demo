@@ -130,9 +130,11 @@ struct Tape {
         const U64 n=std::stoull(entry);
         if (n>ids.size()-at) throw std::runtime_error("offset outside archived row");
         const auto slice=std::span<const U16>(ids).subspan(at,n);
-        const auto f=detokenize_ids(slice,v);
+        const auto f=detokenize_ids(slice,v,false);
         Buffer raw;
-        if (!f.is_strict_valid() || !f.restore_bytes(0,raw))
+        const auto extent=media && lengths.size()==1 ? std::stoull(row[6]) :
+            f.enclosures.empty() ? 0 : f.enclosures.front().extent;
+        if (!f.restore_byte_tree(raw,extent))
           throw std::runtime_error("damaged archived release");
         if (repeated) same &= std::ranges::equal(encode_ids(f,v),slice);
         tags::emit(b,raw);

@@ -417,7 +417,7 @@ PYBIND11_MODULE(_enclosure, m) {
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
 
   m.def("cca_tokenize_spans", [](py::buffer data_buf,
-                                 const std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>>& spans_list,
+                                 const std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>>& spans_list,
                                  uint32_t kind_tag, bool retain_tags) {
     auto b = data_buf.request();
     auto bytes = view<uint8_t>(b);

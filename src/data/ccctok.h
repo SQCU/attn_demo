@@ -57,8 +57,6 @@ static constexpr U8  kMagic[4]        = {'C', 'C', 'A', '3'};
 static constexpr U64 kMaxExtent       = U64(1) << 54; // <= 9 levels of 64-ary pyramid
 static constexpr U64 kMaxDenseRestore = 64ULL << 20;  // 64 MiB dense-restore credit cap
 static constexpr U32 kMaxLevels       = 9;
-static constexpr U32 kMaxMeta         = 65535;
-static constexpr U32 kMaxDepth        = 256;          // POD pushdown stack depth
 static constexpr U32 kNoParent        = UINT32_MAX;   // root-level enclosure (derived, never on wire)
 
 static constexpr U8  kClose       = 0x00;         // Unmark / close one enclosure (or stream)
@@ -451,10 +449,10 @@ static inline void emit_pyramid_dense_levels(
   }
 }
 
-static inline void append_enclosure(
+static inline ScopeBindings append_enclosure(
     const EnclosureSpec& enc,
     const ScopeBindings& inherited,
-    std::vector<U8>& wire) {
+    std::vector<U8>& wire, bool open_for_children = false) {
   const U64 eff_ext = enc.has_extent ? enc.extent : inherited.extent;
   const bool need_ext = !inherited.has_ext || eff_ext != inherited.extent;
   const bool explicit_bw = (enc.bit_width != 0xFF && enc.bit_width != 0xFE);
@@ -602,7 +600,7 @@ static inline void append_enclosure(
   const bool force_spec = explicit_bw || eff_prior_xor || (eff_obs_zero && !inherit_spec);
   const bool need_spec = (actually_has_values || force_spec) &&
                          (eff_spec != inherited.val_spec);
-  const bool is_leaf = enc.children.empty();
+  const bool is_leaf = enc.children.empty() && !open_for_children;
 
   U8 mark = 0;
   if (need_ext)                mark |= BIT_EXTENT;
@@ -635,9 +633,11 @@ static inline void append_enclosure(
     ScopeBindings child_scope = inherited;
     if (mark & BIT_EXTENT) { child_scope.extent = eff_ext; child_scope.has_ext = true; }
     if (mark & BIT_SPEC)   { child_scope.val_spec = eff_spec; }
+    if (open_for_children) return child_scope;
     for (const auto& ch : enc.children) append_enclosure(ch, child_scope, wire);
     wire.push_back(kClose);
   }
+  return inherited;
 }
 
 static inline std::vector<U8> encode_enclosure(const EnclosureSpec& root, bool close_stream = false) {
@@ -677,7 +677,7 @@ static inline std::vector<U8> encode_bytes(
 struct ByteSpan {
   U64 lo     = 0;
   U64 hi     = 0;
-  U16 parent = 0xFFFFu;
+  U32 parent = kNoParent;
   U32 tag    = 0;
 };
 
@@ -686,74 +686,61 @@ static inline std::vector<U8> encode_spans(
     std::span<const ByteSpan> spans,
     U32 kind_tag = fourcc('S','P','A','N'), bool retain_tags = false) {
   if (spans.empty()) return encode_bytes(src, kind_tag);
-  // Build a true well-nested Bricken enclosure tree whose DFS preorder is ALWAYS exact
-  // physical byte order [0, 1, ..., N-1]: attach each span i to its nearest ancestor
-  // still open on the active nesting stack (exact tree for well-nested inputs like
-  // stb_image / LLVM bitcode, clean common-ancestor nesting for mux-interleaved streams).
-  U8 root_meta[4];
-  store_le32(root_meta, kind_tag);
-  std::vector<std::vector<U32>> kids(spans.size());
-  std::vector<U32> roots;
-  std::vector<U32> open_stack;
-  std::vector<U8>  on_stack(spans.size(), 0);
-  for (U32 i = 0; i < spans.size(); ++i) {
-    U32 target = spans[i].parent;
-    while (target != 0xFFFFu && (target >= i || !on_stack[target])) {
-      target = (target < i) ? spans[target].parent : 0xFFFFu;
+  // Resolve the physical nesting of an interleaved source once. Parents
+  // in a declared preorder are retained exactly. For a mux DAG the source
+  // retains the other edges, as before. No stack or packet budget cuts.
+  std::vector<U32> parents(spans.size()), open;
+  std::vector<U8> active(spans.size());
+  for (size_t i=0;i<spans.size();++i) {
+    U32 target=spans[i].parent;
+    while (target!=kNoParent && (target>=i || !active[target]))
+      target=target<i ? spans[target].parent : kNoParent;
+    while (!open.empty() && open.back()!=target) {
+      active[open.back()]=0;
+      open.pop_back();
     }
-    if (target == 0xFFFFu) {
-      while (!open_stack.empty()) { on_stack[open_stack.back()] = 0; open_stack.pop_back(); }
-      roots.push_back(i);
-    } else {
-      while (!open_stack.empty() && open_stack.back() != target) {
-        on_stack[open_stack.back()] = 0;
-        open_stack.pop_back();
-      }
-      // Reserve the reader's stream frame, the root container and this span.
-      // The source mask still closes the original edge when physical nesting is full.
-      if (open_stack.size() + 3 >= kMaxDepth) {
-        on_stack[open_stack.back()] = 0;
-        open_stack.pop_back();
-        target = open_stack.back();
-      }
-      kids[target].push_back(i);
-    }
-    open_stack.push_back(i);
-    on_stack[i] = 1;
+    parents[i]=target;
+    active[i]=1;
+    open.push_back(U32(i));
   }
-  // A parser can declare node roles as part of the observation. Store the
-  // existing little-endian kind word only where the inherited binding changes.
-  // The tag storage outlives the entire recursive emission.
-  std::vector<std::array<U8,4>> roles(retain_tags ? spans.size() : 0);
-  auto build_node = [&](auto&& self, U32 idx, U32 inherited) -> EnclosureSpec {
-    EnclosureSpec e{};
-    if (retain_tags && spans[idx].tag != inherited) {
-      store_le32(roles[idx].data(), spans[idx].tag);
-      e.meta = roles[idx];
+  // Write directly from the declarations. A parent and its descendants
+  // share a scope even when the source is larger than a transfer buffer.
+  std::vector<U8> wire(kMagic,kMagic+4);
+  U8 role[4];
+  store_le32(role,kind_tag);
+  EnclosureSpec root{};
+  root.has_extent=true;
+  root.extent=src.size();
+  root.bit_width=8;
+  root.emit_support=root.emit_values=false;
+  root.meta=role;
+  std::vector<ScopeBindings> frames{append_enclosure(root,{},wire,true)};
+  open.clear();
+  for (size_t i=0;i<spans.size();++i) {
+    const auto& part=spans[i];
+    const U32 parent=parents[i];
+    while (!open.empty() && open.back()!=parent) {
+      wire.push_back(kClose);
+      open.pop_back();
+      frames.pop_back();
     }
-    const U64 len = spans[idx].hi - spans[idx].lo;
-    e.extent       = len;
-    e.has_extent   = true;
-    e.is_signed    = false;
-    e.bit_width    = 0xFE; // inherit 8-bit unsigned from enclosing root (0 spec bytes per span!)
-    e.emit_support = (len > 0);
-    e.emit_values  = (len > 0);
-    if (len > 0) e.raw_bytes = src.subspan(spans[idx].lo, len);
-    e.children.reserve(kids[idx].size());
-    for (U32 c : kids[idx]) e.children.push_back(self(self, c, spans[idx].tag));
-    return e;
-  };
-  EnclosureSpec container{};
-  container.extent       = src.size();
-  container.has_extent   = true;
-  container.is_signed    = false;
-  container.bit_width    = 8; // declared ONCE for the entire tree via Bricken Pervasion!
-  container.emit_support = false;
-  container.emit_values  = false;
-  container.meta         = root_meta;
-  container.children.reserve(roots.size());
-  for (U32 r : roots) container.children.push_back(build_node(build_node, r, kind_tag));
-  return encode_enclosure(container);
+    const U32 inherited=parent==kNoParent ? kind_tag : spans[parent].tag;
+    EnclosureSpec e{};
+    if (retain_tags && part.tag!=inherited) {
+      store_le32(role,part.tag);
+      e.meta=role;
+    }
+    e.has_extent=true;
+    e.extent=part.hi-part.lo;
+    e.bit_width=0xFE;
+    e.emit_support=e.emit_values=e.extent>0;
+    e.raw_bytes=src.subspan(part.lo,e.extent);
+    const bool inner=i+1<parents.size() && parents[i+1]==i;
+    auto scope=append_enclosure(e,frames.back(),wire,inner);
+    if (inner) {open.push_back(U32(i)); frames.push_back(scope);}
+  }
+  wire.insert(wire.end(),frames.size(),kClose);
+  return wire;
 }
 
 // Convenience 4: In-wire MSB-first progressive bit-planes using PURE Bricken Pervasion!
@@ -890,7 +877,7 @@ static inline std::vector<U8> encode_stages(
 // Native incremental CCA3 stream writer with Bricken Pervasion scope stack.
 class StreamWriter {
   std::vector<U8> wire_;
-  ScopeBindings   stack_[kMaxDepth]{};
+  std::vector<ScopeBindings> stack_{ScopeBindings{}};
   U32             depth_ = 0;
   bool            stream_closed_ = false;
 
@@ -907,7 +894,7 @@ public:
       std::span<const U8> meta = {},
       bool observed_zero = false,
       bool prior_xor = false) {
-    if (stream_closed_ || depth_ + 2 >= kMaxDepth) return false;
+    if (stream_closed_) return false;
     const ScopeBindings& inh = stack_[depth_];
     const U64 eff_ext = has_extent ? extent : inh.extent;
     const bool need_ext = has_extent && (!inh.has_ext || eff_ext != inh.extent);
@@ -935,7 +922,8 @@ public:
     ScopeBindings next = inh;
     if (mark & BIT_EXTENT) { next.extent = eff_ext; next.has_ext = true; }
     if (mark & BIT_SPEC)   { next.val_spec = eff_spec; }
-    stack_[++depth_] = next;
+    if (++depth_==stack_.size()) stack_.push_back(next);
+    else stack_[depth_]=next;
     return true;
   }
 
@@ -1101,6 +1089,71 @@ struct Forest {
       }
     }
     return out;
+  }
+
+  // A projected forest (Transducer(false)) retains the wire, with no
+  // 64-bit site/value pair per byte. Consume one support word at a time.
+  // The level offsets are counts of *present* parent bits. There is no
+  // allocation proportional to the declared universe or to its population.
+  template<class Emit>
+  bool support_words(const Span& s, Emit emit) const {
+    if (s.kind!=SPAN_SUPPORT || s.owner>=enclosures.size() || s.wire_hi>wire.size()) return false;
+    const auto& e=enclosures[s.owner];
+    const U32 h=pyramid_height(e.extent);
+    if (h==1) {
+      const U32 n=root_support_bytes(e.extent,e.mark);
+      if (s.wire_hi-s.wire_lo!=n) return false;
+      U64 mask=n ? 0 : 1;
+      for (U32 i=0;i<n;++i) mask|=U64(wire[s.wire_lo+i])<<(i*8);
+      return !(mask&~valid_tail_mask(e.extent,0,0)) && emit(U64(0),mask);
+    }
+    std::array<U64,kMaxLevels> p{};
+    U64 cursor=s.wire_lo,n=1;
+    for (U32 d=h;d-->0;) {
+      if (cursor>s.wire_hi || n>(s.wire_hi-cursor)/8) return false;
+      p[d]=cursor;
+      cursor+=8*n;
+      if (d) n=popcnt_sum_words(wire.data()+p[d],n);
+    }
+    if (cursor!=s.wire_hi) return false;
+    auto walk=[&](auto&& self,U32 d,U64 base)->bool {
+      const U64 mask=load_le64(wire.data()+p[d]);
+      p[d]+=8;
+      if (!d) return emit(base,mask);
+      for (U64 w=mask;w;w&=w-1)
+        if (!self(self,d-1,base+(U64(std::countr_zero(w))<<(6*d)))) return false;
+      return true;
+    };
+    return walk(walk,h-1,0);
+  }
+
+  // Exact inverse for the ordinary byte-leaf grammar produced by
+  // encode_bytes / encode_spans. For a complete document the caller supplies
+  // its original byte extent. Inherited-site and signed numeric sections
+  // have their own inverse and cannot be mistaken for byte leaves here.
+  bool restore_byte_tree(std::vector<U8>& out,U64 extent) const {
+    if (!is_strict_valid() || enclosures[0].extent!=extent) return false;
+    out.clear();
+    U64 off=0;
+    for (const auto& s:spans) if (s.kind==SPAN_SUPPORT) {
+      const auto& e=enclosures[s.owner];
+      if (e.extent>extent-off || (e.mark&BIT_ACCUM) || spec_is_signed(e.val_spec) ||
+          spec_prior_xor(e.val_spec) || spec_bit_width(e.val_spec)!=8) return false;
+      out.resize(off+e.extent,0);
+      U64 v=s.wire_hi;
+      if (!support_words(s,[&](U64 base,U64 mask) {
+        const U64 count=std::popcount(mask);
+        if (count>wire.size()-v || (count && !(e.mark&BIT_VALUES))) return false;
+        if (mask==UINT64_MAX) {
+          std::memcpy(out.data()+off+base,wire.data()+v,64);
+          v+=64;
+        } else for (U64 w=mask;w;w&=w-1)
+          out[off+base+std::countr_zero(w)]=wire[v++];
+        return true;
+      }) || v-s.wire_hi!=s.data_hi-s.data_lo) return false;
+      off+=e.extent;
+    }
+    return off==extent;
   }
 
   // Restore dense int64 array for a single enclosure (capped at kMaxDenseRestore bytes!).
@@ -1356,7 +1409,7 @@ struct Frame {
 
 class Transducer {
   Forest   out_;
-  Frame    stack_[kMaxDepth]{};
+  std::vector<Frame> stack_{Frame{},Frame{}};
   U32      sp_ = 1;
   U64      wire_pos_ = 0;
   U32      last_leaf_ = 0;
@@ -1728,7 +1781,7 @@ public:
             }
             break;
           }
-          if ((b & 0x80u) != 0 || sp_ + 1 >= kMaxDepth) {
+          if ((b & 0x80u) != 0) {
             // Q50 1-level literal lift: invalid mark byte does NOT destroy parent or siblings!
             emit_literal(f.span_idx, f.enc_idx, tlo, wire_pos_);
             break;
@@ -1765,7 +1818,8 @@ public:
           child.scope_hash = splitmix64(f.scope_hash ^ (U64(b) << 8) ^ U64(sp_ + 1));
           child.has_ext    = f.has_ext;
           child.has_spec   = f.has_spec;
-          stack_[++sp_] = child;
+          if (++sp_==stack_.size()) stack_.push_back(child);
+          else stack_[sp_]=child;
 
           if (b & BIT_EXTENT) {
             stack_[sp_].kind = FR_EXTENT;
@@ -1813,7 +1867,7 @@ public:
         case FR_META_LEN: {
           const U8 b = *in++;
           ++wire_pos_;
-          const int rc = feed_varint_byte(b, kMaxMeta);
+          const int rc = feed_varint_byte(b, kMaxExtent);
           if (rc < 0) { unenclose_one_level(f.hdr_lo, wire_pos_); break; }
           if (rc > 0) {
             const U64 mlen = var_val_;

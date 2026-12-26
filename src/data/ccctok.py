@@ -38,7 +38,9 @@ def encode_stream(kind_tag, shared_meta, arrivals, progressive_bitplanes=False, 
 
 
 def tokenize_spans(data, spans, kind_tag=0x4E415053, *, retain_tags=False):
-    """Encode spans (lo, hi, parent, tag). retain_tags keeps the parsed four-byte roles."""
+    """Encode preorder spans (lo, hi, parent, tag), using 0xffffffff for a root.
+    retain_tags keeps the parser's four-byte roles in the inherited environment.
+    """
     return _native().cca_tokenize_spans(data, spans, kind_tag, retain_tags)
 
 

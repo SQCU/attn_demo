@@ -50,10 +50,6 @@ fn source(path:&str)->io::Result<(Document,art::Art)> {
     if a.kind=="swf" && n>8 {
         let header=marks.add(8,ROOT,b"HEAD");
         marks.add(n,header,b"BODY");
-    } else if n>8<<20 {
-        // The envelope of a large file is independently replayable even
-        // before demultiplexing. The ordered packet views are separate.
-        for i in (0..n).step_by(8<<20) {marks.add((i+(8<<20)).min(n),ROOT,if text{b"TEXT"}else{b"BYTE"});}
     }
     let d=Document::new(path,"original",&a.kind,if text{"text"}else{"binary"},marks);
     Ok((d,a))

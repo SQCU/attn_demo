@@ -165,7 +165,7 @@ PYBIND11_MODULE(_cca_media, m) {
   });
   m.def("demux_packet_spans", [](py::buffer d) {
     auto b = d.request();
-    std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> out;
+    std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
     { Unlock u; out = demux_spans_ram(static_cast<const uint8_t*>(b.ptr), size_t(b.size * b.itemsize)); }
     return out;
   });

@@ -62,7 +62,7 @@ def strip_via_upstream(data: bytes, mime: str, ir_stripper: UpstreamIRStripper |
     if mime.startswith(("video/", "audio/")) and not mime.startswith(("video/x-raw", "audio/x-raw")):
         med = importlib.import_module("_cca_media")
         return mime.split("/", 1)[1], list(med.demux_packet_spans(data))
-    return "raw", ([(0, len(data), 0xFFFF, 0x20574152)] if data else [])
+    return "raw", ([(0, len(data), 0xFFFFFFFF, 0x20574152)] if data else [])
 
 
 class BeamNamespace:
@@ -93,7 +93,7 @@ class BeamNamespace:
         mask = [1, *selected]
         for i in range(len(spans) - 1, -1, -1):
             parent = spans[i][2]
-            if mask[i + 1] and parent != 0xFFFF and 0 <= parent < i:
+            if mask[i + 1] and 0 <= parent < i:
                 mask[parent + 1] = 1
         return mask
 

@@ -70,7 +70,7 @@ struct InFmt {
 
 // Upstream libavformat closure extractor: emits contiguous causal DAG from real
 // demuxer packet byte positions (stream header -> keyframes -> dependent packets).
-inline std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> demux_spans_ram(const uint8_t* p, size_t len) {
+inline std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> demux_spans_ram(const uint8_t* p, size_t len) {
   InFmt in(p, len, "");
   struct PktSpan { uint64_t lo, hi; int st; bool key; int media; };
   std::vector<PktSpan> pkts;
@@ -86,9 +86,9 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> demux_spa
   av_packet_free(&pkt);
   std::sort(pkts.begin(), pkts.end(), [](const PktSpan& a, const PktSpan& b) { return a.lo < b.lo; });
 
-  std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> out;
+  std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
   uint64_t cur = 0;
-  std::vector<uint16_t> last_key(in.fmt->nb_streams, 0);
+  std::vector<uint32_t> last_key(in.fmt->nb_streams, 0);
   auto tag_of = [](int mt, bool key) -> uint32_t {
     if (mt == AVMEDIA_TYPE_VIDEO) return key ? 0x4B444956u : 0x50444956u; // VIDK / VIDP
     if (mt == AVMEDIA_TYPE_AUDIO) return 0x4B445541u;                      // AUDK
@@ -97,17 +97,17 @@ inline std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> demux_spa
   for (const auto& pk : pkts) {
     if (pk.lo < cur) continue;
     if (pk.lo > cur) {
-      out.emplace_back(cur, pk.lo, out.empty() ? uint16_t(0xFFFF) : uint16_t(0),
+      out.emplace_back(cur, pk.lo, out.empty() ? UINT32_MAX : uint32_t(0),
                        out.empty() ? 0x52444843u : 0x4D415246u); // CHDR / FRAM
       cur = pk.lo;
     }
-    uint16_t par = out.empty() ? uint16_t(0xFFFF) : (pk.key ? uint16_t(0) : last_key[size_t(pk.st)]);
-    uint16_t id = uint16_t(out.size());
+    uint32_t par = out.empty() ? UINT32_MAX : (pk.key ? uint32_t(0) : last_key[size_t(pk.st)]);
+    uint32_t id = uint32_t(out.size());
     out.emplace_back(pk.lo, pk.hi, par, tag_of(pk.media, pk.key));
     if (pk.key) last_key[size_t(pk.st)] = id;
     cur = pk.hi;
   }
-  if (cur < len) out.emplace_back(cur, len, out.empty() ? uint16_t(0xFFFF) : uint16_t(0), 0x4C494154u); // TAIL
+  if (cur < len) out.emplace_back(cur, len, out.empty() ? UINT32_MAX : uint32_t(0), 0x4C494154u); // TAIL
   return out;
 }
 

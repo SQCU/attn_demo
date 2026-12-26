@@ -40,7 +40,7 @@ using namespace llvm;
 
 namespace {
 
-static constexpr uint16_t kRootParent = 0xFFFFu;
+static constexpr uint32_t kRootParent = UINT32_MAX;
 
 uint32_t fnv_tag4(std::string_view name) {
   uint32_t h = 2166136261u;
@@ -70,7 +70,7 @@ struct FrameSlot {
 struct RawSpan {
   uint64_t lo;
   uint64_t hi;
-  uint16_t parent;
+  uint32_t parent;
   uint32_t tag;
 };
 
@@ -122,10 +122,10 @@ struct TraceState {
       return;
     }
 
-    uint16_t par = kRootParent;
+    uint32_t par = kRootParent;
     for (int i = int(stack.size()) - 2; i >= 0; --i) {
       if (stack[size_t(i)].span_id >= 0) {
-        par = uint16_t(stack[size_t(i)].span_id);
+        par = uint32_t(stack[size_t(i)].span_id);
         break;
       }
     }
@@ -138,23 +138,16 @@ struct TraceState {
       return;
     }
     const int32_t idx = int32_t(spans.size());
-    if (idx < 65534) {
-      spans.push_back({cursor, new_pos, par, tag});
-      if (!stack.empty()) stack.back().span_id = idx;
-    } else if (!spans.empty()) {
-      spans.back().hi = new_pos;
-    }
+    spans.push_back({cursor, new_pos, par, tag});
+    if (!stack.empty()) stack.back().span_id = idx;
     cursor = new_pos;
   }
 
   void finalize(uint64_t total_len) {
     active = false;
     if (total_len > cursor) {
-      uint16_t par = spans.empty() ? kRootParent : uint16_t(0);
-      if (spans.size() < 65535)
-        spans.push_back({cursor, total_len, par, 0x4C494154u}); // 'TAIL'
-      else
-        spans.back().hi = total_len;
+      uint32_t par = spans.empty() ? kRootParent : uint32_t(0);
+      spans.push_back({cursor, total_len, par, 0x4C494154u}); // 'TAIL'
       cursor = total_len;
     }
   }
@@ -322,9 +315,9 @@ std::shared_ptr<JitHandle> compile_to_jit(
 // 3. Static LLVM Bitcode Structural Closure Extractor (llvm::BitstreamCursor)
 // ---------------------------------------------------------------------------
 
-std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> strip_llvm_bc_bytes(
+std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> strip_llvm_bc_bytes(
     const uint8_t* ptr, size_t len) {
-  std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> out;
+  std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
   StringRef bytes(reinterpret_cast<const char*>(ptr), len);
   size_t base = 0, blen = len;
   if (blen >= 20 && support::endian::read32le(bytes.data()) == 0x0b17c0de) {
@@ -336,17 +329,16 @@ std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> strip_llvm_bc_by
   auto magic = cursor.Read(32);
   if (!magic || *magic != 0xdec04342) throw std::runtime_error("expected LLVM bitcode");
 
-  struct Blk { unsigned id; uint16_t par; uint64_t end; };
+  struct Blk { unsigned id; uint32_t par; uint64_t end; };
   std::optional<BitstreamBlockInfo> info;
   std::vector<Blk> stk{{0, 0, blen}};
   size_t first = base + 4;
   out.emplace_back(0, first, kRootParent, fnv_tag4("BC_HDR"));
 
-  auto emit = [&](uint64_t stop, uint16_t par, uint32_t tag) -> uint16_t {
+  auto emit = [&](uint64_t stop, uint32_t par, uint32_t tag) -> uint32_t {
     if (stop <= first) return par;
-    uint16_t id = uint16_t(out.size());
-    if (out.size() < 65534) out.emplace_back(first, stop, par, tag);
-    else std::get<1>(out.back()) = stop;
+    uint32_t id = uint32_t(out.size());
+    out.emplace_back(first, stop, par, tag);
     first = stop;
     return id;
   };
@@ -364,7 +356,7 @@ std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> strip_llvm_bc_by
       }
     } else if (entry->Kind == BitstreamEntry::SubBlock) {
       stk.back().par = emit(boundary, stk.back().par, fnv_tag4("REC_" + std::to_string(stk.back().id)));
-      uint16_t par = stk.back().par;
+      uint32_t par = stk.back().par;
       if (entry->ID == bitc::BLOCKINFO_BLOCK_ID) {
         auto bi = cursor.ReadBlockInfoBlock();
         if (!bi || !*bi) throw std::runtime_error("bad BLOCKINFO");
@@ -375,7 +367,7 @@ std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> strip_llvm_bc_by
         unsigned words = 0;
         if (auto e = cursor.EnterSubBlock(entry->ID, &words)) throw std::runtime_error(toString(std::move(e)));
         auto at = cursor.getCurrentByteNo();
-        uint16_t id = emit(base + at, par, fnv_tag4("BLK_" + std::to_string(entry->ID)));
+        uint32_t id = emit(base + at, par, fnv_tag4("BLK_" + std::to_string(entry->ID)));
         stk.push_back({entry->ID, id, at + 4ULL * words});
       }
     } else if (entry->Kind == BitstreamEntry::EndBlock && stk.size() > 1 &&
@@ -428,7 +420,7 @@ PYBIND11_MODULE(_cca_llvm, m) {
 
   m.def("trace_finish", [](uint64_t total_len) {
     g_trace.finalize(total_len);
-    std::vector<std::tuple<uint64_t, uint64_t, uint16_t, uint32_t>> out;
+    std::vector<std::tuple<uint64_t, uint64_t, uint32_t, uint32_t>> out;
     out.reserve(g_trace.spans.size());
     for (const auto& s : g_trace.spans) out.emplace_back(s.lo, s.hi, s.parent, s.tag);
     return out;
