@@ -129,6 +129,14 @@ struct TraceState {
         break;
       }
     }
+    // Pure algebraic coalescing: consecutive emissions with identical (parent, tag)
+    // belong to the same closure scope (eliminates 1-byte refill fragmentation).
+    if (!spans.empty() && spans.back().parent == par && spans.back().tag == tag) {
+      spans.back().hi = new_pos;
+      if (!stack.empty()) stack.back().span_id = int32_t(spans.size()) - 1;
+      cursor = new_pos;
+      return;
+    }
     const int32_t idx = int32_t(spans.size());
     if (idx < 65534) {
       spans.push_back({cursor, new_pos, par, tag});
