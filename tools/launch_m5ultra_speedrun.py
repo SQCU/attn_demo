@@ -3,7 +3,7 @@
 Workflow:
   1. Verifies the local git worktree is completely clean (`git status --porcelain` empty)
      honoring AGENTS.md ("COMMIT EVERYTHING" before remote execution).
-  2. Rsyncs the committed repository + `data/multimodal_speedrun/<vocab>` shards in parallel
+  2. Rsyncs the committed repository and selected CCV1 dictionary in parallel
      to all 4 Apple M5 Ultra Mac Studios (`~/attn_demo_speedrun/`), and compiles the native
      C++20 `_enclosure` extension on each node via `/usr/bin/clang++`.
   3. Launches the configured JACCL RDMA ring or TCP ring and streams rank 0.
@@ -12,7 +12,6 @@ Workflow:
 from __future__ import annotations
 
 import argparse
-import hashlib
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -27,6 +26,11 @@ from typing import Any, NamedTuple
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from src.data.header import LiveCorpusLoader
+
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "cca_nanogpt_speedrun_m5ultra.json"
 
 
@@ -101,30 +105,26 @@ def _sync_and_build_node(
     node: ClusterNode,
     remote_dir: str,
     remote_python: str,
-    local_shard_dir: Path,
-    vocab_name: str,
+    book: Path,
     hostfile_path: str,
     ring_hostfile_json: str,
-    skip_shards: bool,
     backend: str,
     snapshot: Path,
 ) -> str:
-    """Sync committed repo + shards, write MLX hostfile, and build native `_enclosure` on one M5 Ultra."""
+    """Sync committed repo + dictionary, write MLX hostfile, and build native `_enclosure` on one M5 Ultra."""
     rdir = shlex.quote(remote_dir)
     rpy = shlex.quote(remote_python)
 
     # 1. Ensure remote directories exist and write exact MLX ring hostfile.
     prep_cmd = (
-        f"mkdir -p {rdir}/data/multimodal_speedrun/{shlex.quote(vocab_name)} "
-        f"{rdir}/data/multimodal_speedrun/vocabs "
-        f"{rdir}/.native_lib && "
+        f"mkdir -p {rdir}/.native_lib && "
         f"cat > {shlex.quote(hostfile_path)} <<'EOF_MLX_HOSTS'\n"
         f"{ring_hostfile_json}\n"
         f"EOF_MLX_HOSTS"
     )
     _run_checked(_ssh_base(node.host) + [prep_cmd], capture=True)
 
-    # 2. Rsync committed repository source (`src/`, `tools/`, `configs/`, `AGENTS.md`).
+    # 2. Rsync committed repository source (`src/`, `tools/`, `configs/`, `codec/`, `AGENTS.md`).
     rsync_repo = [
         "rsync",
         "-az",
@@ -136,33 +136,14 @@ def _sync_and_build_node(
         str(snapshot / "src"),
         str(snapshot / "tools"),
         str(snapshot / "configs"),
+        str(snapshot / "codec"),
         str(snapshot / "AGENTS.md"),
         f"{node.host}:{remote_dir}/",
     ]
     _run_checked(rsync_repo, capture=True)
 
-    # 3. Rsync shared multimodal speedrun binary shards (+ vocabs/ directory for CCV1 dictionaries).
-    if not skip_shards:
-        if not local_shard_dir.exists():
-            raise FileNotFoundError(f"Local shard directory missing: {local_shard_dir}")
-        rsync_shards = [
-            "rsync",
-            "-az",
-            "--delete",
-            f"{local_shard_dir}/",
-            f"{node.host}:{remote_dir}/data/multimodal_speedrun/{vocab_name}/",
-        ]
-        _run_checked(rsync_shards, capture=True)
-        local_vocabs_dir = local_shard_dir.parent / "vocabs"
-        if local_vocabs_dir.is_dir():
-            rsync_vocabs = [
-                "rsync",
-                "-az",
-                "--delete",
-                f"{local_vocabs_dir}/",
-                f"{node.host}:{remote_dir}/data/multimodal_speedrun/vocabs/",
-            ]
-            _run_checked(rsync_vocabs, capture=True)
+    # 3. Only deploy the selected book. Each worker reads the original collections in place.
+    _run_checked(["rsync", "-azR", str(book), f"{node.host}:{remote_dir}/"], cwd=snapshot, capture=True)
 
     # 4. Compile native C++20 `_enclosure` extension on the remote M5 Ultra with /usr/bin/clang++.
     build_script = (
@@ -410,8 +391,7 @@ def main() -> None:
     ap.add_argument("--pretrain-steps", type=int, default=None)
     ap.add_argument("--sft-steps", type=int, default=None)
     ap.add_argument("--rlaif-steps", type=int, default=None)
-    ap.add_argument("--skip-shards", action="store_true", help="Skip rsyncing data shards if already present")
-    ap.add_argument("--sync-only", action="store_true", help="Only sync repo/shards and build _enclosure")
+    ap.add_argument("--sync-only", action="store_true", help="Only sync repo and dictionary and build _enclosure")
     ap.add_argument("--collect-only", action="store_true", help="Only rsync rank-0 outputs locally")
     ap.add_argument("--verbose-ranks", action="store_true", help="Stream stdout from all 4 ranks")
     args = ap.parse_args()
@@ -422,8 +402,7 @@ def main() -> None:
     for name in (run_name, vocab_name):
         if not name or name in (".", "..") or any(not (c.isalnum() or c in "._-") for c in name):
             raise ValueError(f"Expected one safe path component, got {name!r}")
-    shard_root = Path(cfg["data"]["shard_root"])
-    local_shard_dir = (shard_root if shard_root.is_absolute() else REPO_ROOT / shard_root) / vocab_name
+    cfg["data"]["vocab_name"] = vocab_name
 
     cluster_cfg = cfg["cluster"]
     nodes = [
@@ -450,6 +429,10 @@ def main() -> None:
     commit_sha = verify_clean_git_worktree(REPO_ROOT)
     print(f"[launcher] Verified clean git worktree at commit {commit_sha[:12]}", flush=True)
 
+    loader = LiveCorpusLoader(**cfg["data"])
+    if loader.book is None:
+        raise ValueError("Speedrun deployment requires a vocabulary directory")
+    book = loader.book.relative_to(REPO_ROOT)
     backend = cluster_cfg["distributed_backend"]
     config_rel = str(args.config.resolve().relative_to(REPO_ROOT))
     if not config_rel.startswith("configs/"):
@@ -471,14 +454,14 @@ def main() -> None:
     ring_json = json.dumps(ring_hosts, indent=2)
 
     # Step 2: Parallel sync + native C++20 `_enclosure` build across all 4 M5 Ultras.
-    print(f"[launcher] Syncing repo + shards ({vocab_name}) and building _enclosure on {len(nodes)} M5 Ultras...", flush=True)
+    print(f"[launcher] Syncing repo + dictionary ({vocab_name}) and building _enclosure on {len(nodes)} M5 Ultras...", flush=True)
     # Export exactly the checked revision once, excluding ignored files and
     # concurrent worktree changes from every rank's source tree.
     with tempfile.TemporaryDirectory() as staging, ThreadPoolExecutor(max_workers=len(nodes)) as pool:
         snapshot = Path(staging)
         archive = snapshot / "source.tar"
         _run_checked(["git", "archive", "--output", str(archive), commit_sha,
-                      "src", "tools", "configs", "AGENTS.md"], cwd=REPO_ROOT)
+                      "src", "tools", "configs", "codec", "AGENTS.md", str(book)], cwd=REPO_ROOT)
         _run_checked(["tar", "-xf", str(archive), "-C", staging])
 
         futs = [
@@ -487,11 +470,9 @@ def main() -> None:
                 node,
                 remote_dir,
                 remote_python,
-                local_shard_dir,
-                vocab_name,
+                book,
                 hostfile_path,
                 ring_json,
-                args.skip_shards,
                 backend,
                 snapshot,
             )
@@ -505,10 +486,7 @@ def main() -> None:
         return
 
     # Step 3: Launch all 4 ranks in parallel.
-    extra_train_args = ["--revision", commit_sha, "--shard-root", "data/multimodal_speedrun"]
-    manifest = local_shard_dir / "meta.json"
-    if manifest.is_file():
-        extra_train_args.extend(["--metadata-sha256", hashlib.sha256(manifest.read_bytes()).hexdigest()])
+    extra_train_args = ["--revision", commit_sha, "--metadata-sha256", loader.input_digest().hex()]
     if args.vocab_name:
         extra_train_args.extend(["--vocab-name", args.vocab_name])
     if args.engram_mode:

@@ -1,6 +1,6 @@
 """Report observed multimodal gates. Missing evidence remains pending.
 
-The report separates finite calibration, shard measurements and future
+The report separates finite calibration, live corpus measurements and future
 model outcomes. No report status authorizes training.
 """
 from __future__ import annotations
@@ -10,7 +10,6 @@ import datetime as dt
 import json
 import math
 import sys
-from itertools import zip_longest
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -21,13 +20,10 @@ _VENV_LIB = REPO_ROOT / ".venv" / "lib"
 if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
     sys.path.insert(0, str(_VENV_LIB))
 
-from src.data.header import clodtok
+from src.data.header import DEFAULT_VOCAB_DIR, LiveCorpusLoader
 from src.data.cca.beam_policy_replay import run_calibration_suite
-from src.data.cca.multimodal_sampler import SOURCE_ORDER
-from src.data.cca_speedrun_shards import SPLITS, file_sha256
-from tools.closure_atlas.cca_engram_credit_eval import HEAD_TAGS, load_shard_split, shard_identity
+from tools.closure_atlas.cca_engram_credit_eval import HEAD_TAGS, SPLITS, live_identity
 
-DEFAULT_DATA_DIR = REPO_ROOT / "data/multimodal_speedrun"
 DEFAULT_RUNS_DIR = REPO_ROOT / "reports/speedrun_m5ultra"
 DEFAULT_OUT_MD = REPO_ROOT / "reports/2026-12-26-multimodal-speedrun-e2e.md"
 DEFAULT_OUT_JSON = REPO_ROOT / "reports/2026-12-26-multimodal-speedrun-e2e.json"
@@ -484,30 +480,15 @@ def _fmt_f(v: float | None, digits: int = 4) -> str:
     return "n/a" if v is None else f"{v:.{digits}f}"
 
 
-def _paired_population(data_dir: Path, vocabs: tuple[str, ...]) -> tuple[bool, str]:
-    """Compare actual ordered releases, without assuming equal token lengths."""
-    tables = [clodtok.vocab((data_dir / "vocabs" / f"{name}.ccv").read_bytes()) for name in vocabs]
+def _paired_population(metas: dict, vocabs: tuple[str, ...]) -> tuple[bool, str]:
+    """Compare hashes of ordered parent identities, source units, wires and prompt cuts."""
     count = 0
-    for name in SPLITS:
-        shards = [load_shard_split(data_dir / v, name) for v in vocabs]
-        for index, docs in enumerate(zip_longest(*(s.docs for s in shards))):
-            if None in docs or len({(d.doc_id, d.origin, d.modality, d.raw_bytes, d.acquired_bytes, d.is_chat) for d in docs}) != 1:
-                return False, f"first unmatched document at {name}[{index}]"
-            releases = []
-            for s, d, table in zip(shards, docs, tables, strict=True):
-                ids = s.ids[d.tok_lo:d.tok_hi]
-                full = clodtok.detokenize_ids(ids, table)
-                if not full.strict_valid or len(full.wire) != d.wire_bytes:
-                    return False, f"invalid release at {name}[{index}]"
-                cut = b""
-                if d.prompt_tok_len:
-                    reader = clodtok.id_transducer(table)
-                    reader.push_ids(ids[:d.prompt_tok_len])
-                    cut = reader.snapshot().wire
-                releases.append((full.wire, cut))
-            if len(set(releases)) != 1:
-                return False, f"wire or prompt differs at {name}[{index}]"
-            count += 1
+    for split in SPLITS:
+        parts = [metas[v]["splits"][split] for v in vocabs]
+        hashes = {p.get("population_sha256") for p in parts}
+        if None in hashes or len(hashes) != 1:
+            return False, f"ordered release digest differs or missing for {split}"
+        count += parts[0]["num_docs"]
     return count > 0, f"{count} identical paired releases"
 
 
@@ -519,7 +500,7 @@ def compute_verdicts(
     replay_cal: dict[str, Any],
     live_rlaif: list[dict[str, Any]],
     vocabs: tuple[str, ...] = ("mingram", "clodtok"),
-    data_dir: Path = DEFAULT_DATA_DIR,
+    vocab_dir: Path | None = DEFAULT_VOCAB_DIR,
 ) -> tuple[FalsifierVerdict, ...]:
     verdicts: list[FalsifierVerdict] = []
 
@@ -528,17 +509,21 @@ def compute_verdicts(
         verdicts.append(FalsifierVerdict(gid, title, status, detail, bound, source))
 
     # Evaluate each requested vocabulary independently. A legacy failure is
-    # still visible but a legacy success cannot certify a different shard.
+    # still visible but a legacy success cannot certify a different population.
+    loaders = {name: LiveCorpusLoader(vocab_name=name, vocab_dir=vocab_dir) for name in vocabs}
+    source_names = loaders[vocabs[0]].source_names
+    expected_sources = set(source_names)
     bindings = []
-    for name in vocabs:
+    for name, loader in loaders.items():
         meta = vocab_metas.get(name, {})
         report = engram_reports.get(name, {})
-        current = report.get("schema_version") == 2
+        current = report.get("schema_version") == 3
         source = f"engram_credit_{name}.json"
         bound = None
-        if current and meta:
+        if current and meta and loader.book is not None:
             try:
-                bound = (report["artifact_sha256"] == shard_identity(data_dir / name)
+                bound = (report["artifact_sha256"] == live_identity(loader)
+                         and all(meta.get(k) == value for k, value in loader.provenance().items())
                          and report["vocab_name"] == meta["vocab_name"] == name
                          and report["vocab_size"] == meta["vocab_size"])
             except FileNotFoundError:
@@ -554,13 +539,13 @@ def compute_verdicts(
             counts = part["source_tokens"]
             mods = part["modality_tokens"]
             required = ("chat" if split.startswith("chat_") else "text", "image", "motion", "audio")
-            coverage.append(tuple(meta["sources"]) == SOURCE_ORDER and set(counts) == set(SOURCE_ORDER)
-                            and all(targets.get(src, 0) > 0 for src in SOURCE_ORDER)
+            coverage.append(tuple(meta["sources"]) == source_names and set(counts) == expected_sources
+                            and all(targets.get(src, 0) > 0 for src in source_names)
                             and min(counts.values()) > 0 and sum(counts.values()) == part["num_tokens"]
                             and all(mods.get(m, 0) > 0 for m in required)
                             and sum(mods.values()) == part["num_tokens"]
                             and min(part[k] for k in ("raw_bytes", "wire_bytes", "num_docs")) > 0)
-        record(f"DATA/{name}", "Manifest and artifact identity", "all eight sources and four splits, bound to bytes",
+        record(f"DATA/{name}", "Live inputs and coverage", "all curriculum sources and four splits, bound to bytes",
                [*coverage, bound], f"covered splits={coverage.count(True)}/4, identity={bound}", source)
 
         def measure(gid, title, bound_text, checks, detail, *, name=name, bound=bound, source=source):
@@ -600,7 +585,7 @@ def compute_verdicts(
         measure("D-M4", "Five next-ID losses and legal order comparison",
                 "S+E beats S and E, D > 0 at one-sided p < 0.001 on matched legal orders",
                 [better, None], f"mixture wins={better}, admissible reference absent")
-        replay = report.get("shard_replay", {})
+        replay = report.get("live_replay", {})
         rows = [replay[s] for s in SPLITS if s in replay]
         complete = len(rows) == len(SPLITS) and all(
             s in meta.get("splits", {}) and
@@ -644,7 +629,7 @@ def compute_verdicts(
     if len(vocabs) > 1:
         paired, detail = None, "current bound receipts required"
         if all(bindings):
-            paired, detail = _paired_population(data_dir, vocabs)
+            paired, detail = _paired_population(vocab_metas, vocabs)
         elif len(vocab_metas) == len(vocabs):
             for split in SPLITS:
                 sizes = {(m.get("splits", {}).get(split, {}).get("num_docs"),
@@ -653,9 +638,9 @@ def compute_verdicts(
                     paired, detail = False, f"document or byte totals differ in {split}"
                     break
         record("PAIRED", "Cross-vocabulary population", "same documents, source units, wire bytes and cuts",
-               [paired], detail, "shard manifests and ID tapes")
+               [paired], detail, "ordered live release digests")
 
-    # These obligations require source-side evidence absent from ID sidecars.
+    # These obligations require source-side evidence beyond ID replay.
     record("SOURCE", "Source-level inverse, omission and protected cuts", "independent source facts and release witnesses",
            [None], "ID replay alone cannot certify source disclosure", "docs/metadata-correctness-coverage.md")
 
@@ -780,25 +765,20 @@ def compute_verdicts(
     )
 
     outcomes, modes = [], {}
-    identities = {}
-    for name in vocabs:
-        directory = data_dir / name
-        book = data_dir / "vocabs" / f"{name}.ccv"
-        if name in vocab_metas and book.is_file():
-            identities[name] = (file_sha256(directory / "meta.json"), file_sha256(book))
+    identities = {name: loader.provenance() for name, loader in loaders.items() if loader.book is not None and loader.book.is_file()}
     for run in runs:
         raw = run.raw_summary
         provenance = _as_dict(raw.get("provenance"))
-        identity = (provenance.get("metadata_sha256"), provenance.get("vocab_sha256"))
-        bound_run = (identity == identities[run.vocab] and provenance.get("vocab_name") == run.vocab
-                     if run.vocab in identities and all(identity) else None)
+        expected = identities.get(run.vocab)
+        bound_run = (all(provenance[k] == v for k, v in expected.items())
+                     if expected and expected.keys() <= provenance.keys() else None)
         outcomes.append(bound_run)
         stage = _as_dict(raw.get("stage1_pretrain"))
         budget = _extract_int(stage, "global_tokens_processed")
         outcomes.extend([
             raw.get("world_size") == 4 if "world_size" in raw else None,
             0 < run.final_val_bpb < 8 if _extract_float(raw, "final_val_bpb") is not None else None,
-            set(run.per_source_bpb) == set(SOURCE_ORDER) and all(v > 0 for v in run.per_source_bpb.values()),
+            set(run.per_source_bpb) == expected_sources and all(v > 0 for v in run.per_source_bpb.values()),
             (stage.get("steps") or 0) > 0, (_as_dict(raw.get("stage2a_nanochat_sft")).get("steps") or 0) > 0,
         ])
         final = _as_dict(raw.get("final_pretrain_val"))
@@ -808,7 +788,7 @@ def compute_verdicts(
         start = _as_dict(_as_dict(stage.get("initial_val")).get("per_source"))
         end = _as_dict(_as_dict(stage.get("final_val")).get("per_source"))
         size = _extract_int(_as_dict(raw.get("model_config")), "vocab_size")
-        if not size or size <= 1 or set(sources) != set(SOURCE_ORDER):
+        if not size or size <= 1 or set(sources) != expected_sources:
             outcomes.append(None)
         else:
             # A uniform predictor already clears 8 bpb on the retained
@@ -843,7 +823,7 @@ def compute_verdicts(
         matched = any(v == name and "dual" in group and group.intersection({"serial", "none"})
                       for (v, _), group in modes.items())
         outcomes.append(True if matched else None)
-    record("M5-SPEEDRUN", "Four-rank eight-source BPB and ablation coverage",
+    record("M5-SPEEDRUN", "Four-rank BPB and ablation coverage across the curriculum",
            "each source improves from step zero at equal counts, beats uniform after SFT, total <8, matched dual/control",
            outcomes, f"runs={len(runs)}, observed budget groups={len(modes)}", "summary.json")
 
@@ -891,11 +871,11 @@ def render_markdown_report(
         )
     lines.append("")
 
-    # Section 2: Joint Vocabulary Compression & 8-Source Modality Coverage
+    # Section 2: Joint Vocabulary Compression & Modality Coverage
     lines.append("## 2. Multimodal Vocabulary Compression & Modality Coverage (`mingram` vs `clodtok`)")
     lines.append("")
     if not vocab_metas:
-        lines.append("> _Pending_: No `data/multimodal_speedrun/{mingram,clodtok}/meta.json` artifacts present yet.")
+        lines.append("> _Pending_: No live corpus measurements available.")
     else:
         lines.append("| Vocab | Vocab Size | Train Tokens | Val Tokens | Raw Bytes | Wire Bytes | Tokens / Raw Byte | Sources |")
         lines.append("|---|---:|---:|---:|---:|---:|---:|---:|")
@@ -962,7 +942,7 @@ def render_markdown_report(
     lines.append("## 3. Section D Engram Frequency, Cross-Origin Credit, 5-Arm Entropy & Bipartite Cycles")
     lines.append("")
     if not engram_reports:
-        lines.append("> _Pending_: Run `tools/closure_atlas/cca_engram_credit_eval.py` once multimodal shards are ready.")
+        lines.append("> _Pending_: Run `tools/closure_atlas/cca_engram_credit_eval.py` with the original collections mounted.")
     else:
         lines.append("### 3.1 Held-out next-ID bits per raw byte")
         lines.append("")
@@ -990,7 +970,7 @@ def render_markdown_report(
             ss = rep["summary_scalars"]
             heads = rep.get("credit_by_head", list(rep.get("credit_hsic_by_family", {}).values()))
             loss = max(h["delta_l_hash_bits_per_raw_byte"] for h in heads)
-            if rep.get("schema_version") != 2:
+            if rep.get("schema_version") != 3:
                 vname += " (legacy subset)"
             lines.append(
                 f"| `{vname}` | {ke['val_zero_trigram_share']*100:.4f}% | {rs['unused_vocab_ids']} | "
@@ -1007,7 +987,7 @@ def render_markdown_report(
         lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
         for vname, rep in engram_reports.items():
             bp = rep["bipartite_connectivity"]
-            if rep.get("schema_version") != 2:
+            if rep.get("schema_version") != 3:
                 vname += " (legacy subset)"
             lines.append(
                 f"| `{vname}` | {bp['s_vertices']:,} | {bp['e_vertices']:,} | {bp['m_edges']:,} | {bp['components']:,} | "
@@ -1158,7 +1138,7 @@ def render_markdown_report(
 
 
 def generate_e2e_report(
-    data_dir: Path = DEFAULT_DATA_DIR,
+    vocab_dir: Path | None = DEFAULT_VOCAB_DIR,
     runs_dir: Path = DEFAULT_RUNS_DIR,
     engram_dir: Path | None = None,
     replay_receipt_path: Path | None = None,
@@ -1167,18 +1147,13 @@ def generate_e2e_report(
     vocabs: tuple[str, ...] = ("mingram", "clodtok"),
 ) -> dict[str, Any]:
     vocab_metas: dict[str, dict[str, Any]] = {}
-    for v in vocabs:
-        mp = data_dir / v / "meta.json"
-        m = _load_json(mp)
-        if isinstance(m, dict):
-            vocab_metas[v] = m
 
     search_dirs = (engram_dir,) if engram_dir is not None else tuple(
         d
         for d in (
             engram_dir,
             runs_dir,
-            data_dir,
+            vocab_dir,
             REPO_ROOT / "reports",
             Path.cwd(),
         )
@@ -1191,6 +1166,8 @@ def generate_e2e_report(
         if p is not None and rep is not None:
             engram_reports[v] = rep
             engram_paths[v] = str(p)
+            if rep.get("schema_version") == 3 and rep.get("live_metadata"):
+                vocab_metas[v] = rep["live_metadata"]
 
     runs = load_speedrun_summaries(runs_dir)
     rollouts = load_rollout_trajectories(runs_dir, runs)
@@ -1206,7 +1183,7 @@ def generate_e2e_report(
         replay_cal = run_calibration_suite()
     if not vocabs or len(set(vocabs)) != len(vocabs):
         raise ValueError("select at least one distinct vocabulary")
-    verdicts = compute_verdicts(vocab_metas, engram_reports, runs, rollouts, replay_cal, live_rlaif, vocabs, data_dir)
+    verdicts = compute_verdicts(vocab_metas, engram_reports, runs, rollouts, replay_cal, live_rlaif, vocabs, vocab_dir)
     generated_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     md_text = render_markdown_report(
@@ -1223,7 +1200,7 @@ def generate_e2e_report(
     bundle = {
         "generated_utc": generated_utc,
         "inputs": {
-            "data_dir": str(data_dir),
+            "vocab_dir": str(vocab_dir),
             "runs_dir": str(runs_dir),
             "vocab_metas_found": list(vocab_metas.keys()),
             "engram_credit_paths": engram_paths,
@@ -1260,7 +1237,7 @@ def generate_e2e_report(
 
 def _main() -> None:
     parser = argparse.ArgumentParser(description="Generate Multimodal CCA3 Speedrun E2E Evidence Report")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument("--vocab-dir", type=Path, default=DEFAULT_VOCAB_DIR)
     parser.add_argument("--runs-dir", type=Path, default=DEFAULT_RUNS_DIR)
     parser.add_argument("--engram-dir", type=Path, default=None)
     parser.add_argument("--replay-receipt", type=Path, default=None)
@@ -1271,7 +1248,7 @@ def _main() -> None:
 
     vocabs = tuple(v.strip() for v in args.vocabs.split(",") if v.strip())
     bundle = generate_e2e_report(
-        data_dir=args.data_dir,
+        vocab_dir=args.vocab_dir,
         runs_dir=args.runs_dir,
         engram_dir=args.engram_dir,
         replay_receipt_path=args.replay_receipt,

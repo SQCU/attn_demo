@@ -28,18 +28,13 @@ from .dataset_service import (
     read_dataset_blob,
     read_dataset_ranges,
 )
+from . import header
 from .header import (
-    packed_haar_analysis_schedule,
-    packed_haar_transform,
-    packed_haar_transform_document_scalar_counts,
-    PackedHaarAnalysisSchedule,
-    PackedHaarTransform,
     PackedSampledFieldGeometry,
     PackedSampledFields,
     PackedScalarLaneToRGBPresentation,
     exclusive_prefix_offsets,
     packed_sampled_field_geometry,
-    select_packed_haar_analysis_schedule_documents,
     unsigned_remainder,
 )
 from .immutable_artifact_identity import valid_sha256_identity
@@ -232,7 +227,7 @@ class RasterCatalogSchedule(NamedTuple):
     query_depths: torch.Tensor
     runtime_scalar_counts: torch.Tensor
     rgb_presentation: PackedScalarLaneToRGBPresentation
-    analysis_schedule: PackedHaarAnalysisSchedule
+    analysis_schedule: header.PackedHaarAnalysisSchedule
     encoded_byte_counts: torch.Tensor
     acquisition_byte_counts: torch.Tensor
 
@@ -603,7 +598,7 @@ def _raster_catalog_schedule(
     query_depths: torch.Tensor,
     runtime_scalar_counts: torch.Tensor,
     rgb_presentation: PackedScalarLaneToRGBPresentation,
-    analysis_schedule: PackedHaarAnalysisSchedule,
+    analysis_schedule: header.PackedHaarAnalysisSchedule,
     encoded_byte_counts: torch.Tensor,
     device: torch.device | str,
 ) -> RasterCatalogSchedule:
@@ -637,7 +632,7 @@ def _raster_catalog_schedule(
             2 * encoded_byte_counts.to(dtype=torch.int64, device="cpu")
             + 3 * native_byte_counts
             + scalar_capacity
-            * packed_haar_transform_document_scalar_counts(analysis_schedule)
+            * header.packed_haar_transform_document_scalar_counts(analysis_schedule)
             * torch.empty((), dtype=torch.float32).element_size()
         ),
     )
@@ -698,7 +693,7 @@ def compile_raster_catalog_schedule(
                 positions,
             )
         ),
-        packed_haar_analysis_schedule(
+        header.packed_haar_analysis_schedule(
             shapes,
             depths,
             device,
@@ -725,7 +720,7 @@ def select_raster_catalog_schedule_interval(
         PackedScalarLaneToRGBPresentation(
             schedule.rgb_presentation.scalar_lane_positions[documents]
         ),
-        select_packed_haar_analysis_schedule_documents(
+        header.select_packed_haar_analysis_schedule_documents(
             schedule.analysis_schedule,
             tuple(range(begin, limit)),
         ),
@@ -865,10 +860,10 @@ def materialize_raster_catalog_sampled_fields(
 def acquire_raster_catalog_haar_transform(
     source: RasterCatalogSource,
     schedule: RasterCatalogSchedule,
-) -> PackedHaarTransform:
+) -> header.PackedHaarTransform:
     """Acquire and analyze one already-selected document interval once."""
 
-    return packed_haar_transform(
+    return header.packed_haar_transform(
         materialize_raster_catalog_sampled_fields(source, schedule),
         schedule.analysis_schedule,
     )

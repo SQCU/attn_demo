@@ -81,6 +81,38 @@ from .finite_axes import (
 )
 from .finite_schedule import ScheduleCursor, dyadic_product_schedule, schedule_morton_ranks
 
+from .source_sampling import (
+    aligned_ragged_cartesian_product_positions,
+    box_muller_normal,
+    coordinate_uniforms,
+    counter_uniforms,
+    exclusive_prefix_offsets,
+    float_range,
+    integer_range,
+    mix_uint64,
+    mixed_stream_seed,
+    packed_owner_ids,
+    packed_owner_local_positions,
+    right_closed_counter_uniforms,
+    unsigned_remainder,
+)
+from .sampled_fields import (
+    BytePartition,
+    PackedSampledFieldGeometry,
+    PackedSampledFields,
+    PackedScalarLaneToRGBPresentation,
+    SampledFieldDocumentErrorEnergy,
+    RowRoute,
+    byte_partitions,
+    identity_scalar_lane_to_rgb_presentation,
+    packed_sampled_field_geometry,
+    sampled_field_document_byte_counts,
+    sampled_field_domains_equal,
+    sampled_field_document_error_energy,
+    sampled_field_live_row_squared_error,
+    row_routes,
+)
+
 # Keep the finite-description grammars importable on a CPU or Metal host.
 # The fused basis pipeline imports Triton even for its type declarations.
 from importlib.util import find_spec as _find_spec
@@ -154,23 +186,7 @@ if _with_triton:
         select_activation_rank_node_budget,
         select_nodes,
     )
-    from .source_sampling import (
-        aligned_ragged_cartesian_product_positions,
-        box_muller_normal,
-        coordinate_uniforms,
-        counter_uniforms,
-        exclusive_prefix_offsets,
-        float_range,
-        integer_range,
-        mix_uint64,
-        mix_uint64_tl,
-        mixed_stream_seed,
-        packed_owner_ids,
-        packed_owner_local_positions,
-        right_closed_counter_uniforms,
-        right_closed_counter_uniforms_tl,
-        unsigned_remainder,
-    )
+    from .source_sampling import mix_uint64_tl, right_closed_counter_uniforms_tl
     from .coefficient_patches import (
         PackedCoefficientPatches,
         coefficient_patch_members,
@@ -272,22 +288,6 @@ if _with_triton:
         precondition_coefficient_values,
         restore_coefficient_values,
         SCALE_COVARIANT_POPULATION_PRECONDITIONING_LAW,
-    )
-    from .sampled_fields import (
-        BytePartition,
-        PackedSampledFieldGeometry,
-        PackedSampledFields,
-        PackedScalarLaneToRGBPresentation,
-        SampledFieldDocumentErrorEnergy,
-        RowRoute,
-        byte_partitions,
-        identity_scalar_lane_to_rgb_presentation,
-        packed_sampled_field_geometry,
-        sampled_field_document_byte_counts,
-        sampled_field_domains_equal,
-        sampled_field_document_error_energy,
-        sampled_field_live_row_squared_error,
-        row_routes,
     )
     from .finite_product_chirplet import (
         FINITE_PRODUCT_CHIRPLET_ALGEBRA_RECORD,

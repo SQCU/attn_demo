@@ -17,8 +17,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import NamedTuple
 
-from src.data.cca.loader import DataCatalog, OctetRecord
-from src.data.header import beam, close_ancestors, detokenize, tokenize_spans
+if __name__ == "__main__":
+    import sys
+
+    root = Path(__file__).resolve().parents[3]
+    sys.path[:0] = [str(root), str(root / ".venv/lib")]
+
+from src.data.header import LiveCorpusLoader, beam, close_ancestors, detokenize, tokenize_spans
 
 _VIDK, _AUDK = 0x4B444956, 0x4B445541  # upstream libavformat video-keyframe / audio tags
 
@@ -61,23 +66,20 @@ def strip_via_upstream(data: bytes, mime: str, ir_stripper: UpstreamIRStripper |
 
 
 class BeamNamespace:
-    """Plan-9 open-domain octet namespace (`ns.read(path)`) over a TOML DataCatalog."""
+    """Plan-9 open-domain octet namespace (`ns.read(path)`) over live corpus records."""
 
-    def __init__(self, catalog: DataCatalog, ir_stripper: UpstreamIRStripper | None = None):
-        self.catalog = catalog
+    def __init__(self, loader: LiveCorpusLoader, ir_stripper: UpstreamIRStripper | None = None):
+        self.loader = loader
         self.ir_stripper = ir_stripper
-        self._items: dict[str, OctetRecord] = {
-            r.item_id: r for r in catalog.records
-        }
         self._cache: dict[str, tuple[str, bytes, list[tuple[int, int, int, int]], bytes, object]] = {}
 
     @classmethod
     def from_toml(cls, path: str | Path, ir_stripper: UpstreamIRStripper | None = None) -> "BeamNamespace":
-        return cls(DataCatalog.from_toml(path), ir_stripper=ir_stripper)
+        return cls(LiveCorpusLoader.from_toml(path, vocab_dir=None), ir_stripper=ir_stripper)
 
-    def _load(self, iid: str):
+    def _load(self, rec):
+        iid = rec.item_id
         if iid not in self._cache:
-            rec = self._items[iid]
             raw = rec.read_bytes()
             fmt, spans = strip_via_upstream(raw, rec.mime, self.ir_stripper)
             wire = tokenize_spans(raw, spans)
@@ -119,14 +121,20 @@ class BeamNamespace:
         if path in ("", "/", "/index.html"):
             return OctetResponse(_UI.encode(), "text/html; charset=utf-8")
         if path == "/catalog.json":
-            items = [{"item_id": k, "source": r.source, "name": r.name, "mime": r.mime, "byte_length": r.byte_length}
-                     for k, r in self._items.items()]
-            return OctetResponse(json.dumps({"title": self.catalog.title, "items": items}).encode(), "application/json")
+            items = [{"item_id": r.item_id, "source": r.source, "name": r.name, "mime": r.mime, "byte_length": r.byte_length}
+                     for r in self.loader.records]
+            return OctetResponse(json.dumps({"title": self.loader.title, "items": items}).encode(), "application/json")
         parts = [urllib.parse.unquote(p) for p in path.split("/") if p]
-        if len(parts) < 3 or parts[0] != "items" or parts[1] not in self._items:
+        if len(parts) < 3 or parts[0] != "items":
             return OctetResponse(b"not found\n", "text/plain", 404)
         iid = parts[1]
-        fmt, raw, spans, wire, forest = self._load(iid)
+        try:
+            rec = self.loader.get(iid)
+        except KeyError:
+            return OctetResponse(b"not found\n", "text/plain", 404)
+        if parts[2:] == ["raw"]:
+            return OctetResponse(rec.read_bytes(), rec.mime)
+        fmt, raw, spans, wire, forest = self._load(rec)
         if parts[2:4] == ["beam", "custom"]:
             ks = {int(x) for x in qs.get("keep", [""])[0].split(",") if x.strip().isdigit()}
             beams = {"custom": ("custom", self._span_mask(spans, (i in ks for i in range(len(spans)))))}
@@ -140,15 +148,14 @@ class BeamNamespace:
                     c = list(close_ancestors(forest, mask))
                     bmeta.append({"name": name, "label": lbl, "kept": sum(c[1:]), "total": len(spans),
                                   "wire_bytes": len(wb), "pct": round(100.0 * len(wb) / len(wire), 2)})
-                return OctetResponse(json.dumps({"item_id": iid, "name": self._items[iid].name, "format": fmt,
+                return OctetResponse(json.dumps({"item_id": iid, "name": rec.name, "format": fmt,
                                                  "raw_bytes": len(raw), "wire_bytes": len(wire),
                                                  "spans": len(spans), "beams": bmeta}).encode(), "application/json")
-            case ["raw"]: return OctetResponse(raw, self._items[iid].mime)
             case ["wire"]: return OctetResponse(wire, "application/octet-stream")
-            case ["beam", policy, target] if policy in beams:
+            case ["beam", policy, target] if policy in beams and target in ("raw", "wire"):
                 wb = beam(forest, beams[policy][1])
                 return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0, limit=len(raw)),
-                                     "application/octet-stream" if target == "wire" else self._items[iid].mime)
+                                     "application/octet-stream" if target == "wire" else rec.mime)
         return OctetResponse(b"not found\n", "text/plain", 404)
 
 

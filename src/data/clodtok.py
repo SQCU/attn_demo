@@ -111,6 +111,9 @@ class VocabTrainConfig(NamedTuple):
     min_pair_freq: int = 2
 
 
+_DEFAULT_TRAIN_CONFIG = VocabTrainConfig()
+
+
 class VocabArtifact(NamedTuple):
     name: str
     method: int
@@ -205,7 +208,7 @@ def reference_dictionary(version: str = "3.0") -> bytes:
     return pack_ccv1(4 if source.allcaps_min else 3, words, (0.0,) * len(words))
 
 
-def fit(groups, weights, *, name="clodtok", config=VocabTrainConfig(), workers=8) -> VocabArtifact:
+def fit(groups, weights, *, name="clodtok", config=_DEFAULT_TRAIN_CONFIG, workers=8) -> VocabArtifact:
     """Fit one book. Groups map source names to ordered batches of complete training wires."""
     if name == "mingram-last":
         raise ValueError("derive mingram-last from the fitted mingram book with retie_mingram_last")
@@ -232,14 +235,14 @@ def fit(groups, weights, *, name="clodtok", config=VocabTrainConfig(), workers=8
     return VocabArtifact(name, method, book.size, book.max_len, raw, stats)
 
 
-def fit_joint(groups, weights, *, config=VocabTrainConfig(), workers=8) -> dict[str, VocabArtifact]:
+def fit_joint(groups, weights, *, config=_DEFAULT_TRAIN_CONFIG, workers=8) -> dict[str, VocabArtifact]:
     """Use the same source draws and physical vocabulary budget for both rewrites."""
     books = {name: fit(groups, weights, name=name, config=config, workers=workers)
              for name in ("mingram", "clodtok")}
     plain = books["mingram"]
     books["mingram-last"] = plain._replace(
         name="mingram-last", method=1, ccv1_bytes=retie_mingram_last(plain.ccv1_bytes),
-        stats={"retied_from": "mingram.ccv"},
+        stats={"retied_from": f"mingram-{config.vocab_size}.ccv"},
     )
     return books
 
@@ -249,24 +252,8 @@ def publish(books: dict[str, VocabArtifact], out_dir, *, config: VocabTrainConfi
     directory.mkdir(parents=True, exist_ok=True)
     summary = {"spelling": SPELLING, "config": config._asdict()}
     for name, book in books.items():
-        path = directory / f"{name}.ccv"
+        path = directory / f"{name}-{config.vocab_size}.ccv"
         path.write_bytes(book.ccv1_bytes)
         summary[name] = {"method": book.method, "vocab_size": book.vocab_size,
                          "max_piece_len": book.max_piece_len, "stats": book.stats}
     (directory / "vocab_training_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-
-
-def train_joint_vocabularies(sampler, out_dir, *, train_cfg=None, seed=None, workers=8):
-    """Pass source batches intact to the native fitter. Only the train split contributes."""
-    config = train_cfg or VocabTrainConfig(**sampler.cfg.vocab_raw)
-    weights = sampler.cfg.source_weights(False)
-    seed = sampler.cfg.seed if seed is None else seed
-    groups = {}
-    for src in sampler.cfg.sources:
-        if src.name in weights:
-            docs = sampler.sample_batch("train", config.docs_per_source, seed=seed + 1009 * (src.src_id + 1),
-                                        start_index=0, is_chat=False, source_name=src.name, workers=workers)
-            groups[src.name] = tuple(d.wire for d in docs)
-    books = fit_joint(groups, weights, config=config, workers=workers)
-    publish(books, out_dir, config=config)
-    return books
