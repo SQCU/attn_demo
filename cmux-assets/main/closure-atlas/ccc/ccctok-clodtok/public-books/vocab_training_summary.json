@@ -1,0 +1,157 @@
+{
+  "spelling": "ccctok/clodtok-1",
+  "config": {
+    "vocab_size": 768,
+    "max_piece_len": 12,
+    "overshoot": 1.15,
+    "em_iters": 2,
+    "floor": 1e-30,
+    "docs_per_source": 256,
+    "max_bytes_per_source": 1048576,
+    "min_pair_freq": 2
+  },
+  "mingram": {
+    "method": 2,
+    "vocab_size": 768,
+    "max_piece_len": 12,
+    "stats": {
+      "seed_vocab_size": 884,
+      "sources": {
+        "prose": {
+          "documents": 1,
+          "wire_bytes": 797675,
+          "atoms": 797675,
+          "ids": 342378,
+          "weight": 0.5
+        },
+        "octets": {
+          "documents": 1,
+          "wire_bytes": 432674,
+          "atoms": 432674,
+          "ids": 321669,
+          "weight": 0.5
+        }
+      },
+      "roles": {
+        "header": {
+          "wire_bytes": 20,
+          "atoms": 20,
+          "intervals": 4,
+          "ids": 18,
+          "compound_ids": 2,
+          "marked_compound_ids": 0
+        },
+        "metadata": {
+          "wire_bytes": 8,
+          "atoms": 8,
+          "intervals": 2,
+          "ids": 8,
+          "compound_ids": 0,
+          "marked_compound_ids": 0
+        },
+        "support": {
+          "wire_bytes": 156472,
+          "atoms": 156472,
+          "intervals": 2,
+          "ids": 44446,
+          "compound_ids": 19015,
+          "marked_compound_ids": 0
+        },
+        "values": {
+          "wire_bytes": 1073849,
+          "atoms": 1073849,
+          "intervals": 2,
+          "ids": 619575,
+          "compound_ids": 260438,
+          "marked_compound_ids": 0
+        },
+        "close": {
+          "wire_bytes": 0,
+          "atoms": 0,
+          "intervals": 0,
+          "ids": 0,
+          "compound_ids": 0,
+          "marked_compound_ids": 0
+        }
+      },
+      "distinct_structural_compounds": 49,
+      "also_used_in_values": 46
+    }
+  },
+  "clodtok": {
+    "method": 3,
+    "vocab_size": 768,
+    "max_piece_len": 10,
+    "stats": {
+      "seed_vocab_size": 884,
+      "sources": {
+        "prose": {
+          "documents": 1,
+          "wire_bytes": 797675,
+          "atoms": 960192,
+          "ids": 386211,
+          "weight": 0.5
+        },
+        "octets": {
+          "documents": 1,
+          "wire_bytes": 432674,
+          "atoms": 432674,
+          "ids": 322976,
+          "weight": 0.5
+        }
+      },
+      "roles": {
+        "header": {
+          "wire_bytes": 20,
+          "atoms": 20,
+          "intervals": 4,
+          "ids": 18,
+          "compound_ids": 2,
+          "marked_compound_ids": 0
+        },
+        "metadata": {
+          "wire_bytes": 8,
+          "atoms": 8,
+          "intervals": 2,
+          "ids": 8,
+          "compound_ids": 0,
+          "marked_compound_ids": 0
+        },
+        "support": {
+          "wire_bytes": 156472,
+          "atoms": 156472,
+          "intervals": 2,
+          "ids": 48144,
+          "compound_ids": 22957,
+          "marked_compound_ids": 0
+        },
+        "values": {
+          "wire_bytes": 1073849,
+          "atoms": 1236366,
+          "intervals": 150568,
+          "ids": 661017,
+          "compound_ids": 307965,
+          "marked_compound_ids": 191164
+        },
+        "close": {
+          "wire_bytes": 0,
+          "atoms": 0,
+          "intervals": 0,
+          "ids": 0,
+          "compound_ids": 0,
+          "marked_compound_ids": 0
+        }
+      },
+      "distinct_structural_compounds": 53,
+      "also_used_in_values": 50
+    }
+  },
+  "mingram-last": {
+    "method": 1,
+    "vocab_size": 768,
+    "max_piece_len": 12,
+    "stats": {
+      "retied_from": "mingram.ccv"
+    }
+  }
+}

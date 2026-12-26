@@ -1,0 +1,9 @@
+book	vocab	max_len	input	source_bytes	wire_bytes	ids	strict	wire_exact	source_exact	ids_exact	worker_agreement
+mingram	768	12	prose	707773	797675	342378	True	True	True	True	True
+mingram	768	12	octets	524288	432674	321669	True	True	True	True	True
+clodtok	768	10	prose	707773	797675	386211	True	True	True	True	True
+clodtok	768	10	octets	524288	432674	322976	True	True	True	True	True
+mingram-last	768	12	prose	707773	797675	342378	True	True	True	True	True
+mingram-last	768	12	octets	524288	432674	321669	True	True	True	True	True
+ctok-3.0	48975	128	prose	707773	797675	278210	True	True	True	True	n/a
+ctok-4.7	15443	64	prose	707773	797675	347663	True	True	True	True	n/a

@@ -3,9 +3,14 @@
 Research modules for spectral embeddings, coefficient-native autoencoders, and
 the data-preparation pipelines that feed them.
 
-For **canonical byte serialization**, start with the [closure collapsing
-codec](docs/ccc-tokenizer.md), its [CL3 grammar](docs/metadata-file-tokenizer.md)
-and the [interactive comparison](cmux-assets/main/closure-atlas/ccc/index.html).
+For **canonical byte serialization**, start with [ccctok and clodtok](docs/ccctok-clodtok.md).
+`ccctok` writes the causal closure bytes. `clodtok` fits and applies one
+vocabulary across the disclosed structure and values. The [replay report](reports/2026-12-26-ccctok-clodtok.md)
+includes trained dictionaries and counts on the same documents.
+
+The earlier [CL3 guide](docs/ccc-tokenizer.md), [grammar](docs/metadata-file-tokenizer.md)
+and [interactive comparison](cmux-assets/main/closure-atlas/ccc/index.html)
+document the earlier value-only dictionary.
 [Physical file recoveries](reports/2026-12-21-ccc.md) cover coded media,
 runtime histories and LLVM. The two next investigations concern
 [conditional residual spellings](docs/metadata-pervasive-residual.md) and

@@ -91,8 +91,10 @@ even if ranks differ. Conversely, distinct admitted supports remain
 distinguishable. A later support change leaves the preceding stage fixed.
 The scope for the next prediction and its serial history are functions of
 the consumed prefix. Internal allocation offsets remain private. A dictionary
-can tile each completed value interval independently. Its choices cannot
-alter a control byte or span a disclosure boundary.
+can tile each completed interval independently, including header, metadata,
+support, values and close. Its choices preserve every expanded control byte
+and stop at each disclosure boundary. See [ccctok and clodtok](ccctok-clodtok.md)
+for the shared spelling rule and the limits of the current CCA3 declaration.
 
 A restricted view keeps the original identities of retained sites. If a
 gap depended on an excluded sibling, compute it in the restricted domain.

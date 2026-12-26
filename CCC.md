@@ -1,6 +1,6 @@
 # CCC · Live value choices
 
-Verbatim answer from 22 December 2026, Pacific time. The [native guide](docs/ccc-tokenizer.md) covers the installed interfaces.
+Verbatim answer from 22 December 2026, Pacific time. See [ccctok and clodtok](docs/ccctok-clodtok.md) for the current modules and [the CL3 guide](docs/ccc-tokenizer.md) for the original setting.
 
 ---
 

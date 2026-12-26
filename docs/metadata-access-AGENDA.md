@@ -10,6 +10,10 @@ or schedule implementation work.
 
 ## Where to resume
 
+[ccctok and clodtok](ccctok-clodtok.md) specify the two modules, the protected
+cuts and what a smaller output head changes. The [M6 replay](../reports/2026-12-26-ccctok-clodtok.md)
+measures how often a single dictionary entry serves both structure and values.
+
 [Constraints for one streaming CCC implementation](metadata-register-execution.md)
 works through the archived billion-site example, derives the exact digit
 count in registers and states what the reader must keep across a pause.

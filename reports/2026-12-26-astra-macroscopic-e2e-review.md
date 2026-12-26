@@ -2,6 +2,11 @@
 
 **Macroscopic end-to-end review · 26 December 2026 · revision `19679a70`**
 
+**Update for the vocabulary section.** The restriction to value leaves below
+belongs to the audited revision. [ccctok and clodtok](../docs/ccctok-clodtok.md)
+now use all released grammar roles. See the [paired replay](2026-12-26-ccctok-clodtok.md)
+for the corresponding measurements. The historical names below identify the original artifacts.
+
 **Do not launch training.** The strongest result so far is that a simple mixture of two count predictors beats either predictor on each saved tape. The most consequential defects are upstream of optimization. The chat prompt already discloses the answer length. Dropping a closure can change the meaning of surviving bytes. The credit evaluator, native reader's Engram cursor and proposed model use three different definitions of memory. A predictor that assigns every ID equal probability would pass the report's numerical speedrun criterion on both validation sets.
 
 The next useful result is a single trace from a real source through its declared cuts, bytes, IDs, accessible evidence, memory addresses and independent inverse. It must also explain exactly what a continuation is asked to predict. Another optimizer timing cannot resolve any of these questions.

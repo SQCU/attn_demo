@@ -16,6 +16,10 @@ coefficient patches are continuous embeddings. The September scalar chirplet
 grammar is a separate example. No experiment or architecture change is
 reported here.
 
+[ccctok and clodtok](ccctok-clodtok.md) apply the contrast-space calculation
+below to a 768-wide output head. The [dictionary comparison](../reports/2026-12-26-ccctok-clodtok.md)
+measures positions and reuse at 768 and 2,048 entries.
+
 ## One substitution, three different effects
 
 [Philip Gage's byte pair encoding](https://jacobfilipp.com/DrDobbs/articles/CUJ/1994/9402/gage/gage.htm)

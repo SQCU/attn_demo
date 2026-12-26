@@ -1,0 +1,13 @@
+book	subset	vocab	used_rows	structure_compound_types	value_compound_types	shared_compound_types	multimodal_compound_types	five_modality_compound_types
+clodtok-768	all	768	768	316	512	316	512	99
+clodtok-768	validation	768	768	211	509	208	510	46
+mingram-768	all	768	768	325	512	325	508	114
+mingram-768	validation	768	768	220	508	216	506	52
+mingram-last-768	all	768	768	324	512	324	508	114
+mingram-last-768	validation	768	768	218	508	214	506	52
+clodtok-2048	all	2048	2048	928	1791	927	1784	204
+clodtok-2048	validation	2048	2046	643	1770	623	1768	92
+mingram-2048	all	2048	2048	933	1791	932	1778	275
+mingram-2048	validation	2048	2043	644	1767	624	1761	116
+mingram-last-2048	all	2048	2048	928	1791	927	1778	276
+mingram-last-2048	validation	2048	2043	633	1767	613	1758	119

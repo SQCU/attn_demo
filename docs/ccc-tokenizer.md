@@ -1,5 +1,9 @@
 # CCC · Closure collapsing codec
 
+**Current modules.** [ccctok and clodtok](ccctok-clodtok.md) implement CCA3 and the shared
+dictionary. The [replay report](../reports/2026-12-26-ccctok-clodtok.md) includes all
+five grammar roles. The CL3 examples below describe the earlier value-only design.
+
 [Verbatim data flow and ML-like pseudocode](../CCC.md) · [What can be frozen?](ccc-freeze.md)
 
 [Same words, live choices and both inverse laws](../reports/2026-12-22-ccc-retie.md) · [Native longest-last example](#inspect-the-live-value-choices)
