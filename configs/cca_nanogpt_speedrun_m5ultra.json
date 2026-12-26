@@ -15,22 +15,22 @@
       {
         "rank": 0,
         "host": "m5ult2-ts",
-        "ip": "100.86.148.87"
+        "ip": "10.0.0.56"
       },
       {
         "rank": 1,
         "host": "mdots-Mac-Studio-ts",
-        "ip": "100.103.69.53"
+        "ip": "10.0.0.124"
       },
       {
         "rank": 2,
         "host": "mdots-Mac-Studio-2-ts",
-        "ip": "100.65.151.124"
+        "ip": "10.0.0.162"
       },
       {
         "rank": 3,
         "host": "mdots-Mac-Studio-3-ts",
-        "ip": "100.107.135.46"
+        "ip": "10.0.0.59"
       }
     ]
   },
