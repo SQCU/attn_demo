@@ -1,6 +1,6 @@
 # ccctok and clodtok
 
-26 December 2026 · [Measured dictionaries and replay](../reports/2026-12-26-ccctok-clodtok.md) · [Disclosure law](metadata-register-execution.md) · [Output gradients](metadata-vocabulary-gradients.md)
+26 December 2026 · [Homestuck markup, character coverage and held-out counts](../reports/2026-12-26-homestuck-markup.md) · [Measured dictionaries and replay](../reports/2026-12-26-ccctok-clodtok.md) · [Disclosure law](metadata-register-execution.md) · [Output gradients](metadata-vocabulary-gradients.md)
 
 **ccctok** is the causal closure collapsing tokenizer. It writes the CCA3 byte stream and reads it back into a forest of enclosures, supports and values. The source supplies the closure convention. **clodtok** clumps the bytes of that stream into dictionary entries. The clod is a reusable spelling. Its meaning comes from the reader's current question.
 
@@ -22,6 +22,15 @@ same_spelling = clodtok.encode_ids(replayed, book) == actions.ids_u16
 ```
 
 Here `document` and `replayed` are forests. For this byte enclosure `original == data`. For a supplied coefficient field, equality concerns the declared field. Any source transform, quantization or file reconstruction has its own inverse obligation. There is no vocabulary, model or optimizer argument to `ccctok.tokenize`.
+
+### The same book on standalone bytes
+
+```python
+direct = clodtok.encode_content(data, book, text=True)
+recovered = clodtok.decode_content(direct, book, text=True)
+```
+
+The standalone call spells one field, with the same native interval rule as a value of the same type in the full stream. Use the same text declaration on both calls. For arbitrary binary data use `text=False`. The standalone form has no CCA3 header, metadata or support. The [archive measurement](../reports/2026-12-26-homestuck-markup.md) prices both routes separately and checks each inverse. Its optional reversible tag rewrites are configured before either route. They leave the standard field tokenizer unchanged.
 
 ## An actual spelling
 
