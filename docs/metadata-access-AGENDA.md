@@ -10,6 +10,10 @@ or schedule implementation work.
 
 ## Where to resume
 
+[Constraints for one streaming CCC implementation](metadata-register-execution.md)
+works through the archived billion-site example, derives the exact digit
+count in registers and states what the reader must keep across a pause.
+
 [CCC qualification](../reports/2026-12-22-ccc-total.md) records the
 literal byte pair, the midpoint edits, and the results for omission,
 causal order and actual source coverage.
