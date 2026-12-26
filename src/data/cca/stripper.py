@@ -184,6 +184,13 @@ def _eval_isobmff(data: memoryview, lo: int, hi: int, parent: int,
             _eval_isobmff(data, pos + hdr, box_end, idx, containers, spans)
         elif fcc == b"mdat" and parent == ROOT_PARENT and pos + hdr < box_end:
             chunks = _extract_mp4_chunks(data, spans, pos + hdr, box_end)
+            use_mdat_parent = False
+            if not chunks and box_end < hi:
+                # Non-faststart MP4 (mdat before moov): scan trailing moov purely for framing offsets.
+                tail_spans: list[ByteSpan] = []
+                _eval_isobmff(data, box_end, hi, ROOT_PARENT, containers, tail_spans)
+                chunks = _extract_mp4_chunks(data, tail_spans, pos + hdr, box_end)
+                use_mdat_parent = True
             if chunks:
                 mdat_idx = len(spans)
                 spans.append(ByteSpan(pos, pos + hdr, parent, tag4(b"mdat")))
@@ -191,7 +198,7 @@ def _eval_isobmff(data: memoryview, lo: int, hi: int, parent: int,
                 for clo, chi, t_par, ctag in chunks:
                     if clo > cur:
                         spans.append(ByteSpan(cur, clo, mdat_idx, tag4(b"MGAP")))
-                    spans.append(ByteSpan(clo, chi, t_par, ctag))
+                    spans.append(ByteSpan(clo, chi, mdat_idx if use_mdat_parent else t_par, ctag))
                     cur = chi
                 if cur < box_end:
                     spans.append(ByteSpan(cur, box_end, mdat_idx, tag4(b"MGAP")))
