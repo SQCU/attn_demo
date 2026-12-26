@@ -37,17 +37,20 @@ struct GifReader {
     struct Area {int left,right,top; U32 value;};
     struct Rect {int x,y,w,h; U32 fill;};
     struct Analysis {
+        Clock clock;
         Planes events;
         explicit Analysis(const Shape& g):events(g) {}
         Work work;
         U decoded=0,discarded=0,restored=0,runs=0,holds=0;
     };
-    Analysis analyze(const Clock& clock,const Layout& plan) {
+    Analysis analyze() {
+        Layout plan(Shape(file->SHeight,file->SWidth,1));
         const auto& g=plan.g;
-        if (U(file->SWidth)!=g.w || U(file->SHeight)!=g.h) throw invalid_argument("GIF dimensions");
-        U32 background=file->SColorMap ? color(file->SColorMap,file->SBackGroundColor) : clear;
+        U32 background=file->SColorMap && file->SBackGroundColor<file->SColorMap->ColorCount ?
+                       color(file->SColorMap,file->SBackGroundColor) : clear;
         std::optional<Pyramid> pyramid;
         Analysis a(g);
+        a.clock.width=g.w; a.clock.height=g.h;
         Updates display;
         std::vector<GifPixelType> row;
         // Merge exactly equal runs in consecutive scanlines. The worklist
@@ -67,6 +70,12 @@ struct GifReader {
                 step(DGifGetExtension(file,&kind,&b));
                 if (kind==GRAPHICS_EXT_FUNC_CODE && b && b[0]==4)
                     control={(b[1]>>2)&7,(b[1]&1)?int(b[4]):-1,b[2]+256*b[3]};
+                if (kind==PLAINTEXT_EXT_FUNC_CODE) control={};
+                if (kind==APPLICATION_EXT_FUNC_CODE && b && b[0]==11 &&
+                   (!std::memcmp(b+1,"NETSCAPE2.0",11) || !std::memcmp(b+1,"ANIMEXTS1.0",11))) {
+                    step(DGifGetExtensionNext(file,&b));
+                    if (b && b[0]==3 && b[1]==1) a.clock.loops=b[2]+256*b[3];
+                }
                 while(b) step(DGifGetExtensionNext(file,&b));
                 continue;
             }
@@ -74,7 +83,7 @@ struct GifReader {
             step(DGifGetImageHeader(file));
             const auto& d=file->Image;
             const auto* colors=d.ColorMap?d.ColorMap:file->SColorMap;
-            if (tick>=g.n || U(control.delay)!=clock.delay[tick]) throw invalid_argument("GIF event clock");
+            a.clock.delay.push_back(control.delay);
             if (!pyramid) pyramid.emplace(g,control.transparent<0 ? background : clear);
             auto& tree=*pyramid;
             // Disposal and the next update form one transition. The temporary
@@ -111,7 +120,7 @@ struct GifReader {
                     while(h<right && row[h-d.Left]==entry) ++h;
                     if (entry==control.transparent) {a.discarded+=h-x;continue;}
                     U32 value=color(colors,entry);
-                    if (control.disposal==3 && tick+1<g.n) {
+                    if (control.disposal==3) {
                         for (int i=x,j;i<h;i=j) {
                             U32 p=tree.at(i,y);
                             j=i+1;
@@ -147,10 +156,15 @@ struct GifReader {
             control={};
             ++tick;
         }
-        if (tick!=g.n) throw invalid_argument("missing GIF display");
+        if (!tick) throw invalid_argument("missing GIF display");
         a.work=pyramid->work;
         a.work.events=a.events.count;
         return a;
     }
 };
+inline Buffer tokenize_gif(Bytes input) {
+    auto a=GifReader(input).analyze();
+    Count count;
+    return tokenize(a.clock,Layout(a.clock.shape()),a.events,count);
+}
 } // namespace cca::field

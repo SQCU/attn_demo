@@ -164,6 +164,7 @@ struct Prefix {
 };
 struct Result {
     U support=0,values=0,ids=0,storage=0,wrong=0,key_errors=0,changed=0,rows=0;
+    U motion_wire=0,motion_ids=0,metadata_ids=0,placement_ids=0,value_ids=0;
     U exact_clock=0,exact_ids=0,exact_wire=0,exact_changes=0,exact_prefix=0;
     std::vector<Prefix> cuts;
 };
@@ -175,7 +176,19 @@ IDs spell(Bytes wire,const Count& count,const Vocab& v,Result& r) {
     Vocab::Scratch scratch;
     auto cut=count.cuts.begin();
     for (const auto& s:f.spans) {
+        const U prev=ids.size();
         append_spelling(f,s,v,scratch,ids);
+        const U added=ids.size()-prev;
+        if (s.kind==SPAN_SUPPORT) r.placement_ids+=added;
+        else if (s.kind==SPAN_VALUES) r.value_ids+=added;
+        else r.metadata_ids+=added;
+        if (added && s.owner && s.owner<f.enclosures.size()) {
+            const auto& e=f.enclosures[s.owner];
+            if (e.meta_hi>e.meta_lo && (f.wire[e.meta_lo]&1)) {
+                r.motion_wire+=s.wire_hi-s.wire_lo;
+                r.motion_ids+=added;
+            }
+        }
         if (s.kind==SPAN_SUPPORT) r.support+=s.wire_hi-s.wire_lo;
         if (s.kind==SPAN_VALUES) r.values+=s.wire_hi-s.wire_lo;
         if (cut!=count.cuts.end() && s.kind==SPAN_CLOSE && s.wire_hi==cut->bytes) {
@@ -202,13 +215,11 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs&
             actual.clock==expected.clock && std::ranges::equal(encode_ids(prefix,v),std::span(ids).first(c.tokens)))
             ++r.exact_prefix;
     }
-    const auto g=s.clock.shape();
-    Renderer synth(g);
-    Buffer display(g.row_size()),key;
+    Displays player(field);
+    Buffer key;
     Movie().visit(s,raw,[&](U t,const Buffer& ref) {
-        bool dirty=!t;
-        field.layout.visit_display(field.changes,t,[&](const Sample& e){synth.sample(e);dirty=true;});
-        if (dirty) synth.frame(display);
+        if (!player.next() || player.pixels.size()!=ref.size()) throw invalid_argument("display geometry");
+        const auto& display=player.pixels;
         if (!t) key=display;
         for (size_t i=0;i<ref.size();++i) {
             r.wrong+=display[i]!=ref[i];
@@ -219,14 +230,14 @@ void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs&
 
 std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool direct) {
     auto raw=read(s.path);
-    const auto g=s.clock.shape();
+    auto a=GifReader(raw).analyze();
+    const auto g=a.clock.shape();
     Layout layout(g);
-    auto a=GifReader(raw).analyze(s.clock,layout);
     Direct audit;
     Result r;
     Count count;
     if (direct) audit.measure(layout,a.events);
-    auto wire=tokenize(s.clock,layout,a.events,count,&r.rows);
+    auto wire=tokenize(a.clock,layout,a.events,count,&r.rows);
     r.changed=a.events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
     r.storage=persist(path,spell(wire,count,book,r));
@@ -237,7 +248,8 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
               U(count.cuts.size()),count.layers,U(wire.size()),r.support,r.values,r.ids,r.exact_clock,
               r.exact_wire,r.exact_ids,r.key_errors,r.wrong,r.exact_changes,U(raw.size()),a.decoded,
               a.discarded,a.restored,a.runs,a.work.painted,a.work.lifted,a.work.peak,count.carry_bytes,
-              r.storage,audit.comparisons,r.exact_prefix,a.events.octets()})
+              r.storage,audit.comparisons,r.exact_prefix,a.events.octets(),r.motion_wire,r.motion_ids,
+              r.metadata_ids,r.placement_ids,r.value_ids})
         o<<'\t'<<n;
     o<<'\t'<<std::setprecision(12)<<audit.max_rounding<<'\t';
     for (auto c:r.cuts) o<<c.stage<<"/"<<c.bytes<<"/"<<c.tokens<<",";
@@ -261,9 +273,9 @@ int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
              <<c.unit_num<<"/"<<c.unit_den<<" delays=";
     for (auto d:c.delay) std::cerr<<d<<" ";
     std::cerr<<"\n";
-    render(field,[](U,const auto& out) {
-        std::cout.write(reinterpret_cast<const char*>(out.data()),out.size());
-    });
+    Displays player(field);
+    while (player.next())
+        std::cout.write(reinterpret_cast<const char*>(player.pixels.data()),player.pixels.size());
     return 0;
 }
 }
@@ -286,7 +298,7 @@ int main(int argc,char** argv) {
            "\tstages\tsections\twire_bytes\tsupport_bytes\tvalue_bytes\tids\texact_clock\texact_wire\texact_ids"
            "\tkey_only_wrong\twrong\texact_changes\tgif_bytes\tindices\ttransparent\trestored\truns"
            "\tpainted\tlifted_quads\tpeak_quads\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts\tsparse_update_bytes"
-           "\tmax_direct_error\tstage_wire_id_prefixes\n";
+           "\tmotion_wire\tmotion_ids\tmetadata_ids\tplacement_ids\tvalue_ids\tmax_direct_error\tstage_wire_id_prefixes\n";
     std::atomic<U> cursor=0;
     std::mutex output;
     std::vector<std::jthread> workers;

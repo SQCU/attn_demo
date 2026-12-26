@@ -149,15 +149,20 @@ inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false
     field.changes=plan.transform<true>(coded);
     return field;
 }
-template<class Emit> void render(const Field& field,Emit emit) {
-    const auto g=field.clock.shape();
-    Renderer synth(g);
-    Buffer out(g.row_size());
-    for (U t=0;t<g.n;++t) {
-        bool dirty=!t;
-        field.layout.visit_display(field.changes,t,[&](const Sample& s){synth.sample(s);dirty=true;});
-        if (dirty) synth.frame(out);
-        emit(t,out);
+class Displays {
+    const Field& field;
+    Renderer synth;
+    U32 tick=0;
+public:
+    Buffer pixels;
+    explicit Displays(const Field& f):field(f),synth(f.layout.g),pixels(f.layout.g.row_size()) {}
+    bool next() {
+        if (tick==field.layout.g.n) return false;
+        bool dirty=!tick;
+        field.layout.visit_display(field.changes,tick,[&](const Sample& s){synth.sample(s);dirty=true;});
+        if (dirty) synth.frame(pixels);
+        ++tick;
+        return true;
     }
-}
+};
 } // namespace cca::field
