@@ -18,6 +18,7 @@ SPELLING = "ccctok/clodtok-1"
 SPAN_VALUES_KIND = 6
 ROLE_NAMES = {3: "header", 4: "metadata", 5: "support", 6: "values", 7: "close"}
 
+
 class IdsWithScopes(NamedTuple):
     ids_u16: bytes
     scopes_u16: bytes
@@ -128,8 +129,8 @@ def pack_ccv1(method: int, pieces: tuple[bytes, ...], scores: tuple[float, ...])
     buf = bytearray()
     buf.extend(_CCV1_HDR.pack(b"CCV1", method, len(pieces)))
     for w, sc in zip(pieces, scores, strict=True):
-        if not (1 <= len(w) <= 64):
-            raise ValueError(f"CCV1 piece length must be in [1, 64], got {len(w)}")
+        if not (1 <= len(w) <= 128):
+            raise ValueError(f"CCV1 piece length must be in [1, 128], got {len(w)}")
         buf.extend(_CCV1_ENTRY.pack(len(w), float(sc)))
         buf.extend(w)
     return bytes(buf)
@@ -150,7 +151,7 @@ def unpack_ccv1(raw: bytes) -> tuple[int, tuple[bytes, ...], tuple[float, ...]]:
             raise ValueError("truncated CCV1 entry header")
         wlen, sc = _CCV1_ENTRY.unpack_from(raw, pos)
         pos += _CCV1_ENTRY.size
-        if wlen == 0 or wlen > 64 or pos + wlen > len(raw):
+        if wlen == 0 or wlen > 128 or pos + wlen > len(raw):
             raise ValueError(f"invalid CCV1 entry length {wlen}")
         pieces.append(raw[pos : pos + wlen])
         scores.append(sc)

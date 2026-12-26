@@ -3,7 +3,7 @@
 #include "ccctok.h"
 
 namespace cca {
-static constexpr U32 kMaxPieceLen = 64;
+static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
 
 // ---------------------------------------------------------------------------
 // 6. Reversible Land (0xF5..0xF9) Markers & Band-Limited Tropical Dictionary
@@ -428,7 +428,7 @@ struct Vocab {
   bool load_ccv1(std::span<const U8> raw) {
     if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
     const U8 m = raw[4];
-    if (m > 4) return false; // 0=Literal, 1=PathPiece-L, 2=MinGram, 3=Land, 4=Land47
+    if (m > 4) return false;
     const U32 n = load_le32(raw.data() + 5);
     if (n < 256 || n > 65536) return false;
 
@@ -624,15 +624,13 @@ static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
     if (end > start) visit(text.subspan(start,end-start), true);
     start = end;
   };
+  bool cased = false;
   for (size_t i = 0; i < text.size(); ++i) {
     const U8 b = text[i];
-    if (b < kLandBow) continue;
-    if (b == kLandEscape) { ++i; continue; }
-    if (b == kLandEow) { cut(i+1); continue; }
-    if (b == kLandBow) {
-      const bool cased = i > start && (text[i-1] == kLandShift || text[i-1] == kLandCaps);
-      cut(i-size_t(cased));
-    }
+    if (b == kLandBow) cut(i-size_t(cased));
+    if (b == kLandEow) cut(i+1);
+    if (b == kLandEscape) ++i;
+    cased = b == kLandShift || b == kLandCaps;
   }
   cut(text.size());
 }
