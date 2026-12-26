@@ -1,12 +1,13 @@
 // Original GIF transport and the composited field are distinct observations.
 // Either is replayable without the other. Uses the shared CCA3 writer and CCV1.
 #include "homestuck_counts.h"
-#include "cca/field_chirplet.h"
+#include "cca/gif_field.h"
 #include <atomic>
 #include <chrono>
 #include <map>
-#include <memory>
-#include <optional>
+#include <complex>
+#include <iomanip>
+#include <zstd.h>
 #include <mutex>
 #include <sstream>
 #include <thread>
@@ -18,30 +19,6 @@ namespace {
 using namespace hs;
 using namespace cca::field;
 using IDs=std::vector<U16>;
-struct Clock {
-    U width=0,height=0;
-    std::vector<U> delay;
-    I64 loops=-1;
-    bool operator==(const Clock&) const=default;
-    Shape shape() const {return Shape(height,width,4,delay.size());}
-    Buffer bytes() const {
-        Buffer x;
-        for (auto v:{width,height,U(delay.size()),U(loops+1)}) append_varint(v,x);
-        for (U t:delay) append_varint(t,x);
-        return x;
-    }
-};
-U read_int(Bytes& b) {
-    U v=0;
-    for (U shift=0;shift<64&&!b.empty();shift+=7) {
-        U8 x=b.front();
-        b=b.subspan(1);
-        v|=U(x&127)<<shift;
-        if (x<128) return v;
-    }
-    throw invalid_argument("incomplete source coordinate");
-}
-
 struct Source {
     std::string path;
     Clock clock;
@@ -80,98 +57,6 @@ struct Movie {
     }
 };
 
-struct Result {
-    cca::field::Counts counts;
-    U wire=0,ids=0,stages=0,occ_bytes=0,val_bytes=0,changed_channels=0,different=0,key_errors=0;
-    bool clock=false,tiles=false,exact_wire=false;
-    std::string cuts;
-};
-Buffer field_wire(const Source& source,Bytes raw,Result& r,bool compare_direct) {
-    const auto g=source.clock.shape();
-    Analysis a(g);
-    Movie().visit(source,raw,[&](U,Buffer& x){a.push(x);});
-    Buffer wire(kMagic,kMagic+4);
-    const auto clock=source.clock.bytes();
-    const std::array<U8,4> bgra{'B','G','R','A'};
-    EnclosureSpec root;
-    root.has_extent=true;root.extent=clock.size();root.bit_width=8;
-    root.meta=bgra;root.raw_bytes=clock;
-    const auto env=append_enclosure(root,{},wire,true);
-    U last=UINT64_MAX;
-    std::ostringstream cuts;
-    auto cut=[&] {
-        if (last==UINT64_MAX) return;
-        cuts<<(r.stages ? "," : "")<<last<<"/"<<wire.size();
-        ++r.stages;
-    };
-    a.sections([&](const Frontier& f,U stage,bool moving,U k,const Section& b) {
-        if (last!=stage) {cut();last=stage;}
-        // Only occupied sections appear. The coordinate is ordinary inherited
-        // metadata. Titles and clocks never select another vocabulary.
-        Buffer role{U8(moving?'M':'I')};
-        append_varint(stage,role);
-        if (moving) append_varint(k,role);
-        EnclosureSpec e;
-        e.meta=role;e.has_extent=true;e.extent=f.size;
-        e.bit_width=g.width(moving);e.is_signed=true;
-        e.sparse_sites=b.sites;e.sparse_values=b.values;
-        append_enclosure(e,env,wire);
-    },compare_direct);
-    cut();
-    r.cuts=cuts.str();
-    r.counts=a.count;
-    wire.push_back(kClose);
-    return wire;
-}
-
-struct Field {
-    Clock clock;
-    std::optional<Synthesis> synth;
-    // Restrict at the declared frontier. A key-only beam simply omits all M.
-    Field(const Forest& f,U through,bool key_only) {
-        if (!f.is_strict_valid()) throw invalid_argument("incomplete field");
-        Index sites;
-        std::vector<I64> q;
-        for (const auto& span:f.spans) if (span.kind==SPAN_SUPPORT) {
-            const auto& e=f.enclosures.at(span.owner);
-            auto m=Bytes(f.wire).subspan(e.meta_lo,e.meta_hi-e.meta_lo);
-            sites.clear();
-            if (!f.support_words(span,[&](U base,U mask) {
-                for (auto v=mask;v;v&=v-1) sites.push_back(base+std::countr_zero(v));
-                return true;
-            })) throw invalid_argument("invalid support");
-            if (sites.size()!=span.data_hi-span.data_lo || !(e.mark&BIT_VALUES))
-                throw invalid_argument("missing coefficient");
-            q.resize(sites.size());
-            unpack_values(f.wire.data()+span.wire_hi,q.size(),e.val_spec,q.data());
-            if (span.owner==0) {
-                if (m.size()!=4 || std::memcmp(m.data(),"BGRA",4)) throw invalid_argument("field profile");
-                Buffer raw(e.extent,0);
-                for (size_t i=0;i<sites.size();++i) raw.at(sites[i])=U8(q[i]);
-                Bytes b=raw;
-                clock.width=read_int(b);clock.height=read_int(b);
-                const U n=read_int(b);
-                clock.loops=I64(read_int(b))-1;
-                for (U i=0;i<n;++i) clock.delay.push_back(read_int(b));
-                if (!b.empty()) throw invalid_argument("extra clock data");
-                synth.emplace(clock.shape());
-            } else {
-                if (m.empty() || (m[0]!='M' && m[0]!='I') || e.parent!=0 || !synth)
-                    throw invalid_argument("unbound field");
-                bool moving=m[0]=='M';
-                m=m.subspan(1);
-                const U d=read_int(m),k=moving ? read_int(m) : 0;
-                const auto& g=synth->g;
-                if (!m.empty() || d>=g.depth || k>=Shape::end(g.fs,d) ||
-                    e.extent!=g.shell(d,moving,k).size || !spec_is_signed(e.val_spec))
-                    throw invalid_argument("field geometry");
-                if (d<=through && !(moving && key_only)) synth->apply(d,moving,k,sites,q);
-            }
-        }
-        if (!synth) throw invalid_argument("missing clock");
-    }
-};
-
 std::vector<Source> sources(const char* roster,const char* gif) {
     std::map<std::string,Source> docs;
     std::ifstream list(roster),table(gif);
@@ -204,84 +89,204 @@ std::vector<Source> sources(const char* roster,const char* gif) {
     return inputs;
 }
 
-void post(const Source& s, const IDs& ids, const Vocab& v, Result& r,Bytes raw,Bytes wire) {
-    auto f=detokenize_ids(ids,v,false);
-    r.exact_wire=std::ranges::equal(f.wire,wire);
-    r.tiles=encode_ids(f,v)==ids;
-    for (const auto& a:f.spans) {
-        if (a.kind==SPAN_SUPPORT) r.occ_bytes+=a.wire_hi-a.wire_lo;
-        if (a.kind==SPAN_VALUES) r.val_bytes+=a.wire_hi-a.wire_lo;
+// A second, sample-domain calculation of the real chirplet measurements.
+// This runs only for the requested projection report, outside tokenization.
+struct Direct {
+    U comparisons=0;
+    double max_rounding=0;
+    void measure(const Layout& p,const Updates& events) {
+        const auto n=p.g.n;
+        if (n==1) return;
+        ClockPlan::Scratch scratch(p.time);
+        std::vector<int32_t> coded(n);
+        std::vector<double> line(n),dc(n),ac(n);
+        auto project=[&](U lo,U hi,U mid,bool detail) {
+            double d=0,a=0;
+            for (U i=lo;i<hi;++i) {
+                double u=(i-lo+.5)/(hi-lo)-.5;
+                auto z=std::numbers::pi*2;
+                d+=(dc[i]=std::real(std::polar(1.,-z*u*u)));
+                a+=(ac[i]=std::imag(std::polar(1.,z*u)*std::polar(1.,-z*u*u)));
+            }
+            double norm=0,dot=0;
+            for (U i=lo;i<hi;++i) {
+                const auto w=detail ? ac[i]-a/d*dc[i] : dc[i];
+                if (i>=mid) norm+=w;
+                dot+=line[i]*w;
+            }
+            max_rounding=std::max(max_rounding,std::abs(dot/norm-coded[mid]));
+            ++comparisons;
+        };
+        auto divide=[&](auto&& self,U lo,U hi)->void {
+            if (hi-lo<2) return;
+            auto mid=lo+(hi-lo)/2;
+            project(lo,hi,mid,true);
+            self(self,lo,mid);self(self,mid,hi);
+        };
+        for (size_t i=0,j;i<events.size();i=j) {
+            j=i+1;
+            while (j<events.size() && events[j].slot==events[i].slot) ++j;
+            if (!events[j-1].tick) continue;
+            std::fill(coded.begin(),coded.end(),0);
+            std::fill(line.begin(),line.end(),0);
+            for (U k=i;k<j;++k) if(events[k].tick) line[events[k].tick]=events[k].value;
+            for (U k=2;k<n;++k) line[k]+=line[k-1];
+            p.time.project<false>(std::span(events).subspan(i,j-i),scratch,
+                [&](U32 t,int32_t v){coded[t]=v;});
+            project(1,n,1,false);
+            divide(divide,1,n);
+        }
     }
-    Field field(f,UINT64_MAX,false);
-    r.clock=field.clock==s.clock;
-    const auto& counts=field.synth->count;
-    if (r.counts.image!=counts.image || r.counts.motion!=counts.motion)
-        throw invalid_argument("coefficient mismatch");
-    Buffer actual(s.clock.shape().row_size()),key;
+};
+
+IDs recover(const fs::path& path) {
+    auto b=read(path);
+    auto n=ZSTD_getFrameContentSize(b.data(),b.size());
+    if (n==ZSTD_CONTENTSIZE_ERROR || n==ZSTD_CONTENTSIZE_UNKNOWN || n%2)
+        throw invalid_argument("invalid U16 file");
+    IDs ids(n/2);
+    if (n!=ZSTD_decompress(ids.data(),n,b.data(),b.size())) throw invalid_argument("U16 readback");
+    return ids;
+}
+
+U persist(const fs::path& path,const IDs& ids) {
+    fs::create_directories(path.parent_path());
+    const U n=ids.size()*sizeof(U16);
+    Buffer z(ZSTD_compressBound(n));
+    auto size=ZSTD_compress(z.data(),z.size(),ids.data(),n,3);
+    if (ZSTD_isError(size)) throw invalid_argument(ZSTD_getErrorName(size));
+    std::ofstream f(path,std::ios::binary);
+    f.exceptions(std::ios::failbit|std::ios::badbit);
+    f.write(reinterpret_cast<const char*>(z.data()),size);
+    f.close();
+    return size;
+}
+struct Prefix {
+    U stage,bytes,tokens;
+};
+struct Result {
+    U support=0,values=0,ids=0,storage=0,wrong=0,key_errors=0,changed=0,rows=0;
+    U exact_clock=0,exact_ids=0,exact_wire=0,exact_changes=0,exact_prefix=0;
+    std::vector<Prefix> cuts;
+};
+IDs spell(Bytes wire,const Count& count,const Vocab& v,Result& r) {
+    Transducer p(false);
+    p.feed(wire);
+    const auto f=std::move(p).finish();
+    IDs ids;
+    Vocab::Scratch scratch;
+    auto cut=count.cuts.begin();
+    for (const auto& s:f.spans) {
+        append_spelling(f,s,v,scratch,ids);
+        if (s.kind==SPAN_SUPPORT) r.support+=s.wire_hi-s.wire_lo;
+        if (s.kind==SPAN_VALUES) r.values+=s.wire_hi-s.wire_lo;
+        if (cut!=count.cuts.end() && s.kind==SPAN_CLOSE && s.wire_hi==cut->bytes) {
+            r.cuts.push_back({cut->stage,cut->bytes,ids.size()});
+            ++cut;
+        }
+    }
+    r.ids=ids.size();
+    return ids;
+}
+void check_replay(const Source& s,Bytes raw,const Vocab& v,Bytes wire,const IDs& ids,
+                  const Count& count,Updates& events,Result& r,bool all_cuts) {
+    auto f=detokenize_ids(ids,v,false);
+    r.exact_wire=f.is_strict_valid() && std::ranges::equal(f.wire,wire);
+    r.exact_ids=encode_ids(f,v)==ids;
+    Field field=detokenize(f);
+    r.exact_clock=field.clock==s.clock;
+    std::sort(events.begin(),events.end(),[](auto a,auto b){
+        return std::tie(a.tick,a.slot)<std::tie(b.tick,b.slot);
+    });
+    r.exact_changes=field.changes==events && count.image==field.image && count.motion==field.motion;
+    Updates().swap(events);
+    if (all_cuts) for (const auto& c:r.cuts) {
+        auto prefix=detokenize_ids(std::span(ids).first(c.tokens),v,false);
+        auto actual=detokenize(prefix);
+        auto expected=detokenize(f,c.stage);
+        if (prefix.wire.size()==c.bytes && actual.changes==expected.changes &&
+            actual.clock==expected.clock && std::ranges::equal(encode_ids(prefix,v),std::span(ids).first(c.tokens)))
+            ++r.exact_prefix;
+    }
+    const auto g=s.clock.shape();
+    Renderer synth(g);
+    Buffer display(g.row_size()),key;
+    auto next=field.changes.begin();
     Movie().visit(s,raw,[&](U t,const Buffer& ref) {
-        field.synth->frame(t,actual);
-        if (t==0) key=actual;
+        if (t==0 || (next!=field.changes.end() && next->tick==t)) {
+            while (next!=field.changes.end() && next->tick==t) synth.sample(*next++);
+            synth.frame(display);
+        }
+        if (!t) key=display;
         for (size_t i=0;i<ref.size();++i) {
-            r.different+=actual[i]!=ref[i];
+            r.wrong+=display[i]!=ref[i];
             r.key_errors+=key[i]!=ref[i];
-            r.changed_channels+=t && ref[i]!=key[i];
         }
     });
 }
-std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool compare_direct) {
+
+std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool direct) {
     auto raw=read(s.path);
-    Result r;
-    const auto wire=field_wire(s,raw,r,compare_direct);
-    r.wire=wire.size();
-    auto make_ids=[&]{
-        Transducer p(false);
-        p.feed(wire);
-        return encode_ids(std::move(p).finish(),book);
-    };
-    const auto ids=make_ids();
-    r.ids=ids.size();
-    const auto path=folder/(s.path+".u16");
-    fs::create_directories(path.parent_path());
-    {
-        std::ofstream f(path,std::ios::binary);
-        f.exceptions(std::ios::failbit|std::ios::badbit);
-        f.write(reinterpret_cast<const char*>(ids.data()),2*ids.size());
-        f.close();
-    }
-    post(s,ids,book,r,raw,wire);
+    auto a=GifReader(raw).analyze(s.clock);
     const auto g=s.clock.shape();
-    const auto& c=r.counts;
+    Direct audit;
+    Result r;
+    Count count;
+    auto wire=[&] {
+        Layout layout(g);
+        auto layers=layout.analyze(a.events);
+        if (direct) audit.measure(layout,a.events);
+        U last=UINT64_MAX;
+        for (auto [slot,t,v]:a.events) if(t) {
+            ++r.changed;
+            r.rows+=slot!=last;
+            last=slot;
+        }
+        return serialize(s.clock,layout,std::move(layers),count);
+    }();
+    auto path=folder/(s.path+".u16.zst");
+    r.storage=persist(path,spell(wire,count,book,r));
+    check_replay(s,raw,book,wire,recover(path),count,a.events,r,direct);
     std::ostringstream o;
     o<<s.path<<"\tok";
-    for (auto n:{g.w,g.h,g.n,g.n*g.row_size(),c.static_holds,c.changed,c.active,c.image,c.motion,
-                 r.stages,c.sections,r.wire,r.occ_bytes,r.val_bytes,r.ids,U(r.clock),U(r.exact_wire),U(r.tiles),
-                 r.key_errors,r.different})
+    for (U n:{g.w,g.h,g.n,g.n*g.row_size(),a.holds,r.changed,r.rows,count.image,count.motion,
+              U(count.cuts.size()),count.layers,U(wire.size()),r.support,r.values,r.ids,r.exact_clock,
+              r.exact_wire,r.exact_ids,r.key_errors,r.wrong,r.exact_changes,U(raw.size()),a.decoded,
+              a.discarded,a.restored,a.runs,a.work.painted,a.work.lifted,a.work.peak,count.carry_bytes,
+              r.storage,audit.comparisons,r.exact_prefix})
         o<<'\t'<<n;
-    o<<'\t'<<c.coefficient_error<<'\t'<<r.cuts<<'\n';
+    o<<'\t'<<std::setprecision(12)<<audit.max_rounding<<'\t';
+    for (auto c:r.cuts) o<<c.stage<<"/"<<c.bytes<<"/"<<c.tokens<<",";
+    o<<'\n';
     return o.str();
 }
 int replay(const Vocab& v,const fs::path& path,std::string_view beam) {
-    auto raw=read(path);
-    if (raw.size()%2) throw invalid_argument("truncated U16");
-    auto ids=std::span(reinterpret_cast<const U16*>(raw.data()),raw.size()/2);
-    const U stage=beam=="full"||beam=="key" ? UINT64_MAX : std::stoull(std::string(beam));
-    Field field(detokenize_ids(ids,v,false),stage,beam=="key");
-    const auto& g=field.synth->g;
-    std::cerr<<g.w<<" "<<g.h<<" BGRA8, loops="<<field.clock.loops<<" delays_cs=";
-    for (auto d:field.clock.delay) std::cerr<<d<<" ";
-    std::cerr<<"\n";
-    Buffer out(g.row_size());
-    for (U t=0;t<g.n;++t) {
-        field.synth->frame(t,out);
-        std::cout.write(reinterpret_cast<const char*>(out.data()),out.size());
+    auto ids=recover(path);
+    if (beam=="ids") {
+        std::cout.write(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(U16));
+        return 0;
     }
+    U through=UINT64_MAX;
+    if (beam.starts_with("prefix:")) {
+        U stop=std::stoull(std::string(beam.substr(7)));
+        if (stop<ids.size()) ids.resize(stop);
+    } else if (beam!="full" && beam!="key") through=std::stoull(std::string(beam));
+    Field field=detokenize(detokenize_ids(ids,v,false),through,beam=="key");
+    const auto& c=field.clock;
+    std::cerr<<c.width<<" "<<c.height<<" BGRA8 loops="<<c.loops<<" delay_unit="
+             <<c.unit_num<<"/"<<c.unit_den<<" delays=";
+    for (auto d:c.delay) std::cerr<<d<<" ";
+    std::cerr<<"\n";
+    render(field,[](U,const auto& out) {
+        std::cout.write(reinterpret_cast<const char*>(out.data()),out.size());
+    });
     return 0;
 }
 }
 int main(int argc,char** argv) {
     if (argc<5) {
         std::cerr<<"hsmotion encode BOOK ROSTER GIF_TSV OUT THREADS [direct]\n"
-                    "hsmotion replay BOOK INPUT.u16 full|key|STAGE > frames.bgra\n";
+                    "hsmotion replay BOOK INPUT.u16.zst full|key|STAGE|prefix:IDS|ids > frames.bgra\n";
         return 2;
     }
     Vocab v;
@@ -295,7 +300,9 @@ int main(int argc,char** argv) {
     stats.exceptions(std::ios::failbit|std::ios::badbit);
     stats<<"path\tstatus\twidth\theight\tframes\tbgra_bytes\tholds\tchange_events\tmoving_rows\timage_values\tmotion_values"
            "\tstages\tsections\twire_bytes\tsupport_bytes\tvalue_bytes\tids\texact_clock\texact_wire\texact_ids"
-           "\tkey_only_wrong\twrong\tmax_direct_error\tstage_wire_prefixes\n";
+           "\tkey_only_wrong\twrong\texact_changes\tgif_bytes\tindices\ttransparent\trestored\truns"
+           "\tpainted\tlifted_quads\tpeak_quads\texcess_bytes\tzstd_id_bytes\tdirect_projections\tverified_cuts"
+           "\tmax_direct_error\tstage_wire_id_prefixes\n";
     std::atomic<U> cursor=0;
     std::mutex output;
     std::vector<std::jthread> workers;

@@ -1,29 +1,17 @@
-// Native finite-product field analysis. The spatial butterflies, fold order
-// and rank/unrank of a joint frontier are from 3aa42966 (enclosure_spatial,
-// enclosure_windows, enclosure_order). Only the retired transport was removed.
+// Finite-product source adapter for ccctok. Rank and inverse are the
+// joint Frontier from 3aa42966. A transport buffer never defines a cut.
 #pragma once
 #include "../ccctok.h"
 #include <cmath>
-#include <complex>
 #include <numbers>
 #include <stdexcept>
+#include <tuple>
 #include <string>
 
 namespace cca::field {
 using U=U64;
 using Index=std::vector<U>;
 using std::invalid_argument;
-inline constexpr double unit=std::numbers::sqrt2/2.;
-
-inline Index fold_order(U count) {
-    Index at(count);
-    for (U span=1;span<count;span*=2) {
-        const U smooth=(count-1)/(2*span)+1;
-        for (U i=span,j=smooth;i<count;i+=2*span) at[j++]=i;
-    }
-    return at;
-}
-
 struct Frontier {
   Index origin, end, prev, outer, inner;
   U lanes, size;
@@ -94,321 +82,384 @@ struct Frontier {
   }
 };
 
-// The same real, unpadded transform is used for keyframes and the fields
-// whose coefficient trajectories supply the temporal analysis.
-inline void pair(double* __restrict a,double* __restrict b,U n,double unit) {
-    for (U j=0;j<n;++j) {
-        double u=a[j],v=b[j];
-        a[j]=(u+v)*unit;
-        b[j]=(u-v)*unit;
-    }
-}
-
-struct Spatial {
-    U height,width,lanes,pitch;
-    double unit;
-    Index row,lengths;
-    std::vector<double> scratch;
-
-    Spatial(U h,U w,U c,U size,double scale):height(h),width(w),lanes(c),unit(scale) {
-        if (!h || !w || !c || size%c || size/c%w || size/c/w%h || w>UINT64_MAX/2/c)
-            throw invalid_argument("invalid spatial strip");
-        pitch=w*c;
-        auto logical=fold_order(h);
-        row.resize(h);
-        for (U i=0;i<h;++i) row[logical[i]]=i*pitch;
-        for (U n=w;n>1;n-=n/2) lengths.push_back(n);
-        scratch.resize(2*pitch);
-    }
-
-    template<bool Inverse,class Width>
-    void horizontal(double* line,Width c) {
-        if (lengths.empty()) return;
-        auto* a=scratch.data();
-        auto* b=a+pitch;
-        std::copy_n(line,Inverse ? U(c) : pitch,a);
-        for (size_t d=0;d<lengths.size();++d) {
-            U n=lengths[Inverse ? lengths.size()-1-d : d];
-            U pairs=n/2,smooth=n-pairs;
-            auto* detail=line+smooth*c;
-            for (U i=0;i<pairs;++i) {
-                for (U k=0;k<c;++k) {
-                    U j=i*c+k,q=i*(2*c)+k;
-                    if constexpr (Inverse) {
-                        b[q]=(a[j]+detail[j])*unit;
-                        b[q+c]=(a[j]-detail[j])*unit;
-                    } else {
-                        b[j]=(a[q]+a[q+c])*unit;
-                        detail[j]=(a[q]-a[q+c])*unit;
-                    }
-                }
-            }
-            if (n&1)
-                std::copy_n(a+(Inverse ? pairs : n-1)*c,c,b+(Inverse ? n-1 : pairs)*c);
-            std::swap(a,b);
-        }
-        std::copy_n(a,Inverse ? pitch : U(c),line);
-    }
-
-    template<bool Inverse,bool Wide=false>
-    void apply(uint8_t* bytes,std::span<double> values) {
-        for (size_t frame=0;frame<values.size();frame+=height*pitch) {
-            auto* x=values.data()+frame;
-            constexpr U pixel_bytes=Wide?2:1;
-            auto* pixels=bytes+pixel_bytes*frame;
-            auto fold=[&](U step) {
-                for (U i=0;i+step<height;i+=step*2)
-                    pair(x+row[i],x+row[i+step],pitch,unit);
-            };
-            if constexpr (!Inverse) {
-                for (U i=0;i<height;++i) {
-                    auto* p=pixels+i*pitch*pixel_bytes;
-                    auto* dst=x+row[i];
-                    for (U j=0;j<pitch;++j) {
-                        if constexpr (Wide) dst[j]=int(256*p[2*j]+p[2*j+1])-32768;
-                        else dst[j]=int(p[j])-128;
-                    }
-                }
-                for (U step=1;step<height;step*=2) fold(step);
-            }
-            auto across=[&](auto c) {
-                for (U i=0;i<height;++i) horizontal<Inverse>(x+i*pitch,c);
-            };
-            if (lanes==4) across(std::integral_constant<unsigned,4>{});
-            else if (lanes==3) across(std::integral_constant<unsigned,3>{});
-            else if (lanes==1) across(std::integral_constant<unsigned,1>{});
-            else across(lanes);
-            if constexpr (Inverse) {
-                for (U step=std::bit_floor(height-1);step;step>>=1) fold(step);
-                for (U i=0;i<height;++i) {
-                    auto* p=pixels+i*pitch*pixel_bytes;
-                    auto* src=x+row[i];
-                    for (U j=0;j<pitch;++j) {
-                        if constexpr (Wide) {
-                            auto value=uint16_t(std::clamp(std::nearbyint(src[j]+32768.),0.,65535.));
-                            p[2*j]=value>>8;
-                            p[2*j+1]=value&255;
-                        } else p[j]=uint8_t(std::clamp(std::nearbyint(src[j]+128.),0.,255.));
-                    }
-                }
-            }
-        }
-    }
+// Chronological sparse updates are in the same coordinate space as the
+// keyframe. A scalar never implicitly denotes a pixel in a smaller movie.
+struct Sample {
+    U slot;
+    U32 tick;
+    int32_t value;
+    bool operator<(const Sample& s) const {return std::tie(slot,tick)<std::tie(s.slot,s.tick);}
+    bool operator==(const Sample&) const =default;
 };
-
-// A whole released strip is one temporal window. The event clock is public
-// data. Never repeat a held frame to fill the space between two timestamps.
-using Z=std::complex<double>;
-inline I64 signed_bin(U k) {return k&1 ? -I64((k+1)/2) : I64(k/2);}
-inline Z atom(U n,U k,U t) {
-    const double u=(t+.5)/n-.5;
-    const double phase=-2*std::numbers::pi*(u*u+double(signed_bin(k))*t/n);
-    return {std::cos(phase)/std::sqrt(double(n)),std::sin(phase)/std::sqrt(double(n))};
-}
-inline Index folded(U n) {
-    Index a{n};
-    while (a.back()>1) a.push_back((a.back()+1)/2);
-    std::reverse(a.begin(),a.end());
-    return a;
-}
-inline Index centered(U n) {
-    Index a;
-    for (U width=1;width<n;width=2*width+1) a.push_back(width);
-    a.push_back(n);
-    return a;
-}
+using Updates=std::vector<Sample>;
 struct Shape {
-    U h,w,c,n;
-    Index ys,xs,fs;
-    U depth;
-    double image_scale=16.,motion_scale;
-    Shape(U height,U width,U lanes,U frames):
-        h(height),w(width),c(lanes),n(frames),ys(folded(h)),xs(folded(w)),fs(centered(n)),
-        depth(std::max({ys.size(),xs.size(),fs.size()})),
-        motion_scale(image_scale*std::bit_ceil(U(std::sqrt(2.*n))+1)) {
-        if (!h||!w||!c||!n || w>kMaxExtent/h/c/2) throw invalid_argument("invalid field geometry");
+    U h,w,n;
+    Index ys,xs;
+    Shape(U height,U width,U frames):h(height),w(width),n(frames),ys{height},xs{width} {
+        if (!h||!w||!n || w>kMaxExtent/h/4 || n>UINT32_MAX) throw invalid_argument("field dimensions");
+        while (ys.back()>1 || xs.back()>1) {
+            ys.push_back((ys.back()+1)/2);
+            xs.push_back((xs.back()+1)/2);
+        }
+        std::reverse(ys.begin(),ys.end());
+        std::reverse(xs.begin(),xs.end());
     }
-    U row_size() const {return h*w*c;}
-    static U end(const Index& a,U d) {return a[std::min<U>(d,a.size()-1)];}
-    Frontier shell(U d,bool moving,U k=0) const {
-        // For a newly admitted temporal bin the previous spatial box is empty.
-        bool old=d && (!moving || k<end(fs,d-1));
-        return Frontier({0,0},{end(ys,d),end(xs,d)},
-            old ? Index{end(ys,d-1),end(xs,d-1)} : Index{0,0},(1+moving)*c);
+    U depth() const {return xs.size()-1;}
+    U row_size() const {return h*w*4;}
+    U stage(U y,U x) const {
+        U d=depth();
+        while (d && y<ys[d-1] && x<xs[d-1]) --d;
+        return d;
     }
-    // Width depends on the support and scale alone, never the payload.
-    U8 width(bool moving) const {
-        double bound=moving ? 256.*motion_scale*std::sqrt(double(n)*w*h)
-                            : 128.*image_scale*std::sqrt(double(w)*h);
-        return bound+1<32768. ? 16 : bound+1<2147483648. ? 32 : 64;
+    Frontier shell(U d) const {
+        return Frontier({0,0},{ys.at(d),xs.at(d)},{d?ys[d-1]:0,d?xs[d-1]:0},1);
     }
 };
-struct Section {
-    Index sites;
-    std::vector<I64> values;
-    void put(U s,double x) {
-        const auto q=I64(std::nearbyint(x));
-        if (q) {sites.push_back(s);values.push_back(q);}
+
+using Color=std::array<int,4>;
+inline Color channels(U32 pixel) {
+    return {U8(pixel),U8(pixel>>8),U8(pixel>>16),U8(pixel>>24)};
+}
+inline U32 pixel(const Color& x) {
+    U32 p=0;
+    for (int c=0;c<4;++c) p |= U32(std::clamp(x[c],0,255))<<(8*c);
+    return p;
+}
+inline Color difference(Color a,Color b) {
+    for(int c=0;c<4;++c) a[c]-=b[c];
+    return a;
+}
+inline Color smooth(Color a,Color b) {
+    for(int c=0;c<4;++c) a[c]=(a[c]+b[c])>>1;
+    return a;
+}
+inline auto expand(Color s,Color d) {
+    Color a,b;
+    for(int c=0;c<4;++c) {
+        b[c]=s[c]-(d[c]>>1);
+        a[c]=b[c]+d[c];
     }
-};
-struct Counts {
-    U changed=0,active=0,image=0,motion=0,sections=0,static_holds=0;
-    double coefficient_error=0;
-};
-struct Analysis {
-    Shape g;
-    Spatial spatial;
-    // The hot rows contain only one spatial transform per frame. Link just
-    // the changes. There is no frames x coefficients mask or padded cube.
-    struct Change { double delta; U t,prev; };
-    static constexpr U nil=UINT64_MAX;
-    Index last;
-    std::vector<Change> updates;
-    std::vector<double> key,current,previous;
-    Counts count;
-    U t=0;
-    explicit Analysis(const Shape& shape)
-        :g(shape),spatial(g.h,g.w,g.c,g.row_size(),unit),last(g.row_size(),nil),
-         current(g.row_size()),previous(g.row_size()) {}
-    void push(std::span<U8> pixels) {
-        if (pixels.size()!=g.row_size() || t>=g.n) throw invalid_argument("field outside release");
-        spatial.apply<false>(pixels.data(),current);
-        if (!t) key=current;
-        else {
-            auto before=updates.size();
-            for (U j=0;j<current.size();++j) {
-                const double diff=current[j]-previous[j];
-                if (!diff) continue;
-                updates.push_back({diff,t,last[j]});
-                last[j]=updates.size()-1;
+    return std::pair(a,b);
+}
+// Integer Haar lifting. A lone odd child passes through unchanged. The
+// signed green differences are a reversible triangular color transform.
+inline Color decorrelate(Color c) {return {c[1],c[0]-c[1],c[2]-c[1],c[3]};}
+inline Color correlate(Color c) {return {c[1]+c[0],c[0],c[2]+c[0],c[3]};}
+constexpr U32 neutral=0xff808080;
+struct Bands {Color low,x,y,xy;};
+inline Bands lift(Color a,Color b,Color c,Color d) {
+    auto l=smooth(a,c),r=smooth(b,d),u=difference(a,c),v=difference(b,d);
+    return {smooth(l,r),difference(l,r),smooth(u,v),difference(u,v)};
+}
+
+struct Work {U painted=0,lifted=0,live=0,peak=0,events=0;};
+class Pyramid {
+    // The root stores one average. A constant region has no descendants.
+    // Pending paints are coalesced until the display event is committed.
+    static constexpr U32 empty=UINT32_MAX;
+    struct Cell {U32 average=neutral, child=empty, paint=neutral;};
+    struct Quad { Cell q[4]; U8 dirty=0; };
+    std::vector<Quad> pool;
+    U32 free=empty,root=empty,base=neutral,last=neutral;
+    const Shape& g;
+    U32 allocate(U32 value) {
+        U32 i;
+        if (free!=empty) {i=free;free=pool[i].q[0].child;}
+        else {i=U32(pool.size());pool.emplace_back();}
+        for (auto& c:pool[i].q) c={value,empty,value};
+        pool[i].dirty=0;
+        work.peak=std::max(work.peak,++work.live);
+        return i;
+    }
+    void release(U32 i) {pool[i].q[0].child=free;free=i;--work.live;}
+
+    // A run touches a path once per affected child. No other branch
+    // is decomposed and no background tile is generated.
+    void paint(U32 id,U depth,U x,U y,U lo,U hi,U row,U32 value) {
+        const U shift=g.depth()-depth;
+        const U yi=(row>>shift)&1;
+        for (U xi=(lo>>shift)&1;xi<=(((hi-1)>>shift)&1);++xi) {
+            U col=x*2+xi,which=yi*2+xi;
+            auto c=pool[id].q[which];
+            if (c.child==empty && c.paint==value) continue;
+            pool[id].dirty|=U8(1<<which);
+            if (!shift) {pool[id].q[which].paint=value;continue;}
+            if (c.child==empty) {
+                c.child=allocate(c.paint);
+                pool[id].q[which].child=c.child;
             }
-            count.static_holds+=before==updates.size();
+            paint(c.child,depth+1,col,y*2+yi,std::max(lo,col<<shift),
+                  std::min(hi,(col+1)<<shift),row,value);
         }
-        previous.swap(current);
-        ++t;
     }
-    template<class Emit> void sections(Emit emit,bool compare_direct=false) {
-        if (t!=g.n) throw invalid_argument("incomplete event clock");
-        struct Site {U pixel,channel;};
-        std::vector<std::vector<Site>> admitted(g.depth);
-        std::vector<Site> active;
-        for (U j=0;j<last.size();++j) if (last[j]!=nil) {
-            const U pixel=j/g.c;
-            const Site s{pixel,j%g.c};
-            const U y=pixel/g.w,x=pixel%g.w;
-            U d=0;
-            while (y>=Shape::end(g.ys,d) || x>=Shape::end(g.xs,d)) ++d;
-            active.push_back(s);
-            admitted[d].push_back(s);
+    Bands bands(U32 id,bool right,bool bottom) const {
+        auto& q=pool[id].q;
+        return lift(channels(q[0].average),channels(q[right].average),
+                    channels(q[bottom*2].average),channels(q[bottom*2+right].average));
+    }
+    void emit(U y,U x,U32 tick,Color diff,Updates& out) {
+        auto c=decorrelate(diff);
+        for(U i=0;i<4;++i) if (c[i]) out.push_back({(y*g.w+x)*4+i,tick,c[i]});
+    }
+    U32 commit(U32& id,U d,U y,U x,U32 tick,Updates& out) {
+        auto& a=pool[id];
+        const bool right=2*x+1<g.xs[d],bottom=2*y+1<g.ys[d];
+        auto before=bands(id,right,bottom);
+        for(U i=0;i<4;++i) if (a.dirty&(1u<<i)) {
+            auto& c=a.q[i];
+            if (c.child!=empty) c.paint=commit(c.child,d+1,y*2+i/2,x*2+i%2,tick,out);
+            c.average=c.paint;
         }
-        count.changed=updates.size();
-        count.active=active.size();
-        Section b;
-        Index xy(2);
-        std::vector<Z> tail(g.n+1);
-        std::vector<Z> channels(g.c);
-        auto publish=[&](const Frontier& f,U d,bool motion,U k) {
-            if (b.sites.empty()) return;
-            ++count.sections;
-            (motion?count.motion:count.image)+=b.sites.size();
-            emit(f,d,motion,k,b);
-            b.sites.clear(); b.values.clear();
+        ++work.lifted;
+        a.dirty=0;
+        auto now=bands(id,right,bottom);
+        if(right) emit(y,x+g.xs[d-1],tick,difference(now.x,before.x),out);
+        if(bottom) emit(y+g.ys[d-1],x,tick,difference(now.y,before.y),out);
+        if(right&&bottom) emit(y+g.ys[d-1],x+g.xs[d-1],tick,difference(now.xy,before.xy),out);
+        const U32 value=pixel(now.low);
+        bool flat=true;
+        for(U i=0;i<4;++i) if (i%2<=right && i/2<=bottom)
+            flat&=a.q[i].child==empty && a.q[i].average==value;
+        if(flat) {release(id);id=empty;}
+        return value;
+    }
+public:
+    Work work;
+    explicit Pyramid(const Shape& shape,U32 background):base(background),g(shape) {}
+    U32 at(U x,U y) const {
+        U32 i=root;
+        for (U s=g.depth();i!=empty && s;) {
+            --s;
+            const auto& c=pool[i].q[2*((y>>s)&1)+((x>>s)&1)];
+            if (c.child==empty) return c.paint;
+            i=c.child;
+        }
+        return base;
+    }
+    void set(U y,U lo,U hi,U32 value) {
+        if (lo>=hi || hi>g.w || y>=g.h) throw invalid_argument("field update outside declared image");
+        work.painted+=hi-lo;
+        if (!g.depth()) {base=value;return;}
+        if(root==empty) {
+            if (base==value) return;
+            root=allocate(base);
+        }
+        paint(root,1,0,0,lo,hi,y,value);
+    }
+    void finish(U32 tick,Updates& out) {
+        if (root!=empty && pool[root].dirty) base=commit(root,1,0,0,tick,out);
+        emit(0,0,tick,difference(channels(base),channels(last)),out);
+        last=base;
+        work.events=out.size();
+    }
+};
+
+// Rate-one chirplet on [lo,hi). Smooth is the normalized real zero bin.
+// Contrast is the imaginary centered -1 bin, stripped of DC and scaled to
+// unit response to a step at the split. Each real measurement introduces
+// exactly one independent real coordinate. Pivot weights are implicit.
+struct ClockPlan {
+    static constexpr I64 scale=I64(1)<<32;
+    using Wide=__int128_t;
+    struct Weight {U32 pivot; I64 weight;};
+    struct Address {U32 depth=0,rank=0;};
+    std::vector<std::vector<Weight>> column;
+    std::vector<Address> addresses;
+    std::vector<std::vector<U32>> rows;
+    U32 n;
+    explicit ClockPlan(U32 frames):column(frames),addresses(frames),rows(1),n(frames) {
+        if(n>1) {measure(1,n,1,0);divide(1,n,1);}
+    }
+    void measure(U32 lo,U32 hi,U32 pivot,U32 depth) {
+        if(rows.size()<=depth) rows.resize(depth+1);
+        auto& row=rows[depth];
+        addresses[pivot]={depth,U32(row.size())};
+        row.push_back(pivot);
+        if(hi-lo<=2 && depth) return;
+        const auto weights=[=](U32 i) {
+            const auto u=((i-lo)+.5)/double(hi-lo)-.5;
+            const auto tau=2*std::numbers::pi;
+            return std::pair(std::cos(tau*u*u),std::sin(tau*(u-u*u)));
         };
-        for (U d=0;d<g.depth;++d) {
-            const auto image=g.shell(d,false);
-            for (U y=0;y<image.end[0];++y) {
-                xy[0]=y;
-                for (U x=y<image.prev[0]?image.prev[1]:0;x<image.end[1];++x) {
-                    xy[1]=x;
-                    const U first=(y*g.w+x)*g.c;
-                    const U rank=image.rank(xy,0);
-                    for (U l=0;l<g.c;++l) b.put(rank+l,g.image_scale*key[first+l]);
-                }
+        double dc=0,ac=0,right_dc=0,right_ac=0;
+        for (U32 t=lo;t<hi;++t) {
+            const auto [g,h]=weights(t);
+            dc+=g; ac+=h;
+            if (t>=pivot) {right_dc+=g;right_ac+=h;}
+        }
+        const double norm=depth ? right_ac-right_dc*(ac/dc) : dc;
+        double tail=0;
+        for (U32 t=hi;t-->lo;) {
+            const auto [g,h]=weights(t);
+            tail+=depth ? h-g*(ac/dc) : g;
+            if (t==pivot || t==lo) continue;
+            I64 w=std::llround(scale*(tail/norm));
+            if (w) column[t].push_back({pivot,w});
+        }
+    }
+    void divide(U32 lo,U32 hi,U32 depth) {
+        if(hi-lo<2) return;
+        const U32 mid=lo+(hi-lo)/2;
+        measure(lo,hi,mid,depth);
+        divide(lo,mid,depth+1);
+        divide(mid,hi,depth+1);
+    }
+    static I64 nearest(Wide x) {return I64((x+scale/2)>>32);}
+    // One reusable sparse worklist for one spatial row. All inputs at
+    // time t are summed before integer rounding. No closure depends on
+    // the order in which independently changed pixels reached the writer.
+    struct Scratch {
+        std::vector<Wide> sum;
+        std::vector<int32_t> own;
+        std::vector<U8> touched;
+        std::vector<Index> work;
+        explicit Scratch(const ClockPlan& p):sum(p.n),own(p.n),touched(p.n),work(p.rows.size()) {}
+    };
+    template<bool Inverse,class Emit>
+    void project(std::span<const Sample> x,Scratch& s,Emit emit) const {
+        auto touch=[&](U32 t) {
+            if(!s.touched[t]) {
+                s.touched[t]=1;
+                s.work[addresses[t].depth].push_back(t);
             }
-            publish(image,d,false,0);
-            if (active.empty()) continue;
-            for (U k=0;k<Shape::end(g.fs,d);++k) {
-                const auto f=g.shell(d,true,k);
-                if (!f.size) continue;
-                // z_k = sum_r (x_r-x_{r-1}) sum_{t>=r} U_kt.
-                // The final coefficient is relative to x_0, not x_{t-1}.
-                for (U j=g.n;j-->0;) tail[j]=tail[j+1]+atom(g.n,k,j);
-                const auto& candidates=f.prev[0] ? admitted[d] : active;
-                U here=nil;
-                auto flush=[&] {
-                    if (here==nil) return;
-                    const U start=f.rank(xy,0);
-                    for (U c=0;c<g.c;++c) b.put(start+c,channels[c].real()*g.motion_scale);
-                    for (U c=0;c<g.c;++c) b.put(start+g.c+c,channels[c].imag()*g.motion_scale);
-                };
-                for (auto s:candidates) {
-                    U y=s.pixel/g.w,x=s.pixel%g.w;
-                    if (y>=f.end[0] || x>=f.end[1]) continue;
-                    if (s.pixel!=here) {
-                        flush();
-                        here=s.pixel;
-                        xy[0]=y; xy[1]=x;
-                        std::fill(channels.begin(),channels.end(),Z{});
-                    }
-                    Z z{};
-                    const U index=s.pixel*g.c+s.channel;
-                    for (U i=last[index];i!=nil;i=updates[i].prev) z+=updates[i].delta*tail[updates[i].t];
-                    channels[s.channel]=z;
-                    if (compare_direct) {
-                        Z sum{};
-                        U end=g.n;
-                        for (U i=last[index];i!=nil;i=updates[i].prev) {
-                            for (U j=updates[i].t;j<end;++j) {
-                                double x=0;
-                                for (U p=i;p!=nil;p=updates[p].prev) x+=updates[p].delta;
-                                sum+=x*atom(g.n,k,j);
-                            }
-                            end=updates[i].t;
-                        }
-                        count.coefficient_error=std::max(count.coefficient_error,std::abs(sum-z));
-                    }
-                }
-                flush();
-                publish(f,d,true,k);
+        };
+        auto accumulate=[&](U32 t,I64 v) {
+            for(auto [p,w]:column[t]) {
+                touch(p);
+                s.sum[p]+=Wide(w)*v;
             }
+        };
+        for (auto [_,t,v]:x) {
+            if(!t) {emit(t,v);continue;}
+            touch(t);
+            s.own[t]=v;
+            if constexpr(!Inverse) accumulate(t,v);
+        }
+        for (U level=s.work.size();level-->0;) {
+            auto& group=s.work[level];
+            for (U32 t:group) {
+                I64 v=s.own[t]+(Inverse?-1:1)*nearest(s.sum[t]);
+                if(v) {
+                    if(v<INT32_MIN || v>INT32_MAX) throw invalid_argument("temporal range");
+                    emit(t,int32_t(v));
+                    if constexpr(Inverse) accumulate(t,v);
+                }
+                s.sum[t]=0; s.own[t]=0; s.touched[t]=0;
+            }
+            group.clear();
         }
     }
 };
 
-struct Synthesis {
+// Finite products are packed by max(space depth, time depth), then
+// appearance before motion, then temporal support, color lane, y, x.
+struct Layout {
     Shape g;
-    Spatial spatial;
-    std::vector<double> key,row;
-    struct Lane { U site; double value; };
-    struct Bin {std::vector<Lane> real,imag;};
-    std::vector<Bin> bands;
-    Counts count;
-    explicit Synthesis(const Shape& shape)
-        :g(shape), spatial(g.h,g.w,g.c,g.row_size(),unit),key(g.row_size()),row(g.row_size()),bands(g.n) {}
-    void apply(U d,bool moving,U k,std::span<const U64> sites,std::span<const I64> values) {
-        auto f=g.shell(d,moving,k);
-        ++count.sections;
-        (moving?count.motion:count.image)+=sites.size();
-        for (size_t j=0;j<sites.size();++j) {
-            U a[2];
-            U lane=f.coordinates(sites[j],[&](U i,U x){a[i]=x;});
-            U at=(a[0]*g.w+a[1])*g.c+lane%g.c;
-            if (!moving) key[at]=values[j]/g.image_scale;
-            else (lane<g.c?bands[k].real:bands[k].imag).push_back({at,values[j]/g.motion_scale});
+    ClockPlan time;
+    struct Part {U start,stop,sd,td;};
+    struct Layer {U size=0;std::vector<Part> parts;};
+    std::vector<Frontier> space;
+    std::vector<Layer> layers;
+    std::vector<Index> offsets;
+    explicit Layout(const Shape& shape):g(shape),time(g.n),
+        layers(2*std::max(g.depth()+1,U(time.rows.size()))),
+        offsets(g.depth()+1,Index(time.rows.size()+1)) {
+        for(U sd=0;sd<=g.depth();++sd) space.push_back(g.shell(sd));
+        for(U i=0;i<=time.rows.size();++i) {
+            U td=i ? i-1 : 0;
+            U ticks=i ? time.rows[td].size() : 1;
+            if(!ticks) continue;
+            for(U sd=0;sd<=g.depth();++sd) {
+                auto& layer=layers[2*std::max(td,sd)+bool(i)];
+                offsets[sd][i]=layer.size;
+                U extent=space[sd].size*4*ticks;
+                if (extent>kMaxExtent-layer.size) throw invalid_argument("field outside site domain");
+                layer.parts.push_back({layer.size,layer.size+extent,sd,td});
+                layer.size+=extent;
+            }
         }
     }
-    // t=0 is an explicit key. A zeroed motion beam returns this same key at
-    // every tick. The other rows are real samples of the inverse chirplet.
-    void frame(U t,std::span<U8> output) {
-        if (output.size()!=row.size() || t>=g.n) throw invalid_argument("field outside release");
-        row=key;
-        if (t) for (U k=0;k<g.n;++k) {
-            const Z w=atom(g.n,k,t);
-            const auto& b=bands[k];
-            for (const auto& a:b.real) row[a.site]+=w.real()*a.value;
-            for (const auto& a:b.imag) row[a.site]+=w.imag()*a.value;
+    struct Point {U ordinal; int32_t value;};
+    using Buckets=std::vector<std::vector<Point>>;
+    Buckets analyze(Updates& x) const {
+        std::sort(x.begin(),x.end());
+        Buckets result(layers.size());
+        ClockPlan::Scratch scratch(time);
+        Index xy(2);
+        for (size_t i=0,j;i<x.size();i=j) {
+            auto slot=x[i].slot;
+            j=i+1;
+            while(j<x.size() && x[j].slot==slot) ++j;
+            U lane=slot%4;
+            xy[0]=slot/4/g.w;
+            xy[1]=slot/4%g.w;
+            U sd=g.stage(xy[0],xy[1]);
+            U rank=space[sd].rank(xy,0);
+            time.project<false>(std::span(x).subspan(i,j-i),scratch,[&](U32 t,int32_t v){
+                auto [td,k]=time.addresses[t];
+                U id=2*std::max<U>(td,sd)+bool(t);
+                U ordinal=offsets[sd][t?td+1:0]+(4*k+lane)*space[sd].size+rank;
+                result[id].push_back({ordinal,v});
+            });
         }
-        spatial.apply<true>(output.data(),row);
+        for (auto& b:result)
+            std::sort(b.begin(),b.end(),[](auto a,auto b){return a.ordinal<b.ordinal;});
+        return result;
+    }
+    Sample locate(U layer,U ordinal,int32_t value) const {
+        const auto& p=layers.at(layer).parts;
+        auto it=std::lower_bound(p.begin(),p.end(),ordinal,[](const Part& p,U v){return p.stop<=v;});
+        if(it==p.end()) throw invalid_argument("support outside stage");
+        U rank=ordinal-it->start;
+        const auto& f=space[it->sd];
+        U lane=rank/f.size;
+        U a[2];
+        f.coordinates(rank%f.size,[&](U i,U x){a[i]=x;});
+        const U32 t=(layer&1) ? time.rows[it->td].at(lane/4) : 0;
+        return {(a[0]*g.w+a[1])*4+lane%4,t,value};
+    }
+    Updates synthesize(Updates& coded) const {
+        std::sort(coded.begin(),coded.end());
+        ClockPlan::Scratch scratch(time);
+        Updates updates;
+        for(size_t i=0,j;i<coded.size();i=j) {
+            j=i+1;
+            while(j<coded.size() && coded[j].slot==coded[i].slot) ++j;
+            time.project<true>(std::span(coded).subspan(i,j-i),scratch,
+                [&](U32 t,int32_t v){updates.push_back({coded[i].slot,t,v});});
+        }
+        std::sort(updates.begin(),updates.end(),[](Sample a,Sample b) {
+            return std::tie(a.tick,a.slot)<std::tie(b.tick,b.slot);
+        });
+        return updates;
+    }
+};
+
+// A renderer needs a single current coefficient field and caller-owned
+// output. The token reader can stop at sparse updates without invoking it.
+struct Renderer {
+    Shape g;
+    std::vector<Color> state;
+    explicit Renderer(const Shape& g):g(g),state(g.w*g.h) {}
+    void sample(const Sample& s) {state.at(s.slot/4)[s.slot%4]+=s.value;}
+    void write(U d,U x,U y,Color a,std::span<U8> pixels) const {
+        if(d>g.depth()) {store_le32(pixels.data()+(y*g.w+x)*4,pixel(a));return;}
+        bool rx=2*x+1<g.xs[d],ry=2*y+1<g.ys[d];
+        auto get=[&](U x,U y){return correlate(state[y*g.w+x]);};
+        auto [l,r]=expand(a,rx?get(x+g.xs[d-1],y):Color{});
+        auto [u,v]=expand(ry?get(x,y+g.ys[d-1]):Color{},
+                          rx&&ry?get(x+g.xs[d-1],y+g.ys[d-1]):Color{});
+        auto [tl,bl]=expand(l,u);
+        auto [tr,br]=expand(r,v);
+        write(d+1,2*x,2*y,tl,pixels);
+        if(rx) write(d+1,2*x+1,2*y,tr,pixels);
+        if(ry) write(d+1,2*x,2*y+1,bl,pixels);
+        if(rx&&ry) write(d+1,2*x+1,2*y+1,br,pixels);
+    }
+    void frame(std::span<U8> pixels) const {
+        auto a=correlate(state[0]),base=channels(neutral);
+        for(int i=0;i<4;++i) a[i]+=base[i];
+        write(1,0,0,a,pixels);
     }
 };
 } // namespace cca::field
