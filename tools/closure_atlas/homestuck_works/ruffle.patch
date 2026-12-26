@@ -68,9 +68,11 @@
 +                    crate::record::event(5, unit, mid, ip - 1, taken as usize);
 +                    if taken {
                          ip = *offset;
-@@ -835,3 +842,5 @@
+@@ -835,4 +842,6 @@
 
 -                    ip = self.lookup_switch(lookup_switch);
 +                    let target = self.lookup_switch(lookup_switch);
 +                    crate::record::event(6, unit, mid, ip - 1, target);
 +                    ip = target;
+
+                     continue;
