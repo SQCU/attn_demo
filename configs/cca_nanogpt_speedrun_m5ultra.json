@@ -129,21 +129,21 @@
   },
   "pretrain": {
     "steps": 400,
-    "micro_batch_size": 8,
+    "micro_batch_size": 4,
     "seq_len": 1024,
-    "grad_accum_steps": 4,
+    "grad_accum_steps": 8,
     "log_interval": 10,
-    "eval_interval": 100,
+    "eval_interval": 30,
     "val_max_docs": 1024
   },
   "nanochat_sft": {
     "steps": 120,
-    "micro_batch_size": 8,
+    "micro_batch_size": 4,
     "seq_len": 1024,
-    "grad_accum_steps": 2,
+    "grad_accum_steps": 4,
     "lr_scale": 0.25,
     "log_interval": 10,
-    "eval_interval": 60,
+    "eval_interval": 23,
     "val_max_docs": 512
   },
   "bricken_rlaif": {
