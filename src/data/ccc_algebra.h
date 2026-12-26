@@ -574,14 +574,33 @@ static inline std::vector<U8> encode_spans(
     std::span<const ByteSpan> spans,
     U32 kind_tag = fourcc('S','P','A','N')) {
   if (spans.empty()) return encode_bytes(src, kind_tag);
-  // Build true recursive EnclosureSpec tree from parent indices, setting 8-bit unsigned ONCE at root!
+  // Build a true well-nested Bricken enclosure tree whose DFS preorder is ALWAYS exact
+  // physical byte order [0, 1, ..., N-1]: attach each span i to its nearest ancestor
+  // still open on the active nesting stack (exact tree for well-nested inputs like
+  // stb_image / LLVM bitcode, clean common-ancestor nesting for mux-interleaved streams).
   U8 root_meta[4];
   store_le32(root_meta, kind_tag);
   std::vector<std::vector<U32>> kids(spans.size());
   std::vector<U32> roots;
+  std::vector<U32> open_stack;
+  std::vector<U8>  on_stack(spans.size(), 0);
   for (U32 i = 0; i < spans.size(); ++i) {
-    if (spans[i].parent == 0xFFFFu || spans[i].parent >= i) roots.push_back(i);
-    else kids[spans[i].parent].push_back(i);
+    U32 target = spans[i].parent;
+    while (target != 0xFFFFu && (target >= i || !on_stack[target])) {
+      target = (target < i) ? spans[target].parent : 0xFFFFu;
+    }
+    if (target == 0xFFFFu) {
+      while (!open_stack.empty()) { on_stack[open_stack.back()] = 0; open_stack.pop_back(); }
+      roots.push_back(i);
+    } else {
+      while (!open_stack.empty() && open_stack.back() != target) {
+        on_stack[open_stack.back()] = 0;
+        open_stack.pop_back();
+      }
+      kids[target].push_back(i);
+    }
+    open_stack.push_back(i);
+    on_stack[i] = 1;
   }
   auto build_node = [&](auto&& self, U32 idx) -> EnclosureSpec {
     EnclosureSpec e{};
