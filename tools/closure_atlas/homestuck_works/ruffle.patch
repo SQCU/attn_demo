@@ -1,0 +1,76 @@
+--- a/core/src/lib.rs
++++ b/core/src/lib.rs
+@@ -8,3 +8,4 @@
+ #[macro_use]
+-mod display_object;
++mod display_object;
++pub mod record;
+ pub use display_object::{StageAlign, StageDisplayState, StageScaleMode};
+--- a/core/src/avm2/script.rs
++++ b/core/src/avm2/script.rs
+@@ -47,3 +47,4 @@
+ #[collect(no_drop)]
+-struct TranslationUnitData<'gc> {
++struct TranslationUnitData<'gc> {
++    trace_id: u32,
+     /// The domain that all scripts in the translation unit export defs to.
+@@ -94,3 +95,4 @@
+         use std::iter::repeat_n;
+-        let this = TranslationUnitData {
++        let this = TranslationUnitData {
++            trace_id: crate::record::next_unit(),
+             domain,
+@@ -140,3 +142,4 @@
+     // Retrieve the name associated with the original `DoAbc2` tag
+-    pub fn name(self) -> Option<AvmString<'gc>> {
++    pub fn trace_id(self) -> u32 { self.0.trace_id }
++    pub fn name(self) -> Option<AvmString<'gc>> {
+         self.0.name
+--- a/core/src/avm1/activation.rs
++++ b/core/src/avm1/activation.rs
+@@ -513,3 +513,4 @@
+     pub fn run_actions(&mut self, code: SwfSlice) -> Result<ReturnType<'gc>, Error<'gc>> {
+-        let mut read = Reader::new(&code.entire_data()[code.start..]);
++        crate::record::event(1, 0, code.start as u32, code.start, code.end);
++        let mut read = Reader::new(&code.entire_data()[code.start..]);
+
+@@ -1563,4 +1564,7 @@
+         let val = self.context.avm1.pop();
+-        if val.as_bool(self.swf_version()) {
+-            reader.seek(data.entire_data(), action.offset);
++        let taken = val.as_bool(self.swf_version());
++        let next = data.entire_data().len() - reader.get_ref().len();
++        crate::record::event(2, 0, data.start as u32, next, taken as usize);
++        if taken {
++            reader.seek(data.entire_data(), action.offset);
+         }
+--- a/core/src/avm2/activation.rs
++++ b/core/src/avm2/activation.rs
+@@ -613,3 +613,6 @@
+         let verified_info = method.get_verified_info();
+-        let opcodes = verified_info.parsed_code.as_slice();
++        let opcodes = verified_info.parsed_code.as_slice();
++        let unit = method.translation_unit().trace_id();
++        let mid = method.abc_method_index();
++        crate::record::event(3, unit, mid, 0, opcodes.len());
+
+@@ -809,3 +812,5 @@
+
+-                    if self.check_if_true() {
++                    let taken = self.check_if_true();
++                    crate::record::event(4, unit, mid, ip - 1, taken as usize);
++                    if taken {
+                         ip = *offset;
+@@ -818,3 +823,5 @@
+
+-                    if !self.check_if_true() {
++                    let taken = !self.check_if_true();
++                    crate::record::event(5, unit, mid, ip - 1, taken as usize);
++                    if taken {
+                         ip = *offset;
+@@ -835,3 +842,5 @@
+
+-                    ip = self.lookup_switch(lookup_switch);
++                    let target = self.lookup_switch(lookup_switch);
++                    crate::record::event(6, unit, mid, ip - 1, target);
++                    ip = target;
