@@ -25,12 +25,15 @@ import _cca_media
 import numpy as np
 from PIL import Image
 
-from src.data.cca.epsilon_ztc_pass import apply_epsilon_ztc, verify_blackwell_nesting
+from src.data.cca.epsilon_ztc_pass import (
+    apply_epsilon_ztc, compute_critical_epsilon_rows, document_row_l2_rms, verify_blackwell_nesting,
+)
 from src.data.cca.loader import DataCatalog, write_parquet_columns
 from src.data.cca.namespace import UpstreamIRStripper
 from src.data.cca.refinement_bridge import (
     FieldGeometry, dyadic_analyze_hierarchy, dyadic_synthesize_hierarchy,
-    lower_field_to_cca2, restore_field_from_cca2,
+    lower_field_to_cca2, lower_product_refinement_to_cca2,
+    restore_field_from_cca2, restore_product_refinement_from_cca2,
 )
 from src.data.header import beam, close_ancestors, detokenize, tokenize_spans
 
@@ -254,7 +257,105 @@ def main() -> None:
             parts.append(f"e={eps:.2f}:{100*res.void_fraction:4.1f}%void/{100*len(w_e)/len(w0):4.1f}%B/{_snr_db(sl, rec_e):4.1f}dB")
         print(f"  {label:<24} Blackwell=PASS  " + " | ".join(parts))
 
-    print("\nALL UPSTREAM LLVM-IR, 4-MODALITY CCA2 BRIDGE & OPTIONAL EPS-ZTC CHECKS PASSED.")
+    # 6. Direct ProductRefinementIndex + PackedBasisRows -> CCA2 Lowering & Exact row-L2 RMS Parity
+    print("\n[6] Direct ProductRefinementIndex + PackedBasisRows -> CCA2 & Exact `document_coefficient_row_l2_rms_v1` Parity")
+    from typing import NamedTuple
+    import torch
+
+    class _RootSpans(NamedTuple):
+        temporal_precedence_key_values: torch.Tensor
+        temporal_precedence_key_offsets: torch.Tensor
+
+    class _PRIndex(NamedTuple):
+        root_spans: _RootSpans
+        node_root_span_positions: torch.Tensor
+        node_stages: torch.Tensor
+        parent_positions: torch.Tensor
+        coefficient_node_positions: torch.Tensor
+
+    class _RowLayout(NamedTuple):
+        valid_counts: torch.Tensor
+
+    class _PackedRows(NamedTuple):
+        values: torch.Tensor
+        layout: _RowLayout
+
+    # Build a multi-temporal (4 temporal keys) coarse-to-fine forest from 4 real motion frames
+    # with padded storage width=4 while live valid_counts=3 (RGB) so padding-lane invariance is tested!
+    n_keys = 4
+    n_node_parts, st_parts, par_parts, rnode_parts, val_parts, vc_parts = [], [], [], [], [], []
+    node_base = 0
+    for t_idx in range(n_keys):
+        h = dyadic_analyze_hierarchy(mot_arr[t_idx], quant_scale=256.0, max_levels=3)
+        n_nodes_t = int(h.node_parents.size)
+        p_t = np.where(h.node_parents >= 0, h.node_parents + node_base, -1)
+        n_node_parts.append(np.full(n_nodes_t, t_idx, dtype=np.int64))
+        par_parts.append(p_t)
+        st_t = np.empty(n_nodes_t, dtype=np.int64)
+        for s_i in range(len(h.stages)):
+            lo, hi = h.stage_node_offsets[s_i], h.stage_node_offsets[s_i + 1]
+            st_t[lo:hi] = s_i
+            rows_s = h.stages[s_i].reshape(-1, 3).astype(np.float64) / 256.0
+            sub_cnt = rows_s.shape[0] // max(1, hi - lo)
+            # Deliberately place non-zero garbage in padded lane 3 (outside valid_counts=3)!
+            padded = np.concatenate([rows_s, np.full((rows_s.shape[0], 1), 999.0, dtype=np.float64)], axis=1)
+            val_parts.append(padded)
+            vc_parts.append(np.full(rows_s.shape[0], 3, dtype=np.int64))
+            rnode_parts.append(np.repeat(np.arange(node_base + lo, node_base + hi, dtype=np.int64), sub_cnt))
+        st_parts.append(st_t)
+        node_base += n_nodes_t
+
+    pri = _PRIndex(
+        root_spans=_RootSpans(
+            temporal_precedence_key_values=torch.arange(n_keys, dtype=torch.int64),
+            temporal_precedence_key_offsets=torch.arange(n_keys + 1, dtype=torch.int64),
+        ),
+        node_root_span_positions=torch.from_numpy(np.concatenate(n_node_parts)),
+        node_stages=torch.from_numpy(np.concatenate(st_parts)),
+        parent_positions=torch.from_numpy(np.concatenate(par_parts)),
+        coefficient_node_positions=torch.from_numpy(np.concatenate(rnode_parts)),
+    )
+    packed_rows = _PackedRows(
+        values=torch.from_numpy(np.concatenate(val_parts, axis=0)),
+        layout=_RowLayout(valid_counts=torch.from_numpy(np.concatenate(vc_parts))),
+    )
+
+    # Verify exact numerical identity with `document_coefficient_row_l2_rms_v1` (live lanes only, denom=N_rows!)
+    live_3 = packed_rows.values[:, :3].to(torch.float64)
+    ref_l2 = torch.linalg.vector_norm(live_3, dim=1)
+    ref_sigma = float(torch.sqrt(torch.mean(ref_l2 * ref_l2)).item())
+    ref_log_eps = torch.log(torch.clamp(ref_l2 / max(ref_sigma, 1e-12), min=1e-30))
+    got_crit, got_log_eps, got_sigma = compute_critical_epsilon_rows(
+        packed_rows.values, pri.coefficient_node_positions, pri.parent_positions,
+        valid_counts=packed_rows.layout.valid_counts,
+    )
+    if abs(got_sigma - ref_sigma) > 1e-12 or float(np.max(np.abs(got_log_eps - ref_log_eps.numpy()))) > 1e-12:
+        raise AssertionError("document_coefficient_row_l2_rms_v1 parity failed!")
+
+    w_pri = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=False)
+    f_pri = detokenize(w_pri)
+    rec_pri, pri_info = restore_product_refinement_from_cca2(w_pri)
+    inh_pri = sum(1 for s in f_pri.spans if s.kind == 3 and s.parent > 0 and (s.wire_hi - s.wire_lo) == 2)
+    if not f_pri.strict_valid or inh_pri != n_keys - 1:
+        raise AssertionError(f"PRI1 CCA2 roundtrip invalid (inh={inh_pri})")
+    # Verify padded lane 3 was zeroed out and live 3 lanes match within 1/256 quantization!
+    if float(np.max(np.abs(rec_pri[:, 3]))) != 0.0:
+        raise AssertionError("PRI1 padded lane leaked into CCA2 output!")
+    max_q_err = float(np.max(np.abs(rec_pri[:, :3] - live_3.numpy())))
+    if max_q_err > 1.0 / 256.0 + 1e-9:
+        raise AssertionError(f"PRI1 quantization roundtrip error too large: {max_q_err}")
+
+    w_pri_bp = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=True)
+    rec_pri_bp, _ = restore_product_refinement_from_cca2(w_pri_bp)
+    if not np.allclose(rec_pri_bp, rec_pri, atol=1e-12):
+        raise AssertionError("PRI1 progressive bit-plane decode != scale-stage decode!")
+
+    w_pri_ztc = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, epsilon=0.15)
+    print(f"  PRI1 (4 temporal keys, {packed_rows.values.shape[0]:,} rows, pad4->live3): "
+          f"row_l2_rms_v1 parity=EXACT (<1e-12)  inh2B={inh_pri}/{n_keys-1}  "
+          f"stage={len(w_pri):,} B  bp={len(w_pri_bp):,} B  eps0.15={len(w_pri_ztc):,} B ({100*len(w_pri_ztc)/len(w_pri):.1f}%)")
+
+    print("\nALL UPSTREAM LLVM-IR, 4-MODALITY CCA2 BRIDGE, PRI1 LOWERING & OPTIONAL EPS-ZTC CHECKS PASSED.")
 
 
 if __name__ == "__main__":

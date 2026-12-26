@@ -1,17 +1,20 @@
 """Optional lossy epsilon-ZTC void-pruning pass over closure hierarchies.
 
 Explicitly optional and composable (NEVER baked into lossless CCA2 byte
-tokenization). Uses document-local RMS sigma_doc strictly for support
-significance (never altering population c_in / c_out preconditioning):
+tokenization). Implements the exact repository support law
+`document_coefficient_row_l2_rms_v1` (strictly for support significance,
+never altering population c_in / c_out preconditioning):
 
-  1. a_v = ||c_v||_inf / max(sigma_doc, 1e-12)      for every node v
-  2. A_v = max(a_v, max_{u in children(v)} A_u)     one O(N) bottom-up sweep
-  3. Collapse every non-root node with A_v < eps to exact void (0 pyramid
+  1. ||v_r||_2    = sqrt(sum_{c < valid_counts[r]} v[r, c]^2)   (live lanes only)
+  2. sigma_doc    = sqrt((1 / N_rows) * sum_r ||v_r||_2^2)      (per-row L2 RMS)
+  3. own_node[v]  = max_{r at node v} (||v_r||_2 / max(sigma_doc, 1e-12))
+  4. A_v          = max(own_node[v], max_{u in children(v)} A_u)  (O(N) bottom-up)
+  5. Collapse every non-root node with A_v < eps to exact void (0 pyramid
      child words, 0 values, 0 descendant metadata in CCA2).
 
 Because A_parent >= A_child everywhere, kept sets K(eps) = {v : A_v >= eps} U roots
 are automatically downward ancestor-closed and satisfy exact Blackwell nesting:
-  eps0 >= eps1  ==>  prune(prune(H, eps1), eps0) == prune(H, eps0)  bit-for-bit.
+  eps0 >= eps1  ==>  K(eps0) <= K(eps1) with identical values on K(eps0).
 """
 from __future__ import annotations
 
@@ -33,26 +36,81 @@ class EpsilonZTCResult(NamedTuple):
     critical_eps: np.ndarray
 
 
-def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, float]:
-    """Compute document-local RMS sigma_doc and O(N) bottom-up subtree-maximum A_v."""
-    all_coeffs = np.concatenate(hier.stages).astype(np.float64)
-    sigma_doc = float(np.sqrt(np.mean(all_coeffs * all_coeffs))) if all_coeffs.size else 0.0
+def _as_f64_2d(values) -> np.ndarray:
+    arr = values.detach().cpu().numpy() if hasattr(values, "detach") else np.asarray(values)
+    arr = np.asarray(arr, dtype=np.float64)
+    return arr[:, None] if arr.ndim == 1 else arr
+
+
+def document_row_l2_rms(
+    row_values,
+    valid_counts=None,
+) -> tuple[np.ndarray, float]:
+    """Exact `document_coefficient_row_l2_rms_v1`: per-row L2 norm and document RMS over live lanes."""
+    v = _as_f64_2d(row_values)
+    n_rows, width = v.shape
+    if n_rows == 0:
+        return np.empty(0, dtype=np.float64), 0.0
+    if valid_counts is not None:
+        vc = valid_counts.detach().cpu().numpy() if hasattr(valid_counts, "detach") else np.asarray(valid_counts)
+        vc = np.asarray(vc, dtype=np.int64).reshape(-1)
+        mask = np.arange(width, dtype=np.int64)[None, :] < vc[:, None]
+        energy = np.sum((v * v) * mask, axis=1, dtype=np.float64)
+    else:
+        energy = np.sum(v * v, axis=1, dtype=np.float64)
+    sigma_doc = float(np.sqrt(np.mean(energy)))
+    return np.sqrt(energy), sigma_doc
+
+
+def compute_critical_epsilon_rows(
+    row_values,
+    row_node_positions,
+    parent_positions,
+    valid_counts=None,
+    *,
+    tiny: float = 1e-30,
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Exact row-level critical epsilon field matching `basis_refinement_graph.critical_epsilon_field`.
+
+    Returns `(critical_node_eps, row_log_epsilon, sigma_doc)`.
+    """
+    rnodes = row_node_positions.detach().cpu().numpy() if hasattr(row_node_positions, "detach") else np.asarray(row_node_positions)
+    rnodes = np.asarray(rnodes, dtype=np.int64).reshape(-1)
+    parents = parent_positions.detach().cpu().numpy() if hasattr(parent_positions, "detach") else np.asarray(parent_positions)
+    parents = np.asarray(parents, dtype=np.int64).reshape(-1)
+    n_nodes = int(parents.size)
+
+    row_norms, sigma_doc = document_row_l2_rms(row_values, valid_counts=valid_counts)
     denom = max(sigma_doc, 1e-12)
+    row_eps = row_norms / denom
+    row_log_eps = np.log(np.maximum(row_eps, tiny))
 
-    node_mags: list[np.ndarray] = []
-    for st, sh in zip(hier.stages, hier.stage_shapes):
-        n_nodes = int(np.prod(sh[:-2])) if len(sh) >= 2 else int(st.size)
-        # Collapse subband & channel lanes at each spatial node via l_inf norm.
-        grouped = np.abs(st.reshape(n_nodes, -1)).max(axis=1).astype(np.float64)
-        node_mags.append(grouped / denom)
-
-    crit = np.concatenate(node_mags)
-    parents = hier.node_parents
-    # Exact O(N) reverse bottom-up subtree-maximum (stage ordering guarantees parent < child).
-    for idx in range(crit.size - 1, -1, -1):
+    crit = np.zeros(n_nodes, dtype=np.float64)
+    if rnodes.size:
+        np.maximum.at(crit, rnodes, row_eps)
+    # Exact O(N) reverse bottom-up subtree-maximum (stage order guarantees parent < child).
+    for idx in range(n_nodes - 1, -1, -1):
         p = int(parents[idx])
         if p >= 0 and crit[idx] > crit[p]:
             crit[p] = crit[idx]
+    return crit, row_log_eps, sigma_doc
+
+
+def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, float]:
+    """Compute document-local per-row L2 RMS sigma_doc and O(N) bottom-up subtree-maximum A_v."""
+    row_parts: list[np.ndarray] = []
+    node_parts: list[np.ndarray] = []
+    c = hier.channels
+    for s_idx, (st, sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
+        lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
+        n_nodes = hi - lo
+        rows = st.reshape(-1, c)
+        subbands = rows.shape[0] // max(1, n_nodes)
+        row_parts.append(rows)
+        node_parts.append(np.repeat(np.arange(lo, hi, dtype=np.int64), subbands))
+    all_rows = np.concatenate(row_parts, axis=0) if row_parts else np.empty((0, c), dtype=np.int64)
+    all_rnodes = np.concatenate(node_parts, axis=0) if node_parts else np.empty(0, dtype=np.int64)
+    crit, _log_eps, sigma_doc = compute_critical_epsilon_rows(all_rows, all_rnodes, hier.node_parents)
     return crit, sigma_doc
 
 
@@ -66,7 +124,7 @@ def apply_epsilon_ztc(hier: RefinementHierarchy, epsilon: float) -> EpsilonZTCRe
     keep[:root_end] = True
 
     pruned: list[np.ndarray] = []
-    for s_idx, (st, sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
+    for s_idx, (st, _sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
         lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
         n_nodes = hi - lo
         mask = keep[lo:hi]
@@ -92,21 +150,20 @@ def apply_epsilon_ztc(hier: RefinementHierarchy, epsilon: float) -> EpsilonZTCRe
 
 
 def verify_blackwell_nesting(hier: RefinementHierarchy, eps_coarse: float, eps_fine: float) -> bool:
-    """Verify eps_coarse >= eps_fine => prune(prune(H, eps_fine), eps_coarse) == prune(H, eps_coarse)."""
+    """Verify eps_coarse >= eps_fine => support K(eps_coarse) <= K(eps_fine) with identical values."""
     if eps_coarse < eps_fine:
         raise ValueError("Blackwell nesting requires eps_coarse >= eps_fine")
     direct = apply_epsilon_ztc(hier, eps_coarse)
-    # Hold fixed document-local sigma_doc when re-pruning (or verify support inclusion K(c) <= K(f)):
     fine = apply_epsilon_ztc(hier, eps_fine)
-    nested_mask_ok = True
     for s_direct, s_fine in zip(direct.pruned_stages, fine.pruned_stages):
         nz_d = s_direct != 0
         nz_f = s_fine != 0
-        # Support inclusion K(eps_coarse) subset K(eps_fine) AND exact value agreement on K(eps_coarse)!
         if not bool(np.all(nz_f[nz_d])) or not bool(np.array_equal(s_direct[nz_d], s_fine[nz_d])):
-            nested_mask_ok = False
-            break
-    return nested_mask_ok
+            return False
+    return True
 
 
-__all__ = ["EpsilonZTCResult", "apply_epsilon_ztc", "compute_critical_epsilon", "verify_blackwell_nesting"]
+__all__ = [
+    "EpsilonZTCResult", "apply_epsilon_ztc", "compute_critical_epsilon",
+    "compute_critical_epsilon_rows", "document_row_l2_rms", "verify_blackwell_nesting",
+]

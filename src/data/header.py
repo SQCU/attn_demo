@@ -22,6 +22,14 @@ _PUBLIC_CCA = (
     "vocab",
     "encode_ids",
     "detokenize_ids",
+    "FieldGeometry",
+    "lower_field_to_cca2",
+    "restore_field_from_cca2",
+    "lower_product_refinement_to_cca2",
+    "restore_product_refinement_from_cca2",
+    "apply_epsilon_ztc",
+    "compute_critical_epsilon_rows",
+    "document_row_l2_rms",
 )
 
 
@@ -103,6 +111,19 @@ def detokenize_ids(ids, vocab):
 def __getattr__(name):
     if name.startswith("_") and name != "__all__":
         raise AttributeError(name)
+    if name in (
+        "FieldGeometry", "lower_field_to_cca2", "restore_field_from_cca2",
+        "lower_product_refinement_to_cca2", "restore_product_refinement_from_cca2",
+    ):
+        from .cca import refinement_bridge as bridge
+        val = getattr(bridge, name)
+        globals()[name] = val
+        return val
+    if name in ("apply_epsilon_ztc", "compute_critical_epsilon_rows", "document_row_l2_rms"):
+        from .cca import epsilon_ztc_pass as ztc
+        val = getattr(ztc, name)
+        globals()[name] = val
+        return val
     from . import _basis_header as module
     if name == "__all__":
         return list(dict.fromkeys([*_PUBLIC_CCA, *module.__all__]))

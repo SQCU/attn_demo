@@ -25,8 +25,10 @@ import numpy as np
 from ..header import detokenize, encode_stream, tokenize_bitplanes
 
 _FGD_HDR = struct.Struct("<4sBBBHd")  # magic="FGD1", R, T, flags, C, quant_scale
+_PRI_HDR = struct.Struct("<4sBBHIIId") # magic="PRI1", flags, pad, max_width, num_stages, num_keys, total_rows, quant_scale
 _CHP_HDR = struct.Struct("<4sBBBBIff")
 _FOURCC_FGD1 = int.from_bytes(b"FGD1", "little")
+_FOURCC_PRI1 = int.from_bytes(b"PRI1", "little")
 _FOURCC_CHP1 = int.from_bytes(b"CHP1", "little")
 
 
@@ -382,10 +384,150 @@ def restore_chirplet_description_from_cca2(wire: bytes) -> bytes:
     return meta + _pack_codes(codes.astype(np.uint64), bits)
 
 
+def _to_np(x, dtype) -> np.ndarray:
+    arr = x.detach().cpu().numpy() if hasattr(x, "detach") else np.asarray(x)
+    return np.asarray(arr, dtype=dtype)
+
+
+def lower_product_refinement_to_cca2(
+    index,
+    packed_rows,
+    *,
+    quant_scale: float = 256.0,
+    progressive_bitplanes: bool = False,
+    min_plane: int = 0,
+    epsilon: float = 0.0,
+) -> bytes:
+    """Direct zero-copy-friendly lowering of `ProductRefinementIndex` + `PackedBasisRows` -> CCA2.
+
+    Works on CUDA-constructed Triton `ProductRefinementIndex` outputs as well as CPU/MPS
+    relations without importing Triton. Groups roots by their literal ragged
+    `temporal_precedence_key` (one CCA2 release per temporal arrival key, automatically
+    inheriting the 2-byte `0x01 0x00` Bricken header across equal-shape arrivals), orders
+    rows coarse-to-fine by `node_stages`, respects live `valid_counts` lanes only, and
+    optionally runs exact `document_coefficient_row_l2_rms_v1` epsilon-ZTC void pruning.
+    """
+    vals = _to_np(packed_rows.values if hasattr(packed_rows, "values") else packed_rows, np.float64)
+    if vals.ndim == 1:
+        vals = vals[:, None]
+    n_rows, max_w = vals.shape
+    layout = packed_rows.layout if hasattr(packed_rows, "layout") else None
+    vc = _to_np(layout.valid_counts, np.int64) if (layout is not None and hasattr(layout, "valid_counts")) else np.full(n_rows, max_w, dtype=np.int64)
+    row_nodes = _to_np(index.coefficient_node_positions, np.int64)
+    node_roots = _to_np(index.node_root_span_positions, np.int64)
+    node_stages = _to_np(index.node_stages, np.int64)
+    parents = _to_np(index.parent_positions, np.int64)
+
+    # Zero padded lanes strictly beyond valid_counts before quantization / pruning.
+    lane_mask = np.arange(max_w, dtype=np.int64)[None, :] < vc[:, None]
+    clean_vals = np.where(lane_mask, vals, 0.0)
+
+    if epsilon > 0.0:
+        from .epsilon_ztc_pass import compute_critical_epsilon_rows
+        crit, _log_eps, _sigma = compute_critical_epsilon_rows(clean_vals, row_nodes, parents, valid_counts=vc)
+        keep_node = (crit >= float(epsilon)) | (node_stages == 0)
+        keep_row = keep_node[row_nodes]
+        clean_vals = np.where(keep_row[:, None], clean_vals, 0.0)
+
+    q_rows = np.rint(clean_vals * quant_scale).astype(np.int64)
+
+    # Extract ragged temporal precedence keys per root span (empty tuple when T = 0).
+    rs = index.root_spans
+    tk_vals = _to_np(rs.temporal_precedence_key_values, np.int64)
+    tk_offs = _to_np(rs.temporal_precedence_key_offsets, np.int64)
+    n_roots = int(tk_offs.size - 1)
+    root_keys = [tuple(int(x) for x in tk_vals[tk_offs[r] : tk_offs[r + 1]]) for r in range(n_roots)]
+
+    # Group rows by distinct temporal key in exact causal arrival order.
+    key_order: list[tuple[int, ...]] = []
+    key_to_rows: dict[tuple[int, ...], list[int]] = {}
+    for row_idx in range(n_rows):
+        k = root_keys[int(node_roots[int(row_nodes[row_idx])])]
+        if k not in key_to_rows:
+            key_order.append(k)
+            key_to_rows[k] = []
+        key_to_rows[k].append(row_idx)
+
+    n_stages = int(node_stages.max()) + 1 if node_stages.size else 1
+    flags = (1 if progressive_bitplanes else 0) | (2 if epsilon > 0.0 else 0)
+    # Compact shared release metadata: per-release stage counts are self-described in CCA2 StageDescs,
+    # so identical temporal keys share the exact same meta -> 2-byte 0x01 0x00 header inheritance!
+    shared_meta = _PRI_HDR.pack(b"PRI1", flags, 0, max_w, n_stages, len(key_order), n_rows, float(quant_scale))
+    if flags & 2:
+        shared_meta += struct.pack("<d", float(epsilon))
+
+    releases: list[tuple[int, bytes, list[np.ndarray]]] = []
+    for k in key_order:
+        r_idx = np.asarray(key_to_rows[k], dtype=np.int64)
+        r_st = node_stages[row_nodes[r_idx]]
+        # Partition this arrival's rows into coarse-to-fine stages (exact row-major live values).
+        stages_list: list[np.ndarray] = []
+        for s in range(n_stages):
+            sel = r_idx[r_st == s]
+            if sel.size == 0:
+                continue
+            stages_list.append(np.ascontiguousarray(q_rows[sel].reshape(-1), dtype=np.int64))
+        if not stages_list:
+            stages_list = [np.zeros(max_w, dtype=np.int64)]
+        if progressive_bitplanes:
+            releases.append((_FOURCC_PRI1, shared_meta, [np.ascontiguousarray(np.concatenate(stages_list), dtype=np.int64)]))
+        else:
+            releases.append((_FOURCC_PRI1, shared_meta, stages_list))
+
+    return encode_stream(releases, progressive_bitplanes=progressive_bitplanes, min_plane=min_plane)
+
+
+def restore_product_refinement_from_cca2(wire: bytes) -> tuple[np.ndarray, dict]:
+    """Decode a PRI1 ProductRefinementIndex CCA2 stream (full or prefix-truncated) back to float64 rows."""
+    forest = detokenize(wire)
+    if not forest.records:
+        raise ValueError("CCA2 wire contains no PRI1 records")
+    rec0 = forest.records[0]
+    meta = wire[rec0.meta_lo:rec0.meta_hi]
+    magic, flags, _pad, max_w, n_stages, n_keys, total_rows, qscale = _PRI_HDR.unpack_from(meta, 0)
+    if magic != b"PRI1":
+        raise ValueError(f"expected PRI1 metadata, got {magic!r}")
+    prog_bp = bool(flags & 1)
+    eps = struct.unpack_from("<d", meta, _PRI_HDR.size)[0] if (flags & 2) else 0.0
+
+    inv_scale = 1.0 / qscale
+    chunks: list[np.ndarray] = []
+    for r_idx, rec in enumerate(forest.records):
+        if rec.stage_hi <= rec.stage_lo:
+            continue
+        if prog_bp:
+            flat = np.asarray(forest.restore_progressive_dense(r_idx), dtype=np.int64)
+            chunks.append(flat.reshape(-1, max_w).astype(np.float64) * inv_scale)
+        else:
+            for g in range(rec.stage_lo, rec.stage_hi):
+                st = np.asarray(forest.restore_stage_dense(g), dtype=np.int64)
+                chunks.append(st.reshape(-1, max_w).astype(np.float64) * inv_scale)
+
+    out = np.concatenate(chunks, axis=0) if chunks else np.empty((0, max_w), dtype=np.float64)
+    if out.shape[0] < total_rows:
+        out = np.pad(out, ((0, total_rows - out.shape[0]), (0, 0)))
+    elif out.shape[0] > total_rows:
+        out = out[:total_rows]
+    info = {
+        "max_width": max_w,
+        "num_stages": n_stages,
+        "num_temporal_keys": n_keys,
+        "releases_decoded": len(forest.records),
+        "progressive_bitplanes": prog_bp,
+        "epsilon": eps,
+        "strict_valid": forest.strict_valid,
+        "pending": forest.pending,
+        "wire_bytes": len(wire),
+    }
+    return out, info
+
+
 __all__ = [
     "FieldGeometry", "RefinementHierarchy",
     "dyadic_analyze_hierarchy", "dyadic_synthesize_hierarchy",
     "lower_chirplet_description_to_cca2", "lower_field_to_cca2",
+    "lower_product_refinement_to_cca2",
     "pack_field_meta", "restore_chirplet_description_from_cca2",
-    "restore_field_from_cca2", "unpack_field_meta",
+    "restore_field_from_cca2", "restore_product_refinement_from_cca2",
+    "unpack_field_meta",
 ]
