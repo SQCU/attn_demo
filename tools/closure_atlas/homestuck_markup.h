@@ -4,13 +4,13 @@
 #include "homestuck_counts.h"
 
 namespace hs::tags {
-enum Mode { literal, delimiters, recent, nested, delta };
-inline constexpr const char* names[]={"literal","delimiters","recent","nested","delta"};
+enum Mode { literal, delimiters, recent, nested, delta, label };
+inline constexpr const char* names[]={"literal","delimiters","recent","nested","delta","label"};
 inline constexpr U8 mark=0xfa, close=0xfe, escape=0xff;
 inline constexpr std::array<std::string_view,5> patterns={"</"," />","/>","=\"","\">"};
 struct Stats {
   U64 input=0,output=0,literals=0,open=0,paired=0,verbatim_close=0;
-  U64 changed=0,copied=0,max_depth=0,escaped=0,distinct_bytes=0,tag_bytes=0;
+  U64 changed=0,copied=0,max_depth=0,escaped=0,distinct_bytes=0,tag_bytes=0,labels=0,reused_labels=0,label_bytes=0;
   std::array<U64,5> refs{};
 };
 struct Tag {
@@ -21,8 +21,9 @@ struct Tag {
 };
 inline bool alpha(U8 x) { return (x>='a'&&x<='z')||(x>='A'&&x<='Z'); }
 inline bool gap(U8 x) { return x==' '||x=='\n'||x=='\t'||x=='\r'; }
-inline Tag scan(Bytes x, size_t i) {
+inline Tag scan(Bytes x, size_t i, Mode mode, Stats* meter=nullptr) {
   // An exact lexical subset. Nonmatches and unconventional closes stay literal.
+  if (i>=x.size() || x[i]!='<') return {};
   const size_t a=i++;
   const bool end=i<x.size() && x[i]=='/';
   i+=end;
@@ -38,7 +39,23 @@ inline Tag scan(Bytes x, size_t i) {
     if (c=='<' || c>=mark) break;
     if (quote) { if (c==quote) quote=0; continue; }
     if (c=='\'' || c=='"') quote=c;
-    if (c=='>') return {a,i+1-a,n,end,x[i-1]=='/'};
+    if (c=='>') {
+      const bool empty=x[i-1]=='/';
+      const size_t start=i+1;
+      Tag t{a,start-a,n,end,empty};
+      // A separate value-spelling experiment. Bind a bounded colon prefix
+      // to the tag that immediately precedes it, on the same TEXT payload.
+      if (mode==label && !end && !empty && start<x.size() && alpha(x[start])) {
+        size_t j=start+1;
+        while (j<x.size() && j-start<32 && (alpha(x[j]) || (x[j]>='0' && x[j]<='9') ||
+                                            x[j]=='_' || x[j]==' ')) ++j;
+        if (j<x.size() && x[j]==':') {
+          t.size+=j+1-start;
+          if (meter) { ++meter->labels; meter->label_bytes+=j+1-start; }
+        }
+      }
+      return t;
+    }
   }
   return {};
 }
@@ -93,7 +110,7 @@ inline Buffer encode(Bytes src,Mode mode,Stats& m) {
         ++m.refs[r]; out.push_back(mark+r); i+=patterns[r].size(); continue;
       }
     } else if (mode>=recent && c=='<') {
-      const auto tag=scan(src,i);
+      const auto tag=scan(src,i,mode,&m);
       if (tag.size) {
         m.tag_bytes+=tag.size;
         if (tag.end) {
@@ -108,10 +125,11 @@ inline Buffer encode(Bytes src,Mode mode,Stats& m) {
           for (;r<st.cache.size() && st.cache[r].size;++r) {
             const auto old=st.cache[r].bytes(src);
             if (std::ranges::equal(old,next)) break;
-            if (mode==delta) p.consider(r,old,next);
+            if (mode>=delta) p.consider(r,old,next);
           }
           if (r<st.cache.size() && st.cache[r].size) {
             out.push_back(mark+r); ++m.refs[r];
+            m.reused_labels+=mode==label && next.back()==':';
           } else if (p.left+p.right) {
             out.insert(out.end(),{escape,U8(1+p.slot),U8(128+p.left),U8(128+p.right),U8(128+p.middle)});
             emit(out,next.subspan(p.left,p.middle));
@@ -154,7 +172,7 @@ inline Buffer decode(Bytes src,Mode mode) {
     unsigned rank=3;
     const size_t pos=out.size();
     if (c=='<') {
-      t=scan(src,i-1);
+      t=scan(src,i-1,mode);
       if (t.size) {
         emit(out,t.bytes(src)); i+=t.size-1;
         if (t.end) continue;
@@ -167,12 +185,12 @@ inline Buffer decode(Bytes src,Mode mode) {
       const auto a=st.active.back(); st.active.pop_back();
       out.push_back('<'); out.push_back('/'); copy(out,a.start+1,a.name); out.push_back('>');
       continue;
-    } else if (mode==delta && c==escape && i+4<=src.size() && src[i]>=1 && src[i]<=4) {
+    } else if (mode>=delta && c==escape && i+4<=src.size() && src[i]>=1 && src[i]<=4) {
       const auto from=st.cache[src[i]-1];
       const auto a=size_t(src[i+1])-128,b=size_t(src[i+2])-128,d=size_t(src[i+3])-128;
       if (std::max({a,b,d})<=121 && a+b<=from.size && d<=src.size()-i-4) {
         copy(out,from.start,a); emit(out,src.subspan(i+4,d)); copy(out,from.start+from.size-b,b);
-        t=scan(out,pos);
+        t=scan(out,pos,mode);
         if (t.size==a+b+d && !t.end) i+=4+d;
         else { t={}; out.resize(pos); }
       }

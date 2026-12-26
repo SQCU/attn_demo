@@ -3,6 +3,8 @@
 // upstream reconstruction is used to restore the output.
 #include "homestuck_markup.h"
 #include <numeric>
+#include <map>
+#include <iomanip>
 #include <thread>
 #include <sstream>
 
@@ -14,7 +16,7 @@ constexpr const char* roles[]={"direct","","","header","metadata","support","val
 
 struct Book { std::string name; fs::path path; std::string ref; };
 struct Run {
-  std::ostringstream markers,totals,frequencies,agreement,edits;
+  std::ostringstream markers,totals,frequencies,agreement,edits,glyphs;
 };
 struct Writer {
   std::ofstream a,b,index;
@@ -35,6 +37,49 @@ struct Writer {
   }
 };
 
+// Count cuts in a Unicode scalar, including a cut in an upstream byte
+// fallback. Match the possibly case-marked scalar to the original field.
+// Keep controls separate in the archive census. A glyph may span scalars.
+struct ScalarCounts {
+  struct Row { U64 n=0,bytes=0,split=0,cuts=0,alone=0,shared=0; };
+  std::map<U32,Row> by_scalar;
+  Buffer stream;
+  std::vector<U32> owners;
+  void clear() { stream.clear(); owners.clear(); }
+  void add(Bytes w, U32 position) {
+    tags::emit(stream,w);
+    owners.insert(owners.end(),w.size(),position);
+  }
+  void finish(Bytes source) {
+    size_t p=0;
+    for (size_t i=0;i<stream.size();) {
+      if (stream[i]<128 || stream[i]>=kLandBow) { ++i; continue; }
+      const auto start=i;
+      const auto c=land_scalar(stream,i);
+      while (p<source.size() && source[p]<128) ++p;
+      const auto raw=p==source.size()?0x110000u:land_scalar(source,p);
+      const auto key=c==raw || land_to_upper(c)==raw ? raw:0x110000u;
+      auto& r=by_scalar[key];
+      ++r.n; r.bytes+=i-start;
+      const auto boundaries=owners[i-1]-owners[start];
+      r.split+=boundaries>0; r.cuts+=boundaries;
+      if (!boundaries) {
+        if ((start>0 && owners[start-1]==owners[start]) || (i<stream.size() && owners[i]==owners[start]))
+          ++r.shared;
+        else ++r.alone;
+      }
+    }
+    while (p<source.size()) if (land_scalar(source,p)>=128) ++by_scalar[0x110000u].n;
+  }
+  void print(std::ostream& out,const std::string& name,const std::string& view) const {
+    for (const auto& [cp,row]:by_scalar) {
+      out<<name<<'\t'<<view<<"\tU+"<<std::uppercase<<std::hex<<std::setw(4)<<std::setfill('0')
+         <<cp<<std::dec<<'\t'<<row.n<<'\t'<<row.bytes<<'\t'<<row.split<<'\t'<<row.cuts
+         <<'\t'<<row.alone<<'\t'<<row.shared<<'\n';
+    }
+  }
+};
+
 // Separate equal cost, equal concatenated marker stream and equal ordered
 // pieces. Equal cost alone can conceal a different input or a different tie.
 struct Reference {
@@ -47,13 +92,19 @@ struct Reference {
     for (U8 x:b) if (x>=kLandBow && x<=kLandCaps) v.push_back(x);
     return v;
   }
-  void consume(const Vocab& v,const IDs& ids) {
+  U64 extra_bow=0,extra_bow_empty=0,retile_cost=0,retile_same=0,retile_pieces=0,reader_exact=0;
+  ScalarCounts chars;
+  Buffer unmarked;
+  void consume(const Vocab& v,const IDs& ids,Bytes source,bool wide) {
+    const size_t start=pos;
+    if (wide) chars.clear();
     ours.clear(); expected.clear();
     size_t j=0;
     bool eq=true;
     while (tape.at(pos)) {
       const auto len=tape[pos++];
       const auto w=Bytes(tape).subspan(pos,len);
+      if (wide) chars.add(w,U32(j));
       if (j>=ids.size() || !std::ranges::equal(w,v.word(ids[j]))) eq=false;
       first_equal+=eq; ++j;
       tags::emit(expected,w); pos+=len;
@@ -61,6 +112,25 @@ struct Reference {
     ++pos; ++n;
     empty+=j==0 && ids.empty();
     for (U16 id:ids) tags::emit(ours,v.word(id));
+    if (wide) chars.finish(source);
+    if (expected.size()==ours.size()+1 && expected.front()==kLandBow &&
+        std::ranges::equal(Bytes(expected).subspan(1),ours)) {
+      ++extra_bow;
+      extra_bow_empty+=source.empty();
+    }
+    reader_exact+=land_unmark(expected,unmarked) && std::ranges::equal(unmarked,source);
+    const auto tiled=v.tile(expected);
+    retile_cost+=tiled.size();
+    retile_same+=tiled.size()==j;
+    bool same=tiled.size()==j;
+    size_t k=start;
+    for (auto id:tiled) {
+      if (!same) break;
+      const auto len=tape[k++];
+      same=std::ranges::equal(v.word(id),Bytes(tape).subspan(k,len));
+      k+=len;
+    }
+    retile_pieces+=same;
     const bool markers=just_marks(expected)==just_marks(ours);
     positions+=j; imported+=ids.size(); same_count+=j==ids.size(); same_marker+=markers;
     same_stream+=expected==ours; same_ids+=eq && j==ids.size();
@@ -78,6 +148,7 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
   const auto data=read(input/(view+".nul"));
   const bool paired=original && !book.ref.empty();
   Reference ref;
+  ScalarCounts chars;
   if (paired) ref.tape=read(oracle/(book.ref+"-"+view+".bin"));
   std::ifstream manifest(input/(view+".index"));
   Writer files;
@@ -94,7 +165,14 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
     const auto rewritten=tags::encode(source,mode,m);
     bare.clear();
     append_content(rewritten,true,v,work,bare);
-    if (paired) ref.consume(v,bare);
+    const bool wide=original && std::any_of(source.begin(),source.end(),[](U8 c){return c>=128;});
+    if (wide) {
+      chars.clear();
+      U32 position=0;
+      for (auto id:bare) chars.add(v.word(id),position++);
+      chars.finish(source);
+    }
+    if (paired) ref.consume(v,bare,source,wide);
     positions[0]+=bare.size();
     for (auto id:bare) ++freq[id][0];
     expand_content(bare,true,v,work,expanded);
@@ -143,18 +221,21 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
       files.write(line,rewritten.size(),bare,full,wire.size(),a,b,z);
     }
   });
+  if (original) chars.print(r.glyphs,book.name,view);
   if (paired) {
+    ref.chars.print(r.glyphs,book.ref,view);
     if (ref.pos!=ref.tape.size()) throw std::runtime_error("different number of reference fields");
     r.agreement<<book.name<<'\t'<<view;
     for (auto x:{ref.n,ref.empty,ref.positions,ref.imported,ref.same_count,ref.same_marker,ref.same_stream,
-                 ref.same_ids,ref.first_equal,ref.alt_ties,ref.changed_cost,ref.reference_cost_same,ref.reference_cost_diff})
+                 ref.same_ids,ref.first_equal,ref.alt_ties,ref.changed_cost,ref.reference_cost_same,ref.reference_cost_diff,
+                 ref.extra_bow,ref.extra_bow_empty,ref.retile_cost,ref.retile_same,ref.retile_pieces,ref.reader_exact})
       r.agreement<<'\t'<<x;
     r.agreement<<'\n';
   }
   if (save) {
     r.edits<<key;
     for (auto x:{m.input,m.output,m.open,m.tag_bytes,m.literals,m.paired,m.verbatim_close,m.changed,m.copied,
-                 m.distinct_bytes,m.max_depth,m.escaped}) r.edits<<'\t'<<x;
+                 m.distinct_bytes,m.max_depth,m.escaped,m.labels,m.reused_labels,m.label_bytes}) r.edits<<'\t'<<x;
     for (auto x:m.refs) r.edits<<'\t'<<x;
     r.edits<<'\n';
   }
@@ -192,7 +273,7 @@ void execute(const Book& book,Run& r,const fs::path& input,const fs::path& oracl
   for (auto view:{"markup","reading","record","damara","game"}) {
     measure(book,v,input,oracle,store,view,tags::literal,r);
     if (std::string_view(view)=="markup" || std::string_view(view)=="game" || std::string_view(view)=="damara")
-      for (auto m:{tags::delimiters,tags::recent,tags::nested,tags::delta})
+      for (auto m:{tags::delimiters,tags::recent,tags::nested,tags::delta,tags::label})
         measure(book,v,input,oracle,store,view,m,r);
   }
 }
@@ -212,7 +293,8 @@ int main(int argc,char** argv) {
   for (size_t i=0;i<jobs.size();++i) pool.emplace_back([&,i]{execute(jobs[i],runs[i],input,oracle,store);});
   pool.clear();
   std::ofstream markers(stats/"markers.tsv"),totals(stats/"text.tsv"),freq(stats/"text-frequency.tsv"),
-      agreement(stats/"agreement.tsv"),edits(stats/"edits.tsv");
+      agreement(stats/"agreement.tsv"),edits(stats/"edits.tsv"),glyphs(stats/"unicode-tiling.tsv");
+  glyphs<<"book\tview\tcodepoint\tscalars\tmarked_bytes\tsplit\tinternal_cuts\tstandalone\tinside_larger_piece\n";
   Counts::header(markers);
   totals<<"book\tview\tfields\tnonempty\tbytes\trewritten\tbare_ids\tccc_bytes\tccc_ids\tbare_exact\tstrict\tccc_exact"
           "\tstable\tidentical_value_fields\tccc_used\tstructural_used\tshared";
@@ -221,11 +303,13 @@ int main(int argc,char** argv) {
   freq<<"book\tview\tid\tbare\theader\tmetadata\tsupport\tvalues\tclose\n";
   agreement<<"book\tview\tfields\tboth_empty\tctok_ids\timport_ids\tequal_cost\tequal_marker_sequence"
              "\tequal_stream\tequal_pieces\tcommon_prefix_ids\tsame_stream_alternate_tiling"
-             "\tsame_stream_different_price\tctok_ids_equal_stream\tctok_ids_different_stream\n";
+             "\tsame_stream_different_price\tctok_ids_equal_stream\tctok_ids_different_stream"
+             "\tonly_extra_initial_bow\tof_which_empty\tretiling_ctok_stream_ids\tretiled_equal_cost\tretiled_equal_pieces"
+             "\treference_expansion_decodes_exactly\n";
   edits<<"view\tbytes\trewritten\topening_tags\ttag_bytes\tliteral_open\trecovered_close\tliteral_close"
-         "\tpatches\tcopied_bytes\tchanged_bytes\tdepth\tescapes\tref_0\tref_1\tref_2\tref_3\tref_4\n";
+         "\tpatches\tcopied_bytes\tchanged_bytes\tdepth\tescapes\tlabels\treused_labels\tlabel_bytes\tref_0\tref_1\tref_2\tref_3\tref_4\n";
   for (const auto& r:runs) {
-    markers<<r.markers.str(); totals<<r.totals.str(); freq<<r.frequencies.str();
+    glyphs<<r.glyphs.str(); markers<<r.markers.str(); totals<<r.totals.str(); freq<<r.frequencies.str();
     agreement<<r.agreement.str(); edits<<r.edits.str();
   }
   std::cerr<<"processed "<<jobs.size()<<" fixed dictionaries\n";
