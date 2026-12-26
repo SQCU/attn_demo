@@ -159,12 +159,18 @@ struct Spellings {
             for b in word where b<=57 { digits[Int(b)-48] += 1 }
         }
     }
+    mutating func add(_ x:Spellings) {
+        all += x.all; digitOnly += x.digitOnly; allcaps += x.allcaps; mixedCase += x.mixedCase
+        mixed += x.mixed; mixedBytes += x.mixedBytes; bridges += x.bridges; letters += x.letters; edges += x.edges
+        for i in 0...9 { digits[i] += x.digits[i] }
+    }
     var row:String {
         ([all,digitOnly,allcaps,mixedCase,mixed,mixedBytes,bridges,letters,edges]+digits)
           .map(String.init).joined(separator:"\t")
     }
 }
 var totalWords=Spellings(), inDialogue=[String:Spellings]()
+var earlyDigits=[String:[Int]](), laterDigits=[String:[Int]]()
 var previous="", previousByColor=[String:String]()
 var matchPrevious=0, matchPreviousColor=0, switched=0, switchedMatched=0
 var lastColor=""
@@ -202,9 +208,17 @@ for id in pages {
             // at the next tag, including a nested span or line break.
             let start=Range(m.range,in:s)!.upperBound
             let segment=String(s[start...].prefix(while:{$0 != "<"}))
-            inDialogue[c,default:Spellings()].count(reading(segment))
-            if (Int(id) ?? 10031) < 8400 { cues[c,default:[:]][l,default:0] += 1 }
-            else {
+            var run=Spellings()
+            run.count(reading(segment))
+            inDialogue[c,default:Spellings()].add(run)
+            let early=(Int(id) ?? 10031) < 8400
+            let prior=(early ? earlyDigits[c] : laterDigits[c]) ?? Array(repeating:0,count:10)
+            let observed=(0...9).map { prior[$0]+run.digits[$0] }
+            if early {
+                earlyDigits[c]=observed
+                cues[c,default:[:]][l,default:0] += 1
+            } else {
+                laterDigits[c]=observed
                 late[c,default:[:]][l,default:0] += 1
                 if l == previous { matchPrevious += 1 }
                 if previousByColor[c] == l { matchPreviousColor += 1 }
@@ -298,6 +312,40 @@ for d in 0...9 { spell += "\tdigit_\(d)" }
 spell += "\nreading\t\(totalWords.row)\n"
 for c in inDialogue.keys.sorted() { spell += "\(c)\t\(inDialogue[c]!.row)\n" }
 try write("spellings.tsv",spell)
+// Conditional spelling of a digit, given membership in an alphanumeric
+// run. Membership is a retrospective selection, not an online prediction.
+// A symmetric Dirichlet half-count gives both frozen tables full support.
+var digitRows="color\tdigit\tearlier\tlater\n"
+var earlyAll=[Int](repeating:0,count:10), pooledAll=earlyAll
+let noObservations=earlyAll
+for c in inDialogue.keys.sorted() {
+    for d in 0...9 {
+        let n=earlyDigits[c]?[d] ?? 0, m=laterDigits[c]?[d] ?? 0
+        earlyAll[d] += n
+        pooledAll[d] += n+m
+        digitRows += "\(c)\t\(d)\t\(n)\t\(m)\n"
+    }
+}
+try write("digits.tsv",digitRows)
+func countBits(_ counts:[Int],_ d:Int) -> Double {
+    -log2((Double(counts[d])+0.5)/(Double(counts.reduce(0,+))+5.0))
+}
+let total=Double(pooledAll.reduce(0,+))
+var empirical=0.0, globalBits=0.0, localBits=0.0, laterCount=0
+for c in inDialogue.keys.sorted() {
+    let all=inDialogue[c]!.digits, train=earlyDigits[c] ?? noObservations
+    let group=Double(all.reduce(0,+))
+    for d in 0...9 {
+        let n=Double(all[d]), m=laterDigits[c]?[d] ?? 0
+        if n>0 { empirical += (n/total)*log2(n*total/(group*Double(pooledAll[d]))) }
+        globalBits += Double(m)*countBits(earlyAll,d)
+        localBits += Double(m)*countBits(train,d)
+        laterCount += m
+    }
+}
+let divisor=Double(laterCount)
+try write("digit-cost.tsv","earlier\tlater\tpooled_plugin_mi\tfrozen_bits_global\tfrozen_bits_per_color\tgain_bits_per_digit\n" +
+    "\(earlyAll.reduce(0,+))\t\(laterCount)\t\(empirical)\t\(globalBits/divisor)\t\(localBits/divisor)\t\((globalBits-localBits)/divisor)\n")
 tagCounts["reading_ascii_alnum_runs"]=totalWords.all
 tagCounts["reading_ascii_letter_and_digit_runs"]=totalWords.mixed
 tagCounts["numbered_pages"]=numbered.count

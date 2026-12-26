@@ -42,7 +42,7 @@ else
   build_native media $(pkg-config --cflags --libs libavformat libavcodec libavutil)
 fi
 "$native/index" "$pack" "$index"
-for group in views unicode unicode-blocks unicode-locations cue markup colors entities spellings; do
+for group in views unicode unicode-blocks unicode-locations cue markup colors entities spellings digits digit-cost; do
   cp "$index/$group.tsv" "$stats/"
 done
 cp "$books/clodtok-768.ccv" "$private/"
