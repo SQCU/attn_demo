@@ -349,15 +349,18 @@ def launch_jaccl_ring(
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     assert proc.stdout is not None
     tail: list[str] = []
+    rank_error = False
     for line in iter(proc.stdout.readline, ""):
         sys.stdout.write(line)
         sys.stdout.flush()
+        if "[WARN] Node with rank" in line and ("exited with code" in line or "was killed" in line):
+            rank_error = True
         tail.append(line)
         if len(tail) > 80:
             tail.pop(0)
     rc = proc.wait()
-    if rc != 0:
-        raise RuntimeError(f"Thunderbolt 5 JACCL RDMA launch failed (rc={rc}):\n{''.join(tail[-30:])}")
+    if rc != 0 or rank_error:
+        raise RuntimeError(f"Thunderbolt 5 JACCL RDMA launch failed (rc={rc}, rank_error={rank_error}):\n{''.join(tail[-30:])}")
 
 
 def collect_rank0_outputs(

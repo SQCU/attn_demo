@@ -917,6 +917,7 @@ class MuonAdamW:
             mx.array(1.0, dtype=mx.float32),
             mx.array(self.cfg.grad_clip, dtype=mx.float32) / (grad_norm + mx.array(1e-6, dtype=mx.float32)),
         )
+        mx.eval(grad_norm, clip_coef)
 
         b1 = self.cfg.adam_beta1
         b2 = self.cfg.adam_beta2
@@ -925,9 +926,9 @@ class MuonAdamW:
         muon_beta = self.cfg.muon_momentum
 
         updated: list[tuple[str, mx.array]] = []
-        state_to_eval: list[mx.array] = [grad_norm]
+        chunk_eval: list[mx.array] = []
 
-        for name, param in flat_params:
+        for idx, (name, param) in enumerate(flat_params):
             if name not in flat_grads:
                 updated.append((name, param))
                 continue
@@ -947,7 +948,7 @@ class MuonAdamW:
                 aspect_scale = math.sqrt(max(1.0, float(w.shape[0]) / float(w.shape[1])))
                 w_new = w * (1.0 - lr * wd) - (lr * aspect_scale) * ortho
                 self.master[name] = w_new
-                state_to_eval.extend([buf, w_new])
+                chunk_eval.extend([buf, w_new])
             else:
                 match grp:
                     case "embed":
@@ -976,12 +977,19 @@ class MuonAdamW:
                 w_base = w * (1.0 - lr * wd) if wd > 0.0 else w
                 w_new = w_base - lr * step_delta
                 self.master[name] = w_new
-                state_to_eval.extend([m, v, w_new])
+                chunk_eval.extend([m, v, w_new])
 
-            updated.append((name, w_new.astype(param.dtype)))
+            p_cast = w_new.astype(param.dtype)
+            updated.append((name, p_cast))
+            chunk_eval.append(p_cast)
+            if (idx + 1) % 8 == 0 and chunk_eval:
+                mx.eval(*chunk_eval)
+                chunk_eval.clear()
 
+        if chunk_eval:
+            mx.eval(*chunk_eval)
         model.update(mutils.tree_unflatten(updated))
-        mx.eval(model.parameters(), *state_to_eval)
+        mx.eval(model.parameters())
         return lr_mult, float(grad_norm.item())
 
 
