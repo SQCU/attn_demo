@@ -1,0 +1,63 @@
+title = "Open-Domain CCA1 Media, Audio & Text Catalog"
+
+# Open-domain folder selection strings: point at ANY directory and glob
+# (e.g. root = "~/Downloads", select = ["*steven*universe*.*", "*ghost*in*the*shell*.*"]).
+# Zero source names are hardcoded anywhere in Python or C++ code.
+
+[[sources]]
+name = "stills"
+kind = "folder"
+root = "~/datasets/ghost_in_the_shell_stills_20260929/frames"
+select = ["*.png", "*.jpg", "*.jpeg"]
+recursive = false
+limit = 16
+
+[[sources]]
+name = "audio_windows"
+kind = "folder"
+root = "~/datasets/ghost_chirplet_windows_20260930"
+select = ["audio_*.f32"]
+recursive = false
+limit = 16
+mime = "audio/x-raw-f32le"
+
+[[sources]]
+name = "opus_donor"
+kind = "folder"
+root = "~/datasets/ghost_in_the_shell_audio_opus_donor_v1-20260828-rebuild"
+select = ["*.bin"]
+recursive = false
+limit = 1
+
+[[sources]]
+name = "chirplet_tokens"
+kind = "folder"
+root = "~/datasets/ghost_chirplet_gpt_20260930_v1"
+select = ["tokens.bin"]
+recursive = false
+limit = 1
+
+[[sources]]
+name = "docs"
+kind = "folder"
+root = "../../docs"
+select = ["metadata-beams-and-engram.md", "metadata-beam-policy-gradient.md", "representation-ontology-and-metric-authority.md"]
+recursive = false
+
+# Example in-memory SQLite database backed by declared media sources:
+[[sources]]
+name = "media_db"
+kind = "memory_db"
+ingest_table = "media"
+ingest_sources = ["stills", "docs"]
+schema_sql = """
+CREATE TABLE media (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  name TEXT NOT NULL,
+  uri TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  octets BLOB NOT NULL
+);
+"""
+query = "SELECT name, mime, octets FROM media WHERE source = 'docs' OR name = 'frame_000.png' ORDER BY id"

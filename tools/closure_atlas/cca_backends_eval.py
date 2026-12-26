@@ -244,13 +244,24 @@ def _check_forest_match(label: str, f_cpp, f_np: cca_np.Forest, f_pt: cca_pt.For
 
 
 def main() -> None:
-    root = Path(__file__).resolve().parents[2]
-    kernels = cca_kernels()
+    import argparse
+    from src.data.cca.loader import DataCatalog
 
-    # 1. Collect real natural language corpus (docs/*.md) + real chirplet tokens.
-    doc_bytes = b"".join(p.read_bytes() for p in sorted((root / "docs").glob("*.md")))
-    chrp_path = Path("/Users/mdot/datasets/ghost_chirplet_gpt_20260930_v1/tokens.bin")
-    chrp_bytes = chrp_path.read_bytes() if chrp_path.exists() else doc_bytes[:65536]
+    root = Path(__file__).resolve().parents[2]
+    ap = argparse.ArgumentParser(description="CCA1 cross-backend equivalence & ISA lowering eval")
+    ap.add_argument("--config", type=Path, default=root / "configs/data/cca_open_sources.toml")
+    args = ap.parse_args()
+
+    kernels = cca_kernels()
+    cat = DataCatalog.from_toml(args.config)
+
+    # 1. Collect real natural language corpus + real chirplet tokens from the TOML catalog.
+    doc_recs = cat.by_source("docs")
+    doc_bytes = b"".join(r.read_bytes() for r in doc_recs) if doc_recs else b"".join(
+        p.read_bytes() for p in sorted((root / "docs").glob("*.md"))
+    )
+    chrp_recs = cat.by_source("chirplet_tokens")
+    chrp_bytes = chrp_recs[0].read_bytes() if chrp_recs else doc_bytes[:65536]
 
     print(f"=== CCA1 Cross-Backend Equivalence & ISA Lowering Evaluation ===")
     print(f"Real inputs: docs/*.md ({len(doc_bytes)/1e6:.2f} MB), chirplet tokens ({len(chrp_bytes)/1e3:.1f} KB)\n")

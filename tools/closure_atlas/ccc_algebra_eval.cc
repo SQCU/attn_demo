@@ -273,16 +273,20 @@ double now_sec() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   std::printf("=== CCA1 Register-Native Closure Codec Algebra — Real Natural-Media E2E ===\n");
   std::printf("Compiled with -fno-exceptions -fno-rtti\n\n");
 
+  // Paths are passed via argv (grounded externally in TOML/caller — zero hardcoded sources).
+  const fs::path stills_dir = (argc > 1 && argv[1][0]) ? fs::path(argv[1]) : fs::path();
+  const fs::path audio_path = (argc > 2 && argv[2][0]) ? fs::path(argv[2]) : fs::path();
+  const fs::path chrp_path  = (argc > 3 && argv[3][0]) ? fs::path(argv[3]) : fs::path();
+
   // -------------------------------------------------------------------------
-  // 1. Real Natural Images: Ghost in the Shell HD PNG stills (2D integer Haar)
+  // 1. Real Natural Images (directory of PNG stills -> 5-level 2D integer Haar)
   // -------------------------------------------------------------------------
-  const fs::path stills_dir = "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929/frames";
   std::vector<fs::path> pngs;
-  if (fs::exists(stills_dir)) {
+  if (!stills_dir.empty() && fs::exists(stills_dir)) {
     for (const auto& e : fs::directory_iterator(stills_dir))
       if (e.path().extension() == ".png") pngs.push_back(e.path());
     std::sort(pngs.begin(), pngs.end());
@@ -367,8 +371,6 @@ int main() {
   // -------------------------------------------------------------------------
   // 2. Real Natural Audio & Chirplets
   // -------------------------------------------------------------------------
-  const fs::path audio_path = "/Users/mdot/datasets/ghost_in_the_shell_audio_opus_donor_v1-20260828-rebuild/opus_donor_packets.bin";
-  const fs::path chrp_path  = "/Users/mdot/datasets/ghost_chirplet_gpt_20260930_v1/tokens.bin";
   auto eval_raw_file = [&](const char* label, const fs::path& path, U32 tag) {
     std::vector<U8> raw;
     if (!read_file(path, raw) || raw.empty()) {
