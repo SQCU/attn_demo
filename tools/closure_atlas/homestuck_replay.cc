@@ -1,0 +1,185 @@
+// Read the private, seekable U16 tapes. Extraction does not open the archive.
+// A full comparison reopens the source separately and compares literal bytes.
+#include "homestuck_markup.h"
+#include <bit>
+#include <thread>
+#include <atomic>
+#include <sstream>
+
+namespace {
+using namespace hs;
+using IDs=std::vector<U16>;
+using Fields=std::vector<std::string>;
+Fields split(const std::string& line, char delim) {
+  Fields v;
+  std::istringstream s(line);
+  for (std::string value;std::getline(s,value,delim);) v.push_back(std::move(value));
+  return v;
+}
+
+struct Tape {
+  std::ifstream manifest,bare,ccc;
+  bool media=false;
+  tags::Mode mode=tags::literal;
+  std::string view;
+  std::string key;
+  Fields row;
+  explicit Tape(const fs::path& path):manifest(path),key(path.stem().string()) {
+    const auto base=path.parent_path()/key;
+    bare.open(base.string()+".clodtok.u16",std::ios::binary);
+    ccc.open(base.string()+".ccctok-clodtok.u16",std::ios::binary);
+    for (auto* s:{&bare,&ccc}) s->exceptions(std::ios::failbit|std::ios::badbit);
+    std::string head;
+    if (!std::getline(manifest,head)) throw std::runtime_error("missing tape index");
+    media=head.starts_with("path\t");
+    if (media) return;
+    const auto at=key.find('-');
+    view=key.substr(0,at);
+    if (at!=std::string::npos) {
+      const auto name=key.substr(at+1);
+      auto found=std::find(std::begin(tags::names),std::end(tags::names),name);
+      if (found==std::end(tags::names)) throw std::runtime_error("unknown field transform");
+      mode=tags::Mode(found-std::begin(tags::names));
+    }
+  }
+  bool next() {
+    std::string line;
+    if (!std::getline(manifest,line)) return false;
+    row=split(line,'\t');
+    return true;
+  }
+  bool text() const {
+    const auto& k=row.at(1);
+    return !media || k=="dialogue" || k=="txt" || k=="html" || k=="js" || k=="xml";
+  }
+  static IDs read_ids(std::ifstream& in,U64 offset,U64 n) {
+    in.seekg(2*offset,std::ios::beg);
+    IDs ids(n);
+    in.read(reinterpret_cast<char*>(ids.data()),2*n);
+    if constexpr (std::endian::native==std::endian::big)
+      for (auto& id:ids) id=U16((id>>8)|(id<<8));
+    return ids;
+  }
+  Buffer get(bool framed,const Vocab& v,bool* repeated=nullptr) {
+    const size_t start=media?7:4;
+    const size_t off=start+(framed?2:0);
+    const auto ids=read_ids(framed?ccc:bare,std::stoull(row.at(off)),std::stoull(row.at(off+1)));
+    Buffer b;
+    bool same=true;
+    if (!framed) {
+      Vocab::Scratch work;
+      expand_content(ids,text(),v,work,b);
+      if (repeated) {
+        IDs again;
+        append_content(b,text(),v,work,again);
+        same=ids==again;
+      }
+    } else {
+      const auto lengths=media ? split(row.at(12),',') : Fields{row.at(off+1)};
+      size_t at=0;
+      for (const auto& entry:lengths) {
+        const U64 n=std::stoull(entry);
+        if (n>ids.size()-at) throw std::runtime_error("offset outside archived row");
+        const auto slice=std::span<const U16>(ids).subspan(at,n);
+        const auto f=detokenize_ids(slice,v);
+        Buffer raw;
+        if (!f.is_strict_valid() || !f.restore_bytes(0,raw))
+          throw std::runtime_error("damaged archived release");
+        if (repeated) same &= std::ranges::equal(encode_ids(f,v),slice);
+        tags::emit(b,raw);
+        at+=n;
+      }
+      if (at!=ids.size()) throw std::runtime_error("unaccounted IDs");
+    }
+    if (mode!=tags::literal) {
+      auto expanded=tags::decode(b,mode);
+      if (repeated) { tags::Stats m; same &= tags::encode(expanded,mode,m)==b; }
+      b=std::move(expanded);
+    }
+    if (repeated) *repeated=same;
+    return b;
+  }
+};
+
+struct Totals {
+  U64 rows=0,bytes=0,direct=0,framed=0,retile_a=0,retile_b=0;
+  void compare(Tape& f,Bytes source,const Vocab& v) {
+    bool a=false,b=false;
+    ++rows; bytes+=source.size();
+    direct+=std::ranges::equal(f.get(false,v,&a),source);
+    framed+=std::ranges::equal(f.get(true,v,&b),source);
+    retile_a+=a; retile_b+=b;
+  }
+};
+Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs::path& pack) {
+  Tape f(path);
+  Totals counts;
+  if (f.media) {
+    while (f.next()) counts.compare(f,read(pack/f.row[0]),v);
+  } else {
+    const auto data=read(index/(f.view+".nul"));
+    const auto manifest=index/(f.view+".index");
+    std::ifstream metadata(manifest);
+    fields(data,[&](Bytes raw) {
+      std::string key;
+      if (!f.next() || !std::getline(metadata,key) || key!=f.row[0]+"\t"+f.row[1]+"\t"+f.row[2])
+        throw std::runtime_error("mismatched field roster");
+      counts.compare(f,raw,v);
+    });
+    if (f.next()) throw std::runtime_error("extra field");
+  }
+  return counts;
+}
+}
+
+int main(int argc,char** argv) {
+  if (!((argc==6 && std::string_view(argv[2])=="compare") ||
+        (argc==7 && std::string_view(argv[3])=="text") ||
+        (argc==5 && std::string_view(argv[3])=="media"))) {
+    std::cerr<<"hsreplay ROOT compare PACK INDEX_DIR REPORT_FILE\n"
+               "hsreplay ROOT direct|ccc text VIEW PAGE FIELD\n"
+               "hsreplay ROOT direct|ccc media RELATIVE_PATH\n";
+    return 2;
+  }
+  const fs::path dir=argv[1];
+  const std::string action=argv[2];
+  Vocab v;
+  if (!v.load_ccv1(read(dir/"clodtok-768.ccv"))) throw std::runtime_error("missing dictionary");
+  std::vector<fs::path> paths;
+  for (auto group:{"media","text"}) {
+    if (action!="compare" && argv[3]!=std::string_view(group)) continue;
+    for (const auto& f:fs::directory_iterator(dir/group))
+      if (f.path().extension()==".tsv") paths.push_back(f.path());
+  }
+  std::sort(paths.begin(),paths.end());
+  if (action=="direct" || action=="ccc") {
+    for (const auto& path:paths) {
+      Tape f(path);
+      if (!f.media && (argc!=7 || f.key!=argv[4])) continue;
+      while (f.next()) {
+        if (f.media ? f.row[0]!=argv[4] : f.row[0]!=argv[5] || f.row[1]!=argv[6]) continue;
+        const auto data=f.get(action=="ccc",v);
+        std::cout.write(reinterpret_cast<const char*>(data.data()),data.size());
+        return 0;
+      }
+    }
+    std::cerr<<"no such archived record\n"; return 1;
+  }
+  if (action!="compare" || argc!=6) return 2;
+  std::vector<Totals> result(paths.size());
+  std::atomic<size_t> cursor=0;
+  std::vector<std::jthread> pool;
+  for (unsigned k=0;k<8;++k) pool.emplace_back([&]{
+    for (size_t i;(i=cursor.fetch_add(1))<paths.size();)
+      result[i]=replay(paths[i],v,argv[4],argv[3]);
+  });
+  pool.clear();
+  std::ofstream out(argv[5]);
+  out.exceptions(std::ios::badbit|std::ios::failbit);
+  out<<"tape\trows\tbytes\tbare_exact\tccc_exact\tbare_retile\tccc_retile\n";
+  for (size_t j=0;j<paths.size();++j) {
+    const auto& r=result[j];
+    out<<paths[j].stem().string()<<'\t'<<r.rows<<'\t'<<r.bytes<<'\t'<<r.direct<<'\t'<<r.framed
+       <<'\t'<<r.retile_a<<'\t'<<r.retile_b<<'\n';
+  }
+}
