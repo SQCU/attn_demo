@@ -30,11 +30,15 @@ fn log(dir:&str,name:&str,header:&str) -> io::Result<BufWriter<fs::File>> {
 }
 fn source(path:&str)->io::Result<(Document,art::Art)> {
     let ext=extension(path);
-    if matches!(ext.as_str(),"gif"|"jpg"|"jpeg"|"png"|"xml") {
+    if matches!(ext.as_str(),"gif"|"jpg"|"jpeg"|"png"|"xml"|"ico") {
         let data=fs::read(path)?;
         if let Some(mut a)=art::parse(&data,&ext) {
             let d=Document::new(path,"original",&a.kind,"spans",std::mem::take(&mut a.marks));
             return Ok((d,a));
+        }
+        if data.trim_ascii_start().get(..14).is_some_and(|x|x.eq_ignore_ascii_case(b"<!DOCTYPE HTML")) {
+            let a=art::Art{kind:"archived-html".into(),status:"literal".into(),..Default::default()};
+            return Ok((Document::new(path,"original",&a.kind,"text",Spans::default()),a));
         }
     }
     let text=matches!(ext.as_str(),"xml"|"html"|"js"|"css"|"md"|"json"|"txt"|"");

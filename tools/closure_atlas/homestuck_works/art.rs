@@ -36,6 +36,7 @@ fn gif(a:&mut Art,s:&[u8])->Option<()> {
     s.get(..i)?;
     let header=a.marks.add(i,ROOT,b"HEAD");
     let mut control=None;
+    let mut scope=header;
     let mut loop_count=None;
     while i<s.len() {
         let start=i;
@@ -59,13 +60,17 @@ fn gif(a:&mut Art,s:&[u8])->Option<()> {
                     0x01=>{control=None;b"PTXT"}
                     _=>b"EXTN"
                 };
-                a.marks.add(i,header,kind);
+                if label==0xf9 {scope=header;}
+                let id=a.marks.add(i,scope,kind);
+                if kind==b"GCTL" {scope=id;}
+                if kind==b"PTXT" {scope=header;}
             }
             0x2c=>{
                 let d=s.get(i..i+10)?;
                 let end_prefix=i+10+palette(d[9])+1;
                 i=subblocks(s,end_prefix)?;
-                let descriptor=a.marks.add(end_prefix,header,b"IMAG");
+                let descriptor=a.marks.add(end_prefix,scope,b"IMAG");
+                scope=header;
                 a.marks.add(i,descriptor,b"LZW ");
                 let (flags,time,idx)=control.take().unwrap_or_default();
                 writeln!(a.details,"{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",a.frames,start,i,
@@ -98,6 +103,38 @@ fn png(a:&mut Art,s:&[u8])->Option<()> {
         if name==b"IEND" {a.frames=a.frames.max(1);return Some(());}
     }
     None
+}
+fn webp(a:&mut Art,s:&[u8])->Option<()> {
+    let head=a.marks.add(12,ROOT,b"HEAD");
+    let mut i=12;
+    while i<s.len(){
+        let role=match s.get(i..i+4)? {b"VP8 "|b"VP8L"=>b"IMAG", b"ANMF"=>b"FRAM", _=>b"CHNK"};
+        let n=u32::from_le_bytes(s.get(i+4..i+8)?.try_into().ok()?) as usize;
+        i+=8+n+(n&1);
+        s.get(..i)?;
+        a.marks.add(i,head,role);
+        if role==b"FRAM" || role==b"IMAG" {a.frames+=1;}
+    }
+    Some(())
+}
+fn icon(a:&mut Art,s:&[u8])->Option<()> {
+    let n=le(s.get(4..6)?) as usize;
+    let table=s.get(6..6+n*16)?;
+    let head=a.marks.add(6+n*16,ROOT,b"HEAD");
+    let mut extents=Vec::new();
+    for record in table.chunks_exact(16) {
+        let size=u32::from_le_bytes(record[8..12].try_into().ok()?) as usize;
+        let start=u32::from_le_bytes(record[12..].try_into().ok()?) as usize;
+        extents.push((start,start+size));
+    }
+    extents.sort();
+    for (start,end) in extents {
+        if start<a.marks.end() || end>s.len() {return None;}
+        if start>a.marks.end() {a.marks.add(start,head,b"GAP ");}
+        a.marks.add(end,head,b"IMAG");
+        a.frames+=1;
+    }
+    Some(())
 }
 fn jpeg(a:&mut Art,s:&[u8])->Option<()> {
     let head=a.marks.add(2,ROOT,b"HEAD");
@@ -169,6 +206,10 @@ pub fn parse(s:&[u8],ext:&str)->Option<Art> {
         done
     } else if s.starts_with(b"\xff\xd8") {
         a.kind="jpeg".into(); jpeg(&mut a,s)
+    } else if s.starts_with(b"RIFF") && s.get(8..12)==Some(b"WEBP") {
+        a.kind="webp".into(); webp(&mut a,s)
+    } else if s.starts_with(b"\0\0\x01\0") && ext=="ico" {
+        a.kind="ico".into(); icon(&mut a,s)
     } else if ext=="xml" {
         let doc=roxmltree::Document::parse(std::str::from_utf8(s).ok()?).ok()?;
         let root=doc.root_element();
