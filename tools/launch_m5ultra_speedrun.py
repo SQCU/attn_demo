@@ -464,9 +464,10 @@ def main() -> None:
     except ValueError:
         config_rel = "configs/cca_nanogpt_speedrun_m5ultra.json"
 
-    backend = str(cluster.get("distributed_backend", "ring"))
+    cluster_cfg = cfg["cluster"]
+    backend = str(cluster_cfg.get("distributed_backend", "ring"))
     if backend == "jaccl":
-        jaccl_hf = REPO_ROOT / str(cluster.get("jaccl_hostfile", "configs/m5ultra_jaccl_ring_hosts.json"))
+        jaccl_hf = REPO_ROOT / str(cluster_cfg.get("jaccl_hostfile", "configs/m5ultra_jaccl_ring_hosts.json"))
         print(
             f"[launcher] Launching {len(nodes)}x M5 Ultra speedrun '{run_name}' "
             f"(backend=jaccl-ring Thunderbolt 5 RDMA, hostfile={jaccl_hf})",
