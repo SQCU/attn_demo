@@ -4,6 +4,7 @@
 #include <bit>
 #include <thread>
 #include <atomic>
+#include <bitset>
 #include <sstream>
 
 namespace {
@@ -17,6 +18,51 @@ Fields split(const std::string& line, char delim) {
   return v;
 }
 
+// Address reuse only. A slot holds the last successor in the early prefix.
+// No updates on the later pages. No speaker or parsed markup enters the key.
+// The suffix indicator and the TEXT/structure distinction affect scoring only.
+struct Locality {
+  static constexpr U32 buckets=131072;
+  struct Slot { U64 key=0; U16 successor=0; bool occupied=false; };
+  struct Stat { U64 total=0,filled=0,hit=0,right=0; };
+  std::vector<std::array<Slot,kEngramTotalHeads>> slots;
+  std::array<std::array<Stat,kEngramTotalHeads>,2> results{};
+  std::bitset<65536> value_scopes;
+  void observe(const IDs& ids,const Vocab& v,bool later,U64 values) {
+    if (slots.empty()) slots.resize(buckets);
+    IDTransducer reader(&v,false);
+    EngramCursor cursor;
+    // These archived TEXT roots have a verified, identical direct spelling
+    // in their final value section and no closing ID after it.
+    const auto first=ids.size()-values;
+    for (size_t t=0;t<ids.size();++t) {
+      const auto scope=reader.current_scope_u16();
+      if (later && t>=first) value_scopes.set(scope);
+      const auto keys=cursor.step(ids[t],scope,buckets);
+      reader.push_id(ids[t]);
+      if (t+1==ids.size()) continue;
+      for (U32 h=0;h<kEngramTotalHeads;++h) {
+        const U64 key=h<12 ? keys.serial[h] : h<20 ? keys.enclosure[h-12] : keys.mixed[h-20];
+        Slot& slot=slots[keys.buckets[h]][h];
+        if (!later) { slot={key,ids[t+1],true}; continue; }
+        auto& stat=results[t+1>=first][h];
+        ++stat.total;
+        stat.filled+=slot.occupied;
+        if (slot.occupied && slot.key==key) { ++stat.hit; stat.right+=slot.successor==ids[t+1]; }
+      }
+    }
+  }
+  void print(std::ostream& out,const std::string& view) const {
+    if (slots.empty()) return;
+    for (int g:{0,1}) for (U32 h=0;h<kEngramTotalHeads;++h) {
+      const auto& q=results[g][h];
+      out<<view<<'\t'<<(g?"values":"structure")<<'\t'<<h<<'\t'
+         <<(h<12?"serial":h<20?"enclosure":"mixed")<<'\t'<<value_scopes.count()
+         <<'\t'<<q.total<<'\t'<<q.filled<<'\t'<<q.hit<<'\t'<<q.right<<'\n';
+    }
+  }
+};
+
 struct Tape {
   std::ifstream manifest,bare,ccc;
   bool media=false;
@@ -24,6 +70,7 @@ struct Tape {
   std::string view;
   std::string key;
   Fields row;
+  Locality* locality=nullptr;
   explicit Tape(const fs::path& path):manifest(path),key(path.stem().string()) {
     const auto base=path.parent_path()/key;
     bare.open(base.string()+".clodtok.u16",std::ios::binary);
@@ -64,6 +111,7 @@ struct Tape {
     const size_t start=media?7:4;
     const size_t off=start+(framed?2:0);
     const auto ids=read_ids(framed?ccc:bare,std::stoull(row.at(off)),std::stoull(row.at(off+1)));
+    if (framed && locality) locality->observe(ids,v,row[0]>="008400",std::stoull(row[5]));
     Buffer b;
     bool same=true;
     if (!framed) {
@@ -102,6 +150,7 @@ struct Tape {
 };
 
 struct Totals {
+  std::string locality;
   U64 rows=0,bytes=0,direct=0,framed=0,retile_a=0,retile_b=0;
   void compare(Tape& f,Bytes source,const Vocab& v) {
     bool a=false,b=false;
@@ -114,6 +163,8 @@ struct Totals {
 Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs::path& pack) {
   Tape f(path);
   Totals counts;
+  Locality locality;
+  if (f.view=="markup" || f.view=="reading") f.locality=&locality;
   if (f.media) {
     while (f.next()) counts.compare(f,read(pack/f.row[0]),v);
   } else {
@@ -128,6 +179,9 @@ Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs
     });
     if (f.next()) throw std::runtime_error("extra field");
   }
+  std::ostringstream os;
+  locality.print(os,f.key);
+  counts.locality=os.str();
   return counts;
 }
 }
@@ -174,11 +228,15 @@ int main(int argc,char** argv) {
       result[i]=replay(paths[i],v,argv[4],argv[3]);
   });
   pool.clear();
+  std::ofstream keys(fs::path(argv[5]).parent_path()/"engram.tsv");
+  keys.exceptions(std::ios::badbit|std::ios::failbit);
+  keys<<"view\ttarget\thead\tfamily\tvalue_scopes\tqueries\tfilled_bucket\tmatching_key\tmatching_successor\n";
   std::ofstream out(argv[5]);
   out.exceptions(std::ios::badbit|std::ios::failbit);
   out<<"tape\trows\tbytes\tbare_exact\tccc_exact\tbare_retile\tccc_retile\n";
   for (size_t j=0;j<paths.size();++j) {
     const auto& r=result[j];
+    keys<<r.locality;
     out<<paths[j].stem().string()<<'\t'<<r.rows<<'\t'<<r.bytes<<'\t'<<r.direct<<'\t'<<r.framed
        <<'\t'<<r.retile_a<<'\t'<<r.retile_b<<'\n';
   }
