@@ -124,7 +124,7 @@ class BeamNamespace:
             case ["info.json"]:
                 bmeta = []
                 for name, (lbl, mask) in beams.items():
-                    wb = beam(forest, mask, drop_pruned=True, ext_shift_r=64)
+                    wb = beam(forest, mask)
                     c = list(close_ancestors(forest, mask))
                     bmeta.append({"name": name, "label": lbl, "kept": sum(c), "total": len(spans),
                                   "wire_bytes": len(wb), "pct": round(100.0 * len(wb) / len(wire), 2)})
@@ -135,11 +135,11 @@ class BeamNamespace:
             case ["wire"]: return OctetResponse(wire, "application/octet-stream")
             case ["beam", "custom", target]:
                 ks = {int(x) for x in qs.get("keep", [""])[0].split(",") if x.strip().isdigit()}
-                wb = beam(forest, [1 if i in ks else 0 for i in range(len(spans))], drop_pruned=True, ext_shift_r=64)
+                wb = beam(forest, [1 if i in ks else 0 for i in range(len(spans))])
                 return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0),
                                      "application/octet-stream" if target == "wire" else self._items[iid].mime)
             case ["beam", policy, target] if policy in beams:
-                wb = beam(forest, beams[policy][1], drop_pruned=True, ext_shift_r=64)
+                wb = beam(forest, beams[policy][1])
                 return OctetResponse(wb if target == "wire" else detokenize(wb).restore_bytes(0),
                                      "application/octet-stream" if target == "wire" else self._items[iid].mime)
         return OctetResponse(b"not found\n", "text/plain", 404)

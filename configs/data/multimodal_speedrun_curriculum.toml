@@ -1,0 +1,158 @@
+title = "Multimodal Speedrun Curriculum (50/50 Webtext + Multimodal Media, CCA3 Void-Algebra)"
+
+[curriculum]
+name = "multimodal_speedrun_v1"
+seed = 20261226
+webtext_weight = 0.5
+multimodal_weight = 0.5
+default_train_tokens = 12000000
+default_val_tokens = 1000000
+default_chat_train_tokens = 2000000
+default_chat_val_tokens = 250000
+holdout_mod = 10
+max_doc_bytes = 12288
+min_doc_bytes = 256
+media_image_size = 64
+media_audio_sr = 16000
+media_audio_samples = 4096
+media_image_haar_levels = 3
+media_audio_haar_levels = 5
+media_image_quant_shift = 2
+media_motion_quant_shift = 1
+media_motion_deadzone = 2
+media_audio_quant_shift = 5
+media_audio_deadzone = 1
+image_bitplane_prob = 0.25
+
+[binaries]
+ffmpeg = "/opt/homebrew/bin/ffmpeg"
+ffprobe = "/opt/homebrew/bin/ffprobe"
+sevenzip = "/opt/homebrew/bin/7zz"
+
+[vocab]
+mingram_vocab_size = 2048
+mingram_max_piece_len = 12
+mingram_overshoot = 1.15
+mingram_em_iters = 2
+mingram_floor = 1e-30
+clodgram_vocab_size = 2048
+clodgram_max_piece_len = 12
+clodgram_overshoot = 1.15
+clodgram_em_iters = 2
+clodgram_floor = 1e-30
+docs_per_source = 256
+max_bytes_per_source = 1048576
+
+[chat_curriculum]
+webtext_chat_weight = 0.5
+multimodal_beam_weight = 0.5
+# Coarse prefix fraction of Haar stages used as prompt (loss_mask = 0) before fine continuation (loss_mask = 1).
+coarse_stage_fraction = 0.5
+
+# ============================================================================
+# Webtext Arm (50.0% total — 12.5% each across 4 real corpora, O(1) sampling)
+# ============================================================================
+
+[[sources]]
+src_id = 0
+name = "su_text"
+arm = "webtext"
+kind = "su_text"
+weight = 0.125
+cache_jsonl = "data/multimodal_speedrun/cache/su_docs.jsonl"
+cache_index = "data/multimodal_speedrun/cache/su_docs_index.tsv"
+target_fetch_docs = 300
+modalities = ["text", "chat"]
+wikipedia_api = "https://en.wikipedia.org/w/api.php"
+fandom_api = "https://steven-universe.fandom.com/api.php"
+archive_api = "https://archive.org/advancedsearch.php"
+
+[[sources]]
+src_id = 1
+name = "gamefaqs"
+arm = "webtext"
+kind = "gamefaqs"
+weight = 0.125
+index_tsv = "/Users/mdot/eval-harnesses/_raw/sampler_cache/gamefaqs_index.tsv"
+extracted_root = "/Users/mdot/eval-harnesses/_raw/gamefaqs/extracted"
+archive_dir = "/Users/mdot/eval-harnesses/_raw/gamefaqs"
+archive_pattern = "gamefaqs.gamespot.com.txt.faqs.{gen}.gen.7z"
+modalities = ["text", "chat"]
+
+[[sources]]
+src_id = 2
+name = "wikipedia"
+arm = "webtext"
+kind = "wikipedia"
+weight = 0.125
+index_tsv = "/Users/mdot/eval-harnesses/_raw/sampler_cache/wikipedia_afd_index.tsv"
+jsonl_path = "/Users/mdot/eval-harnesses/_raw/sampler_cache/wikipedia_afd_debates.jsonl"
+modalities = ["text", "chat"]
+
+[[sources]]
+src_id = 3
+name = "reddit"
+arm = "webtext"
+kind = "reddit"
+weight = 0.125
+index_tsv = "/Users/mdot/eval-harnesses/_raw/sampler_cache/reddit_triad_index.tsv"
+jsonl_path = "/Users/mdot/eval-harnesses/_raw/reddit_triad/threads_triad.jsonl"
+modalities = ["text", "chat"]
+
+# ============================================================================
+# Multimodal Media Arm (50.0% total — 12.5% each across 4 local media corpora)
+# ============================================================================
+
+[[sources]]
+src_id = 4
+name = "su_media"
+arm = "multimodal"
+kind = "media"
+weight = 0.125
+video_globs = [
+  "/Users/mdot/dox/dl/Steven Universe/Season */*.mp4",
+]
+stills_globs = []
+opus_donor_dir = ""
+modalities = ["image", "motion", "audio"]
+
+[[sources]]
+src_id = 5
+name = "ghost_media"
+arm = "multimodal"
+kind = "media"
+weight = 0.125
+video_globs = [
+  "/Users/mdot/dox/dl/*[Gg][Hh][Oo][Ss][Tt]*.mkv",
+]
+stills_globs = [
+  "/Users/mdot/datasets/ghost_in_the_shell_stills_20260929/frames/*.png",
+]
+opus_donor_dir = "/Users/mdot/datasets/ghost_in_the_shell_audio_opus_donor_v1-20260828-rebuild"
+modalities = ["image", "motion", "audio"]
+
+[[sources]]
+src_id = 6
+name = "animatrix_media"
+arm = "multimodal"
+kind = "media"
+weight = 0.125
+video_globs = [
+  "/Users/mdot/dox/dl/[[]AnimeRG[]] The Animatrix*/*.mkv",
+]
+stills_globs = []
+opus_donor_dir = ""
+modalities = ["image", "motion", "audio"]
+
+[[sources]]
+src_id = 7
+name = "utena_media"
+arm = "multimodal"
+kind = "media"
+weight = 0.125
+video_globs = [
+  "/Users/mdot/dox/dl/[[]Judas[]] Shoujo Kakumei Utena*/*.mkv",
+]
+stills_globs = []
+opus_donor_dir = ""
+modalities = ["image", "motion", "audio"]

@@ -1,16 +1,22 @@
 """Optional lossy epsilon-ZTC void-pruning pass over closure hierarchies.
 
-Explicitly optional and composable (NEVER baked into lossless CCA2 byte
-tokenization). Implements the exact repository support law
-`document_coefficient_row_l2_rms_v1` (strictly for support significance,
-never altering population c_in / c_out preconditioning):
+Explicitly optional and composable (NEVER baked into lossless CCA2/CCA3 byte
+tokenization). Implements BOTH:
+  - `document_coefficient_row_l2_rms_v1` (document-local support significance)
+  - `causal_window_rms` (strictly causal per-arrival-window RMS over B_j,
+    zero future-window leakage into past windows)
 
-  1. ||v_r||_2    = sqrt(sum_{c < valid_counts[r]} v[r, c]^2)   (live lanes only)
-  2. sigma_doc    = sqrt((1 / N_rows) * sum_r ||v_r||_2^2)      (per-row L2 RMS)
-  3. own_node[v]  = max_{r at node v} (||v_r||_2 / max(sigma_doc, 1e-12))
+Strictly for support significance (never altering population c_in / c_out
+preconditioning):
+
+  1. ||v_r||_2    = sqrt(sum_{c < valid_counts[r]} v[r, c]^2)   (live lanes only;
+                    padded lanes >= valid_counts[r] masked via np.where before
+                    squaring -> exact 0.0 immunity even to NaN/Inf garbage)
+  2. sigma        = sqrt((1 / |W|) * sum_{r in W} ||v_r||_2^2)  (doc or window B_j)
+  3. own_node[v]  = max_{r at node v} (||v_r||_2 / max(sigma, 1e-12))
   4. A_v          = max(own_node[v], max_{u in children(v)} A_u)  (O(N) bottom-up)
   5. Collapse every non-root node with A_v < eps to exact void (0 pyramid
-     child words, 0 values, 0 descendant metadata in CCA2).
+     child words, 0 values, 0 descendant metadata in CCA3).
 
 Because A_parent >= A_child everywhere, kept sets K(eps) = {v : A_v >= eps} U roots
 are automatically downward ancestor-closed and satisfy exact Blackwell nesting:
@@ -23,6 +29,9 @@ from typing import NamedTuple
 import numpy as np
 
 from .refinement_bridge import RefinementHierarchy
+
+RMS_MODE_DOCUMENT = "document_coefficient_row_l2_rms_v1"
+RMS_MODE_CAUSAL_WINDOW = "causal_window_rms"
 
 
 class EpsilonZTCResult(NamedTuple):
@@ -42,24 +51,70 @@ def _as_f64_2d(values) -> np.ndarray:
     return arr[:, None] if arr.ndim == 1 else arr
 
 
+def _as_i64_1d(values) -> np.ndarray:
+    arr = values.detach().cpu().numpy() if hasattr(values, "detach") else np.asarray(values)
+    return np.asarray(arr, dtype=np.int64).reshape(-1)
+
+
+def _live_row_energy(v: np.ndarray, valid_counts=None) -> np.ndarray:
+    """Compute per-row squared L2 energy over live lanes `< valid_counts[r]` only.
+
+    Masks padded lanes via `np.where` BEFORE squaring so NaN/Inf/huge garbage in
+    lanes `>= valid_counts[r]` has exact 0.0 (< 1e-12) effect.
+    """
+    n_rows, width = v.shape
+    if n_rows == 0:
+        return np.empty(0, dtype=np.float64)
+    if valid_counts is not None:
+        vc = _as_i64_1d(valid_counts)
+        if vc.size != n_rows:
+            raise ValueError(f"valid_counts length {vc.size} != n_rows {n_rows}")
+        vc = np.clip(vc, 0, width)
+        mask = np.arange(width, dtype=np.int64)[None, :] < vc[:, None]
+        live = np.where(mask, v, 0.0)
+        return np.sum(live * live, axis=1, dtype=np.float64)
+    return np.sum(v * v, axis=1, dtype=np.float64)
+
+
 def document_row_l2_rms(
     row_values,
     valid_counts=None,
 ) -> tuple[np.ndarray, float]:
     """Exact `document_coefficient_row_l2_rms_v1`: per-row L2 norm and document RMS over live lanes."""
     v = _as_f64_2d(row_values)
-    n_rows, width = v.shape
-    if n_rows == 0:
+    if v.shape[0] == 0:
         return np.empty(0, dtype=np.float64), 0.0
-    if valid_counts is not None:
-        vc = valid_counts.detach().cpu().numpy() if hasattr(valid_counts, "detach") else np.asarray(valid_counts)
-        vc = np.asarray(vc, dtype=np.int64).reshape(-1)
-        mask = np.arange(width, dtype=np.int64)[None, :] < vc[:, None]
-        energy = np.sum((v * v) * mask, axis=1, dtype=np.float64)
-    else:
-        energy = np.sum(v * v, axis=1, dtype=np.float64)
-    sigma_doc = float(np.sqrt(np.mean(energy)))
+    energy = _live_row_energy(v, valid_counts=valid_counts)
+    sigma_doc = float(np.sqrt(np.mean(energy, dtype=np.float64)))
     return np.sqrt(energy), sigma_doc
+
+
+def causal_window_rms(
+    row_values,
+    window_ids,
+    valid_counts=None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Strictly causal per-arrival-window RMS over each window B_j independently.
+
+    Returns `(row_norms, row_sigmas)` where every row r in window B_j receives
+    `sigma_{B_j} = sqrt((1 / |B_j|) * sum_{q in B_j} ||v_q||_2^2)` computed strictly
+    over live lanes `< valid_counts[q]` inside window B_j alone (zero future leakage
+    from windows B_{j'} with j' > j, and exact 0.0 immunity to padded-lane garbage).
+    """
+    v = _as_f64_2d(row_values)
+    n_rows = v.shape[0]
+    if n_rows == 0:
+        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
+    wids = _as_i64_1d(window_ids)
+    if wids.size != n_rows:
+        raise ValueError(f"window_ids length {wids.size} != n_rows {n_rows}")
+    energy = _live_row_energy(v, valid_counts=valid_counts)
+    row_norms = np.sqrt(energy)
+
+    _uniq, inv, counts = np.unique(wids, return_inverse=True, return_counts=True)
+    win_energy_sum = np.bincount(inv, weights=energy, minlength=counts.size).astype(np.float64, copy=False)
+    win_sigmas = np.sqrt(win_energy_sum / counts.astype(np.float64))
+    return row_norms, win_sigmas[inv]
 
 
 def compute_critical_epsilon_rows(
@@ -69,31 +124,87 @@ def compute_critical_epsilon_rows(
     valid_counts=None,
     *,
     tiny: float = 1e-30,
-) -> tuple[np.ndarray, np.ndarray, float]:
+    rms_mode: str = RMS_MODE_DOCUMENT,
+    window_ids=None,
+) -> tuple[np.ndarray, np.ndarray, float | np.ndarray]:
     """Exact row-level critical epsilon field matching `basis_refinement_graph.critical_epsilon_field`.
 
-    Returns `(critical_node_eps, row_log_epsilon, sigma_doc)`.
+    Supports `rms_mode="document_coefficient_row_l2_rms_v1"` (default) and
+    `rms_mode="causal_window_rms"` (per-window causal RMS strictly over each window B_j).
+    Returns `(critical_node_eps, row_log_epsilon, sigma_or_window_sigmas)`.
     """
-    rnodes = row_node_positions.detach().cpu().numpy() if hasattr(row_node_positions, "detach") else np.asarray(row_node_positions)
-    rnodes = np.asarray(rnodes, dtype=np.int64).reshape(-1)
-    parents = parent_positions.detach().cpu().numpy() if hasattr(parent_positions, "detach") else np.asarray(parent_positions)
-    parents = np.asarray(parents, dtype=np.int64).reshape(-1)
+    rnodes = _as_i64_1d(row_node_positions)
+    parents = _as_i64_1d(parent_positions)
     n_nodes = int(parents.size)
 
-    row_norms, sigma_doc = document_row_l2_rms(row_values, valid_counts=valid_counts)
-    denom = max(sigma_doc, 1e-12)
-    row_eps = row_norms / denom
+    node_win: np.ndarray | None = None
+    match rms_mode:
+        case "document_coefficient_row_l2_rms_v1":
+            row_norms, sigma_out = document_row_l2_rms(row_values, valid_counts=valid_counts)
+            denom = max(sigma_out, 1e-12)
+            row_eps = row_norms / denom
+        case "causal_window_rms":
+            if window_ids is None:
+                wids = np.zeros(rnodes.size, dtype=np.int64)
+            else:
+                wids = _as_i64_1d(window_ids)
+            row_norms, row_sigmas = causal_window_rms(row_values, wids, valid_counts=valid_counts)
+            denom = np.maximum(row_sigmas, 1e-12)
+            row_eps = row_norms / denom
+            sigma_out = row_sigmas
+            if n_nodes > 0 and rnodes.size > 0:
+                node_win = np.full(n_nodes, -1, dtype=np.int64)
+                valid_r = (rnodes >= 0) & (rnodes < n_nodes)
+                node_win[rnodes[valid_r]] = wids[valid_r]
+        case _:
+            raise ValueError(f"unsupported rms_mode: {rms_mode!r}")
+
     row_log_eps = np.log(np.maximum(row_eps, tiny))
 
     crit = np.zeros(n_nodes, dtype=np.float64)
-    if rnodes.size:
-        np.maximum.at(crit, rnodes, row_eps)
+    if rnodes.size and n_nodes > 0:
+        valid_r = (rnodes >= 0) & (rnodes < n_nodes)
+        if bool(valid_r.all()):
+            np.maximum.at(crit, rnodes, row_eps)
+        else:
+            np.maximum.at(crit, rnodes[valid_r], row_eps[valid_r])
+
     # Exact O(N) reverse bottom-up subtree-maximum (stage order guarantees parent < child).
     for idx in range(n_nodes - 1, -1, -1):
         p = int(parents[idx])
-        if p >= 0 and crit[idx] > crit[p]:
-            crit[p] = crit[idx]
-    return crit, row_log_eps, sigma_doc
+        if 0 <= p < n_nodes:
+            if node_win is not None:
+                cw = int(node_win[idx])
+                pw = int(node_win[p])
+                if cw >= 0 and pw >= 0 and cw != pw:
+                    continue
+                if pw < 0 and cw >= 0:
+                    node_win[p] = cw
+            if crit[idx] > crit[p]:
+                crit[p] = crit[idx]
+    return crit, row_log_eps, sigma_out
+
+
+def compute_causal_window_critical_epsilon_rows(
+    row_values,
+    row_node_positions,
+    parent_positions,
+    window_ids,
+    valid_counts=None,
+    *,
+    tiny: float = 1e-30,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Causal per-window critical epsilon field (strictly isolated per arrival window B_j)."""
+    crit, row_log_eps, row_sigmas = compute_critical_epsilon_rows(
+        row_values,
+        row_node_positions,
+        parent_positions,
+        valid_counts=valid_counts,
+        tiny=tiny,
+        rms_mode=RMS_MODE_CAUSAL_WINDOW,
+        window_ids=window_ids,
+    )
+    return crit, row_log_eps, np.asarray(row_sigmas, dtype=np.float64)
 
 
 def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, float]:
@@ -101,7 +212,7 @@ def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, flo
     row_parts: list[np.ndarray] = []
     node_parts: list[np.ndarray] = []
     c = hier.channels
-    for s_idx, (st, sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
+    for s_idx, (st, _sh) in enumerate(zip(hier.stages, hier.stage_shapes)):
         lo, hi = hier.stage_node_offsets[s_idx], hier.stage_node_offsets[s_idx + 1]
         n_nodes = hi - lo
         rows = st.reshape(-1, c)
@@ -111,7 +222,7 @@ def compute_critical_epsilon(hier: RefinementHierarchy) -> tuple[np.ndarray, flo
     all_rows = np.concatenate(row_parts, axis=0) if row_parts else np.empty((0, c), dtype=np.int64)
     all_rnodes = np.concatenate(node_parts, axis=0) if node_parts else np.empty(0, dtype=np.int64)
     crit, _log_eps, sigma_doc = compute_critical_epsilon_rows(all_rows, all_rnodes, hier.node_parents)
-    return crit, sigma_doc
+    return crit, float(sigma_doc)
 
 
 def apply_epsilon_ztc(hier: RefinementHierarchy, epsilon: float) -> EpsilonZTCResult:
@@ -119,7 +230,7 @@ def apply_epsilon_ztc(hier: RefinementHierarchy, epsilon: float) -> EpsilonZTCRe
     crit, sigma_doc = compute_critical_epsilon(hier)
     total_nodes = int(crit.size)
     # Coarsest root stage (stage 0) is mandatory; detail stages retain iff A_v >= epsilon.
-    root_end = hier.stage_node_offsets[1]
+    root_end = hier.stage_node_offsets[1] if len(hier.stage_node_offsets) > 1 else total_nodes
     keep = crit >= float(epsilon)
     keep[:root_end] = True
 
@@ -163,7 +274,53 @@ def verify_blackwell_nesting(hier: RefinementHierarchy, eps_coarse: float, eps_f
     return True
 
 
+def verify_blackwell_nesting_rows(
+    row_values,
+    row_node_positions,
+    parent_positions,
+    eps_coarse: float,
+    eps_fine: float,
+    valid_counts=None,
+    *,
+    node_stages=None,
+    rms_mode: str = RMS_MODE_DOCUMENT,
+    window_ids=None,
+) -> bool:
+    """Verify row-level Blackwell nesting K(eps_coarse) <= K(eps_fine) for either RMS mode."""
+    if eps_coarse < eps_fine:
+        raise ValueError("Blackwell nesting requires eps_coarse >= eps_fine")
+    crit, _log_eps, _sigma = compute_critical_epsilon_rows(
+        row_values,
+        row_node_positions,
+        parent_positions,
+        valid_counts=valid_counts,
+        rms_mode=rms_mode,
+        window_ids=window_ids,
+    )
+    parents = _as_i64_1d(parent_positions)
+    is_root = (_as_i64_1d(node_stages) == 0) if node_stages is not None else (parents < 0)
+    keep_coarse = (crit >= float(eps_coarse)) | is_root
+    keep_fine = (crit >= float(eps_fine)) | is_root
+    if not bool(np.all(keep_fine[keep_coarse])):
+        return False
+    # Verify downward ancestor closure of both kept sets!
+    for keep in (keep_coarse, keep_fine):
+        for idx, p in enumerate(parents):
+            if keep[idx] and 0 <= int(p) < parents.size and not keep[int(p)]:
+                return False
+    return True
+
+
 __all__ = [
-    "EpsilonZTCResult", "apply_epsilon_ztc", "compute_critical_epsilon",
-    "compute_critical_epsilon_rows", "document_row_l2_rms", "verify_blackwell_nesting",
+    "EpsilonZTCResult",
+    "RMS_MODE_CAUSAL_WINDOW",
+    "RMS_MODE_DOCUMENT",
+    "apply_epsilon_ztc",
+    "causal_window_rms",
+    "compute_causal_window_critical_epsilon_rows",
+    "compute_critical_epsilon",
+    "compute_critical_epsilon_rows",
+    "document_row_l2_rms",
+    "verify_blackwell_nesting",
+    "verify_blackwell_nesting_rows",
 ]

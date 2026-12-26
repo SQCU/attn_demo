@@ -7,20 +7,44 @@ lazily from `_basis_header` only when requested.
 from __future__ import annotations
 
 import importlib
+from typing import NamedTuple
+
+
+class IdsWithScopes(NamedTuple):
+    ids_u16: bytes
+    scopes_u16: bytes
+
+
+class EngramKeys(NamedTuple):
+    serial_keys: bytes
+    enclosure_keys: bytes
+    mixed_keys: bytes
+    buckets_24head: bytes
+
 
 _PUBLIC_CCA = (
+    "IdsWithScopes",
+    "EngramKeys",
     "tokenize",
     "tokenize_stages",
     "tokenize_bitplanes",
     "encode_stream",
     "tokenize_spans",
     "detokenize",
+    "detokenize_outer_bytes",
     "beam",
     "close_ancestors",
     "transducer",
+    "stream_writer",
+    "id_transducer",
+    "engram_cursor",
     "vocab",
     "encode_ids",
+    "encode_to_ids_with_scopes",
     "detokenize_ids",
+    "engram_extract_keys",
+    "land_mark",
+    "land_unmark",
     "FieldGeometry",
     "lower_field_to_cca2",
     "restore_field_from_cca2",
@@ -36,13 +60,13 @@ def _native():
     return importlib.import_module("_enclosure")
 
 
-def tokenize(data, kind_tag=0x45545942):
-    """Encode raw bytes via CCA3 void-algebra 64-ary bit-vector pyramid."""
-    return _native().cca_tokenize_bytes(data, kind_tag)
+def tokenize(data, kind_tag=0x45545942, prior_bytes=None):
+    """Encode raw bytes via CCA3 void-algebra 64-ary bit-vector pyramid (optional BIT_PRIOR_XOR)."""
+    return _native().cca_tokenize_bytes(data, kind_tag, prior_bytes)
 
 
-def tokenize_stages(kind_tag, meta, stages, nest_chain=True):
-    """Encode causal int64 stages as nested CCA3 void-algebra enclosures."""
+def tokenize_stages(kind_tag, meta, stages, nest_chain=False):
+    """Encode causal int64 stages as ordered sibling BIT_LEAF CCA3 void-algebra enclosures."""
     return _native().cca_tokenize_stages(kind_tag, meta, stages, bool(nest_chain))
 
 
@@ -68,6 +92,11 @@ def detokenize(wire):
     return _native().cca_detokenize(wire)
 
 
+def detokenize_outer_bytes(wire, limit=64 << 20):
+    """Non-throwing total outer-byte recovery over all V* capped at `limit` bytes."""
+    return _native().cca_detokenize_outer_bytes(wire, int(limit))
+
+
 def close_ancestors(forest, keep_mask):
     """Compute downward ancestor closure C = down(keep_mask) over Forest::enclosures."""
     return _native().cca_close_ancestors(forest, [int(bool(x)) for x in keep_mask])
@@ -83,8 +112,23 @@ def transducer():
     return _native().CCATransducer()
 
 
+def stream_writer(write_magic=True):
+    """Incremental CCA3 Bricken-pervasion stream writer."""
+    return _native().CCAStreamWriter(bool(write_magic))
+
+
+def id_transducer(vocab):
+    """Streaming uint16 ID transducer with pre-action scope hash and actor handoff."""
+    return _native().CCAIDTransducer(vocab)
+
+
+def engram_cursor():
+    """Pre-action 12S / 8E / 4M SplitMix64 Engram key cursor."""
+    return _native().CCAEngramCursor()
+
+
 def vocab(ccv1_bytes):
-    """Load a CCV1 dictionary for band-limited tropical (min, +) tiling."""
+    """Load a CCV1 dictionary (methods 0..4: Literal, PathPiece-L, MinGram, Land, Land47)."""
     table = _native().CCAVocab()
     table.load_ccv1(ccv1_bytes)
     return table
@@ -95,9 +139,38 @@ def encode_ids(forest, vocab):
     return _native().cca_encode_ids(forest, vocab)
 
 
+def encode_to_ids_with_scopes(wire, vocab) -> IdsWithScopes:
+    """Encode CCA3 wire to packed (ids_u16, scopes_u16) with strictly pre-action scope hashes."""
+    ids_u16, scopes_u16 = _native().cca_encode_to_ids_with_scopes(wire, vocab)
+    return IdsWithScopes(ids_u16=ids_u16, scopes_u16=scopes_u16)
+
+
 def detokenize_ids(ids, vocab):
     """Total detokenization of packed uint16 IDs through a CCAVocab into a CCAForest."""
     return _native().cca_detokenize_ids(ids, vocab)
+
+
+def engram_extract_keys(ids_u16, scopes_u16, num_buckets=131072) -> EngramKeys:
+    """Extract packed 12S/8E/4M SplitMix64 Engram keys and 24-head bucket indices."""
+    serial_k, enc_k, mix_k, buckets = _native().cca_engram_extract_keys(
+        ids_u16, scopes_u16, int(num_buckets)
+    )
+    return EngramKeys(
+        serial_keys=serial_k,
+        enclosure_keys=enc_k,
+        mixed_keys=mix_k,
+        buckets_24head=buckets,
+    )
+
+
+def land_mark(data, capscode=True):
+    """Reversible UTF-8 Land (0xF5..0xF9) content marker."""
+    return _native().cca_land_mark(data, bool(capscode))
+
+
+def land_unmark(data):
+    """Non-throwing inverse of `land_mark`, returning (bytes, well_formed)."""
+    return _native().cca_land_unmark(data)
 
 
 def __getattr__(name):

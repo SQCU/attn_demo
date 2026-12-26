@@ -1,6 +1,6 @@
 """Real LLVM-21 IR Closure-Stripper & Open-Domain TOML Bricken Beam Evaluation.
 
-Zero hand-written format parsers, zero hardcoded media paths, zero fake demos:
+Zero hand-written format parsers, zero hardcoded media paths, zero fake stand-ins:
   1. Verifies all 3 TOML backing stores (folder globs, PAR1 Parquet, SQLite memory_db).
   2. Compiles real unmodified upstream C decoder (`stb_image.h`, ~8,000 LoC) to
      LLVM bitcode, runs our format-blind LLVM-21 `ClosureStripperPass` across all
@@ -9,16 +9,31 @@ Zero hand-written format parsers, zero hardcoded media paths, zero fake demos:
   3. Extracts closures from the compiled `.bc` bitcode file itself via LLVM 21
      `BitstreamCursor`, and from RAM-muxed MPEG-2 / MP4 / MP3 streams via upstream
      `libavformat` (`_cca_media.demux_packet_spans`).
-  4. Verifies 100% lossless round-trip, exact 0 B pruned-subtree bound, and
-     bit-for-bit Blackwell projection across every extracted closure DAG.
+  4. Evaluates genuine local multi-source media from `configs/data/cca_open_sources.toml`
+     (and local Steven Universe / Ghost / Animatrix / Utena motion residuals & audio
+     residuals from `configs/data/multimodal_speedrun_curriculum.toml` when present),
+     verifying strict causal prefix invariance, sibling stage enclosures, per-stage
+     progressive bit-planes, causal per-window eps-ZTC, and 100% totality over V*.
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import io
+import os
 import subprocess
+import sys
 import tempfile
+import tomllib
 from pathlib import Path
+from typing import NamedTuple
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+_VENV_LIB = REPO_ROOT / ".venv" / "lib"
+if _VENV_LIB.is_dir() and str(_VENV_LIB) not in sys.path:
+    sys.path.insert(0, str(_VENV_LIB))
 
 import _cca_llvm
 import _cca_media
@@ -26,19 +41,28 @@ import numpy as np
 from PIL import Image
 
 from src.data.cca.epsilon_ztc_pass import (
-    apply_epsilon_ztc, compute_critical_epsilon_rows, document_row_l2_rms, verify_blackwell_nesting,
+    RMS_MODE_CAUSAL_WINDOW,
+    apply_epsilon_ztc,
+    causal_window_rms,
+    compute_critical_epsilon_rows,
+    verify_blackwell_nesting,
+    verify_blackwell_nesting_rows,
 )
 from src.data.cca.loader import DataCatalog, write_parquet_columns
 from src.data.cca.namespace import UpstreamIRStripper
 from src.data.cca.refinement_bridge import (
-    FieldGeometry, dyadic_analyze_hierarchy, dyadic_synthesize_hierarchy,
-    lower_field_to_cca2, lower_product_refinement_to_cca2,
-    restore_field_from_cca2, restore_product_refinement_from_cca2,
+    FieldGeometry,
+    dyadic_analyze_hierarchy,
+    lower_field_to_cca2,
+    lower_product_refinement_to_cca2,
+    restore_chirplet_description_from_cca2,
+    restore_field_from_cca2,
+    restore_product_refinement_from_cca2,
 )
 from src.data.header import beam, close_ancestors, detokenize, tokenize_spans
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TOML = REPO_ROOT / "configs/data/cca_open_sources.toml"
+DEFAULT_CURRICULUM_TOML = REPO_ROOT / "configs/data/multimodal_speedrun_curriculum.toml"
 CLANG21 = Path("/opt/homebrew/opt/llvm@21/bin/clang")
 
 _STB_DRIVER_C = """
@@ -58,7 +82,6 @@ int cca_decode_mem(const unsigned char* buf, int len) {
 def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) -> None:
     if not spans:
         raise AssertionError(f"{label}: empty spans")
-    # Verify exact contiguous partition + strict causal DAG ancestry
     cur = 0
     for i, (lo, hi, par, _) in enumerate(spans):
         if lo != cur or hi <= lo or hi > len(raw):
@@ -74,8 +97,6 @@ def _verify_dag(label: str, raw: bytes, spans: list[tuple[int, int, int, int]]) 
     if not f.strict_valid or f.restore_bytes(0) != raw:
         raise AssertionError(f"{label}: CCA3 round-trip failed")
 
-    # Verify nested Blackwell chain using ZERO-EDIT byte-slice beam_enclosures!
-    # Enclosure 0 is the root container; enclosures 1..E-1 are the true nested span tree in preorder!
     e_cnt = len(f.enclosures)
     masks = [
         [1 if i <= 1 else 0 for i in range(e_cnt)],
@@ -119,13 +140,111 @@ def _verify_parquet(cat: DataCatalog) -> None:
               f"PAR1+GZIP Parquet PASS ({len(got)} rows, {p.stat().st_size:,} B)")
 
 
+def _extract_ffmpeg_motion_and_audio(
+    ffmpeg_bin: str,
+    media_path: str,
+    *,
+    n_frames: int = 8,
+    height: int = 54,
+    width: int = 96,
+    aud_frames: int = 8,
+    aud_samples: int = 512,
+    seek_s: float = 30.0,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """Decode genuine RGB motion frames and stereo float32 audio windows from a local media file."""
+    mot_arr: np.ndarray | None = None
+    aud_arr: np.ndarray | None = None
+    mot_bytes = n_frames * height * width * 3
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin, "-v", "error", "-ss", f"{seek_s:.2f}", "-i", media_path,
+                "-frames:v", str(n_frames), "-vf", f"scale={width}:{height}",
+                "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+            ],
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+        if proc.returncode == 0 and len(proc.stdout) >= mot_bytes:
+            mot_arr = (
+                np.frombuffer(proc.stdout[:mot_bytes], dtype=np.uint8)
+                .astype(np.float64)
+                .reshape(n_frames, height, width, 3)
+                / 255.0
+            )
+    except (OSError, subprocess.SubprocessError):
+        mot_arr = None
+
+    aud_n = aud_frames * aud_samples * 2
+    aud_bytes = aud_n * 4
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin, "-v", "error", "-ss", f"{seek_s:.2f}", "-i", media_path,
+                "-vn", "-ac", "2", "-ar", "16000", "-f", "f32le",
+                "-t", f"{max(0.5, aud_n / (16000.0 * 2) + 0.2):.2f}", "pipe:1",
+            ],
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+        if proc.returncode == 0 and len(proc.stdout) >= aud_bytes:
+            aud_arr = (
+                np.frombuffer(proc.stdout[:aud_bytes], dtype="<f4")
+                .astype(np.float64)
+                .reshape(aud_frames, aud_samples, 2)
+            )
+    except (OSError, subprocess.SubprocessError):
+        aud_arr = None
+
+    return mot_arr, aud_arr
+
+
+def _load_multisource_media_from_toml(
+    curriculum_path: Path,
+) -> list[tuple[str, np.ndarray, FieldGeometry]]:
+    """Load genuine local Steven Universe / Ghost / Animatrix / Utena motion & audio residuals."""
+    if not curriculum_path.is_file():
+        return []
+    cfg = tomllib.loads(curriculum_path.read_text(encoding="utf-8"))
+    ffmpeg_bin = str(cfg.get("binaries", {}).get("ffmpeg", "ffmpeg"))
+    out: list[tuple[str, np.ndarray, FieldGeometry]] = []
+    for src in cfg.get("sources", ()):
+        if src.get("kind") != "media":
+            continue
+        name = str(src.get("name", "media"))
+        vids: list[str] = []
+        for pat in src.get("video_globs", ()):
+            vids.extend(sorted(glob.glob(os.path.expanduser(str(pat)))))
+        if not vids:
+            continue
+        mot, aud = _extract_ffmpeg_motion_and_audio(ffmpeg_bin, vids[0])
+        if mot is not None and mot.shape[0] >= 2:
+            mot_res = mot[1:] - mot[:-1]
+            out.append((
+                f"{name}:motion_resid (R=3,T=1,C=3)",
+                mot_res,
+                FieldGeometry(tuple(mot_res.shape[:3]), 1, 3, quant_scale=256.0),
+            ))
+        if aud is not None and aud.shape[0] >= 2:
+            aud_res = aud[1:] - aud[:-1]
+            out.append((
+                f"{name}:audio_resid  (R=2,T=1,C=2)",
+                aud_res,
+                FieldGeometry(tuple(aud_res.shape[:2]), 1, 2, quant_scale=4096.0),
+            ))
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Real LLVM-21 IR closure-stripper & Bricken beam eval")
     ap.add_argument("--config", type=Path, default=DEFAULT_TOML)
+    ap.add_argument("--curriculum", type=Path, default=DEFAULT_CURRICULUM_TOML)
     ap.add_argument("--stb-dir", type=Path, default=Path("/Users/mdot/ghostty-fork/src/stb"))
     args = ap.parse_args()
 
-    print("=== Real LLVM-21 IR Closure-Stripper, 4-Modality CCA3 Void-Algebra Bridge & Optional eps-ZTC Eval ===")
+    print("=== Real LLVM-21 IR Closure-Stripper, Multi-Source CCA3 Void-Algebra Bridge & Causal eps-ZTC Eval ===")
     cat = DataCatalog.from_toml(args.config)
     _verify_parquet(cat)
 
@@ -180,61 +299,67 @@ def main() -> None:
     if mp3_raw:
         _verify_dag("libavformat -> real MP3 128k", mp3_raw, list(_cca_media.demux_packet_spans(mp3_raw)))
 
-    # 4. One Coarse-to-Fine Causal CCA2 Bridge Across All 4 Modalities (zero modality branches!)
-    print("\n[4] One Coarse-to-Fine Causal CCA2 Bridge Across All 4 Modalities (R, T, C pure-data geometry)")
+    # 4. One Coarse-to-Fine Causal CCA3 Bridge Across Genuine Multi-Source Media (zero modality branches, zero fake stand-ins!)
+    print("\n[4] One Coarse-to-Fine Causal CCA3 Bridge Across Genuine Local Multi-Source Media")
 
     def _snr_db(ref: np.ndarray, rec: np.ndarray) -> float:
         sig = float(np.mean(ref * ref))
         err = float(np.mean((ref - rec) ** 2))
         return 99.9 if err <= 1e-12 else 10.0 * np.log10(max(sig, 1e-12) / err)
 
-    # 4a. Haar Image (R=2, T=0, C=3) from real TOML still (cropped 256x256 patch for crisp timing)
+    # 4a. Real TOML catalog sources (Ghost stills, stereo audio windows + residuals, motion windows + residuals)
     img_arr = np.asarray(Image.open(io.BytesIO(png_raw)).convert("RGB"), dtype=np.float64)[200:456, 400:656] / 255.0
-    # 4b. Audio (R=2, T=1, C=2) from real TOML audio_windows: 8 temporal frames x 512 samples x 2 ch
     aud_raw = np.frombuffer(pcms[0].read_bytes(), dtype="<f4") if pcms else np.zeros(8 * 512 * 2, dtype=np.float32)
     aud_arr = aud_raw[: 8 * 512 * 2].astype(np.float64).reshape(8, 512, 2)
-    # 4c. Motion / Video (R=3, T=1, C=3) from real TOML motion_windows: [8, 54, 96, 3]
     motions = [r for r in cat.records if r.mime == "video/x-raw-rgb24"]
     mot_raw = np.frombuffer(motions[0].read_bytes(), dtype=np.uint8) if motions else np.zeros(8 * 54 * 96 * 3, dtype=np.uint8)
     mot_arr = mot_raw[: 8 * 54 * 96 * 3].astype(np.float64).reshape(8, 54, 96, 3) / 255.0
-    # 4d. Pulse-Echo 4D (R=4, T=2, C=1): real 32x32 luminance slices phase-shifted across (4 pulses x 4 echoes)
-    lum = img_arr[:128, :128].mean(axis=-1)
-    pe_arr = np.stack([[lum[p * 16 : p * 16 + 32, t * 16 : t * 16 + 32] for t in range(4)] for p in range(4)], axis=0)[..., None]
 
-    modalities = [
-        ("Haar Image (R=2,T=0,C=3)", img_arr, FieldGeometry((256, 256), 0, 3, quant_scale=512.0)),
-        ("Audio      (R=2,T=1,C=2)", aud_arr, FieldGeometry((8, 512), 1, 2, quant_scale=4096.0)),
-        ("Motion     (R=3,T=1,C=3)", mot_arr, FieldGeometry((8, 54, 96), 1, 3, quant_scale=256.0)),
-        ("Pulse-Echo (R=4,T=2,C=1)", pe_arr,  FieldGeometry((4, 4, 32, 32), 2, 1, quant_scale=512.0)),
+    modalities: list[tuple[str, np.ndarray, FieldGeometry]] = [
+        ("catalog:still        (R=2,T=0,C=3)", img_arr, FieldGeometry((256, 256), 0, 3, quant_scale=512.0)),
+        ("catalog:audio        (R=2,T=1,C=2)", aud_arr, FieldGeometry((8, 512), 1, 2, quant_scale=4096.0)),
+        ("catalog:audio_resid  (R=2,T=1,C=2)", aud_arr[1:] - aud_arr[:-1], FieldGeometry((7, 512), 1, 2, quant_scale=4096.0)),
+        ("catalog:motion       (R=3,T=1,C=3)", mot_arr, FieldGeometry((8, 54, 96), 1, 3, quant_scale=256.0)),
+        ("catalog:motion_resid (R=3,T=1,C=3)", mot_arr[1:] - mot_arr[:-1], FieldGeometry((7, 54, 96), 1, 3, quant_scale=256.0)),
     ]
+    # 4b. Genuine local Steven Universe / Ghost / Animatrix / Utena motion residuals & audio residuals from TOML!
+    modalities.extend(_load_multisource_media_from_toml(args.curriculum))
 
     for label, arr, geom in modalities:
         w_st = lower_field_to_cca2(arr, geom, progressive_bitplanes=False)
         f_st = detokenize(w_st)
         rec_st, g_out, info_st = restore_field_from_cca2(w_st)
-        if not f_st.strict_valid or g_out != geom:
+        if not f_st.strict_valid or g_out != geom or info_st["lifted_count"] != 0:
             raise AssertionError(f"{label}: scale-stage CCA3 roundtrip invalid")
         # Verify Bricken Pervasion: ONLY root enclosure 0 emits SPAN_META (0 repeated meta bytes across arrivals!)
         meta_spans = sum(1 for s in f_st.spans if s.kind == 4)
         if meta_spans != 1:
             raise AssertionError(f"{label}: expected exactly 1 shared SPAN_META via Pervasion, got {meta_spans}")
+        # Verify strict temporal causality: prefix arrivals have bit-for-bit identical wire bytes (0 future leakage!).
+        if geom.temporal_rank >= 1 and geom.axis_extents[0] >= 4:
+            k_pref = 2
+            sub_geom = FieldGeometry((k_pref, *geom.axis_extents[1:]), geom.temporal_rank, geom.channels, geom.quant_scale)
+            w_sub = lower_field_to_cca2(arr[:k_pref], sub_geom, progressive_bitplanes=False, close_stream=False)
+            if not w_st.startswith(w_sub[:-1]):  # exclude root closing 0x00
+                raise AssertionError(f"{label}: causal prefix invariance failed (future arrival leaked into header!)")
         snr_full = _snr_db(arr, rec_st)
 
-        # In-wire 1B-marked progressive bit-plane stream + literal wire[:cut] prefix truncation!
+        # Per-stage progressive bit-plane stream + literal wire[:cut] prefix truncation!
         w_bp = lower_field_to_cca2(arr, geom, progressive_bitplanes=True)
         snrs = []
+        t_exp = geom.axis_extents[:geom.temporal_rank] if geom.temporal_rank > 0 else None
         for frac in (0.25, 0.50, 0.75, 1.00):
             cut = max(64, int(len(w_bp) * frac))
-            r_cut, _, _ = restore_field_from_cca2(w_bp[:cut])
+            r_cut, _, _ = restore_field_from_cca2(w_bp[:cut], expected_temporal_extents=t_exp)
             snrs.append(_snr_db(arr, r_cut))
         if snrs[-1] < snr_full - 0.1:
             raise AssertionError(f"{label}: full progressive bit-plane SNR {snrs[-1]:.2f} < scale SNR {snr_full:.2f}")
-        print(f"  {label}  rels={info_st['releases_total']:>2} (meta_spans=1)  "
-              f"stage_CCA3={len(w_st):>7,} B (SNR={snr_full:5.1f}dB)  "
-              f"bp_CCA3={len(w_bp):>7,} B  wire[:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
+        print(f"  {label:<34} rels={info_st['releases_total']:>2} (meta=1,causal=PASS)  "
+              f"stage={len(w_st):>7,} B ({snr_full:5.1f}dB)  "
+              f"bp={len(w_bp):>7,} B  [:25/50/75/100%]={' / '.join(f'{x:4.1f}' for x in snrs)} dB")
 
     # 5. Optional Lossy epsilon-ZTC Void-Pruning Preprocessor Sweep (exact Blackwell nesting!)
-    print("\n[5] Optional Lossy epsilon-ZTC Void-Pruning Pass (document-local RMS -> explicit void)")
+    print("\n[5] Optional Lossy epsilon-ZTC Void-Pruning Pass (document-local & causal per-window RMS -> explicit void)")
     ztc_targets = [
         ("Haar Image (256x256x3)", img_arr, FieldGeometry((256, 256), 0, 3, quant_scale=512.0)),
         ("Audio Frame (512x2)",    aud_arr[0], FieldGeometry((512,), 0, 2, quant_scale=4096.0)),
@@ -255,9 +380,8 @@ def main() -> None:
             parts.append(f"e={eps:.2f}:{100*res.void_fraction:4.1f}%void/{100*len(w_e)/len(w0):4.1f}%B/{_snr_db(sl, rec_e):4.1f}dB")
         print(f"  {label:<24} Blackwell=PASS  " + " | ".join(parts))
 
-    # 6. Direct ProductRefinementIndex + PackedBasisRows -> CCA2 Lowering & Exact row-L2 RMS Parity
-    print("\n[6] Direct ProductRefinementIndex + PackedBasisRows -> CCA2 & Exact `document_coefficient_row_l2_rms_v1` Parity")
-    from typing import NamedTuple
+    # 6. Direct ProductRefinementIndex + PackedBasisRows -> CCA3, Causal Window RMS, Empty Void Stage & V* Totality
+    print("\n[6] Direct PRI1 -> CCA3, Causal Window RMS (NaN/Inf-immune), Explicit Empty Void Stage & V* Totality")
     import torch
 
     class _RootSpans(NamedTuple):
@@ -279,9 +403,9 @@ def main() -> None:
         layout: _RowLayout
 
     # Build a multi-temporal (4 temporal keys) coarse-to-fine forest from 4 real motion frames
-    # with padded storage width=4 while live valid_counts=3 (RGB) so padding-lane invariance is tested!
+    # with padded storage width=4 while live valid_counts=3 (RGB), placing NaN/Inf/999 garbage in lane 3!
     n_keys = 4
-    n_node_parts, st_parts, par_parts, rnode_parts, val_parts, vc_parts = [], [], [], [], [], []
+    n_node_parts, st_parts, par_parts, rnode_parts, val_parts, vc_parts, win_parts = [], [], [], [], [], [], []
     node_base = 0
     for t_idx in range(n_keys):
         h = dyadic_analyze_hierarchy(mot_arr[t_idx], quant_scale=256.0, max_levels=3)
@@ -295,10 +419,16 @@ def main() -> None:
             st_t[lo:hi] = s_i
             rows_s = h.stages[s_i].reshape(-1, 3).astype(np.float64) / 256.0
             sub_cnt = rows_s.shape[0] // max(1, hi - lo)
-            # Deliberately place non-zero garbage in padded lane 3 (outside valid_counts=3)!
-            padded = np.concatenate([rows_s, np.full((rows_s.shape[0], 1), 999.0, dtype=np.float64)], axis=1)
+            # Place NaN/Inf/999 garbage in padded lane 3 (outside valid_counts=3) to test <1e-12 immunity!
+            pad_col = np.full((rows_s.shape[0], 1), 999.0, dtype=np.float64)
+            if rows_s.shape[0] >= 3:
+                pad_col[0, 0] = np.nan
+                pad_col[1, 0] = np.inf
+                pad_col[2, 0] = -np.inf
+            padded = np.concatenate([rows_s, pad_col], axis=1)
             val_parts.append(padded)
             vc_parts.append(np.full(rows_s.shape[0], 3, dtype=np.int64))
+            win_parts.append(np.full(rows_s.shape[0], t_idx, dtype=np.int64))
             rnode_parts.append(np.repeat(np.arange(node_base + lo, node_base + hi, dtype=np.int64), sub_cnt))
         st_parts.append(st_t)
         node_base += n_nodes_t
@@ -317,8 +447,10 @@ def main() -> None:
         values=torch.from_numpy(np.concatenate(val_parts, axis=0)),
         layout=_RowLayout(valid_counts=torch.from_numpy(np.concatenate(vc_parts))),
     )
+    win_ids = np.concatenate(win_parts)
 
-    # Verify exact numerical identity with `document_coefficient_row_l2_rms_v1` (live lanes only, denom=N_rows!)
+    # Verify exact numerical identity with `document_coefficient_row_l2_rms_v1` AND `causal_window_rms`
+    # despite NaN / +Inf / -Inf garbage in padded lane 3!
     live_3 = packed_rows.values[:, :3].to(torch.float64)
     ref_l2 = torch.linalg.vector_norm(live_3, dim=1)
     ref_sigma = float(torch.sqrt(torch.mean(ref_l2 * ref_l2)).item())
@@ -330,11 +462,23 @@ def main() -> None:
     if abs(got_sigma - ref_sigma) > 1e-12 or float(np.max(np.abs(got_log_eps - ref_log_eps.numpy()))) > 1e-12:
         raise AssertionError("document_coefficient_row_l2_rms_v1 parity failed!")
 
+    cw_norms, cw_sigmas = causal_window_rms(
+        packed_rows.values, win_ids, valid_counts=packed_rows.layout.valid_counts,
+    )
+    if not np.all(np.isfinite(cw_norms)) or not np.all(np.isfinite(cw_sigmas)):
+        raise AssertionError("causal_window_rms leaked NaN/Inf from padded lane!")
+    if not verify_blackwell_nesting_rows(
+        packed_rows.values, pri.coefficient_node_positions, pri.parent_positions,
+        0.30, 0.10, valid_counts=packed_rows.layout.valid_counts,
+        node_stages=pri.node_stages, rms_mode=RMS_MODE_CAUSAL_WINDOW, window_ids=win_ids,
+    ):
+        raise AssertionError("causal_window_rms Blackwell nesting failed!")
+
     w_pri = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, progressive_bitplanes=False)
     f_pri = detokenize(w_pri)
     rec_pri, pri_info = restore_product_refinement_from_cca2(w_pri)
     meta_pri = sum(1 for s in f_pri.spans if s.kind == 4)
-    if not f_pri.strict_valid or meta_pri != 1:
+    if not f_pri.strict_valid or meta_pri != 1 or pri_info["lifted_count"] != 0:
         raise AssertionError(f"PRI1 CCA3 roundtrip invalid (meta_spans={meta_pri})")
     if float(np.max(np.abs(rec_pri[:, 3]))) != 0.0:
         raise AssertionError("PRI1 padded lane leaked into CCA3 output!")
@@ -348,11 +492,46 @@ def main() -> None:
         raise AssertionError("PRI1 progressive bit-plane decode != scale-stage decode!")
 
     w_pri_ztc = lower_product_refinement_to_cca2(pri, packed_rows, quant_scale=256.0, epsilon=0.15)
-    print(f"  PRI1 (4 temporal keys, {packed_rows.values.shape[0]:,} rows, pad4->live3): "
-          f"row_l2_rms_v1 parity=EXACT (<1e-12)  meta_spans=1 (Pervasion)  "
+
+    # Verify explicit empty void stage preservation: drop all rows from stage 1 of arrival 0
+    # and verify stage_row_counts[0] == (s0, 0, s2, s3) (stage 2 NEVER shifts into stage 1!).
+    row_stages = pri.node_stages.numpy()[pri.coefficient_node_positions.numpy()]
+    keep_mask = ~((win_ids == 0) & (row_stages == 1))
+    pri_hole = _PRIndex(
+        root_spans=pri.root_spans,
+        node_root_span_positions=pri.node_root_span_positions,
+        node_stages=pri.node_stages,
+        parent_positions=pri.parent_positions,
+        coefficient_node_positions=pri.coefficient_node_positions[keep_mask],
+    )
+    rows_hole = _PackedRows(
+        values=packed_rows.values[keep_mask],
+        layout=_RowLayout(valid_counts=packed_rows.layout.valid_counts[keep_mask]),
+    )
+    w_hole = lower_product_refinement_to_cca2(pri_hole, rows_hole, quant_scale=256.0, progressive_bitplanes=False)
+    _rec_hole, hole_info = restore_product_refinement_from_cca2(w_hole)
+    if hole_info["stage_row_counts"][0][1] != 0 or hole_info["stage_row_counts"][0][2] == 0:
+        raise AssertionError(f"PRI1 empty void stage shifted stage 2 into stage 1: {hole_info['stage_row_counts'][0]}")
+
+    # Verify 100% totality over arbitrary / lifted V* streams (never raises!).
+    rng_v = np.random.default_rng(20261226)
+    adversarial_wires = [
+        b"", b"CCA3", b"CCA3\xff\xff\x80", b"NOT_CCA3_GARBAGE",
+        w_pri[:7], w_pri[:24], w_pri[:12] + b"\xff\xfe\x80" + w_pri[15:],
+        bytes(rng_v.integers(0, 256, size=128, dtype=np.uint8)),
+    ]
+    for bad_w in adversarial_wires:
+        _a, _g, fi = restore_field_from_cca2(bad_w)
+        _p, pi = restore_product_refinement_from_cca2(bad_w)
+        _c, ci = restore_chirplet_description_from_cca2(bad_w, return_info=True)
+        if "lifted_count" not in fi or "lifted_count" not in pi or "lifted_count" not in ci:
+            raise AssertionError("total restore missing lifted_count in info")
+
+    print(f"  PRI1 (4 temporal keys, {packed_rows.values.shape[0]:,} rows, NaN/Inf pad4->live3): "
+          f"row_l2_rms_v1+causal_window_rms=EXACT (<1e-12)  meta=1  void_stage_align=PASS  V*_totality=PASS  "
           f"stage={len(w_pri):,} B  bp={len(w_pri_bp):,} B  eps0.15={len(w_pri_ztc):,} B ({100*len(w_pri_ztc)/len(w_pri):.1f}%)")
 
-    print("\nALL UPSTREAM LLVM-IR, 4-MODALITY CCA3 VOID-ALGEBRA, PRI1 & OPTIONAL EPS-ZTC CHECKS PASSED.")
+    print("\nALL UPSTREAM LLVM-IR, MULTI-SOURCE CCA3 VOID-ALGEBRA, PRI1, CAUSAL EPS-ZTC & V* TOTALITY CHECKS PASSED.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,174 @@
+{
+  "run_name": "cca_nanogpt_m5ultra_dual_engram",
+  "seed": 1337,
+  "cluster": {
+    "distributed_backend": "ring",
+    "expected_world_size": 4,
+    "python": "~/.venv-mesh-uv/bin/python",
+    "remote_dir": "~/attn_demo_speedrun",
+    "hostfile_path": "/tmp/mlx_m5ultra_hosts.json",
+    "ring_base_port": 32323,
+    "connections_per_ip": 1,
+    "gpu_cores_per_rank": 64,
+    "gpu_bf16_tflops_per_rank": 100.0,
+    "nodes": [
+      {
+        "rank": 0,
+        "host": "m5ult2-ts",
+        "ip": "100.86.148.87"
+      },
+      {
+        "rank": 1,
+        "host": "mdots-Mac-Studio-ts",
+        "ip": "100.103.69.53"
+      },
+      {
+        "rank": 2,
+        "host": "mdots-Mac-Studio-2-ts",
+        "ip": "100.65.151.124"
+      },
+      {
+        "rank": 3,
+        "host": "mdots-Mac-Studio-3-ts",
+        "ip": "100.107.135.46"
+      }
+    ]
+  },
+  "data": {
+    "shard_root": "data/multimodal_speedrun",
+    "vocab_name": "mingram",
+    "sources": [
+      {
+        "src_id": 0,
+        "name": "su_text",
+        "group": "webtext",
+        "modality": "text"
+      },
+      {
+        "src_id": 1,
+        "name": "gamefaqs",
+        "group": "webtext",
+        "modality": "text"
+      },
+      {
+        "src_id": 2,
+        "name": "wikipedia",
+        "group": "webtext",
+        "modality": "text"
+      },
+      {
+        "src_id": 3,
+        "name": "reddit",
+        "group": "webtext",
+        "modality": "text"
+      },
+      {
+        "src_id": 4,
+        "name": "su_media",
+        "group": "multimodal_media",
+        "modality": "image"
+      },
+      {
+        "src_id": 5,
+        "name": "ghost_media",
+        "group": "multimodal_media",
+        "modality": "image"
+      },
+      {
+        "src_id": 6,
+        "name": "animatrix_media",
+        "group": "multimodal_media",
+        "modality": "audio_residual"
+      },
+      {
+        "src_id": 7,
+        "name": "utena_media",
+        "group": "multimodal_media",
+        "modality": "motion_residual"
+      }
+    ]
+  },
+  "model": {
+    "vocab_size": 2048,
+    "d_model": 768,
+    "n_layer": 12,
+    "n_head": 12,
+    "n_kv_head": 4,
+    "mlp_mult": 4,
+    "max_seq_len": 1024,
+    "swa_window": 256,
+    "pos_encoding": "rope",
+    "rope_base": 10000.0,
+    "engram_mode": "dual",
+    "memory_rows": 65536,
+    "memory_dim": 128,
+    "engram_heads": 4,
+    "logit_softcap": 30.0,
+    "rms_norm_eps": 1e-6,
+    "unet_skip": true,
+    "dtype": "bfloat16"
+  },
+  "optimizer": {
+    "muon_lr": 0.025,
+    "muon_momentum": 0.95,
+    "muon_ns_steps": 5,
+    "muon_weight_decay": 0.01,
+    "adam_embed_lr": 0.008,
+    "adam_head_lr": 0.004,
+    "adam_engram_lr": 0.012,
+    "adam_scalar_lr": 0.01,
+    "adam_beta1": 0.8,
+    "adam_beta2": 0.95,
+    "adam_eps": 1e-8,
+    "adam_weight_decay": 0.01,
+    "warmup_frac": 0.05,
+    "warmdown_frac": 0.4,
+    "min_lr_frac": 0.05,
+    "grad_clip": 1.0
+  },
+  "pretrain": {
+    "steps": 400,
+    "micro_batch_size": 8,
+    "seq_len": 1024,
+    "grad_accum_steps": 4,
+    "log_interval": 10,
+    "eval_interval": 100,
+    "val_max_docs": 1024
+  },
+  "nanochat_sft": {
+    "steps": 120,
+    "micro_batch_size": 8,
+    "seq_len": 1024,
+    "grad_accum_steps": 2,
+    "lr_scale": 0.25,
+    "log_interval": 10,
+    "eval_interval": 60,
+    "val_max_docs": 512
+  },
+  "bricken_rlaif": {
+    "steps": 40,
+    "groups_per_rank_per_step": 2,
+    "n_beams": 2,
+    "k_per_beam": 2,
+    "coarse_prompt_frac": 0.5,
+    "max_prompt_tokens": 256,
+    "max_new_tokens": 96,
+    "temperature": 0.9,
+    "top_p": 1.0,
+    "mi_weight": 1.0,
+    "struct_weight": 0.5,
+    "kl_beta": 0.02,
+    "lr_scale": 0.1,
+    "ratio_tol": 0.02,
+    "log_interval": 5
+  },
+  "rollout_eval": {
+    "n_prompts_per_modality": 8,
+    "prompt_len": 256,
+    "max_new_tokens": 128,
+    "temperature": 0.9,
+    "top_p": 0.95,
+    "useful_sparsity_ratio_threshold": 1.15,
+    "save_samples_per_modality": 4
+  }
+}

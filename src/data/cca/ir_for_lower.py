@@ -8,7 +8,320 @@ Designed to lower 1-to-1 with zero rewrites into:
 from __future__ import annotations
 
 from enum import Enum
+import struct
 from typing import NamedTuple
+
+import numpy as np
+
+
+TROPICAL_INF_U64 = 0x3FFF_FFFF_FFFF_FFFF
+VOCAB_INF_U64    = 0xFFFF_FFFF_FFFF_FFFF
+VOCAB_NO_ID      = 0xFFFF_FFFF
+_H1_INIT         = 0x811C9DC5
+_H2_INIT         = 0x243F6A88
+_H1_PRIME        = 0x01000193
+_H2_PRIME        = 0x9E3779B1
+
+
+def float64_to_ordered_u64(val: float) -> int:
+    """Exact 64-bit IEEE-754 binary64 -> order-preserving uint64 bijection (0 truncation).
+
+    For all non-NaN binary64 values a, b: a < b  <=>  float64_to_ordered_u64(a) < float64_to_ordered_u64(b).
+    """
+    u = struct.unpack("<Q", struct.pack("<d", float(val)))[0]
+    if u & 0x8000_0000_0000_0000:
+        return u ^ 0xFFFF_FFFF_FFFF_FFFF
+    return u ^ 0x8000_0000_0000_0000
+
+
+def ordered_u64_to_float64(key: int) -> float:
+    """Exact inverse of `float64_to_ordered_u64`."""
+    u = int(key) & 0xFFFF_FFFF_FFFF_FFFF
+    if u & 0x8000_0000_0000_0000:
+        raw = u ^ 0x8000_0000_0000_0000
+    else:
+        raw = u ^ 0xFFFF_FFFF_FFFF_FFFF
+    return struct.unpack("<d", struct.pack("<Q", raw))[0]
+
+
+def vocab_hash64(word: bytes) -> tuple[int, int, int]:
+    """Compute `(h1_s, h2, key64)` matching `cca_vocab_probe16` bit-for-bit."""
+    h1 = _H1_INIT
+    h2 = _H2_INIT
+    for bv in word:
+        h1 = ((h1 ^ bv) * _H1_PRIME) & 0xFFFF_FFFF
+        h2 = ((h2 ^ bv) * _H2_PRIME) & 0xFFFF_FFFF
+    h1_s = (h1 ^ len(word)) & 0xFFFF_FFFF
+    key64 = (h1_s << 32) | h2
+    return h1_s, h2, key64
+
+
+class VocabTable(NamedTuple):
+    """2-choice Cuckoo / bounded-displacement CCV1 probe table with 0 dropped keys."""
+    method: int
+    vocab_size: int
+    max_len: int
+    table_size: int
+    ht_mask: int
+    max_probe: int
+    dropped_keys: int
+    ht_key: np.ndarray
+    ht_cost: np.ndarray
+    ht_id: np.ndarray
+    scores_f64: np.ndarray
+
+
+def build_cuckoo_vocab_table(
+    ccv1_bytes: bytes,
+    *,
+    method: int | None = None,
+    load_factor_inv: int = 4,
+) -> VocabTable:
+    """Build a 0-drop 2-choice Cuckoo hash table for `cca_vocab_probe16` over any CCV1 (V <= 65536).
+
+    - `method == 1` (`mingram-last`): stores exact integer edge cost `(1 << 32)` (0 floating-point ties).
+    - `method == 2` (`mingram` / `binary64`): stores exact 64-bit IEEE-754 order-preserving key
+      `float64_to_ordered_u64(-score)` (smaller uint64 <=> strictly larger binary64 score, 0 truncation).
+    """
+    raw = bytes(ccv1_bytes)
+    if len(raw) < 9 or raw[:4] != b"CCV1":
+        raise ValueError("invalid CCV1 header")
+    hdr_method = int(raw[4])
+    eff_method = hdr_method if method is None else int(method)
+    if eff_method not in (1, 2):
+        raise ValueError(f"unsupported CCV1 method {eff_method}")
+    v_cnt = struct.unpack_from("<I", raw, 5)[0]
+    if v_cnt < 256 or v_cnt > 65536:
+        raise ValueError(f"CCV1 vocab size {v_cnt} out of [256, 65536]")
+
+    pos = 9
+    entries: list[tuple[int, int, int, int, int]] = []  # (key64, h1_s, h2, cost64, tok_id)
+    scores_f64 = np.zeros(v_cnt, dtype=np.float64)
+    max_len = 1
+    seen_keys: set[int] = set()
+    for tok_id in range(v_cnt):
+        if pos + 12 > len(raw):
+            raise ValueError(f"truncated CCV1 record at {tok_id}")
+        plen, sc = struct.unpack_from("<Id", raw, pos)
+        pos += 12
+        if plen == 0 or plen > 16 or pos + plen > len(raw):
+            raise ValueError(f"invalid CCV1 piece length {plen} at {tok_id}")
+        pw = raw[pos : pos + plen]
+        pos += plen
+        scores_f64[tok_id] = sc
+        if plen > max_len:
+            max_len = plen
+        h1_s, h2, key64 = vocab_hash64(pw)
+        if key64 == 0:
+            raise ValueError(f"reserved zero hash key for token {tok_id}")
+        if key64 in seen_keys:
+            raise ValueError(f"64-bit hash collision at token {tok_id}")
+        seen_keys.add(key64)
+        cost64 = (1 << 32) if eff_method == 1 else float64_to_ordered_u64(-sc)
+        entries.append((key64, h1_s, h2, cost64, tok_id))
+    if pos != len(raw):
+        raise ValueError(f"trailing bytes in CCV1 ({len(raw) - pos} bytes)")
+
+    min_cap = max(512, v_cnt * max(2, int(load_factor_inv)))
+    table_size = 1 << (min_cap - 1).bit_length()
+    max_cap = max(table_size, 1 << 20)
+
+    while True:
+        ht_mask = table_size - 1
+        ht_key = np.zeros(table_size, dtype=np.uint64)
+        ht_cost = np.full(table_size, VOCAB_INF_U64, dtype=np.uint64)
+        ht_id = np.full(table_size, VOCAB_NO_ID, dtype=np.uint32)
+        slot_entry: list[tuple[int, int, int, int, int] | None] = [None] * table_size
+        cuckoo_ok = True
+        max_kicks = max(64, v_cnt)
+
+        for ent in entries:
+            cur = ent
+            placed = False
+            use_alt = False
+            for _ in range(max_kicks):
+                sl = (cur[2] if use_alt else cur[1]) & ht_mask
+                existing = slot_entry[sl]
+                if existing is None:
+                    slot_entry[sl] = cur
+                    placed = True
+                    break
+                # Try the alternate slot before evicting when starting at primary.
+                if not use_alt:
+                    alt = cur[2] & ht_mask
+                    if slot_entry[alt] is None:
+                        slot_entry[alt] = cur
+                        placed = True
+                        break
+                # Evict occupant and push it to its alternate choice.
+                slot_entry[sl] = cur
+                cur = existing
+                use_alt = (sl == (cur[1] & ht_mask))
+            if not placed:
+                cuckoo_ok = False
+                break
+
+        if cuckoo_ok:
+            for sl, item in enumerate(slot_entry):
+                if item is not None:
+                    ht_key[sl] = item[0]
+                    ht_cost[sl] = item[3]
+                    ht_id[sl] = item[4]
+            break
+
+        if table_size < max_cap:
+            table_size <<= 1
+            continue
+
+        # Bounded-displacement linear fallback if table_size reached max_cap: still 0 dropped keys!
+        ht_key.fill(0)
+        ht_cost.fill(VOCAB_INF_U64)
+        ht_id.fill(VOCAB_NO_ID)
+        for key64, h1_s, _h2, cost64, tok_id in entries:
+            sl = h1_s & ht_mask
+            while int(ht_key[sl]) != 0:
+                sl = (sl + 1) & ht_mask
+            ht_key[sl] = key64
+            ht_cost[sl] = cost64
+            ht_id[sl] = tok_id
+        break
+
+    # Verify exact 0-drop invariant using the exact `cca_vocab_probe16` lookup law!
+    max_probe = 1
+    dropped = 0
+    for key64, h1_s, h2, cost64, tok_id in entries:
+        sl0 = h1_s & ht_mask
+        sl1 = h2 & ht_mask
+        if int(ht_key[sl0]) == key64 and int(ht_id[sl0]) == tok_id and int(ht_cost[sl0]) == cost64:
+            continue
+        if int(ht_key[sl1]) == key64 and int(ht_id[sl1]) == tok_id and int(ht_cost[sl1]) == cost64:
+            if max_probe < 2:
+                max_probe = 2
+            continue
+        # Fallback linear chain starting at sl0 + 1
+        found = False
+        pr = 1
+        sl = (sl0 + 1) & ht_mask
+        while pr <= ht_mask:
+            lk = int(ht_key[sl])
+            if lk == key64 and int(ht_id[sl]) == tok_id and int(ht_cost[sl]) == cost64:
+                found = True
+                if pr + 1 > max_probe:
+                    max_probe = pr + 1
+                break
+            if lk == 0:
+                break
+            sl = (sl + 1) & ht_mask
+            pr += 1
+        if not found:
+            dropped += 1
+
+    if dropped != 0:
+        raise RuntimeError(f"build_cuckoo_vocab_table invariant violated: {dropped} dropped keys")
+
+    return VocabTable(
+        method=eff_method,
+        vocab_size=v_cnt,
+        max_len=max_len,
+        table_size=table_size,
+        ht_mask=ht_mask,
+        max_probe=max_probe,
+        dropped_keys=0,
+        ht_key=ht_key,
+        ht_cost=ht_cost,
+        ht_id=ht_id,
+        scores_f64=scores_f64,
+    )
+
+
+def tile_from_vocab_edges(
+    edge_cost: np.ndarray,
+    edge_id: np.ndarray,
+    method: int,
+) -> list[int]:
+    """Exact reference DP over `cca_vocab_probe16` outputs matching CPU `CCAVocab::tile` bit-for-bit.
+
+    - `method == 1` (`mingram-last`): pure exact integer DP minimizing token count with deterministic
+      last/longest-piece tie-breaking (0 floating-point ties!).
+    - `method == 2` (`mingram`): exact binary64 score comparison recovered losslessly from the
+      64-bit IEEE-754 order-preserving `edge_cost` key (`ordered_u64_to_float64`).
+    """
+    n = int(edge_id.shape[0])
+    if n == 0:
+        return []
+    if method == 1:
+        inf_c = n + 1
+        dp_cnt = [inf_c] * (n + 1)
+        choice = [0] * (n + 1)
+        width = [1] * (n + 1)
+        dp_cnt[0] = 0
+        for end in range(1, n + 1):
+            max_k = min(16, end)
+            best_c = inf_c
+            best_id = 0
+            best_k = 1
+            for k in range(1, max_k + 1):
+                start = end - k
+                tid = int(edge_id[start, k - 1])
+                if tid == VOCAB_NO_ID or int(edge_cost[start, k - 1]) == VOCAB_INF_U64:
+                    continue
+                cand_c = dp_cnt[start] + int(int(edge_cost[start, k - 1]) >> 32)
+                if cand_c <= best_c:
+                    best_c = cand_c
+                    best_id = tid
+                    best_k = k
+            dp_cnt[end] = best_c
+            choice[end] = best_id
+            width[end] = best_k
+        out: list[int] = []
+        pos = n
+        while pos > 0:
+            out.append(choice[pos])
+            pos -= width[pos]
+        out.reverse()
+        return out
+
+    if method == 2:
+        inf_c = n + 1
+        neg_inf = float("-inf")
+        dp_cnt = [inf_c] * (n + 1)
+        dp_sc = [neg_inf] * (n + 1)
+        choice = [0] * n
+        width = [1] * n
+        dp_cnt[n] = 0
+        dp_sc[n] = 0.0
+        for i in range(n - 1, -1, -1):
+            max_k = min(16, n - i)
+            best_c = inf_c
+            best_sc = neg_inf
+            best_id = 0
+            best_k = 1
+            for k in range(1, max_k + 1):
+                tid = int(edge_id[i, k - 1])
+                c_u64 = int(edge_cost[i, k - 1])
+                if tid == VOCAB_NO_ID or c_u64 == VOCAB_INF_U64:
+                    continue
+                cand_c = dp_cnt[i + k] + 1
+                if cand_c > best_c:
+                    continue
+                cand_sc = dp_sc[i + k] + (-ordered_u64_to_float64(c_u64))
+                if cand_c < best_c or cand_sc >= best_sc:
+                    best_c = cand_c
+                    best_sc = cand_sc
+                    best_id = tid
+                    best_k = k
+            dp_cnt[i] = best_c
+            dp_sc[i] = best_sc
+            choice[i] = best_id
+            width[i] = best_k
+        out = []
+        pos = 0
+        while pos < n:
+            out.append(choice[pos])
+            pos += width[pos]
+        return out
+
+    raise ValueError(f"unsupported CCV1 method {method}")
 
 
 class Scalar(Enum):
@@ -529,8 +842,14 @@ def _k_tropical_matmul16() -> Kernel:
 
 
 def _k_vocab_probe16() -> Kernel:
-    """Parallel CCV1 dictionary edge probe: 1 thread/byte computes packed tropical edge
-    costs edge_cost[i*16 + k-1] and token IDs edge_id[i*16 + k-1] for k in 1..16."""
+    """Parallel CCV1 dictionary edge probe with 0-drop 2-choice Cuckoo + unbounded fallback probing.
+
+    1 thread/byte computes exact 64-bit `edge_cost[i*16 + k-1]` (exact integer `(1 << 32)` for
+    `method=1` mingram-last or exact 64-bit IEEE-754 order-preserving `u64` key for `method=2`
+    binary64 scores — zero f32/u32 truncation) and `edge_id[i*16 + k-1]` for `k in 1..16`.
+    Probes both cuckoo slots `(h1_s & ht_mask)` and `(h2 & ht_mask)` in O(1), then follows any
+    open-addressed displacement chain until hit, empty slot `0`, or `ht_mask` (0 dropped keys).
+    """
     R, W = Access.READ, Access.WRITE
     b = Builder("cca_vocab_probe16", [
         ("src", Scalar.I8, R),
@@ -543,10 +862,12 @@ def _k_vocab_probe16() -> Kernel:
     ])
     tid = b.tid()
     c0, c1, c2, c4, c16 = (b.const(Scalar.I32, x) for x in (0, 1, 2, 4, 16))
+    c0_64 = b.const(Scalar.I64, 0)
     c32_64 = b.const(Scalar.I64, 32)
-    inf64 = b.const(Scalar.I64, 0x3FFF_FFFF_FFFF_FFFF)
-    p1, p2 = b.const(Scalar.I32, 0x01000193), b.const(Scalar.I32, 0x9E3779B1)
-    h1_0, h2_0 = b.const(Scalar.I32, 0x811C9DC5), b.const(Scalar.I32, 0x243F6A88)
+    inf64 = b.const(Scalar.I64, VOCAB_INF_U64)
+    no_id = b.const(Scalar.I32, VOCAB_NO_ID)
+    p1, p2 = b.const(Scalar.I32, _H1_PRIME), b.const(Scalar.I32, _H2_PRIME)
+    h1_0, h2_0 = b.const(Scalar.I32, _H1_INIT), b.const(Scalar.I32, _H2_INIT)
     n = b.load(6, c0)
 
     def body():
@@ -568,21 +889,54 @@ def _k_vocab_probe16() -> Kernel:
             key64 = b.emit(Op.OR, Scalar.I64,
                            b.emit(Op.SHL, Scalar.I64, b.emit(Op.ZEXT, Scalar.I64, h1_s), c32_64),
                            b.emit(Op.ZEXT, Scalar.I64, h2_n))
+
+            # O(1) 2-choice Cuckoo probe at slot0 = h1_s & ht_mask and slot1 = h2_n & ht_mask.
             slot0 = b.emit(Op.AND, Scalar.I32, h1_s, ht_mask)
+            slot1 = b.emit(Op.AND, Scalar.I32, h2_n, ht_mask)
+            k0 = b.load(1, slot0)
+            k1 = b.load(1, slot1)
+            hit0 = b.emit(Op.AND, Scalar.I1, valid, b.emit(Op.ICMP_EQ, Scalar.I1, k0, key64))
+            hit1 = b.emit(Op.AND, Scalar.I1, valid, b.emit(Op.ICMP_EQ, Scalar.I1, k1, key64))
+            c_after1 = b.emit(Op.SELECT, Scalar.I64, hit1, b.load(2, slot1), inf64)
+            i_after1 = b.emit(Op.SELECT, Scalar.I32, hit1, b.load(3, slot1), no_id)
+            c_init = b.emit(Op.SELECT, Scalar.I64, hit0, b.load(2, slot0), c_after1)
+            i_init = b.emit(Op.SELECT, Scalar.I32, hit0, b.load(3, slot0), i_after1)
+
+            # Fallback linear displacement walk ONLY if valid, not found in Cuckoo, and slot0 != 0.
+            found_cuckoo = b.emit(Op.OR, Scalar.I1, hit0, hit1)
+            not_found = b.emit(Op.ICMP_EQ, Scalar.I1, b.emit(Op.ZEXT, Scalar.I32, found_cuckoo), c0)
+            k0_nz = b.emit(Op.ICMP_NE, Scalar.I1, k0, c0_64)
+            need_walk = b.emit(Op.AND, Scalar.I1, b.emit(Op.AND, Scalar.I1, valid, not_found), k0_nz)
+            active0 = b.emit(Op.ZEXT, Scalar.I32, need_walk)
+            sl_start = b.emit(Op.AND, Scalar.I32, b.emit(Op.ADD, Scalar.I32, slot0, c1), ht_mask)
 
             def p_step(pst):
-                pr, sl, bc, bi = pst
-                hit = b.emit(Op.AND, Scalar.I1, valid, b.emit(Op.ICMP_EQ, Scalar.I1, b.load(1, sl), key64))
+                pr, sl, _act, bc, bi = pst
+                lk = b.load(1, sl)
+                is_hit = b.emit(Op.ICMP_EQ, Scalar.I1, lk, key64)
+                is_empty = b.emit(Op.ICMP_EQ, Scalar.I1, lk, c0_64)
+                stop = b.emit(Op.OR, Scalar.I1, is_hit, is_empty)
                 return (
                     b.emit(Op.ADD, Scalar.I32, pr, c1),
                     b.emit(Op.AND, Scalar.I32, b.emit(Op.ADD, Scalar.I32, sl, c1), ht_mask),
-                    b.emit(Op.SELECT, Scalar.I64, hit, b.load(2, sl), bc),
-                    b.emit(Op.SELECT, Scalar.I32, hit, b.load(3, sl), bi),
+                    b.emit(Op.SELECT, Scalar.I32, stop, c0, c1),
+                    b.emit(Op.SELECT, Scalar.I64, is_hit, b.load(2, sl), bc),
+                    b.emit(Op.SELECT, Scalar.I32, is_hit, b.load(3, sl), bi),
                 )
 
-            _, _, best_c, best_id = b.while_loop(
-                ((Scalar.I32, c0), (Scalar.I32, slot0), (Scalar.I64, inf64), (Scalar.I32, c0)),
-                lambda pst: b.emit(Op.ICMP_ULT, Scalar.I1, pst[0], c4),
+            _, _, _, best_c, best_id = b.while_loop(
+                (
+                    (Scalar.I32, c1),
+                    (Scalar.I32, sl_start),
+                    (Scalar.I32, active0),
+                    (Scalar.I64, c_init),
+                    (Scalar.I32, i_init),
+                ),
+                lambda pst: b.emit(
+                    Op.AND, Scalar.I1,
+                    b.emit(Op.ICMP_NE, Scalar.I1, pst[2], c0),
+                    b.emit(Op.ICMP_ULE, Scalar.I1, pst[0], ht_mask),
+                ),
                 p_step,
             )
             o_idx = b.emit(Op.ADD, Scalar.I32, out_base, k_idx)
