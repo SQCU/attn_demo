@@ -50,6 +50,7 @@ let properties = rawProperties(source)
 let tags = try NSRegularExpression(pattern:#"<(?:br /|/?span(?: [^<>]*)?|/?a(?: [^<>]*)?|img [^<>]*)>"#)
 let img = try NSRegularExpression(pattern:#"<img [^<>]*?\bsrc="([^"]+)""#)
 let color = try NSRegularExpression(pattern: ##"<span style="color: ([^"]+)">"##)
+let label = try NSRegularExpression(pattern: ##"<span style="color: ([^"]+)">([A-Za-z][A-Za-z0-9_ ]{0,31}):"##)
 let asciiWords = try NSRegularExpression(pattern:"[A-Za-z0-9]+")
 func matches(_ pattern: NSRegularExpression, _ s: String) -> [NSTextCheckingResult] {
     pattern.matches(in:s, range:NSRange(s.startIndex...,in:s))
@@ -98,11 +99,14 @@ func refer(_ uri:String,_ kind:Int) {
     for prefix in ["http://www.mspaintadventures.com/", "http://mspaintadventures.com/", "assets://","/"] {
         if path.hasPrefix(prefix) { path.removeFirst(prefix.count); break }
     }
+    // resources.js first resolves MSPA URLs and then strips /Sfiles.
+    path = path.replacingOccurrences(of:"/Sfiles/",with:"/")
     if path.contains("..") || path.hasPrefix("/") || path.contains("://") { fatalError("Unexpected asset reference") }
     paths[path,default:[0,0,0]][kind] += 1
 }
 var tagCounts=[String:Int](), templates=Set<String>(), colors=[String:Int]()
 var markupWords=0, mixed=0
+var cues = [String:[String:Int]](), late = [String:[String:Int]]()
 for id in pages {
     guard let page=story[id],let raw=properties[id],page["pageId"] as? String == id else {
         fatalError("Missing page \(id)")
@@ -127,11 +131,57 @@ for id in pages {
             let name=String(tag.dropFirst().prefix(while:{$0 != " " && $0 != ">"}))
             tagCounts[name,default:0] += 1
         }
+        for m in matches(label,s) {
+            let c=String(s[Range(m.range(at:1),in:s)!])
+            let l=String(s[Range(m.range(at:2),in:s)!])
+            if (Int(id) ?? 10031) < 8400 { cues[c,default:[:]][l,default:0] += 1 }
+            else { late[c,default:[:]][l,default:0] += 1 }
+        }
         for m in matches(color,s) { colors[String(s[Range(m.range(at:1),in:s)!]),default:0] += 1 }
     }
 }
 // The Collection indexes Damara's optional /decode dialogue separately.
 for (i,s) in (mspa["damara"] as! [String]).enumerated() { append("damara","decode\(i)","content",s) }
+// Enumerate every file in hs2, including the game scripts and the HQ versions.
+// Keep assets referenced from outside that tree, e.g. inline images in scraps2.
+let tree = root.appendingPathComponent("storyfiles/hs2")
+let keys:Set<URLResourceKey>=[.isRegularFileKey,.isSymbolicLinkKey]
+for case let file as URL in files.enumerator(at:tree,includingPropertiesForKeys:Array(keys),options:[.skipsHiddenFiles])! {
+    let props = try file.resourceValues(forKeys:keys)
+    if props.isRegularFile == true && props.isSymbolicLink != true {
+        let relative = "storyfiles/hs2/"+file.path.dropFirst(tree.path.count+1)
+        if paths[relative] == nil { paths[relative]=[0,0,0] }
+    }
+}
+let scripts=paths.keys.sorted().filter { p in
+    let file=URL(fileURLWithPath:p)
+    return ["xml","html","js","txt"].contains(file.pathExtension.lowercased()) ||
+        ["text","text2"].contains(file.lastPathComponent)
+}
+for key in scripts {
+    let raw = try Data(contentsOf:root.appendingPathComponent(key))
+    if let text=String(data:raw,encoding:.utf8) { append("game",key,"file",text) }
+    else { print("Non UTF-8, counted as bytes in assets",key) }
+}
+func mode(_ histogram:[String:Int]) -> String {
+    histogram.keys.sorted().max { histogram[$0]! < histogram[$1]! } ?? ""
+}
+var marginal=[String:Int]()
+for histogram in cues.values {
+    for (key,n) in histogram { marginal[key,default:0] += n }
+}
+let mostFrequent=mode(marginal)
+var nLate=0, correct=0, unconditional=0, known=0
+for (c,histogram) in late {
+    let n=histogram.values.reduce(0,+)
+    nLate += n
+    if cues[c] != nil { known += n }
+    let prediction=cues[c].map(mode) ?? mostFrequent
+    correct += histogram[prediction] ?? 0
+    unconditional += histogram[mostFrequent] ?? 0
+}
+try write("cue.tsv","before_8400\tlater\tlater_known_color\tcorrect_global\tcorrect_per_color\n" +
+    "\(marginal.values.reduce(0,+))\t\(nLate)\t\(known)\t\(unconditional)\t\(correct)\n")
 var points="view\tcodepoint\tname\tcount\tpages\n"
 var summary="view\tfields\tbytes\tscalars\tgraphemes\tnon_ascii\tpages_non_ascii\tother_controls\tfields_changed_by_nfc\n"
 for k in texts.keys.sorted() {
