@@ -11,6 +11,8 @@ pub struct Stats {
     pub splits:usize, pub joins:usize, pub loops:usize, pub exits:usize,
     pub external:usize, pub unknown:usize, pub suffixes:usize, pub catch:usize,
     pub bytes:usize, pub copied:usize,
+    pub outside:Vec<(usize,usize,i64,usize,u8)>,
+    pub exact:usize, pub bodies:usize,
 }
 
 enum Flow {
@@ -31,6 +33,7 @@ type Slice<'a>=(&'static Role,&'a [u8]);
 fn emit(code:&[u8], ops:&[Inst], nested:&[Slice<'_>], exceptions:&[avm2::types::Exception],
         p:&mut Product,parent:u32,s:&mut Stats) {
     s.ops+=ops.len();
+    let first=p.spans.0.len();
     // Each block starts at a declared entry or a control boundary. The
     // offsets in this observation are local byte offsets, never pointers.
     let mut labels:BTreeMap<usize,usize>=BTreeMap::new();
@@ -109,7 +112,10 @@ fn emit(code:&[u8], ops:&[Inst], nested:&[Slice<'_>], exceptions:&[avm2::types::
                         scheduled[next]=true;
                         queue.push_back(next);
                     } else {s.joins+=1;}
-                } else {s.external+=1;}
+                } else {
+                    s.external+=1;
+                    s.outside.push((ops[stop-1].start,end,target,code.len(),code[ops[stop-1].start]));
+                }
             }
         }
     }
@@ -119,6 +125,47 @@ fn emit(code:&[u8], ops:&[Inst], nested:&[Slice<'_>], exceptions:&[avm2::types::
         s.suffixes+=1;
         s.copied+=code.len()-end;
     }
+    s.bodies+=1;
+    if reassembled(p,parent,first,code) {s.exact+=1;}
+}
+
+// Invert the block permutation. Each nested body already has its own
+// independent comparison. At the outer level its original range is
+// accounted for at the declaration, and its bytes belong to that child.
+fn reassembled(p:&Product,parent:u32,first:usize,src:&[u8])->bool {
+    let mut chunks=vec![];
+    let mut block=0;
+    let mut write=0;
+    let mut limit=0;
+    let start=p.spans.0[first-1].0;
+    let mut lo=start;
+    for (idx,&(hi,owner,kind)) in p.spans.0.iter().enumerate().skip(first) {
+        let data=&p.bytes[lo..hi];
+        lo=hi;
+        let word=|i|u32::from_le_bytes(data[i..i+4].try_into().unwrap()) as usize;
+        if owner==parent && &kind==b"BLOC" {
+            if write!=limit {return false;}
+            block=idx as u32;
+            write=word(0);limit=write+word(4);
+            chunks.push((write,limit));
+        } else if owner==parent && &kind==b"TAIL" {
+            if !src.ends_with(data) {return false;}
+            chunks.push((src.len()-data.len(),src.len()));
+        } else if owner==block && &kind==b"CODE" {
+            if src.get(write..write+data.len())!=Some(data) {return false;}
+            write+=data.len();
+        } else if owner==block && matches!(&kind,b"FUNC"|b"FUN2"|b"TRY "|b"WITH"|b"CTCH"|b"FINL") {
+            if word(0)!=write {return false;}
+            write+=word(4);
+        }
+    }
+    chunks.sort_unstable();
+    let mut next=0;
+    for (a,b) in chunks {
+        if a!=next {return false;}
+        next=b;
+    }
+    write==limit && next==src.len()
 }
 
 pub fn action(code:&[u8],p:&mut Product,parent:u32,s:&mut Stats) {
