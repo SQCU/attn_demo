@@ -173,7 +173,15 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     size_t base=0;
     for (size_t i=0;i<pkts.size();++i) {
       const auto [lo,hi,parent,tag]=pkts[i];
-      if (!parts.empty() && (hi-next>max_packet_group || parts.size()==65534)) {
+      // A typed observation may move a release cut to the next root.
+      // Its explicit parent edges must survive arbitrary group sizing.
+      size_t end=i+1;
+      if (typed && parent==UINT32_MAX) {
+        while (end<pkts.size() && std::get<2>(pkts[end])!=UINT32_MAX) ++end;
+        if (end-i>65534) throw std::runtime_error("oversized indivisible source tree "+src.path);
+      }
+      if (!parts.empty() && (!typed || parent==UINT32_MAX) &&
+          (std::get<1>(pkts[end-1])-next>max_packet_group || end-base>65534)) {
         write_release(lo);
         base=i;
       }
