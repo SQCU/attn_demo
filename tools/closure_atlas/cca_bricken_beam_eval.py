@@ -114,8 +114,19 @@ def main() -> None:
 
         print(f"\n[{fmt}] {info['name']} ({iid} | raw={info['raw_bytes']:,} B | full CCA1={info['wire_bytes']:,} B)")
         ref_img = None
+        ref_pcm = None
         if fmt == "jpeg":
             ref_img = np.asarray(Image.open(io.BytesIO(ns.read(f"/items/{iid}/raw").data)).convert("RGB"))
+        elif fmt == "mp3":
+            import _cca_media
+            mc = info.get("mp3_closure")
+            if mc:
+                print(f"  ISO/IEC 11172-3 closure graph: {mc['frames']} frames, "
+                      f"{mc['reservoir_edges']} cross-frame bit-reservoir edges, "
+                      f"{mc['scfsi_edges']} scfsi inheritance edges, "
+                      f"{mc['transient_granules']} short-block transient granules")
+            pcm_b, _, _ = _cca_media.decode_audio_f32(ns.read(f"/items/{iid}/raw").data, "mp3")
+            ref_pcm = np.frombuffer(pcm_b, dtype=np.float32)
 
         for b in info["beams"]:
             bname = b["name"]
@@ -130,13 +141,32 @@ def main() -> None:
             if fmt == "jpeg" and ref_img is not None:
                 dec = np.asarray(Image.open(io.BytesIO(p_resp.data)).convert("RGB"))
                 extra += f" | PSNR={psnr_u8(dec, ref_img):.2f} dB"
+            elif fmt == "mp3" and ref_pcm is not None:
+                import math, _cca_media
+                dec_b, _, _ = _cca_media.decode_audio_f32(p_resp.data, "mp3")
+                dec_pcm = np.frombuffer(dec_b, dtype=np.float32)
+                # Align decoded PCM length (skip encoder/repack priming offset if any)
+                m_len = min(len(ref_pcm), len(dec_pcm))
+                # Find small priming shift minimizing MSE (MP3 Xing encoder delay is 576 samples/ch)
+                best_snr = -999.0
+                for lag in (0, -1152, 1152, -2304, 2304):
+                    if lag >= 0:
+                        a, b_arr = ref_pcm[lag:m_len], dec_pcm[:m_len - lag]
+                    else:
+                        a, b_arr = ref_pcm[:m_len + lag], dec_pcm[-lag:m_len]
+                    if len(a) < 4096: continue
+                    sig = float(np.mean(a.astype(np.float64) ** 2))
+                    err = float(np.mean((a.astype(np.float64) - b_arr.astype(np.float64)) ** 2))
+                    snr = float("inf") if err == 0.0 else (10.0 * math.log10(sig / err) if sig > 0 else 0.0)
+                    if snr > best_snr: best_snr = snr
+                extra += f" | SNR={best_snr:.2f} dB"
             elif fmt == "haar":
                 it = ns._items[iid]
                 dec = np.asarray(Image.open(io.BytesIO(p_resp.data)).convert("RGB"))
                 y0, x0, y1, x1 = it.haar_roi
                 roi_err = int(np.max(np.abs(dec[y0:y1, x0:x1].astype(np.int64) - it.haar_img[y0:y1, x0:x1].astype(np.int64))))
                 extra += f" | ROI_err={roi_err}"
-            print(f"  {b['label']:<34} wire={b['wire_bytes']:>10,} B ({b['pct_cca1']:>6.2f}%)  pruned=0 B  {extra}")
+            print(f"  {b['label']:<48} wire={b['wire_bytes']:>10,} B ({b['pct_cca1']:>6.2f}%)  pruned=0 B  {extra}")
             total_beams += 1
 
         bw = _verify_blackwell_for_item(ns, iid)

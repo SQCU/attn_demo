@@ -457,6 +457,63 @@ std::vector<uint8_t> transcode_video_mp4_ram(
 }
 
 std::vector<uint8_t> transcode_audio_mp3_ram(const uint8_t* ptr, size_t len, const std::string& in_fmt) {
+  auto [audio_f32, out_sr, out_ch] = [&]() {
+    InputCtx in(ptr, len, in_fmt);
+    int aidx = av_find_best_stream(in.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+    if (aidx < 0) throw std::runtime_error("no audio stream in input octets");
+    AVStream* ias = in.fmt->streams[aidx];
+    const AVCodec* adec_c = avcodec_find_decoder(ias->codecpar->codec_id);
+    AVCodecContext* adec = avcodec_alloc_context3(adec_c);
+    avcodec_parameters_to_context(adec, ias->codecpar);
+    adec->err_recognition = AV_EF_IGNORE_ERR;
+    if (avcodec_open2(adec, adec_c, nullptr) < 0) throw std::runtime_error("open audio decoder failed");
+
+    std::vector<float> pcm;
+    int sr = 48000, ch = 2;
+    SwrContext* swr = nullptr;
+    AVPacket* pkt = av_packet_alloc();
+    AVFrame* fr = av_frame_alloc();
+
+    auto pull = [&]() {
+      while (avcodec_receive_frame(adec, fr) == 0) {
+        if (!swr) {
+          sr = fr->sample_rate > 0 ? fr->sample_rate : 48000;
+          ch = fr->ch_layout.nb_channels > 0 ? fr->ch_layout.nb_channels : 2;
+          AVChannelLayout out_lay{};
+          av_channel_layout_default(&out_lay, ch);
+          swr_alloc_set_opts2(&swr, &out_lay, AV_SAMPLE_FMT_FLT, sr,
+                              &fr->ch_layout, AVSampleFormat(fr->format), sr, 0, nullptr);
+          swr_init(swr);
+          av_channel_layout_uninit(&out_lay);
+        }
+        const size_t base = pcm.size();
+        pcm.resize(base + size_t(fr->nb_samples) * size_t(ch));
+        uint8_t* dst_p[1] = {reinterpret_cast<uint8_t*>(pcm.data() + base)};
+        int got = swr_convert(swr, dst_p, fr->nb_samples,
+                              const_cast<const uint8_t**>(fr->extended_data), fr->nb_samples);
+        pcm.resize(base + size_t(std::max(0, got)) * size_t(ch));
+        av_frame_unref(fr);
+      }
+    };
+
+    while (av_read_frame(in.fmt, pkt) >= 0) {
+      if (pkt->stream_index == aidx && avcodec_send_packet(adec, pkt) >= 0) pull();
+      av_packet_unref(pkt);
+    }
+    avcodec_send_packet(adec, nullptr); pull();
+    av_frame_free(&fr);
+    av_packet_free(&pkt);
+    if (swr) swr_free(&swr);
+    avcodec_free_context(&adec);
+    if (pcm.empty()) throw std::runtime_error("no decodable audio samples in beam");
+    return std::tuple<std::vector<float>, int, int>{std::move(pcm), sr, ch};
+  }();
+  return encode_media_ram(nullptr, 0, 0, 0, audio_f32.data(),
+                          audio_f32.size() / size_t(out_ch), out_sr, out_ch, 1, "mp3");
+}
+
+std::tuple<std::vector<uint8_t>, int, int> decode_audio_f32_ram(
+    const uint8_t* ptr, size_t len, const std::string& in_fmt) {
   InputCtx in(ptr, len, in_fmt);
   int aidx = av_find_best_stream(in.fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
   if (aidx < 0) throw std::runtime_error("no audio stream in input octets");
@@ -467,34 +524,32 @@ std::vector<uint8_t> transcode_audio_mp3_ram(const uint8_t* ptr, size_t len, con
   adec->err_recognition = AV_EF_IGNORE_ERR;
   if (avcodec_open2(adec, adec_c, nullptr) < 0) throw std::runtime_error("open audio decoder failed");
 
-  std::vector<float> audio_f32;
-  int out_sr = 48000, out_ch = 2;
+  std::vector<float> pcm;
+  int sr = 48000, ch = 2;
   SwrContext* swr = nullptr;
   AVPacket* pkt = av_packet_alloc();
   AVFrame* fr = av_frame_alloc();
-
   auto pull = [&]() {
     while (avcodec_receive_frame(adec, fr) == 0) {
       if (!swr) {
-        out_sr = fr->sample_rate > 0 ? fr->sample_rate : 48000;
-        out_ch = fr->ch_layout.nb_channels > 0 ? fr->ch_layout.nb_channels : 2;
+        sr = fr->sample_rate > 0 ? fr->sample_rate : 48000;
+        ch = fr->ch_layout.nb_channels > 0 ? fr->ch_layout.nb_channels : 2;
         AVChannelLayout out_lay{};
-        av_channel_layout_default(&out_lay, out_ch);
-        swr_alloc_set_opts2(&swr, &out_lay, AV_SAMPLE_FMT_FLT, out_sr,
-                            &fr->ch_layout, AVSampleFormat(fr->format), out_sr, 0, nullptr);
+        av_channel_layout_default(&out_lay, ch);
+        swr_alloc_set_opts2(&swr, &out_lay, AV_SAMPLE_FMT_FLT, sr,
+                            &fr->ch_layout, AVSampleFormat(fr->format), sr, 0, nullptr);
         swr_init(swr);
         av_channel_layout_uninit(&out_lay);
       }
-      const size_t base = audio_f32.size();
-      audio_f32.resize(base + size_t(fr->nb_samples) * size_t(out_ch));
-      uint8_t* dst_p[1] = {reinterpret_cast<uint8_t*>(audio_f32.data() + base)};
+      const size_t base = pcm.size();
+      pcm.resize(base + size_t(fr->nb_samples) * size_t(ch));
+      uint8_t* dst_p[1] = {reinterpret_cast<uint8_t*>(pcm.data() + base)};
       int got = swr_convert(swr, dst_p, fr->nb_samples,
                             const_cast<const uint8_t**>(fr->extended_data), fr->nb_samples);
-      audio_f32.resize(base + size_t(std::max(0, got)) * size_t(out_ch));
+      pcm.resize(base + size_t(std::max(0, got)) * size_t(ch));
       av_frame_unref(fr);
     }
   };
-
   while (av_read_frame(in.fmt, pkt) >= 0) {
     if (pkt->stream_index == aidx && avcodec_send_packet(adec, pkt) >= 0) pull();
     av_packet_unref(pkt);
@@ -504,10 +559,9 @@ std::vector<uint8_t> transcode_audio_mp3_ram(const uint8_t* ptr, size_t len, con
   av_packet_free(&pkt);
   if (swr) swr_free(&swr);
   avcodec_free_context(&adec);
-
-  if (audio_f32.empty()) throw std::runtime_error("no decodable audio samples in beam");
-  return encode_media_ram(nullptr, 0, 0, 0, audio_f32.data(),
-                          audio_f32.size() / size_t(out_ch), out_sr, out_ch, 1, "mp3");
+  std::vector<uint8_t> raw(pcm.size() * sizeof(float));
+  if (!raw.empty()) std::memcpy(raw.data(), pcm.data(), raw.size());
+  return {std::move(raw), sr, ch};
 }
 
 std::vector<uint8_t> remux_audio_m4a_ram(const uint8_t* ptr, size_t len) {
@@ -586,6 +640,16 @@ PYBIND11_MODULE(_cca_media, m) {
       out = transcode_audio_mp3_ram(static_cast<const uint8_t*>(b.ptr), size_t(b.size * b.itemsize), in_fmt);
     }
     return to_bytes(out);
+  }, py::arg("data"), py::arg("in_fmt") = "");
+
+  m.def("decode_audio_f32", [](py::buffer data, const std::string& in_fmt) {
+    auto b = data.request();
+    std::tuple<std::vector<uint8_t>, int, int> out;
+    {
+      Unlock unlock;
+      out = decode_audio_f32_ram(static_cast<const uint8_t*>(b.ptr), size_t(b.size * b.itemsize), in_fmt);
+    }
+    return py::make_tuple(to_bytes(std::get<0>(out)), std::get<1>(out), std::get<2>(out));
   }, py::arg("data"), py::arg("in_fmt") = "");
 
   m.def("remux_audio_m4a", [](py::buffer data) {

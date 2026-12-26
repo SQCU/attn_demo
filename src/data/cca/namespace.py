@@ -27,6 +27,14 @@ import numpy as np
 from PIL import Image
 
 from src.data.cca.loader import DataCatalog, OctetRecord
+from src.data.cca.mp3_closure import (
+    MP3ClosureDoc,
+    TAG_FRMH,
+    TAG_M3HD,
+    decode_band_tag,
+    encode_mp3_closure,
+    repack_mp3_from_beam_wire,
+)
 from src.data.cca.stripper import ROOT_PARENT, ByteSpan, strip_auto, tag4
 from src.data.header import (
     beam,
@@ -242,24 +250,8 @@ def _auto_beams(fmt: str, spans: list[ByteSpan]) -> list[BeamSpec]:
             return beams
 
         case "mp3":
-            t_id3, t_xing, t_xdat, t_h, t_d = tag4(b"ID32"), tag4(b"XING"), tag4(b"XDAT"), tag4(b"MP3H"), tag4(b"MP3D")
-            fhdrs = [i for i, sp in enumerate(spans) if sp.tag == t_h]
-            fmap = {h: [h] + [j for j, sp in enumerate(spans) if sp.parent == h and sp.tag == t_d] for h in fhdrs}
-            m_meta = tuple(1 if sp.tag in (t_id3, t_xing, t_xdat) else 0 for sp in spans)
-            def win(lo: int, hi: int) -> tuple[int, ...]:
-                keep = {j for h in fhdrs[lo:hi] for j in fmap[h]}
-                return tuple(1 if (m_meta[i] or i in keep) else 0 for i in range(n))
-            nf = len(fhdrs)
-            beams = [BeamSpec("meta_only", "metadata-only (ID3+Xing)", "meta", m_meta)]
-            if nf >= 4:
-                beams.extend([
-                    BeamSpec("window_25_50", "time-window ROI [25%, 50%]", "audio", win(nf // 4, nf // 2)),
-                    BeamSpec("first_12", "first 12.5% frames", "audio", win(0, max(1, nf // 8))),
-                    BeamSpec("first_25", "first 25% frames", "audio", win(0, max(1, nf // 4))),
-                    BeamSpec("first_50", "first 50% frames", "audio", win(0, max(1, nf // 2))),
-                ])
-            beams.append(BeamSpec("full", "full lossless MP3", "audio", full))
-            return beams
+            # Closure-causal MP3 beams are constructed from MP3ClosureDoc in _MountedItem.ensure_loaded.
+            return [BeamSpec("full", "full lossless MP3", "audio", full)]
 
         case "text":
             h_tags = {tag4(f"H{k}  ".encode()) for k in range(1, 7)}
@@ -319,6 +311,7 @@ class _MountedItem:
         self.haar_forest = None
         self.haar_roi: tuple[int, int, int, int] = (0, 0, 0, 0)
         self.haar_roi_sites: list[list[int]] = []
+        self.mp3_doc: MP3ClosureDoc | None = None
 
     @property
     def raw(self) -> bytes:
@@ -333,6 +326,51 @@ class _MountedItem:
         data = self.raw
         fmt, spans = strip_auto(data)
         self.fmt = self._fmt_override or fmt
+
+        if self.fmt == "mp3":
+            doc = encode_mp3_closure(data)
+            if doc is not None:
+                self.mp3_doc = doc
+                self.full_wire = doc.wire
+                self.full_forest = detokenize(doc.wire)
+                self.stage_bytes = stage_payload_bytes(self.full_forest)
+                # Build data- & compression-conditioned closure beams (zero blind temporal slicing!):
+                # Compute median granule p23_bits directly from the encoder's own bit allocation.
+                p23_vals = sorted(m[4] for m in doc.stage_meta if m[3] == 0 and m[4] > 0)
+                med_p23 = p23_vals[len(p23_vals) // 2] if p23_vals else 512
+
+                def mk_mask(pred) -> tuple[int, ...]:
+                    out = []
+                    for tag, meta in zip(doc.stage_tags, doc.stage_meta):
+                        if tag in (TAG_M3HD, TAG_FRMH):
+                            out.append(1)
+                        else:
+                            dec = decode_band_tag(tag)
+                            out.append(1 if (dec is not None and pred(dec[0], dec[1], dec[2], meta[4])) else 0)
+                    return tuple(out)
+
+                n_st = len(doc.stage_tags)
+                # Pure structural DAG beams:
+                #   mid_low         <- mid_core <- mid_full    <- full
+                #   mid_low         <- mid_core <- stereo_core <- full
+                #   mid_low         <- psycho_adaptive         <- full
+                self.beams = {b.name: b for b in (
+                    BeamSpec("mid_low",         "Mid low-freq spectral base (Side+mid/hi ZTC=0)",       "audio",
+                             mk_mask(lambda band, ch, tr, p23: ch == 0 and band <= 1)),
+                    BeamSpec("mid_core",        "Mid low+mid spectral core (Side+hi ZTC=0)",            "audio",
+                             mk_mask(lambda band, ch, tr, p23: ch == 0 and band <= 2)),
+                    BeamSpec("mid_full",        "Mid full-bandwidth (Joint-Stereo Side ZTC=0)",         "audio",
+                             mk_mask(lambda band, ch, tr, p23: ch == 0)),
+                    BeamSpec("stereo_core",     "Stereo Mid+Side low+mid (high-freq/count1 ZTC=0)",     "audio",
+                             mk_mask(lambda band, ch, tr, p23: band <= 2)),
+                    BeamSpec("psycho_adaptive", "Psychoacoustic transient+energy adaptive beam",        "audio",
+                             mk_mask(lambda band, ch, tr, p23: (ch == 0 and band <= 1) or tr or (p23 >= med_p23))),
+                    BeamSpec("full",            "Full lossless ISO Layer III closure MP3",              "audio",
+                             tuple([1] * n_st)),
+                )}
+                self.spans = []
+                return
+
         self.spans = spans
         self.full_wire = tokenize_spans(data, spans)
         self.full_forest = detokenize(self.full_wire)
@@ -386,23 +424,33 @@ class _MountedItem:
                 "width": w, "height": h, "roi": list(self.haar_roi), "beams": beams_meta,
             }
         beams_meta = []
+        n_total_stages = len(self.mp3_doc.stage_tags) if self.mp3_doc is not None else len(self.spans)
         for b in self.beams.values():
             closed = list(close_ancestors(self.full_forest, list(b.mask)))
             wb = beam(self.full_forest, list(b.mask), drop_pruned=True, ext_shift_r=64)
             nk = sum(closed)
-            kr = sum(self.spans[i].hi - self.spans[i].lo for i, c in enumerate(closed) if c)
+            kr = (sum(self.spans[i].hi - self.spans[i].lo for i, c in enumerate(closed) if c)
+                  if self.spans else len(detokenize(wb).restore_bytes(0)))
             beams_meta.append({
                 "name": b.name, "label": b.label, "kind": b.kind,
-                "kept_spans": nk, "total_spans": len(self.spans),
+                "kept_spans": nk, "total_spans": n_total_stages,
                 "wire_bytes": len(wb), "kept_raw": kr,
                 "pct_cca1": round(100.0 * len(wb) / len(self.full_wire), 2),
                 "pruned_bytes": 0,
             })
-        return {
+        info = {
             "item_id": self.rec.item_id, "source": self.rec.source, "name": self.rec.name,
             "uri": self.rec.uri, "format": self.fmt, "raw_bytes": len(self.raw),
-            "wire_bytes": len(self.full_wire), "num_spans": len(self.spans), "beams": beams_meta,
+            "wire_bytes": len(self.full_wire), "num_spans": n_total_stages, "beams": beams_meta,
         }
+        if self.mp3_doc is not None:
+            info["mp3_closure"] = {
+                "frames": self.mp3_doc.num_frames,
+                "reservoir_edges": self.mp3_doc.reservoir_edges,
+                "scfsi_edges": self.mp3_doc.scfsi_edges,
+                "transient_granules": self.mp3_doc.transient_granules,
+            }
+        return info
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +544,8 @@ class BeamNamespace:
             case "jpeg":
                 return OctetResponse(restored, "image/jpeg")
             case "mp3":
+                if item.mp3_doc is not None:
+                    return OctetResponse(repack_mp3_from_beam_wire(wire_b), "audio/mpeg")
                 return OctetResponse(restored, "audio/mpeg")
             case "text":
                 return OctetResponse(restored, "text/markdown; charset=utf-8")
