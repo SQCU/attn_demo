@@ -301,13 +301,9 @@ std::vector<uint8_t> encode_media_ram(
     ast->time_base = aenc->time_base;
   }
 
-  AVDictionary* mopts = nullptr;
-  if (container == "mp4") av_dict_set(&mopts, "movflags", "+faststart", 0);
-  if (avformat_write_header(out.fmt, &mopts) < 0) {
-    av_dict_free(&mopts);
+  if (avformat_write_header(out.fmt, nullptr) < 0) {
     throw std::runtime_error("avformat_write_header failed");
   }
-  av_dict_free(&mopts);
 
   if (want_video) {
     SwsContext* sws = sws_getContext(width, height, AV_PIX_FMT_RGB24,
@@ -526,13 +522,9 @@ std::vector<uint8_t> remux_audio_m4a_ram(const uint8_t* ptr, size_t len) {
   oas->codecpar->codec_tag = 0;
   oas->time_base = ias->time_base;
 
-  AVDictionary* mopts = nullptr;
-  av_dict_set(&mopts, "movflags", "+faststart", 0);
-  if (avformat_write_header(out.fmt, &mopts) < 0) {
-    av_dict_free(&mopts);
+  if (avformat_write_header(out.fmt, nullptr) < 0) {
     throw std::runtime_error("m4a write_header failed");
   }
-  av_dict_free(&mopts);
 
   AVPacket* pkt = av_packet_alloc();
   while (av_read_frame(in.fmt, pkt) >= 0) {
