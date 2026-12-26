@@ -46,6 +46,16 @@ def vocab(ccv1_bytes):
     return table
 
 
+def encode_content(data, vocab, *, text: bool) -> bytes:
+    """Spell one complete byte string with the same rule used inside ccctok."""
+    return _native().clodtok_encode_content(data, vocab, text)
+
+
+def decode_content(ids, vocab, *, text: bool) -> bytes:
+    """Expand a standalone field given the same text or binary declaration."""
+    return _native().clodtok_decode_content(ids, vocab, text)
+
+
 def encode_ids(forest, vocab):
     """Tile each disclosed header, metadata, support, value and close span."""
     return _native().cca_encode_ids(forest, vocab)

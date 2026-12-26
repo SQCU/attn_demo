@@ -609,11 +609,10 @@ static inline bool marks_text(U8 method) noexcept { return method == 3 || method
 // Markers travel with their own word. In particular a byte pair that
 // resembles EOW,BOW in an opaque span is just two ordinary octets there.
 template<class Visit>
-static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
+static inline void spelling_intervals(std::span<const U8> raw, bool is_text, U8 method,
                                       Vocab::Scratch& work, Visit&& visit) {
-  if (!spelling_span(s)) return;
-  const auto raw = std::span<const U8>(f.wire).subspan(s.wire_lo, s.wire_hi-s.wire_lo);
-  if (s.kind != SPAN_VALUES || !marks_text(method) || !is_text_u8_enclosure(f,s.owner)) {
+  if (raw.empty()) return;
+  if (!is_text || !marks_text(method)) {
     visit(raw, false);
     return;
   }
@@ -633,6 +632,41 @@ static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
     cased = b == kLandShift || b == kLandCaps;
   }
   cut(text.size());
+}
+
+template<class Visit>
+static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
+                                      Vocab::Scratch& work, Visit&& visit) {
+  if (!spelling_span(s)) return;
+  const auto raw = std::span<const U8>(f.wire).subspan(s.wire_lo, s.wire_hi-s.wire_lo);
+  const bool text = s.kind == SPAN_VALUES && marks_text(method) && is_text_u8_enclosure(f,s.owner);
+  spelling_intervals(raw, text, method, work, visit);
+}
+
+// One complete, explicitly typed field, without ccctok framing.
+static inline void append_content(std::span<const U8> raw, bool text, const Vocab& vocab,
+                                  Vocab::Scratch& work, std::vector<U16>& ids) {
+  spelling_intervals(raw,text,vocab.method,work,[&](std::span<const U8> interval, bool) {
+    vocab.append(interval,work,ids);
+  });
+}
+
+static inline void expand_content(std::span<const U16> ids, bool text, const Vocab& vocab,
+                                  Vocab::Scratch& work, std::vector<U8>& raw) {
+  const bool marked = text && marks_text(vocab.method);
+  auto& buffer = marked ? work.marked : raw;
+  buffer.clear();
+  buffer.reserve(ids.size());
+  for (U16 id : ids) {
+    if (id < vocab.size) {
+      const auto w = vocab.word(id);
+      buffer.insert(buffer.end(),w.begin(),w.end());
+    } else {
+      buffer.push_back(U8(id));
+      buffer.push_back(U8(id >> 8));
+    }
+  }
+  if (marked) land_unmark(buffer,raw);
 }
 
 static inline void append_spelling(const Forest& f, const Span& s, const Vocab& vocab,

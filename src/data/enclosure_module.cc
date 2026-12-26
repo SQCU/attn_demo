@@ -456,6 +456,22 @@ PYBIND11_MODULE(_enclosure, m) {
     return to_u16_bytes(ids);
   }, py::arg("forest"), py::arg("vocab"));
 
+  m.def("clodtok_encode_content", [](py::buffer data, const cca::Vocab& vocab, bool text) {
+    auto b = data.request();
+    auto bytes = view<uint8_t>(b);
+    std::vector<uint16_t> ids;
+    { Unlock unlock; cca::Vocab::Scratch work; cca::append_content(bytes,text,vocab,work,ids); }
+    return to_u16_bytes(ids);
+  }, py::arg("data"), py::arg("vocab"), py::arg("text"));
+
+  m.def("clodtok_decode_content", [](py::buffer data, const cca::Vocab& vocab, bool text) {
+    auto b = data.request();
+    auto ids = view_u16_any(b);
+    std::vector<uint8_t> bytes;
+    { Unlock unlock; cca::Vocab::Scratch work; cca::expand_content(ids,text,vocab,work,bytes); }
+    return to_bytes(bytes);
+  }, py::arg("ids"), py::arg("vocab"), py::arg("text"));
+
   m.def("cca_encode_to_ids_with_scopes", [](py::buffer wire_buf, const cca::Vocab& vocab) {
     auto b = wire_buf.request();
     auto wire = view<uint8_t>(b);
