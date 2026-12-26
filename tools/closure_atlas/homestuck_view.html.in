@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Homestuck • Markup and tokenization</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f7f6f1,#181b1a);--ink:light-dark(#172923,#e9eee9);--note:light-dark(#4f5d58,#b1c0b9);--line:light-dark(#d9dfda,#414c48);--teal:light-dark(#006a62,#76ded1);--gold:light-dark(#b96924,#f7b973);--quiet:color-mix(in srgb,var(--ink) 7%,transparent);font:16px/1.5 system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1080px;padding:38px clamp(14px,4.4vw,62px) 60px;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0}h1{font:500 clamp(2rem,5.2vw,3.65rem)/1.08 Georgia,serif;letter-spacing:-.032em;margin:12px 0}h2{font-size:1.2rem;letter-spacing:-.022em;margin-bottom:6px}
+p{max-width:76ch;color:var(--note);font-size:.94rem}b,strong{font-weight:640;color:var(--ink)}
+.kicker,small{font:600 .74rem/1.5 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--teal)}
+nav{display:flex;gap:10px 24px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin:28px 0 24px}
+button,select{font:inherit;color:inherit;background:transparent;cursor:pointer}button{padding:0;border:0}
+nav button{min-height:44px;font-weight:550;border-bottom:3px solid transparent}nav button[aria-pressed=true]{border-bottom-color:var(--teal);color:var(--teal)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+label{display:grid;gap:6px;font-size:.84rem;color:var(--note);min-width:0}
+select{color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:7px 26px 7px 10px;font-size:1rem;min-height:44px;max-width:100%}
+.controls{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;margin:18px 0 22px}
+.bars{display:grid;gap:14px;margin:18px 0}.bar{display:grid;align-items:center;grid-template-columns:minmax(130px,1fr) 3fr 106px;gap:14px;font-size:.92rem}.bar b{text-align:right}
+.track{display:flex;align-items:stretch;height:14px;background:var(--quiet)}.track>i{background:var(--teal)}.track>i+i{background:var(--gold)}.bar.faded .track>i{background:var(--note)}
+.legend{display:flex;flex-wrap:wrap;gap:20px;font-size:.82rem;color:var(--note)}
+.key:before{display:inline-block;content:"";width:11px;height:11px;margin-right:6px;background:var(--teal)}.key+.key:before{background:var(--gold)}
+.detail{border-top:1px solid var(--line);margin-top:26px;padding-top:20px}
+.stats{font-size:1.22rem;font-weight:550;letter-spacing:-.01em;margin-top:18px;color:var(--ink)}
+.twrap{overflow-x:auto;max-width:100%;margin:18px 0}table{border-collapse:collapse;width:100%;font-size:.89rem}th,td{border-bottom:1px solid var(--line);padding:10px 9px;text-align:right;white-space:nowrap}th{text-transform:none;color:var(--note);font-size:.81rem;font-weight:500}tr>:first-child{text-align:left;padding-left:0}td:last-child{font-weight:600}
+.glyphs{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px;margin-top:18px}
+.glyphs button{border-radius:4px;background:var(--quiet);font:1.16rem/46px ui-monospace,monospace;min-width:0}.glyphs button[data-control]{font-size:.84rem}
+.glyphs button[aria-pressed=true]{background:var(--teal);color:var(--paper);text-decoration:underline;text-underline-offset:4px}
+.glyphs button:hover{outline:1px solid var(--teal)}
+.mono,code{font: .9em/1.45 ui-monospace,monospace}
+#scalar{overflow-wrap:anywhere}#scalar .symbol{font-size:3.2rem;line-height:1.15;color:var(--teal)}
+#scalar .scalar-top{display:flex;gap:18px;align-items:center;margin:16px 0}
+footer{margin-top:36px;border-top:1px solid var(--line);padding-top:14px;color:var(--note);font-size:.83rem}
+@media(max-width:610px){.bar{grid-template-columns:1fr auto;gap:4px}.track{grid-row:2;grid-column:1/-1;height:11px}.bar b{grid-row:1;grid-column:2}.controls{display:grid;grid-template-columns:1fr;gap:9px}nav{gap:0 18px;margin-top:15px}body{padding-top:24px}table{font-size:.82rem}td,th{padding:8px 6px}}
+</style>
+</head>
+<body>
+<header>
+<div class="kicker">attn_demo &nbsp; / &nbsp; Unofficial Homestuck Collection · Asset Pack v2</div>
+<h1>Homestuck, down to the byte</h1>
+<p>8,128 pages, 16,276 original text fields and 11,368 distinct files. Each comparison uses the same source fields. The stripped reading view is a separate control.</p>
+</header>
+<nav aria-label="Measurements">
+<button data-panel="rewrite" aria-pressed="true">Markup</button>
+<button data-panel="words" aria-pressed="false">Word boundaries</button>
+<button data-panel="glyph" aria-pressed="false">Unicode</button>
+<button data-panel="reuse" aria-pressed="false">Locality</button>
+</nav>
+<main>
+<section id="rewrite">
+<h2>Positions needed to recover the page fields</h2>
+<p>Each field starts fresh. Copies and edits refer only to earlier spellings in that field. The dictionary stays fixed across all bars.</p>
+<div class="controls">
+<label>Dictionary<select id="dictionary"></select></label>
+<label>Spelling<select id="route"><option value="ccc_ids">ccctok → clodtok</option><option value="bare_ids">Direct clodtok</option></select></label>
+</div>
+<div class="legend"><span class="key">Values</span><span class="key" id="structureKey">Header, metadata and support</span></div>
+<div id="lengths" class="bars" aria-live="polite"></div>
+<p id="savings" class="stats"></p>
+<p id="detail"></p>
+<div class="detail">
+<h2>What makes a close recoverable?</h2>
+<p>The latest opening tag sufficed for 60,560 of 60,774 exact closes. A stack of open names recovered the remaining 214. Four recent spellings handled 115,726 repeated openings and self-closing tags. Each new spelling or edit still costs positions.</p>
+</div>
+<div class="detail">
+<h2>What the dictionary learned from earlier pages</h2>
+<p>Each cell counts positions for the same 1,297,574 bytes from page 008400 onward plus the four secrets. Each row fits a dictionary on the earlier 13,012 fields. Each column chooses a spelling for the later fields.</p>
+<div id="fits" class="twrap"></div>
+<p id="merges"></p>
+</div>
+</section>
+<section id="words" hidden>
+<h2>Which pieces carry word boundaries?</h2>
+<p>A piece may carry both boundaries. A merged mark belongs to a piece longer than one marked byte. A mark with content shares a piece with an ordinary byte.</p>
+<div class="controls">
+<label>Source<select id="source"></select></label>
+<label>Count<select id="unit"><option value="positions">Occurrences</option><option value="used">Distinct pieces used</option><option value="available">Available vocabulary</option></select></label>
+</div>
+<div class="twrap" id="boundaries" aria-live="polite"></div>
+<p id="compare"></p>
+<div class="detail">
+<h2>Why a different stream can have a similar price</h2>
+<p id="agreement"></p>
+<p>Both ctok rows come from Sander Land’s public reconstruction. Its message framing and normalization can change the input. Import rows use the corresponding pieces with clodtok’s reversible field rules. “Both” does not imply a complete English word.</p>
+</div>
+</section>
+<section id="glyph" hidden>
+<h2>One character may take several pieces</h2>
+<p>Counts refer to Unicode scalars. A face or other visual symbol may contain several scalars. Opening and closing word marks do not count as source characters.</p>
+<div class="controls">
+<label>Location<select id="location"><option value="markup">Page fields</option><option value="game">Game resources</option><option value="damara">Optional Damara dialogue</option></select></label>
+</div>
+<p id="inventory"></p>
+<div id="scalar" aria-live="polite"></div>
+<p>Choose a character. More frequent characters appear first. DC1 and BEL are control characters.</p>
+<div id="letters" class="glyphs" role="group" aria-label="Characters in this source"></div>
+</section>
+<section id="reuse" hidden>
+<h2>Which earlier label is useful?</h2>
+<p>Use the opening color and previous labels, before the current label has been read. On the 3,961 later turns when the color changed, these two lookups have the same target.</p>
+<div class="bars" id="cues"></div>
+<p>One color can have several labels. Substitution is legal only when the original bytes can be restored. The lookup score alone would never justify deleting the label.</p>
+<div class="detail">
+<h2>What the Engram keys actually recover</h2>
+<p>For each key, remember its last successor on early pages. Freeze the table. Report averages across the native heads of that order on later value positions with the 768-entry book. A missing key is a miss. These are raw lookup results.</p>
+<div class="controls"><label>Key family<select id="family"><option value="4,5,6,7">Serial · 3 IDs</option><option value="0,1,2,3">Serial · 2 IDs</option><option value="8,9,10,11">Serial · 4 IDs</option><option value="16,17">Closure · 3 IDs</option><option value="21">Mixed · 3 IDs</option></select></label></div>
+<div id="keys" class="twrap" aria-live="polite"></div>
+<p>The single TEXT enclosure describes a field. It supplies no speaker identities. Repeated markup makes many easy predictions, so a higher hit rate can coincide with more errors in total.</p>
+</div>
+</section>
+</main>
+<footer>Each original view and each reversible rewrite recovered the exact source bytes. The count for stripped text covers only the stripped bytes. Results are token positions, independent of storage size or model quality.</footer>
+<script>
+'use strict'
+document.addEventListener('DOMContentLoaded',()=>{
+  const $=id=>document.getElementById(id)
+  const num=x=>Number(x).toLocaleString('en-US')
+  const pct=x=>(100*x).toFixed(2)+'%'
+  const rows=id=>{
+    const lines=$('data-'+id).textContent.trim().split('\n')
+    const cols=lines.shift().split('\t')
+    return lines.map(l=>Object.fromEntries(l.split('\t').map((v,i)=>[cols[i],v])))
+  }
+  const root=['markup','markup-delimiters','markup-recent','markup-nested','markup-delta','markup-label','reading']
+  const steps=['Literal tags','Fixed delimiters','Four recent tags','Nested closes','Tag edits','Tags with labels','Stripped control']
+  const kinds=['ctok-3.0','import-3.0','ctok-4.7','import-4.7','clodtok-768','clodtok-2048']
+  const shown=x=>x.replace('import-','Import ').replace('clodtok-','clodtok ').replace('ctok-','ctok ')
+  const tables=rows('text'), bounds=rows('markers').concat(rows('reference')), agrees=rows('agreement')
+  const points=rows('unicode'),tiling=rows('unicode-tiling'),views=rows('views'),engram=rows('engram')
+  function table(id,headers,cells) {
+    const t=document.createElement('table')
+    const fill=(r,x,tag)=>x.forEach(v=>{const a=document.createElement(tag);a.textContent=v;r.append(a)})
+    fill(t.createTHead().insertRow(),headers,'th')
+    const body=t.createTBody()
+    cells.forEach(row=>fill(body.insertRow(),row,'td'))
+    $(id).replaceChildren(t)
+  }
+  function bar(dest,title,a,b,max,faded=false){
+    const item=document.createElement('div')
+    item.className='bar'+(faded?' faded':'')
+    const label=document.createElement('span'),track=document.createElement('span'),total=document.createElement('b')
+    label.textContent=title;total.textContent=num(a+b);track.className='track'
+    for (const count of [a,b]) {const s=document.createElement('i');s.style.width=(100*count/max)+'%';track.append(s)}
+    item.append(label,track,total);$(dest).append(item)
+  }
+  document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('nav button').forEach(tab=>tab.setAttribute('aria-pressed',String(tab===b)))
+    document.querySelectorAll('main section').forEach(s=>s.hidden=s.id!==b.dataset.panel)
+  })
+  ;['clodtok-768','clodtok-2048','import-3.0','import-4.7'].forEach(x=>$('dictionary').add(new Option(shown(x),x)))
+  function rewrite(){
+    const book=$('dictionary').value,route=$('route').value
+    const data=root.map(view=>tables.find(r=>r.book===book && r.view===view))
+    $('lengths').replaceChildren()
+    $('structureKey').hidden=route==='bare_ids'
+    const max=Math.max(...data.map(d=>+d[route]))
+    data.forEach((r,i)=>bar('lengths',steps[i],+r.bare_ids,+r[route]-r.bare_ids,max,i===6))
+    const a=data[0],b=data[5],c=data[6]
+    $('savings').textContent=pct(1-b[route]/a[route])+' fewer positions with all original markup'
+    $('detail').textContent=num(a[route]-b[route])+' positions saved. Preserving every tag and label costs '+num(b[route]-c[route])+' more positions than dropping the tags in the reading control.'
+    const fitted=book==='clodtok-2048'?'clodtok-2048':'clodtok-768'
+    const fitRows=['literal','delta','label'].map((mode,j)=>[
+      [steps[0],steps[4],steps[5]][j],...['later','later-delta','later-label'].map(view=>
+        num(tables.find(r=>r.book==='prefix-'+mode+'-'+fitted && r.view===view)[route]))])
+    table('fits',['Fitted on · '+shown(fitted),'Literal','Tag edits','With labels'],fitRows)
+    const m=unit=>bounds.find(r=>r.book==='prefix-label-'+fitted && r.unit===unit && r.view==='later-label')
+    $('merges').textContent=shown(fitted)+' used '+num(m('used').markup_merged)+' distinct multi-byte pieces with markup instructions '+num(m('positions').markup_merged)+' times. '+num(m('positions').markup_with_land)+' of these positions included a Land marker too.'
+  }
+  $('dictionary').onchange=$('route').onchange=rewrite
+  for(const [view,caption] of [['markup','Page fields'],['reading','Stripped control'],['record','JSON properties'],['game','Game resources'],['damara','Damara dialogue']]) $('source').add(new Option(caption,view))
+  function words(){
+    const unit=$('unit').value,view=$('source').value
+    $('source').disabled=unit==='available'
+    const data=kinds.map(book=>bounds.find(r=>r.book===book && (unit==='available'?
+      r.view==='vocabulary' && (r.unit==='published'||r.unit==='available'):r.view===view && r.unit===unit)))
+    table('boundaries',['Book','Total','Open','Close','Both','Merged mark','Mark + content','Share'],data.map(r=>
+      [shown(r.book),...[r.n,r.bow,r.eow,r.both,r.merged_markers,r.marker_content].map(num),pct(r.marker_content/r.n)]))
+    $('compare').textContent='Share uses the last count over the total. '+(unit==='available'?'The imported alphabet includes byte atoms and the engine’s contraction spellings.':'Message overhead is excluded. A frame-supplied opening mark can still occur inside a piece.')
+    const a=agrees.find(r=>r.book==='import-4.7' && r.view===view)
+    $('agreement').textContent='With the same marked input, the native 4.7 import reproduced all ordered pieces in '+num(a.retiled_equal_pieces)+' of '+num(a.fields)+' fields. From source bytes, '+num(a.equal_pieces)+' matched exactly and '+num(a.only_extra_initial_bow)+' differed only by an initial mark. '
+  }
+  $('source').onchange=$('unit').onchange=words
+  const value=cp=>parseInt(cp.slice(2),16)
+  function glyph(){
+    const view=$('location').value, v=views.find(r=>r.view===view)
+    const subset=points.filter(r=>r.view===view).sort((a,b)=>b.count-a.count||value(a.codepoint)-value(b.codepoint))
+    const tiles=tiling.filter(r=>r.view===view)
+    const sum=book=>tiles.filter(r=>r.book===book).reduce((n,r)=>n+Number(r.split),0)
+    $('inventory').textContent=num(v.non_ascii)+' non-ASCII scalars, '+num(v.non_ascii_types)+' distinct. clodtok 768 split '+num(sum('clodtok-768'))+' across tokens. ctok 4.7 split '+num(sum('ctok-4.7'))+'.'
+    const grid=$('letters');grid.replaceChildren()
+    function show(point,button){
+      const cp=point.codepoint,code=value(cp)
+      grid.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+      const raw=Array.from(new TextEncoder().encode(String.fromCodePoint(code)),b=>b.toString(16).padStart(2,'0')).join(' ')
+      const caption=document.createElement('div');caption.className='scalar-top'
+      const q=document.createElement('div');q.className='symbol';q.textContent=button.textContent
+      const detail=document.createElement('div'),name=document.createElement('strong'),info=document.createElement('p')
+      name.textContent=cp+' · '+point.name
+      info.textContent='UTF-8 '+raw+' · '+point.count+' occurrences · '+point.pages.split(',').map(p=>p.split('/').pop()).join(', ')
+      detail.append(name,info);caption.append(q,detail)
+      const t=document.createElement('div');t.id='tiling';t.className='twrap'
+      $('scalar').replaceChildren(caption,t)
+      if(code<128) {t.textContent='This ASCII control is preserved in the reversible field. The reference normalization removes it.';return}
+      const a=kinds.map(book=>tiles.find(r=>r.book===book && r.codepoint===cp))
+      table('tiling',['Book','Split','Cuts inside','Whole, alone','Whole, merged'],a.map(r=>
+        [shown(r.book),...[r.split,r.internal_cuts,r.standalone,r.inside_larger_piece].map(num)]))
+    }
+    for(const point of subset){
+      const b=document.createElement('button'),n=value(point.codepoint)
+      if(n<128) b.dataset.control='true'
+      b.textContent=n===7?'BEL':n===17?'DC1':String.fromCodePoint(n)
+      b.setAttribute('aria-label',point.codepoint+' '+point.name)
+      b.onclick=()=>show(point,b);grid.append(b)
+    }
+    const first=view==='game'?'U+03C9':view==='markup'?'U+2122':'U+3002'
+    grid.children[Math.max(0,subset.findIndex(r=>r.codepoint===first))].click()
+  }
+  $('location').onchange=glyph
+  function local(){
+    const heads=$('family').value.split(',')
+    const data=root.map((s,i)=>{
+      const matches=engram.filter(r=>r.view===s && r.target==='values' && heads.includes(r.head))
+      const mean=col=>matches.reduce((acc,r)=>acc+Number(r[col]),0)/matches.length
+      const n=mean('queries'),right=mean('matching_successor')
+      return [steps[i],num(n),pct(mean('matching_key')/n),pct(right/n),num(Math.round(n-right))]
+    })
+    table('keys',['Spelling','Positions','Key hit','Correct','Misses'],data)
+  }
+  $('family').onchange=local
+  const cue=rows('cue')[0]
+  bar('cues','Previous label',+cue.correct_previous_after_change,0,+cue.color_changed)
+  bar('cues','Same color',+cue.correct_same_color_after_change,0,+cue.color_changed)
+  rewrite();words();glyph();local()
+})
+</script>
+</body>
+</html>
