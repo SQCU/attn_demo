@@ -122,7 +122,7 @@ class Table {
     }
     void setup() {
         if (!memory.size() || memory.size()/quantum>=nil ||
-            reinterpret_cast<uintptr_t>(memory.data())%alignof(std::max_align_t))
+            reinterpret_cast<uintptr_t>(memory.data())%alignof(__int128))
             fail(std::invalid_argument("page table size or alignment"));
         std::fill_n(head,32,nil);
         links.resize(memory.size()/quantum);
@@ -214,7 +214,7 @@ public:
     }
     ~Arena(){reset();}
     template<class T> T* emit(Size tail=0) {
-        static_assert(alignof(T)<=alignof(std::max_align_t) && std::is_trivially_destructible_v<T>);
+        static_assert(alignof(T)<=alignof(__int128) && std::is_trivially_destructible_v<T>);
         const Size bytes=(sizeof(T)+tail+alignof(Link)-1)&~Size(alignof(Link)-1);
         if constexpr (alignof(T)>alignof(Link)) {
             const Size pad=(-reinterpret_cast<uintptr_t>(next))&(alignof(T)-1);
