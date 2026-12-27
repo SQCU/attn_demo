@@ -146,6 +146,9 @@ struct Controller {
     return self;
 }
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    [self start];
+}
+- (void)start {
     if (_view) return;
     WKWebViewConfiguration *c=[WKWebViewConfiguration new];
     [c setURLSchemeHandler:self forURLScheme:@"atlas"];
@@ -263,7 +266,7 @@ int main(int argc,const char **argv) {
             [NSApp setActivationPolicy:args.count?NSApplicationActivationPolicyAccessory:NSApplicationActivationPolicyRegular];
             __attribute__((objc_precise_lifetime)) Atlas *delegate=[[Atlas alloc] initWithDirectory:dir options:args];
             NSApp.delegate=delegate;
-            if (args.count) [delegate applicationDidFinishLaunching:nil];
+            if (args.count) [delegate start];
             [NSApp run];
             (void)delegate;
         } catch (std::exception& ex) {

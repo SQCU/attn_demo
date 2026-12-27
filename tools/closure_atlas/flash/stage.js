@@ -109,6 +109,7 @@ async function start(root,record=false,session="",exercise=null) {
         autoplay:"on",unmuteOverlay:"hidden",splashScreen:false,logLevel:"error",volume:muted?0:1});
     api.volume=muted?0:1;
     api.resume();
+    if (args.length) tapes("log","Ready "+JSON.stringify(api.metadata));
     ui("pause").textContent="Pause";
     ui("pause").disabled=ui("sound").disabled=false;
     message("Click inside the stage to focus it. The player runs until you pause it.");
@@ -184,6 +185,22 @@ async function run(root,opts,session="") {
     return result;
 }
 async function measure(command,root,ticks,at,key) {
+    // A headless Mac has no display link. Supply the browser's presentation
+    // callbacks from a local message queue. Ruffle still renders the stage.
+    const {port1,port2}=new MessageChannel();
+    const callbacks=new Map();
+    let handle=0;
+    window.requestAnimationFrame=f=>{
+        callbacks.set(++handle,f);
+        port1.postMessage(handle);
+        return handle;
+    };
+    window.cancelAnimationFrame=i=>callbacks.delete(i);
+    port2.onmessage=({data})=>{
+        const f=callbacks.get(data);
+        callbacks.delete(data);
+        f?.(performance.now());
+    };
     const opts={ticks:Number(ticks),at:Number(at),key};
     if (command==="compare") {
         const a=await run(root,{...opts,idle:true});
