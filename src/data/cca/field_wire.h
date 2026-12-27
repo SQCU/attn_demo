@@ -44,9 +44,7 @@ inline void octets(const Forest& f,const Span& span,Emit emit) {
 }
 inline Buffer byte_field(const Forest& f,const Span& s) {
     Buffer b(f.enclosures.at(s.owner).extent,0);
-    octets(f,s,[&](U i,U mask,Bytes digits){
-        tiles::scatter_octets(std::span(b).subspan(i,std::min<U>(64,b.size()-i)),digits,mask);
-    });
+    if(!f.read_byte_sections({&s,1},b)) throw invalid_argument("inconsistent field support");
     return b;
 }
 inline Clock timing(const Forest& f,const Span& s) {

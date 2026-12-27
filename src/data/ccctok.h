@@ -26,7 +26,7 @@
 // Compiles cleanly with -std=c++20 -fno-exceptions -fno-rtti.
 #pragma once
 
-#include "tile_arrays.h"
+#include "tile_tree.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -1360,35 +1360,45 @@ struct Forest {
     }
   }
 
-  // Exact inverse for the ordinary byte-leaf grammar produced by
-  // encode_bytes / encode_spans. For a complete document the caller supplies
-  // its original byte extent. Inherited-site and signed numeric sections
-  // have their own inverse and cannot be mistaken for byte leaves here.
-  bool restore_byte_tree_into(std::span<U8> out) const {
-    const U64 extent=out.size();
-    if (!is_strict_valid() || enclosures[0].extent!=extent) return false;
-    U64 off=0;
-    for (const auto& s:spans) if (s.kind==SPAN_SUPPORT) {
+  // Rank all support masks, including intermediate levels, at once.
+  // Each tree has 1 + popcount(internal masks) words. This identity
+  // maps a final child rank to the corresponding packed payload byte.
+  bool read_byte_sections(std::span<const Span> sections,std::span<U8> out,
+                          std::span<const U8> prior={}) const {
+    using namespace tiles;
+    auto& team=Team::local();
+    Team::Scratch lifetime(team);
+    auto& w=team.resume();
+    Size n=0;
+    for(const auto& s:sections) n+=s.kind==SPAN_SUPPORT;
+    ByteTrees trees{wire,prior,out,w.output.array<ByteRoot>(n)};
+    for(const auto& s:sections) if(s.kind==SPAN_SUPPORT) {
       const auto& e=enclosures[s.owner];
-      if (e.extent>extent-off || (e.mark&BIT_ACCUM) || spec_is_signed(e.val_spec) ||
-          spec_prior_xor(e.val_spec) || spec_bit_width(e.val_spec)!=8) return false;
-      U64 v=s.wire_hi,cursor=0;
-      if (!support_words(s,[&](U64 base,U64 mask) {
-        const U64 count=std::popcount(mask);
-        if (count>wire.size()-v || (count && !(e.mark&BIT_VALUES))) return false;
-        if (base<cursor || base>=e.extent) return false;
-        // A caller-owned buffer may be nonzero. Write inherited holes
-        // only where needed, including gaps between positive words.
-        const U64 end=std::min<U64>(base+64,e.extent);
-        if(base>cursor) std::memset(out.data()+off+cursor,0,base-cursor);
-        tiles::scatter_octets(out.subspan(off+base,end-base),{wire.data()+v,size_t(count)},mask);
-        v+=count;cursor=end;
-        return true;
-      }) || v-s.wire_hi!=s.data_hi-s.data_lo) return false;
-      if (cursor<e.extent) std::memset(out.data()+off+cursor,0,e.extent-cursor);
-      off+=e.extent;
+      if(e.extent>out.size()-trees.bytes || s.wire_hi>wire.size() ||
+         !e.extent || (e.mark&BIT_ACCUM) || spec_is_signed(e.val_spec) ||
+         spec_bit_width(e.val_spec)!=8 || s.data_hi-s.data_lo>wire.size()-s.wire_hi ||
+         (s.data_hi!=s.data_lo && !(e.mark&BIT_VALUES))) return false;
+      const auto shift=(pyramid_height(e.extent)-1)*6;
+      const auto width=s.wire_hi-s.wire_lo;
+      U64 mask=0;
+      if(!shift) {
+        if(width!=root_support_bytes(e.extent,e.mark)) return false;
+        if(!width) mask=1;
+        for(U64 k=0;k<width;++k) mask|=U64(wire[s.wire_lo+k])<<(k*8);
+      }
+      trees.add(e.extent,s.wire_lo,shift?width/8:1,s.wire_hi,mask,shift,spec_prior_xor(e.val_spec));
     }
-    return off==extent;
+    if(trees.bytes!=out.size()) return false;
+    trees.run(w);
+    team.finish();
+    return true;
+  }
+
+  bool restore_byte_tree_into(std::span<U8> out) const {
+    if(!is_strict_valid() || enclosures[0].extent!=out.size()) return false;
+    for(const auto& e:enclosures)
+      if((e.mark&BIT_SUPPORT) && spec_prior_xor(e.val_spec)) return false;
+    return read_byte_sections(spans,out);
   }
 
   bool restore_byte_tree(std::vector<U8>& out,U64 extent) const {
@@ -1512,6 +1522,16 @@ struct Forest {
     if (!root.complete || !root.intact) return false;
     if (root.mark & BIT_LEAF) {
       if (root.extent > limit_bytes) return false;
+      if ((root.mark&BIT_SUPPORT) && !(root.mark&BIT_ACCUM) &&
+          spec_bit_width(root.val_spec)==8 && !spec_is_signed(root.val_spec)) {
+        auto first=spans.begin()+root.span_idx;
+        auto it=std::find_if(first,spans.end(),[&](const auto& s){
+          return s.owner==root_enc_idx && s.kind==SPAN_SUPPORT;
+        });
+        if(it==spans.end()) return false;
+        out.resize(root.extent);
+        return read_byte_sections({&*it,1},out,prior);
+      }
       out.assign(size_t(root.extent), 0);
       const bool pxor = spec_prior_xor(root.val_spec);
       if (pxor && !prior.empty()) {

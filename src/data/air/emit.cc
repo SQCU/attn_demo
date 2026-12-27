@@ -6,6 +6,7 @@
 #include "engram.h"
 #include "product.h"
 #include "section.h"
+#include "tree.h"
 
 int main() {
     using namespace cca::air;

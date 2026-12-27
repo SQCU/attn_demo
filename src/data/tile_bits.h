@@ -66,6 +66,14 @@ template<class T> inline auto unsigned_zigzag(T v) {return (v<<1)^(0-(v>>63));}
 template<class T> inline auto signed_unzigzag(T v) {return (v>>1)^(0-(v&1));}
 template<class T> inline auto absolute_value(T v) {auto s=0-(v>>63);return (v^s)-s;}
 
+// Concatenate the occupied 64-way trees and their dense destination
+// views by independent ranks. Only the support words actually present
+// in the wire have an ordinal, including the implicit one-site root.
+struct ByteRoot {
+    Slot64 word,row,extent,wire,count,values,head,shift,target;
+};
+template<class T> inline T first_child(T rank,T root) {return rank-root+1;}
+
 struct RankHeader:Sites {uint8_t more[4];};
 // Four channels, one digit and at most two excess bytes per channel.
 template<class T> inline auto spatial_stride(T columns) {
