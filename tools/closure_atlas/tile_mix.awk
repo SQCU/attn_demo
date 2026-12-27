@@ -3,11 +3,11 @@
 # use the elapsed time of the binary produced with these counters.
 function group(s) {
     if(s~/5Vocab|7clodtok/) return "dictionary"
-    if(s~/5tiles4Team|5tiles6Worker|5tiles8Requests|5tiles4Scan|5tiles10Neighbours/) return "dispatch"
+    if(s~/5tiles4Team|5tiles6Worker|5tiles8Requests|5tiles4Scan|5tiles10Neighbours|5tiles2To|5tiles8adjacent|5tiles7descend/) return "dispatch"
     if(s~/9Projector|6Digits|8contract|10Projection/) return "projection"
     if(s~/8TimeGrid|5Panel|4Cell|5Plane|6Signal|18lift_changed_sites|5Patch|16compose_interval/) return "lift"
     if(s~/5Frame|6Source|5Paint|6Reader/) return "indexed"
-    if(s~/5Layer|7Support|10Disclosure|11Publication|5Graph|8Fragment|6Strand|13Neighbourhood|6Scheme|4Role|9Placement|11RankedMasks|8RankPlan/) return "disclosure"
+    if(s~/5Layer|7Support|10Disclosure|11Publication|5Graph|8Fragment|5tiles3Run|13Neighbourhood|6Scheme|4Role|9Placement|11RankedMasks|8RankPlan/) return "disclosure"
     return "other"
 }
 function beginblock(    l) {

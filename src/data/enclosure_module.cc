@@ -367,7 +367,7 @@ PYBIND11_MODULE(_enclosure, m) {
         auto b = data.request();
         auto bytes = view<uint8_t>(b);
         std::vector<uint16_t> ids;
-        { Unlock unlock; ids = v.tile(bytes); }
+        { Unlock unlock; ids = cca::clodtok::tile(v,bytes); }
         return to_bytes(ids);
       });
 
@@ -454,7 +454,7 @@ PYBIND11_MODULE(_enclosure, m) {
     auto bytes=view<uint8_t>(b);
     const auto& p=[&]() -> const Publication& {
       Unlock unlock;
-      return cca::field::program::encode({bytes,v},{v?Sink::DictionaryIDs:Sink::BytesOnly}).publication;
+      return cca::field::program::encode({bytes,v},{v?Sink::IDDestination:Sink::ByteDestination}).publication;
     }();
     auto [body,scopes]=materialize(p,v!=nullptr);
     py::list ends;
@@ -524,7 +524,7 @@ PYBIND11_MODULE(_enclosure, m) {
         if(t.originals) {
           const auto& p=[&]() -> const Publication& {
             Unlock unlock;
-            return t.publish(row,{actions?Sink::DictionaryIDs:Sink::BytesOnly},source_bytes,book);
+            return t.publish(row,{actions?Sink::IDDestination:Sink::ByteDestination},source_bytes,book);
           }();
           end=cca::tape::Entry::release(p,fraction,actions);
           auto [data,scopes]=materialize(p,actions);
@@ -642,7 +642,7 @@ PYBIND11_MODULE(_enclosure, m) {
     auto b = data.request();
     auto bytes = view<uint8_t>(b);
     std::vector<uint16_t> ids;
-    { Unlock unlock; cca::Vocab::Scratch work; cca::append_content(bytes,text,vocab,work,ids); }
+    { Unlock unlock; cca::clodtok::Scratch work; cca::append_content(bytes,text,vocab,work,ids); }
     return to_bytes(ids);
   }, py::arg("data"), py::arg("vocab"), py::arg("text"));
 
@@ -650,7 +650,7 @@ PYBIND11_MODULE(_enclosure, m) {
     auto b = data.request();
     auto ids = view_u16_any(b);
     std::vector<uint8_t> bytes;
-    { Unlock unlock; cca::Vocab::Scratch work; cca::expand_content(ids,text,vocab,work,bytes); }
+    { Unlock unlock; cca::clodtok::Scratch work; cca::expand_content(ids,text,vocab,work,bytes); }
     return to_bytes(bytes);
   }, py::arg("ids"), py::arg("vocab"), py::arg("text"));
 

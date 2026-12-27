@@ -52,7 +52,7 @@ struct Corpus {
   Corpus(std::span<const Source> input, const FitOptions& opt) {
     if (input.empty() || input.size() > UINT16_MAX)
       throw std::invalid_argument("expected one or more weighted training sources");
-    Vocab::Scratch scratch;
+    clodtok::Scratch scratch;
     double weight_sum = 0;
     for (const Source& group : input) {
       const U16 source = U16(sources.size());
@@ -335,7 +335,7 @@ static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResu
   std::vector<U16> roles(report?lanes*book.size():0);
   // Count the production views directly. Each worker owns one histogram.
   // A refill is a physical cache boundary and never divides a spelling.
-  std::vector<Vocab::Piece> pieces;
+  std::vector<clodtok::Interval> pieces;
   const auto budget=tiles::hardware().share*lanes;
   for(size_t g=0;g<n;++g) {
     auto& source=c.sources[g];
@@ -346,9 +346,9 @@ static inline void recount(Corpus& c, const FitOptions& opt, Book& book, FitResu
       do {
         auto s=c.interval(c.samples[j]);
         pieces.push_back({s,j++});
-        bytes+=s.size()+sizeof(Vocab::Piece);
+        bytes+=s.size()+sizeof(clodtok::Interval);
       } while(j<source.end && bytes<budget);
-      vocab.spell_views(pieces,0,[&](tiles::Worker& lane,std::span<Vocab::Piece> span) {
+      clodtok::assign(vocab,pieces,0,[](size_t)->U16*{return nullptr;},[&](tiles::Worker& lane,std::span<clodtok::Interval> span) {
         auto* histogram=local.row(lane.id);
         for(const auto& p:span) {
           const auto& s=c.samples[p.role];

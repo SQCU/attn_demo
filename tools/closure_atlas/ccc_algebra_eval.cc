@@ -607,7 +607,7 @@ int main(int argc, char** argv) {
       auto bad_oor = ids;
       bad_oor[bad_oor.size() / 2] = 65000; // out of range!
       const Forest f1 = detokenize_ids(bad_oor, v);
-      Vocab::Scratch scratch;
+      clodtok::Scratch scratch;
       std::vector<U8> expanded;
       expand_content(bad_oor,false,v,scratch,expanded);
       const bool replay=f1.replay_leaves()==expanded;

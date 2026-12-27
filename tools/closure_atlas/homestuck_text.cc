@@ -128,7 +128,7 @@ struct Reference {
       else ++other;
     }
     reader_exact+=land_unmark(expected,unmarked) && std::ranges::equal(unmarked,source);
-    const auto tiled=v.tile(expected);
+    const auto tiled=cca::clodtok::tile(v,expected);
     retile_cost+=tiled.size();
     retile_same+=tiled.size()==j;
     bool same=tiled.size()==j;
@@ -167,7 +167,7 @@ void measure(const Book& book,const Vocab& v,const fs::path& input,const fs::pat
   std::vector<Row> freq(v.size);
   U64 docs=0,nonempty=0,exact_a=0,exact_b=0,stable=0,values_same=0,strict=0,wire_len=0;
   Row raw{},positions{},compound{};
-  Vocab::Scratch work;
+  clodtok::Scratch work;
   tags::Stats m;
   IDs bare,full,recode;
   Buffer restored,expanded;

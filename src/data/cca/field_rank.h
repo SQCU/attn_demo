@@ -31,15 +31,13 @@ struct Scheme {
     RankRow** grid;
     Size rows;
     Neighbours<Tracks> neighbours;
-    const Vocab* book() const {return pub->root.dictionary;}
 
     // A merge touches only temporal addresses present in both operands.
     // Unrelated tracks pass through by reference. A consumed descriptor
     // table is returned to the last reader's cache at this join.
-    static Tracks merge(void* ctx,Worker& w,Tracks a,Tracks b) {
+    static Tracks merge(void*,Worker& w,Tracks a,Tracks b) {
         if(!a.size) return b;
         if(!b.size) return a;
-        auto* dict=static_cast<Scheme*>(ctx)->book();
         Tracks r{};
         r.pages.enter(w.output);
         r.first=r.pages.array<Track>(a.size+b.size);
@@ -49,7 +47,7 @@ struct Scheme {
             if(x.key<y.key) {r.first[r.size++]=x;++i;continue;}
             if(y.key<x.key) {r.first[r.size++]=y;++j;continue;}
             for(U32 c=0;c<4;++c) if(y.channel[c]) {
-                if(x.channel[c]) x.channel[c]->merge(w,dict,*y.channel[c]);
+                if(x.channel[c]) x.channel[c]->merge(w,*y.channel[c]);
                 else x.channel[c]=y.channel[c];
             }
             r.first[r.size++]=x;++i;++j;
@@ -59,29 +57,61 @@ struct Scheme {
         a.pages.retire(w.output);b.pages.retire(w.output);
         return r;
     }
+    struct SectionValue {
+        Fragment data;
+        U64 channels,high[4];
+    };
     void disclose(Worker& w,Tracks tracks) {
         const auto& g=*geometry;
-        Size i=0;
-        U64 high[4]{};
-        auto submit=[&](U32 id,const Section& section,U32 end) {
-            Fragment value{};
-            while(i<tracks.size && tracks.first[i].key<end) {
-                auto& x=tracks.first[i++];
-                U32 tick=x.key?g.pivot[x.key-1].tick:0;
-                for(U32 c=0;c<4;++c) if(x.channel[c]) {
-                    ++active_channels;high[c]=std::max(high[c],U64(tick)+1);
-                    value.merge(w,book(),*x.channel[c]);
-                }
+        const auto n=g.n>1?g.height+2:1;
+        auto* pending=w.output.make<Size>(Size(n));
+        auto* parts=w.output.array<SectionValue>(n);
+        auto* pages=w.output.make<Arena>(tracks.pages);
+        Size first=0;
+        auto submit=[&](U32 j,U32 id,const Section& section,U32 end) {
+            auto lo=first,hi=tracks.size;
+            while(lo<hi) {
+                const auto mid=lo+(hi-lo)/2;
+                if(tracks.first[mid].key<end) lo=mid+1;else hi=mid;
             }
-            pub->layer[id].order.offer(w,section.slot,value);
+            Range range{first,lo};
+            first=lo;
+            auto complete=To<SectionValue>::bind(w,[=,this,slot=section.slot](Worker& q,SectionValue x) {
+                parts[j]=x;
+                pub->layer[id].order.offer(q,slot,x.data);
+                q.arrived(*pending,[=,this](Worker& lane) {
+                    U64 high[4]{};
+                    for(Size i=0;i<n;++i) {
+                        active_channels+=parts[i].channels;
+                        for(U32 c=0;c<4;++c) high[c]=std::max(high[c],parts[i].high[c]);
+                    }
+                    for(auto finish:high) through+=finish;
+                    pages->retire(lane.output);
+                });
+            });
+            tiles::adjacent(w,range,4,
+              [this,rows=tracks.first](Worker& q,Range r,To<SectionValue> out) {
+                SectionValue part{};
+                for(auto i=r.lo;i<r.hi;++i) {
+                    auto& x=rows[i];
+                    U32 tick=x.key?geometry->pivot[x.key-1].tick:0;
+                    for(U32 c=0;c<4;++c) if(x.channel[c]) {
+                        ++part.channels;part.high[c]=std::max(part.high[c],U64(tick)+1);
+                        part.data.merge(q,*x.channel[c]);
+                    }
+                }
+                out(q,part);
+              },[](Worker& q,SectionValue a,SectionValue b) {
+                a.data.merge(q,b.data);a.channels+=b.channels;
+                for(U32 c=0;c<4;++c) a.high[c]=std::max(a.high[c],b.high[c]);
+                return a;
+              },complete);
         };
-        submit(2*depth,*g.domain[2*depth].head,1);
+        submit(0,2*depth,*g.domain[2*depth].head,1);
         if(g.n>1) for(U32 d=0;d<=g.height;++d) {
             const auto& part=*g.basis[d*(g.depth+1)+depth];
-            submit(2*std::max(depth,d)+1,part,1+part.first+part.count);
+            submit(d+1,2*std::max(depth,d)+1,part,1+part.first+part.count);
         }
-        for(auto end:high) through+=end;
-        tracks.pages.retire(w.output);
     }
     void bind(Worker& w,const Geometry& g,Publication& publication,U32 d,Size capacity) {
         geometry=&g;pub=&publication;depth=d;
@@ -89,7 +119,7 @@ struct Scheme {
     }
     void launch(Worker& w) {
         if(!rows) {disclose(w,Tracks{});return;}
-        const auto grain=book()?book()->grain:hardware().l1/8;
+        const auto grain=hardware().l1/8;
         const auto record=sizeof(Ranked)+sizeof(Result)+sizeof(U64);
         const Size max_rows=std::max<Size>(1,grain/16);
         const Size span=std::clamp<Size>(hardware().share/(record*geometry->n),1,max_rows);
@@ -144,7 +174,7 @@ inline void Neighbourhood::summarize(Worker& w) {
             const auto extent=g.domain[g.layer(d,t)].extent;
             auto& entry=result.first[result.size++];
             entry={key,{}};
-            entry.write(w,owner->book(),extent,base,width,{items+start,i-start},ranks,readers);
+            entry.write(w,owner->pub->root.dictionary,extent,base,width,{items+start,i-start},ranks,readers);
         }
     }
     w.temporary.restore(mark);

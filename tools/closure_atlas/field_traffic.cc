@@ -3,6 +3,7 @@
 // production layouts, supports and spelling intervals without tracing
 // individual machine instructions or claiming physical cache misses.
 #include "homestuck_tape.h"
+#include "tile_cost.h"
 #include "cca/gif_field.h"
 #include <bitset>
 #include <numeric>
@@ -11,6 +12,7 @@
 namespace {
 using namespace hs;
 using namespace cca::field;
+using Size=tiles::Size;
 struct Meter {
     const char* name;
     void add(std::string_view group,std::string_view key,U value) const {
@@ -21,7 +23,7 @@ struct Meter {
         const auto entries=tiles::hardware().line/sizeof(v.pairs[0]);
         std::bitset<65536> live;
         pub.visit([&](U,const program::Role& role) {
-            auto size=role.length;
+            auto size=role.source.size;
             if(role.kind==SPAN_VALUES) body+=size;
             if(role.kind==SPAN_SUPPORT) support+=size;
             ++n;total+=size;longest=std::max<U>(longest,size);
@@ -47,7 +49,8 @@ struct Meter {
         add(g,"ids",pub.id_count);add(g,"pair_queries",pairs);
         add(g,"distinct_aligned_pair_lines",live.count());add(g,"pair_bytes",sizeof(v.pairs[0])*v.pairs.size());
         add(g,"edge_bytes",sizeof(Vocab::Edge)*v.arcs.size());
-        add(g,"pool_bytes",v.pool.size());add(g,"window_bytes",(sizeof(Vocab::State)+sizeof(size_t))*v.window());
+        add(g,"pool_bytes",v.pool.size());add(g,"word_bytes",sizeof(clodtok::Word));
+        add(g,"tile_node_bytes",sizeof(clodtok::Node));add(g,"path_bytes",sizeof(clodtok::Path));
         add(g,"vocabulary",v.size);add(g,"maxlen",v.max_len);
     }
     void run(const Vocab& v) const {
@@ -87,11 +90,105 @@ struct Meter {
         dictionary(graph.publication,v);
     }
 };
+// One real value interval, including every interior physical boundary.
+// The source mapping, interval acquisition, observation counters and
+// byte-for-byte comparisons are outside the timed production operation.
+void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
+              Size requested=0) {
+    tape::Mapping input(path);
+    auto& graph=program::encode({input.bytes(),&v},{program::Sink::BytesOnly});
+    const program::Role* longest=nullptr;
+    graph.publication.visit([&](U,const program::Role& r){
+        if(r.kind==SPAN_VALUES && (!longest || longest->source.size<r.source.size)) longest=&r;
+    });
+    if(!longest) return;
+    const auto n=longest->source.size;
+    Buffer data(n);
+    longest->bytes([&](auto x){tiles::copy_bytes(data.data()+x.rank-longest->wire_offset,x.items.data(),x.items.size());});
+    IDs recorded;
+    if(std::string_view(reference)!="-") {
+        auto all=recover(reference);
+        U pos=0;
+        for(auto id:all) {
+            if(pos>=longest->wire_offset+n) break;
+            if(pos>=longest->wire_offset) recorded.push_back(id);
+            pos+=v.word(id).size();
+        }
+    }
+    const auto& hw=tiles::hardware();
+    const Size mib=1u<<20;
+    std::cout<<"workers\tbytes\tgrain\tids\toutput_bytes\titerations\tns\tcycles\tinstructions"
+        "\tinput_GBs\tendpoint_GBs\tGIPS\tleaf_tiles\ttree_levels\tlocal_evaluations\tword_evaluations"
+        "\tstart_evaluations\thalo_starts\tjoins\tstate_triples\tcomplex_words\tpermanent_nodes"
+        "\tpermanent_cells\tpermanent_bytes\tmax_local_cells_computed\tpage_bytes"
+        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\n";
+    for(Size workers:{Size(1),Size(2),Size(4),Size(6),hw.workers}) {
+        if(workers>hw.workers || (requested && requested!=workers)) continue;
+        tiles::Team team(workers);
+        std::vector<clodtok::Traffic> counters(workers);
+        IDs dst(n);
+        for(Size width=requested?n:mib;width<=n && width>=mib;width=std::min(n,width*2)) {
+            auto run=[&](clodtok::Traffic* meter) {
+                clodtok::Input x{{data.data(),width},width,nullptr,nullptr,meter};
+                clodtok::Interval interval{x.linear};
+                interval.indexed=&x;
+                return clodtok::assign(v,{&interval,1},0,[&](Size){return dst.data();},
+                                       [](tiles::Worker&,clodtok::Intervals){},team);
+            };
+            std::fill(counters.begin(),counters.end(),clodtok::Traffic{});
+            const auto count=run(counters.data());
+            run(nullptr);
+            auto start=tile_cost::Sample::now();
+            for(U32 i=0;i<rounds;++i) run(nullptr);
+            auto stop=tile_cost::Sample::now();
+            double ns=std::chrono::duration<double,std::nano>(stop.at-start.at).count()/rounds;
+            double retired=double(stop.instructions-start.instructions)/rounds;
+            auto sum=[&](auto member) {
+                U64 k=0;for(auto& c:counters) k+=c.*member;
+                return k;
+            };
+            using T=clodtok::Traffic;
+            U64 cells=0;
+            for(auto& c:counters) cells=std::max(cells,c.max_cells);
+            const auto nodes=sum(&T::tree_nodes),ports=sum(&T::tree_cells);
+            Size pos=0,delta=0,bad=0;
+            const bool saved=width==n && !recorded.empty();
+            for(Size i=0;i<count;++i) {
+                if(saved && (i>=recorded.size() || dst[i]!=recorded[i])) ++bad;
+                for(auto c:v.word(dst[i])) {
+                    if(pos>=width || data[pos]!=c) ++delta;
+                    ++pos;
+                }
+            }
+            if(pos<width) delta+=width-pos;
+            if(saved && count<recorded.size()) bad+=recorded.size()-count;
+            const auto leaves=tiles::ceil_div(width,v.grain);
+            std::cout<<workers;
+            auto field=[](auto x){std::cout<<'\t'<<x;};
+            field(width);field(v.grain);field(count);field(2*count);field(rounds);field(ns);
+            field(double(stop.cycles-start.cycles)/rounds);field(retired);
+            field(width/ns);field((width+2*count)/ns);field(retired/ns);
+            field(leaves);field(std::bit_width(leaves-1));field(sum(&T::tiles));field(sum(&T::blocks));
+            field(sum(&T::starts));field(sum(&T::lookbehind));field(sum(&T::joins));
+            field(sum(&T::triples));field(sum(&T::unresolved));field(nodes);field(ports);
+            field(nodes*sizeof(clodtok::Node)+ports*sizeof(clodtok::Path));
+            field(cells);field(team.used());field(pos);field(delta);
+            field(saved?recorded.size():0);field(bad);
+            std::cout<<std::endl;
+            if(width==n) break;
+        }
+    }
+}
+
 }
 int main(int argc,char** argv) {
     if(argc<3) {std::cerr<<"field-traffic BOOK SOURCE ...\n";return 2;}
     Vocab v;
     if(!v.load_ccv1(read(argv[1]))) throw invalid_argument("dictionary");
+    if(argc>=6 && std::string_view(argv[2])=="--sequence") {
+        sequence(v,argv[3],argv[4],std::max(1,std::atoi(argv[5])),argc>6?std::atoi(argv[6]):0);
+        return 0;
+    }
     std::cout<<"input\toperator\tquantity\tvalue\n";
     for(int i=2;i<argc;++i) Meter{argv[i]}.run(v);
 }

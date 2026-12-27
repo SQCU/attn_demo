@@ -46,7 +46,7 @@ For PathPiece-L the second component is zero. On any covering of fixed endpoints
 
 For example, if the only additional entry is $D[256]=[128,1]$, the input $[4,128,1,9]$ inside one interval yields $[4,256,9]$. A physical page break after 128 leaves that answer unchanged. A declared cut there yields $[4,128,1,9]$. No identifier for a missing coefficient appears in either answer.
 
-## What ran
+## Earlier implementations
 
 At `50728a7b`, the ordered field product had already replaced per-channel traversal of the same producer words with compact channel spans. The dictionary still used four bytes of temporary storage per **candidate start** in a local reduction. The two uint16 fields were the index and byte length of the best first edge at that start. For every literal byte $x$ this was $(x,1)$. Following the lengths from the actual entrance skipped covered starts. For a length-$n$ interval without ambiguous seams, the local reductions populated $4n$ bytes cumulatively. Concurrent scratch was bounded by tile size times concurrency. This quantity measures logical stores. A cache can satisfy them without a DRAM transfer.
 
@@ -54,7 +54,7 @@ The cost state was a circular array with one byte of auxiliary indexing per ring
 
 A subsequent unexecuted draft kept only compound entries in the recurrence but reserved one 16-byte structure per candidate byte on arm64. That was still $16n$ bytes of addressable scratch for a length-$n$ local solve. Lowering the number of populated entries and lowering the required capacity are separate changes.
 
-## Direct formulation with supplied storage
+## Historical two-scan formulation at 21b5d4b1
 
 Let $L$ be maximum entry length. A tile beginning at $a$ can be entered at $a+u$ if the preceding entry crosses $a$ by $u$ bytes. Likewise it can leave at $b+v$. Choose physical widths large enough that a word cannot jump an entire internal tile. A final short tile may be completely covered by an earlier entry. Only starts in $[a,b)$ belong to this tile. A tile reads through the necessary overlap, bounded by the declared role. The first and last ports of a role are both zero.
 
@@ -85,7 +85,7 @@ The machine supplies the dictionary, reusable execution storage and output capac
 
 No allocation in this formulation means no allocation request from the operating system or heap during the call with sufficient prebound storage. No copy means no duplicate source buffer or intermediate index array between the borrowed input and the final destination. A materialized uint16 array occupies $2K$ bytes regardless of its entropy. The term does not imply zero stores, zero workspace, zero page faults, or that every byte input admits irrevocable online optimal segmentation before its interval is complete.
 
-## Complexity
+## Cost of the historical two-scan formulation
 
 Use $P$ concurrent workers, nominal tile width $B_t$, $T$ actual nonempty tiles across the declared intervals, $q\le L$ largest seam port count, $R$ borrowed input fragments, $H$ trial boundary positions per edge and $d\le256$ maximum child list length. Let $M$ denote starts with a matching initial pair and $A$ starts where a compound wins the local recurrence. $A$ can exceed the number of compounds in the final path. Count each logical byte only once in $N$, excluding halos. Very short intervals add to $T$.
 
@@ -103,5 +103,9 @@ Use $P$ concurrent workers, nominal tile width $B_t$, $T$ actual nonempty tiles 
 With fixed dictionary and fixed physical parameters these work bounds are linear in the represented input plus output. The algebraic depth of each balanced scan is $O(\log T)$ products. Actual implementation span must also include bounded local work, scheduling, building directories, retiring tables, walking any linked spans and any serial work at the caller. Parallel time is bounded below by both work divided by $P$ and the longest dependency chain. No cache bandwidth or wall time follows from big O alone.
 
 For the complete field program also count source syntax, painted runs and affected sites, changed spatial quads, occupied temporal coefficient incidences, emitted support words, encoded digits and carries. These quantities can all differ. If $I$ is the count of four-channel changes incident on pivots and $F$ and $J$ are executed scalar products in the CPU binary64 and Metal signed integer projections, the contraction counts are $2F$ floating operations and $2J$ integer arithmetic operations, with $F+J=4I$ when no wide CPU path is used. This excludes filter setup, spatial lifting, ranking, lookup, data movement and device overhead. The number of nonzero products can be smaller. Bandwidth at the controller requires an actual device counter. Dividing $2K$ by elapsed time measures the rate of useful output.
+
+## Current product
+
+[The replacement pseudocode, deletion inventory and proof](ccc-sequence-tile-replacement.md) supersede the two scans above. The input and coverage objective stay the same. [clodtok_tiles.h](../src/data/clodtok_tiles.h) carries integer costs, split points and counts in one tree. The second traversal uses borrowed bytes, worker-local start masks and a destination supplied at the root. [tile.h](../src/data/tile.h) also supplies the adjacent reduction and descent to the CCC placement writer.
 
 See [the field program](ccc-end-to-end-tile-program.md) and [the requested tile algebra](ccc-tile-assignment-verbatim.md).

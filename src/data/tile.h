@@ -535,6 +535,131 @@ struct Readers {
     }
 };
 
+
+// A continuation is a single published value. Adjacent reductions keep
+// the two operands at the parent until the second producer arrives.
+template<class T> struct To {
+    void* context;
+    void (*receive)(void*,Worker&,T);
+    void operator()(Worker& w,T x) const {receive(context,w,x);}
+    template<class F> static To bind(Worker& w,F f) {
+        return {w.output.make<F>(f),[](void* p,Worker& w,T x){(*static_cast<F*>(p))(w,x);}};
+    }
+    template<class Join> std::pair<To,To> fork(Worker& w,Join f) const {
+        struct Pair {
+            To parent;
+            Join join;
+            Size left;
+            T first,second;
+            void arrive(Worker& w) {
+                w.arrived(left,[this](Worker& q){parent(q,join(q,first,second));});
+            }
+        };
+        auto* p=w.output.make<Pair>(*this,f,Size(2));
+        return {{p,[](void* p,Worker& w,T x) {
+                    auto* a=static_cast<Pair*>(p);a->first=x;a->arrive(w);
+                }},
+                {p,[](void* p,Worker& w,T x) {
+                    auto* a=static_cast<Pair*>(p);a->second=x;a->arrive(w);
+                }}};
+    }
+};
+
+// Independent subdomains begin immediately. Neither a range directory
+// nor a sequence of submissions of document length is needed.
+template<class T,class Leaf,class Join>
+void adjacent(Worker& w,Range x,Size grain,Leaf leaf,Join join,To<T> out) {
+    while(x.hi-x.lo>grain) {
+        const auto mid=x.lo+((x.hi-x.lo)/2);
+        const Range right{mid,x.hi};
+        auto pair=out.fork(w,join);
+        w.submit(w.near(mid),[=](Worker& q){adjacent(q,right,grain,leaf,join,pair.second);});
+        x.hi=mid;
+        out=pair.first;
+    }
+    leaf(w,x,out);
+}
+
+template<class Node,class State,class Split,class Send>
+void descend(Worker& w,const Node* node,State state,Split split,Send send,To<Size> out) {
+    while(node->left) {
+        auto next=split(*node,state);
+        auto* right=node->right;
+        auto pair=out.fork(w,[](Worker&,Size a,Size b){return a+b;});
+        w.submit(w.near(right->start),[=](Worker& q) {
+            descend(q,right,next.second,split,send,pair.second);
+        });
+        node=node->left;state=next.first;out=pair.first;
+    }
+    send(w,node,state,out);
+}
+
+// A persistent ordered view. The two extents are the byte and leaf
+// ranks of the next sibling. A join neither walks nor copies the views.
+template<class T> struct Run {
+    struct Node {
+        Size size,leaves;
+        struct Branch {Node* left,*right;};
+        union {T item;Branch children;};
+        Node(Size n,T x):size(n),leaves(1),item(x) {}
+        Node(Node* a,Node* b):size(a->size+b->size),leaves(a->leaves+b->leaves),children{a,b} {}
+    };
+    Node* root=nullptr;
+    Size size=0;
+    Size leaves() const {return root?root->leaves:0;}
+    static Run published(Arena& a,T x) {
+        if(!x.size()) return {};
+        if(x.owner) x.owner->retain();
+        return {a.make<Node>(x.size(),x),x.size()};
+    }
+    void join(Arena& a,Run right) {
+        if(!right.size) return;
+        root=root?a.make<Node>(root,right.root):right.root;
+        size+=right.size;
+    }
+    template<class F> static void each(const Node* p,Size j,Size rank,F f) {
+        while(p->leaves>1) {
+            auto [l,r]=p->children;
+            each(l,j,rank,f);
+            j+=l->leaves;rank+=l->size;p=r;
+        }
+        f(j,rank,p->item);
+    }
+    template<class Send> void visit(Size rank,Send f) const {
+        if(root) each(root,0,rank,[&](Size,Size i,const T& part){f(View<Byte>{i,part.bytes});});
+    }
+    // Distribute ranks by the same shape that joined the views. A
+    // single worker handles only a bounded group of adjacent segments.
+    template<class Y,class Leaf,class Join>
+    static void transform(Worker& w,const Node* p,Size j,Size rank,Size grain,
+                          Leaf leaf,Join join,To<Y> out) {
+        while(p->leaves>grain) {
+            auto [l,r]=p->children;
+            auto pair=out.fork(w,join);
+            w.submit(w.near(j+l->leaves),[=](Worker& q){
+                transform(q,r,j+l->leaves,rank+l->size,grain,leaf,join,pair.second);
+            });
+            out=pair.first;p=l;
+        }
+        out(w,leaf(w,p,j,rank));
+    }
+    template<class F> void distribute(Worker& w,F f,To<Size> done) const {
+        if(!root) {done(w,0);return;}
+        transform(w,root,0,0,64,[f](Worker& q,const Node* p,Size j,Size rank) {
+            each(p,j,rank,[&](Size i,Size lo,const T& t){f(q,i,lo,t);});
+            return p->size;
+        },[](Worker&,Size a,Size b){return a+b;},done);
+    }
+};
+struct Interior {Size lo,hi,count;};
+struct Octets {
+    Bytes bytes;
+    Readers* owner=nullptr;
+    const Interior* ready=nullptr;
+    Size size() const {return bytes.size();}
+};
+using ByteRun=Run<Octets>;
+
 // A task is pushed once and never re-used in its generation. Therefore
 // a stolen stack head cannot be reinserted underneath a late reader.
 class Team {

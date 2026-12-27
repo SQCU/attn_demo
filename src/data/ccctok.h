@@ -596,8 +596,8 @@ struct EnclosureSpec {
 // disclosures. Segments point into the worker table, including edges.
 struct Plain:MaskSink {
   using Part=tiles::ByteRun;
-  void append(Part& a,Part b) const {a.join(b);}
-  Part literal(tiles::Bytes b) const {return Part::published(storage,b);}
+  void append(Part& a,Part b) const {a.join(storage,b);}
+  Part literal(tiles::Bytes b) const {return Part::published(storage,{b});}
   Part word(U64 bits,size_t width=8) const {return literal(little(bits,width));}
 };
 
@@ -612,7 +612,7 @@ struct SectionWriter {
   struct Chunk {
     const U8* bytes;
     const U64* codes;
-    size_t count,start;
+    size_t count;
   };
   const EnclosureSpec& e;
   ScopeBindings inherited;
@@ -628,7 +628,7 @@ struct SectionWriter {
   size_t length=0,grain=0,n=0;
   Chunk* chunks=nullptr;
   U8* destination=nullptr;
-  tiles::Neighbours<Summary> runs;
+  struct Node {Node *left,*right;size_t start,count;Summary data;};
 
   // Rank and the value representation are separate. An explicit site
   // with value zero is distinct from an unmentioned coordinate.
@@ -710,7 +710,8 @@ struct SectionWriter {
     scratch.restore(saved);
     return {masks,count,peak};
   }
-  void emit(Worker& w,Summary x) {
+  void emit(Worker& w,Node* root) {
+    auto x=root->data;
     const bool valued=x.count!=0;
     if(octets) width=explicit_bw?e.bit_width:inherit_spec?spec_bit_width(inherited.val_spec):U8(8);
     else if(support || length) {
@@ -740,23 +741,27 @@ struct SectionWriter {
       if(!e.meta.empty()) child.tag=e.meta.size()<4?0:load_le32(e.meta.data());
     }
     const auto payload=wire.size();
-    if(support) {
-      auto masks=x.support.expose(Plain{w.output},extent,valued);
-      masks.visit(0,[&](auto v){wire.insert(wire.end(),v.items.begin(),v.items.end());});
-    }
-    if(record) record->put(SPAN_SUPPORT,payload,wire.size(),key.before(FR_SUPPORT));
-    if(!valued || !width) return;
-    const auto base=wire.size();
+    const auto masks=support?x.support.expose(Plain{w.output},extent,valued):tiles::ByteRun{};
+    const auto base=payload+masks.size;
     wire.resize(base+tiles::ceil_div(width*x.count,8));
+    masks.distribute(w,[out=wire.data()+payload](Worker&,size_t,size_t rank,tiles::Octets x) {
+        tiles::copy_bytes(out+rank,x.bytes.data(),x.size());
+    },{nullptr,[](void*,Worker&,size_t){}});
+    if(record) record->put(SPAN_SUPPORT,payload,base,key.before(FR_SUPPORT));
+    if(!valued || !width) return;
     if(record) record->put(SPAN_VALUES,base,wire.size(),key.before(FR_VALUES),text_payload(spec,child.tag));
     destination=wire.data()+base;
-    tiles::map_tiles(w,{n,0,0,1,grain},[this](Worker& lane,size_t i) {
+    tiles::descend(w,root,size_t(0),[](const Node& t,size_t base){
+        return std::pair{base,base+t.left->count};
+    },[this](Worker& lane,const Node* leaf,size_t offset,tiles::To<size_t> end) {
+      auto i=leaf->start;
       auto& part=chunks[i];
-      if(!part.count) return;
-      auto bit=part.start*width;
+      auto complete=[&]{end(lane,part.count);};
+      if(!part.count) return complete();
+      auto bit=offset*width;
       if(octets && width==8) {
         tiles::copy_bytes(destination+bit/8,part.bytes,part.count);
-        return;
+        return complete();
       }
       if(plane!=Whole) {
         // Each physical tile starts on a 64-bit boundary. Project the
@@ -774,7 +779,7 @@ struct SectionWriter {
           store_le64(word,bits);
           tiles::copy_bytes(destination+(bit+j)/8,word,tiles::ceil_div(n,8));
         }
-        return;
+        return complete();
       }
       const auto* codes=part.codes;
       auto mark=lane.temporary.mark();
@@ -784,7 +789,8 @@ struct SectionWriter {
       }
       pack_codes(codes,part.count,width,destination,bit);
       lane.temporary.restore(mark);
-    },[](Worker&){});
+      complete();
+    },tiles::To<size_t>{nullptr,[](void*,Worker&,size_t){}});
   }
   ScopeBindings write() {
     auto& team=tiles::Team::local();
@@ -793,25 +799,24 @@ struct SectionWriter {
     grain=std::max<size_t>(64,tiles::hardware().l1/(4*item)/64*64);
     n=std::max<size_t>(1,tiles::ceil_div(length,grain));
     chunks=w.output.array<Chunk>(n);
-    runs.open(w.output,n,this,[](void*,Worker& q,Summary x,Summary y) {
-        x.support.merge(Plain{q.output},y.support);
-        x.count+=y.count;x.peak=std::max(x.peak,y.peak);return x;
-      },[](void* p,Worker& q,Summary x){static_cast<SectionWriter*>(p)->emit(q,x);});
-    auto* offsets=tiles::ordered_scan(w.output,w,n,size_t(0),
-        [](Worker&,tiles::Arena&,size_t a,size_t b){return a+b;},
-        [this](Worker& r,size_t i,size_t start) {
-            chunks[i].start=start;
-            runs.offer(r,i,summaries[i]);
-        },[](Worker&){});
-    summaries=w.output.array<Summary>(n);
-    tiles::map_tiles(w,{n,0,0,1,grain*item},[this,offsets](Worker& q,size_t i) {
-        summaries[i]=occupied(q,i);
-        offsets->supply(q,i,summaries[i].count);
-    },[](Worker&){});
+    auto launch=[this](Worker& w) {
+      tiles::adjacent(w,{0,n},1,
+        [this](Worker& q,tiles::Range r,tiles::To<Node*> done) {
+          auto x=occupied(q,r.lo);
+          done(q,q.output.make<Node>(nullptr,nullptr,r.lo,x.count,x));
+        },[](Worker& q,Node* l,Node* r) {
+          Summary x=l->data;
+          x.support.merge(Plain{q.output},r->data.support);
+          x.count+=r->count;x.peak=std::max(x.peak,r->data.peak);
+          return q.output.make<Node>(l,r,l->start,x.count,x);
+        },tiles::To<Node*>{this,[](void* p,Worker& q,Node* root) {
+          static_cast<SectionWriter*>(p)->emit(q,root);
+        }});
+    };
+    if(n>1) w.submit(0,launch);else launch(w);
     team.finish();
     return child;
   }
-  Summary* summaries=nullptr;
 };
 
 static inline ScopeBindings append_enclosure(const EnclosureSpec& enc,const ScopeBindings& parent,

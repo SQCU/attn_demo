@@ -1,19 +1,30 @@
 // Projection pages are already compact. Ordered products below own
 // just views, counts and at most two open edge words per height.
 #pragma once
-#include "field_spelling.h"
+#include "field_project.h"
 
 namespace cca::field::program {
+using Support=RankedMasks<ByteRun>;
+struct CarryMask {
+    std::span<const U64> occupancy;
+    Size length;
+    Readers* owner;
+    Size size() const {return length;}
+};
+struct Carry:tiles::Run<CarryMask> {
+    ByteRun data;
+};
 struct Fragment {
     Support support;
-    Strand digits;
+    ByteRun digits;
     Carry extra;
-    void merge(Worker& w,const Vocab* book,Fragment r) {
+    void merge(Worker& w,Fragment r) {
         if(!r.digits.size) return;
         if(!digits.size) {*this=r;return;}
-        support.merge(Spelled(w,book),r.support);
-        digits.append(w,book,r.digits);
-        extra.merge(w,book,r.extra);
+        support.merge(Plain{w.output},r.support);
+        digits.join(w.output,r.digits);
+        extra.join(w.output,r.extra);
+        extra.data.join(w.output,r.extra.data);
     }
 };
 // Physical rows are acquired in canonical spatial order and grouped by
@@ -30,7 +41,7 @@ struct Track {
     // Size the occupied pages from the small rank headers. Read each
     // producer's payload once, in channel order. This is the last use
     // of producer storage. The output spans are dictionary input too.
-    void write(Worker& w,const Vocab* book,U64 extent,U64 base,U64 width,
+    void write(Worker& w,const Vocab* dictionary,U64 extent,U64 base,U64 width,
                std::span<const Ranked> words,Arena& pages,Readers& users) {
         auto mark=w.temporary.mark();
         struct Lane {
@@ -77,16 +88,15 @@ struct Track {
         }
         for(U32 c=0;c<4;++c) if(auto& l=lane[c];l.count) {
             auto& f=*(channel[c]=w.output.make<Fragment>());
-            f.support=l.placement->release(Spelled(w,book));
-            f.digits=Strand::literal(w,book,{l.data,l.count},&users);
+            f.support=l.placement->release(Plain{w.output});
+            f.digits=ByteRun::published(w.output,clodtok::borrowed(w,dictionary,{l.data,l.count},&users));
             if(!l.bytes) continue;
             auto n=ceil_div(l.bytes,64);
             auto* occupancy=pages.array<U64>(n);
             const auto used=select_octets({l.extra,l.bytes},l.extra,
                 [&](Size i,U64 m){occupancy[i]=m;});
-            users.retain();
-            auto* p=w.output.make<CarryPage>(nullptr,std::span<const U64>{occupancy,n},l.bytes,&users);
-            f.extra={p,p,l.bytes,1,Strand::literal(w,book,{l.extra,used},&users)};
+            f.extra={tiles::Run<CarryMask>::published(w.output,{{occupancy,n},l.bytes,&users}),
+                     ByteRun::published(w.output,clodtok::borrowed(w,dictionary,{l.extra,used},&users))};
         }
         w.temporary.restore(mark);
     }

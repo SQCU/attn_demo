@@ -93,7 +93,7 @@ void run(Worker& worker,size_t lane,const Vocab& v, const fs::path& root,const f
     auto& hist=worker.hist[src.type];
     hist.resize(v.size);
     {
-      Vocab::Scratch scratch;
+      clodtok::Scratch scratch;
       IDs ids;
       append_content(bytes,src.text,v,scratch,ids);
       for (const auto id : ids) ++hist[id][0];

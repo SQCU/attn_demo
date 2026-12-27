@@ -1,10 +1,8 @@
 // clodtok — dictionary spellings of the disclosures produced by ccctok.
 #pragma once
-#include "ccctok.h"
-#include "tile.h"
+#include "clodtok_tiles.h"
 
 namespace cca {
-static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
 
 // ---------------------------------------------------------------------------
 // 6. Reversible Land (0xF5..0xF9) Markers & Band-Limited Tropical Dictionary
@@ -348,154 +346,6 @@ static inline bool land_unmark(std::span<const U8> s, std::vector<U8>& out) {
   return ok;
 }
 
-// CCV1 dictionary methods:
-//   0 = Literal (byte atoms 0..255)
-//   1 = PathPiece-L (longest-last min-count)
-//   2 = MinGram (tropical (min, +) semiring)
-//   3 = reversible marked content without caps lock (v4.7 convention)
-//   4 = reversible marked content with caps lock (v3 convention)
-struct Vocab {
-  U8               method    = 0;
-  U32              size      = 0;
-  U32              max_len   = 1;
-  std::vector<U8>  pool;
-  std::vector<U32> off;
-  std::vector<I64> scores;
-  std::vector<U8>  numeric; // 1 iff all bytes in piece are ASCII digits '0'..'9'
-
-  // A word is traversed in the direction of the semiring recurrence.
-  // The first two symbols index a dense LUT. Descendants exist only
-  // for observed extensions. Zero is never a compound dictionary ID.
-  struct Edge {U32 child=0, sibling=0; U16 id=0; U8 label=0;};
-  std::vector<U16> pairs;
-  std::vector<Edge> arcs;
-  // The immutable pair dispatch is installed at dictionary load. Each
-  // cache group reads one copy. Deep, sparse edges stay shared.
-  std::vector<U16> cache_pairs;
-  const U16* table(size_t group) const {
-    return group && group*pairs.size()<=cache_pairs.size()?
-           cache_pairs.data()+(group-1)*pairs.size():pairs.data();
-  }
-
-  std::span<const U8> word(U32 id) const noexcept {
-    return {pool.data() + off[id], off[id + 1] - off[id]};
-  }
-  static inline U32 pair_key(U8 a,U8 b) {return (U32(a)<<8)|b;}
-  U32 extend(U32 parent,U8 c) const noexcept {
-    auto j=arcs[parent].child;
-    while(j && arcs[j].label!=c) j=arcs[j].sibling;
-    return j;
-  }
-  bool load_ccv1(std::span<const U8> raw) {
-    if (raw.size() < 9 || std::memcmp(raw.data(), "CCV1", 4) != 0) return false;
-    const U8 m = raw[4];
-    if (m > 4) return false;
-    const U32 n = load_le32(raw.data() + 5);
-    if (n < 256 || n > 65536) return false;
-
-    std::vector<U8>  new_pool;
-    std::vector<U32> new_off(n + 1, 0);
-    std::vector<U64> saved(n);
-    std::vector<I64> new_scores(n);
-    U32 scale=1;
-    std::vector<U8>  new_numeric(n, 0);
-    U32 new_max_len = 1;
-
-    size_t pos = 9;
-    for (U32 i = 0; i < n; ++i) {
-      if (pos + 12 > raw.size()) return false;
-      const U32 len = load_le32(raw.data() + pos);
-      const U64 bits=load_le64(raw.data()+pos+4);
-      const U32 exponent=U32((bits>>52)&2047);
-      pos+=12;
-      if(pos+len>raw.size() || !len || len>kMaxPieceLen || exponent==2047) return false;
-      saved[i]=bits;scale=std::max(scale,exponent);
-      // Strictly validate byte atoms 0..255!
-      if (i < 256 && (len != 1 || raw[pos] != U8(i))) return false;
-      if (i >= 256 && len == 1) return false;
-      new_off[i] = U32(new_pool.size());
-      new_pool.insert(new_pool.end(), raw.data() + pos, raw.data() + pos + len);
-      bool all_digits = true;
-      for (U32 k = 0; k < len; ++k) {
-        if (raw[pos + k] < '0' || raw[pos + k] > '9') { all_digits = false; break; }
-      }
-      new_numeric[i] = all_digits ? 1u : 0u;
-      new_max_len = std::max(new_max_len, len);
-      pos += len;
-    }
-    new_off[n] = U32(new_pool.size());
-    if (pos != raw.size()) return false;
-
-    // CCV1 stores IEEE binary64 bits. Extract sign, exponent and significand
-    // once. The largest magnitude needs at most 62 bits, so adding any
-    // addressable number of these integer weights fits a signed 128-bit sum.
-    for(U32 i=0;i<n;++i) {
-      const U64 bits=saved[i];
-      const U32 e=U32((bits>>52)&2047);
-      const U32 shift=scale-std::max<U32>(1,e);
-      const U64 mantissa=(bits&((U64(1)<<52)-1))|(U64(e!=0)<<52);
-      const I64 weight=shift>=64?0:I64((mantissa<<9)>>shift);
-      new_scores[i]=(bits>>63)?-weight:weight;
-    }
-    // Number the two-byte roots before any descendants. At most n-256
-    // roots exist, even in a book with 65,536 entries.
-    std::vector<U16> starts(65536);
-    U32 roots=0;
-    for(U32 id=256;id<n;++id) {
-      auto* p=new_pool.data()+(m==1?new_off[id+1]-2:new_off[id]);
-      auto& root=starts[m==1?pair_key(p[1],p[0]):pair_key(p[0],p[1])];
-      if(!root) root=U16(++roots);
-    }
-    std::vector<Edge> nodes(roots+1);
-    for (U32 id=256;id<n;++id) {
-      const auto a=new_off[id], b=new_off[id+1];
-      const auto at=[&](U32 k){return new_pool[m==1?b-1-k:a+k];};
-      U32 i=starts[pair_key(at(0),at(1))];
-      for(U32 k=2;k<b-a;++k) {
-        const auto x=at(k);
-        U32 j=nodes[i].child;
-        while (j && nodes[j].label!=x) j=nodes[j].sibling;
-        if (!j) {
-          j=U32(nodes.size());
-          nodes.push_back({0,nodes[i].child,0,x});
-          nodes[i].child=j;
-        }
-        i=j;
-      }
-      if (nodes[i].id) return false;
-      nodes[i].id=U16(id);
-    }
-    pairs=std::move(starts);
-    arcs=std::move(nodes);
-    const auto replicas=tiles::hardware().groups(tiles::hardware().workers)-1;
-    cache_pairs.resize(replicas*pairs.size());
-    for(size_t j=0;j<replicas;++j)
-      std::copy(pairs.begin(),pairs.end(),cache_pairs.begin()+j*pairs.size());
-
-    method      = m;
-    size        = n;
-    max_len     = new_max_len;
-    pool        = std::move(new_pool);
-    off         = std::move(new_off);
-    scores      = std::move(new_scores);
-    numeric     = std::move(new_numeric);
-    credit.assign(size,0);
-    for(U32 id=256;id<size;++id) {
-      __int128 diff=scores[id];
-      for(U8 b:word(id)) diff-=scores[b];
-      credit[id]=diff;
-    }
-    return true;
-  }
-
-  // Measure a covering against spelling every byte literally. A literal
-  // contributes exactly (0,0). A matching word v contributes |v|-1
-  // saved positions and its score minus the scores of its own bytes.
-  std::vector<__int128> credit;
-  size_t grain=std::max<size_t>(2*kMaxPieceLen,tiles::option("CCCTOK_TILE_BYTES",
-      std::bit_floor(std::max<size_t>(2*kMaxPieceLen,tiles::hardware().l1/8))));
-};
-
 // Every emitted role is dictionary input. Container spans overlap their
 // children and contribute nothing. Each physical role is a disclosure cut.
 static inline bool spelling_span(const Span& s) noexcept {
@@ -508,7 +358,7 @@ static inline bool marks_text(U8 method) noexcept { return method == 3 || method
 // resembles EOW,BOW in an opaque span is just two ordinary octets there.
 template<class Visit>
 static inline void spelling_intervals(std::span<const U8> raw, bool is_text, U8 method,
-                                      Vocab::Scratch& work, Visit&& visit) {
+                                      clodtok::Scratch& work, Visit&& visit) {
   if (raw.empty()) return;
   if (!is_text || !marks_text(method)) {
     visit(raw, false);
@@ -534,7 +384,7 @@ static inline void spelling_intervals(std::span<const U8> raw, bool is_text, U8 
 
 template<class Visit>
 static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
-                                      Vocab::Scratch& work, Visit&& visit) {
+                                      clodtok::Scratch& work, Visit&& visit) {
   if (!spelling_span(s)) return;
   const auto raw = std::span<const U8>(f.wire).subspan(s.wire_lo, s.wire_hi-s.wire_lo);
   const bool text = s.kind == SPAN_VALUES && marks_text(method) && is_text_u8_enclosure(f,s.owner);
@@ -543,16 +393,16 @@ static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
 
 // One complete, explicitly typed field, without ccctok framing.
 static inline void append_content(std::span<const U8> raw, bool text, const Vocab& vocab,
-                                  Vocab::Scratch& work, std::vector<U16>& ids) {
+                                  clodtok::Scratch& work, std::vector<U16>& ids) {
   work.pieces.clear();
   spelling_intervals(raw,text,vocab.method,work,[&](std::span<const U8> interval, bool) {
     work.pieces.push_back({interval});
   });
-  vocab.spell(work.pieces,ids);
+  clodtok::append(vocab,work.pieces,ids);
 }
 
 static inline void expand_content(std::span<const U16> ids, bool text, const Vocab& vocab,
-                                  Vocab::Scratch& work, std::vector<U8>& raw) {
+                                  clodtok::Scratch& work, std::vector<U8>& raw) {
   const bool marked = text && marks_text(vocab.method);
   auto& buffer = marked ? work.marked : raw;
   buffer.clear();
@@ -575,7 +425,7 @@ static inline void expand_content(std::span<const U16> ids, bool text, const Voc
 template<class Roles,class Declare,class Finish>
 static inline auto prepare_roles(std::span<const U8> wire,const Roles& spans,
                                           const Vocab& vocab,Declare declare,Finish finish) {
-  Vocab::Scratch work;
+  clodtok::Scratch work;
   tiles::Storage stable;
   for(size_t i=0;i<spans.size();++i) {
     const auto& s=spans[i];
@@ -593,14 +443,14 @@ static inline auto prepare_roles(std::span<const U8> wire,const Roles& spans,
       work.pieces.push_back({b,i});
     });
   }
-  return finish(std::span<Vocab::Piece>(work.pieces));
+  return finish(std::span<clodtok::Interval>(work.pieces));
 }
 template<class Roles,class Declare,class Report>
 static inline std::vector<U16> spell_roles(std::span<const U8> wire,const Roles& spans,
                                           const Vocab& vocab,Declare declare,Report report) {
   return prepare_roles(wire,spans,vocab,declare,[&](auto pieces) {
     std::vector<U16> ids;
-    vocab.spell(pieces,ids);
+    clodtok::append(vocab,pieces,ids);
     size_t at=0,count=0;
     for(size_t i=0;i<spans.size();++i) {
       const auto before=count;
@@ -633,7 +483,7 @@ class IDTransducer {
   bool audit_;
   U64 bad_ids_ = 0, bad_compounds_ = 0, noncanonical_spans_ = 0, tokens_pushed_ = 0;
   std::vector<U64> handoff_positions_;
-  Vocab::Scratch work_;
+  clodtok::Scratch work_;
   std::vector<U16> seen_, expected_;
   bool text_open_ = false;
   LandUnmarker unmarker_;
@@ -882,10 +732,10 @@ struct WireWindow:ActionCursor<WireWindow> {
         trace.record(wire.size(),reader.current_scope_u16());
         auto f=std::move(reader).finish();
         prepare_roles(wire,f.spans,v,[&](const Span& s){return is_text_u8_enclosure(f,s.owner);},
-            [&](std::span<Vocab::Piece> pieces) {
-                const auto stride=Vocab::role_grain();
+            [&](std::span<clodtok::Interval> pieces) {
+                const auto stride=clodtok::role_grain();
                 directory.open(tiles::ceil_div(pieces.size(),stride));
-                v.spell_views(pieces,0,[&](tiles::Worker& lane,std::span<Vocab::Piece> row) {
+                clodtok::assign(v,pieces,0,[](size_t)->U16*{return nullptr;},[&](tiles::Worker& lane,std::span<clodtok::Interval> row) {
                     auto group=size_t(row.data()-pieces.data())/stride;
                     for(auto& p:row) {
                         const auto& s=f.spans[p.role];

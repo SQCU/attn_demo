@@ -220,7 +220,7 @@ Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
 void measure_roles(const program::Publication& p,Result& r) {
     p.cuts([&](U stage,U bytes,U ids){r.cuts.push_back({stage,bytes,ids});});
     p.visit([&](U id,const program::Role& s) {
-        const auto bytes=s.length,n=s.count;
+        const auto bytes=s.source.size,n=s.words.count;
         if(s.kind==SPAN_SUPPORT) {r.support+=bytes;r.placement_ids+=n;}
         else if(s.kind==SPAN_VALUES) {r.values+=bytes;r.value_ids+=n;}
         else r.metadata_ids+=n;

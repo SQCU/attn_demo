@@ -111,7 +111,7 @@ struct Tape {
     Buffer b;
     bool same=true;
     if (!framed) {
-      Vocab::Scratch work;
+      clodtok::Scratch work;
       if (media) b.reserve(std::stoull(row[6]));
       expand_content(ids,text(),v,work,b);
       if (repeated) {
