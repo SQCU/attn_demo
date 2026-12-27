@@ -14,7 +14,7 @@ from typing import NamedTuple
 from .ccctok import ROLE_NAMES, _native
 
 VOCAB_METHODS = {"mingram-last": 1, "mingram": 2, "clodtok": 3}
-SPELLING = "ccctok/clodtok-1"
+SPELLING = "ccctok/clodtok-2"
 
 
 class IdsWithScopes(NamedTuple):

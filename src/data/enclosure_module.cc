@@ -364,6 +364,9 @@ PYBIND11_MODULE(_enclosure, m) {
       .def_readonly("method", &cca::Vocab::method)
       .def_readonly("size", &cca::Vocab::size)
       .def_readonly("max_len", &cca::Vocab::max_len)
+      .def_property_readonly("integer_weights", [](const cca::Vocab& v) {
+        return py::bytes(reinterpret_cast<const char*>(v.scores.data()),v.scores.size()*sizeof(cca::I64));
+      })
       .def("load_ccv1", [](cca::Vocab& v, py::buffer data) {
         auto b = data.request();
         auto bytes = view<uint8_t>(b);

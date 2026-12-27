@@ -8,7 +8,6 @@ Designed to lower 1-to-1 with zero rewrites into:
 from __future__ import annotations
 
 from enum import Enum
-import struct
 from typing import NamedTuple
 
 import numpy as np
@@ -21,27 +20,6 @@ _H1_INIT         = 0x811C9DC5
 _H2_INIT         = 0x243F6A88
 _H1_PRIME        = 0x01000193
 _H2_PRIME        = 0x9E3779B1
-
-
-def float64_to_ordered_u64(val: float) -> int:
-    """Exact 64-bit IEEE-754 binary64 -> order-preserving uint64 bijection (0 truncation).
-
-    For all non-NaN binary64 values a, b: a < b  <=>  float64_to_ordered_u64(a) < float64_to_ordered_u64(b).
-    """
-    u = struct.unpack("<Q", struct.pack("<d", float(val)))[0]
-    if u & 0x8000_0000_0000_0000:
-        return u ^ 0xFFFF_FFFF_FFFF_FFFF
-    return u ^ 0x8000_0000_0000_0000
-
-
-def ordered_u64_to_float64(key: int) -> float:
-    """Exact inverse of `float64_to_ordered_u64`."""
-    u = int(key) & 0xFFFF_FFFF_FFFF_FFFF
-    if u & 0x8000_0000_0000_0000:
-        raw = u ^ 0x8000_0000_0000_0000
-    else:
-        raw = u ^ 0xFFFF_FFFF_FFFF_FFFF
-    return struct.unpack("<d", struct.pack("<Q", raw))[0]
 
 
 def vocab_hash64(word: bytes) -> tuple[int, int, int]:
@@ -68,7 +46,7 @@ class VocabTable(NamedTuple):
     ht_key: np.ndarray
     ht_cost: np.ndarray
     ht_id: np.ndarray
-    scores_f64: np.ndarray
+    integer_weights: np.ndarray
 
 
 def build_cuckoo_vocab_table(
@@ -79,31 +57,30 @@ def build_cuckoo_vocab_table(
 ) -> VocabTable:
     """Build a 0-drop 2-choice Cuckoo hash table for `cca_vocab_probe16` over any CCV1 (V <= 65536).
 
-    - `method == 1` (`mingram-last`): stores exact integer edge cost `(1 << 32)` (0 floating-point ties).
-    - Methods 2, 3 and 4 (MinGram, clodtok and clodtok with CAPS): stores exact 64-bit IEEE-754 order-preserving key
-      `float64_to_ordered_u64(-score)` (smaller uint64 <=> strictly larger binary64 score, 0 truncation).
+    Probe costs are ordered keys for one edge. The shared native
+    CCAVocab.tile solver owns segmentation, weights and traceback.
     """
     from ..header import clodtok
 
-    hdr_method, pieces, scores = clodtok.unpack_ccv1(bytes(ccv1_bytes))
+    hdr_method, pieces, _ = clodtok.unpack_ccv1(bytes(ccv1_bytes))
     eff_method = hdr_method if method is None else int(method)
     if eff_method not in (1, 2, 3, 4):
         raise ValueError(f"unsupported CCV1 method {eff_method}")
     v_cnt = len(pieces)
     entries: list[tuple[int, int, int, int, int]] = []  # (key64, h1_s, h2, cost64, tok_id)
-    scores_f64 = np.asarray(scores, dtype=np.float64)
+    weights = np.frombuffer(clodtok.vocab(ccv1_bytes).integer_weights, dtype=np.int64)
     max_len = max(map(len, pieces))
     if max_len > 16:
         raise ValueError(f"cca_vocab_probe16 cannot represent length {max_len}")
     seen_keys: set[int] = set()
-    for tok_id, (pw, sc) in enumerate(zip(pieces, scores, strict=True)):
+    for tok_id, (pw, sc) in enumerate(zip(pieces, weights, strict=True)):
         h1_s, h2, key64 = vocab_hash64(pw)
         if key64 == 0:
             raise ValueError(f"reserved zero hash key for token {tok_id}")
         if key64 in seen_keys:
             raise ValueError(f"64-bit hash collision at token {tok_id}")
         seen_keys.add(key64)
-        cost64 = (1 << 32) if eff_method == 1 else float64_to_ordered_u64(-sc)
+        cost64 = (1 << 32) if eff_method == 1 else (1 << 63) - int(sc)
         entries.append((key64, h1_s, h2, cost64, tok_id))
 
     min_cap = max(512, v_cnt * max(2, int(load_factor_inv)))
@@ -214,105 +191,8 @@ def build_cuckoo_vocab_table(
         ht_key=ht_key,
         ht_cost=ht_cost,
         ht_id=ht_id,
-        scores_f64=scores_f64,
+        integer_weights=weights,
     )
-
-
-def tile_from_vocab_edges(
-    edge_cost: np.ndarray,
-    edge_id: np.ndarray,
-    method: int,
-) -> list[int]:
-    """Exact reference DP over `cca_vocab_probe16` outputs matching CPU `CCAVocab::tile` bit-for-bit.
-
-    - `method == 1` (`mingram-last`): pure exact integer DP minimizing token count with deterministic
-      last/longest-piece tie-breaking (0 floating-point ties!).
-    - Methods 2, 3 and 4 (MinGram, Land and Land47): exact binary64 score comparison recovered losslessly from the
-      64-bit IEEE-754 order-preserving `edge_cost` key (`ordered_u64_to_float64`).
-    """
-    n = int(edge_id.shape[0])
-    if n == 0:
-        return []
-    if method == 1:
-        inf_c = n + 1
-        dp_cnt = [inf_c] * (n + 1)
-        choice = [0] * (n + 1)
-        width = [1] * (n + 1)
-        dp_cnt[0] = 0
-        for end in range(1, n + 1):
-            max_k = min(16, end)
-            best_c = inf_c
-            best_id = 0
-            best_k = 1
-            for k in range(1, max_k + 1):
-                start = end - k
-                tid = int(edge_id[start, k - 1])
-                if tid == VOCAB_NO_ID or int(edge_cost[start, k - 1]) == VOCAB_INF_U64:
-                    continue
-                cand_c = dp_cnt[start] + int(int(edge_cost[start, k - 1]) >> 32)
-                if cand_c <= best_c:
-                    best_c = cand_c
-                    best_id = tid
-                    best_k = k
-            dp_cnt[end] = best_c
-            choice[end] = best_id
-            width[end] = best_k
-        out: list[int] = []
-        pos = n
-        while pos > 0:
-            out.append(choice[pos])
-            pos -= width[pos]
-        out.reverse()
-        return out
-
-    if method in (2, 3, 4):
-        # Each edge is inside a clodtok spelling interval. Atom IDs equal the exact
-        # input octets, including markers, so column zero determines digit runs.
-        digit_ties = method in (3, 4)
-        inf_c = n + 1
-        neg_inf = float("-inf")
-        dp_cnt = [inf_c] * (n + 1)
-        dp_sc = [neg_inf] * (n + 1)
-        choice = [0] * n
-        width = [1] * n
-        dp_cnt[n] = 0
-        dp_sc[n] = 0.0
-        for i in range(n - 1, -1, -1):
-            max_k = min(16, n - i)
-            best_c = inf_c
-            best_sc = neg_inf
-            best_id = 0
-            best_k = 1
-            numeric = digit_ties
-            for k in range(1, max_k + 1):
-                numeric = numeric and 48 <= int(edge_id[i + k - 1, 0]) <= 57
-                tid = int(edge_id[i, k - 1])
-                c_u64 = int(edge_cost[i, k - 1])
-                if tid == VOCAB_NO_ID or c_u64 == VOCAB_INF_U64:
-                    continue
-                cand_c = dp_cnt[i + k] + 1
-                if cand_c > best_c:
-                    continue
-                cand_sc = dp_sc[i + k] + (-ordered_u64_to_float64(c_u64))
-                if numeric and cand_c == best_c and cand_sc == best_sc:
-                    continue
-                if cand_c < best_c or cand_sc >= best_sc:
-                    best_c = cand_c
-                    best_sc = cand_sc
-                    best_id = tid
-                    best_k = k
-            dp_cnt[i] = best_c
-            dp_sc[i] = best_sc
-            choice[i] = best_id
-            width[i] = best_k
-        out = []
-        pos = 0
-        while pos < n:
-            out.append(choice[pos])
-            pos += width[pos]
-        return out
-
-    raise ValueError(f"unsupported CCV1 method {method}")
 
 
 class Scalar(Enum):
@@ -838,8 +718,7 @@ def _k_vocab_probe16() -> Kernel:
     """Parallel CCV1 dictionary edge probe with 0-drop 2-choice Cuckoo + unbounded fallback probing.
 
     1 thread/byte computes exact 64-bit `edge_cost[i*16 + k-1]` (exact integer `(1 << 32)` for
-    `method=1` mingram-last or exact 64-bit IEEE-754 order-preserving `u64` key for `method=2`
-    binary64 scores — zero f32/u32 truncation) and `edge_id[i*16 + k-1]` for `k in 1..16`.
+    `method=1` mingram-last or ordered integer `u64` key for scored methods) and `edge_id[i*16 + k-1]` for `k in 1..16`.
     Probes both cuckoo slots `(h1_s & ht_mask)` and `(h2 & ht_mask)` in O(1), then follows any
     open-addressed displacement chain until hit, empty slot `0`, or `ht_mask` (0 dropped keys).
     """

@@ -490,13 +490,13 @@ struct Vocab {
     return true;
   }
 
-  static constexpr size_t W=std::bit_ceil(kMaxPieceLen+1);
-  static constexpr size_t grain=8192;
+  size_t window() const {return std::bit_ceil(max_len+1);}
+  size_t grain=std::max<size_t>(kMaxPieceLen+64,tile::setting("CCCTOK_TILE_BYTES",8192));
   struct Piece {
     std::span<const U8> input;
     size_t role=0,offset=0,dst=0,count=0,first=0,last=0;
   };
-  struct Cut {size_t piece,lo,hi;U32 ports;};
+  struct Cut {size_t piece,lo,hi;U32 ports;size_t stop=0;};
   struct Jump {U64 count;U32 exit;};
   struct Node {
     U32 rows,cols;
@@ -608,6 +608,7 @@ struct Vocab {
     const auto x=p.input;
     const size_t begin=cut.lo,end=cut.hi;
     const bool resolve=choice!=nullptr;
+    const auto W=window();
     for(U32 j=0;j<node.cols;++j)
       dp[(end+j)&(W-1)]={resolve ? node.right(j) :
            (column==j ? TropicalCost::one() : TropicalCost::zero()),j};
@@ -650,8 +651,15 @@ struct Vocab {
     for(size_t k=0;k<pieces.size();++k) {
       auto& p=pieces[k];
       p.offset=bytes;bytes+=p.input.size();
-      p.first=cuts.size();
-      for(size_t i=0;i<p.input.size();i+=grain) cuts.push_back({k,i,0,1});
+      if(p.input.size()<=grain && !cuts.empty() && cuts.back().stop &&
+         bytes-pieces[cuts.back().piece].offset<=grain) {
+        cuts.back().stop=k+1;
+        p.first=cuts.size()-1;
+      } else {
+        p.first=cuts.size();
+        if(p.input.size()<=grain) cuts.push_back({k,0,0,1,k+1});
+        else for(size_t i=0;i<p.input.size();i+=grain) cuts.push_back({k,i,0,1});
+      }
       p.last=cuts.size();
     }
     if(!bytes) return;
@@ -661,11 +669,14 @@ struct Vocab {
     while(w.lanes.size()<lanes) w.lanes.emplace_back(*w.owner);
     for(size_t i=0;i<lanes;++i) {
       w.lanes[i].memory.reset();
-      w.lanes[i].ring.resize(W);
+      w.lanes[i].ring.resize(window());
     }
+    std::atomic<bool> cross=false;
     tile::map(n,lanes,[&](size_t,size_t i) {
+      if(!cuts[i].lo) return;
       const auto k=cuts[i].piece;
       cuts[i]=boundary<Last>(pieces[k],k,cuts[i].lo);
+      if(cuts[i].ports>1) cross.store(true,std::memory_order_relaxed);
     });
     tile::map(width,lanes,[&](size_t lane,size_t i) {
       auto& dst=nodes[width+i];
@@ -674,19 +685,24 @@ struct Vocab {
         dst.init(1,1,worker.memory);dst.scalar=TropicalCost::one();dst.single={0,0};return;
       }
       auto& cut=cuts[i];
-      const auto& p=pieces[cut.piece];
-      const bool sealed=i+1==p.last;
-      cut.hi=sealed?p.input.size():cuts[i+1].lo;
+      const bool sealed=cut.stop || i+1==pieces[cut.piece].last;
       const auto cols=sealed?1:cuts[i+1].ports;
       dst.init(cut.ports,cols,worker.memory);
-      auto* chosen=path+p.offset;
-      if(!method || size<=256 || p.input.size()==1) {
-        for(size_t j=cut.lo;j<cut.hi;++j) chosen[j]=symbol<Last>(p.input,j);
-        dst.scalar={0,cut.hi-cut.lo};dst.single={cut.hi-cut.lo,0};
-        return;
+      U64 total=0;
+      for(size_t k=cut.piece;k<(cut.stop?cut.stop:cut.piece+1);++k) {
+        auto& p=pieces[k];
+        cut.hi=sealed?p.input.size():cuts[i+1].lo;
+        auto* chosen=path+p.offset;
+        if(!method || size<=256 || p.input.size()==1) {
+          for(size_t j=cut.lo;j<cut.hi;++j) chosen[j]=symbol<Last>(p.input,j);
+          dst.scalar={0,cut.hi-cut.lo};dst.single={cut.hi-cut.lo,0};
+        } else {
+          for(U32 j=0;j<cols;++j)
+            fold<Last>(p,cut,dst,worker.ring.data(),cols==1?chosen:nullptr,j);
+        }
+        if(cut.stop) {p.dst=total;p.count=dst.single.count;total+=p.count;}
       }
-      for(U32 j=0;j<cols;++j)
-        fold<Last>(p,cut,dst,worker.ring.data(),cols==1?chosen:nullptr,j);
+      if(cut.stop) {dst.single={total,0};dst.scalar={0,total};}
     });
     auto ascend=[&](auto f) {
       for(auto count=width/2;count;count/=2)
@@ -702,6 +718,7 @@ struct Vocab {
           f(nodes[i],nodes[2*i],nodes[2*i+1]);
         });
     };
+    if(cross.load(std::memory_order_relaxed)) {
     ascend([](Node& p,Node& a,Node& b,tile::Arena& t){p.combine(a,b,t);});
     descend([](Node& p,Node& a,Node& b){p.distribute(a,b);});
     tile::map(n,lanes,[&](size_t lane,size_t i) {
@@ -711,34 +728,38 @@ struct Vocab {
       const auto& p=pieces[cut.piece];
       fold<Last>(p,cut,dst,w.lanes[lane].ring.data(),path+p.offset);
     });
+    }
     ascend([](Node& p,Node& a,Node& b,tile::Arena&){p.join(a,b);});
     nodes[1].entry={0,0};
     descend([](Node& p,Node& a,Node& b){p.enter(a,b);});
     const size_t base=ids.size(),total=nodes[1].jump[0].count;
     ids.resize(base+total);
-    for(auto& p:pieces) {
-      p.dst=base+nodes[width+p.first].entry.count;
-      p.count=base+(p.last==n?total:nodes[width+p.last].entry.count)-p.dst;
-    }
     tile::map(n,lanes,[&](size_t,size_t i) {
       const auto& c=cuts[i];
-      const auto& p=pieces[c.piece];
       const auto& leaf=nodes[width+i];
       const auto s=leaf.entry;
-      const auto nids=leaf.jump[s.exit].count;
-      const auto* choice=path+p.offset;
-      size_t at=c.lo+s.exit;
-      const auto out=Last?p.dst+p.count-(base+s.count-p.dst):base+s.count;
-      if constexpr(!Last) {
-        if(nids==c.hi-at) {
-          std::copy_n(choice+at,nids,ids.data()+out);
-          return;
+      for(size_t k=c.piece;k<(c.stop?c.stop:c.piece+1);++k) {
+        auto& p=pieces[k];
+        const auto begin=base+nodes[width+p.first].entry.count;
+        const auto end=base+(p.last==n?total:nodes[width+p.last].entry.count);
+        if(c.stop) p.dst+=begin;
+        else if(i==p.first) {p.dst=begin;p.count=end-begin;}
+        const auto count=c.stop?p.count:leaf.jump[s.exit].count;
+        const auto* choice=path+p.offset;
+        size_t at=c.lo+s.exit;
+        const auto out=c.stop ? p.dst+(Last?count:0) :
+                       (Last?end-(base+s.count-begin):base+s.count);
+        if constexpr(!Last) {
+          if(count==(c.stop?p.input.size():c.hi)-at) {
+            std::copy_n(choice+at,count,ids.data()+out);
+            continue;
+          }
         }
-      }
-      for(size_t j=0;j<nids;++j) {
-        const U16 id=choice[at];
-        ids[Last?out-1-j:out+j]=id;
-        at+=off[id+1]-off[id];
+        for(size_t j=0;j<count;++j) {
+          const U16 id=choice[at];
+          ids[Last?out-1-j:out+j]=id;
+          at+=off[id+1]-off[id];
+        }
       }
     });
   }
@@ -809,9 +830,11 @@ static inline void spelling_intervals(const Forest& f, const Span& s, U8 method,
 // One complete, explicitly typed field, without ccctok framing.
 static inline void append_content(std::span<const U8> raw, bool text, const Vocab& vocab,
                                   Vocab::Scratch& work, std::vector<U16>& ids) {
+  work.pieces.clear();
   spelling_intervals(raw,text,vocab.method,work,[&](std::span<const U8> interval, bool) {
-    vocab.append(interval,work,ids);
+    work.pieces.push_back({interval});
   });
+  vocab.spell(work.pieces,work,ids);
 }
 
 static inline void expand_content(std::span<const U16> ids, bool text, const Vocab& vocab,
@@ -834,9 +857,11 @@ static inline void expand_content(std::span<const U16> ids, bool text, const Voc
 
 static inline void append_spelling(const Forest& f, const Span& s, const Vocab& vocab,
                                    Vocab::Scratch& work, std::vector<U16>& ids) {
+  work.pieces.clear();
   spelling_intervals(f,s,vocab.method,work,[&](std::span<const U8> interval, bool) {
-    vocab.append(interval, work, ids);
+    work.pieces.push_back({interval});
   });
+  vocab.spell(work.pieces,work,ids);
 }
 
 // Map complete spelling intervals to a traceback, scan their exact
