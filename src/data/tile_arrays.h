@@ -82,11 +82,11 @@ struct Ordinals {
     To<Size> end;
     bool tagged=false;
     template<bool Down>
-    static void apply(const Pages& slab,mesh_tile x,mesh_tile) {
+    static void apply(const Pages& slab,mesh_tile x,mesh_tile,Range rows) {
         auto& run=*row<RankRun>(slab,x,0);
         auto* p=reinterpret_cast<Size*>(slab.data()+run.values);
         auto* parents=reinterpret_cast<Size*>(slab.data()+run.parents);
-        for(Size j=0;j<x.rows;++j) {
+        for(Size j=rows.lo;j<rows.hi;++j) {
             const auto stop=std::min<Size>(run.count,(j+1)*32);
             if constexpr(Down) {
                 for(auto i=j*32;i<stop;++i) p[i]+=parents[j];

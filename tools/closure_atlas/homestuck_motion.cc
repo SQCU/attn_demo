@@ -434,4 +434,7 @@ int main(int argc,char** argv) {
         catch (const std::exception& e) {rows[j]=docs[j].path+"\t"+e.what()+"\n";}
     });
     for(const auto& row:rows) stats<<row;
+    tiles::devices().pool.report([](const char* field,auto amount) {
+        std::cerr<<field<<'\t'<<amount<<'\n';
+    });
 }

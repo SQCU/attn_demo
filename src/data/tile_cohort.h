@@ -70,27 +70,66 @@ struct RowPool {
     static const Byte* source(const Pages& s,mesh_tile y) {
         return y.rows?static_cast<const Byte*>(row<Port>(s,y,0)->pointer):s.data();
     }
-    static void issue(Worker& w,Bundle b,Kernel kind,Launch::RowFn lower) {
+    // A cut is a slice of the same borrowed descriptors used by the
+    // rank directory. A stride-zero descriptor broadcasts its operands
+    // to a range of rows. An indivisible product owns one whole matrix.
+    struct Cursor {
+        Part* part;
+        Size lo=0;
+        template<class Visit> void take(Size n,bool product,Visit visit) {
+            while(n) {
+                const Size limit=product?1:part->x.rows;
+                const Size k=std::min(n,limit-lo);
+                visit(part->x,Range{lo,lo+k});
+                lo+=k;n-=k;
+                if(lo==limit) {part=part->next;lo=0;}
+            }
+        }
+        template<class F>
+        void evaluate(const Pages& slab,mesh_tile y,F f,Size count,bool product) const {
+            auto current=*this;
+            current.take(count,product,[&](mesh_tile x,Range rows) {
+                if constexpr(std::is_invocable_v<F,const Pages&,mesh_tile,mesh_tile,Range>)
+                    f(slab,x,y,rows);
+                else if(product) f(slab,x,y);
+                else for(Size j=rows.lo;j<rows.hi;++j)
+                    f(slab,slice(x,j,0,1,x.cols),y);
+            });
+        }
+    };
+    template<class F> static void issue(Worker& w,Bundle b,Kernel kind,F lower) {
         auto& pool=devices().pool;
         Demand op{kind,b.size,b.bytes,b.ops};
         const Size width=columns_per_row(kind);
         op.columns=width?width*b.rows:b.columns;
         op.filled=b.columns;
-        pool.map(w,op,[b,f=lower](Worker& q,auto publish) {
+        const bool product=signature(kind).layout==GeometryABI::Paths;
+        const Size items=product?b.parts:b.rows;
+        const Size groups=std::min({items,w.team->size(),ceil_div(b.bytes,hardware().l1)});
+        op.parallelism=std::max<Size>(1,groups);
+        pool.map(w,op,[b,f=lower,product,items,groups](Worker& q,auto publish) {
             auto& slab=q.team->pages();
             const auto y=b.source?borrow(slab,b.source,1,1,sizeof(Port),TILE_U8):mesh_tile{};
-            for(auto* p=b.first;p;p=p->next) {
-                auto x=p->x;
-                if(!x.stride_r) {f(slab,x,y);continue;}
-                const auto n=x.rows;
-                x.rows=1;
-                for(Size j=0;j<n;++j) {
-                    f(slab,x,y);
-                    x.byte_off+=x.stride_r;
-                    x.base_page=Slot32(x.byte_off/page_size);
-                }
+            Cursor begin{b.first};
+            if(groups<=1) {
+                begin.evaluate(slab,y,f,items,product);
+                publish(q);
+                return;
             }
-            publish(q);
+            auto* pending=q.output.make<Size>(groups);
+            auto* completed=q.output.make<decltype(publish)>(publish);
+            // Only boundaries cross the ready queue. The last slice can
+            // start directly, and other workers can take every prior slice.
+            for(Size i=0;i<groups;++i) {
+                const Size n=items/groups+(i<items%groups);
+                auto run=[=](Worker& r) {
+                    begin.evaluate(r.team->pages(),y,f,n,product);
+                    r.arrived(*pending,*completed);
+                };
+                if(i+1==groups) {run(q);return;}
+                begin.take(n,product,[](mesh_tile,Range){});
+                q.submit(q.near(i+1),run);
+            }
         },[b,k=kind,columns_used=op.columns](Worker& q,Engine e,auto publish) {
             auto& slab=q.team->pages();
             auto* tmp=q.output.make<Arena>();
@@ -136,8 +175,8 @@ struct RowPool {
     // An irregular dependency graph need not know a future count of
     // operands. Combine just the currently ready descriptors. A flush
     // at the end of the ready stack also works for a singleton.
-    template<class Done>
-    static void offer(Worker& w,Kernel kind,Launch::RowFn lower,mesh_tile x,
+    template<class F,class Done>
+    static void offer(Worker& w,Kernel kind,F lower,mesh_tile x,
                       Size lanes,Size bytes,Size ops,Done done,const Port* source=nullptr,Size columns=0) {
         auto* p=w.output.make<Part>(x,nullptr,w.output.make<Done>(done),[](Worker& q,void* p){
             auto publish=*static_cast<Done*>(p);

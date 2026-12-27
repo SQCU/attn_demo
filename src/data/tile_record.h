@@ -20,7 +20,7 @@ struct Records {
              position?byte_offset(slab,position):0,byte_offset(slab,bits),
              byte_offset(slab,offsets),0,n,!parts};
     }
-    template<bool Place> static void apply(const Pages& slab,mesh_tile view,mesh_tile) {
+    template<bool Place> static void apply(const Pages& slab,mesh_tile view,mesh_tile,Range rows) {
         const auto& a=*row<RecordMap>(slab,view,0);
         auto ptr=[&](Size at){return slab.data()+at;};
         const auto* src=reinterpret_cast<const RankItem*>(ptr(a.source));
@@ -36,7 +36,7 @@ struct Records {
         auto get=[&](Size i,RankSegment s) {
             return *reinterpret_cast<ResultCell*>(ptr((s.offset+2*i)*8));
         };
-        for(Size j=0;j<view.rows;++j) {
+        for(Size j=rows.lo;j<rows.hi;++j) {
             const Size lo=32*j;
             if constexpr(!Place) {
                 const auto n=std::min<Size>(32,a.count-lo);
