@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Homestuck · Image and motion coefficients</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f7f6f1,#181b1a);--ink:light-dark(#172923,#e9eee9);--note:light-dark(#4f5d58,#b1c0b9);--line:light-dark(#d3dcd5,#414c48);--teal:light-dark(#006a62,#76ded1);--gold:light-dark(#ac5717,#f7b973);--quiet:color-mix(in srgb,var(--ink) 6%,transparent);font:16px/1.5 system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:1150px;padding:38px clamp(16px,4vw,56px) 50px;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}h1{font:500 clamp(2.1rem,5.2vw,3.65rem)/1.08 Georgia,serif;letter-spacing:-.033em;margin:12px 0}h2{font-size:1.3rem;letter-spacing:-.022em;margin-bottom:6px}
+p,label{color:var(--note);font-size:.93rem}p{max-width:78ch}b,strong{font-weight:640;color:var(--ink)}small,h3{font:600 .76rem/1.5 ui-monospace,monospace;letter-spacing:.075em;text-transform:uppercase;color:var(--teal)}a{color:var(--teal);text-underline-offset:3px}
+section,footer{padding:22px 0;border-top:1px solid var(--line);margin-top:24px}
+header p{font-size:1rem}label{display:grid;gap:5px}select,input{cursor:pointer;font:inherit;color:var(--ink);accent-color:var(--teal);max-width:100%;min-width:0;width:100%;height:42px;margin:0}select{background:var(--paper);border:1px solid var(--line);padding:6px 12px;border-radius:6px}input:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}
+.cols,.controls,.summary{display:grid;gap:18px 30px;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start}
+.controls{margin:16px 0 5px;align-items:end;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.summary{grid-template-columns:repeat(4,1fr);gap:15px;margin:22px 0 12px}.summary span{color:var(--note);font-size:.84rem}.summary b{font-size:clamp(1.35rem,3vw,2.05rem);display:block;letter-spacing:-.036em}
+svg{display:block;width:100%;max-width:100%;margin:6px 0}.right{padding-top:8px}small#shape{display:block;margin:8px 0 12px;text-transform:none;letter-spacing:.02em}
+table{border-collapse:collapse;width:100%;font-size:.91rem;white-space:nowrap;margin:6px 0 18px}th,td{text-align:right;font-weight:450;border-bottom:1px solid var(--line);padding:8px 14px 8px 0}th:first-child,td:first-child{text-align:left}th:last-child,td:last-child{padding-right:0}thead th{color:var(--note);font-size:.84rem}tr.active{color:var(--teal);background:var(--quiet)}
+.legend{display:flex;gap:20px;flex-wrap:wrap;font-size:.85rem}.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:7px}
+#price{margin:14px 0}#price div{display:grid;grid-template-columns:minmax(120px,1fr) 1.7fr 105px;align-items:center;font-size:.9rem;padding:5px 0}#price span,#price strong{text-align:right}#price em{height:11px;background:var(--teal);display:block;border-radius:1px}
+.wrap{overflow-x:auto}details summary{cursor:pointer;font-size:.95rem;color:var(--teal);padding:11px 0}footer{display:flex;gap:24px;flex-wrap:wrap;font-size:.9rem}
+@media(max-width:740px){body{padding-top:22px}.cols,.controls{grid-template-columns:minmax(0,1fr)}.summary{grid-template-columns:repeat(2,1fr)}.right{padding-top:0}th,td{padding-top:6px;padding-bottom:6px}}
+</style>
+</head>
+<body>
+<header>
+<small>Closure Atlas &nbsp; / &nbsp; Homestuck &nbsp; / &nbsp; ccctok + clodtok 768</small>
+<h1>Which details survive a cut?</h1>
+<p>The reader stops at a complete layer of image and motion coefficients. Every display stays on the original clock. The curves show the cost of each prefix and the remaining error across the entire animation.</p>
+</header>
+<section>
+<h2>Read a prefix</h2>
+<div class="controls">
+<label>Reference animation<select id="clip"></select></label>
+<label><span id="progress"></span><input type="range" id="cut" min="0" step="1" aria-label="Last admitted stage"></label>
+</div>
+<small id="shape"></small>
+<div class="cols">
+<div>
+<div class="legend"><span style="color:var(--teal)">Fraction of full token count</span><span style="color:var(--gold)">Fraction of channels differing</span></div>
+<svg id="chart" viewBox="0 0 540 251" aria-label="Cumulative token cost and channel errors by stage" role="img"></svg>
+<p>Each point is a literal prefix of the stored action stream. The last cut can recover all pixels before the final root close is read.</p>
+</div>
+<div class="right" aria-live="polite">
+<h3 id="admitted">Admitted evidence</h3>
+<table><tbody id="numbers"></tbody></table>
+<p id="error"></p>
+</div></div>
+<details><summary>Show every cut for this animation</summary><div class="wrap"><table><thead><tr><th>Stage</th><th>CCC bytes</th><th>IDs</th><th>Image terms</th><th>Motion terms</th><th>Wrong channels</th><th>RMSE</th></tr></thead><tbody id="stages"></tbody></table></div></details>
+</section>
+<section>
+<h2>Complete streams in bytes</h2>
+<div class="cols">
+<div><div id="price"></div><p id="priceNote"></p></div>
+<div class="right"><h3>Across the reference set</h3><table><tbody id="reference"></tbody></table><p>Each reference decoded to identical BGRA displays. The JPEG and H.264 streams share the original clock as side information. CCC includes the clock. All three differ from the GIF transport.</p></div>
+</div>
+</section>
+<section>
+<h2>The full archive</h2>
+<div class="summary" id="summary"></div>
+<div class="wrap"><table><thead><tr><th>Displays per file</th><th>Files</th><th>Image terms</th><th>Motion terms</th><th>CCC bytes</th><th>IDs</th><th>Verified cuts</th></tr></thead><tbody id="totals"></tbody></table></div>
+<p id="paired"></p>
+</section>
+<section>
+<h2>Exact byte recovery</h2>
+<p>The original files and the additional observations below have distinct source bytes. A GIF field recovers the display sequence. Its companion original tape recovers the GIF itself.</p>
+<div class="wrap"><table><thead><tr><th>Source</th><th>Files</th><th>Bytes</th><th>Direct inverse</th><th>CCC inverse</th><th>Direct re-encode</th><th>CCC re-encode</th></tr></thead><tbody id="replay"></tbody></table></div>
+<p id="branches"></p>
+</section>
+<footer><a href="fields.tsv">All fields</a><a href="cuts.tsv">Prefix errors</a><a href="reference.tsv">Reference streams</a><a href="assets.tsv">Source types</a><a href="swf.tsv">ActionScript blocks</a><a href="playback.tsv">Input branches</a><a href="roundtrip.tsv">Replays</a></footer>
+<script id="data-field-summary" type="text/plain">
+group	files	failed	frames	bgra_bytes	holds	change_events	moving_rows	image_values	motion_values	stages	sections	wire_bytes	support_bytes	value_bytes	ids	exact_clock	exact_wire	exact_ids	key_only_wrong	wrong	exact_changes	gif_bytes	indices	transparent	restored	runs	painted	lifted_quads	peak_quads	excess_bytes	zstd_id_bytes	direct_projections	verified_cuts	sparse_update_bytes	motion_wire	motion_ids	metadata_ids	placement_ids	value_ids	max_direct_error	event_tracks	through_last_event	coefficient_tracks	through_last_coefficient	filter_weights	ancestor_pairs	missing_cuts	wrong_movies	role_count_errors	two_display_motion_count_errors
+all	12621	0	48728	58699918024	176	2412050776	668319624	1616284128	3111648872	137496	201362	7421396623	2390441705	5029313144	5569650857	12621	12621	12621	6095976214	0	12621	921917461	9070304574	2112570625	21530320	1043413306	6979264269	1529975064	966862	310366404	5449639869	5828123591	137496	8700389812	4854479839	3659955340	1605699	1360294186	4207750972	0.500000058283	1312620	1392128	1324224	1394826	76856	91409	0	0	0	0
+still	6343	0	6343	7674460616	0	0	0	747070381	0	68599	68599	1187173000	388729377	797859308	882820845	6343	6343	6343	0	0	6343	236297797	1918615154	3018129	0	273375196	1915597025	408251014	966862	52915650	913022664	0	68599	1592913449	0	0	570504	221033248	661217093	0	172273	172273	172273	172273	0	0	0	0	0	0
+animated	6278	0	42385	51025457408	176	2412050776	668319624	869213747	3111648872	68897	132763	6234223623	2001712328	4231453836	4686830012	6278	6278	6278	6095976214	0	6278	685619664	7151689420	2109552496	21530320	770038110	5063667244	1121724050	502991	257450754	4536617205	5828123591	68897	7107476363	4854479839	3659955340	1035195	1139260938	3546533879	0.500000058283	1140347	1219855	1151951	1222553	76856	91409	0	0	0	0
+short	3724	0	10879	13315656016	5	507447613	278286978	548645228	546298115	40862	77754	1715854472	567273643	1147973501	1266757281	3724	3724	3724	770719539	0	3724	262507654	2133988375	530289750	2830385	278206326	1606529010	398660788	502991	54321896	1300122286	632524464	40862	2238877781	856732114	628262525	594306	317124886	949038089	0.5	308182	312500	306619	312512	5173	5173	0	0	0	0
+long	2554	0	31506	37709801392	171	1904603163	390032646	320568519	2565350757	28035	55009	4518369151	1434438685	3083480335	3420072731	2554	2554	2554	5325256675	0	2554	423112010	5017701045	1579262746	18699935	491831784	3457138234	723063262	323821	203128858	3236494919	5195599127	28035	4868598582	3997747725	3031692815	440889	822136052	2597495790	0.500000058283	832165	907355	845332	910041	71683	86236	0	0	0	0
+2 displays	2035	0	4070	4914084688	0	109199605	109199605	279048073	109199605	22295	41979	626235908	219559566	406353510	453239784	2035	2035	2035	181878726	0	2035	108468718	877926048	155867262	1769290	111296403	723828076	180506588	375430	18681728	470451813	109199605	22295	818626161	182604533	127162358	316568	121553234	331369982	0	116661	116896	116661	116896	0	0	0	0	0	0
+3 displays	144	0	432	524057400	0	17330419	11034951	24771393	19173829	1585	3084	66241642	19932575	46284817	49479977	144	144	144	25004370	0	144	10782315	75477630	18980803	0	13037586	56496827	14987930	208445	2419634	50612759	22069902	1585	89726250	29154796	21518124	23673	11668465	37787839	0.5	12141	12276	12151	12276	144	144	0	0	0	0
+4 displays	1348	0	5392	6716001248	3	316632316	130954731	214183871	339508457	14821	28450	865910868	285081674	580602971	644977789	1348	1348	1348	432939520	0	1348	126084606	1042078029	327763112	995559	130558140	715310476	174674872	502991	27419848	659928487	392864193	14821	1127820120	534083305	395754266	220834	158732058	486024897	0.499918680781	153552	156279	151576	156279	4044	4044	0	0	0	0
+5 displays	197	0	985	1161512680	2	64285273	27097691	30641891	78416224	2161	4241	157466054	42699828	114732203	119059731	197	197	197	130896923	0	197	17172015	138506668	27678573	65536	23314197	110893631	28491398	172142	5800686	119129227	108390764	2161	202705250	110889480	83827777	33231	25171129	93855371	0.5	25828	27049	26231	27061	985	985	0	0	0	0
+</script>
+<script id="data-paired" type="text/plain">
+files	earlier_motion	motion	earlier_wire	wire	earlier_ids	ids	smaller_wire	fewer_ids
+5658	18864330341	2818198228	86679681410	5645889612	56193227427	4246826514	5658	5658
+</script>
+<script id="data-roundtrip" type="text/plain">
+source	shards	rows	bytes	bare_exact	ccc_exact	bare_retile	ccc_retile
+all	40	20557	7044139110	20557	20557	20557	20557
+originals	8	18790	4469739350	18790	18790	18790	18790
+live	8	471	7636288	471	471	471	471
+flash	8	942	1161091803	942	942	942	942
+packets	8	353	1405627224	353	353	353	353
+music	8	1	44445	1	1	1	1
+</script>
+<script id="data-reference" type="text/plain">
+path	width	height	frames	gif	ccc	ids	ljpeg	x264rgb	alpha	ljpeg_exact	x264_exact
+pack/advimgs/ps/autoparry.gif	650	70	2	1442	15333	10780	82040	3708	0	1	1
+pack/advimgs/ps/ps1005.gif	650	450	5	30890	209278	161033	1238845	165256	0	1	1
+pack/advimgs/ps/ps1277_1.gif	650	650	3	310414	1233681	1140183	1521993	1189460	0	1	1
+pack/advimgs/ps/ps1529_4.gif	650	450	4	6941	49610	30507	919104	21713	0	1	1
+pack/advimgs/ps/brutalaffront.gif	650	70	127	185286	1716453	1222299	5068181	310757	0	1	1
+pack/extras/ps000023_6.gif	650	450	22	102212	1608751	1110346	5864369	214479	0	1	1
+pack/storyfiles/hs2/00190_1.gif	650	450	6	33174	232905	153107	1582346	92745	0	1	1
+pack/advimgs/ps/ps1239_1.gif	650	450	5	428331	4660302	4292241	3513784	2411343	0	1	1
+pack/storyfiles/hs2/00524.gif	650	450	4	109188	1103588	936505	1300306	431549	0	1	1
+pack/storyfiles/hs2/00511.gif	650	650	26	95216	1504295	923820	10929716	289568	0	1	1
+pack/storyfiles/hs2/01318.gif	650	450	3	72153	652672	465296	1049884	225758	0	1	1
+pack/advimgs/ps/ps1595.gif	650	450	28	601015	6776641	5653096	7974090	2164193	0	1	1
+pack/storyfiles/hs2/00808.gif	650	525	70	125736	2226520	1399628	22195723	131044	0	1	1
+pack/storyfiles/hs2/02574.gif	650	450	2	13109	69244	42033	459296	30494	0	1	1
+pack/storyfiles/hs2/03195.gif	650	450	2	42429	254819	159818	551076	99494	0	1	1
+pack/storyfiles/hs2/02241.gif	650	450	6	143055	1076459	782109	1497667	377258	0	1	1
+pack/storyfiles/hs2/04052_2.gif	650	800	2	62816	434470	282985	952337	136228	0	1	1
+pack/storyfiles/hs2/03414.gif	650	450	4	166968	1048438	752968	1754374	375339	0	1	1
+pack/storyfiles/hs2/04157.gif	650	450	5	39068	195955	140045	1402646	117569	0	1	1
+pack/storyfiles/hs2/scratch/room13.gif	940	175	3	65300	400040	345234	947773	215130	0	1	1
+pack/storyfiles/hs2/05467.gif	650	650	10	134839	564060	339925	3719408	280153	0	1	1
+pack/storyfiles/hs2/01582.gif	650	450	57	542035	7936275	6116753	14307202	785920	0	1	1
+pack/advimgs/ps/ps1499_1.gif	650	450	62	1839349	36662618	31683708	22644212	10541323	0	1	1
+</script>
+<script id="data-codec-summary" type="text/plain">
+clips	frames	gif	ccc	ids	ljpeg	x264rgb	ljpeg_exact	x264_exact	smaller_than_ljpeg	smaller_than_x264
+23	458	5150966	70632407	58144419	111476372	20610481	23	23	21	0
+</script>
+<script id="data-cuts" type="text/plain">
+path	stage	wire	ids	image_terms	motion_terms	bgra_sse	wrong_channels	values
+pack/advimgs/ps/autoparry.gif	0	39	35	3	1	1877840538	273000	364000
+pack/advimgs/ps/autoparry.gif	1	55	51	6	2	1744691460	273000	364000
+pack/advimgs/ps/autoparry.gif	2	64	60	9	2	1723086600	273000	364000
+pack/advimgs/ps/autoparry.gif	3	90	85	18	5	1622459770	268800	364000
+pack/advimgs/ps/autoparry.gif	4	162	148	55	14	1428122110	196608	364000
+pack/advimgs/ps/autoparry.gif	5	300	258	126	21	1377484088	165760	364000
+pack/advimgs/ps/autoparry.gif	6	701	607	369	39	1018147182	117248	364000
+pack/advimgs/ps/autoparry.gif	7	1730	1474	987	81	577667248	76480	364000
+pack/advimgs/ps/autoparry.gif	8	4131	3388	2337	144	300183916	35904	364000
+pack/advimgs/ps/autoparry.gif	9	8208	6408	4176	252	147644736	13876	364000
+pack/advimgs/ps/autoparry.gif	10	15332	10779	6333	399	0	0	364000
+pack/advimgs/ps/ps1005.gif	0	35	32	1	0	20736360906	4387500	5850000
+pack/advimgs/ps/ps1005.gif	1	51	47	2	2	20608863612	4387500	5850000
+pack/advimgs/ps/ps1005.gif	2	110	82	6	21	20254062966	4387500	5850000
+pack/advimgs/ps/ps1005.gif	3	241	174	24	67	19879609104	4377513	5850000
+pack/advimgs/ps/ps1005.gif	4	449	345	86	145	19165809306	4231302	5850000
+pack/advimgs/ps/ps1005.gif	5	1051	851	286	348	17752930908	3492966	5850000
+pack/advimgs/ps/ps1005.gif	6	2769	2368	941	920	16483193502	2616456	5850000
+pack/advimgs/ps/ps1005.gif	7	8311	7214	2879	2798	14551497270	1714368	5850000
+pack/advimgs/ps/ps1005.gif	8	26005	21809	7772	8674	10920131370	1023099	5850000
+pack/advimgs/ps/ps1005.gif	9	75825	62177	18557	25120	6071475132	520095	5850000
+pack/advimgs/ps/ps1005.gif	10	209277	161032	37761	59892	0	0	5850000
+pack/advimgs/ps/ps1277_1.gif	0	40	37	1	1	10031823150	3802500	5070000
+pack/advimgs/ps/ps1277_1.gif	1	64	59	4	7	10427100828	3802500	5070000
+pack/advimgs/ps/ps1277_1.gif	2	95	87	9	15	10003529214	3772194	5070000
+pack/advimgs/ps/ps1277_1.gif	3	230	182	35	65	7753694868	3763680	5070000
+pack/advimgs/ps/ps1277_1.gif	4	541	419	116	219	6610639380	3742449	5070000
+pack/advimgs/ps/ps1277_1.gif	5	1579	1239	423	802	5731536024	3724056	5070000
+pack/advimgs/ps/ps1277_1.gif	6	5504	4338	1560	3047	5119694592	3719559	5070000
+pack/advimgs/ps/ps1277_1.gif	7	21600	17399	6179	12448	4363083210	3671202	5070000
+pack/advimgs/ps/ps1277_1.gif	8	86354	72349	24396	50552	3388232142	3529881	5070000
+pack/advimgs/ps/ps1277_1.gif	9	337361	298092	90757	202087	2184666042	2801112	5070000
+pack/advimgs/ps/ps1277_1.gif	10	1233680	1140182	289075	749178	0	0	5070000
+pack/advimgs/ps/ps1529_4.gif	0	34	31	1	0	17465857200	3510000	4680000
+pack/advimgs/ps/ps1529_4.gif	1	41	38	2	0	17474755680	3510000	4680000
+pack/advimgs/ps/ps1529_4.gif	2	70	57	6	6	16963975248	3510000	4680000
+pack/advimgs/ps/ps1529_4.gif	3	160	104	24	19	16315201536	3313392	4680000
+pack/advimgs/ps/ps1529_4.gif	4	310	212	81	49	15485369268	2496240	4680000
+pack/advimgs/ps/ps1529_4.gif	5	642	474	236	99	13967269026	1682160	4680000
+pack/advimgs/ps/ps1529_4.gif	6	1390	1111	623	194	11418020592	1076976	4680000
+pack/advimgs/ps/ps1529_4.gif	7	3317	2749	1554	348	7967130000	743424	4680000
+pack/advimgs/ps/ps1529_4.gif	8	8340	6571	3740	596	4883807904	405840	4680000
+pack/advimgs/ps/ps1529_4.gif	9	20214	14398	7739	1069	2520899556	165996	4680000
+pack/advimgs/ps/ps1529_4.gif	10	49609	30506	13032	1719	0	0	4680000
+pack/advimgs/ps/brutalaffront.gif	0	199	89	1	2	197140506425	17199000	23114000
+pack/advimgs/ps/brutalaffront.gif	1	210	100	1	6	198820748325	14811105	23114000
+pack/advimgs/ps/brutalaffront.gif	2	229	117	1	16	200752095005	14811105	23114000
+pack/advimgs/ps/brutalaffront.gif	3	303	158	1	52	200135840225	14811105	23114000
+pack/advimgs/ps/brutalaffront.gif	4	738	454	1	334	198583660115	12798104	23114000
+pack/advimgs/ps/brutalaffront.gif	5	3157	2114	1	1918	247387210179	13616108	23114000
+pack/advimgs/ps/brutalaffront.gif	6	20032	16343	1	14547	213805744081	12288952	23114000
+pack/advimgs/ps/brutalaffront.gif	7	162031	133786	1	97855	49932243999	5066593	23114000
+pack/advimgs/ps/brutalaffront.gif	8	416925	342196	1	239977	28666687279	2558201	23114000
+pack/advimgs/ps/brutalaffront.gif	9	930623	716286	1	447389	13077303615	924341	23114000
+pack/advimgs/ps/brutalaffront.gif	10	1716452	1222298	1	678512	0	0	23114000
+pack/extras/ps000023_6.gif	0	62	46	1	3	166907168229	19304661	25740000
+pack/extras/ps000023_6.gif	1	85	68	2	12	163532441913	19305000	25740000
+pack/extras/ps000023_6.gif	2	173	133	10	56	157744045247	19304244	25740000
+pack/extras/ps000023_6.gif	3	556	435	34	292	149412722667	18612340	25740000
+pack/extras/ps000023_6.gif	4	2315	1849	115	1422	140166865201	18023080	25740000
+pack/extras/ps000023_6.gif	5	8480	6559	384	5108	128467691487	14742643	25740000
+pack/extras/ps000023_6.gif	6	24238	19011	1233	14041	115495051015	12082887	25740000
+pack/extras/ps000023_6.gif	7	74907	57600	3758	40914	94315755619	9027809	25740000
+pack/extras/ps000023_6.gif	8	238262	172791	10438	121438	68010091185	5986546	25740000
+pack/extras/ps000023_6.gif	9	654610	475396	25461	321653	39170961367	2867316	25740000
+pack/extras/ps000023_6.gif	10	1608750	1110345	48984	644145	0	0	25740000
+pack/storyfiles/hs2/00190_1.gif	0	45	40	3	1	46423690737	5265000	7020000
+pack/storyfiles/hs2/00190_1.gif	1	64	57	6	4	46156648987	5263519	7020000
+pack/storyfiles/hs2/00190_1.gif	2	143	110	18	35	44095860091	5242219	7020000
+pack/storyfiles/hs2/00190_1.gif	3	352	244	69	110	39097164035	5032773	7020000
+pack/storyfiles/hs2/00190_1.gif	4	801	586	205	259	32993847899	4820474	7020000
+pack/storyfiles/hs2/00190_1.gif	5	1953	1415	592	514	25469823603	4480576	7020000
+pack/storyfiles/hs2/00190_1.gif	6	5229	3941	1756	1301	19834443791	3622180	7020000
+pack/storyfiles/hs2/00190_1.gif	7	14225	10679	5021	2992	13432236285	2294619	7020000
+pack/storyfiles/hs2/00190_1.gif	8	38518	27122	12656	7028	8029830751	1345228	7020000
+pack/storyfiles/hs2/00190_1.gif	9	98507	67894	29757	17656	3428475153	570029	7020000
+pack/storyfiles/hs2/00190_1.gif	10	232904	153106	58075	40042	0	0	7020000
+pack/advimgs/ps/ps1239_1.gif	0	48	42	3	3	12074260560	4322563	5850000
+pack/advimgs/ps/ps1239_1.gif	1	73	67	6	12	11839202672	4347396	5850000
+pack/advimgs/ps/ps1239_1.gif	2	178	148	18	69	11660944750	4357712	5850000
+pack/advimgs/ps/ps1239_1.gif	3	517	438	71	280	11268451424	4317731	5850000
+pack/advimgs/ps/ps1239_1.gif	4	1598	1378	255	1023	10867443764	4303267	5850000
+pack/advimgs/ps/ps1239_1.gif	5	5349	4629	910	3635	10391763318	4341186	5850000
+pack/advimgs/ps/ps1239_1.gif	6	20010	17674	3489	13886	9651322934	4340031	5850000
+pack/advimgs/ps/ps1239_1.gif	7	79577	70899	13772	55122	8349137944	4299478	5850000
+pack/advimgs/ps/ps1239_1.gif	8	318960	286056	53703	216415	6385005832	4059642	5850000
+pack/advimgs/ps/ps1239_1.gif	9	1285853	1164368	201926	839277	3504568824	2903412	5850000
+pack/advimgs/ps/ps1239_1.gif	10	4660301	4292240	588727	2921505	0	0	5850000
+pack/storyfiles/hs2/00524.gif	0	45	40	3	3	23191811503	3509715	4680000
+pack/storyfiles/hs2/00524.gif	1	70	64	6	12	19532634557	3012792	4680000
+pack/storyfiles/hs2/00524.gif	2	128	114	14	43	16772459283	2415466	4680000
+pack/storyfiles/hs2/00524.gif	3	336	287	49	149	14443728429	1896273	4680000
+pack/storyfiles/hs2/00524.gif	4	871	799	138	466	11387025117	1653439	4680000
+pack/storyfiles/hs2/00524.gif	5	2504	2338	344	1481	8256689577	1333199	4680000
+pack/storyfiles/hs2/00524.gif	6	7760	7180	727	4824	4824149967	987393	4680000
+pack/storyfiles/hs2/00524.gif	7	25559	22773	1516	16525	2992958821	779560	4680000
+pack/storyfiles/hs2/00524.gif	8	87843	74043	3202	58654	1701528985	616755	4680000
+pack/storyfiles/hs2/00524.gif	9	309141	253205	7758	215445	788570723	510782	4680000
+pack/storyfiles/hs2/00524.gif	10	1103587	936504	15524	807952	0	0	4680000
+pack/storyfiles/hs2/00511.gif	0	69	55	3	2	377170853042	32954975	43940000
+pack/storyfiles/hs2/00511.gif	1	114	92	12	19	257172256848	32865079	43940000
+pack/storyfiles/hs2/00511.gif	2	223	170	26	72	120875844178	31401661	43940000
+pack/storyfiles/hs2/00511.gif	3	751	557	93	362	93707203810	29949072	43940000
+pack/storyfiles/hs2/00511.gif	4	2780	2067	236	1436	67052875660	28312567	43940000
+pack/storyfiles/hs2/00511.gif	5	9010	6796	631	4346	49690680502	19104071	43940000
+pack/storyfiles/hs2/00511.gif	6	23152	16998	1824	9971	32781953076	15424846	43940000
+pack/storyfiles/hs2/00511.gif	7	63444	43366	5307	24825	20526193686	12408654	43940000
+pack/storyfiles/hs2/00511.gif	8	179132	109121	14979	62746	13564514768	9915709	43940000
+pack/storyfiles/hs2/00511.gif	9	526958	312862	47356	188098	6703512910	8031871	43940000
+pack/storyfiles/hs2/00511.gif	10	1504294	923819	144547	558810	0	0	43940000
+pack/storyfiles/hs2/01318.gif	0	34	29	3	0	21793930408	2632500	3510000
+pack/storyfiles/hs2/01318.gif	1	56	47	6	6	19105191422	2632500	3510000
+pack/storyfiles/hs2/01318.gif	2	101	88	18	20	15931101718	2564016	3510000
+pack/storyfiles/hs2/01318.gif	3	257	210	72	71	14337491148	2599055	3510000
+pack/storyfiles/hs2/01318.gif	4	661	539	258	183	11028901168	2503112	3510000
+pack/storyfiles/hs2/01318.gif	5	1887	1549	853	519	8416281388	2332105	3510000
+pack/storyfiles/hs2/01318.gif	6	5691	4785	2823	1495	6477313428	2052108	3510000
+pack/storyfiles/hs2/01318.gif	7	18757	15609	9441	4701	4415536962	1678587	3510000
+pack/storyfiles/hs2/01318.gif	8	62021	49475	30664	14474	2701601850	1297453	3510000
+pack/storyfiles/hs2/01318.gif	9	199259	152211	100027	41631	1372935454	955010	3510000
+pack/storyfiles/hs2/01318.gif	10	652671	465295	341774	108556	0	0	3510000
+pack/advimgs/ps/ps1595.gif	0	67	44	1	1	185356827824	24570000	32760000
+pack/advimgs/ps/ps1595.gif	1	84	60	2	4	185429058098	24570000	32760000
+pack/advimgs/ps/ps1595.gif	2	140	98	6	20	185288677852	24568350	32760000
+pack/advimgs/ps/ps1595.gif	3	439	324	23	187	185197546770	24515705	32760000
+pack/advimgs/ps/ps1595.gif	4	2076	1608	77	1371	185160497876	24330981	32760000
+pack/advimgs/ps/ps1595.gif	5	11466	9204	281	8455	178440652334	24128570	32760000
+pack/advimgs/ps/ps1595.gif	6	40902	34307	996	31858	170900419154	22525500	32760000
+pack/advimgs/ps/ps1595.gif	7	155002	133875	3071	122214	156029519226	17191482	32760000
+pack/advimgs/ps/ps1595.gif	8	579469	512218	7866	441690	128220604602	11077636	32760000
+pack/advimgs/ps/ps1595.gif	9	2053018	1815440	19034	1442172	80186359446	5844016	32760000
+pack/advimgs/ps/ps1595.gif	10	6776640	5653095	41516	3839352	0	0	32760000
+pack/storyfiles/hs2/00808.gif	0	132	83	3	3	468658702388	71614006	95550000
+pack/storyfiles/hs2/00808.gif	1	178	122	12	24	366275608954	71285263	95550000
+pack/storyfiles/hs2/00808.gif	2	294	220	24	91	350538988718	71110083	95550000
+pack/storyfiles/hs2/00808.gif	3	938	777	75	542	291061462442	70107159	95550000
+pack/storyfiles/hs2/00808.gif	4	3595	2972	261	2276	265329691072	65639675	95550000
+pack/storyfiles/hs2/00808.gif	5	14320	11380	906	8570	213574686598	63313807	95550000
+pack/storyfiles/hs2/00808.gif	6	55320	42395	3032	30394	172426255826	59792161	95550000
+pack/storyfiles/hs2/00808.gif	7	155826	116050	9167	79550	129918869880	32067712	95550000
+pack/storyfiles/hs2/00808.gif	8	427444	291452	21966	194442	82209882294	17258346	95550000
+pack/storyfiles/hs2/00808.gif	9	1042715	690602	46048	442867	37114221982	5977717	95550000
+pack/storyfiles/hs2/00808.gif	10	2226519	1399627	72925	823251	0	0	95550000
+pack/storyfiles/hs2/02574.gif	0	32	28	2	0	12669635810	1754996	2340000
+pack/storyfiles/hs2/02574.gif	1	40	36	4	0	12193900054	1734958	2340000
+pack/storyfiles/hs2/02574.gif	2	54	50	11	0	9643849454	1754972	2340000
+pack/storyfiles/hs2/02574.gif	3	127	103	38	4	8073050998	1696872	2340000
+pack/storyfiles/hs2/02574.gif	4	278	225	122	8	5216171412	1396774	2340000
+pack/storyfiles/hs2/02574.gif	5	689	558	358	19	3021888254	981502	2340000
+pack/storyfiles/hs2/02574.gif	6	1676	1402	972	44	1761688134	598492	2340000
+pack/storyfiles/hs2/02574.gif	7	4291	3522	2455	106	965402252	332992	2340000
+pack/storyfiles/hs2/02574.gif	8	11262	8646	5787	292	487987198	161278	2340000
+pack/storyfiles/hs2/02574.gif	9	28924	19957	12209	828	198761296	63316	2340000
+pack/storyfiles/hs2/02574.gif	10	69243	42032	22248	2332	0	0	2340000
+pack/storyfiles/hs2/03195.gif	0	41	37	3	2	5359497047	1753945	2340000
+pack/storyfiles/hs2/03195.gif	1	58	52	6	4	5323406447	1703517	2340000
+pack/storyfiles/hs2/03195.gif	2	95	87	17	16	4791802931	1709083	2340000
+pack/storyfiles/hs2/03195.gif	3	235	196	68	58	4020937643	1725039	2340000
+pack/storyfiles/hs2/03195.gif	4	607	498	229	187	3314372313	1413583	2340000
+pack/storyfiles/hs2/03195.gif	5	1607	1323	695	499	2076619269	1037613	2340000
+pack/storyfiles/hs2/03195.gif	6	4392	3554	1989	1245	1208729261	697347	2340000
+pack/storyfiles/hs2/03195.gif	7	12145	9425	5527	2718	755925049	476323	2340000
+pack/storyfiles/hs2/03195.gif	8	35169	24913	15089	5673	442891851	337866	2340000
+pack/storyfiles/hs2/03195.gif	9	102583	65006	41971	10756	210524235	217861	2340000
+pack/storyfiles/hs2/03195.gif	10	254818	159817	108241	17070	0	0	2340000
+pack/storyfiles/hs2/02241.gif	0	46	42	3	3	17209507313	5264348	7020000
+pack/storyfiles/hs2/02241.gif	1	67	62	6	8	16926045743	5214205	7020000
+pack/storyfiles/hs2/02241.gif	2	168	147	18	61	15368661209	5201964	7020000
+pack/storyfiles/hs2/02241.gif	3	584	501	70	342	11254552061	5097997	7020000
+pack/storyfiles/hs2/02241.gif	4	1793	1513	196	1247	8072206303	4882221	7020000
+pack/storyfiles/hs2/02241.gif	5	5685	4831	532	4191	5752864301	4542681	7020000
+pack/storyfiles/hs2/02241.gif	6	18573	15944	1485	14053	3567290181	3843918	7020000
+pack/storyfiles/hs2/02241.gif	7	58139	49566	3692	43521	1965018723	2933760	7020000
+pack/storyfiles/hs2/02241.gif	8	172271	144002	8018	123487	1061445171	1910017	7020000
+pack/storyfiles/hs2/02241.gif	9	467702	379371	15120	304543	469754065	794552	7020000
+pack/storyfiles/hs2/02241.gif	10	1076458	782108	22809	542251	0	0	7020000
+pack/storyfiles/hs2/04052_2.gif	0	40	36	3	1	5569542754	3110347	4160000
+pack/storyfiles/hs2/04052_2.gif	1	70	62	12	8	5183994648	3116701	4160000
+pack/storyfiles/hs2/04052_2.gif	2	118	100	33	17	4644113446	2761451	4160000
+pack/storyfiles/hs2/04052_2.gif	3	277	217	115	36	4047540664	2532329	4160000
+pack/storyfiles/hs2/04052_2.gif	4	677	535	360	83	3452737888	2174504	4160000
+pack/storyfiles/hs2/04052_2.gif	5	1876	1502	1134	222	2719479774	1803134	4160000
+pack/storyfiles/hs2/04052_2.gif	6	5950	4700	3804	613	1951197826	1428394	4160000
+pack/storyfiles/hs2/04052_2.gif	7	19432	15063	12212	1964	1337152656	985047	4160000
+pack/storyfiles/hs2/04052_2.gif	8	60010	45306	34848	5966	843475010	561585	4160000
+pack/storyfiles/hs2/04052_2.gif	9	167090	120572	81525	18391	417271780	238854	4160000
+pack/storyfiles/hs2/04052_2.gif	10	434469	282984	158782	53599	0	0	4160000
+pack/storyfiles/hs2/03414.gif	0	42	37	3	1	26913900371	3504412	4680000
+pack/storyfiles/hs2/03414.gif	1	63	56	6	7	26326382239	3491504	4680000
+pack/storyfiles/hs2/03414.gif	2	125	106	18	38	25553556593	3492706	4680000
+pack/storyfiles/hs2/03414.gif	3	345	269	68	131	23483167323	3481991	4680000
+pack/storyfiles/hs2/03414.gif	4	984	765	236	430	19469764759	3415070	4680000
+pack/storyfiles/hs2/03414.gif	5	2997	2377	755	1322	13234957689	3107353	4680000
+pack/storyfiles/hs2/03414.gif	6	9532	7572	2533	4170	8738545581	2511989	4680000
+pack/storyfiles/hs2/03414.gif	7	30290	23881	8204	12723	5588228381	1899581	4680000
+pack/storyfiles/hs2/03414.gif	8	94189	71616	25276	36712	3463221505	1449680	4680000
+pack/storyfiles/hs2/03414.gif	9	313871	221878	83553	119773	1794622511	1095172	4680000
+pack/storyfiles/hs2/03414.gif	10	1048437	752967	283304	401125	0	0	4680000
+pack/storyfiles/hs2/04157.gif	0	37	32	3	0	49522850839	4386468	5850000
+pack/storyfiles/hs2/04157.gif	1	45	40	5	0	48847658711	4386016	5850000
+pack/storyfiles/hs2/04157.gif	2	98	75	17	13	43507182677	4370700	5850000
+pack/storyfiles/hs2/04157.gif	3	220	170	59	29	39500345055	4383448	5850000
+pack/storyfiles/hs2/04157.gif	4	496	379	188	53	34852563195	4308965	5850000
+pack/storyfiles/hs2/04157.gif	5	1152	897	573	75	28772105947	3769598	5850000
+pack/storyfiles/hs2/04157.gif	6	2941	2421	1729	117	22380689139	2836587	5850000
+pack/storyfiles/hs2/04157.gif	7	8372	6868	5008	237	15855678867	2019038	5850000
+pack/storyfiles/hs2/04157.gif	8	24227	19148	14174	465	9681672279	1326083	5850000
+pack/storyfiles/hs2/04157.gif	9	69568	52400	39571	916	4751722445	756701	5850000
+pack/storyfiles/hs2/04157.gif	10	195954	140044	98712	1795	0	0	5850000
+pack/storyfiles/hs2/scratch/room13.gif	0	34	31	3	0	2974730061	1480500	1974000
+pack/storyfiles/hs2/scratch/room13.gif	1	43	40	6	0	2932946831	1405918	1974000
+pack/storyfiles/hs2/scratch/room13.gif	2	55	52	12	0	2941864505	1434530	1974000
+pack/storyfiles/hs2/scratch/room13.gif	3	144	116	48	13	2523220269	1373868	1974000
+pack/storyfiles/hs2/scratch/room13.gif	4	324	238	134	32	2142361639	1363609	1974000
+pack/storyfiles/hs2/scratch/room13.gif	5	954	723	518	90	1573555605	1309766	1974000
+pack/storyfiles/hs2/scratch/room13.gif	6	2726	2131	1808	173	1159641367	1278869	1974000
+pack/storyfiles/hs2/scratch/room13.gif	7	9201	7150	6818	363	838000813	1192319	1974000
+pack/storyfiles/hs2/scratch/room13.gif	8	32585	25247	25448	924	610239453	1104477	1974000
+pack/storyfiles/hs2/scratch/room13.gif	9	119383	95509	96226	2743	380061645	956470	1974000
+pack/storyfiles/hs2/scratch/room13.gif	10	400039	345233	317814	8523	0	0	1974000
+pack/storyfiles/hs2/05467.gif	0	42	34	3	0	8746454263	12628505	16900000
+pack/storyfiles/hs2/05467.gif	1	72	60	12	5	7434231945	12632658	16900000
+pack/storyfiles/hs2/05467.gif	2	141	104	26	23	5558044681	12485707	16900000
+pack/storyfiles/hs2/05467.gif	3	387	242	78	62	3273106585	10176351	16900000
+pack/storyfiles/hs2/05467.gif	4	900	539	203	158	2332502927	9478546	16900000
+pack/storyfiles/hs2/05467.gif	5	2118	1347	556	435	1616589533	8658747	16900000
+pack/storyfiles/hs2/05467.gif	6	5781	3639	1604	1325	1156958327	7787739	16900000
+pack/storyfiles/hs2/05467.gif	7	18441	10928	5090	4620	675194905	6984898	16900000
+pack/storyfiles/hs2/05467.gif	8	62531	33602	16598	16686	370429091	5895565	16900000
+pack/storyfiles/hs2/05467.gif	9	195323	109341	56005	59366	162408187	4153853	16900000
+pack/storyfiles/hs2/05467.gif	10	564059	339924	180382	170771	0	0	16900000
+pack/storyfiles/hs2/01582.gif	0	120	70	3	3	269659470225	49992971	66690000
+pack/storyfiles/hs2/01582.gif	1	144	92	6	11	268054798135	49962972	66690000
+pack/storyfiles/hs2/01582.gif	2	248	175	17	68	265021601719	49437781	66690000
+pack/storyfiles/hs2/01582.gif	3	874	692	71	517	245805390083	49474313	66690000
+pack/storyfiles/hs2/01582.gif	4	3948	3292	204	2910	215132005877	48676923	66690000
+pack/storyfiles/hs2/01582.gif	5	20177	16817	616	14992	222403463847	46990171	66690000
+pack/storyfiles/hs2/01582.gif	6	94626	80038	1763	68975	73793613187	22067124	66690000
+pack/storyfiles/hs2/01582.gif	7	297898	252976	4847	212402	55160774817	15078830	66690000
+pack/storyfiles/hs2/01582.gif	8	958748	791119	12877	651772	34196935495	9499529	66690000
+pack/storyfiles/hs2/01582.gif	9	2940047	2371477	31233	1914180	15588533887	4597449	66690000
+pack/storyfiles/hs2/01582.gif	10	7936274	6116752	57585	4613177	0	0	66690000
+pack/advimgs/ps/ps1499_1.gif	0	124	71	3	3	555161396565	54002966	72540000
+pack/advimgs/ps/ps1499_1.gif	1	149	95	6	12	549422995761	54405000	72540000
+pack/advimgs/ps/ps1499_1.gif	2	254	181	17	70	552250914359	54271468	72540000
+pack/advimgs/ps/ps1499_1.gif	3	913	749	68	555	540100428193	53505006	72540000
+pack/advimgs/ps/ps1499_1.gif	4	5131	4417	216	4060	510279990343	51312252	72540000
+pack/advimgs/ps/ps1499_1.gif	5	33970	29248	678	28316	450254923679	47090592	72540000
+pack/advimgs/ps/ps1499_1.gif	6	227931	197303	2301	190669	248387484879	42647532	72540000
+pack/advimgs/ps/ps1499_1.gif	7	859401	745577	7851	715759	177421107919	33471328	72540000
+pack/advimgs/ps/ps1499_1.gif	8	3131827	2739095	23890	2576078	110501657881	23234566	72540000
+pack/advimgs/ps/ps1499_1.gif	9	10926693	9564657	63461	8801706	55892424171	13611029	72540000
+pack/advimgs/ps/ps1499_1.gif	10	36662617	31683707	135434	27752047	0	0	72540000
+</script>
+<script id="data-relations" type="text/plain">
+group	measure	value
+catalog	tracks	797
+catalog	bandcamp_ids	647
+catalog	supplied_recordings	0
+catalog	pages	156
+catalog	credited_tracks	179
+catalog	page_tracks	229
+catalog	links	230
+catalog	links_with_local_asset	230
+flash	embedded	367
+flash	sound_bytes	480037857
+live	players	471
+live	distinct_for_input	83
+live	distinct_frame_sequences	63
+live	repeat_mismatches	0
+live	pre_input_mismatches	0
+</script>
+<script>
+"use strict"
+const $ = id=>document.getElementById(id)
+function records(id) {
+  const el=$("data-"+id)
+  if (!el) return []
+  const [head,...lines]=el.textContent.trim().split("\n")
+  const names=head.split("\t")
+  return lines.map(line=>Object.fromEntries(line.split("\t").map((s,i)=>[names[i],s!==""&&Number.isFinite(+s)?+s:s])))
+}
+const nf=new Intl.NumberFormat("en-US")
+const fmt=x=>typeof x==="number"?nf.format(x):x
+const pct=x=>(100*x).toFixed(2)+"%"
+const rmse=r=>Math.sqrt(r.bgra_sse/r.values).toFixed(2)
+function row(target,values,active) {
+  const r=$(target).insertRow()
+  if(active) r.className="active"
+  for(const v of values) r.insertCell().textContent=fmt(v)
+}
+const docs=records("reference"), cuts=records("cuts"), [refs]=records("codec-summary")
+const [pair]=records("paired"), fields=records("field-summary")
+const relations=Object.fromEntries(records("relations").map(r=>[r.measure,r.value]))
+for(const [i,d] of docs.entries()) $("clip").add(new Option(d.path.replace(/^pack\//,""),i))
+for(const [k,v] of [["Animations",refs.clips],["Displays",refs.frames],["GIF transport",refs.gif],["CCC field",refs.ccc],["Lossless JPEG",refs.ljpeg],["Lossless H.264",refs.x264rgb]]) row("reference",[k,v])
+function plot(data,total,index) {
+  const x=i=>51+474*i/Math.max(data.length-1,1),y=p=>211-190*p
+  const svg=$("chart")
+  svg.replaceChildren()
+  function add(type,attr,body) {
+    const p=document.createElementNS("http://www.w3.org/2000/svg",type)
+    for (const [key,val] of Object.entries(attr)) p.setAttribute(key,val)
+    if(body!=null) p.textContent=body
+    svg.append(p)
+    return p
+  }
+  function text(x,y,s,anchor="middle",active=false){
+    add("text",{x,y,fill:active?"var(--teal)":"var(--note)","font-weight":active?700:450,"font-size":13,"text-anchor":anchor},s)
+  }
+  for(const p of [0,.25,.5,.75,1]){
+    add("line",{x1:x(0),x2:525,y1:y(p),y2:y(p),stroke:"var(--line)"})
+    text(44,y(p)+5,(100*p)+"%","end")
+  }
+  add("line",{x1:x(index),x2:x(index),y1:12,y2:218,stroke:"var(--note)","stroke-dasharray":"3 3"})
+  for(const [color,fn] of [["var(--gold)",r=>r.wrong_channels/r.values],["var(--teal)",r=>r.ids/total]]){
+    const points=data.map((r,i)=>x(i)+","+y(fn(r))).join(" ")
+    add("polyline",{points,stroke:color,fill:"none","stroke-linejoin":"round","stroke-width":2.4})
+    data.forEach((r,i)=>add("circle",{cx:x(i),cy:y(fn(r)),r:i===index?6:3.5,fill:color,stroke:"var(--paper)","stroke-width":1.5}))
+  }
+  data.forEach((r,i)=>text(x(i),234,r.stage,"middle",i===index))
+}
+function draw(){
+  const d=docs[$("clip").selectedIndex]
+  const series=cuts.filter(r=>r.path===d.path)
+  const i=Number($("cut").value), r=series[i]
+  $("shape").textContent=d.width+" × "+d.height+" pixels   /   "+d.frames+" displays   /   "+fmt(d.ids)+" IDs in the closed document"
+  $("progress").textContent="Last admitted stage   "+r.stage+" of "+series.at(-1).stage
+  $("cut").setAttribute("aria-valuetext","Stage "+r.stage)
+  $("numbers").replaceChildren()
+  for(const [k,v] of [["Prefix IDs",r.ids],["CCC bytes",r.wire],["Image terms",r.image_terms],["Motion terms",r.motion_terms],["Wrong channels",r.wrong_channels],["BGRA RMSE",rmse(r)]]) row("numbers",[k,v])
+  $("error").textContent=pct(r.ids/d.ids)+" of IDs read. "+(r.wrong_channels?pct(r.wrong_channels/r.values)+" of channel values differ from the full decode.":"Every channel value agrees with the full decode.")
+  $("stages").replaceChildren()
+  series.forEach((s,j)=>row("stages",[s.stage,s.wire,s.ids,s.image_terms,s.motion_terms,s.wrong_channels,rmse(s)],i===j))
+  plot(series,d.ids,i)
+  const sizes=[["GIF transport",d.gif],["CCC field",d.ccc],["Lossless JPEG",d.ljpeg],["Lossless H.264",d.x264rgb+d.alpha]]
+  const max=Math.max(...sizes.map(r=>r[1]))
+  $("price").replaceChildren()
+  for(const [name,size] of sizes) {
+    const bar=document.createElement("div")
+    bar.append(name)
+    const fill=document.createElement("em")
+    fill.style.width=(100*size/max)+"%"
+    if(name!=="CCC field") fill.style.background="var(--note)"
+    const amount=document.createElement("span")
+    amount.textContent=fmt(size)
+    bar.append(fill,amount)
+    $("price").append(bar)
+  }
+  $("priceNote").textContent="The CCC field costs "+(d.ccc/d.ljpeg).toFixed(2)+"× the lossless JPEG sequence and "+(d.ccc/(d.x264rgb+d.alpha)).toFixed(2)+"× the lossless H.264 stream for this clip."
+}
+function select(){
+  const data=cuts.filter(r=>r.path===docs[$("clip").selectedIndex].path)
+  $("cut").max=data.length-1
+  $("cut").value=Math.max(0,data.length-3)
+  draw()
+}
+$("clip").addEventListener("change",select)
+$("cut").addEventListener("input",draw)
+select()
+const a=fields.find(r=>r.group==="all")
+for(const [val,key] of [[a.files,"GIF files"],[a.frames,"Displays"],[a.verified_cuts,"Replayed cuts"],[a.wrong,"Wrong channels at full detail"]]){
+  const box=document.createElement("div"),n=document.createElement("b"),t=document.createElement("span")
+  n.textContent=fmt(val);t.textContent=key;box.append(n,t);$("summary").append(box)
+}
+for(const name of ["still","2 displays","3 displays","4 displays","5 displays","long","all"]) {
+  const r=fields.find(t=>t.group===name)
+  if(r) row("totals",[{still:"1 display",long:"6 or more",all:"All files"}[name]||name,r.files,r.image_values,r.motion_values,r.wire_bytes,r.ids,r.verified_cuts],name==="all")
+}
+if(pair) $("paired").textContent="On the "+fmt(pair.files)+" animations measured by both field implementations, the earlier version used "+(pair.earlier_wire/pair.wire).toFixed(2)+"× as many CCC bytes and "+(pair.earlier_ids/pair.ids).toFixed(2)+"× as many IDs. The paired group excludes unfinished earlier observations."
+for(const r of records("roundtrip")) row("replay",[{all:"All documents",originals:"Original files",flash:"Tags and static graphs",live:"Player observations",packets:"Packet timelines",music:"Credit relations"}[r.source],r.rows,r.bytes,r.bare_exact,r.ccc_exact,r.bare_retile,r.ccc_retile],r.source==="all")
+$("branches").textContent=relations.distinct_for_input+" of "+relations.players+" Flash files gave distinct observations under the sampled inputs. "+relations.distinct_frame_sequences+" changed the recorded sequence of frame indices. The eight paths per file sample only part of the interaction space."
+</script>
+</body>
+</html>

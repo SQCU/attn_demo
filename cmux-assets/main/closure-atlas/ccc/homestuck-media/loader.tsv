@@ -1,0 +1,9 @@
+split	field	beam	ordinal	parent	bytes	wire	clodtok	mingram	cut_bytes	cut_clodtok	cut_mingram	same_parent	same_wire	same_ids	same_scopes	same_mask	same_prefix	mingram_wire	mingram_prefix
+train	image	0	0	pack/advimgs/ps/ps422.gif	14030	89886	65074	65051	0	0	0	1	1	1	1	1	1	1	1
+train	image	1	0	pack/advimgs/ps/ps206.gif	26270	115575	92641	92495	437	389	386	1	1	1	1	1	1	1	1
+train	motion	0	0	pack/storyfiles/hs2/00089_2.gif	24446	282033	189409	189078	0	0	0	1	1	1	1	1	1	1	1
+train	motion	1	0	pack/archive/forum/dearandrew_files/progress.gif	701	2847	2416	2415	79	70	67	1	1	1	1	1	1	1	1
+holdout	image	0	0	pack/storyfiles/hs2/00632.gif	18295	115644	80802	80662	0	0	0	1	1	1	1	1	1	1	1
+holdout	image	1	0	pack/storyfiles/hs2/00632.gif	18295	115644	80802	80662	664	598	595	1	1	1	1	1	1	1	1
+holdout	motion	0	0	pack/storyfiles/hs2/02674.gif	22265	231930	128357	127407	0	0	0	1	1	1	1	1	1	1	1
+holdout	motion	1	0	pack/storyfiles/hs2/02671.gif	49778	240342	176456	176203	1535	1120	1113	1	1	1	1	1	1	1	1

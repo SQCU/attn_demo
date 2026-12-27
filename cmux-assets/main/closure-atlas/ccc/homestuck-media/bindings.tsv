@@ -1,0 +1,3 @@
+source	type	bytes	spans	wire_bytes	ids	scopes	from_wire	from_actions
+hsmotion.bc	llvm-bc	4000192	3099	4235105	3772745	3772745	1	1
+pack/storyfiles/hs2/08080/08080.mp4	mp4	201618473	73516	226665171	204486568	204486568	1	1
