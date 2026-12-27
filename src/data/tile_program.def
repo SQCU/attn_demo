@@ -8,6 +8,8 @@ CCC_TILE(Expand,    expand,     Dictionary, None,   dictionary_expand,   diction
 CCC_TILE(Project,   project,    Rows16,     None,   sparse_q32,          project<false>)
 CCC_TILE(Lift,      lift,       Spatial,    Haar,   spatial_lift,        lift<Band::Temporal>)
 CCC_TILE(IndexRuns, index_runs, Ranks32,    None,   indexed_runs,        indexed_runs)
+CCC_TILE(Census,    census,     Ranks32,    None,   bucket_counts,       stable<false>)
+CCC_TILE(Permute,   permute,    Ranks32,    None,   ordered_fields,      stable<true>)
 CCC_TILE(Incidence, incidence,  Ranks32,    BitPlanes,   transpose_incidence, incidence)
 CCC_TILE(ChannelCount,channel_count,Ranks32,None,   channel_inventory,  channels<false>)
 CCC_TILE(ChannelPlace,channel_place,Ranks32,None,   channel_placement,  channels<true>)

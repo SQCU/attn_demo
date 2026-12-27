@@ -58,22 +58,25 @@ struct Graph {
     // spatial-rank order. Only that consumer requests these references.
     template<class F> void observations(Worker& w,F visit) const {
         struct Ref {U32 tick;U64 base;const RankWord* word;};
+        Team::Scratch scratch(*w.team);
+        auto result=w.output.array<std::span<const Ref>>(g.depth+1);
         for(U32 d=0;d<=g.depth;++d) {
-            auto mark=w.temporary.mark();
             const auto& group=plan.groups[d];
             Size n=0;
             for(Size i=0;i<group.rows;++i) n+=group.grid[i]->observed.size();
-            auto* items=w.temporary.array<Ref>(n);
+            auto* items=w.output.array<Ref>(n);
             Size used=0;
             for(Size i=0;i<group.rows;++i) {
                 const auto& row=*group.grid[i];
                 for(const auto& v:row.observed)
                     if(v.bytes) items[used++]={v.tick,row.interval.base,&v.word()};
             }
-            Claims::order(w.temporary,items,used);
-            for(Size i=0;i<used;++i) visit(d,items[i].tick,items[i].base,*items[i].word);
-            w.temporary.restore(mark);
+            Order::by_key(w,w.output,items,used,std::bit_width(g.n-1),
+                [=](Worker&,Ref* sorted){result[d]={sorted,used};});
         }
+        w.team->finish();
+        for(U32 d=0;d<=g.depth;++d)
+            for(const auto& r:result[d]) visit(d,r.tick,r.base,*r.word);
     }
 };
 

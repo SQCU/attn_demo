@@ -2,7 +2,7 @@
 // temporal product applies to descriptors and promoted low assignments.
 #pragma once
 #include "field_indexed.h"
-#include "../tile_cohort.h"
+#include "../tile_order.h"
 
 namespace cca::field::program {
 struct Low {U32 tick,site,colour;};
@@ -22,49 +22,28 @@ struct Claims {
     Size size;
     // Only ranks of present facts participate. An index is never
     // allocated for every owner-clock pair.
-    template<class T> static void order(Arena& a,T* src,Size n) {
-        U32 bits=0;
-        for(Size i=1;i<n;++i) bits|=src[0].tick^src[i].tick;
-        if(!bits) return;
-        const auto before=a.mark();
-        T* tmp=a.array<T>(n);
-        auto* from=src;
-        for(unsigned sh=0;sh<32;sh+=8) {
-            if(!((bits>>sh)&255)) continue;
-            Size pos[256]{};
-            for(Size i=0;i<n;++i) ++pos[(from[i].tick>>sh)&255];
-            Size used=0;
-            for(auto& b:pos) {Size old=b;b=used;used+=old;}
-            T* to=from==src?tmp:src;
-            for(Size i=0;i<n;++i) to[pos[(from[i].tick>>sh)&255]++]=from[i];
-            from=to;
-        }
-        if(from!=src) std::copy_n(from,n,src);
-        a.restore(before);
-    }
-    static Claims indexed(Arena& a,Paint* list,U32 clocks) {
+    static void indexed(Worker& w,Arena& a,Paint* list,U32 clocks,To<Claims> out) {
         Size n=0;
         for(auto* p=list;p;p=p->neighbour) ++n;
         auto* x=a.array<Claim>(std::max(Size(1),2*n));
         Size j=0;
         for(auto* p=list;p;p=p->neighbour) x[j++]={p->source->tick,p,{}};
-        order(a,x,n);
-        // An unpainted clock immediately after a temporary display is
-        // the first observation of its carry. Longer gaps are inherited.
-        Size end=2*n;
-        U32 next=clocks;
-        while(j) {
-            const auto claim=x[--j];
-            auto mode=claim.paint->source->dispose;
-            if((mode==2 || mode==3) && claim.tick+1<next)
-                x[--end]={claim.tick+1,nullptr,{}};
-            x[--end]=claim;
-            next=claim.tick;
-        }
-        return {x+end,2*n-end};
+        Order::by_key(w,a,x,n,std::bit_width(clocks-1),[=](Worker& q,Claim* ordered) {
+            // A temporary display followed by a gap needs one carry.
+            Size end=2*n;
+            U32 next=clocks;
+            for(Size i=n;i;) {
+                const auto claim=ordered[--i];
+                auto mode=claim.paint->source->dispose;
+                if((mode==2 || mode==3) && claim.tick+1<next)
+                    x[--end]={claim.tick+1,nullptr,{}};
+                x[--end]=claim;
+                next=claim.tick;
+            }
+            out(q,{x+end,2*n-end});
+        });
     }
     static Claims inherited(Arena& a,Low* lows,Size n) {
-        order(a,lows,n);
         auto* x=a.array<Claim>(n);
         Size j=0;
         for(Size i=0;i<n;) {

@@ -22,6 +22,7 @@ struct Neighbourhood {
     void combine(Worker&,mesh_tile,Size);
     void publish(Worker&);
     void summarize(Worker& w);
+    void group(Worker&,Ranked*,Size);
     void arrive(Worker& w) {
         w.arrived(pending,[this](Worker& r) {
             r.submit(number,[this](Worker& q){summarize(q);});
@@ -162,7 +163,12 @@ inline void Neighbourhood::summarize(Worker& w) {
     }
     if(!live) {publish(w);return;}
     std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
-    Claims::order(w.temporary,items,live);
+    Order::by_key(w,staging,items,live,std::bit_width(g.n-1),
+        [this,live](Worker& q,Ranked* sorted) {group(q,sorted,live);});
+}
+inline void Neighbourhood::group(Worker& w,Ranked* items,Size live) {
+    const auto& slab=w.team->pages();
+    staging.enter(w.output);
     Size entries=0;
     for(Size j=0;j<live;++j) entries+=(!j || items[j].tick!=items[j-1].tick);
     result.pages.enter(w.output);

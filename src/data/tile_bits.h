@@ -169,6 +169,13 @@ struct IndexedRow {
     Slot32 alpha() const {return (range>>11)&511;}
     Slot32 colours() const {return (range>>20)&511;}
 };
+// With field[0] the unsigned key, each row owns a contiguous run of
+// records. The prefix array is in (key digit, input row) order.
+struct DigitRun {
+    Slot64 source,destination,prefix,rows,ordinal;
+    Slot32 words,count,shift,reserved;
+    static constexpr unsigned radix=32,depth=5;
+};
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};
 struct Incidence {Slot64 step,output;Slot32 starts;Slot16 count,column;};

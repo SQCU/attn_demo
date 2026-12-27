@@ -9,6 +9,7 @@
 #include "pyramid.h"
 #include "section.h"
 #include "rank.h"
+#include "stable.h"
 
 int main() {
     using namespace cca::air;

@@ -153,7 +153,7 @@ struct TimeGrid {
 
     // All child inputs have already been lifted. Only their compact
     // low changes and ticks cross the square boundary.
-    static Claims promoted(Worker& w,Square& square) {
+    void promoted(Worker& w,Square& square,To<Claims> ready) {
         Size n=0;
         for(auto* p=square.child;p;p=p->sibling)
             for(auto& s:p->signals) n+=s.lows.size();
@@ -166,7 +166,11 @@ struct TimeGrid {
             }
             p->consumed(w);
         }
-        return Claims::inherited(square.analysis,data,n);
+        Order::by_key(w,square.analysis,data,n,std::bit_width(geometry->n-1),
+            [ready,&square,n](Worker& q,Low* sorted){
+                square.analysis.enter(q.output);
+                ready(q,Claims::inherited(square.analysis,sorted,n));
+            });
     }
 
     void ready(Worker& w,Square& square) {
@@ -175,8 +179,14 @@ struct TimeGrid {
     void start(Worker& w,Square& square) {
         auto& a=square.analysis;
         a.enter(w.output);
+        auto publish=To<Claims>::bind(w,[this,&square](Worker& q,Claims x){divide(q,square,x);});
+        if(square.child) promoted(w,square,publish);
+        else Claims::indexed(w,a,square.claims,geometry->n,publish);
+    }
+    void divide(Worker& w,Square& square,Claims in) {
+        auto& a=square.analysis;
+        a.enter(w.output);
         square.history.enter(w.output);
-        auto in=square.child?promoted(w,square):Claims::indexed(a,square.claims,geometry->n);
         if(!in.size) in={a.make<Claim>(),1};
         auto intervals=partition_by_live_bytes(a,in);
         auto n=intervals.size();
