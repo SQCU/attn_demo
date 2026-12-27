@@ -101,50 +101,111 @@ inline void display(Region& r) {
         slab.store(j,x[1]);
         slab.store(j+1,offset<<2);
     });
+    V clocks=unite(x[1].u32()).u64()|(unite((x[1]>>32).u32()).u64()<<32);
+    V cost=pop(x[1]).u32()*pop(span);
+    V footprint=shuffle(exclusive(cost)+cost,r.u32(31));
     r.when(lane==0,[&]{
-        pixels.store(at(14)>>2,active);
-        pixels.store(at(15)>>2,starts);
+        V dest=at(14)>>3;
+        slab.store(dest,active.u64()|(starts.u64()<<32));
+        slab.store(dest+1,clocks);
+        slab.store(dest+2,footprint.u64());
     });
 }
 
-// A 16-lane row owns one occupied instant at one spatial cut. The four
-// endpoint ranks and the low rank use bit predecessors at that instant.
-// No thread chooses an address by appending to another thread's output.
+// The two half warps own two complete pairs of lines. Carry endpoint
+// masks and addresses in SSA across their live instants. Each half warp
+// publishes its run, sites, next low and the bounds for the next scale.
 inline void support(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V tasks=r.arg(2),slab=r.arg(2),pixels=slab.as(TY_GI32);
-    V row=packed_row(r,r.gid()>>4,4),lane=r.lane()&15,bit=1<<lane,half=r.lane()&16;
-    V cells=tasks.load(row)>>3,t=tasks.load(row+1),output=tasks.load(row+2)>>3;
-    V mapping=tasks.load(row+3),active=mapping.u32(),starts=(mapping>>32).u32();
-    V site=slab.load(output)>>3;
-    V zero=r.u64(0);
-    auto values=r.where((active&bit)!=0,std::array{zero,zero,zero,zero,zero},[&]{
-        V at=cells+10*pop(starts&(bit-1)).u64();
-        V history=zero;
+    V slab=r.arg(2),pixels=slab.as(TY_GI32);
+    V row=packed_row(r,r.gid()>>4,sizeof(tiles::Support)/8);
+    auto at=[&](unsigned j){return slab.load(row+j);};
+    V lane=r.lane()&15,half=r.lane()&16,bit=1<<lane,pos=1<<(2*lane);
+    V parts=at(4),shape=at(5),width=shape.u32(),stride=shape>>32;
+    V empty=at(6)>>2,instants=at(7);
+    V ticks=at(8),runs=at(9)>>3,sites=at(10)>>3;
+    V present=(parts.u32()&pos)!=0,tail=(parts>>32).u32()&(0-(pos<<1));
+    V end=pop((tail&(0-tail))-1)>>1;
+    V span=choose(present,(1<<end)-bit,0);
+    auto ballot=[&](V mask){return (unite(mask<<half)>>half)&65535;};
+    auto before=[&](V cost){
+        V rank=exclusive(cost);
+        return rank-shuffle(rank,half);
+    };
+    auto sum=[&](V cost){return shuffle(before(cost)+cost,half+15);};
+    V zero=r.u64(0),history=zero;
+    std::array<V,4> mask,src;
+    for(unsigned z=0;z<4;++z) {
+        V pair=at(z/2);
+        V b=z&1?choose(2*lane+1<width,pos<<1,pos):pos;
+        auto line=r.where(present&((pair.u32()&b)!=0),std::array{zero,empty},[&]{
+            V prev=pop((pair>>32).u32()&((b<<1)-1))-1;
+            V j=(at(2+z/2)>>3)+2*prev.u64();
+            return std::array{slab.load(j),slab.load(j+1)>>2};
+        });
+        mask[z]=line[0];src[z]=line[1];
+        history=history|mask[z];
+    }
+    auto pair=[&](V t){
         std::array<V,4> p;
-        for(unsigned j=0;j<4;++j) {
-            V mask=slab.load(at+j);
-            history=history|mask;
-            V pos=(slab.load(at+4+j)>>2)+pop(mask&(t-1));
-            V a=pixels.load(pos),b=pixels.load(pos+((mask&t)!=0).u64());
-            p[j]=a.u64()|(b.u64()<<32);
+        for(unsigned z=0;z<4;++z) {
+            V off=src[z]+pop(mask[z]&(t-1));
+            V a=pixels.load(off),b=pixels.load(off+((mask[z]&t)!=0).u64());
+            p[z]=a.u64()|(b.u64()<<32);
         }
-        auto [low,diff]=tiles::square(p,tiles::mean_pair<V>);
-        V first=slab.load(at+8)>>2,rank=pop(history&(t-1));
-        r.when(rank==0,[&]{pixels.store(first,low.u32());});
-        pixels.store(first+rank+1,(low>>32).u32());
-        return std::array{p[0],p[1],p[2],p[3],choose(diff!=0,slab.load(at+9),zero)};
+        return p;
+    };
+    V count=pop(history).u32();
+    V low=(at(12)>>2)+before(choose(present,count+1,0)).u64();
+    V seed=pixels.load(empty);
+    V initial=r.where(present,seed,[&]{
+        V a=tiles::mean_pair(pixels.load(src[0]),pixels.load(src[2]));
+        V b=tiles::mean_pair(pixels.load(src[1]),pixels.load(src[3]));
+        V v=tiles::mean_pair(a,b);
+        pixels.store(low,v);
+        return v;
     });
-    V span=values[4].u32(),live=span!=0;
-    V mask=(unite(choose(live,1<<r.lane(),0))>>half)&65535;
-    V columns=(unite(span<<half)>>half)&65535;
+    auto result=r.loop(std::array{instants,zero,sites,runs},[&](auto x){
+        return unite((x[0]!=0).u32())!=0;
+    },[&](auto x){
+        V bits=x[0],t=bits&(0-bits);
+        auto cell=r.where((history&t)!=0,std::array{zero,zero,zero,zero,zero,zero},[&]{
+            auto p=pair(t);
+            auto [level,diff]=tiles::square(p,tiles::mean_pair<V>);
+            return std::array{p[0],p[1],p[2],p[3],level,diff};
+        });
+        V v=cell[4],next=(v>>32).u32(),changed=v.u32()!=next;
+        V current=choose(changed,x[1]|t,x[1]);
+        r.when(changed,[&]{pixels.store(low+pop(current),next);});
+        V detail=cell[5]!=0;
+        V starts=ballot(choose(detail,bit,0)),columns=ballot(choose(detail,span,0));
+        r.when((bits!=0)&(lane==0),[&]{
+            V tick=pixels.load((ticks+stride*pop(t-1))>>2);
+            slab.store(x[3],x[2]<<3);
+            slab.store(x[3]+1,tick.u64()|(starts.u64()<<32)|(columns.u64()<<48));
+        });
+        r.when(detail,[&]{
+            V dest=x[2]+4*pop(starts&(bit-1)).u64();
+            for(unsigned i=0;i<4;++i) slab.store(dest+i,cell[i]);
+        });
+        return std::array{bits&(bits-1),current,x[2]+4*pop(starts).u64(),x[3]+2};
+    });
+    V changed=result[1],retain=present&((changed!=0)|(initial!=seed));
+    V active=ballot(choose(retain,span,0)),starts=ballot(choose(retain,bit,0));
+    r.when(retain,[&]{
+        V dest=(at(11)>>3)+2*pop(starts&(bit-1)).u64();
+        slab.store(dest,changed);
+        slab.store(dest+1,low<<2);
+    });
+    V times=zero;
+    for(unsigned j=0;j<4;++j)
+        times=times|(ballot((changed>>(16*j)).u32()&65535).u64()<<(16*j));
+    V footprint=sum(pop(changed).u32()*pop(span)),lifted=sum(count*pop(span));
     r.when(lane==0,[&]{
-        V p=output*2+3;
-        pixels.store(p,mask|(columns<<16));
-    });
-    r.when(live,[&]{
-        V pos=site+4*pop(mask&(bit-1)).u64();
-        for(unsigned i=0;i<4;++i) slab.store(pos+i,values[i]);
+        V dest=at(13)>>3;
+        slab.store(dest,active.u64()|(starts.u64()<<32));
+        slab.store(dest+1,times);
+        slab.store(dest+2,footprint.u64()|(lifted.u64()<<32));
     });
 }
 

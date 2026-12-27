@@ -105,7 +105,7 @@ struct TimelineMap {
     Slot64 initial;
     Slot32 pass,carried;
     Slot64 carry;
-    Slot64 heads,values,active,starts;
+    Slot64 heads,values,receipt;
 };
 template<class T> inline T change_times(T draw,T clear,T restore,T incoming,T valid) {
     return (draw|((clear|(draw&restore))<<1)|incoming)&valid;
@@ -149,15 +149,20 @@ template<class T> inline auto opponent_product(const T (&input)[4],unsigned i) {
 // pair of BGRA pixels per corner. One physical row covers up to 16
 // columns at one time. Its three output bands are strided Point views,
 // followed by compact runs of quads. Values is measured in quads.
-// One compact cell per distinct 2x2 support. All view offsets are relative
-// to their input slab. Mask rank locates both endpoints of each channel.
-struct Corners {
-    Slot64 mask[4],values[4],low,columns;
-    Slot64 active() const {return mask[0]|mask[1]|mask[2]|mask[3];}
+// The incoming ballot and the union of live instants determine the
+// next allocation. Footprint counts logical changed columns. Lifted
+// counts touched input pairs, independently of changes in the low band.
+struct BandRow {
+    Slot32 active,starts;
+    Slot64 instants;
+    Slot32 footprint,lifted;
+    Slot32 edges() const {return starts|((active<<1)&~active);}
 };
 struct Support {
-    Slot64 cells,instant,output;
-    Slot32 active,starts;
+    Slot32 active0,starts0,active1,starts1;
+    Slot64 line0,line1;
+    Slot32 pieces,cuts,width,stride;
+    Slot64 empty,instants,ticks,runs,sites,heads,values,receipt;
 };
 struct SiteRun {
     Slot64 offset;

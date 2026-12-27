@@ -42,42 +42,83 @@ struct Signal {
     Metrics tally;
 };
 
-// One row has a fixed input set and one instant. Rank on a time
-// mask reads the pair of display values. Rank on the detail ballot
-// stores one pair of endpoints for each nonconstant square.
+// A pair of 32-column rows contracts into 16 support lanes. All ranks
+// address their original timelines. The same operation publishes the
+// next sparse low row and the detail inputs at their final locations.
 inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
-    auto a=*row<tiles::Support>(slab,view,0);
-    auto* cell=reinterpret_cast<const Corners*>(slab.data()+a.cells);
-    auto& desc=*reinterpret_cast<SiteRun*>(slab.data()+a.output);
-    auto* out=reinterpret_cast<LiftSite*>(slab.data()+desc.offset);
-    const auto t=a.instant;
-    U32 starts=0,columns=0;
-    for(auto m=a.active;m;m&=m-1) {
-        const auto bit=m&-m;
-        const auto& c=cell[std::popcount(a.starts&(bit-1))];
-        std::array<U64,4> values;
-        for(unsigned j=0;j<4;++j) {
-            const auto mask=c.mask[j];
-            auto* pixels=reinterpret_cast<const U32*>(slab.data()+c.values[j]);
-            auto pos=std::popcount(mask&(t-1));
-            values[j]=pixels[pos]|(U64(pixels[pos+bool(mask&t)])<<32);
+    const auto& a=*row<tiles::Support>(slab,view,0);
+    const auto* empty=reinterpret_cast<const U32*>(slab.data()+a.empty);
+    auto* heads=reinterpret_cast<Timeline*>(slab.data()+a.heads);
+    auto* low=reinterpret_cast<U32*>(slab.data()+a.values);
+    auto* desc=reinterpret_cast<SiteRun*>(slab.data()+a.runs);
+    auto* data=reinterpret_cast<LiftSite*>(slab.data()+a.sites);
+    struct Column {
+        U64 mask[4];
+        const U32* src[4];
+        U32* target;
+        U32 span;
+        U64 changed;
+    } column[16];
+    U16 visits[64]{};
+    BandRow next{};
+    for(U32 m=a.pieces;m;m&=m-1) {
+        const U32 pos=m&-m,col=std::countr_zero(m),x=col>>1;
+        const U32 tail=a.cuts&-(pos<<1),end=std::countr_zero(tail)>>1;
+        auto& c=column[x];
+        c.span=(1u<<end)-(1u<<x);c.changed=0;
+        U64 history=0;
+        for(unsigned z=0;z<4;++z) {
+            const U32 bit=pos<<((z&1) && col+1<a.width);
+            const U32 present=z<2?a.active0:a.active1,heads=z<2?a.starts0:a.starts1;
+            const auto* lines=reinterpret_cast<const Timeline*>(slab.data()+(z<2?a.line0:a.line1));
+            if(present&bit) {
+                const auto& line=lines[std::popcount(heads&((bit<<1)-1))-1];
+                c.src[z]=line.data(slab);history|=c.mask[z]=line.mask;
+            } else {c.src[z]=empty;c.mask[z]=0;}
         }
-        const auto [low,detail]=tiles::square(values,mean8);
-        auto* p=reinterpret_cast<U32*>(slab.data()+c.low);
-        const auto i=std::popcount(c.active()&(t-1));
-        if(!i) p[0]=U32(low);
-        p[i+1]=U32(low>>32);
-        if(!detail) continue;
-        starts|=bit;columns|=U32(c.columns);
-        for(unsigned j=0;j<4;++j) out->pair[j]=values[j];
-        ++out;
+        c.target=low;
+        *low=U32(mean8(mean8(*c.src[0],*c.src[2]),mean8(*c.src[1],*c.src[3])));
+        const U32 count=std::popcount(history);
+        low+=1+count;
+        next.lifted+=count*std::popcount(c.span);
+        for(auto t=history;t;t&=t-1) visits[std::countr_zero(t)]|=U16(1u<<x);
     }
-    desc.starts=U16(starts);desc.columns=U16(columns);
+    for(auto rem=a.instants;rem;rem&=rem-1) {
+        const auto t=rem&-rem;
+        const U32 tick=std::countr_zero(t);
+        const auto* time=reinterpret_cast<const U32*>(slab.data()+a.ticks+a.stride*tick);
+        SiteRun run{byte_offset(slab,data),*time,0,0};
+        for(U32 m=visits[tick];m;m&=m-1) {
+            auto& c=column[std::countr_zero(m)];
+            std::array<U64,4> values;
+            for(unsigned z=0;z<4;++z) {
+                auto i=std::popcount(c.mask[z]&(t-1));
+                const auto* p=c.src[z]+i;
+                values[z]=*p|(U64(p[bool(c.mask[z]&t)])<<32);
+            }
+            const auto [v,detail]=tiles::square(values,mean8);
+            if(U32(v)!=U32(v>>32)) {
+                c.changed|=t;
+                c.target[std::popcount(c.changed)]=U32(v>>32);
+            }
+            if(!detail) continue;
+            run.starts|=U16(m&-m);run.columns|=U16(c.span);
+            for(unsigned z=0;z<4;++z) data->pair[z]=values[z];
+            ++data;
+        }
+        *desc++=run;
+    }
+    for(U32 m=a.pieces;m;m&=m-1) {
+        const U32 x=std::countr_zero(m)>>1;
+        const auto& c=column[x];
+        if(!c.changed && *c.target==*empty) continue;
+        *heads++={c.changed,byte_offset(slab,c.target)};
+        next.starts|=1u<<x;next.active|=c.span;next.instants|=c.changed;
+        next.footprint+=std::popcount(c.changed)*std::popcount(c.span);
+    }
+    *reinterpret_cast<BandRow*>(slab.data()+a.receipt)=next;
 }
 
-// The scan retains its entering patch until the last scale has published.
-// Two page cursors alternate between the incoming and outgoing low bands.
-// A third owns the current index views and is recycled after each map.
 template<class Done> struct Spatial {
     Signal& output;
     const Geometry& g;
@@ -90,9 +131,7 @@ template<class Done> struct Spatial {
     Plane plane[2];
     Arena pages[2],table;
     struct Group {
-        U32 y,starts,count;
-        U64 instants;
-        Corners* cells;
+        U32 y;
         LiftInput* inputs;
     };
     Group* groups;
@@ -119,106 +158,61 @@ template<class Done> struct Spatial {
         store.enter(w.output);store.rewind();
         table.enter(w.output);table.rewind();
         dst.reset();
-        const Timeline empty{0,byte_offset(slab,&seed)};
         const auto extent=g.axis[owner.depth-k];
-        const auto width=std::min(side>>k,extent.x-(owner.left()>>k));
-        const auto height=std::min(side>>k,extent.y-(owner.top()>>k));
+        const U32 width=std::min(side>>k,extent.x-(owner.left()>>k));
+        const U32 height=std::min(side>>k,extent.y-(owner.top()>>k));
         groups=table.array<Group>((height+1)/2);
+        auto* rows=table.array<tiles::Support>((height+1)/2);
         ng=0;
         Size slots=0,work=0;
         for(U32 j=0;j<height;j+=2) {
             const U32 below=j+(j+1<height),y=j/2;
-            const auto sites=src.active[j]|src.active[below];
+            const auto& a=src.band[j];
+            const auto& b=src.band[below];
+            const U32 sites=a.active|b.active;
             if(!sites) continue;
-            const U32 edges=src.edges(j)|src.edges(below);
+            const U32 edges=a.edges()|b.edges();
             const U32 cuts=(edges|(edges<<1)|(edges>>1))&0x55555555u;
-            const U32 pairs=(sites|(sites>>1))&cuts;
-            if(!pairs) continue;
-            auto& group=groups[ng++];
-            const U32 n=std::popcount(pairs);
-            auto* cells=table.array<Corners>(n);
-            U32 reps=0,starts=0,i=0;
-            U64 mask=0;
-            for(auto m=pairs;m;m&=m-1) {
-                const U32 col=std::countr_zero(m),x=col/2;
-                const U32 tail=cuts&-((m&-m)<<1);
-                const U32 end=std::countr_zero(tail)/2;
-                const auto a=src.pair(col,j,width,&empty);
-                const auto b=src.pair(col,below,width,&empty);
-                const Timeline* lines[]={a.l,a.r,b.l,b.r};
-                auto& c=cells[i++];
-                c.columns=(1u<<end)-(1u<<x);
-                for(unsigned z=0;z<4;++z) {
-                    c.mask[z]=lines[z]->mask;
-                    c.values[z]=lines[z]->offset;
-                }
-                auto active=c.active();
-                if(!active) c.low=mean8(mean8(a.l->initial(slab),b.l->initial(slab)),
-                                        mean8(a.r->initial(slab),b.r->initial(slab)));
-                auto ticks=std::popcount(active);
-                output.tally.lifted+=ticks*std::popcount(c.columns);
-                reps+=ticks;
-                mask|=active;
-                starts|=1u<<x;
+            const U32 pieces=(sites|(sites>>1))&cuts;
+            const U64 instants=a.instants|b.instants;
+            const U32 n=std::popcount(instants),p=std::popcount(pieces);
+            // Each changing pair uses at least one changed parent column.
+            // The tighter of these bounds reserves the disjoint output.
+            // No unused lane is initialized, visited or emitted.
+            const U32 capacity=std::min(n*p,a.footprint+(j!=below?b.footprint:0));
+            auto* low=dst.reserve(store,y,pieces,capacity);
+            LiftInput* input=nullptr;
+            U64 runs=0,values=0;
+            if(n) {
+                auto bytes=sizeof(LiftInput)+n*sizeof(SiteRun)+capacity*sizeof(LiftSite);
+                auto* mem=output.inputs.get(bytes,alignof(LiftInput));
+                input=::new(mem) LiftInput;
+                auto* desc=::new(input+1) SiteRun[n];
+                auto* data=::new(desc+n) LiftSite[capacity];
+                input->runs={desc,n};
+                runs=byte_offset(slab,desc);
+                values=byte_offset(slab,data);
             }
-            group={y,starts,n,mask,cells,nullptr};
-            auto* low=dst.reserve(store,y,pairs,reps);
-            for(auto& c:std::span(cells,n)) {
-                if(!c.active()) *low=U32(c.low);
-                c.low=byte_offset(slab,low);
-                low+=1+std::popcount(c.active());
-            }
-            slots+=std::popcount(mask);
-            work+=reps;
+            rows[ng]={a.active,a.starts,b.active,b.starts,
+                a.active?byte_offset(slab,src.rows[j]):0,b.active?byte_offset(slab,src.rows[below]):0,
+                pieces,cuts,width,sizeof(Claim),byte_offset(slab,&seed),instants,
+                byte_offset(slab,interval.events.data()),runs,values,byte_offset(slab,dst.rows[y]),
+                byte_offset(slab,low),byte_offset(slab,&dst.band[y])};
+            groups[ng++]={y,input};
+            slots+=n;work+=p+capacity;
         }
         auto publish=[this](Worker& r){consume(r);};
-        if(!slots) {pool[k].submit(w,table,{},0,0,0,publish);return;}
-        auto* rows=table.array<tiles::Support>(slots);
-        Size index=0;
-        for(auto& group:std::span(groups,ng)) {
-            if(!group.instants) continue;
-            U16 lanes[64]{};
-            U32 reps=0,j=0;
-            for(auto m=group.starts;m;m&=m-1) {
-                const auto bits=group.cells[j++].active();
-                reps+=std::popcount(bits);
-                for(auto t=bits;t;t&=t-1) lanes[std::countr_zero(t)]|=U16(m&-m);
-            }
-            const auto n=Size(std::popcount(group.instants));
-            const Size bytes=sizeof(LiftInput)+n*sizeof(SiteRun)+reps*sizeof(LiftSite);
-            auto* mem=output.inputs.get(bytes,alignof(LiftInput));
-            group.inputs=::new(mem) LiftInput;
-            auto* desc=::new(group.inputs+1) SiteRun[n];
-            auto* data=::new(desc+n) LiftSite[reps];
-            group.inputs->runs={desc,n};
-            const auto cells=byte_offset(slab,group.cells);
-            for(auto m=group.instants;m;m&=m-1) {
-                const U32 t=std::countr_zero(m);
-                rows[index++]={cells,m&-m,byte_offset(slab,desc),lanes[t],group.starts};
-                *desc++={byte_offset(slab,data),interval.events[t].tick,0,0};
-                data+=std::popcount(lanes[t]);
-            }
-        }
-        auto x=borrow(slab,rows,slots,4,8,TILE_I64);
-        auto bytes=slots*(sizeof(tiles::Support)+sizeof(SiteRun))+work*(sizeof(LiftSite)+4);
+        if(!ng) {pool[k].submit(w,table,{},0,0,0,publish);return;}
+        auto x=borrow(slab,rows,ng,sizeof(tiles::Support)/8,8,TILE_I64);
+        auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
         pool[k].submit(w,table,x,work,bytes,64*work,publish);
     }
 
     void consume(Worker& w) {
-        auto& slab=w.team->pages();
         auto& dst=plane[1-(k&1)];
         output.pages.enter(w.output);
         for(auto& group:std::span(groups,ng)) {
-            for(auto& cell:std::span(group.cells,group.count)) {
-                auto* p=reinterpret_cast<U32*>(slab.data()+cell.low);
-                Timeline next{0,cell.low};
-                U32 i=0,n=0;
-                for(auto bits=cell.active();bits;bits&=bits-1) {
-                    auto v=p[++i];
-                    if(v!=p[n]) {next.mask|=bits&-bits;p[++n]=v;}
-                }
-                if(next.mask || next.initial(slab)!=seed) dst.put(group.y,U32(cell.columns),next);
-            }
+            output.tally.lifted+=dst.band[group.y].lifted;
             auto* input=group.inputs;
             if(!input) continue;
             Size j=0,signals=0;
@@ -246,7 +240,8 @@ template<class Done> struct Spatial {
         output.pages.enter(w.output);
         auto& slab=w.team->pages();
         const Timeline empty{0,byte_offset(slab,&seed)};
-        const auto& low=*plane[k&1].pair(0,0,1,&empty).l;
+        const auto& src=plane[k&1];
+        const auto& low=src.band[0].active?src.rows[0][0]:empty;
         if(owner.depth>steps) {
             auto* out=output.pages.array<Low>(std::popcount(low.mask));
             const U32 pos=(owner.y%side)*side+owner.x%side;

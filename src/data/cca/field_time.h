@@ -137,36 +137,15 @@ struct Timeline {
 // producer's start/end events. Membership never depends on equality of
 // projected coefficients. One timeline serves every column in the run.
 struct Plane {
-    U32 active[side],starts[side];
+    BandRow band[side];
     Timeline* rows[side];
-    void reset() {
-        std::fill_n(active,side,0);
-        std::fill_n(starts,side,0);
-    }
-    U32 edges(U32 y) const {
-        return starts[y]|((active[y]<<1)&~active[y]);
-    }
-    // Adjacent columns share a rank. The right column increments it
-    // exactly when it introduces a new run. Only addresses move.
-    struct Pair {const Timeline *l,*r;};
-    Pair pair(U32 i,U32 y,U32 width,const Timeline* empty) const {
-        const U32 a=1u<<i,b=a<<(i+1<width);
-        const U32 j=std::popcount(starts[y]&(a|(a-1)));
-        const U32 k=j+U32(b!=a && (starts[y]&b));
-        return {active[y]&a?rows[y]+(j-1):empty,
-                active[y]&b?rows[y]+(k-1):empty};
-    }
+    void reset() {std::fill_n(band,side,BandRow{});}
     U32* reserve(Arena& a,U32 y,U32 pieces,U32 changes) {
         const U32 n=std::popcount(pieces);
         auto* mem=a.get(n*sizeof(Timeline)+(n+changes)*sizeof(U32),alignof(Timeline));
         auto* line=::new(mem) Timeline[n];
         rows[y]=line;
         return ::new(line+n) U32[n+changes];
-    }
-    void put(U32 y,U32 span,Timeline v) {
-        rows[y][std::popcount(starts[y])]=v;
-        starts[y]|=span&-span;
-        active[y]|=span;
     }
 };
 
@@ -404,7 +383,8 @@ struct Panel {
         const auto valid=UINT64_MAX>>(64-a.count);
         const auto* bg=u32(a.background);
         U64 offset=a.values;
-        U32 active=0,starts=0;
+        U32 active=0,starts=0,footprint=0;
+        U64 instants=0;
         for(U32 m=a.pieces;m;m&=m-1) {
             const U32 pos=m&-m,through=pos|(pos-1);
             TimeBits bits{};
@@ -435,12 +415,13 @@ struct Panel {
             if(mask || initial!=a.seed) {
                 const U32 next=a.cuts&-(pos<<1);
                 lines[std::popcount(starts)]={mask,offset};
-                active|=(next&-next)-pos;starts|=pos;
+                const U32 span=(next&-next)-pos;
+                active|=span;starts|=pos;instants|=mask;
+                footprint+=std::popcount(span)*std::popcount(mask);
             }
             offset+=(1+std::popcount(candidates))*sizeof(U32);
         }
-        *u32(a.active)=active;
-        *u32(a.starts)=starts;
+        *reinterpret_cast<BandRow*>(base+a.receipt)={active,starts,instants,footprint,0};
     }
     template<class Done>
     void expand(Worker& w,RowPool& pool,Arena& scratch,Plane& plane,Interval prefix,U32 seed,Done done) const {
@@ -472,7 +453,7 @@ struct Panel {
                 strip?(strip->temporal?offset(strip->temporal):offset(strip->step)):0,
                 strip?offset(strip->runs):0,offset(background),keep,restore,seed,U32(events.size()),
                 shown.mask,shown.starts,offset(shown.colour),pass.mask,pass.starts,offset(pass.colour),
-                offset(plane.rows[y]),offset(values),offset(&plane.active[y]),offset(&plane.starts[y])};
+                offset(plane.rows[y]),offset(values),offset(&plane.band[y])};
         }
         auto x=borrow(slab,maps,n,sizeof(TimelineMap)/8,8,TILE_I64);
         pool.submit(w,scratch,x,work,n*sizeof(TimelineMap)+work*20,work*24,done);
