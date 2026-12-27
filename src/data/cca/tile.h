@@ -268,8 +268,13 @@ public:
     void push_back(T x) {if (used==capacity_) reserve(used+1);ptr[used++]=x;}
 };
 
-// Map an index interval to disjoint output views. A lane keeps the same
-// scratch for all work it takes. Completion order is never a scan order.
+// Partition ownership is explicit. Expose at least three ranges per CPU
+// to GCD where work permits. A callback owns a scratch slot and a contiguous
+// interval. No shared claim word in the tile loop, no CPU affinity assumption.
+inline Size partitions(Size available=SIZE_MAX) {
+    const auto cores=concurrency();
+    return std::min(available,cores==1?1:cores*3);
+}
 template<class F>
 void map(Size count,Size lanes,F&& body) {
     if (!count) return;
@@ -277,36 +282,34 @@ void map(Size count,Size lanes,F&& body) {
     if (lanes==1) {for(Size i=0;i<count;++i) body(0,i);return;}
     struct State {
         F& fn;
-        Size count;
-        std::atomic<Size> next{0};
+        Size width,excess;
         std::mutex fault;
         std::exception_ptr error;
         void run(Size lane) noexcept {
 #if defined(__cpp_exceptions)
             try {
 #endif
-                for (;;) {
-                    const auto i=next.fetch_add(1,std::memory_order_relaxed);
-                    if (i>=count) break;
-                    fn(lane,i);
-                }
+                const Size begin=lane*width+std::min(lane,excess);
+                const Size end=begin+width+(lane<excess);
+                for(Size i=begin;i<end;++i) fn(lane,i);
 #if defined(__cpp_exceptions)
             } catch (...) {
-                next.store(count,std::memory_order_relaxed);
                 std::lock_guard guard(fault);
                 if(!error) error=std::current_exception();
             }
 #endif
         }
-    } state{body,count,{}, {}, {}};
+    } state{body,count/lanes,count%lanes,{}, {}};
 #ifdef __APPLE__
     dispatch_apply_f(lanes,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),&state,
         [](void* s,Size i){static_cast<State*>(s)->run(i);});
 #else
     {
         std::vector<std::jthread> pool;
-        for(Size i=1;i<lanes;++i) pool.emplace_back([&,i]{state.run(i);});
-        state.run(0);
+        const auto workers=std::min(lanes,concurrency());
+        auto run=[&](Size i){for(;i<lanes;i+=workers) state.run(i);};
+        for(Size i=1;i<workers;++i) pool.emplace_back(run,i);
+        run(0);
     }
 #endif
 #if defined(__cpp_exceptions)

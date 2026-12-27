@@ -695,7 +695,7 @@ public:
             grids.emplace_back(g,d,background,*dest.table);
             if(d<=shift) break;
         }
-        const auto count=std::min<U>(tile::concurrency(),((g.w+side-1)>>shift)*((g.h+side-1)>>shift));
+        const auto count=tile::partitions(((g.w+side-1)>>shift)*((g.h+side-1)>>shift));
         lanes.reserve(count);
         for(U i=0;i<count;++i) lanes.emplace_back(*dest.table);
         while(dest.stores.size()<count) dest.stores.emplace_back(*dest.table);
@@ -953,7 +953,7 @@ struct Layout {
         Blocks blocks(in);
         constexpr U grain=16;
         const U work=(blocks.jobs.size()+grain-1)/grain;
-        const U n=std::min<U>(work,tile::concurrency());
+        const U n=tile::partitions(work);
         Planes out(g,in.table,n);
         {
             std::vector<Projection> maps;

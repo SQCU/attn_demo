@@ -663,7 +663,7 @@ struct Vocab {
       p.last=cuts.size();
     }
     if(!bytes) return;
-    const auto n=cuts.size(),width=std::bit_ceil(n),lanes=std::min(tile::concurrency(),n);
+    const auto n=cuts.size(),width=std::bit_ceil(n),lanes=tile::partitions(n);
     auto nodes=w.tree.resize(width*2);
     auto* path=w.choice.resize(bytes).data();
     while(w.lanes.size()<lanes) w.lanes.emplace_back(*w.owner);

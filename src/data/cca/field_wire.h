@@ -69,7 +69,7 @@ public:
         scratch.resize(end.bound);
         digits.resize(end.value);
         excess.resize(end.carry);
-        tile::map(n,std::min<U>(tile::concurrency(),1+(end.value>>15)),[&](U,U j) {
+        tile::map(n,tile::partitions(1+(end.value>>15)),[&](U,U j) {
             const auto& p=items[j];
             auto& support=masks[j];
             auto* buf=scratch.data()+p.pos.bound;
