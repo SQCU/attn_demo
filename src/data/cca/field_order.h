@@ -85,22 +85,13 @@ inline void weave(const Pages& slab,mesh_tile input,mesh_tile) {
 struct Track {
     U32 key;
     Fragment* channel[4];
-    void disclose(Worker& w,U64 extent,U64 base,U64 width,
+    void disclose(Worker& w,MaskColumn*& level,U32 height,
                   const Columns& x,Arena& pages,Readers& users) {
-        auto mark=w.temporary.mark();
-        const auto& slab=w.team->pages();
-        auto* data=slab.data()+x.output;
-        Placement* placement[4]{};
-        for(U32 c=0;c<4;++c) if(x.digits[c])
-            placement[c]=w.temporary.make<Placement>(w.temporary,extent,2*x.count);
-        for(const auto& r:records(slab,x)) {
-            auto& word=record(slab,r);
-            for(U32 c=0;c<4;++c) if(auto mask=word.mask[c])
-                placement[c]->add(base+r.base+c*width,mask);
-        }
+        auto* data=w.team->pages().data()+x.output;
         for(U32 c=0;c<4;++c) if(x.digits[c]) {
             auto& f=*(channel[c]=w.output.make<Fragment>());
-            f.support=placement[c]->release(Plain{w.output});
+            f.support=Placement{level,height}.release(Plain{w.output},&users);
+            level+=height;
             f.digits=ByteRun::published(w.output,{{data,x.digits[c]},&users});
             data+=x.digits[c];
             const Size bytes=x.more[c];
@@ -113,7 +104,6 @@ struct Track {
                      ByteRun::published(w.output,{{data,used},&users})};
             data+=bytes;
         }
-        w.temporary.restore(mark);
     }
 };
 } // namespace cca::field::program

@@ -27,6 +27,7 @@
 #pragma once
 
 #include "tile_tree.h"
+#include "tile_pyramid.h"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -496,44 +497,23 @@ struct RankedMasks {
   }
 };
 struct Placement {
-  struct Level {U64 first,last,*words;size_t n;};
-  Level level[kMaxLevels];
-  U32 height;
-  Placement(tiles::Arena& a,U64 extent,size_t capacity):height(pyramid_height(extent)) {
-    for(U32 h=0;h<height;++h) {
-      extent=tiles::ceil_div(extent,64);
-      level[h]={0,0,a.array<U64>(std::min<U64>(capacity,extent)),0};
-    }
-  }
-  void word(U64 i,U64 mask) {
-    for(U32 h=0;h<height && mask;++h) {
-      auto& col=level[h];
-      if(col.n && i==col.last) {col.words[col.n-1]|=mask;break;}
-      if(!col.n) col.first=i;
-      col.words[col.n++]=mask;col.last=i;
-      mask=U64(1)<<(i&63);i>>=6;
-    }
-  }
-  void add(U64 base,U64 bits=1) {
-    auto shift=base&63;
-    word(base>>6,bits<<shift);
-    if(shift) word((base>>6)+1,bits>>(64-shift));
-  }
-  template<class Sink> RankedMasks<typename Sink::Part> release(Sink s) const {
-    if(!level[0].n) return {};
+  tiles::MaskColumn* level=nullptr;
+  U32 height=0;
+  template<class Sink> RankedMasks<typename Sink::Part> release(Sink s,tiles::Readers* owner=nullptr) const {
+    if(!height || !level->length) return {};
     using Column=typename RankedMasks<typename Sink::Part>::Column;
     auto* columns=s.storage.template array<Column>(height);
     for(U32 i=0;i<height;++i) {
       const auto& v=level[i];
+      auto* data=s.storage.backing()->data()+v.destination;
+      auto* words=reinterpret_cast<U64*>(data);
       auto& c=columns[i];
-      c={v.first,v.last,v.words[0],v.words[v.n-1],nullptr};
-      if(v.n>2) {
-        const auto n=8*(v.n-2);
-        auto* data=s.storage.template array<U8>(n);
-        if constexpr(std::endian::native==std::endian::little)
-          std::memcpy(data,v.words+1,n);
-        else for(size_t j=0;j<n;++j) data[j]=U8(v.words[1+j/8]>>(8*(j&7)));
-        c.append(s,s.literal({data,n}));
+      c={v.first,v.last,words[0],words[v.length-1],nullptr};
+      if(v.length>2) {
+        const auto n=8*(v.length-2);
+        if constexpr(std::endian::native!=std::endian::little)
+          for(size_t j=1;j+1<v.length;++j) words[j]=__builtin_bswap64(words[j]);
+        c.append(s,tiles::ByteRun::published(s.storage,{{data+8,n},owner}));
       }
     }
     return {columns,height};
@@ -674,11 +654,31 @@ struct SectionWriter {
       }
     }
   }
+  tiles::MaskColumn* columns=nullptr;
+  U32 height=0;
+  template<class Ready>
+  void project(Worker& w,Ready ready) {
+    if(!support || !length) {ready(w);return;}
+    height=pyramid_height(extent);
+    columns=w.output.array<tiles::MaskColumn>(n*height);
+    tiles::MaskProjection op{columns};
+    for(size_t j=0;j<n;++j) {
+      const auto lo=j*grain,hi=std::min(words,lo+grain);
+      if(placed) {
+        const size_t first=lo*64,count=std::min(length-first,(hi-lo)*64);
+        const auto range=e.sparse_sites[first+count-1]-e.sparse_sites[first]+1;
+        op.append(w.output,extent,height,count,tiles::ClaimSource::Ordinals,first*8,count,0,0,range);
+      } else {
+        op.append(w.output,extent,height,hi-lo,tiles::ClaimSource::Measured,lo*sizeof(Word),hi-lo,
+                  64*lo,0,64*(hi-lo));
+      }
+    }
+    tiles::Bytes raw=placed?tiles::Bytes{reinterpret_cast<const U8*>(e.sparse_sites.data()),length*8}:
+                           tiles::Bytes{reinterpret_cast<const U8*>(rows),words*sizeof(Word)};
+    op.run(w,raw,ready);
+  }
   Summary occupied(Worker& w,size_t j) {
-    auto& scratch=w.temporary;
-    const auto saved=scratch.mark();
     const auto lo=j*grain,hi=std::min(words,lo+grain);
-    Placement mask(scratch,extent,!support?0:placed?std::min(length-lo*64,(hi-lo)*64):hi-lo);
     Summary result{{},0,words,0,false};
     for(size_t k=lo;k<hi;++k) {
       auto& r=rows[k];
@@ -686,18 +686,16 @@ struct SectionWriter {
       const auto all=tiles::Register::below(end-at);
       if(plane!=Whole) {r.mask=all;r.index=1;}
       if(placed || !support) {
-        if(placed) for(size_t i=at;i<end;++i) mask.add(e.sparse_sites[i]);
         result.has_zero|=r.mask!=all;
         r.mask=all;
-      } else if(r.mask) mask.word(k,r.mask);
+      }
       result.peak=std::max(result.peak,r.index);
       if(!r.mask || !e.emit_values) continue;
       result.first=std::min(result.first,k);
       r.index=result.count;
       result.count+=std::popcount(r.mask);
     }
-    result.support=mask.release(Plain{w.output});
-    scratch.restore(saved);
+    if(height) result.support=Placement{columns+j*height,height}.release(Plain{w.output});
     return result;
   }
   // A sub-byte field at global bit zero modulo eight owns the byte.
@@ -830,12 +828,13 @@ struct SectionWriter {
           static_cast<SectionWriter*>(p)->emit(q,root);
         }});
     };
-    if(!length || plane!=Whole) launch(w);
+    auto gather=[this,launch](Worker& q){project(q,launch);};
+    if(!length || plane!=Whole) gather(w);
     else {
       auto v=operands(w,false);
       v.threads=words*32;
       v.map(w,{tiles::Kernel::Presence,length,length*item+words*sizeof(Word),2*length},
-          {n,0,0,1,grain*64*item},[this](Worker&,size_t j){inspect(j);},launch);
+          {n,0,0,1,grain*64*item},[this](Worker&,size_t j){inspect(j);},gather);
     }
     team.finish();
     return child;

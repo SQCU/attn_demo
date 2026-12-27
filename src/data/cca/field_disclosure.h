@@ -88,13 +88,20 @@ struct Disclosure {
         key.metadata(meta);
     }
     void raw(Worker& w,std::span<U8> b,U64 parent,Bytes meta) {
-        auto m=w.temporary.mark();
-        Placement mask(w.temporary,b.size(),ceil_div(b.size(),64));
-        const auto used=select_octets(b,b.data(),[&](Size i,U64 bits){mask.word(i,bits);});
+        const auto n=ceil_div(b.size(),64);
+        auto* bits=w.output.array<U64>(n);
+        const auto used=select_octets(b,b.data(),[&](Size i,U64 m){bits[i]=m;});
         header(w,b.size(),parent,meta,parent!=0,used!=0);
-        append(w,SPAN_SUPPORT,mask.release(Plain{w.output}).expose(Plain{w.output},b.size(),used!=0));
-        put(w,SPAN_VALUES,b.first(used));
-        w.temporary.restore(m);
+        auto h=pyramid_height(b.size());
+        MaskProjection op{w.output.array<MaskColumn>(h)};
+        op.append(w.output,b.size(),h,n,ClaimSource::Words,0,n);
+        std::atomic_ref<Size>(pending).fetch_add(1,std::memory_order_relaxed);
+        op.run(w,{reinterpret_cast<Byte*>(bits),n*8},[=,this](Worker& q) {
+            auto mask=Placement{op.first,h}.release(Plain{q.output});
+            append(q,SPAN_SUPPORT,mask.expose(Plain{q.output},b.size(),used!=0));
+            put(q,SPAN_VALUES,b.first(used));
+            commit(q);
+        });
     }
     void close(Worker& w) {put(w,SPAN_CLOSE,{&kClose,1});}
 };
@@ -119,16 +126,24 @@ struct Layer {
     // lengths of earlier excess fragments, independently of the digits.
     void additional(Worker& w,Carry run) {
         using Parts=tiles::Run<CarryMask>;
-        auto local=[n=run.size](Worker& q,const Parts::Node* p,Size index,Size start) {
-            const auto saved=q.temporary.mark();
-            Placement mask(q.temporary,n,ceil_div(p->size+(start&63),64));
+        auto local=[n=run.size](Worker& q,const Parts::Node* p,Size index,Size start,To<Support> done) {
+            const auto h=pyramid_height(n);
+            const auto max=ceil_div(p->size+(start&63),64);
+            auto* claims=q.output.array<ClaimPair>(ceil_div(p->size,64)+p->leaves);
+            Size count=0;
             Parts::each(p,index,start,[&](Size,Size base,const CarryMask& part) {
-                for(auto bits:part.occupancy) {mask.add(base,bits);base+=64;}
+                for(auto bits:part.occupancy) {
+                    if(bits) claims[count++]={base,bits};
+                    base+=64;
+                }
                 part.owner->drop(q);
             });
-            auto s=mask.release(Plain{q.output});
-            q.temporary.restore(saved);
-            return s;
+            if(!count) {done(q,{});return;}
+            MaskProjection op{q.output.array<MaskColumn>(h)};
+            op.append(q.output,n,h,max,ClaimSource::Pairs,0,count,0,0,p->size);
+            op.run(q,{reinterpret_cast<Byte*>(claims),count*sizeof(ClaimPair)},[=](Worker& r) {
+                done(r,Placement{op.first,h}.release(Plain{r.output}));
+            });
         };
         auto combine=[](Worker& q,Support l,Support r){l.merge(Plain{q.output},r);return l;};
         Parts::transform(w,run.root,0,0,32,local,combine,To<Support>::bind(w,[this,run](Worker& q,Support mask) {

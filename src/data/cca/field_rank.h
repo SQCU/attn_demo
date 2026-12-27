@@ -18,6 +18,7 @@ struct Neighbourhood {
     Readers readers;
     Tracks result{};
     Columns* columns=nullptr;
+    MaskColumn* levels=nullptr;
     void combine(Worker&,mesh_tile,Size);
     void publish(Worker&);
     void summarize(Worker& w);
@@ -182,27 +183,57 @@ inline void Neighbourhood::summarize(Worker& w) {
 inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     ranks.enter(w.output);
     const auto& slab=w.team->pages();
-    Size total=0;
+    const auto& g=*owner->geometry;
+    const auto d=owner->depth;
+    Size total=0,n=0;
     for(Size i=0;i<result.size;++i) {
         auto& p=columns[i];
-        Size n=0;
-        for(U32 c=0;c<4;++c) n+=p.digits[c]+p.more[c];
-        p.output=byte_offset(slab,ranks.array<U8>(n));
-        total+=n;
+        const auto k=result.first[i].key;
+        const auto t=k?g.pivot[k-1].tick:0;
+        const auto h=pyramid_height(g.domain[g.layer(d,t)].extent);
+        Size bytes=0;
+        for(U32 c=0;c<4;++c) {
+            bytes+=p.digits[c]+p.more[c];
+            if(p.digits[c]) n+=h;
+        }
+        p.output=byte_offset(slab,ranks.array<U8>(bytes));
+        total+=bytes;
     }
+    staging.enter(w.output);
+    levels=staging.array<MaskColumn>(n);
+    MaskProjection masks{levels};
+    auto start=columns[0].input;
+    for(Size i=0;i<result.size;++i) {
+        const auto& p=columns[i];
+        const auto k=result.first[i].key;
+        const auto t=k?g.pivot[k-1].tick:0;
+        const auto extent=g.domain[g.layer(d,t)].extent;
+        const auto base=g.address(d,t),width=g.axis[d].width;
+        const auto h=pyramid_height(extent);
+        const auto domain=records(slab,p);
+        const auto span=domain.back().base-domain.front().base+16;
+        for(U32 c=0;c<4;++c) if(p.digits[c]) {
+            masks.append(ranks,extent,h,std::min<Size>(p.count*2,p.digits[c]),
+                         ClaimSource::Channel,p.input-start,p.count,base+c*width,c,span);
+        }
+    }
+    pending=2;
+    auto done=[this](Worker& q){q.arrived(pending,[this](Worker& r){publish(r);});};
     RowPool::offer(w,Kernel::ChannelPlace,weave,x,total,
                    live*(sizeof(Ranked)+sizeof(RankWord))+result.size*sizeof(Columns)+2*total,
-                   16*live+2*total,[this](Worker& q){publish(q);});
+                   16*live+2*total,done);
+    masks.run(w,{slab.data()+start,live*sizeof(Ranked)},done);
 }
 inline void Neighbourhood::publish(Worker& w) {
     ranks.enter(w.output);
     const auto& g=*owner->geometry;
     const auto d=owner->depth;
+    auto* level=levels;
     for(Size i=0;i<result.size;++i) {
         auto& x=result.first[i];
         const auto t=x.key?g.pivot[x.key-1].tick:0;
-        const auto base=g.address(d,t),width=g.axis[d].width;
-        x.disclose(w,g.domain[g.layer(d,t)].extent,base,width,columns[i],ranks,readers);
+        const auto h=pyramid_height(g.domain[g.layer(d,t)].extent);
+        x.disclose(w,level,h,columns[i],ranks,readers);
     }
     staging.retire(w.output);
     for(auto* row:rows) row->owner->users.drop(w);

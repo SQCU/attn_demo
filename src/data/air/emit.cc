@@ -6,6 +6,7 @@
 #include "channels.h"
 #include "engram.h"
 #include "product.h"
+#include "pyramid.h"
 #include "section.h"
 #include "rank.h"
 

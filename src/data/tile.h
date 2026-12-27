@@ -868,7 +868,8 @@ template<class T> struct Run {
             });
             out=pair.first;p=l;
         }
-        out(w,leaf(w,p,j,rank));
+        if constexpr(std::is_invocable_v<Leaf,Worker&,const Node*,Size,Size,To<Y>>) leaf(w,p,j,rank,out);
+        else out(w,leaf(w,p,j,rank));
     }
     template<class F> void distribute(Worker& w,F f,To<Size> done) const {
         if(!root) {done(w,0);return;}

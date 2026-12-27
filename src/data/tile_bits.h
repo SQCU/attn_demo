@@ -79,6 +79,18 @@ struct ByteRoot {
 template<class T> inline T first_child(T rank,T root) {return rank-root+1;}
 
 struct RankHeader:Sites {uint8_t more[4];};
+// A sorted stream of occupied claims projects directly to any ancestor
+// level. Inputs are positions, measured masks, aligned words, address-mask
+// pairs or packed channel records. Every row owns its compact output.
+enum class ClaimSource : Slot32 { Ordinals, Measured, Words, Pairs, Channel };
+struct MaskColumn {
+    Slot64 input,count,base,format;
+    Slot64 destination,first,last,length;
+    ClaimSource source() const {return ClaimSource((format>>8)&255);}
+    unsigned channel() const {return unsigned(format>>16);}
+    unsigned shift() const {return unsigned(format&255);}
+};
+struct ClaimPair {Slot64 site,bits;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
 struct ChannelRow {
     Slot64 input,count,output;
