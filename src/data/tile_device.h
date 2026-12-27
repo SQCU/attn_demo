@@ -40,7 +40,7 @@ struct BitGrid {
     const void* source;
     Size size;
     const SpanView* parts=nullptr;
-    const Size* index=nullptr;
+    const SpanIndex* index=nullptr;
     Selection* selection=nullptr;
     Size *offsets=nullptr,*counts=nullptr;
     Size grain=0,words=0;

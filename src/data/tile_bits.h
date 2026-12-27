@@ -54,7 +54,11 @@ struct Arc {Slot32 child; Slot16 id,groups;};
 struct Successors {Slot32 bits,first;};
 template<class Word,class Pop>
 inline auto rank_before(Word mask,Word bit,Pop pop) {return pop(mask & (bit-1));}
-struct SpanView {Slot64 byte_off,begin,end;};
+// base names the fragment covering the first byte. Bit j marks a
+// boundary after byte j inside the 64-byte word. Address addition
+// is unsigned so a fragment may lie before its logical position.
+struct SpanIndex {Slot64 base,ends;};
+struct SpanView {Slot64 displacement,end;};
 // Shape and strides of a physical view follow Mesh section 2.
 // All offsets are byte offsets relative to the named storage, even when
 // a smaller physical row is a slice of the original.

@@ -24,10 +24,10 @@ struct Dictionary {
     V byte(V logical) {
         const V i=choose(reverse,size-1-logical,logical);
         V at=r.where(fragmented,i,[&]{
-            V j=index.load(i>>6)*3;
-            auto part=r.loop(std::array{j},[&](auto p){return i>=parts.load(p[0]+2);},
-                                 [&](auto p){return std::array{p[0]+3};})[0];
-            return parts.load(part)+(i-parts.load(part+1));
+            V j=(i>>6)*2;
+            V base=index.load(j),ends=index.load(j+1);
+            V rank=pop(ends&((r.u64(1)<<(i&63))-1));
+            return i+parts.load((base+rank)*2);
         });
         return src.load(at).u32();
     }

@@ -18,44 +18,66 @@ struct alignas(128) Traffic {
     U64 components=0,paired=0,reused=0;
 };
 
-// A directory slot covers 64 logical input bytes. It points at the
-// first contributing view, even if that view starts on a previous page.
-// No dictionary operation concatenates the pages.
+// One rank query identifies a byte even if every position within a
+// word comes from a different page. No fragment walk or concatenation.
 struct Input {
     using Part=tiles::SpanView;
     Bytes linear;
     Size size;
     Part* parts;
-    Size* slot;
+    tiles::SpanIndex* slot;
     Traffic* traffic;
     const U8* slab=nullptr;
     Traffic* meter(Worker& w) const {return traffic?traffic+w.id:nullptr;}
 
     const Part& at(Size i) const {
-        const Part* p=parts+slot[i>>6];
-        while(i>=p->end) ++p;
-        return *p;
+        const auto row=slot[i>>6];
+        return parts[row.base+tiles::Register::rank(row.ends,i&63)];
     }
     const U8* contiguous(Size lo,Size hi) const {
         if(!slot) return linear.data()+lo;
         const auto& p=at(lo);
-        return hi<=p.end?slab+p.byte_off+(lo-p.begin):nullptr;
+        return hi<=p.end?slab+(p.displacement+lo):nullptr;
     }
     U8 byte(Size i) const {
         if(!slot) return linear[i];
         const auto& p=at(i);
-        return slab[p.byte_off+i-p.begin];
+        return slab[p.displacement+i];
     }
     void index(Worker& w,tiles::ByteRun run,To<Size> done) {
         size=run.size;
         slab=w.team->pages().data();
         parts=w.output.array<Part>(run.leaves());
-        slot=w.output.array<Size>(tiles::ceil_div(size,64));
-        run.distribute(w,[this](Worker&,Size j,Size lo,tiles::Octets x) {
-            auto& p=parts[j];
-            p={uintptr_t(x.bytes.data())-uintptr_t(slab),lo,lo+x.bytes.size()};
-            std::fill(slot+tiles::ceil_div(lo,64),slot+tiles::ceil_div(p.end,64),j);
-        },done);
+        slot=w.output.array<tiles::SpanIndex>(tiles::ceil_div(size,64));
+        // A subtree owns the directory words beginning inside it. The
+        // leading partial word travels upward until it meets its owner.
+        struct Head {Size lo;U64 ends;};
+        auto leaf=[this](Worker&,const tiles::ByteRun::Node* p,Size j,Size rank) {
+            Head head{rank,0};
+            const auto first=tiles::ceil_div(rank,64);
+            tiles::ByteRun::each(p,j,rank,[&](Size k,Size lo,tiles::Octets x) {
+                const Size end=lo+x.size();
+                parts[k]={uintptr_t(x.bytes.data())-uintptr_t(slab)-lo,end};
+                auto i=lo>>6;
+                if(lo&63) {
+                    auto& mask=i<first?head.ends:slot[i].ends;
+                    mask|=U64(1)<<((lo&63)-1);
+                    ++i;
+                }
+                std::fill(slot+i,slot+tiles::ceil_div(end,64),tiles::SpanIndex{k,0});
+            });
+            return head;
+        };
+        auto join=[this](Worker&,Head l,Head r) {
+            const auto i=r.lo>>6;
+            if(r.ends) {
+                auto& mask=i<tiles::ceil_div(l.lo,64)?l.ends:slot[i].ends;
+                mask|=r.ends;
+            }
+            return l;
+        };
+        tiles::ByteRun::transform(w,run.root,0,0,64,leaf,join,
+            To<Head>::bind(w,[this,done](Worker& q,Head){done(q,size);}));
     }
 };
 
