@@ -109,6 +109,7 @@ struct Machine {
                             (byte_offset(slab,values+j*width)<<16)|mask[j]};
     }
     void lift(Worker& w,Batch& b,Size sites) {
+        for(auto* s:b.members) s->dest->pages.enter(w.output);
         if(!sites) {project(w,b);return;}
         b.table.enter(w.output);
         auto& slab=w.team->pages();
@@ -121,6 +122,17 @@ struct Machine {
             for(auto* g=sig.groups;g;g=g->next) {
                 for(auto r:g->runs) {
                     r.first+=first;
+                    if(engines->air.depth && geometry->isolated(r.tick)) {
+                        // Three independent signed rows. The worst detail
+                        // needs one digit and two continuation bytes per
+                        // channel. Actual occupancy is decided in registers.
+                        const Size stride=sizeof(RankWord)+12*std::popcount(r.columns);
+                        auto& arena=observe?w.output:s->dest->pages;
+                        auto* target=arena.get(3*stride,alignof(RankWord));
+                        auto* meta=reinterpret_cast<Sample*>(slab.data()+r.target);
+                        meta->source=byte_offset(slab,target);
+                        r.values=0;
+                    }
                     *dst++=r;
                 }
                 auto& last=g->runs.back();

@@ -75,6 +75,11 @@ struct Geometry {
         U32 begin,depth,path,bytes;
     };
     Analysis* analysis;
+    // An isolated unit diagonal has neither another input nor a reader
+    // in the temporal product. The spatial lift is its final coefficient.
+    bool isolated(U32 t) const {
+        return analysis[t].weight==analysis[0].weight && incoming[t].empty();
+    }
     static U32 additional(const Analysis* previous,const Analysis& here) {
         if(!previous) return here.depth+1;
         const auto prefix=1u+std::countl_zero(previous->path^here.path);

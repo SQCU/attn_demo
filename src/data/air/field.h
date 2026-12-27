@@ -3,6 +3,51 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+// Both an isolated spatial row and a temporal contraction end in this
+// rank map. No global offset, spare value lane or branch on modality.
+inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
+    V lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
+    std::array<V,4> mask,digit,carry,extra,prefix,position;
+    V size=r.u32(12);
+    for(unsigned c=0;c<4;++c) {
+        V v=values[c];
+        V zz=(v<<1)^v.ashr(31);
+        V y=zz-1;
+        digit[c]=min(y,r.u32(255));
+        carry[c]=zz-256;
+        V n=(zz>=256).u32();
+        for(unsigned k=7;k<=28;k+=7) n=n+(zz>=((1u<<k)+256u)).u32();
+        V ballot=unite(choose(zz!=0,1<<r.lane(),0));
+        mask[c]=(ballot>>first)&65535;
+        V rank=exclusive(n);
+        position[c]=rank-shuffle(rank,first);
+        extra[c]=shuffle(position[c]+n,first+15);
+        prefix[c]=size;
+        size=size+pop(mask[c])+extra[c];
+    }
+    r.when((lane==0)&(size>12),[&]{
+        for(unsigned c=0;c<4;++c) {
+            bytes.as(TY_GI16).store(r.u32(c),mask[c].u16());
+            bytes.store(r.u32(8+c),extra[c].u8());
+        }
+    });
+    for(unsigned c=0;c<4;++c) {
+        r.when((mask[c]&bit)!=0,[&]{
+            V j=pop(mask[c]&(bit-1));
+            bytes.store(prefix[c]+j,digit[c].u8());
+            r.when(digit[c]==255,[&]{
+                V at=prefix[c]+pop(mask[c])+position[c];
+                auto state=r.loop(std::array{at,carry[c]},[](auto x){return x[1]>=128;},[&](auto x){
+                    bytes.store(x[0],(x[1]|128).u8());
+                    return std::array{x[0]+1,x[1]>>7};
+                });
+                bytes.store(state[0],state[1].u8());
+            });
+        });
+    }
+    return size;
+}
+
 // Map occupied run slices directly to the input of the spatial
 // contraction. Its two columns per site are the two display endpoints.
 template<bool Gather> void lift(Region& r) {
@@ -72,25 +117,43 @@ template<bool Gather> void lift(Region& r) {
         V cover=columns&((tail&(0-tail))-bit);
         V target=rows.load(row*4+2),layout=rows.load(row*4+3);
         V stride=(layout>>32)&65535,base=(target>>3)+(layout>>48);
-        for(unsigned b=0;b<3;++b) {
-            V quad=value[b];
+        V direct=(layout>>48)==0;
+        V output=r.where(direct,r.u64(0),[&]{return field.load((target>>3)+1);});
+        // A predecessor query over start bits gives the representative
+        // for each address when materializing the final nonzero digits.
+        V prior=(starts&((bit<<1)-1))|1;
+        for(unsigned d=1;d<16;d*=2) prior=prior|(prior>>d);
+        V from=half+pop(prior)-1;
+        r.loop(std::array{r.u32(0)},[](auto x){return x[0]<3;},[&](auto x){
+            V b=x[0];
+            V quad=choose(b==0,value[0],choose(b==1,value[1],value[2]));
             V extent=choose(quad!=0,cover,0);
             V mask=(unite(extent<<half)>>half)&65535;
             V live=mask&starts;
             V address=base+(pop(starts)*b).u64();
-            V header=(target>>3)+(stride*(2*b));
+            V header=(target>>3)+(stride*(2*b.u64()));
             V n=r.u32(0);
             for(unsigned c=0;c<4;++c) n=n+(((quad>>(16*c))&65535)!=0).u32();
             V count=pop(extent)*n;
             V scan=exclusive(count);
             V channels=shuffle(scan+count,half+15)-shuffle(scan,half);
+            V dest=output+(12*(1+pop(columns))*b).u64();
             r.when(lane==0,[&]{
-                V metadata=layout.u32().u64()|(live.u64()<<32)|(channels.u64()<<48);
+                V runs=choose(direct,r.u32(0),live);
+                V metadata=layout.u32().u64()|(runs.u64()<<32)|(channels.u64()<<48);
                 field.store(header,metadata);
-                field.store(header+1,(address<<19)|mask.u64());
+                field.store(header+1,(choose(direct,dest,address<<3)<<16)|mask.u64());
             });
-            r.when(quad!=0,[&]{field.store(address+pop(live&(bit-1)).u64(),quad);});
-        }
+            r.when(direct&(mask!=0),[&]{
+                V q=shuffle(quad.u32(),from).u64()|(shuffle((quad>>32).u32(),from).u64()<<32);
+                std::array<V,4> components;
+                for(unsigned c=0;c<4;++c)
+                    components[c]=choose((mask&bit)!=0,(q>>(16*c)).u16().i32(),0);
+                emit_digits(r,field.as(TY_GI8).addr(dest),components);
+            });
+            r.when(((layout>>48)!=0)&(quad!=0),[&]{field.store(address+pop(live&(bit-1)).u64(),quad);});
+            return std::array{b+1};
+        });
     }
 }
 
@@ -125,7 +188,7 @@ inline void periodic(Region& r) {
 inline void project(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI8},2);
     V tasks=r.arg(0),points=r.arg(1),slab=r.arg(2);
-    V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;
+    V row=r.gid()>>4,lane=r.gid()&15,bit=1<<lane;
     V span=tasks.load(row*4),weights=tasks.load(row*4+1),output=tasks.load(row*4+2);
     V start=span.u32(),stop=start+(span>>32).u32();
     V initial=r.u64(1ULL<<31);
@@ -145,50 +208,12 @@ inline void project(Region& r) {
             });
             return std::array{x[0]+1,y[0],y[1],y[2],y[3]};
         });
-    std::array<V,4> mask,digit,carry,extra,prefix,position;
-    V size=r.u32(12);
-    for(unsigned c=0;c<4;++c) {
-        V v=(sum[c+1]>>32).u32();
-        V zz=(v<<1)^v.ashr(31);
-        V y=zz-1;
-        digit[c]=min(y,r.u32(255));
-        carry[c]=zz-256;
-        V n=(zz>=256).u32();
-        for(unsigned k=7;k<=28;k+=7) n=n+(zz>=((1u<<k)+256u)).u32();
-        V ballot=unite(choose(zz!=0,1<<r.lane(),0));
-        mask[c]=(ballot>>first)&65535;
-        V rank=exclusive(n);
-        position[c]=rank-shuffle(rank,first);
-        extra[c]=shuffle(position[c]+n,first+15);
-        prefix[c]=size;
-        size=size+pop(mask[c])+extra[c];
-    }
-    V bytes=slab.addr(output>>16);
-    r.when(lane==0,[&]{
-        r.when(size==12,[&]{
-            V cell=tasks.load(row*4+3);
-            slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));
-        });
-        r.when(size>12,[&]{
-            for(unsigned c=0;c<4;++c) {
-                bytes.as(TY_GI16).store(r.u32(c),mask[c].u16());
-                bytes.store(r.u32(8+c),extra[c].u8());
-            }
-        });
+    std::array<V,4> values;
+    for(unsigned c=0;c<4;++c) values[c]=(sum[c+1]>>32).u32();
+    auto size=emit_digits(r,slab.addr(output>>16),values);
+    r.when((lane==0)&(size==12),[&]{
+        V cell=tasks.load(row*4+3);
+        slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));
     });
-    for(unsigned c=0;c<4;++c) {
-        r.when((mask[c]&bit)!=0,[&]{
-            V j=pop(mask[c]&(bit-1));
-            bytes.store(prefix[c]+j,digit[c].u8());
-            r.when(digit[c]==255,[&]{
-                V at=prefix[c]+pop(mask[c])+position[c];
-                auto state=r.loop(std::array{at,carry[c]},[](auto x){return x[1]>=128;},[&](auto x){
-                    bytes.store(x[0],(x[1]|128).u8());
-                    return std::array{x[0]+1,x[1]>>7};
-                });
-                bytes.store(state[0],state[1].u8());
-            });
-        });
-    }
 }
 } // namespace cca::air

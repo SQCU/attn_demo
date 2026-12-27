@@ -206,12 +206,15 @@ void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool ver
     c.products=metrics.products;
     c.packets=metrics.packets;
     const auto& p=graph.publication;
-    U extra=0;
-    for(U i=0;i<p.n;++i) {c.terms+=p.layer[i].values;extra+=p.layer[i].carry;}
+    U temporal=0;
+    for(U i=0;i<p.n;++i) {
+        c.terms+=p.layer[i].values;
+        if(i&1) temporal+=p.layer[i].values+p.layer[i].carry;
+    }
     if(c.device.q32_rows) {
         // One extra address read and one null store on empty output.
-        c.device.q32_outputs=sizeof(pipe::RankWord)*c.packets+c.terms+extra+
-                             16*(c.device.q32_rows-c.packets);
+        const auto live=c.packets-c.device.identity_rows;
+        c.device.q32_outputs=sizeof(pipe::RankWord)*live+temporal+16*(c.device.q32_rows-live);
     }
     c.wire=p.wire_bytes;c.ids=p.id_count;
     p.visit([&](U,const pipe::Role& r){
@@ -309,6 +312,7 @@ struct Run {
         field("q32_rectangular_slots",d.q32_slots);
         field("air_q32_occupancy",d.q32_slots?double(d.gpu_lanes)/d.q32_slots:0.);
         field("air_q32_intops_s",2*d.gpu_lanes/wall);
+        field("isolated_rows",d.identity_rows);
         field("air_q32_rows",d.q32_rows);
         auto extent=d.q32_inputs+d.q32_outputs;
         field("air_q32_logical_bytes",extent);

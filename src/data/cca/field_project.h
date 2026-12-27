@@ -103,24 +103,25 @@ struct Projector {
         Size targets=0,sources=0;
         for(auto* square:input) {
             auto& out=*square->dest;
-            out.pages.enter(w.output);out.labels.enter(w.output);
+            out.labels.enter(w.output);
             for(U32 i=0;i<=root_slot;++i) if(auto* rank=out.row[i]) {
                 const Geometry::Analysis* last=nullptr;
-                Size count=0;
+                Size count=0,direct=0;
                 for(auto& sig:square->signals) for(auto& p:sig.rows[i]) {
                     if(!p.mask()) continue;
+                    square->tally.changes+=p.channels;
+                    if(g.isolated(p.tick)) {++direct;continue;}
                     ++sources;packed+=std::popcount(p.starts);
                     const auto taps=g.incoming[p.tick].size();
-                    square->tally.changes+=p.channels;
                     square->tally.products+=p.channels*taps;
                     work+=4*p.size()*(taps+1);
-                    if(!p.tick) {++count;continue;}
                     const auto& f=g.analysis[p.tick];
                     count+=Geometry::additional(last,f);
                     last=&f;
                 }
                 targets+=count;
-                rank->results={out.labels.array<Result>(count),count};
+                square->tally.device.identity_rows+=direct;
+                rank->results={out.labels.array<Result>(count+direct),count+direct};
             }
         }
         if(!targets) return;
@@ -175,10 +176,6 @@ struct Projector {
             return mask;
         }
         void apply(Size first,Size end) {
-            if(!op.points[first].tick) {
-                emit(0,first,first+1,U16(op.points[first].source));
-                ++first;
-            }
             if(first==end) return;
             const bool own=op.points[first].tick==1;
             U32 mask=own?U16(op.points[first].source):0;
@@ -199,12 +196,21 @@ struct Projector {
                 for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) n+=p.mask()!=0;
                 rank->observed={w.output.array<Result>(n),n};
             }
+            auto* next=rank->results.data();
+            auto* raw=rank->observed.data();
             for(auto& sig:square.signals) for(const auto& p:sig.rows[i]) {
                 if(!p.mask()) continue;
-                if(observe) rank->observed[np-first]={Digits::direct(w.output,slab,p),p.tick};
-                points[np++]=p;
+                if(g.isolated(p.tick)) {
+                    const auto* data=p.starts?Digits::direct(observe?w.output:out.pages,slab,p):
+                                     slab.data()+(p.source>>16);
+                    *next++={data,p.tick};
+                    if(observe) *raw++={data,p.tick};
+                } else {
+                    if(observe) *raw++={Digits::direct(w.output,slab,p),p.tick};
+                    points[np++]=p;
+                }
             }
-            Column{*this,g,slab,out.pages,rank->results.data()}.apply(first,np);
+            Column{*this,g,slab,out.pages,next}.apply(first,np);
         }
     }
     // Exact integer lowering over the same two interval views for a host
