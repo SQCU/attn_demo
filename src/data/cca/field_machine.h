@@ -129,48 +129,72 @@ struct Machine {
                               (at<<16)|mask[j]};
         }
     }
+    static void layout(const Pages& slab,mesh_tile x,mesh_tile) {
+        const auto& a=*row<LiftLayout>(slab,x,0);
+        auto at=[&](Size p){return slab.data()+p;};
+        const auto* input=reinterpret_cast<const SiteRun*>(at(a.runs));
+        auto* label=reinterpret_cast<Sample*>(at(a.labels));
+        auto* front=reinterpret_cast<LiftRun*>(at(a.front));
+        auto* back=reinterpret_cast<LiftRun*>(at(a.back));
+        auto digits=a.digits;
+        U32 left=a.left,right=a.right;
+        for(U32 j=0;j<a.count;++j) {
+            auto source=input[j];
+            U32 width=std::popcount(source.starts);
+            bool solo=(a.direct>>j)&1;
+            auto i=solo?left:right-width;
+            auto* out=solo?front++:--back;
+            auto skip=solo?0:2*(3*a.count-j)+3*(a.right-right);
+            *out={source.offset,i,source.starts,source.columns,a.labels+j*sizeof(Sample),
+                  source.tick,U16(a.count),U16(skip)};
+            if(solo) {
+                label[j].source=digits;digits+=source.digit_bytes();
+                left+=width;
+            } else right-=width;
+        }
+    }
     void lift(Worker& w,Batch& b,Size sites) {
         for(auto* s:b.members) s->dest->pages.enter(w.output);
         if(!sites) {project(w,b);return;}
         b.table.enter(w.output);
         auto& slab=w.team->pages();
-        Size n=0;
-        for(auto* s:b.members) for(auto& sig:s->signals) n+=sig.runs;
+        Size n=0,ng=0;
+        for(auto* s:b.members) for(auto& sig:s->signals) {
+            n+=sig.runs;ng+=sig.groups_count;
+        }
         auto* runs=b.table.array<LiftRun>(n);
-        // Partition independent output coordinates from both ends.
-        // Their tensor indices remain consecutive with no second scan.
-        U32 left=0,right=U32(sites);
+        auto* map=b.table.array<LiftLayout>(ng);
+        U32 left=0,right=U32(sites),columns=0;
         auto* front=runs;
         auto* back=runs+n;
+        auto* next=map;
         for(auto* s:b.members) for(auto& sig:s->signals) {
             auto& arena=observe?w.output:s->dest->pages;
-            auto* digits=static_cast<Byte*>(arena.get(sig.digits,alignof(RankWord)));
-            for(auto* g=sig.groups;g;g=g->next) {
-                auto* label=g->labels;
-                auto* value=g->values;
-                for(auto source:g->runs) {
-                    const U32 width=std::popcount(source.starts);
-                    auto target=byte_offset(slab,label);
-                    if(geometry->isolated(source.tick)) {
-                        label->source=byte_offset(slab,digits);
-                        digits+=source.digit_bytes();
-                        *front++={source.offset,left,source.starts,source.columns,
-                                  target,source.tick,U16(g->runs.size()),0};
-                        left+=width;
-                    } else {
-                        right-=width;
-                        auto skip=(byte_offset(slab,value)-target)/sizeof(Quad);
-                        *--back={source.offset,right,source.starts,source.columns,
-                                 target,source.tick,U16(g->runs.size()),U16(skip)};
-                        value+=3*width;
-                    }
-                    ++label;
-                }
+            auto digits=sig.digits?byte_offset(slab,arena.get(sig.digits,alignof(RankWord))):0;
+            for(auto* p=sig.groups;p;p=p->next) {
+                auto a=p->sizes;
+                *next++={byte_offset(slab,p->runs.data()),byte_offset(slab,p->labels),
+                         digits,byte_offset(slab,front),byte_offset(slab,back),a.direct,
+                         left,right,a.count,columns};
+                auto count=std::popcount(a.direct);
+                front+=count;back-=a.count-count;
+                digits+=digit_unit*a.digit_units;
+                left+=a.sites-a.temporal;right-=a.temporal;
+                columns+=3*ceil_div(a.count,16);
             }
         }
+        auto x=borrow(slab,map,ng,sizeof(LiftLayout)/8,8,TILE_I64);
+        const auto bytes=ng*sizeof(LiftLayout)+n*(sizeof(SiteRun)+sizeof(LiftRun));
+        RowPool::offer(w,Kernel::Layout,layout,x,n,bytes,n*16,
+            [this,&b,runs,n,sites,solo=Size(front-runs)](Worker& q) {
+                apply_lift(q,b,runs,n,sites,solo);
+            },nullptr,columns);
+    }
+    void apply_lift(Worker& w,Batch& b,LiftRun* runs,Size n,Size sites,Size solo) {
+        auto& slab=w.team->pages();
         auto x=borrow(slab,runs,n,4,8,TILE_I64);
         Operation op{Kernel::Lift,nullptr,0,sites};
-        op.isolated_rows=Size(front-runs);
+        op.isolated_rows=solo;
         engines->rows(w,x,{},{Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
                              4*lift_nonzeros()*sites},op,lift_row,
           [this,&b](Worker& q,const Operation& result) {

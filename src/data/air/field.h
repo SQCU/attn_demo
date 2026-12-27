@@ -299,10 +299,19 @@ template<bool Endpoint> void display(Region& r) {
 // The two half warps own two complete pairs of lines. Carry endpoint
 // masks and addresses in SSA across their live instants. Each half warp
 // publishes its run, sites, next low and the bounds for the next scale.
-inline void support(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+template<int Phase> void support(Region& r) {
+    if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
     V slab=r.arg(2),pixels=slab.as(TY_GI32);
-    V row=packed_row(r,r.gid()>>4,sizeof(tiles::Support)/8);
+    V row,pitch,column,plane;
+    constexpr unsigned words=sizeof(tiles::Support)/8;
+    if constexpr(Phase==0) row=packed_row(r,r.gid()>>4,words);
+    else {
+        V i=r.gid()>>4,p=span_rank(r,i)*2;
+        row=r.arg(1).load(p)+i.u64()*words;
+        column=r.arg(1).load(p+1)+slab.load(row+15);
+        pitch=r.arg(3).load(0).u64();plane=r.arg(4);
+    }
     auto at=[&](unsigned j){return slab.load(row+j);};
     V lane=r.lane()&15,half=r.lane()&16,bit=1<<lane,pos=1<<(2*lane);
     V parts=at(4),shape=at(5),width=shape.u32(),stride=shape>>32;
@@ -340,7 +349,20 @@ inline void support(Region& r) {
         return p;
     };
     V count=pop(history).u32();
-    V low=(at(12)>>2)+before(choose(present,count+1,0)).u64();
+    V cost=choose(present,count+1,0),impact=count*pop(span),prefix,lifted;
+    if constexpr(Phase==0) {
+        prefix=before(cost);
+        lifted=sum(impact);
+    } else if constexpr(Phase==1) {
+        V off=column+lane.u64()*pitch;
+        plane.store(off,cost.u16().convert(TY_F16));
+        plane.store(off+1,impact.u16().convert(TY_F16));
+        return;
+    } else {
+        prefix=plane.load(column+lane.u64()*pitch).convert(TY_I16).u32()-cost;
+        lifted=plane.load(column+1+15*pitch).convert(TY_I16).u32();
+    }
+    V low=(at(12)>>2)+prefix.u64(),independent=at(14);
     V seed=pixels.load(empty);
     V initial=r.where(present,seed,[&]{
         V a=tiles::mean_pair(pixels.load(src[0]),pixels.load(src[2]));
@@ -349,7 +371,7 @@ inline void support(Region& r) {
         pixels.store(low,v);
         return v;
     });
-    auto result=r.loop(std::array{instants,zero,sites,runs},[&](auto x){
+    auto result=r.loop(std::array{instants,zero,sites,runs,zero,zero},[&](auto x){
         return unite((x[0]!=0).u32())!=0;
     },[&](auto x){
         V bits=x[0],t=bits&(0-bits);
@@ -363,7 +385,8 @@ inline void support(Region& r) {
         r.when(changed,[&]{pixels.store(low+pop(current),next);});
         V detail=cell[5]!=0;
         V starts=ballot(choose(detail,bit,0)),columns=ballot(choose(detail,span,0));
-        r.when((bits!=0)&(lane==0),[&]{
+        V take=(bits!=0)&(starts!=0),solo=(independent&t)!=0;
+        r.when(take&(lane==0),[&]{
             V tick=pixels.load((ticks+stride*pop(t-1))>>2);
             slab.store(x[3],x[2]<<3);
             slab.store(x[3]+1,tick.u64()|(starts.u64()<<32)|(columns.u64()<<48));
@@ -372,7 +395,12 @@ inline void support(Region& r) {
             V dest=x[2]+4*pop(starts&(bit-1)).u64();
             for(unsigned i=0;i<4;++i) slab.store(dest+i,cell[i]);
         });
-        return std::array{bits&(bits-1),current,x[2]+4*pop(starts).u64(),x[3]+2};
+        V live=pop(starts).u64();
+        V slots=live<<16,values=live<<32,digits=(1+pop(columns).u64())<<48;
+        V keep=choose(take&solo,r.u64(1)<<(x[5]&63),0);
+        V size=choose(take,1+slots+choose(solo,digits,values),0);
+        return std::array{bits&(bits-1),current,x[2]+4*live,x[3]+2*take.u64(),
+                          x[4]|keep,x[5]+size};
     });
     V changed=result[1],retain=present&((changed!=0)|(initial!=seed));
     V active=ballot(choose(retain,span,0)),starts=ballot(choose(retain,bit,0));
@@ -384,7 +412,11 @@ inline void support(Region& r) {
     V times=zero;
     for(unsigned j=0;j<4;++j)
         times=times|(ballot((changed>>(16*j)).u32()&65535).u64()<<(16*j));
-    V footprint=sum(pop(changed).u32()*pop(span)),lifted=sum(count*pop(span));
+    V footprint=sum(pop(changed).u32()*pop(span));
+    r.when((lane==0)&(instants!=0),[&]{
+        slab.store(runs-2,result[4]);
+        slab.store(runs-1,result[5]);
+    });
     r.when(lane==0,[&]{
         V dest=at(13)>>3;
         slab.store(dest,active.u64()|(starts.u64()<<32));
@@ -395,6 +427,65 @@ inline void support(Region& r) {
 
 // Both an isolated spatial row and a temporal contraction end in this
 // rank map. No global offset, spare value lane or branch on modality.
+// Place complete live runs in two disjoint subranges. Three independent
+// prefix sums give the spatial and temporal tensor offsets and byte origins.
+// Two 16-lane columns fit one 32-site ballot. No per-site index vector.
+template<int Phase> void lift_layout(Region& r) {
+    if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+    V slab=r.arg(2),row,column,plane,pitch;
+    constexpr unsigned words=sizeof(tiles::LiftLayout)/8;
+    if constexpr(Phase==0) row=packed_row(r,r.gid()>>5,words);
+    else {
+        V i=r.gid()>>5,part=span_rank(r,i)*2;
+        row=r.arg(1).load(part)+i.u64()*words;
+        column=r.arg(1).load(part+1)+(slab.load(row+7)>>32);
+        pitch=r.arg(3).load(0).u64();plane=r.arg(4);
+    }
+    auto get=[&](unsigned k){return slab.load(row+k);};
+    V runs=get(0)>>3,labels=get(1)>>3,digits=get(2);
+    V front=get(3)>>3,back=get(4)>>3,direct=get(5);
+    V left=get(6).u32(),right=(get(6)>>32).u32(),n=get(7).u32();
+    V lane=r.lane(),nil=r.u32(0);
+    r.loop(std::array{nil,nil,nil,nil},[&](auto x){return x[0]<n;},[&](auto x){
+        V j=x[0]+lane,valid=j<n,t=j.u64();
+        V solo=((direct>>t)&1)!=0;
+        V h=r.where(valid,r.u64(0),[&]{return slab.load(runs+2*t+1);});
+        V width=pop((h>>32).u32()&65535);
+        std::array counts{choose(solo,width,0),choose(solo,0,width),
+                          choose(valid&solo,1+pop((h>>48).u32()),0)};
+        std::array<V,3> rank;
+        for(unsigned c=0;c<3;++c) {
+            V index;
+            if constexpr(Phase!=0) index=column+3*(t>>4)+(t&15)*pitch+c;
+            if constexpr(Phase==1) {
+                r.when(valid,[&]{plane.store(index,counts[c].u16().convert(TY_F16));});
+            } else {
+                V scan;
+                if constexpr(Phase==2) {
+                    V part=r.where(valid,nil,[&]{return plane.load(index).convert(TY_I16).u32();});
+                    scan=part+choose(lane>=16,shuffle(part,r.u32(15)),0);
+                } else scan=exclusive(counts[c])+counts[c];
+                rank[c]=x[1+c]+scan-counts[c];
+                x[1+c]=x[1+c]+shuffle(scan,min(n-x[0]-1,r.u32(31)));
+            }
+        }
+        if constexpr(Phase!=1) r.when(valid,[&]{
+            V k=pop(direct&below(t));
+            V idx=choose(solo,front+4*k,back-4*(1+t-k));
+            V site=choose(solo,left+rank[0],right-rank[1]-width);
+            V target=labels+2*t;
+            V values=choose(solo,0,2*(3*n-j)+3*rank[1]);
+            r.when(solo,[&]{slab.store(target+1,digits+tiles::digit_unit*rank[2].u64());});
+            slab.store(idx,slab.load(runs+2*t));
+            slab.store(idx+1,(h&0xffffffff00000000ull)|site.u64());
+            slab.store(idx+2,target<<3);
+            slab.store(idx+3,h.u32().u64()|(n.u64()<<32)|(values.u64()<<48));
+        });
+        x[0]=x[0]+32;return x;
+    });
+}
+
 template<unsigned MaxShift=28>
 inline V emit_digits(Region& r,V bytes,const std::array<V,4>& values) {
     V lane=r.gid()&15,bit=1<<lane,first=r.lane()&16;

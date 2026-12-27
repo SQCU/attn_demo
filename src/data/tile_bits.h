@@ -7,10 +7,9 @@
 
 namespace cca { namespace tiles {
 enum class GeometryABI : uint8_t { Dictionary, Rows16, Rows64, Spatial, BorrowedRows, Ranks32, Ranks16, Arrays, Paths, Probe };
-enum class Contract : uint8_t { None, Prefix, Haar, Cover, Population, Ordinal, BitPlanes, Channels, Offsets };
+enum class Contract : uint8_t { None, Prefix, Haar, Cover, Population, Ordinal, Rows, Offsets };
 inline constexpr bool triangular(Contract x) {
-    return x==Contract::Prefix || x==Contract::Population ||
-           x==Contract::Ordinal || x==Contract::Cover || x==Contract::Offsets || x==Contract::BitPlanes || x==Contract::Channels;
+    return x!=Contract::None && x!=Contract::Haar;
 }
 #define CCC_PHASE(...)
 enum class Kernel : unsigned {
@@ -284,7 +283,19 @@ struct Support {
     Slot64 line0,line1;
     Slot32 pieces,cuts,width,stride;
     Slot64 empty,instants,ticks,runs,sites,heads,values,receipt;
+    Slot64 independent,column;
 };
+// The receipt precedes the compact runs. Direct is indexed in those
+// retained runs. It is independent of the width of the time panel.
+struct LiftCounts {
+    Slot64 direct;
+    Slot16 count,sites,temporal,digit_units;
+};
+struct LiftLayout {
+    Slot64 runs,labels,digits,front,back,direct;
+    Slot32 left,right,count,column;
+};
+constexpr Slot32 digit_unit=3*sizeof(RankHeader);
 struct SiteRun {
     Slot64 offset;
     Slot32 tick;

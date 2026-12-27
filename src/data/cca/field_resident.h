@@ -30,7 +30,7 @@ struct LiftInput {
     LiftInput* next;
     std::span<Row> runs;
     Point* labels;
-    Quad* values;
+    LiftCounts sizes;
 };
 using Sample=Point;
 struct Signal {
@@ -38,7 +38,7 @@ struct Signal {
     LiftInput* groups;
     std::span<Sample> rows[root_slot+1];
     std::span<Low> lows;
-    Size runs,digits;
+    Size runs,digits,groups_count;
     Metrics tally;
 };
 
@@ -61,6 +61,7 @@ inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
     } column[16];
     U16 visits[64]{};
     BandRow next{};
+    LiftCounts sizes{};
     for(U32 m=a.pieces;m;m&=m-1) {
         const U32 pos=m&-m,col=std::countr_zero(m),x=col>>1;
         const U32 tail=a.cuts&-(pos<<1),end=std::countr_zero(tail)>>1;
@@ -106,7 +107,16 @@ inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
             for(unsigned z=0;z<4;++z) data->pair[z]=values[z];
             ++data;
         }
-        *desc++=run;
+        if(run.starts) {
+            auto width=std::popcount(run.starts);
+            sizes.sites+=width;
+            if(a.independent&t) {
+                sizes.direct|=U64(1)<<sizes.count;
+                sizes.digit_units+=1+std::popcount(run.columns);
+            } else sizes.temporal+=width;
+            ++sizes.count;
+            *desc++=run;
+        }
     }
     for(U32 m=a.pieces;m;m&=m-1) {
         const U32 x=std::countr_zero(m)>>1;
@@ -116,6 +126,7 @@ inline void support_row(const Pages& slab,mesh_tile view,mesh_tile) {
         next.starts|=1u<<x;next.active|=c.span;next.instants|=c.changed;
         next.footprint+=std::popcount(c.changed)*std::popcount(c.span);
     }
+    if(a.instants) *reinterpret_cast<LiftCounts*>(slab.data()+a.runs-sizeof(LiftCounts))=sizes;
     *reinterpret_cast<BandRow*>(slab.data()+a.receipt)=next;
 }
 
@@ -196,7 +207,7 @@ template<class Done> struct Spatial {
                 a.active?byte_offset(slab,src.rows[j]):0,b.active?byte_offset(slab,src.rows[below]):0,
                 pieces,cuts,width,sizeof(Claim),byte_offset(slab,&seed),instants,
                 byte_offset(slab,interval.events.data()),runs,values,byte_offset(slab,dst.rows[y]),
-                byte_offset(slab,low),byte_offset(slab,&dst.band[y])};
+                byte_offset(slab,low),byte_offset(slab,&dst.band[y]),interval.independent,2*ng};
             groups[ng++]={y,input};
             slots+=n;work+=p+capacity;
         }
@@ -204,7 +215,7 @@ template<class Done> struct Spatial {
         if(!ng) {publish(w);return;}
         auto x=borrow(slab,rows,ng,sizeof(tiles::Support)/8,8,TILE_I64);
         auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
-        RowPool::offer(w,Kernel::Support,support_row,x,work,bytes,64*work,publish);
+        RowPool::offer(w,Kernel::Support,support_row,x,work,bytes,64*work,publish,nullptr,2*ng);
     }
 
     void consume(Worker& w) {
@@ -214,21 +225,16 @@ template<class Done> struct Spatial {
             output.tally.lifted+=dst.band[group.y].lifted;
             auto* input=group.inputs;
             if(!input) continue;
-            Size j=0,signals=0;
-            for(auto r:input->runs) {
-                if(!r.starts) continue;
-                input->runs[j++]=r;
-                const auto occupied=std::popcount(r.starts);
-                output.tally.representatives+=occupied;
-                if(g.isolated(r.tick)) output.digits+=r.digit_bytes();
-                else signals+=occupied;
-            }
+            const auto counts=input->sizes;
+            const Size j=counts.count,signals=counts.temporal;
+            output.tally.representatives+=counts.sites;
+            output.digits+=digit_unit*counts.digit_units;
             if(!j) continue;
             auto* mem=output.pages.get(3*(j*sizeof(Sample)+signals*sizeof(Quad)),alignof(Sample));
             auto* labels=::new(mem) Sample[3*j];
-            auto* values=signals?::new(labels+3*j) Quad[3*signals]:nullptr;
-            output.runs+=j;
-            *input={output.groups,input->runs.first(j),labels,values};
+            if(signals) ::new(labels+3*j) Quad[3*signals];
+            output.runs+=j;++output.groups_count;
+            *input={output.groups,input->runs.first(j),labels,counts};
             output.groups=input;
             for(U32 b=0;b<3;++b) output.rows[row_number(k,group.y,b)]={labels+b*j,j};
         }

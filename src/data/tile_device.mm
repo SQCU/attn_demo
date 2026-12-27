@@ -65,7 +65,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline maps[Router::kinds];
+    Pipeline maps[Router::kinds],before[Router::kinds],after[Router::kinds];
 #define CCC_TILE(...)
 #define CCC_PHASE(field,...) Pipeline field;
 #include "tile_program.def"
@@ -87,9 +87,11 @@ struct Archive {
         };
 #define CCC_TILE(op,tag,layout,contract,name,emit) maps[unsigned(Kernel::op)]=pipeline(@#name);
 #define CCC_PHASE(field,name,emit) field=pipeline(@#name);
+#define CCC_PROJECT(op,source,target) before[unsigned(Kernel::op)]=source;after[unsigned(Kernel::op)]=target;
 #include "tile_program.def"
 #undef CCC_PHASE
 #undef CCC_TILE
+#undef CCC_PROJECT
     }
 };
 
@@ -511,17 +513,16 @@ struct Transform:Endpoint {
         const auto contract=signature(l.op.kind).contract;
         if(signature(l.op.kind).layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,&plane,gather);
         if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
-        if(signature(l.op.kind).layout==GeometryABI::Ranks32) {
+        const auto layout=signature(l.op.kind).layout;
+        if(layout==GeometryABI::Ranks32 || layout==GeometryABI::Ranks16) {
             auto base=slab.memory.gpuAddress;
             l.shape[0]=Slot32(pitch);
             cb.use(plane);
-            auto body=gather?library->ordinal_in:library->ordinal_out;
-            if(contract==Contract::BitPlanes) body=gather?library->bits_in:library->bits_out;
-            if(contract==Contract::Channels) body=gather?library->channel_in:
-                    (l.op.kind==Kernel::ChannelCount?library->count_out:library->place_out);
+            const auto k=unsigned(l.op.kind);
+            auto body=gather?library->before[k]:library->after[k];
             cb.encode(body,
                       {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
-                       plane.memory.gpuAddress+2*l.op.origin},l.op.rows*32);
+                       plane.memory.gpuAddress+2*l.op.origin},l.op.rows*(layout==GeometryABI::Ranks16?16:32));
             return;
         }
         const auto& a=*l.op.arrays;

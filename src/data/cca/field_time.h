@@ -196,7 +196,7 @@ struct Panel {
     std::span<const Claim> events;
     Strip* row[side];
     U32 background[64];
-    U64 keep=0,restore=0;
+    U64 keep=0,restore=0,independent=0;
     U64 painted=0,restored=0;
 
     // Bind time records by rank. An unoccupied strip has no Step,
@@ -225,13 +225,14 @@ struct Panel {
         }
         *reinterpret_cast<StripMask*>(base+a.summary)={active,cuts};
     }
-    template<class Done> void bind(Worker& w,Owner owner,U32 bg,Done done) {
+    template<class Done> void bind(Worker& w,Owner owner,const Geometry& g,U32 bg,Done done) {
         auto& slab=w.team->pages();
         auto* epochs=pages.array<Epoch>(events.size());
         U32 occupied=0;
         for(Size t=0;t<events.size();++t) {
             const auto& e=events[t];
             const auto bit=U64(1)<<t;
+            if(g.isolated(e.tick)) independent|=bit;
             auto& epoch=epochs[t];
             epoch={e.index,e.rows,0,0,0};
             if(auto* p=e.paint) {
@@ -310,9 +311,9 @@ struct Panel {
             w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
         }
     }
-    template<class Send> void summarize(Worker& w,Owner owner,U32 bg,bool successor,Send send) {
+    template<class Send> void summarize(Worker& w,Owner owner,const Geometry& g,U32 bg,bool successor,Send send) {
         pages.enter(w.output);
-        bind(w,owner,bg,[this,successor,send](Worker& q){
+        bind(w,owner,g,bg,[this,successor,send](Worker& q){
             pages.enter(q.output);
             project(q,successor,send);
         });
