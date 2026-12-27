@@ -41,13 +41,22 @@ trap 'rm -rf -- "$build"' EXIT
 ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
     -I"$binding" -I"$includes" "$root/src/data/enclosure_module.cc" "$@" -o "$build/_enclosure$suffix"
 mv "$build/_enclosure$suffix" "$out/_enclosure$suffix"
-if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libavformat libavcodec libswscale libswresample libavutil; then
-    av_flags=$(pkg-config --cflags --libs libavformat libavcodec libswscale libswresample libavutil)
+set --
+if [ -n "${AV_PREFIX:-}" ]; then
+    set -- "-I$AV_PREFIX/include" "-L$AV_PREFIX/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -lz -lm
+    if [ "$(uname)" = Darwin ]; then
+        set -- "$@" -liconv -framework CoreFoundation -framework CoreVideo -framework CoreMedia \
+            -framework VideoToolbox -framework Security
+    fi
+elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libavformat libavcodec libswscale libswresample libavutil; then
+    set -- $(pkg-config --cflags --libs libavformat libavcodec libswscale libswresample libavutil)
+fi
+if [ "$#" -gt 0 ]; then
     ${CXX:-c++} -std=c++20 -O3 ${CCC_CPU_FLAGS:-} -fPIC -fvisibility=hidden $link \
-        -I"$binding" -I"$includes" "$root/src/data/cca/media_io.cc" $av_flags -o "$build/_cca_media$suffix"
+        -I"$binding" -I"$includes" "$root/src/data/cca/media_io.cc" "$@" -o "$build/_cca_media$suffix"
     mv "$build/_cca_media$suffix" "$out/_cca_media$suffix"
 fi
-llvm_cfg=$(command -v /opt/homebrew/opt/llvm@21/bin/llvm-config || command -v llvm-config || true)
+llvm_cfg=${LLVM_CONFIG:-$(command -v /opt/homebrew/opt/llvm@21/bin/llvm-config || command -v llvm-config || true)}
 if [ -n "$llvm_cfg" ]; then
     llvm_inc=$("$llvm_cfg" --includedir)
     llvm_lib=$("$llvm_cfg" --libdir)
