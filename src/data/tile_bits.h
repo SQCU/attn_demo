@@ -93,6 +93,13 @@ struct MaskColumn {
 struct OctetRow {Slot64 input,count,masks,used;};
 struct ClaimPair {Slot64 site,bits;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
+struct RankSegment {Slot64 offset,base;};
+// A presence ballot selects occupied results, then the beginnings
+// of equal-key groups in their stable order. Each pass has one
+// ordinal per 32 candidates and no per-candidate position array.
+struct RecordMap {
+    Slot64 source,segments,positions,masks,bases,output,count,heads;
+};
 struct ChannelRow {
     Slot64 input,count,output;
     Slot32 digits[4],more[4];

@@ -11,6 +11,7 @@
 #include "pyramid.h"
 #include "section.h"
 #include "rank.h"
+#include "record.h"
 #include "stable.h"
 
 int main() {

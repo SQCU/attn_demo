@@ -2,6 +2,7 @@
 // Only recipes and borrowed byte pointers cross an ordered fold.
 #pragma once
 #include "field_disclosure.h"
+#include "../tile_record.h"
 
 namespace cca::field::program {
 struct Tracks {
@@ -24,7 +25,8 @@ struct Neighbourhood {
     void combine(Worker&,mesh_tile,Size);
     void publish(Worker&);
     void summarize(Worker& w);
-    void group(Worker&,Ranked*,Size);
+    void order(Worker&,Ranked*,Size);
+    void group(Worker&,Ranked*,Size,const Size*,Size);
     void arrive(Worker& w) {
         w.arrived(pending,[this](Worker& r) {
             r.submit(number,[this](Worker& q){summarize(q);});
@@ -146,15 +148,34 @@ struct Scheme {
 inline void Neighbourhood::summarize(Worker& w) {
     const auto& g=*owner->geometry;
     auto& slab=w.team->pages();
-    Size n=0;
-    for(auto* row:rows) n+=row->results.size();
-    staging.enter(w.output);
-    auto* items=staging.array<Ranked>(n);
-    Size live=0;
-    for(auto* row:rows) for(const auto& v:row->results) if(v.address) {
-        const auto key=v.tick?g.position[v.tick]+1:0;
-        items[live++]={key,0,row->interval.base,v.address};
+    Size n=0,parts=0;
+    for(auto* row:rows) {
+        n+=row->results.size();
+        parts+=!row->results.empty();
     }
+    staging.enter(w.output);
+    if(!n) {order(w,nullptr,0);return;}
+    auto* index=zeros<SpanIndex>(staging,ceil_div(n,64));
+    auto* ranges=staging.array<RankSegment>(parts);
+    Size cursor=0,head=0;
+    for(auto* row:rows) if(!row->results.empty()) {
+        ranges[head++]={(byte_offset(slab,row->results.data())>>3)-2*cursor,row->interval.base};
+        cursor+=row->results.size();
+        index[(cursor-1)>>6].ends|=U64(1)<<((cursor-1)&63);
+    }
+    Size prefix=0;
+    for(Size i=0;i<ceil_div(n,64);++i) {
+        index[i].base=prefix;
+        prefix+=std::popcount(index[i].ends);
+    }
+    auto* selected=staging.make<Records>();
+    selected->open(w,staging,n,index,ranges,g.position);
+    selected->select<Ranked>(w,staging,[this](Worker& q,Ranked* items,Size live){
+        order(q,items,live);
+    });
+}
+inline void Neighbourhood::order(Worker& w,Ranked* items,Size live) {
+    const auto& g=*owner->geometry;
     readers={1,this,[](void* ctx,Worker& lane) {
         auto* n=static_cast<Neighbourhood*>(ctx);
         n->ranks.retire(lane.output);
@@ -165,25 +186,35 @@ inline void Neighbourhood::summarize(Worker& w) {
     }
     if(!live) {publish(w);return;}
     std::atomic_ref<U64>(owner->occupied).fetch_add(live,std::memory_order_relaxed);
+    staging.enter(w.output);
     Order::by_key(w,staging,items,live,std::bit_width(g.n-1),
-        [this,live](Worker& q,Ranked* sorted) {group(q,sorted,live);});
+        [this,live](Worker& q,Ranked* sorted) {
+            if(sorted[0].tick==sorted[live-1].tick) {
+                Size limits[]={0,live};
+                group(q,sorted,live,limits,1);
+                return;
+            }
+            staging.enter(q.output);
+            auto* boundaries=staging.make<Records>();
+            boundaries->open(q,staging,live,sorted);
+            boundaries->select<Size>(q,staging,[=,this](Worker& r,Size* starts,Size count){
+                group(r,sorted,live,starts,count);
+            });
+        });
 }
-inline void Neighbourhood::group(Worker& w,Ranked* items,Size live) {
+inline void Neighbourhood::group(Worker& w,Ranked* items,Size live,const Size* starts,Size entries) {
     const auto& slab=w.team->pages();
     staging.enter(w.output);
-    Size entries=0;
-    for(Size j=0;j<live;++j) entries+=(!j || items[j].tick!=items[j-1].tick);
     result.pages.enter(w.output);
     result.first=result.pages.array<Track>(entries);
+    result.size=entries;
     columns=staging.array<Columns>(entries);
-    for(Size i=0;i<live;) {
-        const Size start=i;
-        const auto key=items[i++].tick;
-        while(i<live && items[i].tick==key) ++i;
-        columns[result.size]={byte_offset(slab,items+start),i-start};
-        columns[result.size].column=pitch;
-        pitch+=12*ceil_div(i-start,16);
-        result.first[result.size++]={key,{}};
+    for(Size j=0;j<entries;++j) {
+        const Size start=starts[j],count=starts[j+1]-start;
+        columns[j]={byte_offset(slab,items+start),count};
+        columns[j].column=pitch;
+        pitch+=12*ceil_div(count,16);
+        result.first[j]={items[start].tick,{}};
     }
     auto view=borrow(slab,columns,entries,sizeof(Columns)/8,8,TILE_I64);
     RowPool::offer(w,Kernel::ChannelCount,inventory,view,live,
