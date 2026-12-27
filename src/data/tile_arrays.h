@@ -98,16 +98,14 @@ struct Ordinals {
         auto* parents=reinterpret_cast<Size*>(slab.data()+run.parents);
         for(Size j=rows.lo;j<rows.hi;++j) {
             const auto stop=std::min<Size>(run.count,(j+1)*32);
-            if constexpr(Down) {
-                for(auto i=j*32;i<stop;++i) p[i]+=parents[j];
-            } else {
-                Size fault=0;
-                const Size sum=rank_block({j*32,stop},p,[&](Size i) {
-                    if(run.tagged && p[i]>>63) fault=std::max(fault,p[i]);
-                    return p[i];
-                });
-                parents[j]=fault?fault:sum;
+            Size sum=Down?parents[j]:0,fault=0;
+            for(auto i=j*32;i<stop;++i) {
+                const Size v=p[i];
+                if(!Down && (run.flags&1) && v>>63) fault=std::max(fault,v);
+                if(Down || (run.flags&2)) p[i]=sum;
+                sum+=v;
             }
+            if constexpr(!Down) parents[j]=fault?fault:sum;
         }
     }
     template<bool Down,class Done> void map(Worker& w,Size* parents,Done done) const {
@@ -120,12 +118,12 @@ struct Ordinals {
         for(Size i=0;i<groups;i+=width) {
             const Size m=std::min(width,groups-i),length=std::min(n-i*32,m*32);
             auto* v=w.output.make<RankRun>(byte_offset(slab,data+32*i),
-                byte_offset(slab,parents+i),length,Slot64(tagged));
+                byte_offset(slab,parents+i),length,Slot64(tagged)+2*Slot64(groups==1));
             auto x=borrow(slab,v,1,sizeof(RankRun)/8,8,TILE_I64);
             x.rows=Slot32(m);x.stride_r=0;
             RowPool::offer(w,Down?Kernel::Rebase:Kernel::Locate,apply<Down>,x,length,
-                           16*length+8*m,length,[done,pending](Worker& q){q.arrived(*pending,done);},
-                           nullptr,Down?0:ceil_div(length,16)*10);
+                           (Down || groups==1?16:8)*length+8*m,length,[done,pending](Worker& q){q.arrived(*pending,done);},
+                           nullptr,ceil_div(length,16)*10);
         }
     }
     void rebase(Worker& w,Size* parents,Size total) const {

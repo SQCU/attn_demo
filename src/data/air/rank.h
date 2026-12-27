@@ -8,7 +8,7 @@ namespace cca::air {
 // use one column. Arbitrary unsigned counts use ten base-128 digits.
 // The largest partial sum is 16*127=2032, and 16*64=1024 for a mask.
 // Recombination is integer addition, including carry between digits.
-template<bool Support,bool Gather> void rank_columns(Region& r) {
+template<bool Support,bool Gather,bool Down=false> void rank_columns(Region& r) {
     V j,i,n,pitch,tags,columns,values,totals;
     if constexpr(Support) {
         r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GI8,TY_GI8,TY_GI8,TY_GF16},1);
@@ -36,11 +36,11 @@ template<bool Support,bool Gather> void rank_columns(Region& r) {
             V seen=unite(choose((value>>63)!=0,1<<lane,0));
             V first=pop((seen&(0-seen))-1)&31;
             V fault=Paths::move(value,first);
-            tag=choose((tags!=0)&(seen!=0),fault,0);
+            tag=choose(((tags&1)!=0)&(seen!=0),fault,0);
         }
         for(unsigned k=0;k<digits;++k)
             columns.store(start+k,((value>>(7*k))&127).u16().convert(TY_F16));
-        r.when(lane==31,[&]{totals.store(i>>5,tag);});
+        if constexpr(!Down) r.when(lane==31,[&]{totals.store(i>>5,tag);});
     } else {
         V sum=r.u64(0);
         for(unsigned k=0;k<digits;++k)
@@ -50,8 +50,10 @@ template<bool Support,bool Gather> void rank_columns(Region& r) {
         V before=choose((lane&15)==0,0,prev)+choose(lane>=16,left,0);
         if constexpr(Support) {
             r.when(live&((tags&2)!=0),[&]{r.arg(3).store(i,before.u16());});
-        } else r.when(live,[&]{values.store(i,before);});
-        r.when(lane==31,[&]{
+        } else if constexpr(Down) {
+            r.when(live,[&]{values.store(i,totals.load(i>>5)+before);});
+        } else r.when(live&((tags&2)!=0),[&]{values.store(i,before);});
+        if constexpr(!Down) r.when(lane==31,[&]{
             V fault=totals.load(i>>5);
             totals.store(i>>5,choose(fault!=0,fault,left+sum));
         });

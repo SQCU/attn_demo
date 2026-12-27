@@ -27,19 +27,21 @@ inline void rank_reduce(Region& r) {
     V rank=prefix64(v),sum=rank+v;
     // Negative tagged counts name the first faulty word. Every raw
     // rank is below 2^54, leaving the upper bit outside its domain.
-    V total=r.where(tags!=0,sum,[&]{
+    V total=r.where((tags&1)!=0,sum,[&]{
         V seen=unite(choose((v>>63)!=0,1<<r.lane(),0));
         V first=pop((seen&(0-seen))-1)&31;
         V tag=shuffle(v.u32(),first).u64()|(shuffle((v>>32).u32(),first).u64()<<32);
         return choose(seen!=0,tag,sum);
     });
-    r.when(i<n,[&]{x.store(i,rank);});
+    r.when((i<n)&((tags&2)!=0),[&]{x.store(i,rank);});
     r.when(r.lane()==31,[&]{totals.store(i>>5,total);});
 }
 inline void rank_rebase(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI64},2);
     auto [i,n,tags,x,totals]=Ordinal{r};
-    r.when(i<n,[&]{x.store(i,x.load(i)+totals.load(i>>5));});
+    V width=r.where(i<n,r.u64(0),[&]{return x.load(i);});
+    V rank=prefix64(width)+totals.load(i>>5);
+    r.when(i<n,[&]{x.store(i,rank);});
 }
 
 inline void transfer(Region& r) {
