@@ -31,6 +31,15 @@ struct Vectors {
     void output(Worker& w,unsigned i,void* data,Size n) {
         set(w,i,static_cast<Byte*>(data),n,TILE_U8,false);
     }
+    template<class Done>
+    void submit(Worker& w,Demand demand,Engine e,Done publish) const {
+        auto* a=w.output.make<Arrays>(args);
+        for(auto& p:a->port) p=bind_port(w,p.view,p.pointer);
+        Operation op{demand.kind,nullptr,0,demand.lanes};
+        op.arrays=a;op.rows=threads;op.engine=e;
+        devices().apply(w,a->port[0].view,a->port[1].view,op,
+            [publish](Worker& r,const Operation&){publish(r);});
+    }
     template<class F,class Done>
     void map(Worker& w,Demand demand,Grid grid,F f,Done done) const {
         demand.shared&=representable && threads<=UINT32_MAX;
@@ -38,12 +47,7 @@ struct Vectors {
         devices().pool.map(w,demand,[=](Worker& q,auto publish) {
             map_tiles(q,grid,f,publish);
         },[this,demand](Worker& q,Engine e,auto publish) {
-            auto* a=q.output.make<Arrays>(args);
-            for(auto& p:a->port) p=bind_port(q,p.view,p.pointer);
-            Operation op{demand.kind,nullptr,0,demand.lanes};
-            op.arrays=a;op.rows=threads;op.engine=e;
-            devices().apply(q,a->port[0].view,a->port[1].view,op,
-                [publish](Worker& r,const Operation&){publish(r);});
+            submit(q,demand,e,publish);
         },done);
     }
 };

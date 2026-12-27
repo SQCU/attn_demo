@@ -641,7 +641,10 @@ template<class T> struct To {
             Size left;
             T first,second;
             void arrive(Worker& w) {
-                w.arrived(left,[this](Worker& q){parent(q,join(q,first,second));});
+                w.arrived(left,[this](Worker& q) {
+                    if constexpr(std::is_invocable_v<Join,Worker&,T,T,To>) join(q,first,second,parent);
+                    else parent(q,join(q,first,second));
+                });
             }
         };
         auto* p=w.output.make<Pair>(*this,f,Size(2));

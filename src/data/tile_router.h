@@ -8,7 +8,7 @@
 namespace cca::tiles {
 // The first four ordinals are also the dictionary entries in the AIR archive.
 enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               Incidence, Support, Wide, Transfer, Targets, Inventory, Scatter, Periodic, Basis, Count };
+                               Incidence, Support, Wide, Transfer, Targets, Inventory, Scatter, Compose, Periodic, Basis, Count };
 enum class Engine : unsigned { Vector, Air, Ane, Count };
 struct Demand {
     Kernel kind;
@@ -23,7 +23,7 @@ struct Router {
     using Tick=uint64_t;
     static constexpr unsigned count=unsigned(Engine::Count),kinds=unsigned(Kernel::Count);
     static constexpr const char* tag[kinds]={"match","select","measure","expand",
-        "project","lift","incidence","support","wide","transfer","targets","inventory","scatter","periodic","basis"};
+        "project","lift","incidence","support","wide","transfer","targets","inventory","scatter","compose","periodic","basis"};
     static constexpr const char* runner[count]={"simd","air","ane"};
     static constexpr auto relaxed=std::memory_order_relaxed;
     static Tick now() {

@@ -1,0 +1,85 @@
+#pragma once
+#include "builder.h"
+
+namespace cca::air {
+// A transfer cell is a pair of boundary states. Thirty-two lanes
+// enumerate the shared states and contract the exact lexicographic
+// order (count, -credit, left order, right order, shared state).
+// Credit is a signed 128-bit integer, least-significant limb first.
+struct Paths {
+    using Record=std::array<V,4>;
+    static V move(V x,V lane) {
+        if(x.v.ty==TY_I32) return shuffle(x,lane);
+        return shuffle(x.u32(),lane).u64()|(shuffle((x>>32).u32(),lane).u64()<<32);
+    }
+    static Record best(Record a,Record b) {
+        auto [na,ha,la,oa]=a;
+        auto [nb,hb,lb,ob]=b;
+        V win=(na<nb)|((na==nb)&((ha>hb)|((ha==hb)&((la>lb)|((la==lb)&(oa<ob))))));
+        return {choose(win,na,nb),choose(win,ha,hb),choose(win,la,lb),choose(win,oa,ob)};
+    }
+    static void init(Region& r) {
+        r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GI8},3);
+    }
+    static void compose(Region& r) {
+        init(r);
+        V cell=r.gid()>>5,lane=r.lane(),shape=r.arg(0);
+        V inner=shape.load(1).u32(),cols=shape.load(2).u32();
+        V row=cell/cols,col=cell%cols;
+        V left=r.arg(1),right=r.arg(2),result=r.arg(3);
+        V sign=r.u64(1)<<63;
+        const Record zero{r.u64(UINT64_MAX),r.u64(0),r.u64(0),r.u32(UINT32_MAX)};
+        auto out=r.loop(std::array{r.u32(0),zero[0],zero[1],zero[2],zero[3]},
+            [&](auto x){return x[0]<inner;},[&](auto x) {
+                V k=x[0]+lane;
+                auto pair=r.where(k<inner,zero,[&]{
+                    V l=(row*inner+k)*4,ri=(k*cols+col)*4;
+                    V a=left.load(l),b=right.load(ri),lo=a+b;
+                    V hi=left.load(l+1)+right.load(ri+1)+(lo<a).u64();
+                    V count=left.load(l+2)+right.load(ri+2);
+                    V i=left.load(l+3).u32()&65535,j=right.load(ri+3).u32()&65535;
+                    V valid=(i!=65535)&(j!=65535);
+                    V tie=((i*128+j)<<16)|k;
+                    return Record{choose(valid,count,zero[0]),hi^sign,lo,choose(valid,tie,zero[3])};
+                });
+                auto y=best(pair,{x[1],x[2],x[3],x[4]});
+                return std::array{x[0]+32,y[0],y[1],y[2],y[3]};
+            });
+        Record v{out[1],out[2],out[3],out[4]};
+        for(unsigned d=16;d;d>>=1) {
+            Record other;
+            for(unsigned i=0;i<4;++i) other[i]=move(v[i],lane^d);
+            v=best(v,other);
+        }
+        r.when(lane==0,[&]{
+            V valid=v[3]!=UINT32_MAX;
+            V index=cell*4,order=v[3]>>16;
+            V rank=choose((cols==1)&valid,r.u32(0),order);
+            V info=choose(valid,(v[3]<<16)|rank,65535);
+            result.store(index,choose(valid,v[2],0));
+            result.store(index+1,choose(valid,v[1]^sign,0));
+            result.store(index+2,choose(valid,v[0],0));
+            result.store(index+3,info.u64());
+            r.when(cols>1,[&]{r.arg(4).store(cell,order);});
+        });
+    }
+    // Each cell reads the immutable pair orders and writes only its
+    // own row rank. Rank never depends on a sibling's new rank.
+    static void ordinal(Region& r) {
+        init(r);
+        V cell=r.gid()>>5,lane=r.lane(),cols=r.arg(0).load(2).u32();
+        V order=r.arg(4),own=order.load(cell),base=cell-cell%cols;
+        auto rank=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
+            [&](auto x){
+                V j=x[0]+lane;
+                V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
+                V less=unite(choose(p<own,1<<lane,0));
+                return std::array{x[0]+32,x[1]+pop(less)};
+            })[1];
+        r.when((lane==0)&(own!=65535),[&]{
+            V v=r.arg(3).as(TY_GI16);
+            v.store(cell*16+12,rank.u16());
+        });
+    }
+};
+} // namespace cca::air

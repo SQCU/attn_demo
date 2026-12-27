@@ -3,10 +3,13 @@
 #include "arrays.h"
 #include "dictionary.h"
 #include "field.h"
+#include "product.h"
 
 int main() {
     using namespace cca::air;
     constexpr Module program[]={
+        {"path_compose",Paths::compose},
+        {"path_ordinal",Paths::ordinal},
         {"transfer",transfer},
         {"window_targets",targets},
         {"plane_inventory",planes<false>},

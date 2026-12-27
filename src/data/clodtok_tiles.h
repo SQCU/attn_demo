@@ -1008,11 +1008,47 @@ template<bool R> struct Partition {
         w.temporary.restore(mark);
         return w.output.make<Node>(p,nullptr,nullptr,start,end,trace);
     }
-    Node* product(Worker& q,Node* l,Node* r) const {
-        auto* t=source().meter(q);
-        auto p=join<false>(q.output,l->summary,r->summary,t);
-        if(t) {++t->tree_nodes;t->tree_cells+=p.entries?Size(p.rows)*p.cols:0;}
-        return q.output.make<Node>(p,l,r,l->start,r->stop);
+    // A nontrivial seam is a tropical matrix product. Outputs and
+    // operands outlive submission. The parent fires when the selected
+    // path and its row ordinal have both been published.
+    void product(Worker& q,Node* l,Node* r,To<Node*> out) const {
+        const auto a=l->summary,b=r->summary;
+        auto* node=q.output.make<Node>(Product{},l,r,l->start,r->stop);
+        const auto cells=Size(a.rows)*b.cols,triples=cells*a.cols;
+        if(auto* t=source().meter(q)) {
+            ++t->tree_nodes;
+            ++t->joins;t->triples+=triples;
+            if(cells>1) t->tree_cells+=cells;
+        }
+        if(!a.entries && !b.entries) {
+            node->summary=Product::forced(a.only+b.only);
+            out(q,node);
+            return;
+        }
+        auto& router=tiles::devices().pool;
+        const Size touched=sizeof(Path)*(a.rows*a.cols+b.rows*b.cols+cells);
+        tiles::Demand work{tiles::Kernel::Compose,triples,touched,triples*16+cells*b.cols};
+        router.map(q,work,[=](Worker& w,auto publish) {
+            node->summary=join<false>(w.output,a,b,nullptr);
+            publish(w);
+        },[=](Worker& w,tiles::Engine e,auto publish) {
+            auto view=[&](Product p){
+                return p.entries?p.entries:w.output.make<Path>(p.at(0,0));
+            };
+            auto* dst=w.output.array<Path>(cells);
+            tiles::Vectors v{};
+            v.threads=cells*32;
+            v.args.shape[0]=a.rows;v.args.shape[1]=a.cols;v.args.shape[2]=b.cols;
+            v.set(w,0,view(a),a.rows*a.cols,tiles::TILE_I64,true);
+            v.set(w,1,view(b),b.rows*b.cols,tiles::TILE_I64,true);
+            v.set(w,2,dst,cells,tiles::TILE_I64,false);
+            if(b.cols>1) v.set(w,3,w.output.array<U32>(cells),cells,tiles::TILE_I32,false);
+            v.submit(w,work,e,[=](Worker& lane) {
+                node->summary=cells==1?Product::forced(dst->value,dst->middle)
+                                      :Product{dst,0,a.rows,b.cols,0};
+                publish(lane);
+            });
+        },[node,out](Worker& w){out(w,node);});
     }
     void build(Worker& w,To<Size> done) const {
         auto x=source();
@@ -1030,7 +1066,7 @@ template<bool R> struct Partition {
             op.interval.count=root->summary.only;
             done(q,op.interval.count);
         };
-        auto middle=[op=*this](Worker& q,Node* l,Node* r){return op.product(q,l,r);};
+        auto middle=[op=*this](Worker& q,Node* l,Node* r,To<Node*> p){op.product(q,l,r,p);};
         auto reduce=[op=*this,middle](Worker& q,Range band,To<Node*> out,
                                       const U32* packed=nullptr) {
             tiles::adjacent(q,band,1,

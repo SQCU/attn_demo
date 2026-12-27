@@ -68,7 +68,7 @@ using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
     Pipeline dict[4],rank,product,wide,gather,spatial,isolated,periodic,incidence,support;
-    Pipeline maps[Router::kinds];
+    Pipeline maps[Router::kinds],ordinal;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -88,6 +88,8 @@ struct Archive {
         dict[2]=pipeline(@"dictionary_measure");
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
+        maps[unsigned(Kernel::Compose)]=pipeline(@"path_compose");
+        ordinal=pipeline(@"path_ordinal");
         maps[unsigned(Kernel::Transfer)]=pipeline(@"transfer");
         maps[unsigned(Kernel::Targets)]=pipeline(@"window_targets");
         maps[unsigned(Kernel::Inventory)]=pipeline(@"plane_inventory");
@@ -127,7 +129,7 @@ struct Command {
         enc=[command computeCommandEncoder];
         [enc setArgumentTable:args];
     }
-    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil) {
+    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil,Size rank_lanes=0) {
         NSUInteger i=0;
         for(auto address:bindings) [args setAddress:address atIndex:i++];
         [enc setComputePipelineState:p];
@@ -138,7 +140,7 @@ struct Command {
             [enc barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch
                           visibilityOptions:MTL4VisibilityOptionDevice];
             [enc setComputePipelineState:rank];
-            [enc dispatchThreads:MTLSizeMake(ceil_div(n,1024)*32,1,1)
+            [enc dispatchThreads:MTLSizeMake(rank_lanes?rank_lanes:ceil_div(n,1024)*32,1,1)
                 threadsPerThreadgroup:MTLSizeMake(128,1,1)];
         }
     }
@@ -276,8 +278,9 @@ struct Endpoint {
                 auto& b=a->port[i];
                 return address(slab,b.view,b.pointer,b.allocation);
             };
+            auto rank=l.op.kind==Kernel::Compose && a->shape[2]>1?library->ordinal:nil;
             out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
-                       port(0),port(1),port(2),port(3),port(4)},l.op.rows);
+                       port(0),port(1),port(2),port(3),port(4)},l.op.rows,rank,l.op.rows);
             return;
         }
         if(l.op.kind==Kernel::Support) {
