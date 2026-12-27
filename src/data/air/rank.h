@@ -11,10 +11,10 @@ namespace cca::air {
 template<bool Support,bool Gather> void rank_columns(Region& r) {
     V j,i,n,pitch,tags,columns,values,totals;
     if constexpr(Support) {
-        r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GF16},1);
+        r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GI8,TY_GI8,TY_GI8,TY_GF16},1);
         auto config=r.arg(0);
         j=r.gid().u64();i=j+config.load(4);pitch=config.load(5);
-        n=config.load(1);tags=config.load(2);columns=r.arg(5);totals=r.arg(4);
+        n=config.load(1);tags=config.load(2);columns=r.arg(8);totals=r.arg(4);
     } else {
         r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},2);
         Ordinal a(r);

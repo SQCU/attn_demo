@@ -548,10 +548,11 @@ struct Transform:Endpoint {
             const auto& p=a.port[j];
             return address(cb,slab,p.view,p.pointer,p.allocation);
         };
-        auto body=gather?library->tree_in:library->tree_out;
+        const auto k=unsigned(l.op.kind);
+        auto body=gather?library->before[k]:library->after[k];
         cb.use(plane);
         cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),port(3),
-                  plane.memory.gpuAddress+2*l.op.origin},l.op.rows);
+                  port(4),port(5),port(6),plane.memory.gpuAddress+2*l.op.origin},l.op.rows);
     }
     void record(Allocation& slab) {
         // One gather, one contraction and one scatter for the complete

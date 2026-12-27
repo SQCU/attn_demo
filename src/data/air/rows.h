@@ -9,6 +9,12 @@ namespace cca::air {
 template<int Phase> struct Rank32 {
     Region& r;
     V lane,row,slab,base,plane,pitch,origin;
+    explicit Rank32(Region& r):r(r),lane(r.lane()) {
+        if constexpr(Phase) {
+            pitch=r.arg(0).load(5);plane=r.arg(8);origin=r.u64(0);
+            base=(lane&15).u64()*pitch+(lane>>4).u64();
+        }
+    }
     Rank32(Region& r,unsigned stride,bool external=false):r(r) {
         if constexpr(Phase==0) {
             if(external) r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI8},2);
@@ -37,6 +43,14 @@ template<int Phase> struct Rank32 {
     }
     V read(V index,V channel) const {
         return plane.load(column(index,channel)).convert(TY_I16).u32();
+    }
+    // Lane j owns (2j,2j+1). A single prefix on the population
+    // of the pair gives both byte ranks by a one-bit correction.
+    V pair_begin(V mask) {
+        V shift=lane.u64()*2;
+        if constexpr(!Phase) return pop(mask&((r.u64(1)<<shift)-1));
+        V count=pop((mask>>shift)&3).u32();
+        return (sum(count)-count).u64();
     }
     V sum(V x,unsigned field=0,unsigned fields=1) {
         return sum_at(x,(r.gid()>>5).u64()*(2*fields)+2*field);

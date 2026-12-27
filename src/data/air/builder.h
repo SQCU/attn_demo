@@ -98,6 +98,20 @@ struct Region {
         arguments=int(args.size());
         fn_init(&f,arguments,reads,args.begin(),128,0);
     }
+    // Projected array maps keep all input and result slots invariant.
+    // The last slot binds the shared 16-channel input or output plane.
+    template<int Phase> void array(std::initializer_list<int> args,int reads) {
+        if constexpr(!Phase) init(args,reads);
+        else {
+            std::array<int,9> ports;
+            ports.fill(TY_GI8);
+            unsigned j=0;
+            for(int arg:args) ports[j++]=arg;
+            ports.back()=TY_GF16;
+            arguments=ports.size();
+            fn_init(&f,arguments,reads,ports.data(),128,0);
+        }
+    }
     int next() {return fn_new_block(&f);}
     void enter(int b) {block=b;fn_enter_block(&f,b);}
     void branch(int b) {fn_br(&f,b);}

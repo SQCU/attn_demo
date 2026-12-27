@@ -1,5 +1,5 @@
 #pragma once
-#include "builder.h"
+#include "rows.h"
 #include "tile_bits.h"
 
 namespace cca::air {
@@ -27,31 +27,57 @@ struct Section {
         V one=choose(plane==tiles::SignBit,v>>63,(tiles::absolute_value(v)>>(plane&63))&1);
         return choose(plane==tiles::AllBits,all,one);
     }
-    static void init(Region& r,int reads) {
-        r.init({TY_GI64,TY_GI8,TY_GI8,TY_GI64,TY_GI8,TY_GI8},reads);
+    template<int Phase=0> static void init(Region& r,int reads) {
+        r.array<Phase>({TY_GI64,TY_GI8,TY_GI8,TY_GI64,TY_GI8,TY_GI8},reads);
     }
-    static void presence(Region& r) {
-        init(r,3);
+    template<int Phase> static void presence(Region& r) {
+        init<Phase>(r,3);
         Section s(r);
-        V row=(r.gid()>>5).u64(),i=row*64+r.lane().u64(),bit=1<<r.lane();
+        Rank32<Phase> rank(r);
+        V start=r.arg(0).load(4),row=(start+r.gid().u64())>>5;
+        V i=row*64+r.lane().u64(),bit=1<<r.lane();
+        V column=(r.gid()>>5).u64()*4;
+        if constexpr(Phase==2) {
+            r.when(r.lane()==0,[&]{
+                V mask=r.u64(0);
+                for(unsigned j=0;j<4;++j) {
+                    V lo=rank.read(column+j,r.u32(7));
+                    V hi=rank.read(column+j,r.u32(15))-lo;
+                    mask=mask|((lo|(hi<<8)).u64()<<(16*j));
+                }
+                s.words.store(row*3,mask);
+            });
+            return;
+        }
         V a=s.read(i),b=s.read(i+32);
-        V lo=unite(choose(a!=0,bit,0)),hi=unite(choose(b!=0,bit,0));
+        if constexpr(Phase==1) {
+            V x=column+(r.lane()>>4).u64(),y=r.lane()&15;
+            V weight=1<<(r.lane()&7);
+            rank.send(x,y,choose(a!=0,weight,0));
+            rank.send(x+2,y,choose(b!=0,weight,0));
+        } else {
+            V lo=unite(choose(a!=0,bit,0)),hi=unite(choose(b!=0,bit,0));
+            r.when(r.lane()==0,[&]{s.words.store(row*3,lo.u64()|(hi.u64()<<32));});
+        }
         V z=choose(s.flag(tiles::Zigzag),max(tiles::unsigned_zigzag(a),tiles::unsigned_zigzag(b)),max(a,b));
         V peak=choose(s.flag(tiles::ByteField),r.u64(0),z);
         auto largest=[](V x){return intrinsic("air.simd_max.u.i32",TY_I32,x);};
         V top=largest((peak>>32).u32());
         V low=largest(choose((peak>>32).u32()==top,peak.u32(),0));
         r.when(r.lane()==0,[&]{
-            s.words.store(row*3,lo.u64()|(hi.u64()<<32));
             s.words.store(row*3+1,low.u64()|(top.u64()<<32));
         });
     }
-    static void pack(Region& r) {
-        init(r,4);
+    template<int Phase> static void pack(Region& r) {
+        init<Phase>(r,4);
         Section s(r);
-        V i=r.gid().u64(),row=i>>6,mask=s.words.load(row*3),bit=r.u64(1)<<(i&63);
-        r.when((mask&bit)!=0,[&]{
-            V rank=s.words.load(row*3+1)+pop(mask&(bit-1));
+        V row=(r.arg(0).load(4)+r.gid().u64())>>5,mask=s.words.load(row*3);
+        V first=Rank32<Phase>(r).pair_begin(mask);
+        if constexpr(Phase==1) return;
+        V shift=2*r.lane().u64(),index=s.words.load(row*3+1)+first;
+        V hits=mask&(r.u64(3)<<shift);
+        r.loop(std::array{hits,index},[&](auto x){return x[0]!=0;},[&](auto x){
+            V bit=x[0]&(0-x[0]),i=row*64+pop(bit-1),rank=x[1];
             V start=rank*s.width;
             // First field owns the entire byte, including the last
             // partial one. next is the next nonempty word's index.
@@ -83,6 +109,7 @@ struct Section {
                     s.dst.store(byte,result[3].u8());
                 });
             });
+            return std::array{x[0]&(x[0]-1),x[1]+1};
         });
     }
     static void unpack(Region& r) {

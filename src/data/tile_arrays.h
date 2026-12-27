@@ -6,6 +6,9 @@ namespace cca::tiles {
 struct Vectors {
     Arrays args;
     Size threads;
+    // Logical rows can contain several complete warps. Tensor widths
+    // are per warp, with one column group per repeated field.
+    Size row_threads=32,repeats=1;
     bool representable=true,bound=false;
     void bind(Worker& w) {
         for(auto& p:args.port) p=bind_port(w,p.view,p.pointer);
@@ -30,7 +33,7 @@ struct Vectors {
         if(!bound) for(auto& p:a->port) p=bind_port(w,p.view,p.pointer);
         Operation op{demand.kind,nullptr,0,demand.lanes};
         op.arrays=a;op.rows=threads;op.engine=e;
-        op.columns=ceil_div(threads,16);
+        op.columns=demand.columns;
         devices().apply(w,a->port[0].view,a->port[1].view,op,
             [publish](Worker& r,const Operation&){publish(r);});
     }
@@ -46,27 +49,34 @@ struct Vectors {
     }
     template<class F,class Done>
     void map(Worker& w,Demand op,Grid grid,F f,Done done) const {
-        // Split before placement. Strip boundaries preserve complete
-        // logical 32-lane rows. All strips share each external mapping.
-        const auto limit=devices().pool.capacity(op);
-        if(!limit || op.lanes<=limit || !representable) {
+        const Size width=columns_per_row(op.kind)*repeats;
+        const Size limit=width?(devices().pool.columns/width)*32/row_threads:0;
+        op.columns=ceil_div(threads,32)*width;
+        if(!limit || grid.size<=limit || !representable || !op.shared) {
             dispatch(w,op,grid,f,done);
             return;
         }
+        // A column pitch describes an offered contraction. The stripe
+        // begins at the same logical row for every implementation.
         auto* view=w.output.make<Vectors>(*this);
         view->bind(w);
-        const Size n=ceil_div(op.lanes,limit);
+        const Size n=ceil_div(grid.size,limit);
         auto* pending=w.output.make<Size>(n);
         for(Size k=0;k<n;++k) w.submit(w.id+k,[=](Worker& q) {
             auto stripe=*view;
-            const Size base=k*limit,m=std::min(op.lanes-base,limit),lo=base/32;
-            stripe.args.shape[4]=base;
-            stripe.threads=align(m,32);
+            const Size lo=k*limit,hi=std::min(lo+limit,grid.size);
+            const Size start=lo*stripe.row_threads;
+            stripe.args.shape[4]=start;
+            stripe.threads=std::min(hi*stripe.row_threads,stripe.threads)-start;
             auto sub=grid;
-            sub.size=stripe.threads/32;
-            sub.group=sub.size;
+            sub.size=hi-lo;
+            sub.group=std::min(sub.size,sub.group);
+            auto share=[&](Size total) {
+                return Size((__uint128_t(total)*hi)/grid.size-(__uint128_t(total)*lo)/grid.size);
+            };
             Demand d=op;
-            d.lanes=m;d.bytes=ceil_div(op.bytes,op.lanes)*m;d.ops=ceil_div(op.ops,op.lanes)*m;
+            d.lanes=share(op.lanes);d.bytes=share(op.bytes);d.ops=share(op.ops);
+            d.columns=ceil_div(stripe.threads,32)*width;
             stripe.dispatch(q,d,sub,[=](Worker& r,Size i){f(r,i+lo);},
                             [=](Worker& r){r.arrived(*pending,done);});
         });

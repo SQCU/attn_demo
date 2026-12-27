@@ -2,7 +2,7 @@
 // each population rank names a child word, then a byte. A missing
 // parent ends the lookup without touching any of its implicit children.
 #pragma once
-#include "builder.h"
+#include "rows.h"
 #include "tile_bits.h"
 
 namespace cca::air {
@@ -11,8 +11,8 @@ struct Tree {
     V shape,roots,wire,local,blocks;
     explicit Tree(Region& r):r(r),shape(r.arg(0)),roots(r.arg(1)),
         wire(r.arg(2)),local(r.arg(3)),blocks(r.arg(4)) {}
-    static void init(Region& r,int reads) {
-        r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GI8,TY_GI8},reads);
+    template<int Phase=0> static void init(Region& r,int reads) {
+        r.array<Phase>({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GI8,TY_GI8},reads);
     }
     static constexpr unsigned pitch=sizeof(tiles::ByteRoot)/8;
     V owner(V pos,unsigned axis) {
@@ -58,23 +58,25 @@ struct Tree {
         r.when(live&((flags&2)!=0),[&]{x.local.store(i,start.u16());});
         r.when(r.lane()==31,[&]{x.blocks.store(i>>5,sum);});
     }
-    static void sites(Region& r) {
-        r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI16,TY_GI64,TY_GI64},5);
-        V row=(r.gid()>>5).u64(),lane=r.lane().u64();
+    template<int Phase> static void sites(Region& r) {
+        r.array<Phase>({TY_GI64,TY_GI64,TY_GI64,TY_GI16,TY_GI64,TY_GI64},5);
+        V row=(r.gid().u64()+r.arg(0).load(4))>>5,lane=r.lane().u64()*2;
         V bases=r.arg(1).load(row),mask=r.arg(2).load(row);
-        V begin=r.arg(3).load(row).u64()+r.arg(4).load(row>>5);
-        for(unsigned h:{0,32}) {
+        V first=Rank32<Phase>(r).pair_begin(mask);
+        if constexpr(Phase==1) return;
+        V begin=r.arg(3).load(row).u64()+r.arg(4).load(row>>5)+first;
+        for(unsigned h:{0,1}) {
             V k=lane+h,bit=r.u64(1)<<k;
             r.when((mask&bit)!=0,[&]{
-                V pos=begin+pop(mask&(bit-1));
+                V pos=begin+((mask>>lane)&h);
                 r.arg(5).store(pos,bases+(k<<r.arg(0).load(0)));
             });
         }
     }
-    static void read(Region& r) {
-        init(r,6);
+    template<int Phase> static void read(Region& r) {
+        init<Phase>(r,6);
         Tree x(r);
-        V row=(r.gid()>>5).u64(),t=x.owner(row,1),lane=r.lane().u64();
+        V row=(r.gid().u64()+x.shape.load(4))>>5,t=x.owner(row,1),lane=r.lane().u64()*2;
         V first=t.load(0),base=(row-t.load(1))<<6,origin=x.rank(first);
         V zero=r.u64(0),one=r.u64(1);
         auto end=r.loop(std::array{t.load(7),zero,x.word(t,zero)},
@@ -88,11 +90,13 @@ struct Tree {
             });
         V values=t.load(5)+tiles::first_child(x.rank(first+end[1]),origin)-t.load(4);
         V mask=end[2],limit=t.load(2),dest=t.load(8)>>1,prior=t.load(8)&1;
-        for(unsigned h:{0,32}) {
+        V pair=Rank32<Phase>(r).pair_begin(mask);
+        if constexpr(Phase==1) return;
+        for(unsigned h:{0,1}) {
             V local=base+lane+h,at=dest+local,bit=one<<(lane+h);
             r.when(local<limit,[&]{
                 V value=r.where((mask&bit)!=0,r.u32(0),[&]{
-                    return x.wire.load(values+pop(mask&(bit-1))).u32();
+                    return x.wire.load(values+pair+((mask>>lane)&h)).u32();
                 });
                 V inherited=r.where((prior!=0)&(at<x.shape.load(2)),r.u32(0),[&]{
                     return r.arg(5).load(at).u32();

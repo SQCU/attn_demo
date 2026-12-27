@@ -806,13 +806,8 @@ template<int Phase> void recover(Region& r) {
     Rank32<Phase> rank(r,sizeof(tiles::UndoRow)/8);
     V page=rank.slab,row=rank.row,live=page.load(row);
     V lane=rank.lane,shift=(lane*2).u64(),mask=live&(r.u64(3)<<shift);
-    V address;
-    if constexpr(Phase==0) address=pop(live&((r.u64(1)<<shift)-1));
-    else {
-        V n=pop(mask).u32();
-        address=(rank.sum(n)-n).u64();
-        if constexpr(Phase==1) return;
-    }
+    V address=rank.pair_begin(live);
+    if constexpr(Phase==1) return;
     r.loop(std::array{mask,page.load(row+2)+address},[&](auto b){return b[0]!=0;},[&](auto b){
         V bit=b[0]&(0-b[0]),at=b[1];
         V own=r.where((page.load(row+1)&bit)!=0,r.u64(0),[&]{return page.load(at);});

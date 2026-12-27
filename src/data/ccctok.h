@@ -626,6 +626,7 @@ struct SectionWriter {
     auto x=numbers();
     const size_t fields=std::min(length,octets?e.raw_bytes.size():x.size());
     const size_t prior=octets?std::min(length,e.prior_bytes.size()):0;
+    v.row_threads=grain*32;
     v.args.shape[0]=length;v.args.shape[1]=fields;v.args.shape[2]=prior;
     v.args.shape[3]=(octets?tiles::ByteField:0)|
         (sign && !octets?tiles::Zigzag:0)|(sign && !observed?tiles::OmitZero:0)|
@@ -739,7 +740,7 @@ struct SectionWriter {
   void place(Worker& w,size_t count) {
     auto v=operands(w,true);
     auto bytes=tiles::ceil_div(width*count,8);
-    v.threads=length;
+    v.threads=words*32;
     v.output(w,3,destination,bytes);
     v.map(w,{tiles::Kernel::Pack,length,bytes+words*sizeof(Word)+count*(octets?1:8),count*4},
           {n,0,0,1,grain*64},[this](Worker&,size_t j){pack(j);},[](Worker&){});
