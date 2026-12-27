@@ -348,10 +348,20 @@ static inline bool land_unmark(std::span<const U8> s, std::vector<U8>& out) {
   return ok;
 }
 
+// A score is a signed integer in a book-wide unit. Counts dominate
+// scores. Both additions are exact over a size_t-addressable byte span.
 struct TropicalCost {
+  __int128 score;
   U64 count;
-  double score;
-  static constexpr TropicalCost one() noexcept { return {0, 0.0}; }
+  static constexpr TropicalCost zero() {return {0,UINT64_MAX};}
+  static constexpr TropicalCost one() {return {0,0};}
+  bool wins(TropicalCost other) const {
+    return count<other.count || (count==other.count && score>other.score);
+  }
+  TropicalCost times(TropicalCost rhs) const {
+    if(count==UINT64_MAX || rhs.count==UINT64_MAX) return zero();
+    return {score+rhs.score,count+rhs.count};
+  }
 };
 
 // CCV1 dictionary methods:
@@ -366,7 +376,7 @@ struct Vocab {
   U32              max_len   = 1;
   std::vector<U8>  pool;
   std::vector<U32> off;
-  std::vector<double> scores;
+  std::vector<I64> scores;
   std::vector<U8>  numeric; // 1 iff all bytes in piece are ASCII digits '0'..'9'
 
   // A word is traversed in the direction of the semiring recurrence.
@@ -403,7 +413,9 @@ struct Vocab {
 
     std::vector<U8>  new_pool;
     std::vector<U32> new_off(n + 1, 0);
-    std::vector<double> new_scores(n);
+    std::vector<U64> saved(n);
+    std::vector<I64> new_scores(n);
+    U32 scale=1;
     std::vector<U8>  new_numeric(n, 0);
     U32 new_max_len = 1;
 
@@ -411,16 +423,16 @@ struct Vocab {
     for (U32 i = 0; i < n; ++i) {
       if (pos + 12 > raw.size()) return false;
       const U32 len = load_le32(raw.data() + pos);
-      double sc = 0;
-      std::memcpy(&sc, raw.data() + pos + 4, 8);
-      pos += 12;
-      if (pos + len > raw.size() || len == 0 || len > kMaxPieceLen || !std::isfinite(sc)) return false;
+      const U64 bits=load_le64(raw.data()+pos+4);
+      const U32 exponent=U32((bits>>52)&2047);
+      pos+=12;
+      if(pos+len>raw.size() || !len || len>kMaxPieceLen || exponent==2047) return false;
+      saved[i]=bits;scale=std::max(scale,exponent);
       // Strictly validate byte atoms 0..255!
       if (i < 256 && (len != 1 || raw[pos] != U8(i))) return false;
       if (i >= 256 && len == 1) return false;
       new_off[i] = U32(new_pool.size());
       new_pool.insert(new_pool.end(), raw.data() + pos, raw.data() + pos + len);
-      new_scores[i] = sc;
       bool all_digits = true;
       for (U32 k = 0; k < len; ++k) {
         if (raw[pos + k] < '0' || raw[pos + k] > '9') { all_digits = false; break; }
@@ -432,6 +444,17 @@ struct Vocab {
     new_off[n] = U32(new_pool.size());
     if (pos != raw.size()) return false;
 
+    // CCV1 stores IEEE binary64 bits. Extract sign, exponent and significand
+    // once. The largest magnitude needs at most 62 bits, so adding any
+    // addressable number of these integer weights fits a signed 128-bit sum.
+    for(U32 i=0;i<n;++i) {
+      const U64 bits=saved[i];
+      const U32 e=U32((bits>>52)&2047);
+      const U32 shift=scale-std::max<U32>(1,e);
+      const U64 mantissa=(bits&((U64(1)<<52)-1))|(U64(e!=0)<<52);
+      const I64 weight=shift>=64?0:I64((mantissa<<9)>>shift);
+      new_scores[i]=(bits>>63)?-weight:weight;
+    }
     std::vector<U32> starts(65536);
     std::vector<Edge> nodes(1);
     for (U32 id=256;id<n;++id) {
@@ -467,85 +490,267 @@ struct Vocab {
     return true;
   }
 
-  // A physical tile may end at any byte. The recurrence retains its
-  // window across that edge. Only a true disclosure interval starts a
-  // fresh window. Rounding of the right-to-left score is unchanged.
   static constexpr size_t W=std::bit_ceil(kMaxPieceLen+1);
+  static constexpr size_t grain=8192;
+  struct Piece {
+    std::span<const U8> input;
+    size_t role=0,offset=0,dst=0,count=0,first=0,last=0;
+  };
+  struct Cut {size_t piece,lo,hi;U32 ports;};
+  struct Jump {U64 count;U32 exit;};
+  struct Node {
+    U32 rows,cols;
+    TropicalCost *matrix,*suffix;
+    Jump *jump,entry;
+    TropicalCost scalar;
+    Jump single;
+    void init(U32 r,U32 c,tile::Arena& arena) {
+      rows=r;cols=c;
+      matrix=r*c==1?&scalar:arena.emit<TropicalCost>((r*c-1)*sizeof(TropicalCost));
+      suffix=c==1?nullptr:arena.emit<TropicalCost>((c-1)*sizeof(TropicalCost));
+      jump=r==1?&single:arena.emit<Jump>((r-1)*sizeof(Jump));
+    }
+    TropicalCost& at(U32 i,U32 j) const {return matrix[i*cols+j];}
+    TropicalCost right(U32 j) const {return suffix?suffix[j]:TropicalCost::one();}
+    // Adjacent transfers. A singleton shared port makes the suffix
+    // common to every entry, so that constant can be factored out.
+    void combine(const Node& a,const Node& b,tile::Arena& arena) {
+      init(a.rows,b.cols,arena);
+      for(U32 i=0;i<rows;++i) for(U32 k=0;k<cols;++k) {
+        auto best=TropicalCost::zero();
+        for(U32 j=0;j<a.cols;++j) {
+          const auto v=a.at(i,j).times(b.at(j,k));
+          if(v.wins(best)) best=v;
+        }
+        at(i,k)=best;
+      }
+    }
+    void distribute(Node& a,Node& b) const {
+      if (b.suffix) std::copy_n(suffix,b.cols,b.suffix);
+      if (!a.suffix) return;
+      for(U32 j=0;j<a.cols;++j) {
+        auto best=TropicalCost::zero();
+        for(U32 k=0;k<b.cols;++k) {
+          const auto v=b.at(j,k).times(right(k));
+          if(v.wins(best)) best=v;
+        }
+        a.suffix[j]=best;
+      }
+    }
+    static Jump follow(Jump a,const Node& b) {
+      const auto x=b.jump[a.exit];
+      return {a.count+x.count,x.exit};
+    }
+    void join(const Node& a,const Node& b) {
+      for(U32 i=0;i<rows;++i) jump[i]=follow(a.jump[i],b);
+    }
+    void enter(Node& a,Node& b) const {
+      a.entry=entry;b.entry=follow(entry,a);
+    }
+  };
+  struct State {
+    TropicalCost cost;
+    U32 exit;
+  };
+  struct Lane {
+    tile::Arena memory;
+    tile::Buffer<State> ring;
+    explicit Lane(tile::Table& table):memory(table),ring(table) {}
+  };
   struct Scratch {
-    std::array<TropicalCost,W> window;
     tile::Owner owner;
     tile::Buffer<U16> choice;
+    tile::Buffer<Cut> cuts;
+    tile::Buffer<Node> tree;
+    tile::Buffer<Piece> pieces;
+    std::vector<Lane> lanes;
     std::vector<U8> marked;
-    explicit Scratch(tile::Owner t=tile::local()):owner(std::move(t)),choice(*owner) {}
+    explicit Scratch(tile::Owner t=tile::local()):owner(std::move(t)),choice(*owner),
+        cuts(*owner),tree(*owner),pieces(*owner) {}
   };
-
+  // In the longest-last convention the same transducer sees a reversed
+  // view. Neither the input nor the resulting ID vector is reversed in memory.
   template<bool Last>
-  size_t fold(std::span<const U8> s,Scratch& work,U16* choice) const {
-    const size_t n=s.size();
-    auto& dp=work.window;
-    dp[0]=TropicalCost::one();
-    auto best=dp[0];
+  static U8 symbol(std::span<const U8> x,size_t i) {return x[Last?x.size()-i-1:i];}
+  template<bool Last,class Visit>
+  inline void matches(std::span<const U8> x,size_t i,Visit visit) const {
+    if (i+1>=x.size()) return;
+    auto j=pairs[pair_key(symbol<Last>(x,i),symbol<Last>(x,i+1))];
+    for (U32 k=2;j;++k) {
+      const auto& a=arcs[j];
+      if(a.id) visit(k,a.id);
+      if(!a.child || k==x.size()-i) break;
+      j=extend(j,symbol<Last>(x,i+k));
+    }
+  }
+  template<bool Last>
+  Cut boundary(const Piece& piece,size_t index,size_t pos) const {
+    const auto x=piece.input;
+    if (!pos || !method || size<=256) return {index,pos,0,1};
+    // Move a physical cut to a nearby singleton port when available.
+    // Otherwise retain every reachable overshoot (atom chains add 0).
+    const auto stop=std::min(pos+64,x.size());
+    Cut best{index,pos,0,max_len+1};
+    for (size_t b=pos;b<stop;++b) {
+      U32 width=1;
+      for(size_t i=b+1-max_len;i<b;++i)
+        matches<Last>(x,i,[&](U32 k,U16) {
+          if(i+k>b) width=std::max<U32>(width,U32(i+k-b+1));
+        });
+      if(width<best.ports) best={index,b,0,width};
+      if(width==1) break;
+    }
+    return best;
+  }
+  template<bool Last>
+  void fold(const Piece& p,const Cut& cut,Node& node,State* dp,
+            U16* choice,U32 column=0) const {
+    const auto x=p.input;
+    const size_t begin=cut.lo,end=cut.hi;
+    const bool resolve=choice!=nullptr;
+    for(U32 j=0;j<node.cols;++j)
+      dp[(end+j)&(W-1)]={resolve ? node.right(j) :
+           (column==j ? TropicalCost::one() : TropicalCost::zero()),j};
     const bool digits=method==3 || method==4;
-    for (size_t k=1;k<=n;++k) {
-      const auto i=Last?k-1:n-k;
-      const auto b=s[i];
-      ++best.count;
-      if constexpr(!Last) best.score+=scores[b];
-      U16 id=b;
-      if (k>=2) {
-        auto j=pairs[pair_key(b,s[Last?i-1:i+1])];
-        for (size_t length=2;j;++length) {
-          const auto& arc=arcs[j];
-          if (const auto candidate=arc.id) {
-            auto cost=dp[(k-length)&(W-1)];
-            ++cost.count;
-            bool win=cost.count<=best.count;
-            if constexpr(!Last) {
-              cost.score+=scores[candidate];
-              if (win && cost.count==best.count &&
-                  (cost.score<best.score || (digits && cost.score==best.score && numeric[candidate]))) win=false;
-            }
-            if (win) {best=cost;id=candidate;}
-          }
-          if (!arc.child || length==k) break;
-          j=extend(j,s[Last?i-length:i+length]);
+    auto best=dp[end&(W-1)];
+    for(size_t i=end;i-->begin;) {
+      U16 id=symbol<Last>(x,i);
+      if (best.cost.count!=UINT64_MAX) {
+        ++best.cost.count;
+        if constexpr(!Last) best.cost.score+=scores[id];
+      }
+      matches<Last>(x,i,[&](U32 length,U16 w){
+        auto v=dp[(i+length)&(W-1)];
+        if(v.cost.count>=best.cost.count) return;
+        ++v.cost.count;
+        if constexpr(!Last) {
+          v.cost.score+=scores[w];
+          if (v.cost.count==best.cost.count && (v.cost.score<best.cost.score ||
+              (digits && v.cost.score==best.cost.score && numeric[w]))) return;
+        }
+        best=v;id=w;
+      });
+      dp[i&(W-1)]=best;
+      if(resolve) choice[i]=id;
+    }
+    for(U32 r=0;r<node.rows;++r) {
+      const auto v=dp[(begin+r)&(W-1)];
+      if(!resolve || node.cols==1) node.at(r,column)=v.cost;
+      if(resolve) node.jump[r]={v.cost.count-node.right(v.exit).count,v.exit};
+    }
+  }
+
+  // One solver for standalone strings, fitted samples, on-wire roles and
+  // the incremental reader. Cuts share at most L-1 input bytes by view.
+  template<bool Last>
+  void solve(std::span<Piece> pieces,Scratch& w,std::vector<U16>& ids) const {
+    size_t bytes=0;
+    auto& cuts=w.cuts;
+    cuts.clear();
+    for(size_t k=0;k<pieces.size();++k) {
+      auto& p=pieces[k];
+      p.offset=bytes;bytes+=p.input.size();
+      p.first=cuts.size();
+      for(size_t i=0;i<p.input.size();i+=grain) cuts.push_back({k,i,0,1});
+      p.last=cuts.size();
+    }
+    if(!bytes) return;
+    const auto n=cuts.size(),width=std::bit_ceil(n),lanes=std::min(tile::concurrency(),n);
+    auto nodes=w.tree.resize(width*2);
+    auto* path=w.choice.resize(bytes).data();
+    while(w.lanes.size()<lanes) w.lanes.emplace_back(*w.owner);
+    for(size_t i=0;i<lanes;++i) {
+      w.lanes[i].memory.reset();
+      w.lanes[i].ring.resize(W);
+    }
+    tile::map(n,lanes,[&](size_t,size_t i) {
+      const auto k=cuts[i].piece;
+      cuts[i]=boundary<Last>(pieces[k],k,cuts[i].lo);
+    });
+    tile::map(width,lanes,[&](size_t lane,size_t i) {
+      auto& dst=nodes[width+i];
+      auto& worker=w.lanes[lane];
+      if (i>=n) {
+        dst.init(1,1,worker.memory);dst.scalar=TropicalCost::one();dst.single={0,0};return;
+      }
+      auto& cut=cuts[i];
+      const auto& p=pieces[cut.piece];
+      const bool sealed=i+1==p.last;
+      cut.hi=sealed?p.input.size():cuts[i+1].lo;
+      const auto cols=sealed?1:cuts[i+1].ports;
+      dst.init(cut.ports,cols,worker.memory);
+      auto* chosen=path+p.offset;
+      if(!method || size<=256 || p.input.size()==1) {
+        for(size_t j=cut.lo;j<cut.hi;++j) chosen[j]=symbol<Last>(p.input,j);
+        dst.scalar={0,cut.hi-cut.lo};dst.single={cut.hi-cut.lo,0};
+        return;
+      }
+      for(U32 j=0;j<cols;++j)
+        fold<Last>(p,cut,dst,worker.ring.data(),cols==1?chosen:nullptr,j);
+    });
+    auto ascend=[&](auto f) {
+      for(auto count=width/2;count;count/=2)
+        tile::map(count,lanes,[&](size_t lane,size_t j) {
+          const size_t i=count+j;
+          f(nodes[i],nodes[2*i],nodes[2*i+1],w.lanes[lane].memory);
+        });
+    };
+    auto descend=[&](auto f) {
+      for(size_t count=1;count<width;count*=2)
+        tile::map(count,lanes,[&](size_t,size_t j) {
+          const size_t i=count+j;
+          f(nodes[i],nodes[2*i],nodes[2*i+1]);
+        });
+    };
+    ascend([](Node& p,Node& a,Node& b,tile::Arena& t){p.combine(a,b,t);});
+    descend([](Node& p,Node& a,Node& b){p.distribute(a,b);});
+    tile::map(n,lanes,[&](size_t lane,size_t i) {
+      const auto& cut=cuts[i];
+      auto& dst=nodes[width+i];
+      if(dst.cols==1) return;
+      const auto& p=pieces[cut.piece];
+      fold<Last>(p,cut,dst,w.lanes[lane].ring.data(),path+p.offset);
+    });
+    ascend([](Node& p,Node& a,Node& b,tile::Arena&){p.join(a,b);});
+    nodes[1].entry={0,0};
+    descend([](Node& p,Node& a,Node& b){p.enter(a,b);});
+    const size_t base=ids.size(),total=nodes[1].jump[0].count;
+    ids.resize(base+total);
+    for(auto& p:pieces) {
+      p.dst=base+nodes[width+p.first].entry.count;
+      p.count=base+(p.last==n?total:nodes[width+p.last].entry.count)-p.dst;
+    }
+    tile::map(n,lanes,[&](size_t,size_t i) {
+      const auto& c=cuts[i];
+      const auto& p=pieces[c.piece];
+      const auto& leaf=nodes[width+i];
+      const auto s=leaf.entry;
+      const auto nids=leaf.jump[s.exit].count;
+      const auto* choice=path+p.offset;
+      size_t at=c.lo+s.exit;
+      const auto out=Last?p.dst+p.count-(base+s.count-p.dst):base+s.count;
+      if constexpr(!Last) {
+        if(nids==c.hi-at) {
+          std::copy_n(choice+at,nids,ids.data()+out);
+          return;
         }
       }
-      dp[k&(W-1)]=best;
-      choice[i]=id;
-    }
-    return best.count;
-  }
-  size_t plan(std::span<const U8> s,Scratch& work,U16* choice) const {
-    if (!method || size<=256 || s.size()<=1) {
-      std::copy(s.begin(),s.end(),choice);
-      return s.size();
-    }
-    return method==1 ? fold<true>(s,work,choice) : fold<false>(s,work,choice);
-  }
-  void trace(std::span<const U16> choice,std::span<U16> ids) const {
-    if (ids.size()==choice.size()) {
-      std::copy(choice.begin(),choice.end(),ids.begin());
-    } else if (method==1) {
-      size_t i=choice.size();
-      for (size_t j=ids.size();j;) {
-        const auto id=ids[--j]=choice[i-1];
-        i-=off[id+1]-off[id];
+      for(size_t j=0;j<nids;++j) {
+        const U16 id=choice[at];
+        ids[Last?out-1-j:out+j]=id;
+        at+=off[id+1]-off[id];
       }
-    } else {
-      size_t i=0;
-      for(auto& v:ids) {
-        const U16 id=v=choice[i];
-        i+=off[id+1]-off[id];
-      }
-    }
+    });
+  }
+
+  void spell(std::span<Piece> pieces,Scratch& work,std::vector<U16>& ids) const {
+    if(method==1) solve<true>(pieces,work,ids);
+    else solve<false>(pieces,work,ids);
   }
   void append(std::span<const U8> s,Scratch& work,std::vector<U16>& ids) const {
     if (s.empty()) return;
-    const auto begin=ids.size();
-    auto choice=work.choice.resize(s.size());
-    ids.resize(begin+plan(s,work,choice.data()));
-    trace(choice,std::span(ids).subspan(begin));
+    Piece x{s};
+    spell({&x,1},work,ids);
   }
 
   std::vector<U16> tile(std::span<const U8> s) const {
@@ -639,13 +844,8 @@ static inline void append_spelling(const Forest& f, const Span& s, const Vocab& 
 // marked content needs storage beyond a view into the input forest.
 template<class Report>
 static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& vocab,Report report) {
-  struct Piece {std::span<const U8> input; size_t role,offset,count,dst;};
-  struct Batch {size_t begin,end;};
   auto owner=tile::local();
-  tile::Buffer<Piece> pieces(*owner);
-  tile::Buffer<Batch> batches(*owner);
   tile::Arena text(*owner);
-  size_t bytes=0;
   Vocab::Scratch marking(owner);
   for(size_t i=0;i<f.spans.size();++i) {
     const U8* copy=nullptr;
@@ -658,49 +858,18 @@ static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& vocab,Rep
         }
         s={copy+(s.data()-marking.marked.data()),s.size()};
       }
-      pieces.push_back({s,i,bytes,0,0});
-      bytes+=s.size();
+      marking.pieces.push_back({s,i});
     });
   }
-  // Grain only schedules work. A single spelling interval can exceed
-  // it by any amount, preserving the semiring and its tie order.
-  constexpr size_t grain=16384;
-  for(size_t i=0;i<pieces.size();) {
-    size_t j=i+1;
-    while (j<pieces.size() && pieces[j].offset-pieces[i].offset<grain &&
-           pieces[j].input.size()<grain) ++j;
-    batches.push_back({i,j});
-    i=j;
-  }
-  const auto lanes=std::min(tile::concurrency(),batches.size());
-  tile::Buffer<U16> path(*owner);
-  path.resize(bytes);
-  std::vector<Vocab::Scratch> workers;
-  workers.reserve(lanes);
-  for (size_t i=0;i<lanes;++i) workers.emplace_back(owner);
-  tile::map(batches.size(),lanes,[&](size_t lane,size_t j){
-    for(size_t i=batches[j].begin;i<batches[j].end;++i) {
-      auto& p=pieces[i];
-      p.count=vocab.plan(p.input,workers[lane],path.data()+p.offset);
-    }
-  });
-  size_t count=0,at=0;
+  std::vector<U16> ids;
+  auto& pieces=marking.pieces;
+  vocab.spell(pieces,marking,ids);
+  size_t at=0,count=0;
   for(size_t i=0;i<f.spans.size();++i) {
     const auto prev=count;
-    while(at<pieces.size() && pieces[at].role==i) {
-      auto& p=pieces[at++];
-      p.dst=count;
-      count+=p.count;
-    }
+    while(at<pieces.size() && pieces[at].role==i) count+=pieces[at++].count;
     report(f.spans[i],prev,count);
   }
-  std::vector<U16> ids(count);
-  tile::map(batches.size(),lanes,[&](size_t,size_t j){
-    for(size_t i=batches[j].begin;i<batches[j].end;++i) {
-      const auto& p=pieces[i];
-      vocab.trace({path.data()+p.offset,p.input.size()},{ids.data()+p.dst,p.count});
-    }
-  });
   return ids;
 }
 static inline std::vector<U16> encode_ids(const Forest& f, const Vocab& vocab) {

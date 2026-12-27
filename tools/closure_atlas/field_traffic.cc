@@ -95,7 +95,7 @@ struct Meter {
         add(g,"ids",ids.size());add(g,"pair_queries",pairs);
         add(g,"distinct_aligned_pair_lines",live.count());add(g,"pair_bytes",4*v.pairs.size());
         add(g,"edge_bytes",sizeof(Vocab::Edge)*v.arcs.size());
-        add(g,"pool_bytes",v.pool.size());add(g,"window_bytes",sizeof(scratch.window));
+        add(g,"pool_bytes",v.pool.size());add(g,"window_bytes",sizeof(Vocab::State)*Vocab::W);
         add(g,"vocabulary",v.size);add(g,"maxlen",v.max_len);
     }
     void run(const Vocab& v) const {
