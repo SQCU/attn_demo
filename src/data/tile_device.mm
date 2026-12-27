@@ -24,6 +24,13 @@ void require(bool ok,NSString* where,NSError* error=nil) {
 struct Allocation {
     id<MTLBuffer> memory;
     id<MTLResidencySet> resident;
+    bool requested=false;
+    void retain_pages() {
+        if(requested) return;
+        [resident requestResidency];
+        requested=true;
+    }
+    ~Allocation(){if(requested) [resident endResidency];}
     void attach(id<MTLDevice> d,id<MTLBuffer> m) {
         require(m!=nil,@"shared tile storage");
         memory=m;
@@ -296,6 +303,7 @@ struct Transform:Endpoint {
         auto& source=ring.slot_for(1);
         auto& dest=result.slots.front();
         x.attach(d,source.mtl_buf);y.attach(d,dest.mtl_buf);
+        x.retain_pages();y.retain_pages();
         input=@[source.ane_obj];output=@[dest.ane_obj];index=@[@0];
         produced=message(ring.produced_ev,"IOSurfaceSharedEvent");
         consumed=message(ring.consumed_ev,"IOSurfaceSharedEvent");
@@ -473,7 +481,7 @@ struct Machine {
 static Machine& machine(){static Machine instance;return instance;}
 Devices& devices(){return machine().product;}
 void resident(Pages& pages) {
-    @autoreleasepool {mapping(machine().archive.device,pages);}
+    @autoreleasepool {mapping(machine().archive.device,pages).retain_pages();}
 }
 const void* bind(Worker& w,mesh_tile x,const void* src) {
     if(x.slab_idx==local_slab) return nullptr;
@@ -497,6 +505,7 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
         b->pool=align(b->off+off.size_bytes(),16);
         b->entries=off.size()-1;
         b->attach(d,[d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
+        b->retain_pages();
         auto* p=static_cast<Byte*>(b->memory.contents);
         std::memcpy(p,pairs.data(),pairs.size_bytes());
         std::memcpy(p+b->arcs,arcs.data(),arcs.size_bytes());

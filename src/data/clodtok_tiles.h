@@ -761,7 +761,7 @@ struct Sequence {
         return std::max<Size>(group,1);
     }
     static Size resident_bytes() {
-        static const Size bytes=tiles::option("CCCTOK_AIR_MIN_BYTES",tiles::hardware().l1);
+        static const Size bytes=tiles::option("CCCTOK_AIR_MIN_BYTES",tiles::hardware().l1/2);
         return bytes;
     }
     static bool external(const Vocab* v,Size n,Size element) {
