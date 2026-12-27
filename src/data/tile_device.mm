@@ -284,11 +284,11 @@ struct Transform:Endpoint {
     void submit() {program->post(slot);}
     bool enqueue() {
         auto& lane=program->model;
-        auto wk=message(wait_cls,"waitEventWithValue:sharedEvent:",seq,produced);
-        auto sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
+        id wk=message(wait_cls,"waitEventWithValue:sharedEvent:",seq,produced);
+        id sk=message(signal_cls,"signalEventWithValue:symbolIndex:eventType:sharedEvent:",
                         seq,uint32_t(0),int64_t(0),consumed);
-        auto events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[wk]);
-        auto req=message(request_cls,
+        id events=message(bundle_cls,"sharedEventsWithSignalEvents:waitEvents:",@[sk],@[wk]);
+        id req=message(request_cls,
              "requestWithInputs:inputIndices:outputs:outputIndices:weightsBuffer:perfStats:procedureIndex:sharedEvents:",
              input,index,output,index,nil,nil,@0,events);
         message<void>(req,"setCompletionHandler:",^(BOOL ok,NSError* error){

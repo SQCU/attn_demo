@@ -128,7 +128,7 @@ void ridge(const Vocab& v,const char* path,U32 rounds) {
     });
     auto x=tiles::borrow(page,data,n,4,2,tiles::TILE_I16);
     auto* requests=first.output.array<Periodic>(ports);
-    Geometry g{};
+    program::Geometry g{};
     for(Size i=0;i<ports;++i) {
         auto* dest=first.output.array<U64>(4*n);
         requests[i].x=x;
