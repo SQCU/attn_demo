@@ -82,6 +82,7 @@ struct Paint {
 
 struct Slice {
     Size readers;
+    U32 remaining;
     Arena pages;
     // Lookup is private to a single descriptor and expires with its
     // expansion. Only the linked occupied claims cross that boundary.
@@ -159,6 +160,9 @@ struct Source {
             if(f->x<f->right && f->y<f->bottom) {
                 f->start=f->y/side;f->stop=U32(ceil_div(f->bottom,side));
                 f->slices=zeros<Slice>(a,f->stop-f->start);
+                for(U32 j=f->start;j<f->stop;++j)
+                    f->slices[j-f->start].remaining=
+                        std::min(f->bottom,(j+1)*side)-std::max(f->y,j*side);
             }
             f->colors=d[8]&128?r.table(a,d[8]):global;
             f->interlaced=(d[8]&64)!=0;
@@ -226,6 +230,19 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         builder.publish(*p,slices[j-start].pages);
         builder.width=builder.count=0;
     };
+    // The slice's last intersecting scanline closes its only producer.
+    // Interlace changes the visit order but every row occurs once.
+    auto close_row=[&](U32 line) {
+        const auto j=line/side;
+        if(j<start || j>=stop || line>=bottom) return;
+        auto& band=slices[j-start];
+        if(--band.remaining) return;
+        if(builder.count && builder.line/side==j) flush();
+        const auto first=x/side;
+        const auto end=ceil_div(right,side);
+        for(U32 i=first;i<end;++i)
+            submit(w,i,j,band.lookup?band.lookup[i-first]:nullptr);
+    };
     while(remaining) {
         auto symbol=codes.next(bits);
         if(symbol==clear) {
@@ -242,11 +259,15 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
             if(used>=(1u<<bits) && bits<12) ++bits;
         }
         prev=symbol;
-        U32 n=0;
-        for(auto j=symbol;j!=no_phrase;j=dict[j].parent)
-            stack[n++]=U32(dict[j].count)|(U32(dict[j].last)<<16);
-        while(n && remaining) {
-            const auto q=stack[--n];
+        U32 n=0,q;
+        for(auto j=symbol;;) {
+            auto edge=dict[j];
+            q=U32(edge.count)|(U32(edge.last)<<16);
+            if(edge.parent==no_phrase) break;
+            stack[n++]=q;
+            j=edge.parent;
+        }
+        for(;;) {
             const U32 colour=q>>16;
             U32 left=U16(q);
             while(left && remaining) {
@@ -267,6 +288,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                 }
                 left-=span;col+=span;
                 if(col==width) {
+                    close_row(y+row);
                     col=0;--remaining;
                     if(!interlaced) ++row;
                     else {
@@ -275,16 +297,9 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
                     }
                 }
             }
+            if(!n || !remaining) break;
+            q=stack[--n];
         }
-    }
-    flush();
-    // One publication per intersecting square. Empty claims contribute
-    // only a prerequisite count. A later interval can never read the
-    // descriptor lookup, so it stays in the frame's local scratch.
-    for(U32 j=start;j<stop;++j) {
-        auto** lookup=slices[j-start].lookup;
-        for(U32 i=x/side;i<ceil_div(right,side);++i)
-            submit(w,i,j,lookup?lookup[i-x/side]:nullptr);
     }
     w.temporary.restore(scratch);
 }
