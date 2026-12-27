@@ -273,8 +273,8 @@ inline void Stream::drain() {
 
 struct Devices {
     mutable Router pool;
-    Streams air,ane;
-    Size spatial=0;
+    Streams air,ane,widths;
+    Size spatial=0,width_ids=0;
     // Input producers do not depend on the tensor result. A single
     // partially occupied plane is shared across all ready documents.
     // An exchange transfers ownership of the entire list. Its pages are
@@ -394,6 +394,7 @@ struct Devices {
     void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
         auto* item=packet(w,x,y,op,done);
         if(op.kind==Kernel::Basis) {item->op.engine=Engine::Ane;ane.plane[op.origin].resident(*item);}
+        else if(op.engine==Engine::Ane) widths.submit(*item);
         else air.submit(*item);
     }
     // A contraction has one signature over views. Only its lowerings see

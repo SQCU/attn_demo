@@ -53,15 +53,15 @@ struct Router {
         init(Engine::Ane,surfaces,50800,146,15810);
     }
 
-    // ANE consumes the static integral lift. Its gather and its exact
-    // rounding/pack are part of the same route. A partial plane can instead
-    // use the direct product at the very same coordinates.
+    // Tensor routes include the rank gather and exact integer epilogue.
+    // A projection's capacity is expressed in sites or dictionary IDs.
     static bool implements(Engine e,const Demand& op) {
         if(op.kind==Kernel::Periodic) return e==Engine::Air;
         if(op.kind==Kernel::Basis) return e==Engine::Ane;
         if(e==Engine::Vector) return true;
         if(!op.shared) return false;
-        return e==Engine::Air || op.kind==Kernel::Lift;
+        return e==Engine::Air || (op.plane && op.lanes<=op.plane &&
+            (op.kind==Kernel::Lift || op.kind==Kernel::Measure));
     }
     // Only hardware start/end or a dispatch owner's active computation
     // supplies a service sample. Elapsed time includes ready list delay
@@ -121,9 +121,10 @@ struct Router {
             const Tick parallel=e==Engine::Vector?std::clamp<Tick>(op.parallelism,1,p.slots):1;
             const bool plane=e==Engine::Ane && op.plane;
             const bool whole=plane && op.lanes+op.alignment>op.plane;
+            const Tick columns=op.kind==Kernel::Measure?op.plane/256:2*op.plane;
             const Tick rate=p.service[unsigned(op.kind)].estimate(op.lanes).load(relaxed);
-            const Tick bytes=plane?128*op.plane:op.bytes;
-            const Tick ops=plane?1024*op.plane:op.ops;
+            const Tick bytes=plane?64*columns:op.bytes;
+            const Tick ops=plane?512*columns:op.ops;
             const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
             const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
             const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
@@ -134,9 +135,9 @@ struct Router {
             // eligible resource, using the original job exactly once.
             // A tensor sample needs the real contracted plane shape.
             auto& record=p.service[unsigned(op.kind)];
-            const bool sample=available && !rate && (!plane || whole) &&
+            const bool sample=available && !rate && (!plane || whole || (op.kind==Kernel::Measure && op.lanes*2>=op.plane)) &&
                               !(record.admitted.load(relaxed)&bin);
-            const unsigned rank=sample?2:whole && available?1:0;
+            const unsigned rank=sample?2:whole && available && op.kind==Kernel::Lift?1:0;
             if(rank==priority?ns>=finish:rank<priority) continue;
             priority=rank;
             finish=ns;

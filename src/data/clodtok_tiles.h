@@ -821,7 +821,8 @@ struct Sequence {
         auto width=op==Kind::Match?Size(3):op==Kind::Select?Size(4):Size(8);
         auto work=op==Kind::Match?Size(32):op==Kind::Select?Size(20):
                   op==Kind::Measure?Size(8):Size(12);
-        return {op,n,width*n,work*n,g.table!=nullptr,std::min(groups,w.team->size())};
+        const Size plane=op==Kind::Measure?tiles::devices().width_ids:0;
+        return {op,n,width*n,work*n,g.table!=nullptr,std::min(groups,w.team->size()),plane,1024};
     }
     static void bind(Worker& w,tiles::BitGrid& g,Kind op) {
         using namespace tiles;
@@ -850,10 +851,12 @@ struct Sequence {
         g.views->destination=tiles::bind(w,y,g.dst);
     }
     template<class Done>
-    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done,tiles::mesh_tile result={}) {
+    static void apply(Worker& w,tiles::BitGrid& g,Kind op,Range r,Done done,tiles::mesh_tile result={},
+                      tiles::Engine runner=tiles::Engine::Air) {
         using namespace tiles;
-        devices().apply(w,g.views->x,op==Kind::Match?result:g.views->y,
-            {op,&g,r.lo,r.hi-r.lo},
+        Operation task{op,&g,r.lo,r.hi-r.lo};
+        task.engine=runner;
+        devices().apply(w,g.views->x,op==Kind::Match?result:g.views->y,task,
             [&g,done](Worker& q,const Operation& o) {
                 auto& time=o.kind==Kind::Match || o.kind==Kind::Measure?g.map_ns:g.store_ns;
                 std::atomic_ref<uint64_t>(time).fetch_add(o.ns,std::memory_order_relaxed);
@@ -868,9 +871,9 @@ struct Sequence {
                       Local local,Remote remote,Done done) {
         const auto length=bytes.hi-bytes.lo;
         tiles::devices().pool.map(w,demand(w,g,op,groups,length),local,
-            [&g,op,length,remote](Worker& lane,tiles::Engine,auto publish) {
+            [&g,op,length,remote](Worker& lane,tiles::Engine engine,auto publish) {
                 if(length==g.size) bind(lane,g,op);
-                remote(lane,publish);
+                remote(lane,engine,publish);
             },done);
     }
     template<class Local,class Done>
@@ -883,7 +886,7 @@ struct Sequence {
                 Range ids{block*r.lo,std::min(g.size,block*r.hi)};
                 route(q,g,op,ids,r.hi-r.lo,
                     [r,local](Worker& lane,auto ready){local(lane,r,ready);},
-                    [&g,op,ids](Worker& lane,auto ready){apply(lane,g,op,ids,ready);},
+                    [&g,op,ids](Worker& lane,tiles::Engine engine,auto ready){apply(lane,g,op,ids,ready,{},engine);},
                     [send,r](Worker& lane){send(lane,r.hi-r.lo);});
             },[](Worker&,Size a,Size b){return a+b;},
             To<Size>::bind(w,[done](Worker& q,Size){done(q);}));
@@ -1114,7 +1117,7 @@ template<bool R> struct Partition {
             Sequence::route(q,g,kind,bytes,r.hi-r.lo,
                 [r,reduce](Worker& lane,auto publish) {
                     reduce(lane,r,To<Node*>::bind(lane,publish));
-                },[&g,bytes,reduce,r](Worker& lane,auto publish) {
+                },[&g,bytes,reduce,r](Worker& lane,tiles::Engine,auto publish) {
                     auto& arena=*lane.output.make<Arena>();
                     arena.enter(lane.output);
                     auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
@@ -1182,7 +1185,7 @@ template<bool R> struct Partition {
                                 op.emit(r,{x->start,x->stop},dst);
                                 emit(r,n);
                             },To<Size>::bind(lane,publish));
-                    },[=,&grid](Worker& lane,auto publish) {
+                    },[=,&grid](Worker& lane,tiles::Engine,auto publish) {
                         tiles::descend(lane,p,pos,divide,
                             [select](Worker& r,const Node* x,Position a,To<Size> emit) {
                                 emit(r,select(r,x,a));

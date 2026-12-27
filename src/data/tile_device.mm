@@ -67,7 +67,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,wide,gather,spatial,isolated,periodic;
+    Pipeline dict[4],rank,width_in,width_out,product,wide,gather,spatial,isolated,periodic;
     Pipeline maps[Router::kinds],ordinal;
     void open() {
         device=MTLCreateSystemDefaultDevice();
@@ -88,6 +88,8 @@ struct Archive {
         dict[2]=pipeline(@"dictionary_measure");
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
+        width_in=pipeline(@"width_gather");
+        width_out=pipeline(@"width_scatter");
         maps[unsigned(Kernel::Presence)]=pipeline(@"field_presence");
         maps[unsigned(Kernel::Pack)]=pipeline(@"field_pack");
         maps[unsigned(Kernel::Unpack)]=pipeline(@"field_unpack");
@@ -241,11 +243,14 @@ struct Endpoint {
         }
         out.end();
     }
-    MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
+    static MTLGPUAddress address(Command& cmd,Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
         if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
         auto& a=*static_cast<const Allocation*>(mapping);
-        [out.command useResidencySet:a.resident];
+        [cmd.command useResidencySet:a.resident];
         return a.translate(remote);
+    }
+    MTLGPUAddress address(Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
+        return address(out,page,x,remote,mapping);
     }
     // The driver snapshots argument bindings at each dispatch. A plane
     // may cover many page sets, with a different base and origin each.
@@ -350,6 +355,7 @@ struct Program {
 struct Transform:Endpoint {
     Program* program;
     unsigned slot;
+    Size pitch;
     st_tile::StTileRing ring;
     st_ane::StAneSurfaceBank result;
     Command in;
@@ -365,7 +371,7 @@ struct Transform:Endpoint {
     Class signal_cls,bundle_cls,request_cls;
     uint64_t seq=0,submitted=0;
     void bind(Archive& a,Stream& stream,Program& p,unsigned i,Size cells) {
-        program=&p;slot=i;p.surface[i]=this;
+        program=&p;slot=i;p.surface[i]=this;pitch=2*cells;
         auto& lane=p.model;
         auto d=a.device;
         auto q=[d newMTL4CommandQueue];
@@ -423,7 +429,9 @@ struct Transform:Endpoint {
         if(!prior) return;
         finished.store(0,std::memory_order_relaxed);
         const auto& op=current->op;
-        pipe->pool->handoff(Engine::Ane,elapsed,op.gather_ns+op.reply_ns+op.scatter_ns);
+        const auto service=op.gather_ns+op.reply_ns+op.scatter_ns;
+        pipe->pool->handoff(Engine::Ane,elapsed,service);
+        if(op.kind==Kernel::Measure) pipe->pool->observe(Engine::Ane,op.kind,op.lanes,service);
         pipe->complete(*current,ok && !(prior&4u),elapsed);
     }
     void landed(bool ok,uint64_t ns) {elapsed=ns;arrive(1,ok);}
@@ -465,17 +473,37 @@ struct Transform:Endpoint {
         if(!ok) answer(seq,false,error);
         arrive(2,ok);
     }
+    void widths(Launch& l,Allocation& slab,Command& cb,Allocation& plane,bool gather) {
+        auto& g=*l.op.dictionary;
+        auto& b=*static_cast<const Book*>(g.table);
+        auto& v=*g.views;
+        const auto length=align(l.op.lanes,1024);
+        [cb.command useResidencySet:plane.resident];
+        if(gather) {
+            [cb.command useResidencySet:b.resident];
+            l.stripe={g.size,pitch,0,0,Slot32(b.entries),0,l.op.origin,0,0,0};
+            auto src=address(cb,slab,l.x,g.source,v.source);
+            auto bad=address(cb,slab,l.y,g.dst,v.destination);
+            cb.encode(library->width_in,{slab.translate(&l.stripe),src,
+                b.memory.gpuAddress+b.off,bad,plane.memory.gpuAddress},length);
+        } else {
+            auto dst=address(cb,slab,v.rank_view,g.offsets,v.ranks);
+            cb.encode(library->width_out,{slab.translate(&l.stripe),plane.memory.gpuAddress,
+                dst,slab.translate(g.counts)},length/32);
+        }
+    }
     void record(Allocation& slab) {
         auto& l=*current;
         in.begin(slab);
-        planes(l,slab,in,&x,true);
+        if(l.op.kind==Kernel::Measure) widths(l,slab,in,x,true);
+        else planes(l,slab,in,&x,true);
         in.end();
         ++seq;
-        pipe->resident_input=strided(surface_slab,0,16,2*l.shape[0],
-                                     4*l.shape[0],2,TILE_F16,read_only);
+        pipe->resident_input=strided(surface_slab,0,16,pitch,2*pitch,2,TILE_F16,read_only);
         prepare_request();
         out.begin(slab);
-        planes(l,slab,out,&y,false);
+        if(l.op.kind==Kernel::Measure) widths(l,slab,out,y,false);
+        else planes(l,slab,out,&y,false);
         out.end();
     }
 };
@@ -502,7 +530,7 @@ void Program::post(unsigned slot) {
 
 // H tensor O is the 16 by 16 linear part of the spatial lift. Each
 // intermediate is a sum of at most eight signed bytes, bounded by 2040.
-void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal) {
+void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal,Kernel kind) {
     // Both endpoints remain consecutive. Splitting the physical plane
     // into aligned rows changes no index and keeps each row within the
     // supported convolution width as the number of sites grows.
@@ -519,11 +547,12 @@ void load_basis(st_ane::StAneStreamLane& lane,Size spatial,Size ordinal) {
        "    tensor<int32, [4]> pd = const()[name=string(\"pd\"), val=tensor<int32, [4]>([0, 0, 0, 0])];\n"
        "    int32 gr = const()[name=string(\"gr\"), val=int32(1)];\n"
        "    tensor<fp16, [16, 16, 1, 1]> w = const()[name=string(\"w\"), val=tensor<fp16, [16, 16, 1, 1]>(BLOBFILE(path=string(\"@model_path/weights/c%zu.bin\"), offset=uint64(64)))];\n"
-       "    tensor<fp16, [1, 16, %zu, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"opponent\")];\n"
+       "    tensor<fp16, [1, 16, %zu, %zu]> y = conv(dilations=st, groups=gr, pad=pd, pad_type=pt, strides=st, weight=w, x=x)[name=string(\"contract\")];\n"
        "  } -> (y);\n}\n",rows,cols,ordinal,rows,cols];
     auto text=[program dataUsingEncoding:NSUTF8StringEncoding];
     _Float16 matrix[256];
-    for(unsigned i=0;i<256;++i) matrix[i]=lift_entry(i/16,i%16);
+    for(unsigned i=0;i<256;++i)
+        matrix[i]=kind==Kernel::Measure?(i/16>=i%16):lift_entry(i/16,i%16);
     Byte blob[128+sizeof(matrix)]{};
     blob[0]=1;blob[4]=2;blob[64]=0xef;blob[65]=0xbe;blob[66]=0xad;blob[67]=0xde;blob[68]=1;
     const uint64_t length=sizeof(matrix);
@@ -554,21 +583,31 @@ struct Machine {
             // A full tile has two 16-channel columns for each occupied site.
             const Size spatial=std::bit_floor(std::max<Size>(16,
                 option("CCCTOK_ANE_SITES",hardware().share/8)));
-            engines.reset(new Stream[slots+depth]);
+            // Widths arrive as 1024-ID stripes, four columns per stripe.
+            // Use the same L2 working set as the dictionary map.
+            const Size width=std::bit_ceil(std::max<Size>(8192,
+                option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4)));
+            const Size total=depth+Program::slots;
+            engines.reset(new Stream[slots+total]);
             dispatch.reset(new Endpoint[slots]);
             product.air.open(engines.get(),slots,true);
             product.ane.open(engines.get()+slots,depth,false);
+            product.widths.open(engines.get()+slots+depth,Program::slots,false);
+            product.width_ids=width;
             product.spatial=spatial;
             product.pool.configure(slots,depth);
-            for(Size i=0;i<slots+depth;++i) engines[i].pool=&product.pool;
+            for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
             for(Size i=0;i<slots;++i)
                 dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);
-            models.reset(new Program[programs]);
-            surfaces.reset(new Transform[depth]);
-            for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i);
+            models.reset(new Program[programs+1]);
+            surfaces.reset(new Transform[total]);
+            for(Size i=0;i<programs;++i) load_basis(models[i].model,spatial,i,Kernel::Lift);
             for(Size i=0;i<depth;++i)
                 surfaces[i].bind(archive,product.ane.plane[i],models[i%programs],unsigned(i/programs),spatial);
+            load_basis(models[programs].model,width/512,programs,Kernel::Measure);
+            for(Size i=0;i<Program::slots;++i)
+                surfaces[depth+i].bind(archive,product.widths.plane[i],models[programs],unsigned(i),width/512);
         }
     }
 };

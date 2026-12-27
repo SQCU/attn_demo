@@ -5,6 +5,42 @@
 namespace cca::air {
 // One disclosed interval. Physical pages have no influence on the trie
 // or the direction of the tie rule. All offsets are relative to a slab.
+// The width of one decoded atom is at most 128 bytes. A 32-ID row
+// therefore has width <=4096. Sixteen radix-32 high digits sum to at
+// most 2048, sixteen low digits to at most 496. Every partial and final
+// result of the triangular contraction is an exact binary16 integer.
+inline auto lengths(Region& r,V src,V off,V pos,V size,V entries) {
+    V id=src.load(min(pos,size-1)).u32(),valid=id<entries;
+    V j=choose(valid,id,0),first=off.load(j);
+    V n=choose(pos<size,choose(valid,off.load(j+1)-first,2),0);
+    return std::array{first,n,id,valid};
+}
+inline void width_gather(Region& r) {
+    r.init({TY_GI64,TY_GI16,TY_GI32,TY_GI32,TY_GF16},3);
+    V shape=r.arg(0),size=shape.load(0),pitch=shape.load(1),base=shape.load(4);
+    V pos=base+r.gid().u64(),entries=shape.as(TY_GI32).load(6);
+    auto [start,n,id,present]=lengths(r,r.arg(1),r.arg(2),pos,size,entries);
+    V total=intrinsic("air.simd_sum.u.i32",TY_I32,n);
+    V bad=unite(choose((pos<size)&(id>=entries),1<<r.lane(),0));
+    r.when(r.lane()==0,[&]{
+        V j=(r.gid()>>5).u64(),off=(j&15)*pitch+2*(j>>4);
+        r.arg(4).store(off,(total&31).u16().convert(TY_F16));
+        r.arg(4).store(off+1,(total>>5).u16().convert(TY_F16));
+        r.when(pos<size,[&]{r.arg(3).store(pos>>5,bad);});
+    });
+}
+inline void width_scatter(Region& r) {
+    r.init({TY_GI64,TY_GF16,TY_GI64,TY_GI64},2);
+    V shape=r.arg(0),x=r.arg(1),j=r.gid().u64();
+    V pos=(shape.load(4)>>5)+j,pitch=shape.load(1);
+    V a=(j&15)*pitch+2*(j>>4);
+    V total=x.load(a).convert(TY_I16).u32()+(x.load(a+1).convert(TY_I16).u32()<<5);
+    V lane=r.lane(),left=shuffle(total,r.u32(15));
+    V prev=shuffle(total,(lane-1)&31);
+    V prefix=choose((lane&15)==0,0,prev)+choose(lane>=16,left,0);
+    r.when((pos<<5)<shape.load(0),[&]{r.arg(2).store(pos,prefix.u64());});
+    r.when(lane==31,[&]{r.arg(3).store(pos>>5,(total+left).u64());});
+}
 struct Dictionary {
     Region& r;
     V shape,src,parts,index,pairs,arcs,children,selection,offsets,off,pool,dst,blocks;
@@ -172,11 +208,7 @@ struct Dictionary {
     // The inverse reduces widths by 32. A missing dictionary entry
     // contributes exactly its two literal octets and one provenance bit.
     template<bool Measure> void expand() {
-        V id=src.as(TY_GI16).load(min(pos,size-1)).u32();
-        V present=id<entries;
-        V j=choose(present,id,0);
-        V start=off.load(j);
-        V n=choose(pos<size,choose(present,off.load(j+1)-start,2),0);
+        auto [start,n,id,present]=lengths(r,src.as(TY_GI16),off,pos,size,entries);
         V row=pos>>5;
         if constexpr(Measure) {
             V total=intrinsic("air.simd_sum.u.i32",TY_I32,n);

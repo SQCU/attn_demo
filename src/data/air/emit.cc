@@ -30,6 +30,8 @@ int main() {
         {"isolated_lift",lift<Band::Isolated>},
         {"dictionary_relation",dictionary<&Dictionary::relation>},
         {"dictionary_select",dictionary<&Dictionary::select>},
+        {"width_gather",width_gather},
+        {"width_scatter",width_scatter},
         {"dictionary_measure",dictionary<&Dictionary::expand<true>>},
         {"dictionary_rank",dictionary<&Dictionary::rank>},
         {"dictionary_expand",dictionary<&Dictionary::expand<false>>},
