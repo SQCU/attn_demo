@@ -22,6 +22,10 @@ mkdir -p bin index stats views private/media
 native_build() {
     name=$1
     shift
+    if [ "$name" = motion ] && [ "$(uname -sm)" = "Darwin arm64" ] && [ "${CCCTOK_ENGINES:-}" != cpu ]; then
+        sh "$src/src/data/build_tile_device.sh" "$run/build/tile"
+        set -- "$@" -DCCCTOK_DEVICE "$run/build/tile/tile_device.o" -framework Metal -framework Foundation -framework IOSurface
+    fi
     "${CXX:-c++}" -std=c++20 -O3 -mcpu="${CCC_CPU:-native}" -pthread -I"$src/src/data" \
       "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
 }

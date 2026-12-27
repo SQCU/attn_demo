@@ -362,6 +362,13 @@ struct Task {
     Task* next;
     void (*run)(Task*,Worker&);
 };
+struct Ticket {
+    Team* team;
+    Task* task;
+    Size owner;
+    void post() const;
+    static void complete(void* p) {static_cast<Ticket*>(p)->post();}
+};
 struct alignas(128) Worker {
     Team* team;
     Size id;
@@ -374,7 +381,8 @@ struct alignas(128) Worker {
         while(p && !ready.compare_exchange_weak(p,p->next,std::memory_order_acquire)) {}
         return p;
     }
-    template<class F> void submit(Size owner,F fn);
+    template<class F> Ticket defer(Size owner,F fn);
+    template<class F> void submit(Size owner,F fn){defer(owner,fn).post();}
     // The fan-in continuation belongs to the final producer. It sees
     // all predecessor writes via the release sequence on this one cell.
     template<class F> void arrived(Size& remaining,F resume) {
@@ -387,15 +395,22 @@ struct alignas(128) Worker {
 // a stolen stack head cannot be reinserted underneath a late reader.
 class Team {
     friend struct Worker;
+    friend struct Ticket;
     std::unique_ptr<Worker[]> pool;
     const Size n;
     std::atomic<Size> live{0},epoch{0};
+    alignas(128) std::atomic<Size> signal{0};
+    void publish(bool last=false) {
+        signal.fetch_add(1,std::memory_order_release);
+        if(last) signal.notify_all();else signal.notify_one();
+    }
     std::atomic<bool> stopping{false},cancelled{false};
     std::exception_ptr error;
     Pages storage;
     void consume(Worker& w) noexcept {
         Size other=w.id;
         for(;;) {
+            auto observed=signal.load(std::memory_order_acquire);
             auto t=w.pop();
             if(!t) {
                 for(Size i=1;!t&&i<n;++i) {
@@ -406,11 +421,9 @@ class Team {
             }
             if(!t) {
                 if(!live.load(std::memory_order_acquire)) return;
-#if defined(__aarch64__)
-                asm volatile("yield");
-#elif defined(__x86_64__)
-                __builtin_ia32_pause();
-#endif
+                // An armed device event counts as live until its callback
+                // posts the continuation. Sleep on the publication epoch.
+                signal.wait(observed,std::memory_order_acquire);
                 continue;
             }
             if(!cancelled.load(std::memory_order_relaxed)) {
@@ -425,7 +438,7 @@ class Team {
                 }
 #endif
             }
-            if(live.fetch_sub(1,std::memory_order_acq_rel)==1) return;
+            if(live.fetch_sub(1,std::memory_order_acq_rel)==1) {publish(true);return;}
         }
     }
     void assist(Worker& w) {
@@ -494,7 +507,7 @@ public:
 };
 
 template<class F>
-void Worker::submit(Size owner,F body) {
+Ticket Worker::defer(Size owner,F body) {
     struct Call : Task {
         F body;
         explicit Call(F fn):Task{nullptr,[](Task* t,Worker& w) {
@@ -502,10 +515,14 @@ void Worker::submit(Size owner,F body) {
         }},body(fn) {}
     };
     auto t=output.make<Call>(body);
-    auto& head=team->pool[owner%team->n].ready;
     team->live.fetch_add(1,std::memory_order_relaxed);
-    t->next=head.load(std::memory_order_relaxed);
-    while(!head.compare_exchange_weak(t->next,t,std::memory_order_release,std::memory_order_relaxed)) {}
+    return {team,t,owner%team->n};
+}
+inline void Ticket::post() const {
+    auto& head=team->pool[owner].ready;
+    task->next=head.load(std::memory_order_relaxed);
+    while(!head.compare_exchange_weak(task->next,task,std::memory_order_release,std::memory_order_relaxed)) {}
+    team->publish();
 }
 
 // The only work distribution operation. Ranges borrow stable views.
