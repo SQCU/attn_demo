@@ -21,6 +21,7 @@ cat > "$out/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+find "$out/Resources" -name 'ruffle_web_bg.*.wasm' -type f -delete
 cp "$src/index.html" "$src/stage.js" "$src/style.css" "$www/ruffle.js" \
     "$www"/ruffle_web_bg.*.wasm "$www/LICENSE_MIT" "$www/LICENSE_APACHE" "$out/Resources/"
 codesign -s - --force "$app"

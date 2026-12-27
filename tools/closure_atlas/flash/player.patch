@@ -15,7 +15,7 @@
          {
              let timer = Instant::now();
 @@ -600,3 +601,4 @@
- 
+
 +        crate::record::FRAMES.set(frame);
          // Now that we're done running code,
          // we can stop pretending that more time passed than actually did.
@@ -34,7 +34,7 @@
 @@ -1246,3 +1246,3 @@
 -            core.tick(FloatDuration::from_millis(dt));
 +            atlas_tick(core, dt);
- 
+
              // Render if the core signals a new frame, or if we resized.
 --- a/web/src/navigator.rs
 +++ b/web/src/navigator.rs
@@ -46,7 +46,7 @@
 @@ -444,3 +445,4 @@
          let player = self.player.clone();
 +        let cycle = crate::atlasPending(0);
- 
+
          spawn_local(async move {
 @@ -473,3 +475,4 @@
                  tracing::error!("Asynchronous error occurred: {}", e);

@@ -304,11 +304,20 @@ async function measure(command,root,ticks,at,key) {
         await run(root,opts,a.saved);
         await run(root,opts,b.saved);
         await tapes("exit",JSON.stringify({firstChanged:b.first,session:a.saved,fork:b.saved}),0);
-    } else if (command==="capture" || command==="browser") {
+    } else if (command==="capture" || command==="browser" || command==="follow") {
         const a=await run(root,{...opts,browser:command==="browser"});
         await run(root,opts,a.saved);
-        await tapes("exit",JSON.stringify({session:a.saved}),0);
-    } else throw Error("Expected capture or compare");
+        const result={session:a.saved};
+        if (command==="follow" && !ui("jump").hidden) {
+            result.link=ui("jump").title;
+            await ui("jump").onclick();
+            const images=[...ui("destination").querySelectorAll("img")];
+            await Promise.all(images.map(el=>el.decode()));
+            result.images=images.map(el=>[el.src,el.naturalWidth,el.naturalHeight]);
+            result.buttons=ui("destination").querySelectorAll("button").length;
+        }
+        await tapes("exit",JSON.stringify(result),0);
+    } else throw Error("Expected capture, browser, compare, follow or sweep");
 }
 function launch(saved,record) {
     if (operation) return;

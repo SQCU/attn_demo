@@ -193,6 +193,11 @@ struct Controller {
         [_window setFrameOrigin:NSMakePoint(-2400,-2400)];
         [_window orderBack:nil];
     } else {
+        auto menu=[[NSMenu alloc] initWithTitle:@""];
+        auto item=[menu addItemWithTitle:@"Flash Atlas" action:nullptr keyEquivalent:@""];
+        item.submenu=[[NSMenu alloc] initWithTitle:@"Flash Atlas"];
+        [item.submenu addItemWithTitle:@"Quit Flash Atlas" action:@selector(terminate:) keyEquivalent:@"q"];
+        NSApp.mainMenu=menu;
         [_window center];
         [_window makeKeyAndOrderFront:nil];
         [NSApp activate];
