@@ -85,10 +85,8 @@ struct Frontier {
 // Chronological sparse updates are in the same coordinate space as the
 // keyframe. A scalar never implicitly denotes a pixel in a smaller movie.
 struct Sample {
-    U slot;
     U32 tick;
     int32_t value;
-    bool operator<(const Sample& s) const {return std::tie(slot,tick)<std::tie(s.slot,s.tick);}
     bool operator==(const Sample&) const =default;
 };
 using Updates=std::vector<Sample>;
@@ -106,11 +104,6 @@ struct Shape {
     }
     U depth() const {return xs.size()-1;}
     U row_size() const {return h*w*4;}
-    U stage(U y,U x) const {
-        U d=depth();
-        while (d && y<ys[d-1] && x<xs[d-1]) --d;
-        return d;
-    }
     Frontier shell(U d) const {
         return Frontier({0,0},{ys.at(d),xs.at(d)},{d?ys[d-1]:0,d?xs[d-1]:0},1);
     }
@@ -153,6 +146,63 @@ inline Bands lift(Color a,Color b,Color c,Color d) {
 }
 
 struct Work {U painted=0,lifted=0,live=0,peak=0,events=0;};
+// For a fixed depth, band and y, the increasing quad-child walk
+// visits x in order. The lower half has two bands in the same row,
+// so keep their chains separate. Only occupied row keys need sorting.
+// All storage is reused between display commits.
+class RowChanges {
+    struct Row {U head=0,tail=0;};
+    struct Change {
+        U rank,next;
+        // An XY detail is in [-510,510]. Temporal subtraction and
+        // green decorrelation bound each signed difference by 2040.
+        std::array<int16_t,4> value;
+    };
+    const Shape& g;
+    std::span<const Frontier> space;
+    Index base;
+    std::vector<Row> rows;
+    std::vector<std::pair<U,U>> touched;
+    std::vector<Change> changes;
+public:
+    RowChanges(const Shape& shape,std::span<const Frontier> shells):g(shape),space(shells) {
+        U n=0;
+        for (U h:g.ys) {base.push_back(n);n+=2*h;}
+        rows.resize(n);
+    }
+    bool empty() const {return changes.empty();}
+    void add(U d,U y,U x,Color delta) {
+        if (!(delta[0]|delta[1]|delta[2]|delta[3])) return;
+        const U key=base[d]+2*y+(d && x>=g.xs[d-1]);
+        auto& row=rows[key];
+        const auto c=decorrelate(delta);
+        const U rank=space[d].rank(std::array<U,2>{y,x},0);
+        changes.push_back({rank,0,{int16_t(c[0]),int16_t(c[1]),int16_t(c[2]),int16_t(c[3])}});
+        if (row.tail) changes[row.tail-1].next=changes.size();
+        else {
+            row.head=changes.size();
+            touched.emplace_back(d,key);
+        }
+        row.tail=changes.size();
+    }
+    template<class Emit>
+    void drain(Emit emit) {
+        std::sort(touched.begin(),touched.end());
+        for (auto [d,key]:touched) {
+            auto& row=rows[key];
+            for (U i=row.head;i;) {
+                auto& c=changes[i-1];
+                for (U lane=0;lane<4;++lane)
+                    if (c.value[lane]) emit(4*d+lane,c.rank,c.value[lane]);
+                i=c.next;
+            }
+            row={};
+        }
+        touched.clear();
+        changes.clear();
+    }
+};
+
 class Pyramid {
     // The root stores one average. A constant region has no descendants.
     // Pending paints are coalesced until the display event is committed.
@@ -205,25 +255,21 @@ class Pyramid {
         return lift(channels(q[0].average),channels(q[right].average),
                     channels(q[bottom*2].average),channels(q[bottom*2+right].average));
     }
-    void emit(U y,U x,U32 tick,Color diff,Updates& out) {
-        auto c=decorrelate(diff);
-        for(U i=0;i<4;++i) if (c[i]) out.push_back({(y*g.w+x)*4+i,tick,c[i]});
-    }
-    U32 commit(U32& id,U d,U y,U x,U32 tick,Updates& out) {
+    U32 commit(U32& id,U d,U y,U x,RowChanges& out) {
         auto& a=pool[id];
         const bool right=2*x+1<g.xs[d],bottom=2*y+1<g.ys[d];
         auto before=bands(id,right,bottom);
         for(U i=0;i<4;++i) if (a.dirty&(1u<<i)) {
             auto& c=a.q[i];
-            if (c.child!=empty) c.paint=commit(c.child,d+1,y*2+i/2,x*2+i%2,tick,out);
+            if (c.child!=empty) c.paint=commit(c.child,d+1,y*2+i/2,x*2+i%2,out);
             c.average=c.paint;
         }
         ++work.lifted;
         a.dirty=0;
         auto now=bands(id,right,bottom);
-        if(right) emit(y,x+g.xs[d-1],tick,difference(now.x,before.x),out);
-        if(bottom) emit(y+g.ys[d-1],x,tick,difference(now.y,before.y),out);
-        if(right&&bottom) emit(y+g.ys[d-1],x+g.xs[d-1],tick,difference(now.xy,before.xy),out);
+        if(right) out.add(d,y,x+g.xs[d-1],difference(now.x,before.x));
+        if(bottom) out.add(d,y+g.ys[d-1],x,difference(now.y,before.y));
+        if(right&&bottom) out.add(d,y+g.ys[d-1],x+g.xs[d-1],difference(now.xy,before.xy));
         const U32 value=pixel(now.low);
         bool flat=true;
         for(U i=0;i<4;++i) if (i%2<=right && i/2<=bottom)
@@ -256,11 +302,10 @@ public:
         paint(root,g.depth()-1,left,top,right,bottom,value);
     }
     void set(U y,U lo,U hi,U32 value) {set(lo,y,hi,y+1,value);}
-    void finish(U32 tick,Updates& out) {
-        if (root!=empty && pool[root].dirty) base=commit(root,1,0,0,tick,out);
-        emit(0,0,tick,difference(channels(base),channels(last)),out);
+    void finish(RowChanges& out) {
+        if (root!=empty && pool[root].dirty) base=commit(root,1,0,0,out);
+        out.add(0,0,0,difference(channels(base),channels(last)));
         last=base;
-        work.events=out.size();
     }
 };
 
@@ -355,7 +400,7 @@ struct ClockPlan {
                 s.sum[p]+=Wide(w)*v;
             }
         };
-        for (auto [_,t,v]:x) {
+        for (auto [t,v]:x) {
             if(!t) {emit(t,v);continue;}
             touch(t);
             s.own[t]=v;
@@ -378,8 +423,7 @@ struct ClockPlan {
 };
 
 // A plane is a sequence of positive observations at increasing spatial
-// ranks. The temporary transpose is itself sparse. Only the current
-// display's emissions are ever sorted. Each retained cell stores a gap
+// ranks. The temporary transpose is itself sparse. Each retained cell stores a gap
 // and a nonzero signed value, with no time, color, or address array.
 inline U read_int(std::span<const U8>& b) {
     U v=0;
@@ -486,7 +530,7 @@ struct Planes {
                 history.clear();
                 do {
                     U32 t=heap.front();
-                    history.push_back({rank,tick(r[t]),cursor[t].take()});
+                    history.push_back({tick(r[t]),cursor[t].take()});
                     if (cursor[t].rank==UINT64_MAX) {
                         heap.front()=heap.back();
                         heap.pop_back();
@@ -537,16 +581,6 @@ struct Layout {
                 layer.size+=extent;
             }
         }
-    }
-    void ingest(Planes& out,Updates& display) const {
-        std::sort(display.begin(),display.end());
-        std::array<U,2> xy;
-        for (auto [slot,t,v]:display) {
-            xy[0]=slot/4/g.w; xy[1]=slot/4%g.w;
-            U sd=g.stage(xy[0],xy[1]);
-            out.push(sd*4+slot%4,t,space[sd].rank(xy,0),v);
-        }
-        display.clear();
     }
     // Verification may borrow the input to compare it with the inverse.
     // With ownership, release each input lane as its last rank is read.

@@ -51,7 +51,7 @@ struct GifReader {
         std::optional<Pyramid> pyramid;
         Analysis a(g);
         a.clock.width=g.w; a.clock.height=g.h;
-        Updates display;
+        RowChanges display(g,plan.space);
         std::vector<GifPixelType> row;
         // Merge exactly equal runs in consecutive scanlines. The worklist
         // spans at most two rows, even when a descriptor covers the canvas.
@@ -150,9 +150,9 @@ struct GifReader {
             drain(0);
             if (control.disposal==2 && right>d.Left && bottom>d.Top)
                 erase={d.Left,d.Top,right-d.Left,bottom-d.Top,control.transparent<0?background:clear};
-            tree.finish(tick,display);
+            tree.finish(display);
             if (tick && display.empty()) ++a.holds;
-            plan.ingest(a.events,display);
+            display.drain([&](U group,U rank,int value){a.events.push(group,tick,rank,value);});
             control={};
             ++tick;
         }
