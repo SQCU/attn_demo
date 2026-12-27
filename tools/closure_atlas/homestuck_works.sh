@@ -22,7 +22,7 @@ mkdir -p bin index stats views private/media
 native_build() {
     name=$1
     shift
-    "${CXX:-c++}" -std=c++20 -O3 -mcpu=native -pthread -I"$src/src/data" \
+    "${CXX:-c++}" -std=c++20 -O3 -mcpu="${CCC_CPU:-native}" -pthread -I"$src/src/data" \
       "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
 }
 build() {
@@ -112,8 +112,36 @@ compare() {
 reference() {
     sh "$tools/homestuck_reference_fields.sh" reference private/fields/motion.tsv
 }
+viewer() {
+    app="$run/private/Closure Atlas.app"
+    mkdir -p "$app/Contents/MacOS"
+    cat >"$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+<key>CFBundleExecutable</key><string>ClosureAtlas</string>
+<key>CFBundleIdentifier</key><string>local.attn-demo.closure-atlas</string>
+<key>CFBundleName</key><string>Closure Atlas</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+</dict>
+</plist>
+PLIST
+    if [ -n "${ZSTD_ROOT:-}" ]; then
+        set -- "-I$ZSTD_ROOT/include" "$ZSTD_ROOT/lib/libzstd.a"
+    else
+        set -- $(pkg-config --cflags --libs libzstd)
+    fi
+    "${CXX:-c++}" -std=c++20 -O3 -fobjc-arc -I"$src/src/data" \
+        "$tools/homestuck_viewer.mm" "$@" -framework AppKit -framework QuartzCore \
+        -framework CoreGraphics -o "$app/Contents/MacOS/ClosureAtlas"
+    codesign --force --sign - "$app"
+}
 case "$mode" in
-    all) build; declare_sources; tapes; fields; compare ;;
-    build|declare_sources|tapes|fields|compare|reference) "$mode" ;;
-    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, reference' >&2;exit 2 ;;
+    all) build; declare_sources; tapes; fields; compare
+        if [ "$(uname)" = Darwin ]; then viewer; fi ;;
+    build|declare_sources|tapes|fields|compare|reference|viewer) "$mode" ;;
+    *) echo 'modes: all, build, declare_sources, tapes, fields, compare, reference, viewer' >&2;exit 2 ;;
 esac
