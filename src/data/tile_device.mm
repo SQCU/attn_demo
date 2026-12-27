@@ -1,4 +1,4 @@
-// Apple Silicon physical lowering for the two exact tile operations.
+// Apple Silicon physical lowering for the shared tile operations.
 // Compile the AIR library at build time. Buffers, command allocators,
 // argument tables and mapped MIL requests survive document boundaries.
 #import <Foundation/Foundation.h>
@@ -22,9 +22,44 @@ void require(bool ok,NSString* where,NSError* error=nil) {
     }
 }
 
-struct GPURequest {
+struct Allocation {
+    id<MTLBuffer> memory;
+    id<MTLResidencySet> resident;
+    void attach(id<MTLDevice> d,id<MTLBuffer> m) {
+        require(m!=nil,@"shared tile storage");
+        memory=m;
+        NSError* error=nil;
+        resident=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
+        require(resident!=nil,@"tile residency",error);
+        [resident addAllocation:m];[resident commit];
+    }
+    void borrow(id<MTLDevice> d,const void* address,Size n) {
+        const auto ptr=uintptr_t(address),lo=ptr&~uintptr_t(vm_page_size-1);
+        const Size size=align(ptr-lo+n,vm_page_size);
+        attach(d,[d newBufferWithBytesNoCopy:reinterpret_cast<void*>(lo) length:size
+                  options:MTLResourceStorageModeShared deallocator:nil]);
+    }
+    MTLGPUAddress translate(const void* p) const {
+        return memory.gpuAddress+uintptr_t(p)-uintptr_t(memory.contents);
+    }
+};
+Allocation& mapping(id<MTLDevice> d,Pages& store) {
+    auto* p=store.metal.load(std::memory_order_acquire);
+    if(!p) {
+        auto value=std::make_unique<Allocation>();
+        value->borrow(d,store.data(),store.reserved());
+        auto* offered=new Mapping{value.release(),[](void* ptr){delete static_cast<Allocation*>(ptr);}};
+        if(store.metal.compare_exchange_strong(p,offered,std::memory_order_acq_rel)) p=offered;
+        else delete offered;
+    }
+    return *static_cast<Allocation*>(p->buffer);
+}
+struct Book:Allocation {
+    Size arcs,off,pool,entries;
+};
+struct Command {
+    id<MTLDevice> device;
     id<MTL4CommandQueue> queue;
-    id<MTLComputePipelineState> pipeline;
     id<MTL4CommandAllocator> allocator;
     id<MTL4CommandBuffer> command;
     id<MTL4ArgumentTable> table;
@@ -32,23 +67,57 @@ struct GPURequest {
     MTL4CommitOptions* registration;
     id<MTLBuffer> allocation;
     id<MTLResidencySet> pages;
-    void open(id<MTLDevice> d,id<MTL4CommandQueue> q,id<MTLComputePipelineState> p,ProjectionSlot* slot,
-              id<MTLBuffer> output,OutputDeck* deck,Size hint) {
-        queue=q;pipeline=p;
+    Allocation extra[2];
+    void setup(id<MTLDevice> d,id<MTL4CommandQueue> q,DeviceSlot* slot,Size bytes) {
+        device=d;queue=q;
         command=[d newCommandBuffer];
         allocator=[d newCommandAllocator];
         auto desc=[MTL4ArgumentTableDescriptor new];
-        desc.maxBufferBindCount=6;
+        desc.maxBufferBindCount=11;
         NSError* error=nil;
         table=[d newArgumentTableWithDescriptor:desc error:&error];
         require(command && allocator && table,@"Metal 4 tile arguments",error);
+        allocation=[d newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+        require(allocation!=nil,@"shared tile argument pages");
+        pages=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
+        require(pages!=nil,@"tile residency set",error);
+        [pages addAllocation:allocation];[pages commit];[queue addResidencySet:pages];
+        registration=[MTL4CommitOptions new];
+        Command* self=this;
+        complete=^(id<MTL4CommitFeedback> info) {
+            auto t=info.GPUEndTime-info.GPUStartTime;
+            if(info.error) NSLog(@"tile result %@",info.error);
+            for(auto& page:self->extra) if(page.memory) {page.memory=nil;page.resident=nil;}
+            slot->finish(!info.error,uint64_t(t>0?t*1e9:0));
+        };
+    }
+    void begin() {
+        [allocator reset];
+        [command beginCommandBufferWithAllocator:allocator];
+    }
+    void commit(id<MTLComputePipelineState> pipeline,Size n) {
+        id<MTL4ComputeCommandEncoder> encoder=[command computeCommandEncoder];
+        [encoder setComputePipelineState:pipeline];
+        [encoder setArgumentTable:table];
+        [encoder dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        [encoder endEncoding];
+        [command endCommandBuffer];
+        id<MTL4CommandBuffer> list[1]={command};
+        [registration addFeedbackHandler:complete];
+        [queue commit:list count:1 options:registration];
+    }
+};
+struct GPURequest:Command {
+    id<MTLComputePipelineState> pipeline;
+    void open(id<MTLDevice> d,id<MTL4CommandQueue> q,id<MTLComputePipelineState> p,ProjectionSlot* slot,
+              id<MTLBuffer> output,OutputDeck* deck,Size hint) {
+        pipeline=p;
         constexpr Size a=ProjectionSlot::sites*sizeof(I16x4);
         constexpr Size b=a+ProjectionSlot::taps*sizeof(Incidence);
         constexpr Size c=b+ProjectionSlot::rows*sizeof(Measurement);
         constexpr Size e=c+ProjectionSlot::rows*sizeof(uint32_t);
         constexpr Size bytes=e+ProjectionSlot::directory*sizeof(uint32_t);
-        allocation=[d newBufferWithLength:bytes options:MTLResourceStorageModeShared];
-        require(allocation!=nil,@"shared projection pages");
+        setup(d,q,slot,bytes);
         auto* base=static_cast<Byte*>(allocation.contents);
         slot->values=reinterpret_cast<I16x4*>(base);
         slot->factors=reinterpret_cast<Incidence*>(base+a);
@@ -59,31 +128,38 @@ struct GPURequest {
         NSUInteger i=0;
         for(Size offset:{Size(0),a,b,c,e}) [table setAddress:allocation.gpuAddress+offset atIndex:i++];
         [table setAddress:output.gpuAddress atIndex:5];
-        pages=[d newResidencySetWithDescriptor:[MTLResidencySetDescriptor new] error:&error];
-        require(pages!=nil,@"projection residency set",error);
-        [pages addAllocation:allocation];[pages commit];[queue addResidencySet:pages];
-        registration=[MTL4CommitOptions new];
-        complete=^(id<MTL4CommitFeedback> info) {
-            auto t=info.GPUEndTime-info.GPUStartTime;
-            if(info.error) NSLog(@"tile projection %@",info.error);
-            slot->finish(!info.error,uint64_t(t>0?t*1e9:0));
-        };
         slot->backend=this;
     }
-    void submit(Size n) {
+    void submit(Size n) {@autoreleasepool {begin();commit(pipeline,n*16);}}
+};
+
+struct BitCommand:Command {
+    id<MTLComputePipelineState> kernels[3];
+    void submit(Pages& store,Kernel op,BitGrid& g) {
         @autoreleasepool {
-            [allocator reset];
-            [command beginCommandBufferWithAllocator:allocator];
-            id<MTL4ComputeCommandEncoder> encoder=[command computeCommandEncoder];
-            [encoder setComputePipelineState:pipeline];
-            [encoder setArgumentTable:table];
-            [encoder dispatchThreads:MTLSizeMake(n*16,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
-            [encoder endEncoding];
-            [command endCommandBuffer];
-            id<MTL4CommandBuffer> list[1]={command};
-            // Feedback registration is consumed by the commit.
-            [registration addFeedbackHandler:complete];
-            [queue commit:list count:1 options:registration];
+            auto& a=mapping(device,store);
+            auto& b=*static_cast<const Book*>(g.table);
+            begin();
+            [command useResidencySet:a.resident];
+            [command useResidencySet:b.resident];
+            auto address=[&](const void* p,Size n,Size h) {
+                if(!p) return a.memory.gpuAddress;
+                if(uintptr_t(p)-uintptr_t(store.data())<store.reserved()) return a.translate(p);
+                extra[h].borrow(device,p,n);
+                [command useResidencySet:extra[h].resident];
+                return extra[h].translate(p);
+            };
+            auto* shape=static_cast<Stripe*>(allocation.contents);
+            *shape={g.index?uintptr_t(store.data()):0,g.size,g.words,Slot32(g.grain),
+                    Slot32(g.reverse),Slot32(b.entries)};
+            const auto lut=b.memory.gpuAddress;
+            const auto out=op==Kernel::Match?a.translate(g.relation):
+                    address(g.dst,g.words*(op==Kernel::Expand?1:2),1);
+            MTLGPUAddress bindings[]={allocation.gpuAddress,address(g.source,g.size*(op==Kernel::Expand?2:1),0),
+                g.parts?a.translate(g.parts):lut,g.index?a.translate(g.index):lut,lut,lut+b.arcs,
+                g.selection?a.translate(g.selection):lut,a.translate(g.offsets),out,lut+b.off,lut+b.pool};
+            for(Size i=0;i<std::size(bindings);++i) [table setAddress:bindings[i] atIndex:i];
+            commit(kernels[int(op)],align(g.size,64));
         }
     }
 };
@@ -92,6 +168,8 @@ struct GPU {
     id<MTLBuffer> output;
     id<MTLResidencySet> residency;
     OutputDeck deck;
+    std::unique_ptr<BitSlot[]> words;
+    std::unique_ptr<BitCommand[]> commands;
     std::unique_ptr<GPURequest[]> queue;
     std::unique_ptr<ProjectionSlot[]> slots;
     void open(Devices& engines,Size depth) {
@@ -120,6 +198,21 @@ struct GPU {
         slots.reset(new ProjectionSlot[depth]);queue.reset(new GPURequest[depth]);
         for(Size i=0;i<depth;++i) queue[i].open(d,q,p,slots.get()+i,output,&deck,i*deck.words/depth);
         engines.projections=slots.get();engines.projection_count=depth;
+        const Size count=option("CCCTOK_BIT_SLOTS",depth);
+        words.reset(new BitSlot[count]);commands.reset(new BitCommand[count]);
+        for(Size i=0;i<count;++i) {
+            auto& cmd=commands[i];
+            cmd.setup(d,q,words.get()+i,sizeof(Stripe));
+            words[i].backend=&cmd;
+        }
+        int k=0;
+        for(NSString* name in @[@"dictionary_relation",@"dictionary_select",@"dictionary_expand"]) {
+            auto pi=[d newComputePipelineStateWithFunction:[library newFunctionWithName:name] error:&error];
+            require(pi && pi.threadExecutionWidth==32,name,error);
+            for(Size i=0;i<count;++i) commands[i].kernels[k]=pi;
+            ++k;
+        }
+        engines.bits=words.get();engines.bit_count=count;
     }
 };
 
@@ -266,6 +359,29 @@ struct Machine {
 } // namespace
 
 Devices& devices(){static Machine machine;return machine.product;}
+std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<const Arc> arcs,
+                                    std::span<const Slot32> off,Bytes pool) {
+    @autoreleasepool {
+        if(!devices().bit_count) return {};
+        auto d=MTLCreateSystemDefaultDevice();
+        auto b=std::make_shared<Book>();
+        b->arcs=pairs.size_bytes();
+        b->off=align(b->arcs+arcs.size_bytes(),16);
+        b->pool=align(b->off+off.size_bytes(),16);
+        b->entries=off.size()-1;
+        b->attach(d,[d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
+        auto* p=static_cast<Byte*>(b->memory.contents);
+        std::memcpy(p,pairs.data(),pairs.size_bytes());
+        std::memcpy(p+b->arcs,arcs.data(),arcs.size_bytes());
+        std::memcpy(p+b->off,off.data(),off.size_bytes());
+        std::memcpy(p+b->pool,pool.data(),pool.size_bytes());
+        return b;
+    }
+}
+void BitSlot::send(Ticket ticket,Pages& pages,Kernel op,BitGrid& g) {
+    arm(ticket,this);
+    static_cast<BitCommand*>(backend)->submit(pages,op,g);
+}
 void ColorSlot::send(Ticket ticket) {
     arm(ticket,this);
     auto* p=static_cast<ColorRequest*>(backend);

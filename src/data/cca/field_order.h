@@ -41,7 +41,7 @@ struct Track {
     // Size the occupied pages from the small rank headers. Read each
     // producer's payload once, in channel order. This is the last use
     // of producer storage. The output spans are dictionary input too.
-    void write(Worker& w,const Vocab* dictionary,U64 extent,U64 base,U64 width,
+    void write(Worker& w,U64 extent,U64 base,U64 width,
                std::span<const Ranked> words,Arena& pages,Readers& users) {
         auto mark=w.temporary.mark();
         struct Lane {
@@ -89,14 +89,14 @@ struct Track {
         for(U32 c=0;c<4;++c) if(auto& l=lane[c];l.count) {
             auto& f=*(channel[c]=w.output.make<Fragment>());
             f.support=l.placement->release(Plain{w.output});
-            f.digits=ByteRun::published(w.output,clodtok::borrowed(w,dictionary,{l.data,l.count},&users));
+            f.digits=ByteRun::published(w.output,{{l.data,l.count},&users});
             if(!l.bytes) continue;
             auto n=ceil_div(l.bytes,64);
             auto* occupancy=pages.array<U64>(n);
             const auto used=select_octets({l.extra,l.bytes},l.extra,
                 [&](Size i,U64 m){occupancy[i]=m;});
             f.extra={tiles::Run<CarryMask>::published(w.output,{{occupancy,n},l.bytes,&users}),
-                     ByteRun::published(w.output,clodtok::borrowed(w,dictionary,{l.extra,used},&users))};
+                     ByteRun::published(w.output,{{l.extra,used},&users})};
         }
         w.temporary.restore(mark);
     }

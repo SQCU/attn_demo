@@ -21,16 +21,16 @@ struct alignas(128) Traffic {
 // first contributing view, even if that view starts on a previous page.
 // No dictionary operation concatenates the pages.
 struct Input {
-    struct Part {const U8* bytes;Size begin,end;const tiles::Interior* ready;};
+    struct Part {const U8* bytes;Size begin,end;};
     Bytes linear;
     Size size;
     Part* parts;
-    Part** slot;
+    Size* slot;
     Traffic* traffic;
     Traffic* meter(Worker& w) const {return traffic?traffic+w.id:nullptr;}
 
     const Part& at(Size i) const {
-        const Part* p=slot[i>>6];
+        const Part* p=parts+slot[i>>6];
         while(i>=p->end) ++p;
         return *p;
     }
@@ -44,27 +44,14 @@ struct Input {
         const auto& p=at(i);
         return p.bytes[i-p.begin];
     }
-    template<bool R,class F> void interiors(Size lo,Size hi,F f) const {
-        if(!slot || lo==hi) return;
-        const auto* p=&at(R?size-lo-1:lo);
-        for(;;) {
-            if(auto* r=p->ready) {
-                Size a=p->begin+r->lo,b=p->begin+r->hi;
-                f(R?size-b:a,R?size-a:b,r->count);
-            }
-            if((R?size-p->begin:p->end)>=hi) break;
-            p+=R?-1:1;
-        }
-    }
     void index(Worker& w,tiles::ByteRun run,To<Size> done) {
         size=run.size;
-        if(run.leaves()==1 && !run.root->item.ready) {linear=run.root->item.bytes;done(w,size);return;}
         parts=w.output.array<Part>(run.leaves());
-        slot=w.output.array<Part*>(tiles::ceil_div(size,64));
+        slot=w.output.array<Size>(tiles::ceil_div(size,64));
         run.distribute(w,[this](Worker&,Size j,Size lo,tiles::Octets x) {
             auto& p=parts[j];
-            p={x.bytes.data(),lo,lo+x.bytes.size(),x.ready};
-            std::fill(slot+tiles::ceil_div(lo,64),slot+tiles::ceil_div(p.end,64),&p);
+            p={x.bytes.data(),lo,lo+x.bytes.size()};
+            std::fill(slot+tiles::ceil_div(lo,64),slot+tiles::ceil_div(p.end,64),j);
         },done);
     }
 };
@@ -243,6 +230,21 @@ struct Word {
     U64* choices;
     U8 length[64];
     U16 reach;
+    template<bool R> void load(const Match<R>& x,Size s,const tiles::Coverage* words) {
+        using namespace tiles;
+        auto a=words[0].mask,b=words[1].mask;
+        auto stack=[&](unsigned p){return U64(a[p])|(U64(b[p])<<32);};
+        starts=stack(Candidates);
+        crossed=stack(Crossed)|(below(a[Overhang])<<32);
+        changes=stack(Changes);
+        reach=U16(std::max(32+a[Overhang],64+b[Overhang]));
+        if(x.meter) {++x.meter->blocks;x.meter->starts+=std::min<Size>(64,x.x.size-s);}
+        if(!starts) return;
+        for(auto m=starts;m;m&=m-1) {
+            const auto i=std::countr_zero(m);
+            x.edges(s+i,x.root(s+i),[&](U16,U32 n){length[i]=U8(n);});
+        }
+    }
     template<bool R> void map(const Match<R>& x,Size base,U32 width) {
         starts=crossed=changes=0;reach=0;
         if(x.meter) {++x.meter->blocks;x.meter->starts+=width;}
@@ -420,11 +422,35 @@ struct Word {
     }
 };
 
+// The only non-forced cells retained after a local reduction are
+// split ordinals, left counts, and the possible masks of a cut word.
+// Child scores and trie results die with the register tile.
+struct Trace {
+    Trace *left,*right;
+    U16 cols;
+    U8* split;
+    U32* skip;
+    U64* masks;
+    void choose(tiles::Selection* y,Size i,Size j,U32 a,U32 b,U32 rank) const {
+        const auto at=a*cols+b;
+        if(j-i==1) {y[i]={masks[at],rank,b};return;}
+        const auto mid=i+(j-i)/2;
+        const U32 k=split[at];
+        auto down=[y](const Trace* p,Size l,Size h,U32 u,U32 v,U32 base) {
+            if(p) p->choose(y,l,h,u,v,base);
+            else if(base) for(Size s=l;s<h;++s) y[s].rank+=base;
+        };
+        down(left,i,mid,a,k,rank);
+        down(right,mid,j,k,b,rank+skip[at]);
+    }
+};
+
 struct Node {
     Product summary;
     Node* left;
     Node* right;
     Size start,stop;
+    Trace* trace=nullptr;
 };
 
 // Only the top product and the split at each physical tile survive the
@@ -439,7 +465,7 @@ template<bool R> struct Block {
     Traffic* meter;
     U32 first,last;
 
-    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit):
+    Block(const Vocab& b,const Input& in,Worker& w,Size start,Size limit,const tiles::Coverage* packed):
         book(b),input(in),worker(w),lo(start),hi(limit),
         n(tiles::ceil_div(hi-lo,64)),words(w.temporary.array<Word>(n)),
         tree(w.temporary.array<Product>(2*n)),meter(in.meter(w)) {
@@ -450,7 +476,8 @@ template<bool R> struct Block {
         if(meter) ++meter->tiles;
         for(Size i=0;i<n;++i) {
             const Size s=lo+64*i;
-            if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
+            if(packed) words[i].load(x,s,packed+(s>>5));
+            else if(x.ptr) words[i].map(x,s,U32(std::min<Size>(64,hi-s)));
             else {
                 const Match<R> view(book,input,w,s,std::min<Size>(s+64,in.size));
                 words[i].map(view,s,U32(std::min<Size>(64,hi-s)));
@@ -512,37 +539,40 @@ template<bool R> struct Block {
         }
         return tree[2*(i+(j-i)/2)-1];
     }
-    void emit(Size i,Size j,U32 a,U32 b,Size base,U16* out,Size total) const {
-        if(i+1<j) {
-            auto m=i+(j-i)/2;
-            U32 k=at(i,j).at(a,b).middle;
-            auto shift=at(i,m).at(a,k).value;
-            emit(i,m,a,k,base,out,total);
-            emit(m,j,k,b,base+shift,out,total);
+    void select(tiles::Selection* y,Size i,Size j,U32 a,U32 b,U32 rank) const {
+        if(i+1==j) {
+            auto p=tree[2*i];
+            y[i]={p.entries?words[i].choices[a*p.cols+b]:p.only,rank,b};
             return;
         }
-        auto s=lo+64*i,stop=std::min(hi,s+64);
-        const Match<R> x(book,input,worker,s,stop);
-        auto& p=tree[2*i];
-        auto mask=p.only;
-        if(p.entries) {
-            // The count tree stores population counts. The start bits
-            // of ambiguous words are kept in the selected local cell.
-            mask=words[i].choices[a*p.cols+b];
+        auto m=i+(j-i)/2;
+        auto k=at(i,j).at(a,b).middle;
+        select(y,i,m,a,k,rank);
+        select(y,m,j,k,b,rank+U32(at(i,m).at(a,k).value));
+    }
+    Trace* retain(tiles::Selection* y,Size i,Size j) const {
+        const auto p=at(i,j);
+        if(!p.entries) {select(y,i,j,0,0,0);return nullptr;}
+        auto& mem=worker.output;
+        auto* t=mem.make<Trace>();
+        const auto size=Size(p.rows)*p.cols;
+        t->cols=p.cols;
+        if(i+1==j) {
+            t->masks=mem.array<U64>(size);
+            std::copy_n(words[i].choices,size,t->masks);
+            return t;
         }
-        if(!mask) return;
-        const U64 full=below(stop-s);
-        if(mask==full && !b && x.ptr) {
-            std::copy_n(x.ptr,stop-s,out+(R?total-base-(stop-s):base));
-            return;
+        auto mid=i+(j-i)/2;
+        auto l=at(i,mid);
+        t->split=mem.array<U8>(size);
+        t->skip=mem.array<U32>(size);
+        for(Size s=0;s<size;++s) {
+            auto k=p.entries[s].middle;
+            t->split[s]=U8(k);
+            t->skip[s]=U32(l.at(U32(s/p.cols),k).value);
         }
-        for(auto active=mask;active;active&=active-1) {
-            const auto lane=U32(std::countr_zero(active));
-            const auto tail=active&(active-1);
-            const Size end=tail?std::countr_zero(tail):stop-s+b;
-            const auto k=base+std::popcount(mask&below(lane));
-            out[R?total-1-k:k]=end==lane+1?x.read(s+lane):x.exact(s+lane,end-lane);
-        }
+        t->left=retain(y,i,mid);t->right=retain(y,mid,j);
+        return t;
     }
 };
 
@@ -552,10 +582,89 @@ struct Interval {
     std::span<const U16> encoded{};
     Input* indexed=nullptr;
     Node* plan=nullptr;
+    tiles::BitGrid* grid=nullptr;
     Size size() const {return indexed?indexed->size:input.size();}
     template<class F> void emit(F f) const {tiles::emit(dst,encoded,f);}
 };
+
+// Inverse of a tile of selected entries. A rank is charged once per 32
+// entries. No per-ID offset array or list of separately expanded strings.
+struct Expansion {
+    static constexpr Size width=32;
+    struct Directory {
+        std::vector<Size> ranks;
+        std::vector<U32> malformed;
+        uint64_t device_ns=0;
+    };
+    std::span<const U16> ids;
+    const Vocab* book;
+    Size length(U16 id) const {
+        return book && id<book->size?book->off[id+1]-book->off[id]:2;
+    }
+    Size measure(Size j,U32& bad) const {
+        const auto first=j*width,last=std::min(ids.size(),first+width);
+        Size n=0;
+        bad=0;
+        for(auto k=first;k<last;++k) {
+            const auto id=ids[k];
+            bad|=U32(!book || id>=book->size)<<(k-first);
+            n+=length(id);
+        }
+        return n;
+    }
+    void write(Size j,U8* y) const {
+        const auto first=j*width,last=std::min(ids.size(),first+width);
+        for(auto k=first;k<last;++k) {
+            const auto id=ids[k];
+            if(book && id<book->size) {
+                const auto bytes=book->word(id);
+                if(bytes.size()==1) *y=bytes.front();
+                else tiles::copy_bytes(y,bytes.data(),bytes.size());
+                y+=bytes.size();
+            } else {store_le16(y,id);y+=2;}
+        }
+    }
+    void apply(Directory& d,std::vector<U8>& y) const {
+        const auto groups=tiles::ceil_div(ids.size(),width);
+        d.ranks.resize(groups+1);
+        d.malformed.resize(groups);
+        d.device_ns=0;
+        if(!groups) {d.ranks[0]=0;y.clear();return;}
+        auto measure=[this,&d](Size i){return this->measure(i,d.malformed[i]);};
+        // Single register groups are a leaf of the same ragged map.
+        if(groups==1) {
+            d.ranks[0]=0;y.resize(d.ranks[1]=measure(0));write(0,y.data());return;
+        }
+        auto& team=Team::local();
+        auto& lane=team.begin();
+        auto* offsets=lane.output.array<Size>(groups+1);
+        auto produce=[&,offsets,groups](Worker& q,Size total){
+            y.resize(total);
+            if(book && book->device && ids.size()>=tiles::hardware().l1 && ids.size()<=UINT32_MAX-63)
+                if(auto* slot=tiles::devices().bit_grid(q.id)) {
+                    auto* grid=q.output.make<tiles::BitGrid>();
+                    grid->table=book->device.get();
+                    grid->source=ids.data();grid->size=ids.size();
+                    grid->offsets=offsets;grid->words=total;grid->dst=y.data();
+                    slot->send(q.defer(q.id,[slot,&d](Worker&){
+                        tiles::SlotLease<tiles::BitSlot> use{slot};
+                        if(!slot->success) tiles::extent_error("Metal expansion");
+                        d.device_ns=slot->nanos;
+                    }),q.team->pages(),tiles::Kernel::Expand,*grid);
+                    return;
+                }
+            tiles::map_tiles(q,{groups},[this,offsets,dst=y.data()](Worker&,Size i){
+                write(i,dst+offsets[i]);
+            },[](Worker&){});
+        };
+        tiles::ranks(lane,groups,offsets,measure,produce);
+        team.finish();
+        std::copy_n(offsets,groups+1,d.ranks.data());
+    }
+};
+
 struct Scratch {
+    Expansion::Directory directory;
     std::vector<Interval> pieces;
     std::vector<U8> marked;
 };
@@ -577,51 +686,65 @@ template<bool R> struct Partition {
         if(interval.indexed) return *interval.indexed;
         return {interval.input,interval.input.size(),nullptr,nullptr,nullptr};
     }
-    // A producer may have already reduced a subinterval with two
-    // uncrossed endpoints. A physical split inside it is freely movable.
-    Size cut(const Input& in,Size s) const {
-        if(!s || s>=in.size) return std::min(in.size,s);
-        in.interiors<R>(s,s+1,[&](Size lo,Size hi,Size){if(lo<s && s<hi) s=lo;});
-        return s;
-    }
     Node* leaf(Worker& w,Size ordinal) const {
-        const Input in=source();
+        const auto x=source();
+        const auto start=ordinal*book.grain;
+        const auto end=std::min(x.size,start+book.grain);
         auto mark=w.temporary.mark();
-        auto* meter=in.meter(w);
-        if(meter) meter->local_cells=0;
-        const auto start=cut(in,ordinal*book.grain),end=cut(in,(ordinal+1)*book.grain);
-        Size base=start;
-        Product p{};
-        auto push=[&](Product r){p=p.rows?join<false>(w.temporary,p,r,meter):r;};
-        auto open=[&](Size stop) {
-            if(base==stop) return;
-            Block<R> local(book,in,w,base,stop);
-            push(local.fold(0,local.n));
-        };
-        in.interiors<R>(start,end,[&](Size lo,Size hi,Size count) {
-            if(lo<start || hi>end) return;
-            open(lo);
-            push(Product::forced(count));
-            base=hi;
-        });
-        open(end);
+        auto* t=x.meter(w);
+        if(t) t->local_cells=0;
+        auto& grid=*interval.grid;
+        Block<R> local(book,x,w,start,end,grid.relation);
+        auto p=local.fold(0,local.n);
+        auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
         if(p.entries) {
-            auto n=Size(p.rows)*p.cols;
-            auto* saved=w.output.array<Path>(n);
-            std::copy_n(p.entries,n,saved);
-            p.entries=saved;
+            auto k=Size(p.rows)*p.cols;
+            auto* table=w.output.array<Path>(k);
+            std::copy_n(p.entries,k,table);
+            p.entries=table;
         }
-        if(meter) {
-            meter->max_cells=std::max(meter->max_cells,meter->local_cells);
-            meter->tree_cells+=p.entries?Size(p.rows)*p.cols:0;
-            ++meter->tree_nodes;
+        if(t) {
+            t->max_cells=std::max(t->max_cells,t->local_cells);
+            t->tree_cells+=p.entries?Size(p.rows)*p.cols:0;
+            ++t->tree_nodes;
         }
         w.temporary.restore(mark);
-        return w.output.make<Node>(p,nullptr,nullptr,start,end);
+        return w.output.make<Node>(p,nullptr,nullptr,start,end,trace);
+    }
+    bool device() const {
+        static const auto cutoff=tiles::option("CCCTOK_DEVICE_BYTES",tiles::hardware().l1);
+        return book.device && book.method && interval.size()>=cutoff && interval.size()<=UINT32_MAX-63;
     }
     void build(Worker& w,To<Size> done) const {
-        auto n=tiles::ceil_div(interval.size(),book.grain);
+        auto x=source();
+        const auto n=tiles::ceil_div(x.size,book.grain);
         if(!n) {interval.count=0;done(w,0);return;}
+        const auto words=tiles::ceil_div(x.size,64);
+        auto& grid=*(interval.grid=w.output.make<tiles::BitGrid>());
+        grid.table=book.device.get();
+        grid.source=x.linear.data();
+        grid.size=x.size;
+        grid.parts=reinterpret_cast<const tiles::SpanView*>(x.parts);
+        grid.index=x.slot;
+        grid.reverse=R;
+        grid.grain=book.grain;
+        grid.offsets=w.output.array<Size>(n);
+        grid.selection=w.output.array<tiles::Selection>(words);
+        if(device()) if(auto* slot=tiles::devices().bit_grid(w.id)) {
+            grid.relation=w.output.array<tiles::Coverage>(2*words);
+            slot->send(w.defer(w.id,[op=*this,slot,done](Worker& q) {
+                tiles::SlotLease<tiles::BitSlot> use{slot};
+                if(!slot->success) tiles::extent_error("Metal relation");
+                op.interval.grid->map_ns=slot->nanos;
+                use.release();
+                op.reduce(q,done);
+            }),w.team->pages(),tiles::Kernel::Match,grid);
+            return;
+        }
+        reduce(w,done);
+    }
+    void reduce(Worker& w,To<Size> done) const {
+        auto n=tiles::ceil_div(interval.size(),book.grain);
         auto finish=[op=*this,done](Worker& q,Node* root) {
             op.interval.plan=root;
             op.interval.count=root->summary.only;
@@ -639,55 +762,64 @@ template<bool R> struct Partition {
                 return q.output.make<Node>(p,l,r,l->start,r->stop);
             },To<Node*>::bind(w,finish));
     }
+    void emit(Worker& w,Range r,U16* dst) const {
+        const auto in=source();
+        const auto& grid=*interval.grid;
+        for(auto s=r.lo;s<r.hi;s+=64) {
+            const auto stop=std::min(r.hi,s+64);
+            const auto [mask,relative,b]=grid.selection[s>>6];
+            if(!mask) continue;
+            const Match<R> x(book,in,w,s,stop);
+            const auto base=grid.offsets[s/book.grain]+relative;
+            if(mask==below(stop-s) && !b && x.ptr) {
+                std::copy_n(x.ptr,stop-s,dst+(R?interval.count-base-(stop-s):base));
+                continue;
+            }
+            for(auto active=mask;active;active&=active-1) {
+                const auto lane=U32(std::countr_zero(active));
+                const auto tail=active&(active-1);
+                const Size end=tail?std::countr_zero(tail):stop-s+b;
+                const auto k=base+tiles::Register::rank(mask,lane);
+                dst[R?interval.count-1-k:k]=x.exact(s+lane,end-lane);
+            }
+        }
+    }
     void place(Worker& w,U16* dst,To<Size> done) const {
         if(!interval.count) {done(w,0);return;}
         if(!dst) dst=w.destination.array<U16>(interval.count);
         interval.encoded={dst,interval.count};
-        tiles::descend(w,interval.plan,Position{},divide,[op=*this,dst](Worker& q,const Node* p,Position pos,To<Size> end) {
-            auto [a,b,base]=pos;
-            const auto in=op.source();
-            const auto mark=q.temporary.mark();
-            auto* meter=in.meter(q);
-            if(meter) meter->local_cells=0;
-            Block<R> local(op.book,in,q,p->start,p->stop);
-            auto result=local.fold(0,local.n);
-            local.emit(0,local.n,a,b,base,dst,op.interval.count);
-            auto count=result.at(a,b).value;
-            if(meter) {
-                meter->output+=count;
-                meter->max_cells=std::max(meter->max_cells,meter->local_cells);
+        auto& grid=*interval.grid;
+        grid.dst=dst;grid.words=interval.count;
+        const bool dispatch=device();
+        auto finish=[op=*this,dst,done](Worker& q,Size count){
+            auto& g=*op.interval.grid;
+            if(auto* slot=tiles::devices().bit_grid(q.id)) {
+                slot->send(q.defer(q.id,[slot,&g,done,count](Worker& a){
+                    tiles::SlotLease<tiles::BitSlot> use{slot};
+                    if(!slot->success) tiles::extent_error("Metal selection");
+                    g.store_ns=slot->nanos;
+                    use.release();
+                    done(a,count);
+                }),q.team->pages(),tiles::Kernel::Select,g);
+                return;
             }
-            q.temporary.restore(mark);
-            end(q,count);
-        },done);
+            tiles::map_tiles(q,{tiles::ceil_div(g.size,g.grain)},[op,dst,&g](Worker& a,Size k){
+                op.emit(a,{k*g.grain,std::min((k+1)*g.grain,g.size)},dst);
+            },[done,count](Worker& a){done(a,count);});
+        };
+        tiles::descend(w,interval.plan,Position{},divide,
+            [op=*this,dst,dispatch,&grid](Worker& q,const Node* p,Position pos,To<Size> end){
+                auto [a,b,base]=pos;
+                grid.offsets[p->start/grid.grain]=base;
+                if(p->trace) p->trace->choose(grid.selection+(p->start>>6),0,
+                                             tiles::ceil_div(p->stop-p->start,64),a,b,0);
+                const auto count=p->summary.at(a,b).value;
+                if(auto t=op.source().meter(q)) t->output+=count;
+                if(!dispatch) op.emit(q,{p->start,p->stop},dst);
+                end(q,count);
+            },dispatch?To<Size>::bind(w,finish):done);
     }
 };
-
-// A local reduction can run during production as soon as both
-// endpoints are beyond the reach of every exterior match.
-template<bool R>
-inline const tiles::Interior* prepare(Worker& w,const Vocab& v,Bytes bytes) {
-    const Size n=bytes.size(),halo=v.max_len-1;
-    const auto reach=tiles::hardware().line/2;
-    if(n<2*(halo+reach)+tiles::hardware().line || n>v.grain) return nullptr;
-    const Input input{bytes,n,nullptr,nullptr,nullptr};
-    Match<R> x(v,input,w,0,n);
-    Size a=halo,b=n-halo;
-    while(a<halo+reach && x.reach(a)) ++a;
-    while(b>n-halo-reach && x.reach(b)) --b;
-    if(a==halo+reach || b==n-halo-reach) return nullptr;
-    auto mark=w.temporary.mark();
-    Block<R> local(v,input,w,a,b);
-    auto k=local.fold(0,local.n).only;
-    w.temporary.restore(mark);
-    return w.output.make<tiles::Interior>(R?n-b:a,R?n-a:b,k);
-}
-inline tiles::Octets borrowed(Worker& w,const Vocab* v,Bytes x,tiles::Readers* owner=nullptr) {
-    const tiles::Interior* p=nullptr;
-    if(v && v->method && v->max_len>1)
-        p=v->method==1?prepare<true>(w,*v,x):prepare<false>(w,*v,x);
-    return {x,owner,p};
-}
 
 inline void build(Worker& w,const Vocab& v,Interval& x,To<Size> done) {
     if(v.method==1) Partition<true>{v,x}.build(w,done);

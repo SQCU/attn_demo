@@ -1304,15 +1304,23 @@ struct Forest {
       if (d) n=popcnt_sum_words(wire.data()+p[d],n);
     }
     if (cursor!=s.wire_hi) return false;
-    auto walk=[&](auto&& self,U32 d,U64 base)->bool {
-      const U64 mask=load_le64(wire.data()+p[d]);
-      p[d]+=8;
-      if (!d) return emit(base,mask);
-      for (U64 w=mask;w;w&=w-1)
-        if (!self(self,d-1,base+(U64(std::countr_zero(w))<<(6*d)))) return false;
-      return true;
-    };
-    return walk(walk,h-1,0);
+    tiles::Planes<U64,kMaxLevels> live{};
+    U64 base[kMaxLevels]{};
+    U32 d=h-1;
+    live.mask[d]=load_le64(wire.data()+p[d]);
+    for(;;) {
+      if(!live.mask[d]) {
+        if(++d==h) return true;
+        continue;
+      }
+      const U32 slot=std::countr_zero(live.mask[d]);
+      live.mask[d]&=live.mask[d]-1;
+      const U64 at=base[d]+(U64(slot)<<(6*d));
+      const U64 word=load_le64(wire.data()+p[d-1]);
+      p[d-1]+=8;
+      if(d==1) {if(!emit(at,word)) return false;}
+      else {--d;base[d]=at;live.mask[d]=word;}
+    }
   }
 
   // Exact inverse for the ordinary byte-leaf grammar produced by
@@ -1335,14 +1343,9 @@ struct Forest {
         // A caller-owned buffer may be nonzero. Write inherited holes
         // only where needed, including gaps between positive words.
         const U64 end=std::min<U64>(base+64,e.extent);
-        const U64 zero_end=mask==UINT64_MAX ? base : end;
-        if (zero_end>cursor) std::memset(out.data()+off+cursor,0,zero_end-cursor);
-        cursor=end;
-        if (mask==UINT64_MAX) {
-          std::memcpy(out.data()+off+base,wire.data()+v,64);
-          v+=64;
-        } else for (U64 w=mask;w;w&=w-1)
-          out[off+base+std::countr_zero(w)]=wire[v++];
+        if(base>cursor) std::memset(out.data()+off+cursor,0,base-cursor);
+        tiles::scatter_octets(out.subspan(off+base,end-base),{wire.data()+v,size_t(count)},mask);
+        v+=count;cursor=end;
         return true;
       }) || v-s.wire_hi!=s.data_hi-s.data_lo) return false;
       if (cursor<e.extent) std::memset(out.data()+off+cursor,0,e.extent-cursor);
@@ -1815,12 +1818,9 @@ class Transducer {
       return true;
     }
     const U64 step = U64(1) << shift;
-    U64 bits = w;
-    while (bits) {
-      const unsigned k = unsigned(std::countr_zero(bits));
-      next_level_bases_.push_back(base + U64(k) * step);
-      bits &= bits - 1;
-    }
+    tiles::Register{{w}}.each([&](unsigned,unsigned k,unsigned){
+      next_level_bases_.push_back(base+U64(k)*step);
+    });
     ++f.aux;
     --f.rem;
     return true;
@@ -1899,6 +1899,17 @@ public:
     return ScopeKey{f.scope_hash,sp_,f.val_spec}.before(f.kind);
   }
 
+  // Bytes admissible under the already-decoded claim. Stop at each
+  // support depth so the next rank count comes from its actual masks.
+  U64 released_bytes() const noexcept {
+    const auto& f=stack_[sp_];
+    switch(f.kind) {
+      case FR_VALUES: case FR_META: return f.rem;
+      case FR_SUPPORT: return f.rem*(cur_height_==1?root_support_bytes(f.extent,f.mark):8)-acc_len_;
+      case FR_ABSORB: return UINT64_MAX;
+      default: return 0;
+    }
+  }
   bool in_values_frame() const noexcept { return stack_[sp_].kind == FR_VALUES; }
   U32  current_enc_idx() const noexcept { return stack_[sp_].enc_idx; }
   U64  current_values_rem() const noexcept {

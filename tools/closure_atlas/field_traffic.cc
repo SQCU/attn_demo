@@ -121,19 +121,22 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
         "\tinput_GBs\tendpoint_GBs\tGIPS\tleaf_tiles\ttree_levels\tlocal_evaluations\tword_evaluations"
         "\tstart_evaluations\thalo_starts\tjoins\tstate_triples\tcomplex_words\tpermanent_nodes"
         "\tpermanent_cells\tpermanent_bytes\tmax_local_cells_computed\tpage_bytes"
-        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\n";
+        "\tdecoded_bytes\tbyte_differences\treference_ids\tid_differences\tmetal_match_ns\tmetal_select_ns\texpand_ns\tmetal_expand_ns\texpand_differences\n";
     for(Size workers:{Size(1),Size(2),Size(4),Size(6),hw.workers}) {
         if(workers>hw.workers || (requested && requested!=workers)) continue;
         tiles::Team team(workers);
         std::vector<clodtok::Traffic> counters(workers);
         IDs dst(n);
         for(Size width=requested?n:mib;width<=n && width>=mib;width=std::min(n,width*2)) {
+            U map_ns=0,select_ns=0;
             auto run=[&](clodtok::Traffic* meter) {
                 clodtok::Input x{{data.data(),width},width,nullptr,nullptr,meter};
                 clodtok::Interval interval{x.linear};
                 interval.indexed=&x;
-                return clodtok::assign(v,{&interval,1},0,[&](Size){return dst.data();},
+                auto size=clodtok::assign(v,{&interval,1},0,[&](Size){return dst.data();},
                                        [](tiles::Worker&,clodtok::Intervals){},team);
+                map_ns=interval.grid->map_ns;select_ns=interval.grid->store_ns;
+                return size;
             };
             std::fill(counters.begin(),counters.end(),clodtok::Traffic{});
             const auto count=run(counters.data());
@@ -174,6 +177,19 @@ void sequence(const Vocab& v,const char* path,const char* reference,U32 rounds,
             field(nodes*sizeof(clodtok::Node)+ports*sizeof(clodtok::Path));
             field(cells);field(team.used());field(pos);field(delta);
             field(saved?recorded.size():0);field(bad);
+            clodtok::Expansion decoded{std::span(dst).first(count),&v};
+            clodtok::Expansion::Directory directory;
+            Buffer recovered;
+            decoded.apply(directory,recovered);
+            auto t=tile_cost::Sample::now();
+            for(U32 j=0;j<rounds;++j) decoded.apply(directory,recovered);
+            auto u=tile_cost::Sample::now();
+            const auto k=std::min(recovered.size(),width);
+            U differences=std::max(recovered.size(),width)-k;
+            for(Size i=0;i<k;++i) differences+=data[i]!=recovered[i];
+            field(map_ns);field(select_ns);
+            field(std::chrono::duration<double,std::nano>(u.at-t.at).count()/rounds);
+            field(directory.device_ns);field(differences);
             std::cout<<std::endl;
             if(width==n) break;
         }

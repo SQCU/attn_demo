@@ -52,6 +52,7 @@ struct Cost {
     U ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors;
     U expanded,expansion_errors,affected_roles,changed_roles;
     tiles::RunStats device;
+    U mapped=0,placed=0,match_ns=0,select_ns=0,bit_tiles=0;
     void print(std::ostream& out) const {
         for(auto v:{source,indices,displays,quads,changes,products,terms,wire,ids,reference,errors,
                     wire_errors,first,wire_first,working,packets}) out<<'\t'<<v;
@@ -60,7 +61,7 @@ struct Cost {
         const auto& d=device;
         for(U v:{d.cpu_color,d.ane_color,d.ane_calls,d.ane_lanes,d.ane_ns,d.cpu_products,
                  d.cpu_fma_lanes,d.gpu_products,d.gpu_lanes,d.gpu_calls,d.gpu_ns,retired,reused,
-                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles}) out<<'\t'<<v;
+                 ids_read,bytes_read,scopes_read,scope_errors,pair_errors,mask_errors,coverage_errors,expanded,expansion_errors,affected_roles,changed_roles,mapped,placed,match_ns,select_ns,bit_tiles}) out<<'\t'<<v;
     }
     void compare(const pipe::Publication& pub,const Vocab& v,Output& out,const IDs& saved) {
         using S=pipe::Sink;
@@ -199,6 +200,15 @@ Cost observe(const Vocab& v,const std::string& path,const fs::path& tapes,std::s
     const auto& p=graph.publication;
     for(U i=0;i<p.n;++i) c.terms+=p.layer[i].values;
     c.wire=p.wire_bytes;c.ids=p.id_count;
+    p.visit([&](U,const pipe::Role& r){
+        if(auto* t=r.words.grid) {
+            c.bit_tiles+=tiles::ceil_div(t->size,64);
+            if(t->map_ns) c.mapped+=t->size;
+            if(t->store_ns) c.placed+=t->words;
+            c.match_ns+=t->map_ns;
+            c.select_ns+=t->store_ns;
+        }
+    });
     c.working=workers.used();
     c.retired=workers.retired();c.reused=workers.reused();
     if(tapes!="-") c.compare(p,v,output,saved);
@@ -234,7 +244,7 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_fp64_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tmetal_map_bytes\tmetal_selected_ids\tmap_ns\tselect_ns\tpacked_words\n"
       <<std::fixed<<std::setprecision(6);
     std::vector<Cost> results(names.size());
     tiles::Requests requests(workers);

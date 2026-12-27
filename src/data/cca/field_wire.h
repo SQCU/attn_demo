@@ -34,14 +34,19 @@ inline void octets(const Forest& f,const Span& span,Emit emit) {
         throw invalid_argument("incompatible field value");
     U pos=span.wire_hi;
     if (!f.support_words(span,[&](U base,U mask) {
-        for (auto v=mask;v;v&=v-1) emit(base+std::countr_zero(v),f.wire.at(pos++));
+        const auto count=U(std::popcount(mask));
+        if(count>f.wire.size()-pos) return false;
+        if(mask) emit(base,mask,Bytes(f.wire).subspan(pos,count));
+        pos+=count;
         return true;
     }) || pos-span.wire_hi!=span.data_hi-span.data_lo)
         throw invalid_argument("inconsistent field support");
 }
 inline Buffer byte_field(const Forest& f,const Span& s) {
     Buffer b(f.enclosures.at(s.owner).extent,0);
-    octets(f,s,[&](U i,U8 byte){b.at(i)=byte;});
+    octets(f,s,[&](U i,U mask,Bytes digits){
+        tiles::scatter_octets(std::span(b).subspan(i,std::min<U>(64,b.size()-i)),digits,mask);
+    });
     return b;
 }
 inline Clock timing(const Forest& f,const Span& s) {
@@ -89,14 +94,21 @@ inline Planes measurements(Field& field,const Forest& f,U through=UINT64_MAX,boo
         const auto& support=*spans[i];
         (id&1?field.motion:field.image)+=support.data_hi-support.data_lo;
         auto* run=geom.domain[id].head;
-        octets(f,support,[&](U site,U8 digit) {
-            const U v=digit==255 ? 255+read_int(rest) : digit;
-            while(run && run->limit<=site) run=run->next;
-            if(!run) throw invalid_argument("support outside field");
-            const U delta=site-run->base,width=geom.axis[run->d].width;
-            const U lane=delta/width;
-            const auto t=geom.tick(*run,U32(lane/4),U32(id));
-            coded.push(4*run->d+lane%4,t,delta%width,int32_t(zigzag_nz_decode(v)));
+        octets(f,support,[&](U base,U mask,Bytes digits) {
+            while(mask) {
+                const auto lo=std::countr_zero(mask);
+                const U site=base+lo;
+                while(run && run->limit<=site) run=run->next;
+                if(!run) throw invalid_argument("support outside field");
+                const U delta=site-run->base,width=geom.axis[run->d].width;
+                const U lane=delta/width,rank=delta%width;
+                const auto t=geom.tick(*run,U32(lane/4),U32(id));
+                const U active=(mask>>lo)&tiles::Register::below(unsigned(std::min<U>(64,width-rank)));
+                const auto n=std::popcount(active);
+                coded.put(4*run->d+lane%4,t,rank,active,digits.first(n),rest);
+                digits=digits.subspan(n);
+                mask&=~(active<<lo);
+            }
         });
         if (!rest.empty()) throw invalid_argument("unclaimed excess");
     }

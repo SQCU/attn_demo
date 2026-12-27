@@ -63,7 +63,7 @@ struct Disclosure {
                 static_cast<Disclosure*>(p)->commit(lane);
             }});
         };
-        if(source.leaves()==1 && !source.root->item.ready) {
+        if(source.leaves()==1) {
             r.words.input=source.root->item.bytes;
             begin(w,source.size);
         } else {

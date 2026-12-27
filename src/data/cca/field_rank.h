@@ -174,7 +174,7 @@ inline void Neighbourhood::summarize(Worker& w) {
             const auto extent=g.domain[g.layer(d,t)].extent;
             auto& entry=result.first[result.size++];
             entry={key,{}};
-            entry.write(w,owner->pub->root.dictionary,extent,base,width,{items+start,i-start},ranks,readers);
+            entry.write(w,extent,base,width,{items+start,i-start},ranks,readers);
         }
     }
     w.temporary.restore(mark);

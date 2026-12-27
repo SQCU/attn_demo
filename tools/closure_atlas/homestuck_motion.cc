@@ -205,12 +205,7 @@ Planes observations(const program::Graph& graph,const Shape& g,U& holds) {
     graph.observations(tiles::Team::local().resume(),[&](U d,U32 t,U base,const program::RankWord& word) {
         live[t]=1;
         word.channels([&](U32 c,U bits,Bytes digits,Bytes carry) {
-            auto* body=digits.data();
-            for(;bits;bits&=bits-1) {
-                U z=*body++;
-                if(z==255) z+=read_int(carry);
-                events.push(4*d+c,t,base+std::countr_zero(bits),int32_t(zigzag_nz_decode(z)));
-            }
+            events.put(4*d+c,t,base,bits,digits,carry);
         });
     });
     events.finish();

@@ -1,6 +1,7 @@
 // Scheduling and storage for maps on occupied views. A worker runs a
 // continuation as soon as its last input is published. No phase barrier.
 #pragma once
+#include "tile_bits.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -111,6 +112,12 @@ inline const Topology& hardware() {
 // exactly one writer until it is published. Only refilling an arena
 // consumes a shared page range. Retiring a producer returns its pages to
 // the last reader's private cache. No return queue or lock is necessary.
+struct Mapping {
+    void* buffer=nullptr;
+    void (*drop)(void*)=nullptr;
+    ~Mapping(){clear();}
+    void clear(){if(buffer) drop(std::exchange(buffer,nullptr));}
+};
 class Pages {
     Byte* base;
     Size capacity;
@@ -121,6 +128,7 @@ class Pages {
     std::unique_ptr<uint32_t[]> mesh_pages;
 #endif
 public:
+    std::atomic<Mapping*> metal{nullptr};
     explicit Pages(std::span<Byte> borrowed={}):base(borrowed.data()),
             capacity(borrowed.size()),owned(borrowed.empty()) {
         if(!owned) return;
@@ -147,6 +155,7 @@ public:
         base=static_cast<Byte*>(p);
     }
     ~Pages() {
+        delete metal.load(std::memory_order_relaxed);
         if(!owned) return;
 #ifdef CCCTOK_MESH
         if(mesh_pages) {
@@ -157,6 +166,8 @@ public:
 #endif
         munmap(base,capacity);
     }
+    Byte* data() const {return base;}
+    Size reserved() const {return capacity;}
     Size used() const {return next.load(std::memory_order_relaxed);}
     void clear(){next.store(0,std::memory_order_relaxed);}
     Byte* take(Size n) {
@@ -447,6 +458,38 @@ inline Size gather(Byte* dst,Bytes x,uint64_t bits) {
     for(;bits;bits&=bits-1) dst[used++]=x[std::countr_zero(bits)];
     return used;
 }
+// Inverse compaction at the materialization boundary. All inactive lanes
+// inside the requested destination inherit zero. The wire stays sparse.
+inline void scatter_octets(std::span<Byte> dst,Bytes src,uint64_t mask) {
+    if(src.size()==dst.size()) {copy_bytes(dst.data(),src.data(),src.size());return;}
+#if defined(__aarch64__)
+    static constexpr auto expand=[] {
+        std::array<std::array<Byte,8>,256> t{};
+        for(unsigned m=0;m<256;++m) {
+            unsigned k=0;
+            for(unsigned i=0;i<8;++i) t[m][i]=(m&(1u<<i))?Byte(k++):Byte(255);
+        }
+        return t;
+    }();
+    Size base=0;
+    for(;dst.size()>=16;mask>>=16,dst=dst.subspan(16)) {
+        auto m=uint16_t(mask);
+        auto lo=vld1_u8(expand[m&255].data());
+        auto hi=vqadd_u8(vld1_u8(expand[m>>8].data()),vdup_n_u8(std::popcount(m&255u)));
+        Byte x[16]{};
+        auto n=std::popcount(m);
+        if(n) copy_bytes(x,src.data()+base,n);
+        base+=n;
+        vst1q_u8(dst.data(),vqtbl1q_u8(vld1q_u8(x),vcombine_u8(lo,hi)));
+    }
+    src=src.subspan(base);
+#endif
+    if(!dst.empty()) {
+        std::memset(dst.data(),0,dst.size());
+        Register{{mask}}.each([&](unsigned,unsigned i,unsigned k){dst[i]=src[k];});
+    }
+}
+
 // The returned count concerns payload alone. The caller assigns each
 // support word its final rank, possibly after an ordered offset scan.
 template<class Read,class Record>
@@ -594,6 +637,35 @@ void descend(Worker& w,const Node* node,State state,Split split,Send send,To<Siz
     send(w,node,state,out);
 }
 
+// A ragged map owns a compact output interval per row. Lengths are
+// retained only at the granularity of one bounded group. Both directions
+// of a variable-width transform share this ordered address calculation.
+struct Counts {
+    Counts *left,*right;
+    Size start,stop,total;
+};
+template<class Width,class Ready>
+void ranks(Worker& w,Size n,Size* output,Width measure,Ready ready) {
+    auto leaf=[=](Worker& q,Range r,To<Counts*> push) {
+        Size total=0;
+        for(auto i=r.lo;i<r.hi;++i) {output[i]=total;total+=measure(i);}
+        push(q,q.output.make<Counts>(nullptr,nullptr,r.lo,r.hi,total));
+    };
+    auto add=[](Worker& q,Counts* a,Counts* b){
+        return q.output.make<Counts>(a,b,a->start,b->stop,a->total+b->total);
+    };
+    auto root=To<Counts*>::bind(w,[=](Worker& q,Counts* tree){
+        auto split=[](const Counts& t,Size base){return std::pair{base,base+t.left->total};};
+        descend(q,tree,Size(0),split,[=](Worker& lane,const Counts* p,Size base,To<Size> done) {
+            if(base) for(Size i=p->start;i<p->stop;++i) output[i]+=base;
+            done(lane,p->total);
+        },To<Size>::bind(q,[=](Worker& lane,Size total){
+            output[n]=total;ready(lane,total);
+        }));
+    });
+    adjacent(w,{0,n},hardware().line*4/sizeof(Size),leaf,add,root);
+}
+
 // A persistent ordered view. The two extents are the byte and leaf
 // ranks of the next sibling. A join neither walks nor copies the views.
 template<class T> struct Run {
@@ -651,11 +723,9 @@ template<class T> struct Run {
         },[](Worker&,Size a,Size b){return a+b;},done);
     }
 };
-struct Interior {Size lo,hi,count;};
 struct Octets {
     Bytes bytes;
     Readers* owner=nullptr;
-    const Interior* ready=nullptr;
     Size size() const {return bytes.size();}
 };
 using ByteRun=Run<Octets>;
@@ -751,6 +821,7 @@ public:
     ~Team() {stop();for(Size i=0;i<n;++i) pool[i].release_all();}
     Size size() const {return n;}
     Size used() const {return storage.used();}
+    Pages& pages() {return storage;}
     Size reused() const {
         Size bytes=0;for(Size i=0;i<n;++i) bytes+=pool[i].cache.reused;
         return bytes;

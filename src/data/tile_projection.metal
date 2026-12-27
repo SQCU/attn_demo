@@ -2,8 +2,8 @@
 #include "tile_page.h"
 using namespace metal;
 
-struct Measurement { uint start,count,own,mask; };
-struct Incidence { long weight; uint offset,mask; };
+#include "tile_bits.h"
+using namespace cca::tiles;
 
 // Each half SIMD group contracts a rank word. Prefix sums remain in
 // registers through emission. No lane may leave before the last shuffle.
@@ -24,13 +24,13 @@ kernel void sparse_q32(device const short4* input      [[buffer(0)]],
         for(uint j=m.start;j<m.start+m.count;++j) {
             const Incidence f=links[j];
             if(f.mask&bit) {
-                uint index=f.offset+popcount(f.mask&(bit-1));
+                uint index=f.offset+Sites::rank(ushort(f.mask),lane);
                 sum+=long4(input[index])*f.weight;
             }
         }
     }
     int4 v=int4((sum+long(0x80000000u))>>32);
-    if(m.mask&bit) v+=int4(input[m.own+popcount(m.mask&(bit-1))]);
+    if(m.mask&bit) v+=int4(input[m.own+Sites::rank(ushort(m.mask),lane)]);
 
     uint size=12;
     uint4 digit,carry,mask,extra,start,pos;
@@ -68,7 +68,7 @@ kernel void sparse_q32(device const short4* input      [[buffer(0)]],
     #pragma unroll
     for(ushort c=0;c<4;++c) {
         if(!(mask[c]&bit)) continue;
-        uint j=popcount(mask[c]&(bit-1));
+        uint j=Sites::rank(ushort(mask[c]),lane);
         bytes[start[c]+j]=uchar(digit[c]);
         if(digit[c]==255u) {
             device uchar* dst=bytes+start[c]+popcount(mask[c])+pos[c];

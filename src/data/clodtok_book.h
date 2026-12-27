@@ -1,6 +1,6 @@
 #pragma once
 #include "ccctok.h"
-#include "tile.h"
+#include "tile_device.h"
 
 namespace cca {
 static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
@@ -31,13 +31,14 @@ struct Vocab {
   // A word is traversed in the dictionary tie direction.
   // The first two symbols index a dense LUT. Descendants exist only
   // for observed extensions. Zero is never a compound dictionary ID.
-  struct Edge {U32 child=0, sibling=0; U16 id=0; U8 label=0;};
+  using Edge=tiles::Arc;
   U16 extended=0;
   std::vector<U16> pairs;
   std::vector<Edge> arcs;
   // The immutable pair dispatch is installed at dictionary load. Each
   // cache group reads one copy. Deep, sparse edges stay shared.
   std::vector<U16> cache_pairs;
+  std::shared_ptr<void> device;
   const U16* table(size_t group) const {
     return group && group*pairs.size()<=cache_pairs.size()?
            cache_pairs.data()+(group-1)*pairs.size():pairs.data();
@@ -155,6 +156,7 @@ struct Vocab {
       credit[id]=diff;
     }
     compile_powers();
+    device=tiles::compile_table(pairs,arcs,off,pool);
     return true;
   }
 

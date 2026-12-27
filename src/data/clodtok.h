@@ -319,31 +319,16 @@ struct LandUnmarker {
   }
 };
 
-// Non-throwing whole-buffer Land unmarker (for exact round-trip checks and tools).
-static inline bool land_unmark(std::span<const U8> s, std::vector<U8>& out) {
-  out.clear();
-  out.reserve(s.size());
-  bool end = false, one = false, all = false, ok = true;
-  for (size_t i = 0; i < s.size();) {
-    const U8 b = s[i];
-    if (b == kLandShift || b == kLandCaps) { one = (b == kLandShift); all = (b == kLandCaps); ++i; continue; }
-    if (b == kLandBow) { if (end) out.push_back(' '); end = false; ++i; continue; }
-    if (b == kLandEow) { end = true; one = all = false; ++i; continue; }
-    end = false;
-    if (b == kLandEscape) {
-      if (i + 1 == s.size()) { out.push_back(b); ok = false; break; }
-      out.push_back(s[i + 1]);
-      i += 2;
-      one = false;
-      continue;
-    }
-    const size_t j = i;
-    const U32 c = land_scalar(s, i);
-    if ((one || all) && land_kind(c) == LAND_WORD) land_put(out, land_to_upper(c));
-    else out.insert(out.end(), s.begin() + j, s.begin() + i);
-    one = false;
-  }
-  return ok;
+// The open-ended form uses the same carry, case and escape states.
+static inline bool land_unmark(std::span<const U8> s,std::vector<U8>& out) {
+  out.clear();out.reserve(s.size());
+  LandUnmarker reader;
+  reader.reset(UINT64_MAX);
+  std::vector<U8> tail;
+  reader.push(s,out,tail);
+  const auto valid=!reader.pending_len || reader.pending[0]!=kLandEscape;
+  reader.flush_pending(out);
+  return valid && tail.empty();
 }
 
 // Every emitted role is dictionary input. Container spans overlap their
@@ -405,17 +390,7 @@ static inline void expand_content(std::span<const U16> ids, bool text, const Voc
                                   clodtok::Scratch& work, std::vector<U8>& raw) {
   const bool marked = text && marks_text(vocab.method);
   auto& buffer = marked ? work.marked : raw;
-  buffer.clear();
-  buffer.reserve(ids.size());
-  for (U16 id : ids) {
-    if (id < vocab.size) {
-      const auto w = vocab.word(id);
-      buffer.insert(buffer.end(),w.begin(),w.end());
-    } else {
-      buffer.push_back(U8(id));
-      buffer.push_back(U8(id >> 8));
-    }
-  }
+  clodtok::Expansion{ids,&vocab}.apply(work.directory,buffer);
   if (marked) land_unmark(buffer,raw);
 }
 
@@ -487,7 +462,7 @@ class IDTransducer {
   std::vector<U16> seen_, expected_;
   bool text_open_ = false;
   LandUnmarker unmarker_;
-  std::vector<U8> decoded_, extra_;
+  std::vector<U8> decoded_, extra_, expanded_;
 
   void completed(bool malformed) {
     if (!audit_ || !vocab_) return;
@@ -528,60 +503,86 @@ public:
   U64 handoff_count() const noexcept { return handoff_positions_.size(); }
   const std::vector<U64>& handoff_positions() const noexcept { return handoff_positions_; }
 
-  void push_id(U16 id) {
-    ++tokens_pushed_;
-    U8 raw[2];
-    std::span<const U8> w;
-    if (vocab_ && id < vocab_->size) w = vocab_->word(id);
-    else {
-      ++bad_ids_;
-      tx_.mark_enclosure_noncanonical(tx_.current_enc_idx());
-      store_le16(raw,id);
-      w = raw;
-    }
-    if (audit_) seen_.push_back(id);
-    // A noncanonical piece can straddle a role change. Consume its tail in
-    // the new state, including when that state changes the meaning of F5..F9.
-    U8 remainder[kMaxPieceLen + 4];
-    while (!w.empty()) {
-      if (!text_open_ && vocab_ && marks_text(vocab_->method) &&
+  // Word-width views and contiguous batches enter through the same
+  // release function. The offsets are for the raw expansion, before
+  // text case and escape controls. A partial word keeps its own scope.
+  void push_scoped(std::span<const U16> ids,std::span<U16> scopes) {
+    if(ids.empty()) return;
+    const clodtok::Expansion x{ids,vocab_};
+    constexpr size_t W=clodtok::Expansion::width;
+    auto& d=work_.directory;
+    x.apply(d,expanded_);
+    const auto bytes=std::span<const U8>(expanded_);
+    size_t p=0,i=0,next=0;
+    auto next_bad=[&](size_t after) {
+      for(size_t j=after/W;j<d.malformed.size();++j) {
+        U32 bits=d.malformed[j];
+        if(j==after/W) bits&=UINT32_MAX<<(after%W);
+        if(bits) return j*W+size_t(std::countr_zero(bits));
+      }
+      return ids.size();
+    };
+    size_t bad=next_bad(0);
+    while(p<bytes.size()) {
+      const bool start=p==next;
+      const auto first=i;
+      const U16 scope=scopes.empty()?0:current_scope_u16();
+      size_t edge=start?p+x.length(ids[i]):next;
+      const bool invalid=start && i==bad;
+      if(invalid) {
+        ++bad_ids_;
+        tx_.mark_enclosure_noncanonical(tx_.current_enc_idx());
+        bad=next_bad(i+1);
+      }
+      if(!text_open_ && vocab_ && marks_text(vocab_->method) &&
           tx_.in_values_frame() && tx_.current_enclosure_is_text_u8()) {
-        text_open_ = true;
+        text_open_=true;
         unmarker_.reset(tx_.current_values_rem());
       }
-      if (text_open_) {
-        decoded_.clear();
-        extra_.clear();
-        unmarker_.push(w, decoded_, extra_);
+      bool complete=false,malformed=false;
+      if(text_open_) {
+        decoded_.clear();extra_.clear();
+        unmarker_.push(bytes.subspan(p,edge-p),decoded_,extra_);
         tx_.feed(decoded_);
-        if (!unmarker_.done) return;
-        text_open_ = false;
-        completed(unmarker_.malformed);
-        if (extra_.empty()) return;
-        std::memcpy(remainder, extra_.data(), extra_.size());
-        w = {remainder,extra_.size()};
+        p=edge-extra_.size();
+        if(unmarker_.done) {
+          text_open_=false;
+          complete=true;malformed=unmarker_.malformed;
+        }
       } else {
-        const auto before = tx_.last_leaf().wire_hi;
-        const size_t used = tx_.consume(w,true);
-        if (tx_.last_leaf().wire_hi != before) completed(false);
-        w = w.subspan(used);
+        // Claims disclose a fixed-size run. Stop at an unknown control
+        // byte or an invalid ID, which must be interpreted in context.
+        if(start && !invalid) {
+          auto count=std::min<U64>(bytes.size()-p,tx_.released_bytes());
+          auto limit=p+count;
+          if(bad!=ids.size()) limit=std::min(limit,d.ranks[bad/W]);
+          edge=std::max(edge,limit);
+          // A partial last word is consumed in the next frame only
+          // when a genuine role boundary lies inside that word.
+        }
+        const auto before=tx_.last_leaf().wire_hi;
+        p+=tx_.consume(bytes.subspan(p,edge-p),true);
+        complete=tx_.last_leaf().wire_hi!=before;
       }
-      if (!w.empty()) ++bad_compounds_;
+      if(start) {
+        if(i+W<=ids.size() && d.ranks[i/W+1]<=p) {
+          const size_t group=std::upper_bound(d.ranks.begin()+i/W,d.ranks.end(),p)-d.ranks.begin()-1;
+          i=std::min(ids.size(),group*W);
+          next=d.ranks[group];
+        }
+        // Also account for an action which closed a pending text word
+        // without consuming a byte. Its remainder belongs to the parent.
+        while(i<ids.size() && (next<p || i==first)) next+=x.length(ids[i++]);
+        tokens_pushed_+=i-first;
+        if(audit_) seen_.insert(seen_.end(),ids.begin()+first,ids.begin()+i);
+        if(!scopes.empty()) std::fill(scopes.begin()+first,scopes.begin()+i,scope);
+      }
+      if(complete) completed(malformed);
+      if(p<next && complete) ++bad_compounds_;
     }
   }
-
-  void push_ids(std::span<const U16> ids) {
-    for (U16 id : ids) push_id(id);
-  }
-
-  // Read the action before overwriting a possibly aliased scope destination.
-  void push_scoped(std::span<const U16> ids,std::span<U16> scopes) {
-    for(size_t i=0;i<ids.size();++i) {
-      const auto id=ids[i];
-      scopes[i]=current_scope_u16();
-      push_id(id);
-    }
-  }
+  void push_id(U16 id) {push_scoped({&id,1},{});}
+  void push_ids(std::span<const U16> ids) {push_scoped(ids,{});}
 
   Forest snapshot() const {
     Forest f = tx_.snapshot();

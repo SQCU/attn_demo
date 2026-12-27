@@ -59,8 +59,6 @@ struct ColorSlot:DeviceSlot {
 
 // Integer fields have the same representation in the Metal argument
 // table. The input vector at offset is packed by increasing set bit.
-struct Incidence {int64_t weight;uint32_t offset,mask;};
-struct Measurement {uint32_t start,count,own,mask;};
 // The device and host address the same persistent set of pages. The
 // occupancy bitmap describes physical capacity only. On a full pool the
 // next complete, unclaimed row runs on an available CPU lane.
@@ -169,7 +167,36 @@ template<class Slot> struct SlotLease {
     ~SlotLease(){release();}
 };
 
+// A tile owns the full stack of register planes, disjoint output
+// offsets and all of the address views needed to evaluate the closure.
+enum class Kernel { Match, Select, Expand };
+struct BitGrid {
+    const void* table;
+    const void* source;
+    Size size;
+    const SpanView* parts=nullptr;
+    const Size* index=nullptr;
+    Coverage* relation=nullptr;
+    Selection* selection=nullptr;
+    Size* offsets=nullptr;
+    Size grain=0,words=0;
+    void* dst=nullptr;
+    bool reverse=false;
+    uint64_t map_ns=0,store_ns=0;
+};
+struct BitSlot:DeviceSlot {
+    void send(Ticket,Pages&,Kernel,BitGrid&);
+};
 struct Devices {
+    BitSlot* bits=nullptr;
+    Size bit_count=0;
+    BitSlot* bit_grid(Size origin) {
+        for(Size i=0;i<bit_count;++i) {
+            auto& slot=bits[(origin+i)%bit_count];
+            if(slot.acquire()) return &slot;
+        }
+        return nullptr;
+    }
     ColorSlot* colors=nullptr;
     ProjectionSlot* projections=nullptr;
     Size color_count=0,projection_count=0;
@@ -190,7 +217,12 @@ struct Devices {
 };
 #if defined(__APPLE__) && defined(CCCTOK_DEVICE)
 Devices& devices();
+std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Arc>,
+                    std::span<const Slot32>,Bytes);
 #else
+inline void BitSlot::send(Ticket t,Pages&,Kernel,BitGrid&) {arm(t,this);finish(false,0);}
+inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Arc>,
+                    std::span<const Slot32>,Bytes){return {};}
 inline Devices& devices() {static Devices d;return d;}
 inline void ColorSlot::send(Ticket t) {arm(t,this);finish(false,0);}
 inline void ProjectionSlot::send(Ticket t) {arm(t,this);finish(false,0);}

@@ -234,14 +234,30 @@ struct Planes {
         if(r.empty() || tick(r.back())!=v.tick) r.push_back({});
         record(r.back(),v.write(storage.arena(),v.base,v.tick));
     }
-    void push(U group,U32 time,U rank,int32_t v) {
+    // Preserve the packed rank tile and both sets of digits. Only the
+    // channel coordinate and a possible boundary word need a change.
+    void put(U group,U32 time,U rank,U bits,std::span<const U8> data,std::span<const U8>& carry) {
         auto& w=tails[group];
-        const U base=rank&~U(63);
-        if(w.tick!=time || base!=w.base) {
-            flush(group);
-            w.tick=time;w.base=base;
+        while(bits) {
+            const U base=rank&~U(63),shift=rank&63;
+            if(w.tick!=time || base!=w.base) {flush(group);w.tick=time;w.base=base;}
+            const auto live=bits<<shift;
+            const auto n=U(std::popcount(live));
+            w.mask|=live;
+            tiles::copy_bytes(w.data+w.n,data.data(),n);
+            if(std::memchr(data.data(),255,n)) {
+                auto before=carry;
+                for(auto d:data.first(n)) if(d==255) read_int(carry);
+                const auto bytes=before.size()-carry.size();
+                if(w.e+bytes>sizeof(w.carry)) throw invalid_argument("field carry range");
+                tiles::copy_bytes(w.carry+w.e,before.data(),bytes);
+                w.e+=bytes;
+            }
+            w.n+=n;
+            data=data.subspan(n);
+            bits=shift?bits>>(64-shift):0;
+            rank=base+64;
         }
-        w.add(rank%64,v);
     }
     void finish() {
         for(U i=0;i<rows.size();++i) flush(i);

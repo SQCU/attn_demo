@@ -4,8 +4,7 @@
 #include "field_flow.h"
 
 namespace cca::field::program {
-struct RankWord {
-    U16 mask[4];
+struct RankWord:tiles::Sites {
     U8 more[4];
     const U8* payload() const {return reinterpret_cast<const U8*>(this+1);}
     template<class F> inline void channels(F emit) const {
@@ -48,8 +47,7 @@ struct Projected {
     }
 };
 
-struct Digits {
-    U16 mask[4];
+struct Digits:tiles::Sites {
     U8 size[4],extra[4];
     U8 digit[4][16],carry[4][160];
     void begin() {
