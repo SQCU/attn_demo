@@ -1,7 +1,7 @@
 // Read the private, seekable U16 tapes. Extraction does not open the archive.
 // A full comparison reopens the source separately and compares literal bytes.
 #include "homestuck_markup.h"
-#include "homestuck_tape.h"
+#include "homestuck_catalog.h"
 #include <bit>
 #include <thread>
 #include <atomic>
@@ -11,12 +11,6 @@
 namespace {
 using namespace hs;
 using Fields=std::vector<std::string>;
-Fields split(const std::string& line, char delim) {
-  Fields v;
-  std::istringstream s(line);
-  for (std::string value;std::getline(s,value,delim);) v.push_back(std::move(value));
-  return v;
-}
 
 // Address reuse only. A slot holds the last successor in the early prefix.
 // No updates on the later pages. No speaker or parsed markup enters the key.
@@ -92,7 +86,7 @@ struct Tape {
   bool next() {
     std::string line;
     if (!std::getline(manifest,line)) return false;
-    row=split(line,'\t');
+    row=cells(line,'\t');
     return true;
   }
   bool text() const {
@@ -128,7 +122,7 @@ struct Tape {
         same=ids==again;
       }
     } else {
-      const auto lengths=media ? split(row.at(12),',') : Fields{row.at(off+1)};
+      const auto lengths=media ? cells(row.at(12),',') : Fields{row.at(off+1)};
       size_t at=0;
       for (const auto& entry:lengths) {
         const U64 n=std::stoull(entry);
@@ -195,10 +189,12 @@ Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs
 }
 
 int main(int argc,char** argv) {
-  if (!((argc==6 && std::string_view(argv[2])=="compare") ||
+  if (!((argc==4 && std::string_view(argv[2])=="catalog") ||
+        (argc==6 && std::string_view(argv[2])=="compare") ||
         (argc==7 && std::string_view(argv[3])=="text") ||
         (argc==5 && (std::string_view(argv[3])=="media" || std::string_view(argv[3])=="field")))) {
-    std::cerr<<"hsreplay ROOT compare PACK INDEX_DIR REPORT_FILE\n"
+    std::cerr<<"hsreplay ROOT catalog INDEX_DIR\n"
+               "hsreplay ROOT compare PACK INDEX_DIR REPORT_FILE\n"
                "hsreplay ROOT direct|ccc text VIEW PAGE FIELD\n"
                "hsreplay ROOT direct|ccc media RELATIVE_PATH\n"
                "hsreplay ROOT ids|wire|scopes media|field RELATIVE_PATH\n"
@@ -209,6 +205,7 @@ int main(int argc,char** argv) {
   const std::string action=argv[2];
   Vocab v;
   if (!v.load_ccv1(read(dir/"clodtok-768.ccv"))) throw std::runtime_error("missing dictionary");
+  if (action=="catalog") {catalog(dir,argv[3],v);return 0;}
   const bool projected=action=="ids" || action=="wire" || action=="scopes";
   if (projected && std::string_view(argv[3])=="field")
     return present(recover(dir/"fields"/(std::string(argv[4])+".u16.zst")),v,action);

@@ -730,6 +730,8 @@ public:
       : vocab_(vocab), tx_(audit), audit_(audit) {}
 
   U16 current_scope_u16() const noexcept { return tx_.current_scope_u16(); }
+  bool awaiting_values() const noexcept { return tx_.in_values_frame(); }
+  U64 wire_size() const noexcept { return tx_.forest().wire.size(); }
   U64 tokens_pushed() const noexcept { return tokens_pushed_; }
   U64 handoff_count() const noexcept { return handoff_positions_.size(); }
   const std::vector<U64>& handoff_positions() const noexcept { return handoff_positions_; }
