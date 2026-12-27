@@ -445,7 +445,7 @@ struct Recovery {
             *carry++=U8(z);
         }
     }
-    U remaining=0;
+    tiles::Size remaining=0;
     template<class Done> void commit(W& w,Done done) {
         // A dependent task may run on a different worker. All of the
         // descriptors are already here. Compact a level in its own
