@@ -489,7 +489,16 @@ struct Vocab {
   struct Piece {
     tiles::Bytes input;
     size_t role=0,dst=0,count=0;
-    std::span<const U16> encoded;
+    std::span<const U16> encoded{};
+    std::span<tiles::View<U16>> fragments{};
+    bool reversed=false;
+    template<class Sink> void emit(Sink sink) const {
+      if(fragments.empty()) {tiles::emit(dst,encoded,sink);return;}
+      for(auto view:fragments) {
+        const auto rank=reversed?count-view.rank-view.items.size():view.rank;
+        tiles::emit(dst+rank,view.items,sink);
+      }
+    }
   };
   struct Scratch {
     std::vector<Piece> pieces;
@@ -557,7 +566,7 @@ struct Vocab {
     const Vocab* book;
     tiles::Bytes bytes;
     U8 operator[](size_t i) const {return bytes[Reverse?bytes.size()-i-1:i];}
-    template<class F> void edges(size_t i,F match) const {
+    template<class F> [[gnu::always_inline]] void edges(size_t i,F match) const {
       if(i+1>=bytes.size() || book->max_len==1 || !book->method) return;
       U32 j=book->pairs[pair_key((*this)[i],(*this)[i+1])];
       for(U32 n=2;j;++n) {
@@ -667,6 +676,7 @@ struct Vocab {
     const Reader<Backward> reader{this,piece.input};
     const size_t n=tiles::ceil_div(piece.input.size(),grain);
     auto* result=&piece;
+    piece.fragments={};piece.reversed=Backward;
     if(n<=1) {
       if(n) {
         auto one=reader.span(0);
@@ -682,21 +692,20 @@ struct Vocab {
     auto* routes=origin.output.array<Route>(n);
     auto* coupled=origin.output.make<U32>(0u);
     auto publish=[=](W& worker) {
-      // Rank in the final output is the prefix of the exact exit maps.
-      // An entrance with several possibilities is traced only after its
-      // true port is known. The destination has no value-initialisation.
-      auto* dest=worker.output.array<U16>(result->input.size());
-      auto write=[=](W&,size_t i,Route prefix) {
+      // Keep each compact result in the page that produced it. Only an
+      // entrance with several alternatives still has a pending traceback.
+      auto* views=worker.output.array<tiles::View<U16>>(n);
+      result->fragments={views,n};
+      auto write=[=](W& lane,size_t i,Route prefix) {
         auto& p=parts[i];
         const auto enter=prefix.at(0),step=routes[i].at(enter.next);
-        auto* at=dest+(Backward?result->input.size()-enter.count-step.count:enter.count);
-        if(p.inputs==1) {
-          if(step.count) std::memcpy(at,p.words,step.count*sizeof(U16));
-        } else reader.trace(p,p.words,enter.next,step,at);
-        if(i+1==n) {
-          result->count=enter.count+step.count;
-          result->encoded={Backward?at:dest,result->count};
+        auto* words=p.words;
+        if(p.inputs!=1) {
+          words=lane.output.array<U16>(step.count);
+          reader.trace(p,p.words,enter.next,step,words);
         }
+        views[Backward?n-i-1:i]={enter.count,{words,step.count}};
+        if(i+1==n) result->count=enter.count+step.count;
       };
       tiles::scan_tree<false>(worker,std::span<const Route>(routes,n),Route{},follow,write,done);
     };
@@ -745,8 +754,10 @@ struct Vocab {
     team.finish();
     size_t size=ids.size();
     for(auto& p:pieces) {p.dst=size;size+=p.count;}
-    ids.reserve(size);
-    for(auto& p:pieces) if(p.count) ids.insert(ids.end(),p.encoded.begin(),p.encoded.end());
+    if(size>ids.capacity()) ids.reserve(std::max(size,ids.capacity()+ids.capacity()/2));
+    for(auto& p:pieces) p.emit([&](auto view){
+      ids.insert(ids.end(),view.items.begin(),view.items.end());
+    });
   }
   void append(tiles::Bytes bytes,Scratch& work,std::vector<U16>& ids) const {
     if(bytes.empty()) return;

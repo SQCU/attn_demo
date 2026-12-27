@@ -274,7 +274,7 @@ struct Publication {
         visit([&](Size,const Role& r){tiles::emit(r.wire_offset,r.piece.input,sink);});
     }
     template<class Sink> void ids(Sink sink) const {
-        visit([&](Size,const Role& r){tiles::emit(r.piece.dst,r.piece.encoded,sink);});
+        visit([&](Size,const Role& r){r.piece.emit(sink);});
     }
     void copy(std::vector<U8>& result) const {
         result.clear();result.reserve(wire_bytes);
