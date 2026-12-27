@@ -1,7 +1,7 @@
 // clodtok — dictionary spellings of the disclosures produced by ccctok.
 #pragma once
 #include "ccctok.h"
-#include "cca/tile.h"
+#include "tile.h"
 
 namespace cca {
 static constexpr U32 kMaxPieceLen = 128; // longest published ctok v3 content piece
@@ -348,22 +348,6 @@ static inline bool land_unmark(std::span<const U8> s, std::vector<U8>& out) {
   return ok;
 }
 
-// A score is a signed integer in a book-wide unit. Counts dominate
-// scores. Both additions are exact over a size_t-addressable byte span.
-struct TropicalCost {
-  __int128 score;
-  U64 count;
-  static constexpr TropicalCost zero() {return {0,UINT64_MAX};}
-  static constexpr TropicalCost one() {return {0,0};}
-  bool wins(TropicalCost other) const {
-    return count<other.count || (count==other.count && score>other.score);
-  }
-  TropicalCost times(TropicalCost rhs) const {
-    if(count==UINT64_MAX || rhs.count==UINT64_MAX) return zero();
-    return {score+rhs.score,count+rhs.count};
-  }
-};
-
 // CCV1 dictionary methods:
 //   0 = Literal (byte atoms 0..255)
 //   1 = PathPiece-L (longest-last min-count)
@@ -487,301 +471,292 @@ struct Vocab {
     off         = std::move(new_off);
     scores      = std::move(new_scores);
     numeric     = std::move(new_numeric);
+    credit.assign(size,0);
+    for(U32 id=256;id<size;++id) {
+      __int128 diff=scores[id];
+      for(U8 b:word(id)) diff-=scores[b];
+      credit[id]=diff;
+    }
     return true;
   }
 
-  size_t window() const {return std::bit_ceil(max_len+1);}
-  size_t grain=std::max<size_t>(kMaxPieceLen+64,tile::setting("CCCTOK_TILE_BYTES",8192));
+  // Measure a covering against spelling every byte literally. A literal
+  // contributes exactly (0,0). A matching word v contributes |v|-1
+  // saved positions and its score minus the scores of its own bytes.
+  std::vector<__int128> credit;
+  size_t grain=std::max<size_t>(2*kMaxPieceLen,tiles::option("CCCTOK_TILE_BYTES",
+      std::bit_floor(std::max<size_t>(2*kMaxPieceLen,tiles::hardware().l1/8))));
   struct Piece {
-    std::span<const U8> input;
-    size_t role=0,offset=0,dst=0,count=0,first=0,last=0;
-  };
-  struct Cut {size_t piece,lo,hi;U32 ports;size_t stop=0;};
-  struct Jump {U64 count;U32 exit;};
-  struct Node {
-    U32 rows,cols;
-    TropicalCost *matrix,*suffix;
-    Jump *jump,entry;
-    TropicalCost scalar;
-    Jump single;
-    void init(U32 r,U32 c,tile::Arena& arena) {
-      rows=r;cols=c;
-      matrix=r*c==1?&scalar:arena.array<TropicalCost>(r*c);
-      suffix=c==1?nullptr:arena.array<TropicalCost>(c);
-      jump=r==1?&single:arena.array<Jump>(r);
-    }
-    TropicalCost& at(U32 i,U32 j) const {return matrix[i*cols+j];}
-    TropicalCost right(U32 j) const {return suffix?suffix[j]:TropicalCost::one();}
-    // Adjacent transfers. A singleton shared port makes the suffix
-    // common to every entry, so that constant can be factored out.
-    void combine(const Node& a,const Node& b,tile::Arena& arena) {
-      init(a.rows,b.cols,arena);
-      for(U32 i=0;i<rows;++i) for(U32 k=0;k<cols;++k) {
-        auto best=TropicalCost::zero();
-        for(U32 j=0;j<a.cols;++j) {
-          const auto v=a.at(i,j).times(b.at(j,k));
-          if(v.wins(best)) best=v;
-        }
-        at(i,k)=best;
-      }
-    }
-    void distribute(Node& a,Node& b) const {
-      if (b.suffix) std::copy_n(suffix,b.cols,b.suffix);
-      if (!a.suffix) return;
-      for(U32 j=0;j<a.cols;++j) {
-        auto best=TropicalCost::zero();
-        for(U32 k=0;k<b.cols;++k) {
-          const auto v=b.at(j,k).times(right(k));
-          if(v.wins(best)) best=v;
-        }
-        a.suffix[j]=best;
-      }
-    }
-    static Jump follow(Jump a,const Node& b) {
-      const auto x=b.jump[a.exit];
-      return {a.count+x.count,x.exit};
-    }
-    void join(const Node& a,const Node& b) {
-      for(U32 i=0;i<rows;++i) jump[i]=follow(a.jump[i],b);
-    }
-    void enter(Node& a,Node& b) const {
-      a.entry=entry;b.entry=follow(entry,a);
-    }
-  };
-  struct State {
-    TropicalCost cost;
-    U32 exit;
-  };
-  struct Lane {
-    tile::Arena memory;
-    tile::Buffer<State> ring;
-    explicit Lane(tile::Table& table):memory(table),ring(table) {}
+    tiles::Bytes input;
+    size_t role=0,dst=0,count=0;
+    std::span<const U16> encoded;
   };
   struct Scratch {
-    tile::Owner owner;
-    tile::Buffer<U16> choice;
-    tile::Buffer<Cut> cuts;
-    tile::Buffer<Node> tree;
-    tile::Buffer<Piece> pieces;
-    std::vector<Lane> lanes;
+    std::vector<Piece> pieces;
     std::vector<U8> marked;
-    explicit Scratch(tile::Owner t=tile::local()):owner(std::move(t)),choice(*owner),
-        cuts(*owner),tree(*owner),pieces(*owner) {}
   };
-  // In the longest-last convention the same transducer sees a reversed
-  // view. Neither the input nor the resulting ID vector is reversed in memory.
-  template<bool Last>
-  static U8 symbol(std::span<const U8> x,size_t i) {return x[Last?x.size()-i-1:i];}
-  template<bool Last,class Visit>
-  inline void matches(std::span<const U8> x,size_t i,Visit visit) const {
-    if (i+1>=x.size()) return;
-    auto j=pairs[pair_key(symbol<Last>(x,i),symbol<Last>(x,i+1))];
-    for (U32 k=2;j;++k) {
-      const auto& a=arcs[j];
-      if(a.id) visit(k,a.id);
-      if(!a.child || k==x.size()-i) break;
-      j=extend(j,symbol<Last>(x,i+k));
+  struct Gain {
+    __int128 score;
+    U64 saved;
+    bool better(Gain b) const {
+      return b.saved==UINT64_MAX || (saved!=UINT64_MAX &&
+        (saved>b.saved || (saved==b.saved && score>b.score)));
     }
-  }
-  template<bool Last>
-  Cut boundary(const Piece& piece,size_t index,size_t pos) const {
-    const auto x=piece.input;
-    if (!pos || !method || size<=256) return {index,pos,0,1};
-    // Move a physical cut to a nearby singleton port when available.
-    // Otherwise retain every reachable overshoot (atom chains add 0).
-    const auto stop=std::min(pos+64,x.size());
-    Cut best{index,pos,0,max_len+1};
-    for (size_t b=pos;b<stop;++b) {
-      U32 width=1;
-      for(size_t i=b+1-max_len;i<b;++i)
-        matches<Last>(x,i,[&](U32 k,U16) {
-          if(i+k>b) width=std::max<U32>(width,U32(i+k-b+1));
-        });
-      if(width<best.ports) best={index,b,0,width};
-      if(width==1) break;
+    Gain operator+(Gain b) const {
+      if(saved==UINT64_MAX || b.saved==UINT64_MAX) return {0,UINT64_MAX};
+      return {score+b.score,saved+b.saved};
     }
-    return best;
-  }
-  template<bool Last>
-  void fold(const Piece& p,const Cut& cut,Node& node,State* dp,
-            U16* choice,U32 column=0) const {
-    const auto x=p.input;
-    const size_t begin=cut.lo,end=cut.hi;
-    const bool resolve=choice!=nullptr;
-    const auto W=window();
-    for(U32 j=0;j<node.cols;++j)
-      dp[(end+j)&(W-1)]={resolve ? node.right(j) :
-           (column==j ? TropicalCost::one() : TropicalCost::zero()),j};
-    const bool digits=method==3 || method==4;
-    auto best=dp[end&(W-1)];
-    for(size_t i=end;i-->begin;) {
-      U16 id=symbol<Last>(x,i);
-      if (best.cost.count!=UINT64_MAX) {
-        ++best.cost.count;
-        if constexpr(!Last) best.cost.score+=scores[id];
+  };
+  struct State {Gain gain; U32 out;};
+  struct Matrix {
+    Gain* weights;
+    U32 rows,cols;
+    Gain at(U32 i,U32 j) const {return weights?weights[i*cols+j]:Gain{};}
+  };
+  struct Step {U64 count;U32 next;};
+  struct Route {
+    Step* exits;
+    U32 size;
+    Step at(U32 i) const {return exits?exits[i]:Step{0,i};}
+  };
+  struct Part {
+    size_t start,end;
+    U32 inputs,outputs;
+    U16* words;
+    U64 offset;
+  };
+
+  // A zero-dimensional matrix is the identity. A 1x1 cost can always
+  // be divided out since no decision can distinguish two paths there.
+  static Matrix compose(tiles::Worker& w,Matrix right,Matrix left) {
+    if(!left.rows || !right.rows) return left.rows?left:right;
+    Matrix c{nullptr,left.rows,right.cols};
+    if(c.rows==1 && c.cols==1) return c;
+    c.weights=w.output.array<Gain>(c.rows*c.cols);
+    for(U32 i=0;i<c.rows;++i) for(U32 k=0;k<c.cols;++k) {
+      Gain v{0,UINT64_MAX};
+      for(U32 j=0;j<left.cols;++j) {
+        auto candidate=left.at(i,j)+right.at(j,k);
+        if(candidate.better(v)) v=candidate;
       }
-      matches<Last>(x,i,[&](U32 length,U16 w){
-        auto v=dp[(i+length)&(W-1)];
-        if(v.cost.count>=best.cost.count) return;
-        ++v.cost.count;
-        if constexpr(!Last) {
-          v.cost.score+=scores[w];
-          if (v.cost.count==best.cost.count && (v.cost.score<best.cost.score ||
-              (digits && v.cost.score==best.cost.score && numeric[w]))) return;
-        }
-        best=v;id=w;
-      });
-      dp[i&(W-1)]=best;
-      if(resolve) choice[i]=id;
+      c.weights[i*c.cols+k]=v;
     }
-    for(U32 r=0;r<node.rows;++r) {
-      const auto v=dp[(begin+r)&(W-1)];
-      if(!resolve || node.cols==1) node.at(r,column)=v.cost;
-      if(resolve) node.jump[r]={v.cost.count-node.right(v.exit).count,v.exit};
+    return c;
+  }
+  static Route follow(tiles::Worker& w,Route left,Route right) {
+    if(!left.size || !right.size) return left.size?left:right;
+    auto* a=w.output.array<Step>(left.size);
+    for(U32 i=0;i<left.size;++i) {
+      auto u=left.at(i),v=right.at(u.next);
+      a[i]={u.count+v.count,v.next};
     }
+    return {a,left.size};
   }
 
-  // One solver for standalone strings, fitted samples, on-wire roles and
-  // the incremental reader. Cuts share at most L-1 input bytes by view.
-  template<bool Last>
-  void solve(std::span<Piece> pieces,Scratch& w,std::vector<U16>& ids) const {
-    size_t bytes=0;
-    auto& cuts=w.cuts;
-    cuts.clear();
-    for(size_t k=0;k<pieces.size();++k) {
-      auto& p=pieces[k];
-      p.offset=bytes;bytes+=p.input.size();
-      if(p.input.size()<=grain && !cuts.empty() && cuts.back().stop &&
-         bytes-pieces[cuts.back().piece].offset<=grain) {
-        cuts.back().stop=k+1;
-        p.first=cuts.size()-1;
-      } else {
-        p.first=cuts.size();
-        if(p.input.size()<=grain) cuts.push_back({k,0,0,1,k+1});
-        else for(size_t i=0;i<p.input.size();i+=grain) cuts.push_back({k,i,0,1});
+  template<bool Reverse> struct Reader {
+    const Vocab* book;
+    tiles::Bytes bytes;
+    U8 operator[](size_t i) const {return bytes[Reverse?bytes.size()-i-1:i];}
+    template<class F> void edges(size_t i,F match) const {
+      if(i+1>=bytes.size() || book->max_len==1 || !book->method) return;
+      U32 j=book->pairs[pair_key((*this)[i],(*this)[i+1])];
+      for(U32 n=2;j;++n) {
+        const auto& e=book->arcs[j];
+        if(e.id) match(e.id,n);
+        if(!e.child || i+n>=bytes.size()) break;
+        j=book->extend(j,(*this)[i+n]);
       }
-      p.last=cuts.size();
     }
-    if(!bytes) return;
-    const auto n=cuts.size(),width=std::bit_ceil(n),lanes=tile::partitions(n);
-    auto nodes=w.tree.resize(width*2);
-    auto* path=w.choice.resize(bytes).data();
-    while(w.lanes.size()<lanes) w.lanes.emplace_back(*w.owner);
-    for(size_t i=0;i<lanes;++i) {
-      w.lanes[i].memory.reset();
-      w.lanes[i].ring.resize(window());
-    }
-    std::atomic<bool> cross=false;
-    tile::map_tiles({n,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t,size_t i) {
-      if(!cuts[i].lo) return;
-      const auto k=cuts[i].piece;
-      cuts[i]=boundary<Last>(pieces[k],k,cuts[i].lo);
-      if(cuts[i].ports>1) cross.store(true,std::memory_order_relaxed);
-    });
-    tile::map_tiles({width,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t lane,size_t i) {
-      auto& dst=nodes[width+i];
-      auto& worker=w.lanes[lane];
-      if (i>=n) {
-        dst.init(1,1,worker.memory);dst.scalar=TropicalCost::one();dst.single={0,0};return;
+    // Any token covering a seam begins within max_len-1 bytes before it.
+    // Prefer a free cut. Otherwise retain every possible overshoot.
+    std::pair<size_t,U32> seam(size_t k) const {
+      if(!k) return {0,1};
+      const auto b=k*book->grain;
+      if(b>=bytes.size()) return {bytes.size(),1};
+      size_t best=b;
+      U32 count=book->max_len+1;
+      const auto limit=std::min(bytes.size(),b+tiles::hardware().line/2);
+      for(size_t s=b;s<limit;++s) {
+        U32 ports=1;
+        for(size_t i=s-(book->max_len-1);i<s;++i)
+          edges(i,[&](U16,U32 n){if(i+n>s) ports=std::max(ports,U32(i+n-s+1));});
+        if(ports<count) {count=ports;best=s;}
+        if(count==1) break;
       }
-      auto& cut=cuts[i];
-      const bool sealed=cut.stop || i+1==pieces[cut.piece].last;
-      const auto cols=sealed?1:cuts[i+1].ports;
-      dst.init(cut.ports,cols,worker.memory);
-      U64 total=0;
-      for(size_t k=cut.piece;k<(cut.stop?cut.stop:cut.piece+1);++k) {
-        auto& p=pieces[k];
-        cut.hi=sealed?p.input.size():cuts[i+1].lo;
-        auto* chosen=path+p.offset;
-        if(!method || size<=256 || p.input.size()==1) {
-          for(size_t j=cut.lo;j<cut.hi;++j) chosen[j]=symbol<Last>(p.input,j);
-          dst.scalar={0,cut.hi-cut.lo};dst.single={cut.hi-cut.lo,0};
+      return {best,count};
+    }
+    Part span(size_t k) const {
+      auto [a,m]=seam(k);
+      auto [b,n]=seam(k+1);
+      return {a,b,m,n,nullptr,0};
+    }
+
+    // The ring and the optional decisions live for one tile. Only an
+    // ambiguous entrance needs to retain its decisions past this call.
+    void reduce(const Part& p,State* ring,Matrix suffix,U32 target,U16* decisions) const {
+      const auto mask=book->window()-1;
+      for(U32 k=0;k<p.outputs;++k) {
+        Gain tail=target==UINT32_MAX ? suffix.at(k,0) :
+          (k==target?Gain{}:Gain{0,UINT64_MAX});
+        ring[(p.end+k)&mask]={tail,k};
+      }
+      State best=ring[p.end&mask];
+      const bool marked=book->method>=3;
+      for(size_t i=p.end;i-->p.start;) {
+        U16 action=(*this)[i];
+        edges(i,[&](U16 id,U32 length){
+          State option=ring[(i+length)&mask];
+          if(option.gain.saved==UINT64_MAX) return;
+          option.gain.saved+=length-1;
+          if(best.gain.saved!=UINT64_MAX && option.gain.saved<best.gain.saved) return;
+          if constexpr(!Reverse) option.gain.score+=book->credit[id];
+          if(best.gain.saved==option.gain.saved &&
+             (option.gain.score<best.gain.score ||
+              (option.gain.score==best.gain.score && marked && book->numeric[id]))) return;
+          best=option;action=id;
+        });
+        ring[i&mask]=best;
+        if(decisions) decisions[i-p.start]=action;
+      }
+    }
+    void trace(const Part& p,const U16* path,U32 start,Step step,U16* out) const {
+      size_t i=start;
+      for(size_t j=0;j<step.count;++j) {
+        const auto word=path[i];
+        out[Reverse?step.count-1-j:j]=word;
+        i+=book->off[word+1]-book->off[word];
+      }
+    }
+    Matrix transfer(tiles::Worker& w,const Part& p) const {
+      auto mark=w.temporary.mark();
+      auto* dp=w.temporary.array<State>(book->window());
+      auto* costs=w.output.array<Gain>(p.inputs*p.outputs);
+      for(U32 col=0;col<p.outputs;++col) {
+        reduce(p,dp,{},col,nullptr);
+        for(U32 row=0;row<p.inputs;++row)
+          costs[row*p.outputs+col]=dp[(p.start+row)&(book->window()-1)].gain;
+      }
+      w.temporary.restore(mark);
+      return {costs,p.inputs,p.outputs};
+    }
+    Route resolve(tiles::Worker& w,Part& p,Matrix right) const {
+      auto mark=w.temporary.mark();
+      State* ring=w.temporary.array<State>(book->window());
+      const auto size=p.end-p.start;
+      auto* path=(p.inputs==1?w.temporary:w.output).array<U16>(size);
+      reduce(p,ring,right,UINT32_MAX,path);
+      auto* steps=w.output.array<Step>(p.inputs);
+      for(U32 i=0;i<p.inputs;++i) {
+        const auto v=ring[(p.start+i)&(book->window()-1)];
+        const auto savings=v.gain.saved-right.at(v.out,0).saved;
+        steps[i]={size+v.out-i-savings,v.out};
+      }
+      if(p.inputs==1) {
+        p.words=w.output.array<U16>(steps[0].count);
+        trace(p,path,0,steps[0],p.words);
+      } else p.words=path;
+      w.temporary.restore(mark);
+      return {steps,p.inputs};
+    }
+  };
+
+  size_t window() const {return std::bit_ceil(size_t(max_len)+1);}
+  template<bool Backward,class Done>
+  void schedule_role(tiles::Worker& origin,Piece& piece,Done done) const {
+    using W=tiles::Worker;
+    const Reader<Backward> reader{this,piece.input};
+    const size_t n=tiles::ceil_div(piece.input.size(),grain);
+    auto* result=&piece;
+    if(n<=1) {
+      if(n) {
+        auto one=reader.span(0);
+        auto step=reader.resolve(origin,one,{}).at(0);
+        piece.count=step.count;
+        piece.encoded={one.words,piece.count};
+      } else {piece.count=0;piece.encoded={};}
+      done(origin);
+      return;
+    }
+    auto* parts=origin.output.array<Part>(n);
+    auto* costs=origin.output.array<Matrix>(n);
+    auto* routes=origin.output.array<Route>(n);
+    auto* coupled=origin.output.make<U32>(0u);
+    auto publish=[=](W& worker) {
+      // Rank in the final output is the prefix of the exact exit maps.
+      // An entrance with several possibilities is traced only after its
+      // true port is known. The destination has no value-initialisation.
+      auto* dest=worker.output.array<U16>(result->input.size());
+      auto write=[=](W&,size_t i,Route prefix) {
+        auto& p=parts[i];
+        const auto enter=prefix.at(0),step=routes[i].at(enter.next);
+        auto* at=dest+(Backward?result->input.size()-enter.count-step.count:enter.count);
+        if(p.inputs==1) {
+          if(step.count) std::memcpy(at,p.words,step.count*sizeof(U16));
+        } else reader.trace(p,p.words,enter.next,step,at);
+        if(i+1==n) {
+          result->count=enter.count+step.count;
+          result->encoded={Backward?at:dest,result->count};
+        }
+      };
+      tiles::scan_tree<false>(worker,std::span<const Route>(routes,n),Route{},follow,write,done);
+    };
+    auto resolve=[=](W& worker) {
+      if(!*coupled) {publish(worker);return;}
+      auto local=[=](W& w,size_t i,Matrix right) {
+        if(costs[i].weights) routes[i]=reader.resolve(w,parts[i],right);
+      };
+      tiles::scan_tree<true>(worker,std::span<const Matrix>(costs,n),Matrix{},compose,local,publish);
+    };
+    tiles::map_tiles(origin,{n,window()*sizeof(State),pairs.size()*sizeof(U32),1,grain*3},
+      [=](W& w,size_t i) {
+        auto& p=parts[i];
+        p=reader.span(i);
+        if(p.inputs==1 && p.outputs==1) {
+          routes[i]=reader.resolve(w,p,{});
+          costs[i]={nullptr,1,1};
         } else {
-          for(U32 j=0;j<cols;++j)
-            fold<Last>(p,cut,dst,worker.ring.data(),cols==1?chosen:nullptr,j);
+          std::atomic_ref<U32>(*coupled).store(1,std::memory_order_relaxed);
+          costs[i]=reader.transfer(w,p);
         }
-        if(cut.stop) {p.dst=total;p.count=dst.single.count;total+=p.count;}
-      }
-      if(cut.stop) {dst.single={total,0};dst.scalar={0,total};}
-    });
-    auto ascend=[&](auto f) {
-      for(auto count=width/2;count;count/=2)
-        tile::map_tiles({count,lanes,3*sizeof(Node)},[&](size_t lane,size_t j) {
-          const size_t i=count+j;
-          f(nodes[i],nodes[2*i],nodes[2*i+1],w.lanes[lane].memory);
-        });
-    };
-    auto descend=[&](auto f) {
-      for(size_t count=1;count<width;count*=2)
-        tile::map_tiles({count,lanes,3*sizeof(Node)},[&](size_t,size_t j) {
-          const size_t i=count+j;
-          f(nodes[i],nodes[2*i],nodes[2*i+1]);
-        });
-    };
-    const bool coupled=cross.load(std::memory_order_relaxed);
-    if(coupled) {
-    ascend([](Node& p,Node& a,Node& b,tile::Arena& t){p.combine(a,b,t);});
-    descend([](Node& p,Node& a,Node& b){p.distribute(a,b);});
-    tile::map_tiles({n,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t lane,size_t i) {
-      const auto& cut=cuts[i];
-      auto& dst=nodes[width+i];
-      if(dst.cols==1) return;
-      const auto& p=pieces[cut.piece];
-      fold<Last>(p,cut,dst,w.lanes[lane].ring.data(),path+p.offset);
-    });
-    }
-    ascend([&](Node& p,Node& a,Node& b,tile::Arena& t){
-      if(!coupled) p.init(1,1,t);
-      p.join(a,b);
-    });
-    nodes[1].entry={0,0};
-    descend([](Node& p,Node& a,Node& b){p.enter(a,b);});
-    const size_t base=ids.size(),total=nodes[1].jump[0].count;
-    ids.resize(base+total);
-    tile::map_tiles({n,lanes,grain*3,window()*sizeof(State),pairs.size()*sizeof(U32)},[&](size_t,size_t i) {
-      const auto& c=cuts[i];
-      const auto& leaf=nodes[width+i];
-      const auto s=leaf.entry;
-      for(size_t k=c.piece;k<(c.stop?c.stop:c.piece+1);++k) {
-        auto& p=pieces[k];
-        const auto begin=base+nodes[width+p.first].entry.count;
-        const auto end=base+(p.last==n?total:nodes[width+p.last].entry.count);
-        if(c.stop) p.dst+=begin;
-        else if(i==p.first) {p.dst=begin;p.count=end-begin;}
-        const auto count=c.stop?p.count:leaf.jump[s.exit].count;
-        const auto* choice=path+p.offset;
-        size_t at=c.lo+s.exit;
-        const auto out=c.stop ? p.dst+(Last?count:0) :
-                       (Last?end-(base+s.count-begin):base+s.count);
-        if constexpr(!Last) {
-          if(count==(c.stop?p.input.size():c.hi)-at) {
-            std::copy_n(choice+at,count,ids.data()+out);
-            continue;
-          }
-        }
-        for(size_t j=0;j<count;++j) {
-          const U16 id=choice[at];
-          ids[Last?out-1-j:out+j]=id;
-          at+=off[id+1]-off[id];
-        }
-      }
-    });
+      },resolve);
+  }
+  template<class Done>
+  void schedule(tiles::Worker& w,Piece& piece,Done done) const {
+    if(method==1) schedule_role<true>(w,piece,done);
+    else schedule_role<false>(w,piece,done);
   }
 
-  void spell(std::span<Piece> pieces,Scratch& work,std::vector<U16>& ids) const {
-    if(method==1) solve<true>(pieces,work,ids);
-    else solve<false>(pieces,work,ids);
+  template<class Done>
+  void spell_views(tiles::Worker& w,std::span<Piece> roles,Done done) const {
+    if(roles.empty()) {done(w);return;}
+    auto* pending=w.output.make<size_t>(roles.size());
+    const auto finish=[=](tiles::Worker& lane){lane.arrived(*pending,done);};
+    // Disjoint roles do not depend on one another. Tiny intervals share
+    // a physical range but no dictionary edge across the disclosure.
+    tiles::map_tiles(w,{roles.size(),0,pairs.size()*sizeof(U32),1,sizeof(Piece)},
+      [=,this](tiles::Worker& lane,size_t i){schedule(lane,roles[i],finish);},
+      [](tiles::Worker&){});
   }
-  void append(std::span<const U8> s,Scratch& work,std::vector<U16>& ids) const {
-    if (s.empty()) return;
-    Piece x{s};
-    spell({&x,1},work,ids);
+  void spell(std::span<Piece> pieces,Scratch&,std::vector<U16>& ids) const {
+    if(pieces.empty()) return;
+    auto& team=tiles::Team::local();
+    auto& origin=team.begin();
+    spell_views(origin,pieces,[](tiles::Worker&){});
+    team.finish();
+    size_t size=ids.size();
+    for(auto& p:pieces) {p.dst=size;size+=p.count;}
+    ids.reserve(size);
+    for(auto& p:pieces) if(p.count) ids.insert(ids.end(),p.encoded.begin(),p.encoded.end());
   }
-
-  std::vector<U16> tile(std::span<const U8> s) const {
-    Scratch work;
+  void append(tiles::Bytes bytes,Scratch& work,std::vector<U16>& ids) const {
+    if(bytes.empty()) return;
+    Piece p{bytes};
+    spell({&p,1},work,ids);
+  }
+  std::vector<U16> tile(tiles::Bytes bytes) const {
     std::vector<U16> ids;
-    append(s, work, ids);
+    Scratch work;
+    append(bytes,work,ids);
     return ids;
   }
 };
@@ -873,17 +848,14 @@ static inline void append_spelling(const Forest& f, const Span& s, const Vocab& 
 // marked content needs storage beyond a view into the input forest.
 template<class Report>
 static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& vocab,Report report) {
-  auto owner=tile::local();
-  tile::Arena text(*owner);
-  Vocab::Scratch marking(owner);
+  Vocab::Scratch marking;
+  std::vector<std::vector<U8>> text;
   for(size_t i=0;i<f.spans.size();++i) {
     const U8* copy=nullptr;
     spelling_intervals(f,f.spans[i],vocab.method,marking,[&](std::span<const U8> s,bool marked){
       if (marked) {
         if (!copy) {
-          auto* p=text.array<U8>(marking.marked.size());
-          std::memcpy(p,marking.marked.data(),marking.marked.size());
-          copy=p;
+          copy=text.emplace_back(marking.marked).data();
         }
         s={copy+(s.data()-marking.marked.data()),s.size()};
       }

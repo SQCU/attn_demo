@@ -162,6 +162,9 @@ class Arena {
 public:
     void bind(Pages& s) {storage=&s;first=page=nullptr;pos=0;}
     void rewind(){page=nullptr;pos=0;}
+    struct Mark {Page* page;Size pos;};
+    Mark mark() const {return {page,pos};}
+    void restore(Mark m){page=m.page;pos=m.pos;}
     void* get(Size n,Size a) {
         if(!n) return nullptr;
         Size at=page?align(reinterpret_cast<uintptr_t>(page)+pos,a)-reinterpret_cast<uintptr_t>(page):0;
@@ -386,7 +389,11 @@ void Worker::submit(Size owner,F body) {
 template<class F,class Done,class Prefix=Identity>
 void map_tiles(Worker& w,Grid g,F fn,Done done,Prefix prefix={}) {
     const Size n=g.groups(prefix);
-    if(!n) {done(w);return;}
+    if(n<=1) {
+        for(Size i=0;i<g.size;++i) fn(w,i);
+        done(w);
+        return;
+    }
     auto* pending=w.output.make<Size>(n);
     Size first=0;
     for(Size i=0;i<n;++i) {
@@ -434,7 +441,7 @@ void scan_tree(Worker& first,std::span<const T> in,T unit,Product product,Visit 
         void down(Worker& worker,Size i,T state) {
             while(i<leaves) {
                 const auto a=i*2+Right,b=i*2+!Right;
-                auto next=product(state,nodes[a].value);
+                auto next=product(worker,state,nodes[a].value);
                 worker.submit(b,[this,b,next](Worker& w){down(w,b,next);});
                 i=a;
             }
@@ -453,7 +460,7 @@ void scan_tree(Worker& first,std::span<const T> in,T unit,Product product,Visit 
         while(i>1) {
             i>>=1;
             if(std::atomic_ref<Size>(tree->nodes[i].waiting).fetch_sub(1,std::memory_order_acq_rel)!=1) return;
-            tree->nodes[i].value=product(tree->nodes[2*i+Right].value,tree->nodes[2*i+!Right].value);
+            tree->nodes[i].value=product(worker,tree->nodes[2*i+Right].value,tree->nodes[2*i+!Right].value);
         }
         tree->down(worker,1,unit);
     });
