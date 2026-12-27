@@ -48,17 +48,37 @@ impl Product {
 pub struct Document {
     pub path: String,
     pub relation: String,
+    pub parent: String,
     pub kind: String,
     pub mode: String,
     pub spans: Spans,
 }
 impl Document {
     pub fn new(p: &str, r: &str, k: &str, m: &str, spans: Spans) -> Self {
-        Self { path: p.into(), relation: r.into(), kind: k.into(), mode: m.into(), spans }
+        Self { path: p.into(), parent: p.into(), relation: r.into(), kind: k.into(), mode: m.into(), spans }
+    }
+    pub fn derived_from(mut self, parent: &str) -> Self {
+        self.parent = parent.into();
+        self
+    }
+
+    // Collection labels are for choosing documents. No label enters CCC.
+    fn group(&self) -> &'static str {
+        match self.kind.as_str() {
+            "gif-still" | "jpeg" | "png" | "webp" | "ico" => "image",
+            "gif-animated" | "mp4" | "webm" | "flv" | "mov" | "wmv" => "motion",
+            "mp3" | "mpga" | "m4a" | "ogg" | "oga" | "wav" | "audio" => "audio",
+            "avm" | "swf" | "swf-tags" => "bytecode",
+            "playback" => "runtime",
+            "scene" | "sburb" | "soundtrack" => "metadata",
+            _ if self.mode == "text" => "text",
+            _ => "bytes",
+        }
     }
 }
 
-// These two files are *inputs* to the native writer. Neither is read at replay.
+// The writer reads the first six fields. The loader index uses the last
+// two to keep every view of one source in the same split.
 pub fn manifest(folder: &str, mut docs: Vec<Document>) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     docs.sort_by(|a, b| a.path.cmp(&b.path));
@@ -71,13 +91,15 @@ pub fn manifest(folder: &str, mut docs: Vec<Document>) -> io::Result<()> {
         }
         writeln!(
             names,
-            "{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             d.path,
             d.relation,
             d.kind,
             d.mode,
             first,
-            d.spans.0.len()
+            d.spans.0.len(),
+            d.group(),
+            d.parent
         )?;
         first += d.spans.0.len();
         for (end, parent, role) in d.spans.0 {

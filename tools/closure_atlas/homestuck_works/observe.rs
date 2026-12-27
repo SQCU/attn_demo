@@ -182,7 +182,7 @@ fn replay(path: &str, warm: usize, steps: usize) -> io::Result<(Document, String
         stats.push_str(&format!("\t{}/{}", pair[0], pair[1]));
     }
     let name = format!("views/live-{warm}/{path}.trace");
-    Ok((out.save(&name, "observation", "playback")?, stats))
+    Ok((out.save(&name, "observation", "playback")?.derived_from(path), stats))
 }
 fn main() -> io::Result<()> {
     let args = std::env::args().collect::<Vec<_>>();

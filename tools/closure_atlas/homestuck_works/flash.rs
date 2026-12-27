@@ -176,10 +176,14 @@ fn file(path: &str) -> io::Result<(String, Vec<Document>, Vec<String>)> {
     let tags = format!("views/tags/{suffix}.tags");
     fs::create_dir_all(Path::new(&tags).parent().unwrap())?;
     fs::write(&tags, &swf.data)?;
-    docs.push(Document::new(&tags, "tag-stream", "swf-tags", "spans", x.tape));
+    docs.push(Document::new(&tags, "tag-stream", "swf-tags", "spans", x.tape).derived_from(path));
     let c = &x.code;
     if c.avm1 + c.avm2 > 0 || x.skipped > 0 {
-        docs.push(x.graph.save(&format!("views/graph/{suffix}.blocks"), "static-branches", "avm")?);
+        docs.push(
+            x.graph
+                .save(&format!("views/graph/{suffix}.blocks"), "static-branches", "avm")?
+                .derived_from(path),
+        );
     }
     let outside = c
         .outside
