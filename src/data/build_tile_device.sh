@@ -5,6 +5,10 @@ src=$(cd "$(dirname "$0")" && pwd)
 mesh=${MESH_ROOT:-"$HOME/mesh"}
 mkdir -p "$1"
 cd "$1"
+if [ "$(uname -sm)" != "Darwin arm64" ]; then
+    : > tile_device.rsp
+    exit 0
+fi
 # The scheduler in Mesh still uses the original quoted include name.
 # Resolve it in the build directory to Mesh's own companion header.
 ln -sfn "$mesh/rdma/mesh-ane-stream.hpp" st_ane_stream.hpp
@@ -13,3 +17,5 @@ c++ -std=c++20 -O2 -I"$mesh/compiler/ocaml" -I"$mesh/rdma/.build" -I"$src" "$src
 ./emit_air > ccctok_air.inc
 c++ -std=c++20 -O3 -mcpu=native -fobjc-arc -fPIC -mmacosx-version-min=26.0 \
     -DCCCTOK_DEVICE -I"$PWD" -isystem "$mesh/rdma" -c "$src/tile_device.mm" -o tile_device.o
+printf '%s "%s/tile_device.o" %s\n' '-DCCCTOK_DEVICE -mmacosx-version-min=26.0' "$PWD" \
+    '-framework Metal -framework Foundation -framework IOSurface' > tile_device.rsp

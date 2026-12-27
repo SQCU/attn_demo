@@ -652,11 +652,21 @@ struct Counts {
     Counts *left,*right;
     Size start,stop,total;
 };
+inline Size rank_rows() {return hardware().line*4/sizeof(Size);}
+template<class Width>
+inline Size rank_block(Range r,Size* out,Width measure) {
+    Size total=0;
+    for(auto i=r.lo;i<r.hi;++i) {
+        const auto width=measure(i);
+        out[i]=total;
+        total+=width;
+    }
+    return total;
+}
 template<class Width,class Ready>
 void ranks(Worker& w,Size n,Size* output,Width measure,Ready ready) {
     auto leaf=[=](Worker& q,Range r,To<Counts*> push) {
-        Size total=0;
-        for(auto i=r.lo;i<r.hi;++i) {auto width=measure(i);output[i]=total;total+=width;}
+        const Size total=rank_block(r,output,measure);
         push(q,q.output.make<Counts>(nullptr,nullptr,r.lo,r.hi,total));
     };
     auto add=[](Worker& q,Counts* a,Counts* b){
@@ -671,7 +681,7 @@ void ranks(Worker& w,Size n,Size* output,Width measure,Ready ready) {
             output[n]=total;ready(lane,total);
         }));
     });
-    adjacent(w,{0,n},hardware().line*4/sizeof(Size),leaf,add,root);
+    adjacent(w,{0,n},rank_rows(),leaf,add,root);
 }
 
 // A persistent ordered view. The two extents are the byte and leaf
@@ -748,6 +758,7 @@ class Team {
     std::atomic<bool> open{false},cancelled{false};
     std::exception_ptr error;
     Pages storage;
+    Size generation=0;
 #ifdef __APPLE__
     dispatch_group_t events=dispatch_group_create();
     dispatch_queue_t queue=dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0);
@@ -833,6 +844,7 @@ public:
     Size size() const {return n;}
     Size used() const {return storage.used();}
     Pages& pages() {return storage;}
+    Size phase() const {return generation;}
     Size reused() const {
         Size bytes=0;for(Size i=0;i<n;++i) bytes+=pool[i].cache.reused;
         return bytes;
@@ -896,6 +908,7 @@ public:
 #endif
         open.store(false,std::memory_order_release);
         for(Size i=0;i<n;++i) pool[i].release();
+        ++generation;
 #if defined(__cpp_exceptions)
         if(error) std::rethrow_exception(error);
 #endif

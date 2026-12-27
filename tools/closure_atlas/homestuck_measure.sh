@@ -29,10 +29,11 @@ cxx=${CXX:-clang++}
 include=$("$py" -c 'import sysconfig;print(sysconfig.get_path("include"))')
 bind=$("$py" -c 'import importlib.util as u,pathlib;print(pathlib.Path((u.find_spec("pybind11") or u.find_spec("torch")).origin).parent/"include")')
 suffix=$("$py" -c 'import sysconfig;print(sysconfig.get_config_var("EXT_SUFFIX"))')
+sh "$root/src/data/build_tile_device.sh" "$native/tile"
 build_native() {
   tool=$1
   shift
-  "$cxx" -std=c++20 -O3 -mcpu=native -pthread -Isrc/data "$tools/homestuck_$tool.cc" "$@" -o "$native/$tool"
+  "$cxx" -std=c++20 -O3 -mcpu=native -pthread -Isrc/data "$tools/homestuck_$tool.cc" "$@" "@$native/tile/tile_device.rsp" -o "$native/$tool"
 }
 swiftc -O "$tools/homestuck_index.swift" -o "$native/index"
 build_native text

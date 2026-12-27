@@ -615,8 +615,9 @@ struct Sequence {
                op==Kind::Select?borrow(pages,g.dst,g.words,1,2,TILE_I16,target_slab):
                op==Kind::Measure?borrow(pages,g.dst,ceil_div(g.size,32),1,4,TILE_I32,target_slab):
                                  borrow(pages,g.dst,g.words,1,1,TILE_U8,target_slab);
-        if(!g.views) {
+        if(!g.views || g.views->phase!=w.team->phase()) {
             g.views=w.output.make<Arguments>();
+            g.views->phase=w.team->phase();
             g.views->source=tiles::bind(w,x,g.source);
         }
         g.views->x=x;g.views->y=y;
@@ -686,7 +687,15 @@ struct Expansion {
         d.ranks.resize(groups+1);
         d.malformed.resize(groups);
         d.device_ns=0;
-        if(!groups) {d.ranks[0]=0;y.clear();return;}
+        auto count=[this,&d](Size i){return measure(i,d.malformed[i]);};
+        // A rank leaf has no pending neighbours or device events. Its
+        // addresses are final, including the empty and one-action views.
+        if(groups<=tiles::rank_rows()) {
+            auto* rank=d.ranks.data();
+            y.resize(rank[groups]=tiles::rank_block({0,groups},rank,count));
+            for(Size i=0;i<groups;++i) write(i,y.data()+rank[i]);
+            return;
+        }
         auto& team=Team::local();
         Team::Scratch scratch(team);
         auto& lane=team.resume();
@@ -714,8 +723,7 @@ struct Expansion {
                 tiles::ranks(q,groups,offsets,[offsets](Size i){return offsets[i];},produce);
             });
         } else {
-            tiles::ranks(lane,groups,offsets,
-                [this,&d](Size i){return measure(i,d.malformed[i]);},produce);
+            tiles::ranks(lane,groups,offsets,count,produce);
         }
         team.finish();
         std::copy_n(offsets,groups+1,d.ranks.data());

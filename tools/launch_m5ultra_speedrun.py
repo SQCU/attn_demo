@@ -149,14 +149,8 @@ def _sync_and_build_node(
     build_script = (
         f"set -euo pipefail; "
         f"cd {rdir}; "
-        f"PY={rpy}; "
-        f"INC=$($PY -c 'import sysconfig; print(sysconfig.get_path(\"include\"))'); "
-        f"PB=$($PY -c 'import importlib.util as u, pathlib; "
-        f"spec = u.find_spec(\"pybind11\") or u.find_spec(\"torch\"); "
-        f"print(pathlib.Path(spec.origin).parent / \"include\")'); "
-        f"SUF=$($PY -c 'import sysconfig; print(sysconfig.get_config_var(\"EXT_SUFFIX\"))'); "
-        f"/usr/bin/clang++ -std=c++20 -O3 -fPIC -fvisibility=hidden -bundle -undefined dynamic_lookup "
-        f"-I\"$PB\" -I\"$INC\" src/data/enclosure_module.cc -o .native_lib/_enclosure$SUF; "
+        f"export PY={rpy}; "
+        f"sh tools/build_enclosure.sh --core .native_lib; "
         f"PYTHONPATH={rdir}/.native_lib:{rdir} $PY -c "
         f'\'import _enclosure, mlx.core as mx; print(mx.default_device()); '
         f'raise SystemExit(0 if mx.default_device() == mx.gpu and mx.distributed.is_available("{backend}") else 1)\''

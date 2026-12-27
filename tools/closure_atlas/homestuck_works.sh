@@ -19,13 +19,13 @@ if [ "$(cd pack && pwd -P)" != "$pack" ]; then
     exit 1
 fi
 mkdir -p bin index stats views private/media
+case "$mode" in
+    all|build|viewer) sh "$src/src/data/build_tile_device.sh" "$run/build/tile" ;;
+esac
 native_build() {
     name=$1
     shift
-    if [ "$name" = motion ] && [ "$(uname -sm)" = "Darwin arm64" ]; then
-        sh "$src/src/data/build_tile_device.sh" "$run/build/tile"
-        set -- "$@" -DCCCTOK_DEVICE "$run/build/tile/tile_device.o" -framework Metal -framework Foundation -framework IOSurface
-    fi
+    set -- "$@" "@$run/build/tile/tile_device.rsp"
     "${CXX:-c++}" -std=c++20 -O3 -mcpu="${CCC_CPU:-native}" -pthread -I"$src/src/data" \
       "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
 }
@@ -154,7 +154,7 @@ PLIST
         set -- $(pkg-config --cflags --libs libzstd)
     fi
     "${CXX:-c++}" -std=c++20 -O3 -fobjc-arc -I"$src/src/data" \
-        "$tools/homestuck_viewer.mm" "$@" -framework AppKit -framework QuartzCore \
+        "$tools/homestuck_viewer.mm" "$@" "@$run/build/tile/tile_device.rsp" -framework AppKit -framework QuartzCore \
         -framework CoreGraphics -o "$app/Contents/MacOS/ClosureAtlas"
     codesign --force --sign - "$app"
 }

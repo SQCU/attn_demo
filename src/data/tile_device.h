@@ -22,6 +22,7 @@ struct RunStats {
 
 struct Arguments {
     mesh_tile x,y;
+    Size phase;
     const void* source=nullptr;
     const void* destination=nullptr;
 };
