@@ -49,8 +49,7 @@ struct RowPool {
         const Port* source=nullptr;
         bool full() const {return bytes>=hardware().share;}
         bool compatible(const Bundle& b) const {
-            auto pitch=columns?devices().pool.columns:0;
-            return source==b.source && (!pitch || (first->x.stride_r?columns+b.columns:20*(rows+b.rows))<=pitch);
+            return source==b.source;
         }
         static void merge(Bundle& a,Bundle& b) {
             a.size+=b.size;a.rows+=b.rows;a.parts+=b.parts;

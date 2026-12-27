@@ -809,12 +809,7 @@ struct Interval {
 struct Sequence {
     using Kind=tiles::Kernel;
     static Size band(Size period,Kind kind=Kind::Match) {
-        // Device dispatch width and CPU leaf size are independent.
-        // Each group consists of whole ballot rows or inverse blocks.
-        static const auto bytes=tiles::option("CCCTOK_AIR_STRIP_BYTES",tiles::hardware().share/4);
-        const auto& pool=tiles::devices().pool;
-        auto rectangle=pool.capacity({kind,0,0,0,true,1,0,period});
-        return std::max<Size>((rectangle?std::min(bytes,rectangle):bytes)/period,1);
+        return tiles::Router::band(period,kind==Kind::Measure || kind==Kind::Expand?2:1);
     }
     // A dictionary operation sees the same two views on every runner.
     // Cost includes the immutable lookup and the packed result, independent
@@ -891,9 +886,7 @@ struct Sequence {
         }
         bool compatible(const Batch& b) const {
             return resident && b.resident && first->grid->table==b.first->grid->table
-                && threads+b.threads<=band(1024)*1024
-                && (!columns || !tiles::devices().pool.columns ||
-                    columns+b.columns<=tiles::devices().pool.columns);
+                && threads+b.threads<=band(1024)*1024;
         }
         bool full() const {
             return !resident || threads>=band(1024)*1024 ||
@@ -1330,8 +1323,14 @@ template<bool R> struct Partition {
                     },To<Size>::bind(q,[=,&grid](Worker& r,Size n) {
                         Sequence::route(r,grid,kind,span,groups,
                             [op,span,dst,n](Worker& lane,Sequence::Delivery d,To<Size> emit) {
-                                if(!d.mapped()) op.emit(lane,span,dst);
-                                emit(lane,n);
+                                if(d.mapped()) {emit(lane,n);return;}
+                                const auto grain=op.book.grain;
+                                const auto leaves=tiles::ceil_div(span.hi-span.lo,grain);
+                                tiles::map_tiles(lane,{leaves,0,0,1,grain*4},
+                                    [=](Worker& r,Size j) {
+                                        const auto lo=span.lo+j*grain;
+                                        op.emit(r,{lo,std::min(span.hi,lo+grain)},dst);
+                                    },[=](Worker& r){emit(r,n);});
                             },end);
                     }));
             },done,[strip](const Node& p){return p.stop-p.start<=strip;});

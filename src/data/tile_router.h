@@ -61,6 +61,14 @@ struct Router {
         default:return 0;
         }
     }
+    // This is a traffic budget for one ready band, before bidding.
+    // The pitch of one tensor surface limits that bid alone. Every
+    // producer can expose a longer band to all the other runners.
+    static Size band(Size alignment,Size bytes_per_lane) {
+        static const Size bytes=option("CCCTOK_BAND_BYTES",
+            option("CCCTOK_AIR_STRIP_BYTES",hardware().share/4));
+        return std::max<Size>(1,bytes/bytes_per_lane/alignment);
+    }
     Size capacity(const Demand& d) const {
         if(d.columns) return d.columns<=columns?d.lanes:0;
         switch(signature(d.kind).contract) {

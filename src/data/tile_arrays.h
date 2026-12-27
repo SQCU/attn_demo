@@ -104,9 +104,7 @@ struct Ordinals {
         // Every input is in this team's pages. A directory entry
         // describes an entire contiguous strip of 32-lane rows.
         const Size groups=ceil_div(n,32);
-        const auto pitch=devices().pool.columns;
-        const auto full=std::max<Size>(1,pitch?pitch/20:hardware().share/512);
-        const Size width=Down?std::max<Size>(1,hardware().share/512):full;
+        const Size width=Router::band(32,2*sizeof(Size));
         auto* pending=w.output.make<Size>(ceil_div(groups,width));
         auto& slab=w.team->pages();
         for(Size i=0;i<groups;i+=width) {
