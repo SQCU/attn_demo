@@ -50,6 +50,7 @@ struct GifReader {
                        color(file->SColorMap,file->SBackGroundColor) : clear;
         std::optional<Pyramid> pyramid;
         Analysis a(g);
+        a.events.begin();
         a.clock.width=g.w; a.clock.height=g.h;
         RowChanges display(g,plan.space);
         std::vector<GifPixelType> row;
@@ -157,6 +158,7 @@ struct GifReader {
             ++tick;
         }
         if (!tick) throw invalid_argument("missing GIF display");
+        a.events.finish();
         a.work=pyramid->work;
         a.work.events=a.events.count;
         return a;

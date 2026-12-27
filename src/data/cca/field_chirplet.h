@@ -2,6 +2,7 @@
 // joint Frontier from 3aa42966. A transport buffer never defines a cut.
 #pragma once
 #include "../ccctok.h"
+#include "tile.h"
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -82,14 +83,6 @@ struct Frontier {
   }
 };
 
-// Chronological sparse updates are in the same coordinate space as the
-// keyframe. A scalar never implicitly denotes a pixel in a smaller movie.
-struct Sample {
-    U32 tick;
-    int32_t value;
-    bool operator==(const Sample&) const =default;
-};
-using Updates=std::vector<Sample>;
 struct Shape {
     U h,w,n;
     Index ys,xs;
@@ -371,60 +364,8 @@ struct ClockPlan {
         divide(mid,hi,depth+1,mid);
     }
     static I64 nearest(Wide x) {return I64((x+scale/2)>>32);}
-    // One reusable sparse worklist for one spatial row. All inputs at
-    // time t are summed before integer rounding. No closure depends on
-    // the order in which independently changed pixels reached the writer.
-    struct Scratch {
-        std::vector<Wide> sum;
-        std::vector<int32_t> own;
-        std::vector<U8> touched;
-        std::vector<Index> work;
-        explicit Scratch(const ClockPlan& p):sum(p.n),own(p.n),touched(p.n),work(p.rows.size()) {}
-    };
-    template<bool Inverse,class Emit>
-    void project(std::span<const Sample> x,Scratch& s,Emit emit) const {
-        auto touch=[&](U32 t) {
-            if(!s.touched[t]) {
-                s.touched[t]=1;
-                s.work[addresses[t].depth].push_back(t);
-            }
-        };
-        auto accumulate=[&](U32 t,I64 v) {
-            // Only strict ancestors contain this change as a
-            // nonpivot step. Walk the same chain in both directions.
-            for (U32 p=addresses[t].parent;p;p=addresses[p].parent) {
-                const auto& a=addresses[p];
-                auto w=filters[a.filter][t-a.start-1-(a.depth && t>p)];
-                if (!w) continue;
-                touch(p);
-                s.sum[p]+=Wide(w)*v;
-            }
-        };
-        for (auto [t,v]:x) {
-            if(!t) {emit(t,v);continue;}
-            touch(t);
-            s.own[t]=v;
-            if constexpr(!Inverse) accumulate(t,v);
-        }
-        for (U level=s.work.size();level-->0;) {
-            auto& group=s.work[level];
-            for (U32 t:group) {
-                I64 v=s.own[t]+(Inverse?-1:1)*nearest(s.sum[t]);
-                if(v) {
-                    if(v<INT32_MIN || v>INT32_MAX) throw invalid_argument("temporal range");
-                    emit(t,int32_t(v));
-                    if constexpr(Inverse) accumulate(t,v);
-                }
-                s.sum[t]=0; s.own[t]=0; s.touched[t]=0;
-            }
-            group.clear();
-        }
-    }
 };
 
-// A plane is a sequence of positive observations at increasing spatial
-// ranks. The temporary transpose is itself sparse. Each retained cell stores a gap
-// and a nonzero signed value, with no time, color, or address array.
 inline U read_int(std::span<const U8>& b) {
     U v=0;
     for (U shift=0;shift<64&&!b.empty();shift+=7) {
@@ -435,66 +376,128 @@ inline U read_int(std::span<const U8>& b) {
     }
     throw invalid_argument("incomplete source coordinate");
 }
+// A word is the immutable image of one occupied block of 64 ranks at
+// one tick. Its tail is the two already ordered CCC digit streams. A
+// missing block has no header, no digits and no temporal work item.
+struct Word {
+    Word* next;
+    U base,mask;
+    U32 tick,extra;
+    U size() const {return std::popcount(mask);}
+    const U8* digits() const {return reinterpret_cast<const U8*>(this+1);}
+    struct Values {
+        const U8* next;
+        std::span<const U8> carry;
+        explicit Values(const Word& w):next(w.digits()),carry(next+w.size(),w.extra) {}
+        int32_t take() {
+            const U v=*next++;
+            return int32_t(zigzag_nz_decode(v==255 ? v+read_int(carry) : v));
+        }
+    };
+    template<class F> void each(F f) const {
+        Values v(*this);
+        for(U b=mask;b;b&=b-1) f(std::countr_zero(b),v.take());
+    }
+};
+
+struct Pack {
+    U mask=0;
+    U32 n=0,e=0;
+    U8 data[64],carry[5*64];
+    void add(U i,int32_t v) {
+        mask|=U(1)<<i;
+        U z=zigzag_nz_encode(v);
+        data[n++]=U8(std::min<U>(255,z));
+        if (z>=255) {
+            z-=255;
+            while(z>=128) {carry[e++]=U8(z|128);z>>=7;}
+            carry[e++]=U8(z);
+        }
+    }
+    Word* write(tile::Arena& arena,U base,U32 t) {
+        auto w=arena.emit<Word>(n+e);
+        *w={nullptr,base,mask,t,e};
+        auto* p=reinterpret_cast<U8*>(w+1);
+        std::memcpy(p,data,n);
+        if (e) std::memcpy(p+n,carry,e);
+        mask=n=e=0;
+        return w;
+    }
+};
 struct Track {
-    U next=0;
-    std::vector<U8> data;
-    void push(U rank,int32_t v) {
-        append_varint(rank-next,data);
-        append_varint(zigzag_nz_encode(v),data);
-        next=rank+1;
+    Word *head=nullptr,*tail=nullptr;
+    void append(Word* w) {
+        if (tail) tail->next=w; else head=w;
+        tail=w;
+        w->next=nullptr;
+    }
+    bool operator==(const Track& r) const {
+        auto a=head,b=r.head;
+        for (;a&&b;a=a->next,b=b->next)
+            if (a->base!=b->base || a->mask!=b->mask || a->tick!=b->tick ||
+                a->extra!=b->extra || std::memcmp(a->digits(),b->digits(),a->size()+a->extra)) return false;
+        return !a&&!b;
     }
     struct Cursor {
-        std::span<const U8> more;
-        U rank=UINT64_MAX;
-        Cursor()=default;
-        explicit Cursor(const Track& t):more(t.data) {advance();}
-        void advance() {
-            if (!more.empty()) rank+=1+read_int(more);
-            else rank=UINT64_MAX;
-        }
+        const Word* w;
+        U bits,rank;
+        Word::Values values;
+        explicit Cursor(const Track& t):w(t.head),bits(w->mask),rank(w->base+std::countr_zero(bits)),values(*w) {}
         int32_t take() {
-            auto v=int32_t(zigzag_nz_decode(read_int(more)));
-            advance();
+            const auto v=values.take();
+            if (!(bits&=bits-1)) {
+                if (!(w=w->next)) {rank=UINT64_MAX;return v;}
+                bits=w->mask;
+                values=Word::Values(*w);
+            }
+            rank=w->base+std::countr_zero(bits);
             return v;
         }
     };
-    bool operator==(const Track&) const=default;
 };
+
 struct Planes {
-    // Exactly one track per occupied (spatial shell, color, pivot).
-    // Both descriptor ingestion and a wire layer finish one such track
-    // before moving to the next. Transposition uses one clock index
-    // shared across shells. It lives only while that transpose runs.
-    std::vector<std::vector<Track>> rows;
-    U count=0,shift;
-    // A track is written in increasing spatial rank. Starting the cursor
-    // at tick << shift and adding that same offset to every rank leaves
-    // every gap unchanged, including the first. The low bits have room
-    // for the successor of the largest rank. No extra field per track.
-    // GIF inputs use at most 32 spatial bits. More generally each of
-    // the <128 legal product layers has at most 2^54 scalar sites.
-    explicit Planes(const Shape& g):rows(4*(g.depth()+1)),shift(std::bit_width(g.h*g.w)) {}
-    U32 tick(const Track& track) const {return U32(track.next>>shift);}
+    tile::Owner table;
+    std::vector<tile::Arena> stores;
+    std::vector<tile::Buffer<Track>> rows;
+    struct Pending:Pack {U base=0; U32 tick=0;};
+    tile::Buffer<Pending> tails;
+    U count=0,words=0,bytes=0;
+    explicit Planes(const Shape& g,tile::Owner storage=tile::local(),U lanes=1):
+        table(std::move(storage)),tails(*table) {
+        stores.reserve(lanes);
+        for(U i=0;i<lanes;++i) stores.emplace_back(*table);
+        rows.reserve(4*(g.depth()+1));
+        for(U i=0;i<4*(g.depth()+1);++i) rows.emplace_back(*table);
+    }
+    static U32 tick(const Track& track) {return track.head->tick;}
+    void record(Track& track,Word* w) {
+        track.append(w);
+        ++words;
+        count+=w->size();
+        bytes+=sizeof(*w)+w->size()+w->extra;
+    }
+    void flush(U group) {
+        auto& b=tails[group];
+        if (!b.mask) return;
+        auto& r=rows[group];
+        if (r.empty() || tick(r.back())!=b.tick) r.push_back({});
+        record(r.back(),b.write(stores.front(),b.base,b.tick));
+    }
+    void begin() {
+        for(auto& b:tails.resize(rows.size())) {b.mask=0;b.n=b.e=0;b.base=0;b.tick=0;}
+    }
     void push(U group,U32 t,U rank,int32_t v) {
-        auto& r=rows[group];
-        const U base=U(t)<<shift;
-        if (r.empty() || tick(r.back())!=t) r.emplace_back().next=base;
-        r.back().push(base+rank,v);
-        ++count;
+        auto& b=tails[group];
+        const U base=rank&~U(63);
+        if (base!=b.base || t!=b.tick) {flush(group);b.base=base;b.tick=t;}
+        b.add(rank&63,v);
     }
-    void scatter(std::span<U32> index,U group,U32 t,U rank,int32_t v) {
-        auto& r=rows[group];
-        U32& i=index[t];
-        const U base=U(t)<<shift;
-        if (i>=r.size() || tick(r[i])!=t) {
-            i=U32(r.size());
-            r.emplace_back().next=base;
-        }
-        r[i].push(base+rank,v);
-        ++count;
+    void finish() {
+        for(U i=0;i<tails.size();++i) flush(i);
+        tails.reset();
     }
-    // A comparison against allocating through the last occupied
-    // tick at each group. This count needs no dense allocation.
+    void retire() {rows.clear();stores.clear();}
     std::pair<U,U> tracks() const {
         U active=0,extent=0;
         for (const auto& r:rows) if (!r.empty()) {
@@ -503,57 +506,131 @@ struct Planes {
         }
         return {active,extent};
     }
-    U octets() const {
-        U n=0;
-        for (const auto& r:rows) for (const auto& t:r) n+=t.data.size();
-        return n;
+    U octets() const {return bytes;}
+    bool operator==(const Planes& b) const {
+        if (count!=b.count || rows.size()!=b.rows.size()) return false;
+        for (U i=0;i<rows.size();++i) if(!std::ranges::equal(rows[i],b.rows[i])) return false;
+        return true;
     }
-    bool operator==(const Planes&) const=default;
+};
 
-    // Merge the heads of the nonempty planes. A fixed number of cursors
-    // per active tick replaces a sort or table over all sites and ticks.
-    template<class Emit,class Done> void histories(Emit emit,Done done) const {
-        std::vector<Track::Cursor> cursor;
-        std::vector<U32> heap;
-        Updates history;
-        const auto greater=[&](U32 i,U32 j){return cursor[i].rank>cursor[j].rank;};
-        for (U g=0;g<rows.size();++g) {
-            const auto& r=rows[g];
-            cursor.clear();
-            for(U32 t=0;t<r.size();++t) {
-                cursor.emplace_back(r[t]);
-                if (cursor.back().rank!=UINT64_MAX) heap.push_back(t);
-            }
-            std::make_heap(heap.begin(),heap.end(),greater);
-            while (!heap.empty()) {
-                U rank=cursor[heap.front()].rank;
-                history.clear();
+// Exchange the time and block axes by merging occupied runs. The merge
+// compares one key per support word, never one key per coefficient.
+struct Blocks {
+    struct Job {
+        U begin,end,group;
+        Word* result;
+        U moving;
+    };
+    tile::Buffer<const Word*> input;
+    tile::Buffer<Job> jobs;
+    explicit Blocks(const Planes& src):input(*src.table),jobs(*src.table) {
+        input.reserve(src.words);
+        tile::Buffer<const Word*> heads(*src.table);
+        const auto later=[](auto x,auto y){return x->base>y->base;};
+        for(U g=0;g<src.rows.size();++g) {
+            for(auto& track:src.rows[g]) heads.push_back(track.head);
+            if(heads.empty()) continue;
+            std::make_heap(heads.begin(),heads.end(),later);
+            while (!heads.empty()) {
+                const U base=heads[0]->base,begin=input.size();
                 do {
-                    U32 t=heap.front();
-                    history.push_back({tick(r[t]),cursor[t].take()});
-                    if (cursor[t].rank==UINT64_MAX) {
-                        heap.front()=heap.back();
-                        heap.pop_back();
+                    auto v=heads[0];
+                    input.push_back(v);
+                    auto next=v->next;
+                    if (!next) {
+                        next=heads.back();heads.resize(heads.size()-1);
+                        if (heads.empty()) break;
                     }
-                    if (heap.empty()) break;
-                    // A cursor can only move forward, so one downward
-                    // sift reestablishes the merge order.
-                    auto top=heap.front();
-                    size_t i=0;
-                    while(2*i+1<heap.size()) {
-                        size_t j=2*i+1;
-                        if (j+1<heap.size() && greater(heap[j],heap[j+1])) ++j;
-                        if (!greater(top,heap[j])) break;
-                        heap[i]=heap[j];i=j;
+                    U i=0;
+                    while(2*i+1<heads.size()) {
+                        U j=2*i+1;
+                        if (j+1<heads.size() && later(heads[j],heads[j+1])) ++j;
+                        if (!later(next,heads[j])) break;
+                        heads[i]=heads[j];i=j;
                     }
-                    heap[i]=top;
-                } while(cursor[heap.front()].rank==rank);
-                emit(g,rank,std::span<const Sample>(history));
+                    heads[i]=next;
+                } while(heads[0]->base==base);
+                jobs.push_back({begin,input.size(),g,nullptr,0});
             }
-            done(g);
         }
     }
-    template<class Emit> void histories(Emit emit) const {histories(emit,[](U){});}
+    std::span<const Word* const> view(const Job& j) const {return {input.data()+j.begin,j.end-j.begin};}
+};
+
+// One pivot owns all 64 accumulators of one spatial block. Only the
+// closure of the occupied pivots is visited. A tick feeds its strict
+// ancestors once. The inverse feeds recovered changes in the same DAG.
+struct Projection {
+    using Wide=ClockPlan::Wide;
+    struct Node {
+        U marks;
+        U32 link;
+        int32_t own[64];
+        Wide sum[64];
+    };
+    tile::Buffer<Node> nodes;
+    tile::Buffer<U32> head;
+    explicit Projection(tile::Table& table,const ClockPlan& p):nodes(table),head(table) {
+        nodes.resize(p.n);
+        for(auto& node:nodes) node.marks=0;
+        head.resize(p.rows.size());
+        std::fill(head.begin(),head.end(),0);
+    }
+    template<bool Inverse>
+    void apply(const ClockPlan& p,std::span<const Word* const> x,Blocks::Job& job,tile::Arena& dst) {
+        const auto base=x.front()->base;
+        auto touch=[&](U32 t,U lanes)->Node& {
+            auto& a=nodes[t];
+            if (!a.marks) {
+                auto& top=head[p.addresses[t].depth];
+                a.link=top;top=t;
+                std::fill_n(a.own,64,0);
+                std::fill_n(a.sum,64,Wide(0));
+            }
+            a.marks|=lanes;
+            return a;
+        };
+        auto output=[&](Word* w){w->next=job.result;job.result=w;};
+        for(auto* w:x) {
+            if(!w->tick) {
+                auto* copy=dst.emit<Word>(w->size()+w->extra);
+                std::memcpy(copy,w,sizeof(Word)+w->size()+w->extra);
+                output(copy);
+                continue;
+            }
+            job.moving|=w->mask;
+            auto& a=touch(w->tick,w->mask);
+            w->each([&](U i,int32_t v){a.own[i]=v;});
+        }
+        Pack pack;
+        for(U level=head.size();level-->0;) {
+            for(U32 t=std::exchange(head[level],0);t;t=nodes[t].link) {
+                auto& a=nodes[t];
+                for(U bits=a.marks;bits;bits&=bits-1) {
+                    const auto i=std::countr_zero(bits);
+                    const I64 v=I64(a.own[i])+(Inverse?-1:1)*ClockPlan::nearest(a.sum[i]);
+                    if (v<INT32_MIN || v>INT32_MAX) throw invalid_argument("temporal range");
+                    if constexpr(Inverse) a.own[i]=int32_t(v);
+                    if (v) pack.add(i,int32_t(v));
+                }
+                const U lanes=Inverse ? pack.mask : a.marks;
+                if(pack.mask) output(pack.write(dst,base,t));
+                a.marks=0;
+                if (!lanes) continue;
+                for(U32 ancestor=p.addresses[t].parent;ancestor;ancestor=p.addresses[ancestor].parent) {
+                    const auto& addr=p.addresses[ancestor];
+                    const auto weight=p.filters[addr.filter][t-addr.start-1-(addr.depth && t>ancestor)];
+                    if (!weight) continue;
+                    auto& r=touch(ancestor,lanes);
+                    for(U bits=lanes;bits;bits&=bits-1) {
+                        auto i=std::countr_zero(bits);
+                        r.sum[i]+=Wide(weight)*a.own[i];
+                    }
+                }
+            }
+        }
+    }
 };
 
 // Finite products are packed by max(space depth, time depth), then
@@ -582,22 +659,45 @@ struct Layout {
             }
         }
     }
-    // Verification may borrow the input to compare it with the inverse.
-    // With ownership, release each input lane as its last rank is read.
     template<bool Inverse,class Input>
     Planes transform(Input&& in,U* moving_rows=nullptr) const {
-        ClockPlan::Scratch scratch(time);
-        Planes out(g);
-        std::vector<U32> index(time.n);
-        in.histories([&](U group,U rank,std::span<const Sample> x) {
-            if (moving_rows && (x.size()>1 || x[0].tick)) ++*moving_rows;
-            time.project<Inverse>(x,scratch,[&](U32 t,int32_t v){out.scatter(index,group,t,rank,v);});
-        },[&](U group){
-            if constexpr(std::is_rvalue_reference_v<Input&&>) std::vector<Track>().swap(in.rows[group]);
-        });
-        for (auto& r:out.rows) {
-            if (r.size()>1) std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return a.next<b.next;});
+        Blocks blocks(in);
+        constexpr U grain=16;
+        const U work=(blocks.jobs.size()+grain-1)/grain;
+        const U n=std::min<U>(work,tile::concurrency());
+        Planes out(g,in.table,n);
+        {
+            std::vector<Projection> maps;
+            maps.reserve(n);
+            for(U i=0;i<n;++i) maps.emplace_back(*in.table,time);
+            tile::map(work,n,[&](U lane,U batch){
+                const auto stop=std::min<U>(blocks.jobs.size(),(batch+1)*grain);
+                for(U i=batch*grain;i<stop;++i) {
+                    auto& job=blocks.jobs[i];
+                    maps[lane].apply<Inverse>(time,blocks.view(job),job,out.stores[lane]);
+                }
+            });
         }
+        if constexpr(std::is_rvalue_reference_v<Input&&>) in.retire();
+        blocks.input.reset();
+        // The exclusive destinations below are in canonical order
+        // regardless of which lane completed first.
+        tile::Buffer<U32> index(*out.table);
+        index.resize(time.n);
+        std::fill(index.begin(),index.end(),0);
+        for(auto& job:blocks.jobs) {
+            if (moving_rows) *moving_rows+=std::popcount(job.moving);
+            auto& r=out.rows[job.group];
+            for(auto* w=job.result;w;) {
+                auto next=w->next;
+                auto& i=index[w->tick];
+                if(i>=r.size() || Planes::tick(r[i])!=w->tick) {i=U32(r.size());r.push_back({});}
+                out.record(r[i],w);
+                w=next;
+            }
+        }
+        for (auto& r:out.rows) if (r.size()>1)
+            std::sort(r.begin(),r.end(),[](const Track& a,const Track& b){return Planes::tick(a)<Planes::tick(b);});
         return out;
     }
     template<class Emit>
@@ -625,12 +725,7 @@ struct Layout {
                     auto& lane=lanes[c];
                     if (lane.empty() || p.tick(lane.front())!=first) continue;
                     const U base=part.start+(4*U(k)+c)*space[part.sd].size;
-                    for (Track::Cursor cur(lane.front());cur.rank!=UINT64_MAX;) {
-                        const U site=base+cur.rank;
-                        emit(site,cur.take());
-                    }
-                    // Each occupied track belongs to one product layer.
-                    std::vector<U8>().swap(lane.front().data);
+                    for(auto w=lane.front().head;w;w=w->next) emit(base+w->base,*w);
                     lane=lane.subspan(1);
                 }
                 if (!(id&1)) break;
@@ -648,17 +743,44 @@ struct Layout {
     }
 };
 
+struct LiveTrack {
+    U next=0;
+    std::vector<U8> data;
+    void push(U rank,int32_t v) {
+        append_varint(rank-next,data);
+        append_varint(zigzag_nz_encode(v),data);
+        next=rank+1;
+    }
+    struct Cursor {
+        std::span<const U8> more;
+        U rank=UINT64_MAX;
+        Cursor()=default;
+        explicit Cursor(const LiveTrack& t):more(t.data) {advance();}
+        void advance() {
+            if (!more.empty()) rank+=1+read_int(more);
+            else rank=UINT64_MAX;
+        }
+        int32_t take() {
+            auto v=int32_t(zigzag_nz_decode(read_int(more)));
+            advance();
+            return v;
+        }
+    };
+    bool operator==(const LiveTrack&) const=default;
+};
+
 // Temporal updates and the active spatial coefficients are signed
 // sparse streams. Merge an update without a width x height accumulator.
 // Split the ordered spatial shell into horizontal and bottom strips so
 // the inverse Haar pass needs only one row pair per admitted depth.
 class Renderer {
     struct Live {
-        Track held;
+        LiveTrack held;
         U bottom_bytes=0,bottom_next=0;
-        Track::Cursor x,bottom;
-        void apply(const Track& delta,U split,Track& scratch) {
-            Track::Cursor before(held),change(delta);
+        LiveTrack::Cursor x,bottom;
+        void apply(const Track& delta,U split,LiveTrack& scratch) {
+            LiveTrack::Cursor before(held);
+            Track::Cursor change(delta);
             scratch.next=0;
             scratch.data.clear();
             bottom_bytes=bottom_next=0;
@@ -677,7 +799,7 @@ class Renderer {
             std::swap(held,scratch);
         }
         void rewind() {
-            x=Track::Cursor(held);
+            x=LiveTrack::Cursor(held);
             bottom.more=std::span(held.data).subspan(bottom_bytes);
             bottom.rank=bottom_next-1;
             bottom.advance();
@@ -695,7 +817,7 @@ class Renderer {
     Shape g;
     Color low{};
     std::vector<Pair> levels;
-    Track scratch;
+    LiveTrack scratch;
     std::vector<U32> cursor;
     void expand_rows(U d,U y,std::span<const Color> src,std::span<U8> pixels) {
         if (d>levels.size()) {

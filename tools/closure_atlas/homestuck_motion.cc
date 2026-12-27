@@ -92,11 +92,12 @@ std::vector<Source> sources(const char* roster,const char* gif) {
 struct Direct {
     U comparisons=0;
     double max_rounding=0;
-    void measure(const Layout& p,const Planes& events) {
+    void measure(const Layout& p,const Planes& events,const Planes& projected) {
         const auto n=p.g.n;
         if (n==1) return;
-        ClockPlan::Scratch scratch(p.time);
-        std::vector<int32_t> coded(n);
+        Blocks source(events),measurements(projected);
+        std::vector<std::array<int32_t,64>> coded(n),inputs(n);
+        U lane=0;
         std::vector<double> line(n),dc(n),ac(n);
         auto project=[&](U lo,U hi,U mid,bool detail) {
             double d=0,a=0;
@@ -112,7 +113,7 @@ struct Direct {
                 if (i>=mid) norm+=w;
                 dot+=line[i]*w;
             }
-            max_rounding=std::max(max_rounding,std::abs(dot/norm-coded[mid]));
+            max_rounding=std::max(max_rounding,std::abs(dot/norm-coded[mid][lane]));
             ++comparisons;
         };
         auto divide=[&](auto&& self,U lo,U hi)->void {
@@ -121,17 +122,34 @@ struct Direct {
             project(lo,hi,mid,true);
             self(self,lo,mid);self(self,mid,hi);
         };
-        events.histories([&](U,U,std::span<const Sample> history) {
-            if (history.size()==1 && !history[0].tick) return;
-            std::fill(coded.begin(),coded.end(),0);
-            std::fill(line.begin(),line.end(),0);
-            for (auto e:history) if(e.tick) line[e.tick]=e.value;
-            for (U k=2;k<n;++k) line[k]+=line[k-1];
-            p.time.project<false>(history,scratch,
-                [&](U32 t,int32_t v){coded[t]=v;});
-            project(1,n,1,false);
-            divide(divide,1,n);
-        });
+        for (U i=0,j=0;i<source.jobs.size();++i) {
+            U moving=0;
+            auto& job=source.jobs[i];
+            const auto block=source.view(job);
+            for(auto w:block) if (w->tick) {
+                moving|=w->mask;
+                w->each([&](U index,int32_t v){inputs[w->tick][index]=v;});
+            }
+            if (!moving) continue;
+            // Join the actual encoded measurements to the independent
+            // floating point sample-domain reference at the same ranks.
+            while(j<measurements.jobs.size()) {
+                const auto& tile=measurements.jobs[j];
+                auto encoded=measurements.view(tile);
+                if (std::pair(tile.group,encoded[0]->base)>std::pair(job.group,block[0]->base)) break;
+                ++j;
+                if(tile.group==job.group && encoded[0]->base==block[0]->base)
+                    for(auto w:encoded) w->each([&](U index,int32_t v){coded[w->tick][index]=v;});
+            }
+            for (;moving;moving&=moving-1) {
+                lane=std::countr_zero(moving);
+                for(U k=1;k<n;++k) line[k]=line[k-1]+inputs[k][lane];
+                project(1,n,1,false);
+                divide(divide,1,n);
+            }
+            std::fill(coded.begin(),coded.end(),std::array<int32_t,64>{});
+            std::fill(inputs.begin(),inputs.end(),std::array<int32_t,64>{});
+        }
     }
 };
 
@@ -244,8 +262,10 @@ std::string encode(const Source& s,const Vocab& book,const fs::path& folder,bool
     Direct audit;
     Result r;
     Count count;
-    if (direct) audit.measure(layout,a.events);
-    auto wire=tokenize(a.clock,layout,a.events,count,&r.rows);
+    auto coded=layout.transform<false>(a.events,&r.rows);
+    if (direct) audit.measure(layout,a.events,coded);
+    auto wire=serialize(a.clock,layout,std::move(coded),count);
+    coded.retire();
     r.changed=a.events.count-count.image;
     auto path=folder/(s.path+".u16.zst");
     r.storage=persist(path,spell(wire,count,book,r));

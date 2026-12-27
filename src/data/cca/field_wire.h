@@ -47,10 +47,12 @@ inline Buffer serialize(const Clock& clock,const Layout& layout,Planes&& layers,
         append_varint(id,role);
         extra.clear();
         SparseOctets body(layout.layers[id].size);
-        layout.ordered(layers,id,[&](U site,int32_t value) {
-            const U code=zigzag_nz_encode(value);
-            body.add(site,U8(std::min<U>(255,code)));
-            if (code>=255) append_varint(code-255,extra);
+        layout.ordered(layers,id,[&](U site,const Word& w) {
+            body.support.bits_at(site,w.mask);
+            const auto* digit=w.digits();
+            const auto* end=digit+w.size();
+            body.values.insert(body.values.end(),digit,end);
+            if (w.extra) extra.insert(extra.end(),end,end+w.extra);
         });
         if (body.values.empty()) continue;
         (id&1?count.motion:count.image)+=body.values.size();
@@ -130,6 +132,7 @@ inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false
     Field field(timing(f,*spans[0]));
     auto& plan=field.layout;
     Planes coded(plan.g);
+    coded.begin();
     for (size_t i=1;i<spans.size();++i) {
         const auto& e=f.enclosures[i];
         if (!e.complete || !e.intact || e.parent!=0) continue;
@@ -150,6 +153,7 @@ inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false
         });
         if (!rest.empty()) throw invalid_argument("unclaimed excess");
     }
+    coded.finish();
     field.changes=plan.transform<true>(std::move(coded));
     return field;
 }

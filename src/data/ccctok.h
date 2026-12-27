@@ -359,17 +359,24 @@ struct SparsePyramid {
   U32 height;
   explicit SparsePyramid(U64 extent):height(pyramid_height(extent)) {back.fill(UINT64_MAX);}
 
-  void add(U64 site) {
+  void add_word(U64 word,U64 bit) {
+    if (!bit) return;
     for (U32 i=0;i<height;++i) {
-      const U64 word=site>>6, bit=U64(1)<<(site&63);
       if (back[i]==word) {
         level[i].back()|=bit;
         break;
       }
       level[i].push_back(bit);
       back[i]=word;
-      site=word;
+      bit=U64(1)<<(word&63);
+      word>>=6;
     }
+  }
+  void add(U64 site) {add_word(site>>6,U64(1)<<(site&63));}
+  void bits_at(U64 site,U64 bits) {
+    const unsigned shift=unsigned(site&63);
+    add_word(site>>6,bits<<shift);
+    if (shift) add_word((site>>6)+1,bits>>(64-shift));
   }
   void write(std::vector<U8>& out,U32 root_bytes) const {
     if (height==1 || level[height-1].empty()) {
