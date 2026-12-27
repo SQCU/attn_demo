@@ -1234,7 +1234,7 @@ template<bool R> struct Partition {
             node->summary=cells==1?Product::forced(dst->value,dst->middle)
                                   :Product{dst,0,a.rows,b.cols,0};
             out(w,node);
-        });
+        },nullptr,b.cols>1?cells:0);
     }
     void build(Worker& w,To<Size> done) const {
         auto x=source();

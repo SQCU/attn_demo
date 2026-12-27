@@ -106,8 +106,11 @@ struct RowPool {
             for(auto* p=b.first;p;p=p->next) {
                 auto x=p->x;
                 shifts[at++]=(x.byte_off>>3)-base*(x.stride_r>>3);
-                if(pitch==2) shifts[at++]=numbered?base:columns;
                 const auto fixed=columns_per_row(k);
+                // A broadcast row has a logical row base. For a variable
+                // contraction it also has an independent column base.
+                if(pitch==2) shifts[at++]=!numbered?columns:
+                    projected && !fixed?Slot32(base)|(columns<<32):base;
                 columns+=fixed?fixed*x.rows:p->columns;
                 base+=x.rows;
                 index[(base-1)>>6].ends|=Slot64(1)<<((base-1)&63);

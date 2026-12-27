@@ -21,8 +21,9 @@ struct Paths {
     struct Cell {
         V cell,shape;
     };
-    static Cell init(Region& r) {
-        r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    template<int Phase=0> static Cell init(Region& r) {
+        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
         V index=r.gid()>>5,part=span_rank(r,index)*2,table=r.arg(1);
         V shape=r.arg(2).addr(table.load(part));
         return {index-table.load(part+1).u32(),shape};
@@ -72,19 +73,37 @@ struct Paths {
     }
     // Each cell reads the immutable pair orders and writes only its
     // own row rank. Rank never depends on a sibling's new rank.
-    static void ordinal(Region& r) {
-        auto [cell,shape]=init(r);
+    template<int Phase> static void ordinal(Region& r) {
+        auto [cell,shape]=init<Phase>(r);
         V lane=r.lane(),cols=shape.load(5).u32(),slab=r.arg(2);
         r.when(cols>1,[&]{
             V order=slab.as(TY_GI32).addr(shape.load(3)>>2);
             V own=order.load(cell),base=cell-cell%cols;
-            auto rank=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
-                [&](auto x){
-                    V j=x[0]+lane;
-                    V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
-                    V less=unite(choose(p<own,1<<lane,0));
-                    return std::array{x[0]+32,x[1]+pop(less)};
-                })[1];
+            // One tensor column per cell requiring ordinal competition.
+            // Each residue class j mod 16 has at most eight competitors.
+            V rank,column,pitch;
+            if constexpr(Phase!=0) {
+                V part=span_rank(r,r.gid()>>5);
+                column=(r.arg(1).load(2*part+1)>>32)+cell.u64();
+                pitch=r.arg(3).load(0).u64();
+            }
+            if constexpr(Phase==2) rank=r.arg(4).load(column+pitch*15).convert(TY_I16).u32();
+            else {
+                V terms=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
+                    [&](auto x){
+                        V j=x[0]+lane;
+                        V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
+                        if constexpr(Phase==0) {
+                            V less=unite(choose(p<own,1<<lane,0));
+                            return std::array{x[0]+32,x[1]+pop(less)};
+                        } else return std::array{x[0]+32,x[1]+(p<own).u32()};
+                    })[1];
+                if constexpr(Phase==1) {
+                    V pair=terms+shuffle(terms,lane^16);
+                    r.when(lane<16,[&]{r.arg(4).store(column+pitch*lane.u64(),pair.u16().convert(TY_F16));});
+                    return;
+                } else rank=terms;
+            }
             r.when((lane==0)&(own!=65535),[&]{
                 V v=slab.as(TY_GI16).addr(shape.load(2)>>1);
                 v.store(cell*16+12,rank.u16());
