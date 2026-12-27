@@ -68,6 +68,14 @@ table{border-collapse:collapse;width:100%;font-size:.91rem;white-space:nowrap;ma
 <div class="wrap"><table><thead><tr><th>Source</th><th>Files</th><th>Bytes</th><th>Direct inverse</th><th>CCC inverse</th><th>Direct re-encode</th><th>CCC re-encode</th></tr></thead><tbody id="replay"></tbody></table></div>
 <p id="branches"></p>
 </section>
+<section id="inputs" hidden>
+<h2>What the loader supplies</h2>
+<p id="pairCount"></p>
+<div class="wrap"><table><thead><tr><th>Observation</th><th>Train</th><th>Holdout</th><th>Next-ID pairs</th><th>Reply targets</th><th>Differences</th></tr></thead><tbody id="windows"></tbody></table></div>
+<p id="scopeRuns"></p>
+<p>Each observation stops at its own last ID. The comparison counts disagreements in inputs, targets, scopes, masks and cut offsets. The train and holdout columns count records assigned by parent. Related records can contain some of the same material.</p>
+<a href="windows.tsv">Window measurements</a>
+</section>
 <footer><a href="fields.tsv">All fields</a><a href="cuts.tsv">Prefix errors</a><a href="reference.tsv">Reference streams</a><a href="assets.tsv">Source types</a><a href="swf.tsv">ActionScript blocks</a><a href="playback.tsv">Input branches</a><a href="roundtrip.tsv">Replays</a></footer>
 <script>
 "use strict"
@@ -169,6 +177,19 @@ for(const name of ["still","2 displays","3 displays","4 displays","5 displays","
 if(pair) $("paired").textContent="On the "+fmt(pair.files)+" animations measured by both field implementations, the earlier version used "+(pair.earlier_wire/pair.wire).toFixed(2)+"× as many CCC bytes and "+(pair.earlier_ids/pair.ids).toFixed(2)+"× as many IDs. The paired group excludes unfinished earlier observations."
 for(const r of records("roundtrip")) row("replay",[{all:"All documents",originals:"Original files",flash:"Tags and static graphs",live:"Player observations",packets:"Packet timelines",music:"Credit relations"}[r.source],r.rows,r.bytes,r.bare_exact,r.ccc_exact,r.bare_retile,r.ccc_retile],r.source==="all")
 $("branches").textContent=relations.distinct_for_input+" of "+relations.players+" Flash files gave distinct observations under the sampled inputs. "+relations.distinct_frame_sequences+" changed the recorded sequence of frame indices. The eight paths per file sample only part of the interaction space."
+const windowsData=records("windows")
+if(windowsData.length) {
+  $("inputs").hidden=false
+  const add=(group,key)=>windowsData.reduce((sum,r)=>sum+(r.modality===group?r[key]:0),0)
+  const ids=add("all","ids"), n=add("all","observations")
+  $("pairCount").textContent=fmt(ids)+" IDs across "+fmt(n)+" documents. The reader checks up to "+fmt(windowsData[0].capacity)+" predictions at a time against sequential replay."
+  for(const group of [...new Set(windowsData.map(r=>r.modality))].sort((a,b)=>a==="all"?1:b==="all"?-1:a.localeCompare(b))) {
+    const split=s=>windowsData.find(r=>r.modality===group&&r.split===s)?.observations||0
+    const errors=["input","target","scope","mask","cut","wire"].reduce((x,k)=>x+add(group,k+"_diffs"),0)
+    row("windows",[group==="all"?"All observations":group,split("train"),split("holdout"),add(group,"next_pairs"),add(group,"reply_targets"),errors],group==="all")
+  }
+  $("scopeRuns").textContent="The scope cache takes "+fmt(add("all","scope_bytes"))+" bytes. A 16-bit scope stored at every position would take "+fmt(ids*2)+" bytes. Only the current scope reaches each input."
+}
 </script>
 </body>
 </html>

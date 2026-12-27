@@ -94,7 +94,7 @@ if [ -s "$p/cuts.tsv" ]; then
     template=$tool/homestuck_media_view.html.in
     {
         sed '/^<script>$/,$d' "$template"
-        for table in field-summary paired roundtrip reference codec-summary cuts relations; do
+        for table in field-summary paired roundtrip reference codec-summary cuts relations windows; do
             if [ -f "$p/$table.tsv" ]; then
                 printf '<script id="data-%s" type="text/plain">\n' "$table"
                 sed 's/</\\u003c/g' "$p/$table.tsv"
