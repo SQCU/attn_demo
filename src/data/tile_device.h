@@ -55,11 +55,21 @@ struct BitGrid {
     Selection* selection=nullptr;
     Size *offsets=nullptr,*counts=nullptr;
     Size grain=0,words=0;
-    Slot32 planes=0;
+    Slot32 planes=0,entries=0,extended=0,longest=1;
     void* dst=nullptr;
     bool reverse=false;
     uint64_t map_ns=0,store_ns=0;
     Arguments* views=nullptr;
+};
+
+// The physical thread coordinates and the independent leaf coordinates
+// have separate extent maps. Both index the same borrowed disclosures.
+struct Stripes {
+    const BitGrid* first;
+    Stripe* shapes;
+    const SpanIndex *rows,*groups;
+    Size threads,blocks;
+    bool resident;
 };
 
 // The closure carries immutable operands. The two coordinate views
@@ -67,7 +77,7 @@ struct BitGrid {
 // publication of the associated command or event chain.
 struct Operation {
     Kernel kind;
-    const BitGrid* dictionary=nullptr;
+    const Stripes* dictionary=nullptr;
     Size origin=0;
     Size lanes=0;
     uint64_t ns=0,submit_ns=0;
@@ -97,7 +107,7 @@ struct Launch {
     RowFn lower=nullptr;
     // Owned through device publication. Multiple dispatches in one
     // command never share the same writable set of scalar parameters.
-    union {Slot32 shape[3]{};Stripe stripe;};
+    Slot32 shape[3]{};
     Pages& slab() const {return receive.team->pages();}
     Size cost() const {return count?count:op.lanes;}
     Launch* divide(Size n,Size sites) {
@@ -433,10 +443,10 @@ Devices& devices();
 void resident(Pages&);
 const void* bind(Worker&,mesh_tile,const void*);
 std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
-                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes,Size);
+                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes);
 #else
 inline std::shared_ptr<void> compile_table(std::span<const Slot16>,std::span<const Thirds>,std::span<const Arc>,
-                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes,Size){return {};}
+                    std::span<const Successors>,std::span<const Slot32>,std::span<const Slot32>,std::span<const __int128>,Bytes){return {};}
 inline void resident(Pages&){}
 inline const void* bind(Worker&,mesh_tile,const void*) {return nullptr;}
 inline Devices& devices() {static Devices d;return d;}

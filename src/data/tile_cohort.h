@@ -4,6 +4,24 @@
 #include "tile_arrays.h"
 
 namespace cca::tiles {
+// One queue per operation on the current producer. A ready list leaves
+// at its physical footprint, on a binding change or at producer yield.
+// An incomplete list is runnable even if no further input arrives.
+template<class B,class Issue> void coalesce(Worker& w,Kernel kind,B item,Issue issue) {
+    auto& slot=w.partial[unsigned(kind)];
+    if(!slot) {
+        slot=w.output.make<B>();
+        w.at_yield([kind,issue](Worker& q) {
+            auto* p=static_cast<B*>(std::exchange(q.partial[unsigned(kind)],nullptr));
+            if(p->size) issue(q,*p);
+        });
+    }
+    auto& b=*static_cast<B*>(slot);
+    if(b.size && !b.compatible(item)) issue(w,std::exchange(b,item));
+    else if(b.size) B::merge(b,item);
+    else b=item;
+    if(b.size && b.full()) issue(w,std::exchange(b,B{}));
+}
 struct RowPool {
     struct Part {
         mesh_tile x;
@@ -17,6 +35,8 @@ struct RowPool {
         Part *first,*last;
         Size columns=0;
         const Port* source=nullptr;
+        bool full() const {return bytes>=hardware().share;}
+        bool compatible(const Bundle& b) const {return source==b.source;}
         static void merge(Bundle& a,Bundle& b) {
             a.size+=b.size;a.rows+=b.rows;a.parts+=b.parts;
             a.bytes+=b.bytes;a.ops+=b.ops;a.columns+=b.columns;
@@ -110,28 +130,12 @@ struct RowPool {
     template<class Done>
     static void offer(Worker& w,Kernel kind,Launch::RowFn lower,mesh_tile x,
                       Size lanes,Size bytes,Size ops,Done done,const Port* source=nullptr) {
-        auto& slot=w.partial[unsigned(kind)];
-        if(!slot) {
-            slot=w.output.make<Bundle>();
-            w.at_yield([kind,lower](Worker& q){
-                auto* b=static_cast<Bundle*>(std::exchange(q.partial[unsigned(kind)],nullptr));
-                if(b->size) issue(q,*b,kind,lower);
-            });
-        }
         auto* p=w.output.make<Part>(x,nullptr,w.output.make<Done>(done),[](Worker& q,void* p){
             auto publish=*static_cast<Done*>(p);
             publish(q);
         });
-        auto& b=*static_cast<Bundle*>(slot);
         Bundle item{lanes,1,Size(x.rows),bytes,ops,p,p,0,source};
-        // An imported operand has its own base and lifetime. Local
-        // operands from unrelated owners share the same slab binding.
-        if(b.size && b.source!=source)
-            issue(w,std::exchange(b,item),kind,lower);
-        else if(b.size) Bundle::merge(b,item);
-        else b=item;
-        if(b.bytes>=hardware().share)
-            issue(w,std::exchange(b,Bundle{}),kind,lower);
+        coalesce(w,kind,item,[kind,lower](Worker& q,Bundle group){issue(q,group,kind,lower);});
     }
     template<class Done>
     void submit(Worker& w,Arena& home,mesh_tile x,Size lanes,Size bytes,Size ops,Done done,Size columns=0) {

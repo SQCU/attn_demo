@@ -13,7 +13,7 @@ struct Demand {
     // Memory visibility, accumulator range and shape are facts about the
     // operands. They are independent of engine load or the source format.
     bool shared=true;
-    Size parallelism=1,plane=0,alignment=1,columns=0;
+    Size parallelism=1,plane=0,alignment=1,columns=0,filled=0;
 };
 
 struct Router {
@@ -47,6 +47,7 @@ struct Router {
     // from the tile contract. Even the 64-bit ordinal path has exact
     // integral intermediates after the radix projection.
     static Size projection(const Demand& d) {
+        if(d.columns) return d.filled?d.filled:d.columns;
         // Occupied tensor columns. Padding used to round a warp to 32
         // lanes contributes surface traffic, never a useful column.
         switch(signature(d.kind).contract) {
@@ -60,12 +61,13 @@ struct Router {
         }
     }
     Size capacity(const Demand& d) const {
+        if(d.columns) return d.columns<=columns?d.lanes:0;
         switch(signature(d.kind).contract) {
         case Contract::Prefix: return columns*256;    // 2 limbs / 512 IDs
         case Contract::Population: return columns*16; // popcount <= 64
         case Contract::Ordinal: return columns/20*32; // 10 limbs x 2 halves
         case Contract::Cover: return columns*std::min<Size>(1024,d.alignment);
-        case Contract::BitPlanes:return d.columns && d.columns<=columns?d.lanes:0;
+        case Contract::BitPlanes:return 0;
         default:return d.plane;
         }
     }

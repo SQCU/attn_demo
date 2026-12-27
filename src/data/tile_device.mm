@@ -59,7 +59,7 @@ Allocation& mapping(id<MTLDevice> d,Pages& store) {
     return *static_cast<Allocation*>(p->buffer);
 }
 struct Book:Allocation {
-    Size arcs,children,off,pool,entries,extended,longest;
+    Size arcs,children,off,pool;
 };
 using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
@@ -324,30 +324,34 @@ struct Endpoint {
         }
     }
     void dictionary(Launch& l,Allocation& slab,Command& cb,Allocation* plane=nullptr,
-                    Size pitch=0,bool gather=true) {
-        auto& g=*l.op.dictionary;
+                    bool gather=true) {
+        auto& batch=*l.op.dictionary;
+        auto& g=*batch.first;
         auto& b=*static_cast<const Book*>(g.table);
         cb.use(b);
         if(plane) cb.use(*plane);
-        l.stripe={g.size,l.op.kind==Kernel::Match?l.op.lanes:g.words,Slot32(std::countr_zero(g.grain)),
-                  Slot32(g.reverse),Slot32(b.entries),Slot32(g.index!=nullptr),l.op.origin,
-                  g.planes,Slot32(b.extended),Slot32(b.longest),Slot32(pitch)};
-        auto lut=b.memory.gpuAddress;
-        auto ref=[&](const void* p){return p?slab.translate(p):lut;};
-        auto in=g.index?slab.memory.gpuAddress:address(cb,slab,l.x,g.source,g.views->source);
-        auto dst=address(cb,slab,l.y,g.dst,g.views->destination);
-        auto offsets=g.views->ranks?address(cb,slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
-        const auto threads=align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64);
-        const auto placement=l.op.kind==Kernel::Match?ceil_div(l.op.lanes,g.grain)*32:0;
-        cb.encode(gather?library->maps[unsigned(l.op.kind)]:library->coverage_out,{
-            slab.translate(&l.stripe),in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
-            lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,
-            plane?plane->memory.gpuAddress:ref(g.counts)
-        },gather?threads:placement,l.op.kind==Kernel::Measure?library->rank:nil);
-        if(gather && placement) {
-            cb.consume(library->cover,threads);
-            cb.consume(plane?library->coverage_in:library->coverage,placement);
+        const auto lut=b.memory.gpuAddress,base=slab.memory.gpuAddress;
+        auto ref=[&](const void* p){return p?slab.translate(p):base;};
+        auto src=base,dst=base,ranks=base;
+        if(!batch.resident) {
+            auto& v=*g.views;
+            if(v.x.slab_idx!=local_slab) src=address(cb,slab,v.x,g.source,v.source);
+            if(v.y.slab_idx!=local_slab) dst=address(cb,slab,v.y,g.dst,v.destination);
+            if(v.ranks) ranks=address(cb,slab,v.rank_view,g.offsets,v.ranks);
         }
+        auto op=l.op.kind;
+        const bool match=op==Kernel::Match,measure=op==Kernel::Measure;
+        Pipeline body=library->maps[unsigned(op)];
+        if(match && !gather) body=library->coverage_out;
+        if(measure && plane) body=gather?library->width_in:library->width_out;
+        cb.encode(body,{ref(batch.shapes),src,ref(batch.rows),ref(batch.groups),lut,lut+b.arcs,
+            lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress:base},
+            gather?batch.threads:batch.blocks);
+        if(gather && match) {
+            cb.consume(library->cover,batch.threads);
+            cb.consume(plane?library->coverage_in:library->coverage,batch.blocks);
+        }
+        if(measure && !plane) cb.consume(library->rank,batch.blocks);
     }
 };
 
@@ -494,29 +498,9 @@ struct Transform:Endpoint {
         if(!ok) answer(seq,false,error);
         arrive(2,ok);
     }
-    void widths(Launch& l,Allocation& slab,Command& cb,Allocation& plane,bool gather) {
-        auto& g=*l.op.dictionary;
-        auto& b=*static_cast<const Book*>(g.table);
-        auto& v=*g.views;
-        const auto length=align(l.op.lanes,1024);
-        cb.use(plane);
-        if(gather) {
-            cb.use(b);
-            l.stripe={g.size,pitch,0,0,Slot32(b.entries),0,l.op.origin,0,0,0};
-            auto src=address(cb,slab,l.x,g.source,v.source);
-            auto bad=address(cb,slab,l.y,g.dst,v.destination);
-            cb.encode(library->width_in,{slab.translate(&l.stripe),src,
-                b.memory.gpuAddress+b.off,bad,plane.memory.gpuAddress},length);
-        } else {
-            auto dst=address(cb,slab,v.rank_view,g.offsets,v.ranks);
-            cb.encode(library->width_out,{slab.translate(&l.stripe),plane.memory.gpuAddress,
-                dst,slab.translate(g.counts)},length/32);
-        }
-    }
     void project(Launch& l,Allocation& slab,Command& cb,Allocation& plane,bool gather) {
         const auto contract=signature(l.op.kind).contract;
-        if(contract==Contract::Cover) return dictionary(l,slab,cb,&plane,pitch,gather);
-        if(contract==Contract::Prefix) return widths(l,slab,cb,plane,gather);
+        if(signature(l.op.kind).layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,&plane,gather);
         if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
         if(contract==Contract::BitPlanes) {
             auto base=slab.memory.gpuAddress;
@@ -676,17 +660,15 @@ std::shared_ptr<void> compile_table(std::span<const Slot16> pairs,std::span<cons
                                     std::span<const Arc> arcs,
                                     std::span<const Successors> children,
                                     std::span<const Slot32> off,std::span<const Slot32> priority,
-                                    std::span<const __int128> credit,Bytes pool,Size max_len) {
+                                    std::span<const __int128> credit,Bytes pool) {
     @autoreleasepool {
         auto d=machine().archive.device;
         auto b=std::make_shared<Book>();
-        b->extended=thirds.size();b->longest=max_len;
         b->arcs=pairs.size_bytes()+thirds.size_bytes();
         b->children=align(b->arcs+arcs.size_bytes(),16);
         b->off=align(b->children+children.size_bytes(),16);
         const auto scores=align(b->off+off.size_bytes()+priority.size_bytes(),16);
         b->pool=scores+credit.size_bytes();
-        b->entries=off.size()-1;
         b->attach([d newBufferWithLength:b->pool+pool.size_bytes() options:MTLResourceStorageModeShared]);
         b->retain_pages();
         auto* p=static_cast<Byte*>(b->memory.contents);

@@ -91,7 +91,7 @@ struct Cover {
     // Shift the window to the first true cut. A component may finish in
     // the next physical row without an inter-workgroup write or atomic.
     void contracts() {
-        V j=r.gid()>>5,lane=r.lane(),bit=1<<lane;
+        V j=d.gid>>5,lane=r.lane(),bit=1<<lane;
         V c=crossed(j),n=crossed(j+1);
         V cuts=c^none,reach=cuts;
         for(unsigned d=1;d<32;d*=2) reach=reach|(reach>>d);
@@ -157,10 +157,10 @@ struct Cover {
     // additional meaning in the dictionary's order.
     V column(V leaf,V i) {
         V step=max(r.u32(1),(1<<d.leaf_shift)>>10);
-        return ((i&15)*d.shape.as(TY_GI32).load(13)+leaf*step+(i>>4)).u64();
+        return (d.column+(i&15)*d.pitch+leaf*step+(i>>4)).u64();
     }
     template<bool Project> void ranks() {
-        V lane=r.lane(),leaf=r.gid()>>5;
+        V lane=r.lane(),leaf=d.gid>>5;
         V bytes=1<<d.leaf_shift;
         V first=leaf*bytes,count=min(bytes,d.count.u32()-first);
         V words=(count+63)>>6;
@@ -200,7 +200,7 @@ struct Cover {
     // The tensor program supplies inclusive population ranks of
     // sixteen 64-bit words each. A single shuffle combines two halves.
     void placement() {
-        V lane=r.lane(),leaf=r.gid()>>5;
+        V lane=r.lane(),leaf=d.gid>>5;
         V bytes=1<<d.leaf_shift,first=leaf*bytes;
         V words=(min(bytes,d.count.u32()-first)+63)>>6;
         V index=(d.shape.load(4)+first.u64())>>6;
@@ -222,9 +222,9 @@ struct Cover {
         });
     }
 };
-template<auto F> void cover(Region& r) {
+template<auto F,bool Group=false> void cover(Region& r) {
     Dictionary::init(r);
-    Dictionary d{r};
+    Dictionary d{r,Group};
     (Cover{d}.*F)();
 }
 } // namespace cca::air

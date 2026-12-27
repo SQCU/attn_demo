@@ -15,47 +15,58 @@ inline auto lengths(Region& r,V src,V off,V pos,V size,V entries) {
     V n=choose(pos<size,choose(valid,off.load(j+1)-first,2),0);
     return std::array{first,n,id,valid};
 }
-inline void width_gather(Region& r) {
-    r.init({TY_GI64,TY_GI16,TY_GI32,TY_GI32,TY_GF16},3);
-    V shape=r.arg(0),size=shape.load(0),pitch=shape.load(1),base=shape.load(4);
-    V pos=base+r.gid().u64(),entries=shape.as(TY_GI32).load(6);
-    auto [start,n,id,present]=lengths(r,r.arg(1),r.arg(2),pos,size,entries);
-    V total=intrinsic("air.simd_sum.u.i32",TY_I32,n);
-    V bad=unite(choose((pos<size)&(id>=entries),1<<r.lane(),0));
-    r.when(r.lane()==0,[&]{
-        V j=(r.gid()>>5).u64(),off=(j&15)*pitch+2*(j>>4);
-        r.arg(4).store(off,(total&31).u16().convert(TY_F16));
-        r.arg(4).store(off+1,(total>>5).u16().convert(TY_F16));
-        r.when(pos<size,[&]{r.arg(3).store(pos>>5,bad);});
-    });
-}
-inline void width_scatter(Region& r) {
-    r.init({TY_GI64,TY_GF16,TY_GI64,TY_GI64},2);
-    V shape=r.arg(0),x=r.arg(1),j=r.gid().u64();
-    V pos=(shape.load(4)>>5)+j,pitch=shape.load(1);
-    V a=(j&15)*pitch+2*(j>>4);
-    V total=x.load(a).convert(TY_I16).u32()+(x.load(a+1).convert(TY_I16).u32()<<5);
-    V lane=r.lane(),left=shuffle(total,r.u32(15));
-    V prev=shuffle(total,(lane-1)&31);
-    V prefix=choose((lane&15)==0,0,prev)+choose(lane>=16,left,0);
-    r.when((pos<<5)<shape.load(0),[&]{r.arg(2).store(pos,prefix.u64());});
-    r.when(lane==31,[&]{r.arg(3).store(pos>>5,(total+left).u64());});
-}
+// Select a disclosure by population rank. Hardware coordinates of a
+// grouped dispatch are rebased to that disclosure before any byte load.
+// A singleton has no directory. A byte, its lookahead and its terminal
+// always resolve against one shape, even in a fragmented source.
 struct Dictionary {
     Region& r;
     V shape,src,parts,index,pairs,arcs,children,selection,offsets,off,pool,dst,blocks;
-    V size,count,leaf_shift,reverse,entries,fragmented,pos;
-    explicit Dictionary(Region& k):r(k),
-        shape(k.arg(0)),src(k.arg(1)),parts(k.arg(2)),index(k.arg(3)),
-        pairs(k.arg(4)),arcs(k.arg(5)),children(k.arg(6)),selection(k.arg(7)),
-        offsets(k.arg(8)),off(k.arg(9)),pool(k.arg(10)),dst(k.arg(11)),blocks(k.arg(12)),
-        size(shape.load(0)),count(shape.load(1)),leaf_shift(shape.as(TY_GI32).load(4)),
-        reverse(shape.as(TY_GI32).load(5)!=0),entries(shape.as(TY_GI32).load(6)),
-        fragmented(shape.as(TY_GI32).load(7)!=0),pos(shape.load(4)+r.gid().u64()) {}
-
+    V size,count,leaf_shift,reverse,entries,fragmented,pos,gid,column,pitch;
+    explicit Dictionary(Region& k,bool group=false):r(k) {
+        V table=k.arg(0),row=k.gid()>>5;
+        V rank=k.where(table.as(TY_GI32).load(17)>1,k.u64(0),[&] {
+            V map=k.arg(group?3:2),word=(row>>6)*2;
+            return map.load(word)+pop(map.load(word+1)&((k.u64(1)<<(row&63).u64())-1));
+        });
+        shape=table.addr(rank*tiles::Stripe::fields);
+        auto meta=shape.as(TY_GI32);
+        gid=k.gid()-meta.load(group?15:14);
+        column=meta.load(16);pitch=meta.load(13);
+        size=shape.load(0);count=shape.load(1);leaf_shift=meta.load(4);
+        reverse=meta.load(5)!=0;entries=meta.load(6);fragmented=meta.load(7)!=0;
+        pos=shape.load(4)+gid.u64();
+        pairs=k.arg(4);arcs=k.arg(5);children=k.arg(6);off=k.arg(9);pool=k.arg(10);
+        V slab=k.arg(7);
+        src=k.arg(1).addr(shape.load(9));parts=slab.addr(shape.load(10));
+        index=slab.addr(shape.load(11));selection=slab.addr(shape.load(12));
+        offsets=k.arg(8).addr(shape.load(13));dst=k.arg(11).addr(shape.load(14));
+        blocks=k.arg(12).addr(choose(pitch!=0,k.u64(0),shape.load(15)));
+    }
     static void init(Region& r) {
         r.init({TY_GI64,TY_GI8,TY_GI64,TY_GI64,TY_GI16,TY_GI32,
                 TY_GI32,TY_GI64,TY_GI64,TY_GI32,TY_GI8,TY_GI8,TY_GI64},7);
+    }
+    void gather() {
+        auto [start,n,id,present]=lengths(r,src.as(TY_GI16),off,pos,size,entries);
+        V total=intrinsic("air.simd_sum.u.i32",TY_I32,n);
+        V bad=unite(choose((pos<size)&(id>=entries),1<<r.lane(),0));
+        r.when(r.lane()==0,[&]{
+            V j=gid>>5,at=column+(j&15)*pitch+2*(j>>4);
+            blocks.as(TY_GF16).store(at,(total&31).u16().convert(TY_F16));
+            blocks.as(TY_GF16).store(at+1,(total>>5).u16().convert(TY_F16));
+            r.when(pos<size,[&]{dst.as(TY_GI32).store(pos>>5,bad);});
+        });
+    }
+    void scatter() {
+        V j=gid,i=(shape.load(4)>>5)+j.u64();
+        V at=column+(j&15)*pitch+2*(j>>4),x=blocks.as(TY_GF16);
+        V total=x.load(at).convert(TY_I16).u32()+(x.load(at+1).convert(TY_I16).u32()<<5);
+        V lane=r.lane(),left=shuffle(total,r.u32(15));
+        V prev=shuffle(total,(lane-1)&31);
+        V prefix=choose((lane&15)==0,0,prev)+choose(lane>=16,left,0);
+        r.when((i<<5)<size,[&]{offsets.store(i,prefix.u64());});
+        r.when(lane==31,[&]{r.arg(7).addr(shape.load(15)).store(i>>5,(total+left).u64());});
     }
     V byte(V logical) {
         const V i=choose(reverse,size-1-logical,logical);
@@ -79,7 +90,7 @@ struct Dictionary {
     }
     V terminal(V node) {return arcs.load(node*2+1)&65535;}
     V longest(V a,V b) {
-        V start=choose(pos+1<size,root(a,b),0);
+        V start=choose((pos+1<size)&(shape.as(TY_GI32).load(12)>1),root(a,b),0);
         V extended=shape.as(TY_GI32).load(11);
         V direct=choose(start==0,r.u32(1),2);
         return r.where((start!=0)&(start<=extended),direct,[&]{
@@ -155,7 +166,7 @@ struct Dictionary {
         m=resolved;
         V hits=unite(choose(m>1,bit,0));
         V planes=shape.as(TY_GI32).load(10);
-        auto k=(r.gid()>>5)*planes;
+        auto k=(gid>>5)*planes;
         auto out=dst.as(TY_GI32);
         r.when(lane==0,[&]{
             out.store(k+Candidates,hits);
@@ -197,7 +208,7 @@ struct Dictionary {
     // Every 32 x 32 block contracts to one count. Read and replace
     // the same row on the same lane, with no threadgroup scratch.
     void rank() {
-        V row=(shape.load(4)>>5)+r.gid().u64();
+        V row=(shape.load(4)>>5)+gid.u64();
         V occupied=(row<<5)<size;
         V width=r.where(occupied,r.u32(0),[&]{return offsets.load(row).u32();});
         V local=exclusive(width);
@@ -234,8 +245,8 @@ struct Dictionary {
         }
     }
 };
-template<auto F> void dictionary(Region& r) {
+template<auto F,bool Group=false> void dictionary(Region& r) {
     Dictionary::init(r);
-    (Dictionary{r}.*F)();
+    (Dictionary{r,Group}.*F)();
 }
 } // namespace cca::air

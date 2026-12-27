@@ -313,6 +313,9 @@ struct Stripe {
     Slot64 length,words;
     Slot32 leaf_shift,reverse,entries,fragmented;
     Slot64 first;
-    Slot32 planes,extended,longest,pitch=0;
+    Slot32 planes,extended,longest,pitch;
+    Slot32 thread,group,column,stripes;
+    Slot64 source,parts,index,selection,offsets,destination,counts;
+    static constexpr unsigned fields=16;
 };
 } }
