@@ -221,15 +221,22 @@ struct Devices {
         a.route=pool.route({Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
                             4*lift_nonzeros()*sites,true,false,w.team->size(),spatial});
         const auto engine=a.route.engine;
+        Size prefix=0;
         for(auto* p=&a;p;p=p->peer) {
             auto& op=p->op;
             op.engine=engine;
+            // The final ragged group uses the same rebasing as a full
+            // plane. Its first run may start inside a previously split view.
+            const auto start=row<LiftRun>(p->slab(),p->x,0)->first;
+            op.origin=prefix;
+            p->shape[0]=engine==Engine::Ane?Slot32(spatial):0;
+            p->shape[1]=Slot32(op.isolated_rows);
+            p->shape[2]=Slot32(prefix-start);
             if(engine==Engine::Ane) {
                 op.tensor_sites=op.lanes;
                 op.planes=p==&a;
-                p->shape[0]=Slot32(spatial);
             } else if(engine==Engine::Vector) op.vector_sites=op.lanes;
-            p->shape[1]=Slot32(op.isolated_rows);
+            prefix+=op.lanes;
         }
         if(engine==Engine::Ane) {ane.submit(a);return;}
         if(engine==Engine::Air) {air.submit(a);return;}
@@ -274,8 +281,6 @@ struct Devices {
                 auto* tail=x->divide(split-rows,split->first-start);
                 if(x==last) last=tail;
             }
-            x->op.origin=prefix;
-            x->shape[2]=Slot32(prefix-start);
             prefix+=x->op.lanes;
             end=x;
         }
