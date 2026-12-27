@@ -222,7 +222,7 @@ struct Router {
         }
         auto& p=state[unsigned(best.engine)];
         if(best.engine==Engine::Ane)
-            resource(op.kind).pending.fetch_add(1,relaxed);
+            resource(best.kind).pending.fetch_add(1,relaxed);
         p.queued.fetch_add(best.charge,relaxed);
         auto live=p.active.fetch_add(1,relaxed)+1;
         auto peak=p.high.load(relaxed);
