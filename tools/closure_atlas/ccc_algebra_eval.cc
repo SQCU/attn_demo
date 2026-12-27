@@ -605,6 +605,54 @@ int main(int argc, char** argv) {
       std::printf("    %-38s 1B_hdrs=%u/%u mse=%.1f/%.1f/%.1f/%.1f -> %s\n",
                   "1B-marked progressive bitplanes", one_byte_hdrs, total_children,
                   mses[0], mses[1], mses[2], mses[3], (mono_ok && mses[3] == 0.0) ? "PASS" : "FAIL");
+      // Measure a per-plane materialization of the same sparse reads,
+      // including windows that begin and end inside inherited runs.
+      size_t sparse=0,requested=0,diff=0;
+      for(U32 j=1;j<bp_full.enclosures.size();++j) {
+        const auto& e=bp_full.enclosures[j];
+        std::vector<U64> positions;
+        std::vector<I64> values,slice;
+        const U64 lo=e.extent/5,hi=e.extent-e.extent/7;
+        bp_full.restore_enclosure_sparse(j,positions,values);
+        bp_full.read_window(j,lo,hi,slice);
+        std::vector<I64> expected(hi-lo);
+        for(size_t k=0;k<positions.size();++k)
+          if(positions[k]>=lo && positions[k]<hi) expected[positions[k]-lo]=values[k];
+        sparse+=positions.size();requested+=expected.size();
+        diff+=expected.size()-std::min(slice.size(),expected.size());
+        for(size_t k=0;k<std::min(slice.size(),expected.size());++k) diff+=slice[k]!=expected[k];
+      }
+      std::printf("    coefficient windows entries=%zu requested=%zu unequal=%zu\n",sparse,requested,diff);
+    }
+    // Two consecutive actual image deltas share one ancestor. Its
+    // final value section names both lists of sites in disclosure order.
+    // Compare the single inherited read against the third original image.
+    if(pngs.size()>=3) {
+      U32 x,y;
+      std::vector<U8> mid,final;
+      load_png_rgb(pngs[1],x,y,mid);load_png_rgb(pngs[2],x,y,final);
+      const auto tag=fourcc('R','G','B',' ');
+      auto a=detokenize(encode_bytes(mid,tag,rgb0));
+      auto b=detokenize(encode_bytes(final,tag,mid));
+      EnclosureSpec root;
+      root.has_extent=true;root.extent=final.size();
+      root.emit_support=root.emit_values=false;
+      for(const auto* f:{&a,&b}) {
+        auto& e=root.children.emplace_back();
+        e.sparse_sites=f->sites;e.accum_support=true;e.emit_values=false;
+      }
+      std::vector<I64> deltas=a.values;
+      deltas.insert(deltas.end(),b.values.begin(),b.values.end());
+      auto& child=root.children.emplace_back();
+      child.emit_support=false;child.bit_width=8;child.prior_xor=true;
+      child.sparse_values=deltas;
+      auto composite=detokenize(encode_enclosure(root));
+      std::vector<U8> decoded;
+      composite.restore_bytes(3,decoded,rgb0);
+      auto unequal=std::max(final.size(),decoded.size())-std::min(final.size(),decoded.size());
+      for(size_t i=0;i<std::min(final.size(),decoded.size());++i) unequal+=final[i]!=decoded[i];
+      std::printf("    inherited deltas entries=%zu recovered=%zu expected=%zu unequal=%zu\n",
+                  deltas.size(),decoded.size(),final.size(),unequal);
     }
   }
 

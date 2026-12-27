@@ -237,7 +237,8 @@ struct StripMap {
 struct StripMask {Slot32 occupied,boundary;};
 // Site order also orders refinement actions at that site. Refinement
 // records borrow the significance run that established their addresses.
-struct BindingEntry {Slot64 target,source;};
+enum BindingMode : unsigned { BindingFold=8, BindingPrefix=16 };
+struct BindingEntry {Slot64 target,value;};
 struct Refinement {Slot64 sites,values,count,code;};
 struct StepBits {Slot32 draw,clear;};
 struct TimeBits {Slot64 draw,clear;};

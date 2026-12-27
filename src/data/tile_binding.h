@@ -2,11 +2,10 @@
 #include "tile_order.h"
 
 namespace cca::tiles {
-// A freshly decoded support has one write per increasing site. Inherited
-// support may contain the same address in several disclosures. Stable
-// grouping gives the last occurrence ownership, including all XOR terms.
-// Only references move in the ordering pass. Neither its scratch nor its
-// scheduling depends on the possibly enormous declared address space.
+// A support plane is sorted. Inherited supports concatenate such planes.
+// Keep just the assignments in the requested window and use the same
+// stable digit order as the spatial records. Storage follows occupied
+// addresses even when the enclosing extent is much larger.
 struct Bindings {
     std::span<const Slot64> sites;
     std::span<const int64_t> values;
@@ -14,59 +13,125 @@ struct Bindings {
     Size lo,extent;
     bool wide,differential;
     std::atomic<bool>* valid=nullptr;
-    void place(Worker& w,const BindingEntry* entries) const {
-        const auto n=sites.size();
-        if(valid && (entries?entries[n-1].target:sites.back()-lo)>=extent) valid->store(false);
+
+    // For a sorted interval, the only information its successor can
+    // need is the last key and XOR of that key's suffix. Concatenation
+    // is associative. All lower keys in the left interval are closed.
+    void project(Worker& w,BindingEntry* entries,Size n,BindingEntry* parent,
+                 unsigned step,To<BindingEntry*> done) const {
         Vectors v{};
-        const Size mode=Size(wide)+2*Size(differential)+4*Size(entries!=nullptr);
-        v.threads=n;
+        const bool fold=entries && differential;
+        const Size mode=Size(wide)+2*Size(differential)+4*Size(entries!=nullptr)+step+
+                        32*Size(parent!=nullptr);
+        v.threads=align(n,32);
         v.args.shape[0]=lo;v.args.shape[1]=extent;
         v.args.shape[2]=n;v.args.shape[3]=mode;
-        if(entries) v.set(w,0,entries,n,TILE_I64,true);
-        else v.set(w,0,sites.data(),n,TILE_I64,true);
-        v.set(w,1,values.data(),n,TILE_I64,true);
-        if(wide) v.set(w,2,reinterpret_cast<int64_t*>(out),extent,TILE_I64,false);
-        else v.output(w,2,out,extent);
-        const Size bytes=(entries?24:16)+(wide?8:differential?2:1);
-        const Size grain=hardware().l1/(4*bytes);
-        v.map(w,{Kernel::Restore,n,n*bytes,n*(entries?5:2)},
+        if(entries) v.set(w,0,entries,n,TILE_I64,step!=BindingPrefix);
+        else {
+            v.set(w,0,sites.data(),n,TILE_I64,true);
+            v.set(w,1,values.data(),n,TILE_I64,true);
+        }
+        if(parent) v.set(w,3,parent,ceil_div(n,32),TILE_I64,step!=BindingFold);
+        if(!step) {
+            if(wide) v.set(w,2,reinterpret_cast<int64_t*>(out),extent,TILE_I64,false);
+            else v.output(w,2,out,extent);
+        }
+        const Size bytes=16+(step==BindingFold?1:step?8:wide?8:differential?2:1);
+        const Size grain=std::bit_floor(hardware().l1/(4*bytes));
+        v.row_threads=grain;
+        v.repeats=fold;
+        v.map(w,{Kernel::Restore,n,n*bytes,n*(fold?16:entries?5:2)},
             {ceil_div(n,grain),0,0,1,grain*bytes},
-            [a=*this,entries,n,grain](Worker&,Size j) {
+            [a=*this,entries,n,grain,fold,step,parent](Worker&,Size j) {
                 const Size stop=std::min((j+1)*grain,n);
-                for(Size i=j*grain;i<stop;++i) {
-                    const auto k=entries?entries[i].target:a.sites[i]-a.lo;
-                    if(k>=a.extent || (entries && i+1<n && entries[i+1].target==k)) continue;
-                    const auto value=a.values[entries?entries[i].source:i];
-                    if(a.wide) reinterpret_cast<int64_t*>(a.out)[k]=value;
-                    else if(a.differential) {
-                        auto x=Byte(value);
-                        if(entries) for(auto p=i;p && entries[p-1].target==k;)
-                            x^=Byte(a.values[entries[--p].source]);
-                        a.out[k]^=x;
-                    } else a.out[k]=Byte(value);
+                for(Size start=j*grain;start<stop;start+=32) {
+                    const Size block=start/32,end=std::min(stop,start+32);
+                    BindingEntry last=step!=BindingFold && block && parent?
+                        parent[block-1]:BindingEntry{};
+                    for(Size i=start;i<end;++i) {
+                        const auto k=entries?entries[i].target:a.sites[i]-a.lo;
+                        auto value=entries?entries[i].value:Slot64(a.values[i]);
+                        if(fold) value=Byte(value)^(last.target==k?last.value:0);
+                        last={k,value};
+                        if(step==BindingPrefix) entries[i].value=value;
+                        if(step || k>=a.extent || (entries && i+1<n && entries[i+1].target==k)) continue;
+                        if(a.wide) reinterpret_cast<int64_t*>(a.out)[k]=int64_t(value);
+                        else if(a.differential) a.out[k]^=Byte(value);
+                        else a.out[k]=Byte(value);
+                    }
+                    if(step==BindingFold) parent[block]=last;
                 }
-            },[](Worker&){});
+            },[done,entries](Worker& q){done(q,entries);});
+    }
+    void restore(Worker& w,BindingEntry* p,Size n,unsigned step,To<BindingEntry*> done) const {
+        const auto groups=ceil_div(n,32);
+        if(groups==1 || !differential || !p) {
+            project(w,p,n,nullptr,step,done);
+            return;
+        }
+        auto* tail=w.output.array<BindingEntry>(groups);
+        project(w,p,n,tail,BindingFold,To<BindingEntry*>::bind(w,[=,a=*this](Worker& q,BindingEntry*){
+            a.restore(q,tail,groups,BindingPrefix,To<BindingEntry*>::bind(q,[=](Worker& r,BindingEntry*){
+                a.project(r,p,n,tail,step,done);
+            }));
+        }));
+    }
+    void place(Worker& w,BindingEntry* p,Size n) const {
+        restore(w,p,n,0,To<BindingEntry*>{nullptr,[](void*,Worker&,BindingEntry*){}});
+    }
+    template<class Ready>
+    void window(Worker& w,Size* ranks,BindingEntry* entries,Ready ready) const {
+        const auto n=sites.size();
+        Vectors v{};
+        v.threads=align(n,32);
+        v.args.shape[0]=lo;v.args.shape[1]=extent;
+        v.args.shape[2]=n;v.args.shape[3]=Size(entries!=nullptr);
+        v.set(w,0,sites.data(),n,TILE_I64,true);
+        v.set(w,1,ranks,ceil_div(n,32),TILE_I64,entries!=nullptr);
+        if(entries) {
+            v.set(w,2,values.data(),n,TILE_I64,true);
+            v.set(w,3,entries,ranks[ceil_div(n,32)],TILE_I64,false);
+        }
+        const Size grain=hardware().l1/128;
+        v.row_threads=grain;
+        v.map(w,{Kernel::IndexBindings,n,(entries?32:8)*n,n*4},
+            {ceil_div(n,grain),0,0,1,grain*32},[a=*this,n,entries,ranks,grain](Worker&,Size j){
+                const auto end=std::min(n,(j+1)*grain);
+                for(auto first=j*grain;first<end;first+=32) {
+                    auto& base=ranks[first>>5];
+                    Size k=entries?base:0;
+                    for(auto i=first;i<std::min(end,first+32);++i) {
+                        auto at=a.sites[i]-a.lo;
+                        if(at>=a.extent) continue;
+                        if(entries) entries[k]={at,Slot64(a.values[i])};
+                        ++k;
+                    }
+                    if(!entries) base=k;
+                }
+            },ready);
     }
     void apply(Worker& w,bool distinct) const {
         const auto n=sites.size();
         if(!n) return;
         if(!extent) {if(valid) valid->store(false);return;}
-        if(distinct || n==1) {place(w,nullptr);return;}
-        auto* index=w.output.array<BindingEntry>(n);
-        Vectors v{};
-        v.threads=n;
-        v.args.shape[0]=lo;v.args.shape[1]=extent;
-        v.set(w,0,sites.data(),n,TILE_I64,true);
-        v.set(w,1,index,n,TILE_I64,false);
-        const Size grain=hardware().l1/(4*24);
-        v.map(w,{Kernel::IndexBindings,n,24*n,n*2},
-            {ceil_div(n,grain),0,0,1,grain*24},[a=*this,n,index,grain](Worker&,Size j){
-                const auto end=std::min(n,(j+1)*grain);
-                for(auto i=j*grain;i<end;++i) index[i]={std::min<Slot64>(a.sites[i]-a.lo,a.extent),i};
-            },[a=*this,n,index](Worker& q) {
-                Order::by_key(q,q.output,index,n,std::bit_width(a.extent),
-                    [a](Worker& r,BindingEntry* sorted){a.place(r,sorted);});
+        if(distinct || n==1) {
+            if(valid && sites.back()-lo>=extent) valid->store(false);
+            place(w,nullptr,n);
+            return;
+        }
+        const Size groups=ceil_div(n,32);
+        auto* bases=w.output.array<Size>(groups+1);
+        window(w,bases,nullptr,[a=*this,bases,groups,n](Worker& q) {
+            ranks(q,groups,bases,[=](Worker& r,Size count) {
+                if(a.valid && count!=n) a.valid->store(false);
+                if(!count) return;
+                auto* p=r.output.array<BindingEntry>(count);
+                a.window(r,bases,p,[=](Worker& t){
+                    Order::by_key(t,t.output,p,count,std::bit_width(a.extent-1),
+                        [a,count](Worker& u,BindingEntry* sorted){a.place(u,sorted,count);});
+                });
             });
+        });
     }
 };
 
