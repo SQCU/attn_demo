@@ -242,7 +242,10 @@ static inline void unpack_values(const U8* src,U64 n,U8 spec,I64* dst) {
   auto& w=team.resume();
   Vectors v{};
   v.args.shape[3]=U64(sign?Zigzag:0)|(nz?OmitZero:0)|(U64(width)<<8);
-  v.threads=n;
+  v.threads=align(n,32);
+  v.row_threads=grain;
+  v.repeats=sign && width!=0;
+  v.args.shape[0]=n;
   v.input(w,0,src,bytes);
   v.set(w,2,dst,n,TILE_I64,false);
   v.map(w,{Kernel::Unpack,n,bytes+8*n,4*n},

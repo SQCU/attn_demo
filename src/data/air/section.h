@@ -112,10 +112,10 @@ struct Section {
             return std::array{x[0]&(x[0]-1),x[1]+1};
         });
     }
-    static void unpack(Region& r) {
-        init(r,3);
+    template<int Phase> static void unpack(Region& r) {
+        init<Phase>(r,3);
         Section s(r);
-        V i=r.gid().u64(),bit=i*s.width,at=bit>>3;
+        V i=r.gid().u64()+r.arg(0).load(4),bit=min(i,s.size-1)*s.width,at=bit>>3;
         auto x=r.loop(std::array{r.u64(0),r.u64(0)},[&](auto a){return a[0]<s.width;},
             [&](auto a){
                 V octet=s.raw.load(at+(a[0]>>3)).u64();
@@ -123,7 +123,25 @@ struct Section {
             });
         V mask=choose(s.width==64,r.u64(UINT64_MAX),(r.u64(1)<<(s.width&63))-1);
         V v=(x[1]>>(bit&7))&mask,z=v+s.flag(tiles::OmitZero).u64();
-        s.words.store(i,choose(s.flag(tiles::Zigzag),tiles::signed_unzigzag(z),v));
+        // Signed codes contribute a half and a parity term. Their
+        // eight pair sums fit a column exactly, even at 8 * 256.
+        V result;
+        if constexpr(!Phase) result=choose(s.flag(tiles::Zigzag),tiles::signed_unzigzag(z),v);
+        else {
+            Rank32<Phase> rank(r);
+            V col=(r.gid()>>3).u64(),at=(r.lane()&7)*2;
+            if constexpr(Phase==1) {
+                rank.send(col,at,(z>>1)&255);
+                rank.send(col,at+1,z&1);
+                return;
+            } else {
+                V prior=r.where(at!=0,r.u32(0),[&]{return rank.read(col,at-1);});
+                V low=rank.read(col,at+1)-prior;
+                V mag=((z>>1)&(UINT64_MAX-255))+low.u64();
+                result=choose((z&1)!=0,0-mag,mag);
+            }
+        }
+        r.when(i<s.size,[&]{s.words.store(i,result);});
     }
 };
 } // namespace cca::air

@@ -44,27 +44,53 @@ inline void rank_rebase(Region& r) {
     r.when(i<n,[&]{x.store(i,rank);});
 }
 
-inline void transfer(Region& r) {
-    r.init({TY_GI64,TY_GI8,TY_GI8,TY_GI16,TY_GI8},2);
-    V flags=r.arg(0).load(0),i=r.gid();
-    r.when((flags&1)!=0,[&]{r.arg(2).store(i,r.arg(1).load(i));});
-    r.when(((flags&2)!=0)&((i&1)==0),[&]{
-        r.arg(3).store(i>>1,r.arg(0).load(1).u16());
+// Two byte broadcasts per 16 scope entries. Seeding channel zero
+// suffices for the lower-triangular product to fill a whole column.
+// A plain byte copy has no scope column and bids for memory moves only.
+template<int Phase> void transfer(Region& r) {
+    r.array<Phase>({TY_GI64,TY_GI8,TY_GI8,TY_GI16,TY_GI8},2);
+    V cfg=r.arg(0),flags=cfg.load(0),i=r.gid().u64()+cfg.load(4);
+    V key=cfg.load(1);
+    if constexpr(Phase) {
+        Rank32<Phase> rank(r);
+        V col=(r.gid()>>5).u64()*2,lane=r.lane();
+        if constexpr(Phase==1) {
+            V part=(key>>((lane>>4).u64()*8))&255;
+            rank.send(col+(lane>>4).u64(),lane&15,choose((lane&15)==0,part,0));
+            return;
+        } else {
+            V lo=rank.read(col,lane>>1),hi=rank.read(col+1,lane>>1);
+            key=(lo|(hi<<8)).u64();
+        }
+    }
+    r.when(i<cfg.load(2),[&]{
+        r.when((flags&1)!=0,[&]{r.arg(2).store(i,r.arg(1).load(i));});
+        r.when(((flags&2)!=0)&((i&1)==0),[&]{r.arg(3).store(i>>1,key.u16());});
     });
 }
 
-// Shift by a single action. The target belongs to this lane and its
-// following input inherits the same key. A cut only changes its weight.
-inline void targets(Region& r) {
-    r.init({TY_GI64,TY_GI16,TY_GI16,TY_GI16,TY_GI16,TY_GI32},2);
-    V cfg=r.arg(0),i=r.gid(),key=cfg.load(0),skip=cfg.load(1),n=cfg.load(2);
-    V id=r.arg(1).load(i),materialize=cfg.load(3)!=0;
-    r.when(materialize,[&]{r.arg(2).store(i,id);});
-    r.when(i.u64()<n,[&]{
-        r.arg(3).store(i,id);
-        r.when(materialize,[&]{r.arg(4).store(i,key.u16());});
+// A single transition at the first admitted prediction generates all
+// the weights in a warp. A physical stripe cannot move this logical cut.
+template<int Phase> void targets(Region& r) {
+    r.array<Phase>({TY_GI64,TY_GI16,TY_GI16,TY_GI16,TY_GI16,TY_GI32},2);
+    V cfg=r.arg(0),i=r.gid().u64()+cfg.load(4),key=cfg.load(0),skip=cfg.load(1),n=cfg.load(2);
+    V shape=cfg.load(3),materialize=(shape&1)!=0;
+    V active=i>=skip;
+    if constexpr(Phase) {
+        V start=(i==skip)|((r.lane()==0)&active);
+        V w=Rank32<Phase>(r).sum(start.u32());
+        if constexpr(Phase==1) return;
+        active=w!=0;
+    }
+    r.when(i<(shape>>1),[&]{
+        V id=r.arg(1).load(i);
+        r.when(materialize,[&]{r.arg(2).store(i,id);});
+        r.when(i<n,[&]{
+            r.arg(3).store(i,id);
+            r.when(materialize,[&]{r.arg(4).store(i,key.u16());});
+        });
+        r.arg(5).store(i,choose(active,r.u32(0x3f800000),0));
     });
-    r.arg(5).store(i,choose(i.u64()>=skip,r.u32(0x3f800000),0));
 }
 
 // A 32-lane group keeps two bins per lane. The bit planes of the

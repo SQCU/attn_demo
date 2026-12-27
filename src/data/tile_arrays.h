@@ -189,7 +189,10 @@ inline void transfer(Worker& w,Bytes src,std::span<Byte> dst,std::span<Slot16> s
     const Size grain=hardware().l1/4;
     const auto chunk=[=](Worker& q,Size base,Size size,auto finish) {
         Vectors v{};
-        v.threads=size;
+        v.threads=align(size,32);
+        v.row_threads=grain;
+        v.repeats=!scope.empty();
+        v.args.shape[2]=size;
         v.args.shape[0]=Slot64(!dst.empty())+2*Slot64(!scope.empty());
         v.args.shape[1]=key;
         if(!dst.empty()) {
@@ -227,14 +230,15 @@ inline void targets(Worker& w,std::span<const Slot16> src,Slot16 key,
     const Size n=src.size(),m=x.size();
     const bool write=y.data()!=src.data();
     Vectors v{};
-    v.threads=n;
-    v.args.shape[0]=key;v.args.shape[1]=skip;v.args.shape[2]=m;v.args.shape[3]=write;
+    v.threads=align(n,32);
+    const Size bytes=write?12:8,grain=std::bit_floor(hardware().l1/bytes);
+    v.row_threads=grain;
+    v.args.shape[0]=key;v.args.shape[1]=skip;v.args.shape[2]=m;v.args.shape[3]=Slot64(write)|(Slot64(n)<<1);
     v.set(w,0,src.data(),n,TILE_I16,true);
     if(write) v.set(w,1,y.data(),n,TILE_I16,false);
     v.set(w,2,x.data(),m,TILE_I16,false);
     if(write) v.set(w,3,scopes.data(),m,TILE_I16,false);
     v.set(w,4,weight.data(),n,TILE_F32,false);
-    const Size bytes=write?12:8,grain=hardware().l1/bytes;
     v.map(w,{Kernel::Targets,n,n*bytes,n},
         {ceil_div(n,grain),0,0,1,grain*bytes},[=](Worker&,Size j) {
             const auto lo=j*grain,hi=std::min(n,lo+grain);
