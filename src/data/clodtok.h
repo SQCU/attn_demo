@@ -506,9 +506,9 @@ struct Vocab {
     Jump single;
     void init(U32 r,U32 c,tile::Arena& arena) {
       rows=r;cols=c;
-      matrix=r*c==1?&scalar:arena.emit<TropicalCost>((r*c-1)*sizeof(TropicalCost));
-      suffix=c==1?nullptr:arena.emit<TropicalCost>((c-1)*sizeof(TropicalCost));
-      jump=r==1?&single:arena.emit<Jump>((r-1)*sizeof(Jump));
+      matrix=r*c==1?&scalar:arena.array<TropicalCost>(r*c);
+      suffix=c==1?nullptr:arena.array<TropicalCost>(c);
+      jump=r==1?&single:arena.array<Jump>(r);
     }
     TropicalCost& at(U32 i,U32 j) const {return matrix[i*cols+j];}
     TropicalCost right(U32 j) const {return suffix?suffix[j]:TropicalCost::one();}
@@ -881,7 +881,7 @@ static inline std::vector<U16> encode_ids(const Forest& f,const Vocab& vocab,Rep
     spelling_intervals(f,f.spans[i],vocab.method,marking,[&](std::span<const U8> s,bool marked){
       if (marked) {
         if (!copy) {
-          auto* p=text.emit<U8>(marking.marked.size()-1);
+          auto* p=text.array<U8>(marking.marked.size());
           std::memcpy(p,marking.marked.data(),marking.marked.size());
           copy=p;
         }

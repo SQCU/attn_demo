@@ -11,7 +11,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -100,76 +99,94 @@ public:
     Size size() const {return len;}
 };
 
-// A buddy table over the supplied pages. Only allocation of a run and
-// its last-reader return touch the directory. No lock in a tile body.
+// A resident bitmap owns page runs. No lock, freelist node allocation or
+// directory growth in a producer. Sub-page appends are owner-private.
 class Table {
-    struct Link {Page prev=nil,next=nil,order=nil;};
     Mapping memory;
-    std::vector<Link> links;
-    Page head[32];
-    mutable std::mutex gate;
-    Size live_=0,high_=0,calls_=0;
-    void insert(Page base,Page order) {
-        auto& first=head[order];
-        links[base]={nil,first,order};
-        if (first!=nil) links[first].prev=base;
-        first=base;
-    }
-    void erase(Page base) {
-        const auto [prev,next,order]=links[base];
-        if (prev==nil) head[order]=next;
-        else links[prev].next=next;
-        if (next!=nil) links[next].prev=prev;
-        links[base]={};
-    }
+    using Bits=uint64_t;
+    static constexpr Bits full=~Bits(0);
+    std::unique_ptr<std::atomic<Bits>[]> available;
+    Size words=0;
+    std::atomic<Size> live_{0},high_{0},calls_{0};
+
     void setup() {
-        if (!memory.size() || memory.size()/quantum>=nil ||
-            reinterpret_cast<uintptr_t>(memory.data())%alignof(__int128))
+        const Size pages=memory.size()/quantum;
+        if (!pages || pages>=nil || reinterpret_cast<uintptr_t>(memory.data())%alignof(__int128))
             fail(std::invalid_argument("page table size or alignment"));
-        std::fill_n(head,32,nil);
-        links.resize(memory.size()/quantum);
-        Page left=Page(links.size());
-        for (Page at=0;left;) {
-            Page width=std::bit_floor(left);
-            insert(at,std::countr_zero(width));
-            at+=width;left-=width;
+        words=(pages+63)/64;
+        available.reset(new std::atomic<Bits>[words]);
+        for(Size i=0;i<words;++i) available[i].store(full,std::memory_order_relaxed);
+        if(pages%64) available[words-1].store((Bits(1)<<(pages%64))-1,std::memory_order_relaxed);
+    }
+    Page small(Size pages) {
+        static thread_local Size hint=0;
+        const Bits mask=full>>(64-pages),starts=full/mask;
+        if(hint>=words) hint=0;
+        for(Size j=0,index=hint;j<words;++j,index=index+1==words?0:index+1) {
+            auto& map=available[index];
+            auto free=map.load(std::memory_order_relaxed);
+            while(free) {
+                Bits candidates=free;
+                for(Size shift=1;shift<pages;shift*=2) candidates&=candidates>>shift;
+                candidates&=starts;
+                if(!candidates) break;
+                const Size lo=std::countr_zero(candidates);
+                if(map.compare_exchange_weak(free,free&~(mask<<lo),std::memory_order_acquire,
+                                             std::memory_order_relaxed)) {
+                    hint=index;
+                    return Page(index*64+lo);
+                }
+            }
         }
+        return nil;
+    }
+    // Long contiguous views grow from the other end. Claim in descending
+    // order. On collision return only our own already claimed words.
+    Page large(Size words_needed) {
+        for(Size hi=words;hi>=words_needed;) {
+            Size i=hi;
+            while(i>hi-words_needed) {
+                Bits free=full;
+                if(!available[i-1].compare_exchange_strong(free,0,std::memory_order_acquire,
+                                                         std::memory_order_relaxed)) break;
+                --i;
+            }
+            if(i==hi-words_needed) return Page(i*64);
+            for(Size j=i;j<hi;++j) available[j].store(full,std::memory_order_release);
+            hi=i-1;
+        }
+        return nil;
     }
 public:
     struct Run {Page base=nil,order=0;};
     explicit Table(Size bytes):memory(bytes/quantum*quantum) {setup();}
     explicit Table(std::span<Byte> bytes):memory(bytes) {setup();}
-    Size capacity() const {return links.size()*quantum;}
+    Size capacity() const {return memory.size()/quantum;}
     struct Usage {Size live,peak,claims;};
-    Usage usage() const {std::lock_guard lock(gate);return {live_,high_,calls_};}
-    void reset_meter() {std::lock_guard lock(gate); high_=live_;calls_=0;}
+    Usage usage() const {return {live_.load(),high_.load(),calls_.load()};}
+    void reset_meter() {high_=live_.load();calls_=0;}
     Run claim(Size bytes) {
         if (!bytes) return {};
-        const Page want=std::bit_width((bytes-1)/quantum);
-        std::lock_guard lock(gate);
-        Page level=want;
-        while(level<32 && head[level]==nil) ++level;
-        if (level>=32) fail(std::length_error("insufficient workspace pages for "+std::to_string(bytes)+
-            " bytes with "+std::to_string(live_)+" live. Set CCCTOK_PAGES before starting the worker"));
-        const Page base=head[level];
-        erase(base);
-        while(level>want) {--level;insert(base+(Page(1)<<level),level);}
-        live_+=quantum<<want;
-        high_=std::max(high_,live_); ++calls_;
-        return {base,want};
+        const Page order=std::bit_width((bytes-1)/quantum);
+        const Size pages=Size(1)<<order;
+        const Page base=pages<=64 ? small(pages) : large(pages/64);
+        if (base==nil) fail(std::length_error("insufficient workspace pages for "+std::to_string(bytes)+
+            " bytes with "+std::to_string(live_.load())+" live. Set CCCTOK_PAGES before starting the worker"));
+        const auto n=live_.fetch_add(pages*quantum,std::memory_order_relaxed)+pages*quantum;
+        calls_.fetch_add(1,std::memory_order_relaxed);
+        auto peak=high_.load(std::memory_order_relaxed);
+        while(peak<n&&!high_.compare_exchange_weak(peak,n,std::memory_order_relaxed)) {}
+        return {base,order};
     }
     void release(Run r) {
         if (r.base==nil) return;
-        std::lock_guard lock(gate);
-        live_-=quantum<<r.order;
-        while (r.order<31) {
-            const Page buddy=r.base^(Page(1)<<r.order);
-            if (buddy>=links.size() || links[buddy].order!=r.order) break;
-            erase(buddy);
-            r.base=std::min(buddy,r.base);
-            ++r.order;
-        }
-        insert(r.base,r.order);
+        const Size pages=Size(1)<<r.order;
+        live_.fetch_sub(pages*quantum,std::memory_order_relaxed);
+        if(pages<=64) {
+            const Bits mask=(full>>(64-pages))<<(r.base%64);
+            available[r.base/64].fetch_or(mask,std::memory_order_release);
+        } else for(Size i=0;i<pages/64;++i)
+            available[r.base/64+i].store(full,std::memory_order_release);
     }
     Byte* at(Run r) const {return r.base==nil?nullptr:memory.data()+Size(r.base)*quantum;}
 };
@@ -215,6 +232,14 @@ public:
         left=0;next=nullptr;
     }
     ~Arena(){reset();}
+    void reserve(Size bytes) {if(left<bytes) extend(bytes);}
+    template<class T> T* array(Size count) {
+        static_assert(std::is_trivially_default_constructible_v<T> && std::is_trivially_destructible_v<T>);
+        if(!count) return nullptr;
+        if(count>SIZE_MAX/sizeof(T)) fail(std::bad_array_new_length());
+        auto* data=emit<T>((count-1)*sizeof(T));
+        return ::new(data) T[count];
+    }
     template<class T> T* emit(Size tail=0) {
         static_assert(alignof(T)<=alignof(__int128) && std::is_trivially_destructible_v<T>);
         const Size bytes=(sizeof(T)+tail+alignof(Link)-1)&~Size(alignof(Link)-1);
