@@ -651,13 +651,6 @@ struct alignas(128) Worker {
     // Only the owner appends to a partial batch or executes its yield.
     // The task remains runnable even when no more input can arrive.
     void* partial[unsigned(Kernel::Count)]{};
-    // A supplier that has combined work across teams publishes the
-    // remaining fragment at local quiescence. Its input tickets already
-    // own their storage. No document or input counter controls release.
-    struct Tail {
-        const void* owner=nullptr;
-        void (*publish)(const void*,Worker&)=nullptr;
-    } tail;
     template<class F> void at_yield(F fn) {
         auto* task=defer<false>(id,fn).task;
         task->next=deferred.load(std::memory_order_relaxed);
@@ -838,7 +831,20 @@ using ByteRun=Run<Octets>;
 
 // A task is pushed once and never re-used in its generation. Therefore
 // a stolen stack head cannot be reinserted underneath a late reader.
+// A stream can coalesce ready operands across teams while work runs.
+// This counts executing callbacks, never documents, tickets or kernels
+// waiting on device replies. The last callback can use the remaining
+// work immediately, even if every other team still has open outputs.
+struct Supply {
+    const void* owner;
+    void (*emit)(const void*,Worker&);
+    alignas(128) std::atomic<Size> running{0};
+    void enter(){running.fetch_add(1,std::memory_order_acq_rel);}
+    bool leave(){return running.fetch_sub(1,std::memory_order_acq_rel)==1;}
+};
+
 class Team {
+    Supply* supply=nullptr;
     friend struct Worker;
     friend struct Ticket;
     std::unique_ptr<Worker[]> pool;
@@ -893,9 +899,10 @@ class Team {
     }
     void drain(Worker& w) noexcept {
         do {
+            if(supply) supply->enter();
             for(;;) {
                 auto* t=next(w);
-                if(!t && !w.tail.owner) break;
+                if(!t && (!supply || !supply->leave())) break;
                 if(t && cancelled.load(std::memory_order_relaxed)) continue;
                 w.temporary.rewind();
 #if defined(__cpp_exceptions)
@@ -903,20 +910,21 @@ class Team {
 #endif
                     if(t) t->run(t,w);
                     else {
-                        auto last=std::exchange(w.tail,Worker::Tail{});
-                        last.publish(last.owner,w);
+                        supply->emit(supply->owner,w);
                     }
 #if defined(__cpp_exceptions)
                 } catch(...) {
                     if(!cancelled.exchange(true)) error=std::current_exception();
                 }
 #endif
+                if(!t) break;
             }
             w.active.exchange(false,std::memory_order_acq_rel);
-        } while(w.ready.load(std::memory_order_acquire) &&
+        } while((w.ready.load(std::memory_order_acquire) || w.deferred.load(std::memory_order_acquire)) &&
                 !w.active.exchange(true,std::memory_order_acq_rel));
     }
 public:
+    void share(Supply& group) {supply=&group;}
     explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={},PageTable* shared=nullptr):
         pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed,shared) {
         for(Size i=0;i<n;++i) {
@@ -1008,6 +1016,7 @@ public:
     }
     std::exception_ptr collect() {
         open.store(false,std::memory_order_release);
+        supply=nullptr;
         for(Size i=0;i<n;++i) {
             pool[i].release();
             std::fill_n(pool[i].partial,unsigned(Kernel::Count),nullptr);

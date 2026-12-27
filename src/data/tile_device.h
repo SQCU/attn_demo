@@ -310,6 +310,9 @@ struct Devices {
     // An exchange transfers ownership of the entire list. Its pages are
     // kept alive by each producer's existing completion ticket.
     mutable std::atomic<Launch*> partial{nullptr};
+    Supply supply{this,[](const void* owner,Worker& w){
+        static_cast<const Devices*>(owner)->flush(w);
+    }};
     // Route a ready view. A plane may mix page tables. No runner sees a
     // partial submission as queued service, or a hold on one of its slots.
     void dispatch(Worker& w,Launch& a) const {
@@ -386,12 +389,7 @@ struct Devices {
         while(a) {
             if(a->count>=spatial) {a=plane(w,a);continue;}
             Launch* empty=nullptr;
-            if(partial.compare_exchange_strong(empty,a)) {
-                w.tail={this,[](const void* owner,Worker& q) {
-                    static_cast<const Devices*>(owner)->flush(q);
-                }};
-                return;
-            }
+            if(partial.compare_exchange_strong(empty,a)) return;
             if(auto* b=partial.exchange(nullptr)) {
                 b->last->peer=a;
                 b->last=a->last;
