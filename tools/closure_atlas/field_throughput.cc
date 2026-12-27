@@ -302,7 +302,7 @@ struct Run {
             field("air_dispatch_gpu_us",gpu*1e-3/commands);
         }
         field("ane_sites_per_surface",tiles::devices().spatial);
-        field("air_min_bytes",cca::clodtok::Sequence::resident_bytes());
+        tiles::devices().pool.report(field);
         field("air_strip_bytes",cca::clodtok::Sequence::band(v.grain)*v.grain);
         field("acquisition_and_binding_ms",mapped);
         const double total=ms(cold,stop.at)/1000;

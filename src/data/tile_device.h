@@ -2,6 +2,7 @@
 #pragma once
 #include "tile.h"
 #include "tile_views.h"
+#include "tile_router.h"
 #include <array>
 
 namespace cca::tiles {
@@ -54,7 +55,6 @@ struct BitGrid {
 // The closure carries immutable operands. The two coordinate views
 // denote the actual backing memory. Readers see a result only after
 // publication of the associated command or event chain.
-enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift, Periodic, Basis };
 struct Operation {
     Kernel kind;
     const BitGrid* dictionary=nullptr;
@@ -64,6 +64,7 @@ struct Operation {
     bool complete=false;
     Size tensor_sites=0,isolated_rows=0,planes=0;
     uint64_t gather_ns=0,ready_ns=0,queue_ns=0,reply_ns=0,scatter_ns=0;
+    Engine engine=Engine::Air;
 };
 struct Launch {
     mesh_tile x,y;
@@ -196,6 +197,7 @@ struct Streams {
     }
 };
 struct Devices {
+    Router pool;
     Streams air,ane;
     Size spatial=0;
     // Input producers do not depend on the tensor result. A single
@@ -283,8 +285,29 @@ struct Devices {
             done(q,result);
         });
         if(op.kind==Kernel::Basis) ane.plane[op.origin].submit(*item);
-        else if(op.kind==Kernel::Lift) lift(*item);
-        else air.submit(*item);
+        else if(op.engine==Engine::Ane) lift(*item);
+        else {
+            item->shape[1]=Slot32(op.isolated_rows);
+            air.submit(*item);
+        }
+    }
+    // A contraction has one signature over views. Only its lowerings see
+    // the execution resource. The consumer receives the same result view.
+    template<class F,class Done>
+    void rows(Worker& w,mesh_tile x,mesh_tile y,Demand demand,Operation op,F f,Done done) {
+        demand.parallelism=std::min(Size(x.rows),w.team->size());
+        pool.map(w,demand,[=](Worker& q,auto ready) {
+            map_rows(q,x,y,f,[=](Worker& lane) {
+                auto result=op;
+                result.engine=Engine::Vector;
+                result.complete=true;
+                ready(lane,result);
+            });
+        },[=,this](Worker& q,Engine e,auto ready) {
+            auto submission=op;
+            submission.engine=e;
+            apply(q,x,y,submission,ready);
+        },done);
     }
 };
 

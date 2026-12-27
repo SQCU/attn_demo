@@ -510,6 +510,7 @@ struct Machine {
             product.air={engines.get(),slots};
             product.ane={engines.get()+slots,depth};
             product.spatial=spatial;
+            product.pool.configure(slots,depth);
             auto d=archive.device;
             for(Size i=0;i<slots;++i)
                 dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);

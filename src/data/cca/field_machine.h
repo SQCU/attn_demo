@@ -26,7 +26,7 @@ struct Machine {
         pack.remaining=0;
         for(auto* s=grid.first;s;s=s->parent) pack.remaining+=s->squares;
         grid.context=this;
-        grid.direct=devices.air.depth!=0;
+        grid.direct=true;
         grid.on_lift=[](void* ctx,Worker& r,Square& s){
             auto& self=*static_cast<Machine*>(ctx);
             auto* member=r.output.make<Member>(&s,nullptr);
@@ -61,25 +61,29 @@ struct Machine {
         p.begin(w,g,b.members,b.table);
         for(auto* s:b.members) p.collect(w,g,*s,observe);
         if(!p.nr) {publish(w,b);return;}
-        if(g.wide || !engines->air.depth) {
-            for(auto* s:b.members) s->tally.device.cpu_products+=s->tally.products;
-            b.cost().cpu_wide_lanes+=p.work;
-            map_rows(w,p.x,p.y,Projector::contract,[&b](Worker& q){publish(q,b);});
-            return;
-        }
-        for(auto* s:b.members) s->tally.device.gpu_products+=s->tally.products;
-        b.cost().gpu_lanes+=p.work;
-        b.cost().q32_slots+=p.capacity;
-        b.cost().q32_rows+=p.nr;
-        // Three unconditional words per filter row. Only empty results
-        // need the fourth word, which locates their pointer to clear.
-        b.cost().q32_inputs+=24*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
-        engines->apply(w,p.x,p.y,{Kernel::Project,nullptr,0,p.work},[&b](Worker& q,const Operation& op) {
-            ++b.cost().gpu_calls;b.cost().gpu_ns+=op.ns;
-            publish(q,b);
-        });
+        const Size input=24*p.nr+sizeof(Point)*p.np+sizeof(Quad)*p.packed;
+        engines->rows(w,p.x,p.y,{Kernel::Project,p.work,input,2*p.work,true,g.wide},
+            {Kernel::Project,nullptr,0,p.work},Projector::contract,
+            [&b,input](Worker& q,const Operation& result) {
+                const bool vector=result.engine==Engine::Vector;
+                auto& cost=b.cost();
+                for(auto* s:b.members) {
+                    auto& t=s->tally.device;
+                    (vector?t.cpu_products:t.gpu_products)+=s->tally.products;
+                }
+                if(vector) cost.cpu_wide_lanes+=result.lanes;
+                else {
+                    cost.gpu_lanes+=result.lanes;
+                    cost.q32_slots+=b.projector.capacity;
+                    cost.q32_rows+=b.projector.nr;
+                    cost.q32_inputs+=input;
+                    ++cost.gpu_calls;
+                    cost.gpu_ns+=result.ns;
+                }
+                publish(q,b);
+            });
     }
-    static void host_lift(Worker& w,mesh_tile view,mesh_tile) {
+    static void lift_row(Worker& w,mesh_tile view,mesh_tile) {
         auto& slab=w.team->pages();
         auto& r=*row<LiftRun>(slab,view,0);
         auto* cells=reinterpret_cast<LiftSite*>(slab.data()+r.offset);
@@ -87,6 +91,9 @@ struct Machine {
         auto* rows=reinterpret_cast<Sample*>(slab.data()+r.target);
         auto* values=reinterpret_cast<Quad*>(slab.data()+r.target+8*r.values);
         const U32 width=std::popcount(r.starts);
+        const auto output=r.values?0:rows->source;
+        Digits digits[3];
+        if(!r.values) for(auto& d:digits) d.begin();
         for(U32 m=r.starts;m;m&=m-1) {
             const auto bit=m&-m,tail=m&(m-1);
             const auto span=r.columns&((tail&-tail)-bit);
@@ -103,12 +110,18 @@ struct Machine {
                 if(!std::bit_cast<U64>(quad)) continue;
                 mask[j]|=span;
                 for(auto v:quad) channels[j]+=(v!=0)*std::popcount(span);
-                values[j*width+n[j]++]=quad;
+                if(r.values) values[j*width+n[j]++]=quad;
+                else for(auto m=span;m;m&=m-1)
+                    for(U32 c=0;c<4;++c) digits[j].add(std::countr_zero(m),c,quad[c]);
             }
         }
-        for(U32 j=0;j<3;++j)
-            rows[j*r.stride]={r.tick,U16(r.starts&mask[j]),U16(channels[j]),
-                            (byte_offset(slab,values+j*width)<<16)|mask[j]};
+        for(U32 j=0;j<3;++j) {
+            const auto at=r.values?byte_offset(slab,values+j*width):
+                                output+j*spatial_stride(std::popcount(r.columns));
+            if(!r.values) digits[j].pack(slab.data()+at);
+            rows[j*r.stride]={r.tick,U16(r.values?(r.starts&mask[j]):0),U16(channels[j]),
+                              (at<<16)|mask[j]};
+        }
     }
     void lift(Worker& w,Batch& b,Size sites) {
         for(auto* s:b.members) s->dest->pages.enter(w.output);
@@ -132,7 +145,7 @@ struct Machine {
                 for(auto source:g->runs) {
                     const U32 width=std::popcount(source.starts);
                     auto target=byte_offset(slab,label);
-                    if(engines->air.depth && geometry->isolated(source.tick)) {
+                    if(geometry->isolated(source.tick)) {
                         label->source=byte_offset(slab,digits);
                         digits+=source.digit_bytes();
                         *front++={source.offset,left,source.starts,source.columns,
@@ -150,15 +163,13 @@ struct Machine {
             }
         }
         auto x=borrow(slab,runs,n,4,8,TILE_I64);
-        if(!engines->air.depth) {
-            b.cost().cpu_color+=sites;
-            map_rows(w,x,{},host_lift,[this,&b](Worker& q){project(q,b);});
-            return;
-        }
         Operation op{Kernel::Lift,nullptr,0,sites};
         op.isolated_rows=Size(front-runs);
-        engines->apply(w,x,{},op,[this,&b](Worker& q,const Operation& result) {
-            b.cost().air_color+=result.lanes-result.tensor_sites;
+        engines->rows(w,x,{},{Kernel::Lift,sites,n*sizeof(LiftRun)+sites*sizeof(LiftSite),
+                             4*lift_nonzeros()*sites},op,lift_row,
+          [this,&b](Worker& q,const Operation& result) {
+            if(result.engine==Engine::Vector) b.cost().cpu_color+=result.lanes;
+            else b.cost().air_color+=result.lanes-result.tensor_sites;
             b.cost().ane_color+=result.tensor_sites;
             b.cost().ane_lanes+=result.planes*engines->spatial;
             if(result.planes) {

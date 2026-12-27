@@ -812,12 +812,15 @@ struct Sequence {
         static const auto bytes=tiles::option("CCCTOK_AIR_STRIP_BYTES",tiles::hardware().share/4);
         return std::max<Size>(bytes/period,1);
     }
-    static Size resident_bytes() {
-        static const Size bytes=tiles::option("CCCTOK_AIR_MIN_BYTES",tiles::hardware().l1/2);
-        return bytes;
-    }
-    static bool external(const Vocab* v,Size n,Size element) {
-        return v && v->device && n>resident_bytes()/element;
+    // A dictionary operation sees the same two views on every runner.
+    // Cost includes the immutable lookup and the packed result, independent
+    // of whether the bytes come from a contiguous or indexed source.
+    static tiles::Demand demand(const Worker& w,const tiles::BitGrid& g,Kind op,Size groups) {
+        const Size n=g.size;
+        auto width=op==Kind::Match?Size(3):op==Kind::Select?Size(4):Size(8);
+        auto work=op==Kind::Match?Size(32):op==Kind::Select?Size(20):
+                  op==Kind::Measure?Size(8):Size(12);
+        return {op,n,width*n,work*n,g.table!=nullptr,false,std::min(groups,w.team->size())};
     }
     static void bind(Worker& w,tiles::BitGrid& g,Kind op) {
         using namespace tiles;
@@ -910,49 +913,46 @@ struct Expansion {
         d.malformed.resize(groups);
         d.device_ns=0;
         auto count=[this,&d](Size i){return measure(i,d.malformed[i]);};
-        // A rank leaf has no pending neighbours or device events. Its
-        // addresses are final, including the empty and one-action views.
-        if(groups<=tiles::rank_rows()) {
-            auto* rank=d.ranks.data();
-            y.resize(rank[groups]=tiles::rank_block({0,groups},rank,count));
-            for(Size i=0;i<groups;++i) write(i,y.data()+rank[i]);
-            return;
-        }
+        if(!groups) {d.ranks[0]=0;y.clear();return;}
         auto& team=Team::local();
         Team::Scratch scratch(team);
         auto& lane=team.resume();
         auto* offsets=d.ranks.data();
-        const bool issue=Sequence::external(book,ids.size(),sizeof(U16));
+        const auto blocks=tiles::ceil_div(groups,width);
+        auto* counts=lane.output.array<Size>(blocks+1);
         tiles::BitGrid grid{};
         grid.table=book?book->device.get():nullptr;
         grid.source=ids.data();grid.size=ids.size();grid.offsets=offsets;
-        grid.dst=d.malformed.data();
-        auto produce=[&,offsets,groups,issue](Worker& q,Size total){
+        grid.counts=counts;grid.dst=d.malformed.data();
+        auto& router=tiles::devices().pool;
+        // Each block owns a base and 32 relative ranks. Either consumer
+        // can place the absolute ranks, including the short final block.
+        auto produce=[&,offsets,counts,groups](Worker& q,Size total) {
+            offsets[groups]=total;
             y.resize(total);
-            if(issue) {
-                grid.words=total;grid.dst=y.data();
-                Sequence::map(q,grid,tiles::Kernel::Expand,[&](Worker&){
-                    d.device_ns=grid.map_ns+grid.store_ns;
-                });
-            } else {
-                tiles::map_tiles(q,{groups},[this,offsets,dst=y.data()](Worker&,Size i){
-                    write(i,dst+offsets[i]);
-                },[](Worker&){});
-            }
+            grid.words=total;grid.dst=y.data();
+            constexpr auto op=tiles::Kernel::Expand;
+            router.map(q,Sequence::demand(q,grid,op,blocks),
+                [this,offsets,counts,groups,dst=y.data()](Worker& r,auto done) {
+                    tiles::map_tiles(r,{groups},[=,this](Worker&,Size i) {
+                        offsets[i]+=counts[i/width];
+                        write(i,dst+offsets[i]);
+                    },done);
+                },[&grid](Worker& r,tiles::Engine,auto done) {
+                    Sequence::map(r,grid,tiles::Kernel::Expand,done);
+                },[&](Worker&){d.device_ns=grid.map_ns+grid.store_ns;});
         };
-        if(issue) {
-            const auto blocks=tiles::ceil_div(groups,width);
-            auto* counts=grid.counts=lane.output.array<Size>(blocks+1);
-            Sequence::map(lane,grid,tiles::Kernel::Measure,[=](Worker& q) {
-                tiles::ranks(q,blocks,counts,[counts](Size i){return counts[i];},
-                    [=](Worker& w,Size total) {
-                        offsets[groups]=total;
-                        produce(w,total);
-                    });
+        constexpr auto op=tiles::Kernel::Measure;
+        router.map(lane,Sequence::demand(lane,grid,op,blocks),
+            [=](Worker& q,auto ready) {
+                tiles::map_tiles(q,{blocks},[=](Worker&,Size i) {
+                    counts[i]=tiles::rank_block({width*i,std::min(width*(i+1),groups)},offsets,count);
+                },ready);
+            },[&grid](Worker& q,tiles::Engine,auto ready) {
+                Sequence::map(q,grid,tiles::Kernel::Measure,ready);
+            },[=](Worker& q) {
+                tiles::ranks(q,blocks,counts,[counts](Size i){return counts[i];},produce);
             });
-        } else {
-            tiles::ranks(lane,groups,offsets,count,produce);
-        }
         team.finish();
     }
 };
@@ -1035,29 +1035,31 @@ template<bool R> struct Partition {
                     emit(lane,op.leaf(lane,r.lo,packed,origin));
                 },middle,out);
         };
-        if(!book.method || !Sequence::external(&book,x.size,1)) {
-            if(n==1) {finish(w,leaf(w,0));return;}
-            reduce(w,{0,n},To<Node*>::bind(w,finish));
-            return;
-        }
-        Sequence::bind(w,g,tiles::Kernel::Match);
-        // Each strip starts its balanced product as soon as its own
-        // ballots are visible. No document-wide relation barrier.
-        tiles::adjacent(w,{0,n},Sequence::band(g.grain),
-            [&g,reduce](Worker& q,Range r,To<Node*> out) {
-                Range bytes{r.lo*g.grain,std::min(g.size,r.hi*g.grain)};
-                auto& arena=*q.output.make<Arena>();
-                arena.enter(q.output);
-                auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
-                auto* packed=arena.array<U32>(rows*g.planes);
-                auto y=tiles::borrow(q.team->pages(),packed,rows,g.planes,4,tiles::TILE_I32);
-                auto release=To<Node*>::bind(q,[&arena,out](Worker& lane,Node* root) {
-                    arena.retire(lane.output);
-                    out(lane,root);
-                });
-                Sequence::apply(q,g,tiles::Kernel::Match,bytes,
-                    [reduce,r,release,packed](Worker& lane){reduce(lane,r,release,packed);},y);
-            },middle,To<Node*>::bind(w,finish));
+        constexpr auto kind=tiles::Kernel::Match;
+        auto request=Sequence::demand(w,g,kind,n);
+        request.shared&=book.method!=0;
+        tiles::devices().pool.map(w,request,
+            [=,this](Worker& lane,auto publish) {
+                if(n==1) {publish(lane,leaf(lane,0));return;}
+                reduce(lane,{0,n},To<Node*>::bind(lane,publish));
+            },[=,&g](Worker& lane,tiles::Engine,auto publish) {
+                Sequence::bind(lane,g,kind);
+                tiles::adjacent(lane,{0,n},Sequence::band(g.grain),
+                  [&g,reduce](Worker& q,Range r,To<Node*> out) {
+                    Range bytes{r.lo*g.grain,std::min(g.size,r.hi*g.grain)};
+                    auto& arena=*q.output.make<Arena>();
+                    arena.enter(q.output);
+                    auto rows=2*tiles::ceil_div(bytes.hi-bytes.lo,64);
+                    auto* packed=arena.array<U32>(rows*g.planes);
+                    auto y=tiles::borrow(q.team->pages(),packed,rows,g.planes,4,tiles::TILE_I32);
+                    auto release=To<Node*>::bind(q,[&arena,out](Worker& worker,Node* root) {
+                        arena.retire(worker.output);
+                        out(worker,root);
+                    });
+                    Sequence::apply(q,g,tiles::Kernel::Match,bytes,
+                        [reduce,r,release,packed](Worker& r0){reduce(r0,r,release,packed);},y);
+                  },middle,To<Node*>::bind(lane,publish));
+            },finish);
     }
     void emit(Worker& w,Range r,U16* dst) const {
         const auto in=source();
@@ -1087,32 +1089,40 @@ template<bool R> struct Partition {
         interval.encoded={dst,interval.count};
         auto& grid=*interval.grid;
         grid.dst=dst;grid.words=interval.count;
-        auto select=[op=*this,dst,&grid](Worker& q,const Node* p,Position pos,To<Size> end){
+        auto select=[op=*this,&grid](Worker& q,const Node* p,Position pos){
             auto [a,b,base]=pos;
             grid.offsets[p->start/grid.grain]=base;
             if(p->trace) p->trace->choose(grid.selection+(p->start>>6),0,
                                          tiles::ceil_div(p->stop-p->start,64),a,b,0);
             const auto count=p->summary.at(a,b).value;
             if(auto t=op.source().meter(q)) t->output+=count;
-            if(!grid.views) op.emit(q,{p->start,p->stop},dst);
-            end(q,count);
+            return count;
         };
-        if(!grid.views) {
-            tiles::descend(w,interval.plan,Position{},divide,select,done);
-            return;
-        }
-        Sequence::bind(w,grid,tiles::Kernel::Select);
-        const Size strip=Sequence::band(grid.grain)*grid.grain;
-        tiles::descend(w,interval.plan,Position{},divide,
-            [select,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {
-                // Position.base already accounts for all preceding strips.
-                // Only the physical rows selected here are read by this launch.
-                tiles::descend(q,p,pos,divide,select,To<Size>::bind(q,
-                    [&grid,p,end](Worker& r,Size n) {
-                        Sequence::apply(r,grid,tiles::Kernel::Select,{p->start,p->stop},
-                            [end,n](Worker& lane){end(lane,n);});
-                    }));
-            },done,[strip](const Node& p){return p.stop-p.start<=strip;});
+        constexpr auto kind=tiles::Kernel::Select;
+        const auto n=tiles::ceil_div(grid.size,grid.grain);
+        tiles::devices().pool.map(w,Sequence::demand(w,grid,kind,n),
+            [op=*this,select,dst](Worker& lane,auto publish) {
+                tiles::descend(lane,op.interval.plan,Position{},divide,
+                    [=](Worker& q,const Node* p,Position pos,To<Size> end) {
+                        const auto count=select(q,p,pos);
+                        op.emit(q,{p->start,p->stop},dst);
+                        end(q,count);
+                    },To<Size>::bind(lane,publish));
+            },[root=interval.plan,select,&grid](Worker& lane,tiles::Engine,auto publish) {
+                Sequence::bind(lane,grid,kind);
+                const Size strip=Sequence::band(grid.grain)*grid.grain;
+                tiles::descend(lane,root,Position{},divide,
+                    [select,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {
+                        tiles::descend(q,p,pos,divide,
+                            [select](Worker& r,const Node* x,Position a,To<Size> emit) {
+                                emit(r,select(r,x,a));
+                            },To<Size>::bind(q,[&grid,p,end](Worker& r,Size n) {
+                                Sequence::apply(r,grid,tiles::Kernel::Select,{p->start,p->stop},
+                                    [end,n](Worker& l){end(l,n);});
+                            }));
+                    },To<Size>::bind(lane,publish),
+                    [strip](const Node& p){return p.stop-p.start<=strip;});
+            },done);
     }
 };
 
