@@ -69,7 +69,7 @@ function describe(path) {
 }
 function stats(s) {
     const {root,n,steps,inputs,entries,branches,frame}=s;
-    return {root,n,steps,inputs,entries,branches,frame};
+    return {root,n,steps,inputs,entries,branches,endFrame:frame};
 }
 async function close(s) {
     s.record=false;
@@ -177,7 +177,7 @@ window.atlasObserve=(control,events)=>{
 async function run(root,opts,session="") {
     let finish;
     const finished=new Promise(resolve=>finish=resolve);
-    const s=await start(root,!session,session,{...opts,finish});
+    const s=await start(root,!session || opts.fork,session,{...opts,finish});
     await finished;
     s.api.suspend();
     const result=await close(s);
@@ -202,11 +202,20 @@ async function measure(command,root,ticks,at,key) {
         f?.(performance.now());
     };
     const opts={ticks:Number(ticks),at:Number(at),key};
-    if (command==="compare") {
+    if (!(opts.ticks>0 && Number.isInteger(opts.ticks))) throw Error("Supply a positive step count");
+    if (command==="sweep") {
+        const [first,end]=root.split("-").map(Number);
+        for (const [path] of library.movies.slice(first,end)) {
+            const a=await run(path,opts);
+            await run(path,opts,a.saved);
+        }
+        await tapes("exit","Sweep completed",0);
+    } else if (command==="compare") {
         const a=await run(root,{...opts,idle:true});
         const b=await run(root,{...opts,fork:true},a.saved);
         await run(root,opts,a.saved);
-        await tapes("exit",JSON.stringify({firstChanged:b.first,session:a.saved}),0);
+        await run(root,opts,b.saved);
+        await tapes("exit",JSON.stringify({firstChanged:b.first,session:a.saved,fork:b.saved}),0);
     } else if (command==="capture") {
         const a=await run(root,opts);
         await run(root,opts,a.saved);

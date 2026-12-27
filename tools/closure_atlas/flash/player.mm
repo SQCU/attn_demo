@@ -113,12 +113,12 @@ struct Controller {
     NSData *asset(NSString *name) {
         const auto path=bytes(name);
         if (!source.files.contains(path)) {
-            [access addObject:@[name,@0,@0]];
+            if (writer || replay) [access addObject:@[name,@0,@0]];
             throw std::runtime_error("Unavailable local asset "+path);
         }
         const auto& e=source.entry(path);
         auto data=hs::flash::recover(source,e);
-        [access addObject:@[name,@(e.source_bytes),@(e.total)]];
+        if (writer || replay) [access addObject:@[name,@(e.source_bytes),@(e.total)]];
         return [NSData dataWithBytes:data.data() length:data.size()];
     }
 };
