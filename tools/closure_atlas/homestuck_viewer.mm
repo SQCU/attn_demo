@@ -90,6 +90,16 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
 }
 }
 
+@interface Backdrop : NSView
+@end
+@implementation Backdrop
+- (BOOL)isOpaque {return YES;}
+- (void)drawRect:(NSRect)rect {
+    [[NSColor windowBackgroundColor] setFill];
+    NSRectFill(rect);
+}
+@end
+
 @interface Inspector : NSObject <NSApplicationDelegate,NSTableViewDataSource,NSTableViewDelegate,NSSearchFieldDelegate>
 - (instancetype)initWithDirectory:(NSString*)dir;
 - (void)createWindow;
@@ -127,7 +137,8 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
         backing:NSBackingStoreBuffered defer:NO];
     _window.title=@"Closure Atlas    /    Image and motion";
     _window.releasedWhenClosed=NO;
-    NSView* content=_window.contentView;
+    auto content=[[Backdrop alloc] initWithFrame:_window.contentView.bounds];
+    _window.contentView=content;
     auto add=^(NSView* v){[content addSubview:v];};
     NSTextField* name=label(NSMakeRect(20,746,235,30),23,NSFontWeightSemibold);
     name.stringValue=@"Field library";add(name);
@@ -138,15 +149,17 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
     _movies.frame=NSMakeRect(20,676,204,24);_movies.state=NSControlStateValueOn;add(_movies);
     auto scroller=[[NSScrollView alloc] initWithFrame:NSMakeRect(18,49,241,612)];
     scroller.hasVerticalScroller=YES;
-    _table=[NSTableView new];
+    _table=[[NSTableView alloc] initWithFrame:scroller.contentView.bounds];
     _table.headerView=nil;
     _table.rowHeight=28;
     _table.usesAlternatingRowBackgroundColors=YES;
-    _table.style=NSTableViewStyleSourceList;
+    _table.style=NSTableViewStylePlain;
+    _table.columnAutoresizingStyle=NSTableViewFirstColumnOnlyAutoresizingStyle;
     auto col=[[NSTableColumn alloc] initWithIdentifier:@"fields"];
     col.width=220;
     [_table addTableColumn:col];
     _table.delegate=self;_table.dataSource=self;
+    [_table sizeLastColumnToFit];
     scroller.documentView=_table;add(scroller);
     _total=label(NSMakeRect(20,14,240,22),13);add(_total);
     _title=label(NSMakeRect(287,744,840,29),22,NSFontWeightMedium);add(_title);
@@ -243,6 +256,7 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
         _s->open(e,cut,_hold.state==NSControlStateValueOn);
     } catch (const std::exception& why) {
         _image.image=nil;
+        _clock.stringValue=_stage.stringValue=@"";
         _detail.stringValue=[NSString stringWithUTF8String:why.what()];
         _size.stringValue=@"";
         _body.stringValue=@"";
@@ -305,6 +319,7 @@ NSTextField* label(CGRect box,CGFloat pt,NSFontWeight weight=NSFontWeightRegular
 }
 - (void)capture:(NSString*)path {
     [self createWindow];
+    [self display];
     auto view=_window.contentView;
     [view layoutSubtreeIfNeeded];
     auto output=[view bitmapImageRepForCachingDisplayInRect:view.bounds];
