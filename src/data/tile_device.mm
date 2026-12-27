@@ -123,25 +123,29 @@ struct Command {
         require(working!=nil,@"command page set",error);
         require(q && command && arena && args,@"AIR argument table",error);
     }
+    Launch* pending=nullptr;
+    void after(Launch& job) {
+        job.consumer=pending;
+        pending=&job;
+    }
     void begin(Allocation& slab) {
+        pending=nullptr;
         [arena reset];
         [command beginCommandBufferWithAllocator:arena];
         use(slab);
         enc=[command computeCommandEncoder];
         [enc setArgumentTable:args];
     }
-    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil,Size rank_lanes=0) {
+    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n) {
         NSUInteger i=0;
         for(auto address:bindings) [args setAddress:address atIndex:i++];
-        [enc setComputePipelineState:p];
-        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
-        if(rank) consume(rank,rank_lanes?rank_lanes:ceil_div(n,1024)*32);
+        launch(p,n);
     }
-    void consume(Pipeline next,Size n) {
-        // The edges here connect only the current command's contraction
-        // and its consumer. No thread or unrelated queue synchronizes.
+    void boundary() {
         [enc barrierAfterEncoderStages:MTLStageDispatch beforeEncoderStages:MTLStageDispatch
                       visibilityOptions:MTL4VisibilityOptionDevice];
+    }
+    void launch(Pipeline next,Size n) {
         [enc setComputePipelineState:next];
         [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     }
@@ -239,7 +243,35 @@ struct Endpoint {
             mixed|=next->op.kind!=current->op.kind;
             last=next;
         }
+        subsequent(first,out);
         out.end();
+    }
+    // All producers at a given depth see disjoint views. Emit them
+    // together before exposing their results to the next depth. Both
+    // direct dispatches and the input side of a tensor use this walk.
+    // Borrow the original argument list in a singleton command.
+    void subsequent(Allocation& first,Command& cb,Allocation* plane=nullptr) {
+        for(unsigned depth=1;cb.pending;++depth) {
+            ++pipe->boundaries;
+            cb.boundary();
+            for(auto* p=std::exchange(cb.pending,nullptr);p;) {
+                auto& l=*p;
+                p=l.consumer;
+                ++pipe->edges;
+                auto& slab=&l==current?first:mapping(library->device,l.slab());
+                if(signature(l.op.kind).layout==GeometryABI::Dictionary) {
+                    dictionary(l,slab,cb,plane,true,depth);
+                } else {
+                    auto fn=plane?library->before[unsigned(l.op.kind)]:library->ordinal;
+                    auto n=l.op.rows*32;
+                    if(current==last) {cb.launch(fn,n);continue;}
+                    auto base=slab.memory.gpuAddress;
+                    if(plane) cb.encode(fn,{base+l.x.byte_off,base+l.y.byte_off,base,
+                                           slab.translate(l.shape),plane->memory.gpuAddress+2*l.op.origin},n);
+                    else cb.encode(fn,{base+l.x.byte_off,base+l.y.byte_off,base},n);
+                }
+            }
+        }
     }
     static MTLGPUAddress address(Command& cmd,Allocation& page,mesh_tile x,const void* remote,const void* mapping) {
         if(x.slab_idx==local_slab) return page.memory.gpuAddress+x.byte_off;
@@ -301,8 +333,8 @@ struct Endpoint {
             return;
         }
         case GeometryABI::Paths:
-            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},
-                       l.op.rows*32,library->ordinal,l.op.rows*32);
+            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
+            out.after(l);
             return;
         case GeometryABI::Ranks32:
         case GeometryABI::Ranks16:
@@ -323,12 +355,32 @@ struct Endpoint {
         }
     }
     void dictionary(Launch& l,Allocation& slab,Command& cb,Allocation* plane=nullptr,
-                    bool gather=true) {
+                    bool gather=true,unsigned depth=0) {
         auto& batch=*l.op.dictionary;
+        auto op=l.op.kind;
+        const bool match=op==Kernel::Match,measure=op==Kernel::Measure;
+        Pipeline body=library->maps[unsigned(op)];
+        if(match && !gather) body=library->coverage_out;
+        if(measure && plane) body=gather?library->width_in:library->width_out;
+        if(plane && op==Kernel::Select) body=gather?library->start_in:library->start_out;
+        if(plane && op==Kernel::Expand) body=gather?library->size_in:library->size_out;
+        Size n=(gather || (!match && !measure))?batch.threads:batch.blocks;
+        if(gather && match) {
+            if(depth<2) cb.after(l);
+            if(depth==1) body=library->cover;
+            if(depth==2) {body=plane?library->coverage_in:library->coverage;n=batch.blocks;}
+        }
+        if(measure && !plane) {
+            if(!depth) cb.after(l);
+            else {body=library->rank;n=batch.blocks;}
+        }
+        if(depth && current==last) {cb.launch(body,n);return;}
         auto& g=*batch.first;
         auto& b=*static_cast<const Book*>(g.table);
-        cb.use(b);
-        if(plane) cb.use(*plane);
+        if(!depth) {
+            cb.use(b);
+            if(plane) cb.use(*plane);
+        }
         const auto lut=b.memory.gpuAddress,base=slab.memory.gpuAddress;
         auto ref=[&](const void* p){return p?slab.translate(p):base;};
         auto src=base,dst=base,ranks=base;
@@ -338,21 +390,9 @@ struct Endpoint {
             if(v.y.slab_idx!=local_slab) dst=address(cb,slab,v.y,g.dst,v.destination);
             if(v.ranks) ranks=address(cb,slab,v.rank_view,g.offsets,v.ranks);
         }
-        auto op=l.op.kind;
-        const bool match=op==Kernel::Match,measure=op==Kernel::Measure;
-        Pipeline body=library->maps[unsigned(op)];
-        if(match && !gather) body=library->coverage_out;
-        if(measure && plane) body=gather?library->width_in:library->width_out;
-        if(plane && op==Kernel::Select) body=gather?library->start_in:library->start_out;
-        if(plane && op==Kernel::Expand) body=gather?library->size_in:library->size_out;
         cb.encode(body,{ref(batch.shapes),src,ref(batch.rows),ref(batch.groups),lut,lut+b.arcs,
             lut+b.children,base,ranks,lut+b.off,lut+b.pool,dst,plane?plane->memory.gpuAddress+2*l.op.origin:base},
-            (gather || (!match && !measure))?batch.threads:batch.blocks);
-        if(gather && match) {
-            cb.consume(library->cover,batch.threads);
-            cb.consume(plane?library->coverage_in:library->coverage,batch.blocks);
-        }
-        if(measure && !plane) cb.consume(library->rank,batch.blocks);
+            n);
     }
 };
 
@@ -540,7 +580,8 @@ struct Transform:Endpoint {
             const auto n=l.op.rows*(layout==GeometryABI::Ranks16?16:32);
             cb.encode(pair?library->maps[k]:body,
                       {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
-                       plane.memory.gpuAddress+2*l.op.origin},n,pair?body:nil,n);
+                       plane.memory.gpuAddress+2*l.op.origin},n);
+            if(pair) cb.after(l);
             return;
         }
         const auto& a=*l.op.arrays;
@@ -571,6 +612,7 @@ struct Transform:Endpoint {
             mixed|=next->op.kind!=current->op.kind;
             last=next;
         }
+        subsequent(slab,in,&x);
         in.end();
         ++seq;
         pipe->resident_input=strided(surface_slab,0,16,pitch,2*pitch,2,TILE_F16,read_only);

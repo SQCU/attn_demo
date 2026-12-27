@@ -285,6 +285,11 @@ struct Run {
             gpu+=air.plane[i].gpu_ns;shared+=air.plane[i].mixed_ns;
         }
         field("air_commands",commands);field("air_operations",operations);
+        U edges=0,boundaries=0;
+        for(auto* fleet:{&air,&tiles::devices().prefix}) for(size_t i=0;i<fleet->depth;++i) {
+            edges+=fleet->plane[i].edges;boundaries+=fleet->plane[i].boundaries;
+        }
+        field("air_dependent_dispatches",edges);field("air_dependency_boundaries",boundaries);
         field("air_mixed_commands",mixed);field("air_mean_outstanding",live*1e-9/wall);
         field("air_gpu_s_sum",gpu*1e-9);field("air_mixed_gpu_s_sum",shared*1e-9);
         if(commands) {

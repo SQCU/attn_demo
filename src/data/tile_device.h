@@ -98,6 +98,9 @@ struct Launch {
     Operation op;
     Ticket receive;
     Launch* next=nullptr;
+    // Intrusive list of producers with a dependent dispatch at the
+    // next depth. The detached ready list itself stays intact.
+    Launch* consumer=nullptr;
     // These links join disjoint applications of a pointwise map. They
     // never enter the stream's own predecessor/successor relation.
     Launch *peer=nullptr,*last=nullptr;
@@ -192,7 +195,7 @@ struct alignas(128) Stream {
     bool batch=false;
     void* state=nullptr;
     mesh_tile resident_input{};
-    Size commands=0,operations=0,mixed=0;
+    Size commands=0,operations=0,mixed=0,edges=0,boundaries=0;
     uint64_t active_ns=0,gpu_ns=0,mixed_ns=0;
     Router* pool=nullptr;
     void (*issue)(Stream&,Launch&);
