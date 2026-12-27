@@ -46,13 +46,15 @@ struct Order {
     }
     void pass(Worker& w,Slot32 shift) {
         auto& s=w.team->pages();
+        Size columns=0;
         for(Size j=0;j<n;++j) {
             auto start=j*grain;
             runs[j]={byte_offset(s,source+start*words*4),byte_offset(s,dest),
-                     bases?byte_offset(s,bases):0,n,j,words,Slot32(std::min(grain,count-start)),shift,Slot32(bits>32)};
+                     bases?byte_offset(s,bases):0,n,j,words,Slot32(std::min(grain,count-start)),shift,Slot32(bits>32),columns};
+            columns+=32*ceil_div(runs[j].count,512);
         }
         const auto x=borrow(s,runs,n,sizeof(DigitRun)/8,8,TILE_I64);
-        auto place=[this,x,shift](Worker& q,Size) {
+        auto place=[this,x,shift,columns](Worker& q,Size) {
             const auto traffic=8*words*count+sizeof(DigitRun)*n+8*DigitRun::radix*(n>1?n:0);
             RowPool::offer(q,Kernel::Permute,move<true>,x,count,traffic,12*count,
                 [this,shift](Worker& lane) {
@@ -60,12 +62,12 @@ struct Order {
                     if(next>=bits) {done(lane,dest);return;}
                     std::swap(source,dest);
                     pass(lane,next);
-                });
+                },nullptr,columns);
         };
         if(n==1) {place(w,count);return;}
         const Size cells=DigitRun::radix*n;
         RowPool::offer(w,Kernel::Census,move<false>,x,count,4*count+8*cells,6*count,
-            [this,cells,place](Worker& q){ranks(q,cells,bases,place);});
+            [this,cells,place](Worker& q){ranks(q,cells,bases,place);},nullptr,columns);
     }
     template<class T,class Done>
     static void by_key(Worker& w,Arena& home,T* input,Size count,Slot32 bits,Done done) {

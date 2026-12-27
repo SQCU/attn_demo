@@ -265,13 +265,13 @@ struct Panel {
             auto y=std::countr_zero(m);
             row[y]=stripe;
             *stripe={steps,runs,{}};
-            maps[k++]={byte_offset(slab,epochs),byte_offset(slab,steps),byte_offset(slab,runs),
-                       byte_offset(slab,&stripe->mask),m&-m,U32(events.size())};
-            ++stripe;steps+=events.size();runs+=events.size();
+            maps[k]={byte_offset(slab,epochs),byte_offset(slab,steps),byte_offset(slab,runs),
+                       byte_offset(slab,&stripe->mask),m&-m,Slot16(events.size()),Slot16(k)};
+            ++k;++stripe;steps+=events.size();runs+=events.size();
         }
         auto x=borrow(slab,maps,n,sizeof(StripMap)/8,8,TILE_I64);
         RowPool::offer(w,Kernel::Bind,bind_strip,x,lanes,
-            n*(sizeof(StripMap)+8)+lanes*(sizeof(Epoch)+16+sizeof(Step)+sizeof(U64)),12*lanes,done);
+            n*(sizeof(StripMap)+8)+lanes*(sizeof(Epoch)+16+sizeof(Step)+sizeof(U64)),12*lanes,done,nullptr,2*events.size());
     }
     // Each set bit names one change in one column. The physical output
     // contains only representatives. Refinements of an inherited run

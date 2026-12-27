@@ -198,6 +198,7 @@ struct IndexedRow {
 struct DigitRun {
     Slot64 source,destination,prefix,rows,ordinal;
     Slot32 words,count,shift,wide;
+    Slot64 column;
     static constexpr unsigned radix=32,depth=5;
 };
 // A sparse row domain is a mask and one page offset per set bit.
@@ -212,7 +213,8 @@ struct Epoch {
 };
 struct StripMap {
     Slot64 events,steps,runs,summary;
-    Slot32 bit,count;
+    Slot32 bit;
+    Slot16 count,ordinal;
 };
 struct StripMask {Slot32 occupied,boundary;};
 // Site order also orders refinement actions at that site. Refinement

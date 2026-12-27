@@ -6,10 +6,9 @@ namespace cca::air {
 // One warp consumes a horizontal interval of at most 32 indexed
 // positions. The ballot of phrase ends identifies the owner of every
 // position. Prefix links and dyadic jumps never require an index plane.
-inline void indexed_runs(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V slab=r.arg(2),p=slab.as(TY_GI32),lane=r.lane(),bit=1<<lane;
-    V row=packed_row(r,r.gid()>>5,sizeof(tiles::IndexedRow)/8);
+template<int Phase> void indexed_runs(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::IndexedRow)/8);
+    V slab=rank.slab,p=slab.as(TY_GI32),lane=rank.lane,bit=1<<lane,row=rank.row;
     V words=slab.load(row)>>3,table=slab.load(row+1)>>2,out=slab.load(row+2)>>2;
     V bounds=slab.load(row+3),first=bounds.u32(),count=(bounds>>32).u32();
     V span=slab.load(row+4),begin=span.u32(),shape=(span>>32).u32();
@@ -20,7 +19,14 @@ inline void indexed_runs(Region& r) {
     });
     V ends=unite(before),live=lane<n;
     V offset=choose(live,lane,0);
-    V ordinal=first+pop(ends&((1<<offset)-1));
+    V ordinal;
+    if constexpr(Phase==0) ordinal=first+pop(ends&((1<<offset)-1));
+    else {
+        V endpoint=(ends>>lane)&1;
+        V included=rank.sum(endpoint);
+        if constexpr(Phase==1) return;
+        ordinal=first+choose(live,included-endpoint,0);
+    }
     auto link=[&](V index){return words+2*index.u64();};
     V a=link(ordinal),end=slab.load(a).u32(),term=slab.load(a+1).u32();
     auto left=[](V t){return ((t>>12)&4095)-(t&4095);};
@@ -87,19 +93,37 @@ template<bool Low,int Phase> void row_projection(Region& r) {
 
 // One lane binds a time step of one occupied strip. All rank queries
 // are relative to the time step's own directory, including interlace.
-inline void bind_strip(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V slab=r.arg(2),p=slab.as(TY_GI32),lane=r.lane();
-    V row=packed_row(r,r.gid()>>5,sizeof(tiles::StripMap)/8);
+template<int Phase> void bind_strip(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::StripMap)/8);
+    V slab=rank.slab,p=slab.as(TY_GI32),lane=rank.lane,row=rank.row;
     V epochs=slab.load(row)>>3,steps=slab.load(row+1)>>3;
     V runs=slab.load(row+2)>>3,summary=slab.load(row+3)>>3;
-    V shape=slab.load(row+4),bit=shape.u32(),count=(shape>>32).u32();
+    V shape=slab.load(row+4),bit=shape.u32(),count=(shape>>32).u32()&65535;
+    // Only one warp per panel projects the epoch row masks. Every
+    // occupied strip consumes the same pair of columns per epoch.
+    if constexpr(Phase==1) {
+        r.when((shape>>48)==0,[&]{
+            r.loop(std::array{r.u32(0)},[&](auto t){return t[0]<count;},[&](auto t){
+                V rows=slab.load(epochs+t[0].u64()*(sizeof(tiles::Epoch)/8)+1).u32();
+                rank.send(2*t[0]+(lane>>4),lane&15,(rows>>lane)&1);
+                return std::array{t[0]+1};
+            });
+        });
+        return;
+    }
     auto a=r.loop(std::array{lane,r.u32(0),r.u32(0)},[&](auto t){return t[0]<count;},[&](auto t){
         V j=t[0].u64(),event=epochs+j*(sizeof(tiles::Epoch)/8);
         V flags=slab.load(event+1),rows=flags.u32();
         V clear=choose(((flags>>32).u32()&bit)!=0,slab.load(event+2).u32(),0);
         V record=r.where((rows&bit)!=0,r.u64(0),[&]{
-            V k=(slab.load(event)>>3)+pop(rows&(bit-1)).u64();
+            V k;
+            if constexpr(Phase==0) k=pop(rows&(bit-1));
+            else {
+                V y=pop(bit-1);
+                V left=rank.read(2*j,r.u32(15));
+                k=rank.read(2*j+(y>>4).u64(),y&15)+choose(y>=16,left,0)-1;
+            }
+            k=(slab.load(event)>>3)+k.u64();
             V pos=slab.load(k);
             slab.store(runs+j,pos+4);
             return p.load(pos>>2).u64()|(p.load((pos>>2)+1).u64()<<32);

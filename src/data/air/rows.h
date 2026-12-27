@@ -8,7 +8,7 @@ namespace cca::air {
 // groups can share a surface with other operations and page sets.
 template<int Phase> struct Rank32 {
     Region& r;
-    V lane,row,slab,base,plane,pitch;
+    V lane,row,slab,base,plane,pitch,origin;
     Rank32(Region& r,unsigned stride):r(r) {
         if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
         else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
@@ -19,9 +19,19 @@ template<int Phase> struct Rank32 {
         else {
             V p=span_rank(r,i)*2;
             row=r.arg(1).load(p)+i.u64()*stride;
+            origin=r.arg(1).load(p+1);
             pitch=r.arg(3).load(0).u64();plane=r.arg(4);
             base=(lane&15).u64()*pitch+(lane>>4).u64();
         }
+    }
+    V column(V index,V channel) const {
+        return origin+index.u64()+pitch*channel.u64();
+    }
+    void send(V index,V channel,V value) const {
+        plane.store(column(index,channel),value.u16().convert(TY_F16));
+    }
+    V read(V index,V channel) const {
+        return plane.load(column(index,channel)).convert(TY_I16).u32();
     }
     V sum(V x,unsigned field=0,unsigned fields=1) {
         if constexpr(Phase==0) return exclusive(x)+x;
