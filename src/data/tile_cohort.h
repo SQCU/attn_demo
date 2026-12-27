@@ -216,7 +216,7 @@ struct RowPool {
             const bool cut=offer.lanes && r.engine==Engine::Ane;
             auto v=cut?prefix:rest;
             if(cut) {
-                if(!pending) pending=w.output.make<Size>(1);
+                if(!pending) pending=w.output.make<Size>(Size(1));
                 std::atomic_ref<Size>(*pending).fetch_add(1,std::memory_order_relaxed);
                 rest.consume(v);
             }
