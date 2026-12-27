@@ -124,10 +124,13 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
             // tensor engines choose occupied runs by warp-local rank.
             if(mask) {
                 const U32 ticks=std::popcount(mask);
-                auto* data=output.inputs.array<LiftSite>(representatives);
-                auto* desc=output.inputs.array<LiftRun>(ticks);
+                const Size bytes=sizeof(LiftInput)+ticks*sizeof(LiftRun)+representatives*sizeof(LiftSite);
+                auto* input=::new(output.inputs.get(bytes,alignof(LiftInput))) LiftInput;
+                auto* desc=::new(input+1) LiftRun[ticks];
+                auto* data=::new(desc+ticks) LiftSite[representatives];
                 output.runs+=ticks;
-                output.groups=output.inputs.make<LiftInput>(output.groups,std::span{desc,ticks});
+                *input={output.groups,{desc,ticks}};
+                output.groups=input;
                 auto* mem=output.pages.get(3*(ticks*sizeof(Sample)+representatives*sizeof(Quad)),alignof(Sample));
                 auto* labels=::new(mem) Sample[3*ticks];
                 auto* values=::new(labels+3*ticks) Quad[3*representatives];

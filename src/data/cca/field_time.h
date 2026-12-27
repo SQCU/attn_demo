@@ -215,16 +215,32 @@ struct Panel {
     U64 keep=0,restore=0;
     U64 painted=0,restored=0;
 
-    Strip& touch(U32 y) {
-        auto*& p=row[y];
-        if(!p) {
-            p=pages.make<Strip>();
-            const auto n=events.size();
-            auto* mem=pages.get(n*(sizeof(Step)+sizeof(const U32*)),alignof(const U32*));
-            p->step=::new(mem) Step[n]{};
-            p->runs=::new(p->step+n) const U32*[n];
+    void bind(Owner owner) {
+        U32 occupied=0;
+        for(auto& e:events) {
+            if(auto* p=e.paint) {
+                occupied|=p->occupied;
+                if(p->source->dispose!=2) continue;
+                auto* f=p->source;
+                U32 lo=std::max(owner.top(),f->y)-owner.top();
+                U32 hi=std::min(owner.top()+side,f->bottom)-owner.top();
+                occupied|=U32((U64(1)<<hi)-(U64(1)<<lo));
+            } else for(auto low:e.promoted) occupied|=1u<<(low.site/side);
         }
-        return *p;
+        std::fill_n(row,side,nullptr);
+        if(!occupied) return;
+        const auto n=std::popcount(occupied);
+        const auto lanes=n*events.size();
+        auto* mem=pages.get(n*sizeof(Strip)+lanes*(sizeof(Step)+sizeof(const U32*)),alignof(Strip));
+        auto* stripe=::new(mem) Strip[n];
+        auto* steps=::new(stripe+n) Step[lanes]{};
+        auto* runs=::new(steps+lanes) const U32*[lanes];
+        for(auto m=occupied;m;m&=m-1) {
+            auto y=std::countr_zero(m);
+            row[y]=stripe;
+            *stripe++={steps,runs,0,0};
+            steps+=events.size();runs+=events.size();
+        }
     }
     Site site(U32 x,U32 y) const {
         if(!row[y]) return {};
@@ -264,7 +280,7 @@ struct Panel {
         if(auto* p=e.paint) {
             painted+=p->octets;
             if(restore&(U64(1)<<t)) restored+=p->octets;
-            for(auto* b=p->first;b;b=b->next) touch(b->y).attach(t,b->draw,b->words());
+            for(auto* b=p->first;b;b=b->next) row[b->y]->attach(t,b->draw,b->words());
             return;
         }
         // Promotions arrive in reverse spatial rank. A promoted cell
@@ -278,7 +294,7 @@ struct Panel {
             auto* words=pages.array<U32>(end-i+1);
             words[0]=mask;
             for(auto j=end;j>i;--j) words[1+end-j]=a[j-1].colour;
-            touch(y).attach(t,mask,words);
+            row[y]->attach(t,mask,words);
         }
     }
     void release_inputs(Worker& w) const {
@@ -289,7 +305,7 @@ struct Panel {
     }
     Interval summarize(Worker& w,Owner owner,U32 bg,bool successor) {
         pages.enter(w.output);
-        std::fill_n(row,side,nullptr);
+        bind(owner);
         for(Size t=0;t<events.size();++t) {
             const auto& e=events[t];
             const auto bit=U64(1)<<t;
@@ -299,7 +315,7 @@ struct Panel {
                 auto r=std::min(owner.left()+side,f->right)-owner.left();
                 background[t]=f->outside(bg);
                 for(auto y=std::max(owner.top(),f->y);y<std::min(owner.top()+side,f->bottom);++y) {
-                    auto& strip=touch(y-owner.top());
+                    auto& strip=*row[y-owner.top()];
                     strip.step[t].clear|=strip.span(l,r-l);
                     restored+=r-l;
                 }

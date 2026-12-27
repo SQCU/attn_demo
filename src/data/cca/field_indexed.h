@@ -1,5 +1,5 @@
-// GIF89a front end. Descriptors borrow palette and compressed sub-block
-// views. An opaque run writes a local paint claim, a transparent run
+// GIF89a front end. Descriptors share indexed palettes and borrow compressed
+// sub-block views. An opaque run writes a local paint claim, a transparent run
 // advances only the source ordinal. No index plane is allocated.
 #pragma once
 #include "field_geometry.h"
@@ -8,12 +8,11 @@ namespace cca::field::program {
 constexpr U32 transparent_white=0x00ffffffu;
 inline U32 le(const U8* p) {return U32(p[0])+(U32(p[1])<<8);}
 struct Palette {
-    const U8* base;
+    const U32* base;
     U32 count;
     U32 operator[](U32 i) const {
         if(i>=count) throw std::invalid_argument("absent indexed colour");
-        auto* p=base+3*i;
-        return 0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
+        return base[i];
     }
 };
 struct Reader {
@@ -25,10 +24,14 @@ struct Reader {
         return p;
     }
     U32 byte() {return *take(1);}
-    Palette table(U32 flags) {
+    Palette table(Arena& a,U32 flags) {
         if(!(flags&128)) return {};
         auto n=2u<<(flags&7);
-        return {take(3*n),n};
+        auto* p=take(3*n);
+        auto* table=a.array<U32>(n);
+        for(U32 i=0;i<n;++i,p+=3)
+            table[i]=0xff000000u|(U32(p[0])<<16)|(U32(p[1])<<8)|p[2];
+        return {table,n};
     }
     void skip() {while(auto n=byte()) take(n);}
 };
@@ -43,7 +46,7 @@ struct Paint {
     Slice* owner;
     U32 octets;
     const Frame* source;
-    U32 column;
+    U32 occupied;
     struct Row {
         Row* next;
         U32 y,draw;
@@ -71,6 +74,7 @@ struct Paint {
             p.first=::new(mem) Row{p.first,line%side,width};
             auto* out=::new(p.first+1) U32[count+1];
             std::copy_n(words,count+1,out);
+            p.occupied|=U32(1)<<(line%side);
             p.octets+=std::popcount(width);
         }
     };
@@ -100,7 +104,7 @@ struct Frame {
         if(!cell) {
             s.pages.enter(w.output);
             cell=s.pages.make<Paint>();
-            cell->source=this;cell->column=col;
+            cell->source=this;
             cell->owner=&s;++s.readers;
         }
         return cell;
@@ -120,7 +124,7 @@ struct Source {
         if(std::memcmp(file,"GIF",3)) throw std::invalid_argument("expected indexed GIF stream");
         width=le(file+6);height=le(file+8);
         if(!width || !height) throw std::invalid_argument("empty canvas");
-        const auto global=r.table(file[10]);
+        const auto global=r.table(a,file[10]);
         background=file[11]<global.count?global[file[11]]:transparent_white;
         U32 transparent=256,dispose=0,delay=0;
         auto** link=&head;
@@ -156,7 +160,7 @@ struct Source {
                 f->start=f->y/side;f->stop=U32(ceil_div(f->bottom,side));
                 f->slices=zeros<Slice>(a,f->stop-f->start);
             }
-            f->colors=d[8]&128?r.table(d[8]):global;
+            f->colors=d[8]&128?r.table(a,d[8]):global;
             f->interlaced=(d[8]&64)!=0;
             f->tick=size++;f->delay=delay;f->dispose=dispose;f->transparent=transparent;
             transparent=256;dispose=delay=0;
