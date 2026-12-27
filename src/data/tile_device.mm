@@ -60,7 +60,7 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,product,gather,spatial,periodic;
+    Pipeline dict[4],rank,product,gather,spatial,isolated,periodic;
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -84,6 +84,7 @@ struct Archive {
         periodic=pipeline(@"periodic_q32");
         gather=pipeline(@"plane_gather");
         spatial=pipeline(@"spatial_lift");
+        isolated=pipeline(@"isolated_lift");
     }
 };
 
@@ -111,13 +112,20 @@ struct Command {
         [command useResidencySet:slab.resident];
         [command useResidencySet:parameters.resident];
     }
-    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil) {
+    void encode(Pipeline p,std::initializer_list<MTLGPUAddress> bindings,Size n,Pipeline rank=nil,
+                Pipeline disjoint=nil,Size m=0) {
         NSUInteger i=0;
         for(auto address:bindings) [args setAddress:address atIndex:i++];
         auto enc=[command computeCommandEncoder];
-        [enc setComputePipelineState:p];
         [enc setArgumentTable:args];
-        [enc dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+        auto launch=[&](Pipeline state,Size count) {
+            if(count) {
+                [enc setComputePipelineState:state];
+                [enc dispatchThreads:MTLSizeMake(count,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+            }
+        };
+        launch(p,n);
+        launch(disjoint,m);
         if(rank) {
             // The next dispatch only consumes the row widths of this
             // command. Other strips continue independently on the queue.
@@ -189,10 +197,12 @@ struct Endpoint {
         auto base=slab.memory.gpuAddress;
         out.begin(slab);
         auto parameters=out.parameters.memory;
-        *static_cast<Slot32*>(parameters.contents)=Slot32(l.op.tensor_sites);
+        auto* shape=static_cast<Slot32*>(parameters.contents);
+        shape[0]=Slot32(l.op.tensor_sites);shape[1]=Slot32(l.op.isolated_rows);
         if(plane) [out.command useResidencySet:plane->resident];
-        out.encode(library->spatial,{base+l.x.byte_off,parameters.gpuAddress,
-            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},Size(l.x.rows)*16);
+        out.encode(library->isolated,{base+l.x.byte_off,parameters.gpuAddress,
+            plane?plane->memory.gpuAddress:parameters.gpuAddress,base},l.op.isolated_rows*16,
+            nil,library->spatial,(Size(l.x.rows)-l.op.isolated_rows)*16);
     }
     void lower(Launch& l,Allocation& slab) {
         if(l.op.kind==Kernel::Lift) {lift(l,slab,nullptr);return;}

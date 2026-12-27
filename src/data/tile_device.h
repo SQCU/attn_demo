@@ -59,7 +59,7 @@ struct Operation {
     Size lanes=0;
     uint64_t ns=0,submit_ns=0;
     bool complete=false;
-    Size tensor_sites=0;
+    Size tensor_sites=0,isolated_rows=0;
 };
 struct Launch {
     mesh_tile x,y;

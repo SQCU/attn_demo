@@ -8,8 +8,9 @@ int main() {
     constexpr Module program[]={
         {"sparse_q32",project},
         {"periodic_q32",periodic},
-        {"plane_gather",lift<true>},
-        {"spatial_lift",lift<false>},
+        {"plane_gather",lift<Band::Input>},
+        {"spatial_lift",lift<Band::Temporal>},
+        {"isolated_lift",lift<Band::Isolated>},
         {"dictionary_relation",dictionary<&Dictionary::relation>},
         {"dictionary_select",dictionary<&Dictionary::select>},
         {"dictionary_measure",dictionary<&Dictionary::expand<true>>},

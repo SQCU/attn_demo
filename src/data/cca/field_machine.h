@@ -116,12 +116,15 @@ struct Machine {
         Size n=0;
         for(auto* s:b.members) for(auto& sig:s->signals) n+=sig.runs;
         auto* runs=b.table.array<LiftRun>(n);
-        U32 first=0;
-        auto* dst=runs;
+        // Partition independent output coordinates from both ends.
+        // Their tensor indices remain consecutive with no second scan.
+        U32 left=0,right=U32(sites);
+        auto* front=runs;
+        auto* back=runs+n;
         for(auto* s:b.members) for(auto& sig:s->signals)
             for(auto* g=sig.groups;g;g=g->next) {
                 for(auto r:g->runs) {
-                    r.first+=first;
+                    const U32 width=std::popcount(r.starts);
                     if(engines->air.depth && geometry->isolated(r.tick)) {
                         // Three independent signed rows. The worst detail
                         // needs one digit and two continuation bytes per
@@ -132,11 +135,15 @@ struct Machine {
                         auto* meta=reinterpret_cast<Sample*>(slab.data()+r.target);
                         meta->source=byte_offset(slab,target);
                         r.values=0;
+                        r.first=left;
+                        left+=width;
+                        *front++=r;
+                    } else {
+                        right-=width;
+                        r.first=right;
+                        *--back=r;
                     }
-                    *dst++=r;
                 }
-                auto& last=g->runs.back();
-                first+=last.first+std::popcount(last.starts);
             }
         auto x=borrow(slab,runs,n,4,8,TILE_I64);
         if(!engines->air.depth) {
@@ -145,6 +152,7 @@ struct Machine {
             return;
         }
         Operation op{Kernel::Lift,nullptr,0,sites};
+        op.isolated_rows=Size(front-runs);
         op.tensor_sites=sites>=engines->spatial?engines->spatial:0;
         b.cost().air_color+=sites-op.tensor_sites;
         if(op.tensor_sites) {

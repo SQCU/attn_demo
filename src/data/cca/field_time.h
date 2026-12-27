@@ -156,30 +156,19 @@ struct Plane {
 // A panel contains at most the number of bits in a register. Its local
 // scan is a bit predecessor operation. There is no time recurrence.
 struct Panel {
-    // Each run contributes two endpoints to its time bit and exactly
-    // one colour. A rank within the ordered starts locates the colour
-    // for any interior position without visiting the source again.
-    struct Step {U32 starts,offset;};
-    using Pair=U64 __attribute__((vector_size(16)));
+    // The two 32-bit rows are already the complete spatial assertions
+    // of one time step. A query extracts a column in time only for an
+    // occupied representative. There is no dense scan over the row.
+    struct Step {U32 starts,offset,draw,clear;};
     struct Strip {
         Step* step;
         U32 occupied,boundary;
-        Pair edges[side];
-        void span(U32 i,U32 n,Pair event) {
+        U32 span(U32 i,U32 n) {
             const U32 end=(1u<<((i+n)&31))*U32(i+n!=side);
-            occupied|=end-(1u<<i);
+            const U32 mask=end-(1u<<i);
+            occupied|=mask;
             boundary|=end|(1u<<i);
-            edges[i]^=event;
-            if(end) edges[i+n]^=event;
-        }
-        // Inclusive XOR on a register-width row. Each internal edge
-        // cancels. Changes in support and changes in colour are distinct.
-        void accumulate() {
-            for(U32 span=1;span<side;span*=2)
-                for(U32 hi=span*2;hi<=side;hi+=span*2) {
-                    const auto left=edges[hi-span-1];
-                    for(U32 j=hi-span;j<hi;++j) edges[j]^=left;
-                }
+            return mask;
         }
     };
     struct Site {
@@ -204,15 +193,33 @@ struct Panel {
         auto*& p=row[y];
         if(!p) {
             p=pages.make<Strip>();
-            p->step=pages.array<Step>(events.size());
+            p->step=zeros<Step>(pages,events.size());
         }
         return *p;
     }
     Site site(U32 x,U32 y) const {
         if(!row[y]) return {};
         const auto& r=*row[y];
-        auto both=r.edges[x];
-        return {both[0],both[1],r.step,values,U32(UINT32_MAX>>(31-x))};
+        const auto* s=r.step;
+        U64 draw=0,clear=0;
+        U32 i=0;
+#if defined(__aarch64__)
+        // Interleaved loads supply the two coordinates at once. Four
+        // independent comparisons become one nibble in each timeline.
+        auto bit=vdupq_n_u32(1u<<x);
+        const uint32x4_t place={1u,2u,4u,8u};
+        for(;i+4<=events.size();i+=4) {
+            auto columns=vld4q_u32(&s[i].starts);
+            auto mask=[&](uint32x4_t m){return U64(vaddvq_u32(vandq_u32(vtstq_u32(m,bit),place)));};
+            draw|=mask(columns.val[2])<<i;
+            clear|=mask(columns.val[3])<<i;
+        }
+#endif
+        for(;i<events.size();++i) {
+            draw|=U64((s[i].draw>>x)&1)<<i;
+            clear|=U64((s[i].clear>>x)&1)<<i;
+        }
+        return {draw,clear,s,values,U32(UINT32_MAX>>(31-x))};
     }
     static U64 top(U64 m) {return std::bit_floor(m);}
     U32 assignment(const Site& p,U64 bit) const {
@@ -258,22 +265,19 @@ struct Panel {
                 auto r=std::min(owner.left()+side,f->right)-owner.left();
                 background[t]=f->outside(bg);
                 for(auto y=std::max(owner.top(),f->y);y<std::min(owner.top()+side,f->bottom);++y) {
-                    touch(y-owner.top()).span(l,r-l,Pair{0,bit});
+                    auto& strip=touch(y-owner.top());
+                    strip.step[t].clear|=strip.span(l,r-l);
                     restored+=r-l;
                 }
             } else if(f && f->dispose==3) restore|=bit;
             else keep|=bit;
-            U32 initialized=0;
             draws(e,[&](U32 i,U32 y,U32 n,U32 colour) {
                 if(f) painted+=n;
                 if(restore&bit) restored+=n;
                 auto& strip=touch(y);
-                strip.span(i,n,Pair{bit,0});
                 auto& step=strip.step[t];
-                if(!(initialized&(1u<<y))) {
-                    initialized|=1u<<y;
-                    step={0,used};
-                }
+                step.draw|=strip.span(i,n);
+                if(!step.starts) step.offset=used;
                 step.starts|=1u<<i;
                 values[used++]=colour;
             });
@@ -282,7 +286,6 @@ struct Panel {
                 w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
             }
         }
-        for(auto* strip:row) if(strip) strip->accumulate();
         // The last panel has no outgoing prefix. Its own incoming
         // prefix and local display events still participate in the lift.
         if(!successor) return {};
