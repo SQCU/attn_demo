@@ -259,37 +259,69 @@ struct GifReader {
             return U((i<frames.size()?frames[i].data.data():last.data.data()+last.data.size())-frames[0].data.data());
         });
         Pyramid tree(g,frames[0].ctrl.transparent<0?background:clear,a.events);
-        tile::Buffer<Span> undo(*memory);
         a.clock.delay.reserve(frames.size());
+        struct Update {U32 tick;U next;};
+        tile::Buffer<U> first(*memory);
+        tile::Buffer<Update> links(*memory);
+        const U nrows=(height+stripe-1)/stripe;
+        std::fill_n(first.resize(nrows).data(),nrows,UINT64_MAX);
+        links.resize(updates.size());
         for(U32 t=0;t<frames.size();++t) {
-            auto& d=frames[t];
+            const auto& d=frames[t];
             a.clock.delay.push_back(d.ctrl.delay);
             a.decoded+=d.decoded;a.runs+=d.runs;a.discarded+=d.discarded;
-            if(t) {
-                const auto& p=frames[t-1];
-                if(p.ctrl.disposal==2 && p.right>p.x && p.bottom>p.y) {
-                    tree.set(p.x,p.y,p.right,p.bottom,p.ctrl.transparent<0?background:clear);
-                    a.restored+=U(p.right-p.x)*(p.bottom-p.y);
-                }
-            }
-            for(auto s:undo) {tree.set(s.left,s.top,s.right,s.bottom,s.color);a.restored+=s.right-s.left;}
-            undo.clear();
-            for(U i=0;i<d.stop-d.first;++i) updates[d.offset+i].each([&](Span r) {
-                if(d.ctrl.disposal==3) for(U y=r.top;y<r.bottom;++y)
-                    for(U x=r.left,j;x<r.right;x=j) {
-                        U32 old=tree.at(x,y);
-                        j=x+1;
-                        while(j<r.right&&tree.at(j,y)==old) ++j;
-                        if(old!=r.color) undo.push_back({U16(x),U16(j),U16(y),U16(y+1),old});
-                    }
-                tree.set(r.left,r.top,r.right,r.bottom,r.color);
-            });
-            auto before=a.events.count;
-            tree.finish(a.events,t);
-            if(t && before==a.events.count) ++a.holds;
         }
+        // Only attach a stripe to descriptors that geometrically reach
+        // it. Disposal is an event for the following tick on that stripe.
+        for(U t=frames.size();t-->0;) {
+            const auto& f=frames[t];
+            for(U y=f.first;y<f.stop;++y) {
+                const U at=f.offset+y-f.first;
+                if(!updates[at].head && f.ctrl.disposal!=2) continue;
+                links[at]={U32(t),std::exchange(first[y],at)};
+            }
+        }
+        tree.map([&](U,U band,auto& owner) {
+            tile::Buffer<Span> undo(*memory);
+            const U32 lo=U32(band)*stripe,hi=lo+stripe;
+            U32 due=UINT32_MAX;
+            U at=first[band];
+            while(at!=UINT64_MAX || due<frames.size()) {
+                const U32 t=std::min(at!=UINT64_MAX?links[at].tick:UINT32_MAX,due);
+                if(due==t) {
+                    const auto& p=frames[t-1];
+                    if(p.ctrl.disposal==2 && p.x<p.right && p.y<p.bottom) {
+                        auto y=std::max(lo,p.y),end=std::min(hi,p.bottom);
+                        owner.set(p.x,y,p.right,end,p.ctrl.transparent<0?background:clear);
+                        owner.band.restored+=U(p.right-p.x)*(end-y);
+                    }
+                    for(auto s:undo) {
+                        owner.set(s.left,s.top,s.right,s.bottom,s.color);
+                        owner.band.restored+=s.right-s.left;
+                    }
+                    undo.clear();
+                    due=UINT32_MAX;
+                }
+                if(at!=UINT64_MAX && links[at].tick==t) {
+                    const auto disposal=frames[t].ctrl.disposal;
+                    updates[at].each([&](Span r) {
+                        if(disposal==3) for(U y=r.top;y<r.bottom;++y)
+                            for(U x=r.left,j;x<r.right;x=j) {
+                                U32 old=owner.grid.at(x,y);
+                                j=x+1;
+                                while(j<r.right&&owner.grid.at(j,y)==old) ++j;
+                                if(old!=r.color) undo.push_back({U16(x),U16(j),U16(y),U16(y+1),old});
+                            }
+                        owner.set(r.left,r.top,r.right,r.bottom,r.color);
+                    });
+                    if(disposal==2 || !undo.empty()) due=t+1;
+                    at=links[at].next;
+                }
+                owner.finish(t);
+            }
+        });
+        a.restored=tree.restored;a.holds=tree.holds;
         a.work=tree.work;
-        a.work.events=a.events.count;
         return a;
     }
 };

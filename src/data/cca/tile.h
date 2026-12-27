@@ -210,24 +210,42 @@ class Arena {
     struct Link {Table::Run pages;Link* previous;};
     Table* table;
     Link* head=nullptr;
+    Link* spare=nullptr;
     Byte* next=nullptr;
     Size left=0;
     void extend(Size n) {
-        auto r=table->claim(std::max(head?16*quantum:quantum,n+sizeof(Link)));
-        head=::new(table->at(r)) Link{r,head};
+        if(spare && n+sizeof(Link)<=(quantum<<spare->pages.order)) {
+            auto* p=spare;
+            spare=spare->previous;
+            p->previous=head;
+            head=p;
+        } else {
+            auto r=table->claim(std::max(head?16*quantum:quantum,n+sizeof(Link)));
+            head=::new(table->at(r)) Link{r,head};
+        }
         next=reinterpret_cast<Byte*>(head+1);
-        left=(quantum<<r.order)-sizeof(Link);
+        left=(quantum<<head->pages.order)-sizeof(Link);
     }
 public:
     explicit Arena(Table& t):table(&t) {}
     Arena(const Arena&)=delete;
     Arena(Arena&& x) noexcept:table(x.table),head(std::exchange(x.head,nullptr)),
-          next(std::exchange(x.next,nullptr)),left(std::exchange(x.left,0)) {}
-    void reset() {
+          spare(std::exchange(x.spare,nullptr)),next(std::exchange(x.next,nullptr)),left(std::exchange(x.left,0)) {}
+    void rewind() {
         while(head) {
-            auto [r,prev]=*head;
+            auto p=head;
+            head=p->previous;
+            p->previous=spare;
+            spare=p;
+        }
+        left=0;next=nullptr;
+    }
+    void reset() {
+        rewind();
+        while(spare) {
+            auto [r,prev]=*spare;
             table->release(r);
-            head=prev;
+            spare=prev;
         }
         left=0;next=nullptr;
     }
