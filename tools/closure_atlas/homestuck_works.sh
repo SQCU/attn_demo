@@ -26,7 +26,7 @@ native_build() {
       "$tools/homestuck_$name.cc" "$@" -o "$run/bin/hs$name"
 }
 build() {
-    cp "$book" private/
+    cp "$book" "$tools/homestuck_works/fields.toml" private/
     if [ -n "${AV_PREFIX:-}" ]; then
         av="-I$AV_PREFIX/include -L$AV_PREFIX/lib -lavformat -lavcodec -lswresample -lavutil -lz -lm -liconv"
         if [ "$(uname)" = Darwin ]; then

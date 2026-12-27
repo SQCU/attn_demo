@@ -13,6 +13,9 @@ inline int present(IDs ids,const Vocab& v,std::string_view request) {
         std::cout.write(reinterpret_cast<const char*>(f.wire.data()),f.wire.size());
     } else {
         if (request=="scopes") replay_scopes(ids,ids,v);
+        little_endian(ids);
+        std::cout.write(reinterpret_cast<const char*>(ids.data()),ids.size()*sizeof(U16));
+    }
     return 0;
 }
 } // namespace hs
