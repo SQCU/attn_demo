@@ -537,7 +537,7 @@ struct Blocks {
                 do {
                     auto v=heads[0];
                     input.push_back(v);
-                    auto next=v->next;
+                    const auto* next=v->next;
                     if (!next) {
                         next=heads.back();heads.resize(heads.size()-1);
                         if (heads.empty()) break;
