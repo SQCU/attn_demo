@@ -59,7 +59,7 @@ struct Operation {
     Size lanes=0;
     uint64_t ns=0,submit_ns=0;
     bool complete=false;
-    Size tensor_sites=0,isolated_rows=0;
+    Size tensor_sites=0,isolated_rows=0,planes=0;
 };
 struct Launch {
     mesh_tile x,y;
@@ -69,10 +69,42 @@ struct Launch {
     // These links join disjoint applications of a pointwise map. They
     // never enter the stream's own predecessor/successor relation.
     Launch *peer=nullptr,*last=nullptr;
+    // A row slice owns disjoint inputs and outputs. The last finished
+    // slice returns the original ticket to the dependent contraction.
+    Launch *root=nullptr,*suffix=nullptr;
+    std::atomic<Size> parts{1};
     Size count=0;
     Slot32 shape[3]{};
     Pages& slab() const {return receive.team->pages();}
     Size cost() const {return count?count:op.lanes;}
+    Launch* divide(Size n,Size sites) {
+        auto* q=::new(slab().take(page_size)) Launch{};
+        if(!root) root=this;
+        root->parts.fetch_add(1,std::memory_order_relaxed);
+        q->root=root;
+        q->peer=peer;
+        peer=suffix=q;
+        q->receive=receive;
+        q->op=op;
+        q->x=slice(x,n,0,x.rows-n,x.cols);
+        q->op.lanes-=sites;
+        q->op.isolated_rows-=std::min(n,op.isolated_rows);
+        x.rows=Slot32(n);
+        op.lanes=sites;
+        op.isolated_rows=std::min(n,op.isolated_rows);
+        return q;
+    }
+    Operation result() const {
+        auto r=op;
+        for(auto* x=suffix;x;x=x->suffix) {
+            r.complete&=x->op.complete;
+            r.tensor_sites+=x->op.tensor_sites;
+            r.lanes+=x->op.lanes;
+            r.planes+=x->op.planes;
+            if(x->op.planes) {r.ns+=x->op.ns;r.submit_ns+=x->op.submit_ns;}
+        }
+        return r;
+    }
     void publish(){
         auto* item=this;
         const bool valid=op.complete;
@@ -80,7 +112,8 @@ struct Launch {
             auto* after=item->peer;
             item->op.complete=valid;
             const Ticket send=item->receive;
-            send.post();
+            auto* r=item->root;
+            if(!r || r->parts.fetch_sub(1,std::memory_order_acq_rel)==1) send.post();
             item=after;
         } while(item);
     }
@@ -157,10 +190,45 @@ struct Devices {
             if(d.producers.fetch_sub(1)==1) d.flush();
         });
     }
+    // The ragged physical end is at most 15 sites short. A row owns
+    // its ballot and cannot straddle planes. Cut the address range only.
+    // Input and result storage, including every rank, is unchanged.
+    Launch* plane(Launch* a) const {
+        const Size total=a->count;
+        auto* last=a->last;
+        Launch* end=nullptr;
+        Size prefix=0;
+        for(auto* x=a;x && prefix<spatial;x=x->peer) {
+            auto* rows=row<LiftRun>(x->slab(),x->x,0);
+            const Size start=rows->first;
+            if(x->op.lanes>spatial-prefix) {
+                const Size limit=start+spatial-prefix;
+                auto* split=std::upper_bound(rows,rows+x->x.rows,limit,
+                    [](Size k,const LiftRun& r){return k<r.first;})-1;
+                if(split==rows) break;
+                auto* tail=x->divide(split-rows,split->first-start);
+                if(x==last) last=tail;
+            }
+            x->op.origin=prefix;
+            x->op.tensor_sites=x->op.lanes;
+            x->op.planes=prefix==0;
+            x->shape[0]=Slot32(spatial);
+            x->shape[1]=Slot32(x->op.isolated_rows);
+            x->shape[2]=Slot32(prefix-start);
+            prefix+=x->op.lanes;
+            end=x;
+        }
+        auto* rest=std::exchange(end->peer,nullptr);
+        if(rest) {rest->count=total-prefix;rest->last=last;}
+        a->count=prefix;
+        ane.submit(*a);
+        return rest;
+    }
     void lift(Launch& l) const {
         l.count=l.op.lanes;l.last=&l;
         auto* a=&l;
-        while(a->count<spatial) {
+        while(a) {
+            if(a->count>=spatial) {a=plane(a);continue;}
             Launch* empty=nullptr;
             if(partial.compare_exchange_strong(empty,a)) {
                 if(!producers.load()) flush();
@@ -173,15 +241,6 @@ struct Devices {
                 a=b;
             }
         }
-        Size prefix=0;
-        for(auto* x=a;x;x=x->peer) {
-            x->op.origin=prefix;
-            x->op.tensor_sites=std::min(x->op.lanes,spatial-prefix);
-            x->shape[0]=Slot32(spatial);x->shape[1]=Slot32(x->op.isolated_rows);
-            x->shape[2]=Slot32(prefix);
-            prefix+=x->op.tensor_sites;
-        }
-        ane.submit(*a);
     }
     // The program accepts independent surfaces. A complete spatial
     // plane retains its destination through brief bursts of ready work.
@@ -190,8 +249,9 @@ struct Devices {
         auto* item=w.output.make<Launch>();
         item->x=x;item->y=y;item->op=op;
         item->receive=w.defer(w.id,[item,done](Worker& q){
-            if(!item->op.complete) extent_error<std::runtime_error>("AIR or ANE completion");
-            done(q,item->op);
+            auto result=item->result();
+            if(!result.complete) extent_error<std::runtime_error>("AIR or ANE completion");
+            done(q,result);
         });
         if(op.kind==Kernel::Basis) ane.plane[op.origin].submit(*item);
         else if(op.kind==Kernel::Lift) lift(*item);

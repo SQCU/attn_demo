@@ -157,9 +157,9 @@ struct Machine {
         engines->apply(w,x,{},op,[this,&b](Worker& q,const Operation& result) {
             b.cost().air_color+=result.lanes-result.tensor_sites;
             b.cost().ane_color+=result.tensor_sites;
-            b.cost().ane_lanes+=result.tensor_sites;
-            if(result.tensor_sites && !result.origin) {
-                ++b.cost().ane_calls;
+            b.cost().ane_lanes+=result.planes*engines->spatial;
+            if(result.planes) {
+                b.cost().ane_calls+=result.planes;
                 b.cost().ane_ns+=result.ns;
                 b.cost().ane_submit_ns+=result.submit_ns;
             }
