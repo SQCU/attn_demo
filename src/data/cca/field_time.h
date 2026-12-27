@@ -174,10 +174,17 @@ struct Panel {
     // The two 32-bit rows are already the complete spatial assertions
     // of one time step. A query extracts a column in time only for an
     // occupied representative. There is no dense scan over the row.
-    struct Step {U32 starts,offset,draw,clear;};
+    struct Step {U32 draw,clear;};
     struct Strip {
         Step* step;
+        const U32** runs;
         U32 occupied,boundary;
+        void attach(Size t,U32 mask,const U32* words) {
+            occupied|=mask;
+            boundary|=words[0]|((mask<<1)&~mask);
+            step[t].draw=mask;
+            runs[t]=words;
+        }
         U32 span(U32 i,U32 n) {
             const U32 end=(1u<<((i+n)&31))*U32(i+n!=side);
             const U32 mask=end-(1u<<i);
@@ -188,18 +195,16 @@ struct Panel {
     };
     struct Site {
         U64 draw,clear;
-        const Step* steps;
-        const U32* values;
+        const U32* const* runs;
         U32 through;
         U32 literal(U64 bit) const {
-            const auto v=steps[std::countr_zero(bit)];
-            return values[v.offset+std::popcount(v.starts&through)-1];
+            const auto* p=runs[std::countr_zero(bit)];
+            return p[std::popcount(p[0]&through)];
         }
     };
     Arena pages;
     std::span<const Claim> events;
     Strip* row[side];
-    U32* values;
     U32 background[64];
     U64 keep=0,restore=0;
     U64 painted=0,restored=0;
@@ -208,7 +213,10 @@ struct Panel {
         auto*& p=row[y];
         if(!p) {
             p=pages.make<Strip>();
-            p->step=zeros<Step>(pages,events.size());
+            const auto n=events.size();
+            auto* mem=pages.get(n*(sizeof(Step)+sizeof(const U32*)),alignof(const U32*));
+            p->step=::new(mem) Step[n]{};
+            p->runs=::new(p->step+n) const U32*[n];
         }
         return *p;
     }
@@ -224,17 +232,17 @@ struct Panel {
         auto bit=vdupq_n_u32(1u<<x);
         const uint32x4_t place={1u,2u,4u,8u};
         for(;i+4<=events.size();i+=4) {
-            auto columns=vld4q_u32(&s[i].starts);
+            auto columns=vld2q_u32(&s[i].draw);
             auto mask=[&](uint32x4_t m){return U64(vaddvq_u32(vandq_u32(vtstq_u32(m,bit),place)));};
-            draw|=mask(columns.val[2])<<i;
-            clear|=mask(columns.val[3])<<i;
+            draw|=mask(columns.val[0])<<i;
+            clear|=mask(columns.val[1])<<i;
         }
 #endif
         for(;i<events.size();++i) {
             draw|=U64((s[i].draw>>x)&1)<<i;
             clear|=U64((s[i].clear>>x)&1)<<i;
         }
-        return {draw,clear,s,values,U32(UINT32_MAX>>(31-x))};
+        return {draw,clear,r.runs,U32(UINT32_MAX>>(31-x))};
     }
     static U64 top(U64 m) {return std::bit_floor(m);}
     U32 assignment(const Site& p,U64 bit) const {
@@ -246,31 +254,36 @@ struct Panel {
         const U64 prev=top(assignments(p)&(bit-1));
         return prev?assignment(p,prev):carry;
     }
-    template<class Draw> static void draws(const Claim& e,Draw send) {
-        if(const auto* p=e.paint) {
-            for(auto* b=p->first;b;b=b->next) {
-                if(b->next) prefetch(b->next);
-                for(U32 i=0;i<b->used;++i) {
-                    auto z=b->data[i];
-                    send(z&31,(z>>10)&31,1+((z>>5)&31),p->source->colors[z>>15]);
-                }
-            }
-        } else {
-            // TimeGrid prepends children in ascending site order. The
-            // stable tick grouping preserves the reverse list order.
-            for(auto i=e.promoted.size();i;) {
-                auto low=e.promoted[--i];
-                send(low.site%side,low.site/side,1,low.colour);
-            }
+    void attach(Size t,const Claim& e) {
+        if(auto* p=e.paint) {
+            painted+=p->octets;
+            if(restore&(U64(1)<<t)) restored+=p->octets;
+            for(auto* b=p->first;b;b=b->next) touch(b->y).attach(t,b->draw,b->words());
+            return;
+        }
+        // Promotions arrive in reverse spatial rank. A promoted cell
+        // already names its exact one-column domain.
+        const auto a=e.promoted;
+        for(Size i=a.size();i;) {
+            auto y=a[i-1].site/side;
+            Size end=i;
+            U32 mask=0;
+            do {mask|=U32(1)<<(a[--i].site%side);} while(i && a[i-1].site/side==y);
+            auto* words=pages.array<U32>(end-i+1);
+            words[0]=mask;
+            for(auto j=end;j>i;--j) words[1+end-j]=a[j-1].colour;
+            touch(y).attach(t,mask,words);
+        }
+    }
+    void release_inputs(Worker& w) const {
+        for(auto& e:events) if(e.paint) {
+            auto* s=e.paint->owner;
+            w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
         }
     }
     Interval summarize(Worker& w,Owner owner,U32 bg,bool successor) {
         pages.enter(w.output);
         std::fill_n(row,side,nullptr);
-        Size commands=0;
-        for(auto& e:events) commands+=e.paint?e.paint->commands:e.promoted.size();
-        values=pages.array<U32>(commands);
-        U32 used=0;
         for(Size t=0;t<events.size();++t) {
             const auto& e=events[t];
             const auto bit=U64(1)<<t;
@@ -286,20 +299,7 @@ struct Panel {
                 }
             } else if(f && f->dispose==3) restore|=bit;
             else keep|=bit;
-            draws(e,[&](U32 i,U32 y,U32 n,U32 colour) {
-                if(f) painted+=n;
-                if(restore&bit) restored+=n;
-                auto& strip=touch(y);
-                auto& step=strip.step[t];
-                step.draw|=strip.span(i,n);
-                if(!step.starts) step.offset=used;
-                step.starts|=1u<<i;
-                values[used++]=colour;
-            });
-            if(e.paint) {
-                auto* s=e.paint->owner;
-                w.arrived(s->readers,[s](Worker& r){s->pages.retire(r.output);});
-            }
+            attach(t,e);
         }
         // The last panel has no outgoing prefix. Its own incoming
         // prefix and local display events still participate in the lift.

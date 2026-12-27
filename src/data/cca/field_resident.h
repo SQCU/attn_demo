@@ -66,6 +66,7 @@ inline void lift_changed_sites(Worker& w,Signal& output,const Geometry& g,Owner 
     auto& tmp=w.temporary;
     Plane field,next;
     interval.expand(tmp,field,prefix,seed);
+    interval.release_inputs(w);
     auto* src=&field;
     auto* dst=&next;
     for(U32 k=0;k<owner.levels();++k) {

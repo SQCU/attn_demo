@@ -35,39 +35,45 @@ struct Reader {
 
 struct Frame;
 struct Slice;
+// One row is final on crossing a spatial tile or a source scanline.
+// The header is followed by a start mask and exactly popcount(starts)
+// colours. Frame order, including interlace, never revisits this row.
 struct Paint {
     Paint* neighbour;
     Slice* owner;
-    U32 octets,commands;
+    U32 octets;
     const Frame* source;
     U32 column;
-    // (palette index, local row, width minus one, local column).
-    struct Stripe {
-        Stripe* next;
-        U32 used;
-        U32 data[60];
+    struct Row {
+        Row* next;
+        U32 y,draw;
+        const U32* words() const {return reinterpret_cast<const U32*>(this+1);}
     };
-    Stripe* first;
-    Stripe* last;
-    void add(Arena& a,U32 x,U32 y,U32 n,U32 value) {
-        octets+=n;
-        const U32 command=x+((n-1)<<5)+(y<<10)+(value<<15);
-        if(last) {
-            auto& prev=last->data[last->used-1];
-            if((prev>>10)==(command>>10) && (prev&31)+((prev>>5)&31)+1==x) {
-                prev+=n<<5;
-                return;
-            }
+    Row* first;
+
+    struct Builder {
+        U32 column=~U32(0),line=~U32(0),width=0,count=0,last=256;
+        U32 words[1+side];
+        void add(U32 x,U32 n,U32 index,Palette palette) {
+            U32 end=(1u<<((x+n)&31))*U32(x+n!=side);
+            const auto bit=U32(1)<<x;
+            const auto before=width;
+            width|=end-bit;
+            // Adjacent equal indices are a single run, including across
+            // dictionary phrases. A transparent gap opens a new run.
+            if(index==last && ((before<<1)&bit)) return;
+            words[0]=(count?words[0]:0)|bit;
+            words[++count]=palette[index];
+            last=index;
         }
-        if(!last || last->used==std::size(last->data)) {
-            auto* p=a.array<Stripe>(1);
-            p->next=nullptr;p->used=0;
-            if(!last) first=p;else last->next=p;
-            last=p;
+        void publish(Paint& p,Arena& a) const {
+            auto* mem=a.get(sizeof(Row)+sizeof(U32)*(count+1),alignof(Row));
+            p.first=::new(mem) Row{p.first,line%side,width};
+            auto* out=::new(p.first+1) U32[count+1];
+            std::copy_n(words,count+1,out);
+            p.octets+=std::popcount(width);
         }
-        ++commands;
-        last->data[last->used++]=command;
-    }
+    };
 };
 
 struct Slice {
@@ -169,14 +175,22 @@ struct Source {
 // either grows that run or links exactly one new colour to its prefix.
 struct Codes {
     const U8* p;
-    U32 available,word,filled;
+    U32 available,filled;
+    U64 word;
     U32 next(U32 width) {
         while(filled<width) {
             if(!available) {
                 available=*p++;
                 if(!available) throw std::invalid_argument("short index plane");
             }
-            word|=U32(*p++)<<filled;--available;filled+=8;
+            if(available>=4) {
+                U32 packed;
+                std::memcpy(&packed,p,4);
+                word|=U64(packed)<<filled;filled+=32;
+                p+=4;available-=4;
+            } else {
+                word|=U64(*p++)<<filled;--available;filled+=8;
+            }
         }
         auto value=word&((1u<<width)-1);
         word>>=width;filled-=width;
@@ -190,7 +204,7 @@ struct Run {
 template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit) {
     auto scratch=w.temporary.mark();
     auto* dict=w.temporary.array<Run>(4096);
-    auto* stack=w.temporary.array<U16>(4096);
+    auto* stack=w.temporary.array<U32>(4096);
     constexpr U16 no_phrase=4096;
     const U32 clear=1u<<code_bits,finish=clear+1;
     for(U32 i=0;i<clear;++i) dict[i]={no_phrase,1,U8(i),U8(i)};
@@ -200,6 +214,14 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
     constexpr U32 first_row[]={0,4,2,1},stride[]={8,8,4,2};
     if(dispose==2) for(U32 j=start;j<stop;++j)
         for(U32 i=x/side;i<ceil_div(right,side);++i) activate(w,i,j);
+    Paint::Builder builder;
+    auto flush=[&] {
+        if(!builder.count) return;
+        auto j=builder.line/side;
+        auto* p=activate(w,builder.column,j);
+        builder.publish(*p,slices[j-start].pages);
+        builder.width=builder.count=0;
+    };
     while(remaining) {
         auto symbol=codes.next(bits);
         if(symbol==clear) {
@@ -217,19 +239,25 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
         }
         prev=symbol;
         U32 n=0;
-        for(auto j=symbol;j!=no_phrase;j=dict[j].parent) stack[n++]=U16(j);
+        for(auto j=symbol;j!=no_phrase;j=dict[j].parent)
+            stack[n++]=U32(dict[j].count)|(U32(dict[j].last)<<16);
         while(n && remaining) {
-            const auto q=dict[stack[--n]];
-            U32 left=q.count;
+            const auto q=stack[--n];
+            const U32 colour=q>>16;
+            U32 left=U16(q);
             while(left && remaining) {
                 const U32 span=std::min(width-col,left);
-                if(q.last==transparent) skipped+=span;
+                if(colour==transparent) skipped+=span;
                 else if(y+row<bottom && x+col<right) {
                     ++runs;
                     U32 a=x+col,j=y+row,end=std::min(a+span,right);
                     while(a<end) {
                         auto count=std::min(end-a,side-a%side);
-                        activate(w,a/side,j/side)->add(slices[j/side-start].pages,a%side,j%side,count,q.last);
+                        if(builder.line!=j || builder.column!=a/side) {
+                            flush();
+                            builder.line=j;builder.column=a/side;
+                        }
+                        builder.add(a%side,count,colour,colors);
                         a+=count;
                     }
                 }
@@ -245,6 +273,7 @@ template<class Submit> inline void Frame::expand_present(Worker& w,Submit submit
             }
         }
     }
+    flush();
     // One publication per intersecting square. Empty claims contribute
     // only a prerequisite count. A later interval can never read the
     // descriptor lookup, so it stays in the frame's local scratch.
