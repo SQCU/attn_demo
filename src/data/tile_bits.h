@@ -110,6 +110,11 @@ struct MaskColumn {
 struct OctetRow {Slot64 input,count,masks,used,column;};
 struct ClaimPair {Slot64 site,bits;};
 struct LowPoint {Slot32 tick,site,colour;};
+struct LowBand {
+    Slot64 mask,values,ticks,target,quads,receipt;
+    Slot32 site,stride,initial,root;
+};
+constexpr Slot32 neutral_bgra=0xff808080u;
 struct ClaimRows {Slot64 points,lines,time,claims,index,words,maps;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
 struct RankSegment {Slot64 offset,base;};

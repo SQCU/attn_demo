@@ -24,10 +24,10 @@ struct Claims {
     Size size;
     // Only ranks of present facts participate. An index is never
     // allocated for every owner-clock pair.
-    static void indexed(Worker& w,Arena& a,Paint* list,U32 clocks,To<Claims> out) {
+    static void indexed(Worker& w,Arena& a,Arena& retained,Paint* list,U32 clocks,To<Claims> out) {
         Size n=0;
         for(auto* p=list;p;p=p->neighbour) ++n;
-        auto* x=a.array<Claim>(std::max(Size(1),2*n));
+        auto* x=retained.array<Claim>(std::max(Size(1),2*n));
         Size j=0;
         for(auto* p=list;p;p=p->neighbour) x[j++]={p->source->tick,p->counts.rows,p,byte_offset(*a.backing(),p->offsets),0};
         Order::by_key(w,a,x,n,std::bit_width(clocks-1),[=](Worker& q,Claim* ordered) {
@@ -71,14 +71,15 @@ struct Claims {
             claims[i]={lows[first[lo]].tick,mask,nullptr,m.index+8*lo,sizeof(Low)*(first[hi]-first[lo])};
         }
     }
-    static void inherited(Worker& w,Arena& a,Low* lows,Size n,To<Claims> ready) {
+    static void inherited(Worker& w,Arena& a,Arena& retained,Low* lows,Size n,To<Claims> ready) {
         if(!n) {ready(w,{});return;}
-        Records::boundaries(w,a,lows,n,nullptr,[=,&a](Worker& q,Size* first,Size lines){
+        Records::boundaries(w,a,lows,n,nullptr,[=,&a,&retained](Worker& q,Size* first,Size lines){
             a.enter(q.output);
-            Records::boundaries(q,a,lows,lines,first,[=,&a](Worker& r,Size* time,Size ticks) {
+            Records::boundaries(q,a,lows,lines,first,[=,&a,&retained](Worker& r,Size* time,Size ticks) {
                 a.enter(r.output);
                 const auto& s=r.team->pages();
-                auto* claims=a.array<Claim>(ticks);
+                retained.enter(r.output);
+                auto* claims=retained.array<Claim>(ticks);
                 auto* maps=a.array<RowProjection>(lines);
                 auto* m=a.make<ClaimRows>(byte_offset(s,lows),byte_offset(s,first),byte_offset(s,time),
                     byte_offset(s,claims),byte_offset(s,a.array<U64>(lines)),

@@ -37,10 +37,42 @@ struct Signal {
     Arena pages,inputs;
     LiftInput* groups;
     std::span<Sample> rows[root_slot+1];
-    std::span<Low> lows;
+    LowBand low;
     Size runs,digits,groups_count;
     Metrics tally;
 };
+
+// A parent owns the disjoint destinations of its child low rows.
+// Only the root projects deltas here. All other rows retain the
+// time and value views produced by the last occupied spatial rank.
+inline void low_band(const Pages& s,mesh_tile x,mesh_tile) {
+    const auto& r=*row<LowBand>(s,x,0);
+    const auto* values=reinterpret_cast<const U32*>(s.data()+r.values);
+    auto time=[&](U32 i){return *reinterpret_cast<const U32*>(s.data()+r.ticks+i*r.stride);};
+    U32 k=0,n=0;
+    auto put=[&](U32 tick,U32 before,U32 after) {
+        auto v=opponent(delta(unpack(after),unpack(before)));
+        U16 live=0;
+        for(auto c:v) live+=c!=0;
+        if(!live) return;
+        auto target=r.quads+n*sizeof(Quad);
+        *reinterpret_cast<Quad*>(s.data()+target)=v;
+        reinterpret_cast<Sample*>(s.data()+r.target)[n++]={tick,1,live,(target<<16)|1};
+    };
+    if(r.initial) put(0,neutral_bgra,values[!time(0) && (r.mask&1)]);
+    for(auto m=r.mask;m;m&=m-1,++k) {
+        const U32 t=time(std::countr_zero(m));
+        if(!r.root) reinterpret_cast<Low*>(s.data()+r.target)[k]={t,r.site,values[k+1]};
+        else if(t) put(t,values[k],values[k+1]);
+    }
+    if(r.root) *reinterpret_cast<Size*>(s.data()+r.receipt)=n;
+}
+template<class Done>
+inline void low_bands(Worker& w,LowBand* rows,Size size,Size lanes,Done done) {
+    if(!lanes) {done(w);return;}
+    auto x=borrow(w.team->pages(),rows,size,sizeof(LowBand)/8,8,TILE_I64);
+    RowPool::offer(w,Kernel::LowBand,low_band,x,lanes,size*sizeof(LowBand)+lanes*24,12*lanes,done);
+}
 
 // A pair of 32-column rows contracts into 16 support lanes. All ranks
 // address their original timelines. The same operation publishes the
@@ -165,6 +197,7 @@ template<class Done> struct Spatial {
         auto& dst=plane[1-(k&1)];
         auto& store=pages[1-(k&1)];
         output.inputs.enter(w.output);
+        output.pages.enter(w.output);
         store.enter(w.output);store.rewind();
         table.enter(w.output);table.rewind();
         dst.reset();
@@ -190,7 +223,9 @@ template<class Done> struct Spatial {
             // The tighter of these bounds reserves the disjoint output.
             // No unused lane is initialized, visited or emitted.
             const U32 capacity=std::min(n*p,a.footprint+(j!=below?b.footprint:0));
-            auto* low=dst.reserve(store,y,pieces,capacity);
+            // The last low is consumed once, directly by the parent.
+            auto& destination=k+1==owner.levels() && owner.depth>steps?output.pages:store;
+            auto* low=dst.reserve(destination,y,pieces,capacity);
             LiftInput* input=nullptr;
             U64 runs=0,values=0;
             if(n) {
@@ -247,41 +282,25 @@ template<class Done> struct Spatial {
         const Timeline empty{0,byte_offset(slab,&seed)};
         const auto& src=plane[k&1];
         const auto& low=src.band[0].active?src.rows[0][0]:empty;
-        if(owner.depth>steps) {
-            auto* out=output.pages.array<Low>(std::popcount(low.mask));
-            const U32 pos=(owner.y%side)*side+owner.x%side;
-            U32 n=0;
-            for(auto m=low.mask;m;m&=m-1) {
-                out[n]={interval.events[std::countr_zero(m)].tick,pos,low.data(slab)[n+1]};
-                ++n;
-            }
-            output.lows={out,n};
-        } else {
-            const U32 selected=std::popcount(low.mask)+initial;
-            auto* tail=output.pages.array<Sample>(selected);
-            auto* values=output.pages.array<Quad>(selected);
-            U32 size=0;
-            auto terminal=[&](U32 t,Quad v) {
-                if(!std::bit_cast<U64>(v)) return;
-                U16 live=0;
-                for(auto c:v) live+=c!=0;
-                values[size]=v;
-                tail[size]={t,1,live,(byte_offset(slab,values+size)<<16)|1};
-                ++size;
-            };
-            if(initial) {
-                U32 first=low.initial(slab);
-                if(!interval.events.front().tick && (low.mask&1)) first=low.data(slab)[1];
-                terminal(0,opponent(delta(unpack(first),unpack(0xff808080u))));
-            }
-            for(auto m=low.mask;m;m&=m-1) {
-                const auto tick=interval.events[std::countr_zero(m)].tick;
-                if(!tick) continue;
-                const auto [before,after]=low.pair(slab,m&-m);
-                terminal(tick,opponent(delta(unpack(after),unpack(before))));
-            }
-            output.rows[root_slot]={tail,size};
-        }
+        const U32 site=(owner.y%side)*side+owner.x%side;
+        auto& m=output.low;
+        m={low.mask,low.offset,byte_offset(slab,interval.events.data()),0,0,0,site,sizeof(Claim),0,0};
+        if(owner.depth>steps) {release(w);return;}
+        m.root=1;m.initial=initial;
+        const Size n=std::popcount(low.mask)+initial;
+        if(!n) {release(w);return;}
+        auto* tail=output.pages.array<Sample>(n);
+        table.enter(w.output);
+        auto* count=table.make<Size>(Size(0));
+        m.target=byte_offset(slab,tail);
+        m.quads=byte_offset(slab,output.pages.array<Quad>(n));
+        m.receipt=byte_offset(slab,count);
+        low_bands(w,&m,1,n,[this,tail,count](Worker& q){
+            output.rows[root_slot]={tail,*count};
+            release(q);
+        });
+    }
+    void release(Worker& w) {
         table.retire(w.output);
         for(auto& p:pages) p.retire(w.output);
         auto publish=done;

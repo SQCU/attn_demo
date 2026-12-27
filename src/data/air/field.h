@@ -799,6 +799,50 @@ template<bool Wide,bool Ranked=false> void project(Region& r) {
         words.store(cell>>3,choose(size==sizeof(tiles::RankHeader),0,address));
     });
 }
+// Select live changes by rank. A non-root view writes the parent's
+// order operand directly, with no per-child array of promoted points.
+// A root view owns the reference colour followed by nonzero-tick deltas.
+template<int Phase> void low_band(Region& r) {
+    Rank32<Phase> a(r,sizeof(tiles::LowBand)/8);
+    V s=a.slab,v=s.as(TY_GI32),row=a.row,mask=s.load(row);
+    V offset=a.pair_begin(mask);
+    if constexpr(Phase==1) return;
+    V data=s.load(row+1)>>2,ticks=s.load(row+2)>>2,target=s.load(row+3);
+    V quads=s.load(row+4),receipt=s.load(row+5)>>3,shape=s.load(row+6),mode=s.load(row+7);
+    V stride=shape>>34,root=(mode>>32)!=0,initial=mode.u32()!=0;
+    V skip=(v.load(ticks)==0)&((mask&1)!=0),first=v.load(data+skip.u64());
+    V prefix=(initial&(first!=tiles::neutral_bgra)).u64();
+    auto emit=[&](V j,V tick,V before,V after) {
+        V change[4],quad=r.u64(0),live=r.u64(0);
+        for(unsigned c=0;c<4;++c)
+            change[c]=((after>>(8*c))&255)-((before>>(8*c))&255);
+        for(unsigned c=0;c<4;++c) {
+            V x=tiles::opponent_product(change,c);
+            live=live+(x!=0).u64();
+            quad=quad|(x.u16().u64()<<(16*c));
+        }
+        V out=(target>>3)+2*j;
+        s.store((quads>>3)+j,quad);
+        s.store(out,tick.u64()|(r.u64(1)<<32)|(live<<48));
+        s.store(out+1,((quads+j*8)<<16)|1);
+    };
+    r.when(root&(a.lane==0),[&]{
+        s.store(receipt,prefix+pop(mask)-skip.u64());
+        r.when(prefix!=0,[&]{emit(r.u64(0),r.u32(0),r.u32(tiles::neutral_bgra),first);});
+    });
+    V shift=a.lane.u64()*2,valid=mask&(r.u64(3)<<shift);
+    r.loop(std::array{valid,offset},[&](auto b){return b[0]!=0;},[&](auto b){
+        V k=b[1],time=pop((b[0]&(0-b[0]))-1);
+        V tick=v.load(ticks+stride*time),after=v.load(data+k+1);
+        r.when(root==0,[&]{
+            V out=(target>>2)+k*3;
+            v.store(out,tick);v.store(out+1,shape.u32());v.store(out+2,after);
+        });
+        r.when(root&(tick!=0),[&]{emit(k+prefix-skip.u64(),tick,v.load(data+k),after);});
+        return std::array{b[0]&(b[0]-1),k+1};
+    });
+}
+
 // Inverse triangular Q32 contraction. Each set bit has one packed
 // destination at its rank. Inputs are published descendant values.
 // No unoccupied tick or column has either a value or a summand.

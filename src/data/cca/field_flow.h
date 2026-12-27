@@ -134,23 +134,29 @@ struct TimeGrid {
     // All child inputs have already been lifted. Only their compact
     // low changes and ticks cross the square boundary.
     void promoted(Worker& w,Square& square,To<Claims> ready) {
-        Size n=0;
+        Size n=0,parts=0;
         for(auto* p=square.child;p;p=p->sibling)
-            for(auto& s:p->signals) n+=s.lows.size();
+            for(auto& s:p->signals) {n+=std::popcount(s.low.mask);parts+=s.low.mask!=0;}
         auto* data=square.analysis.array<Low>(n);
-        Size i=0;
+        auto* rows=square.analysis.array<LowBand>(parts);
+        const auto& slab=w.team->pages();
+        Size i=0,j=0;
         for(auto* p=square.child;p;p=p->sibling) {
-            for(auto& s:p->signals) if(!s.lows.empty()) {
-                std::copy_n(s.lows.data(),s.lows.size(),data+i);
-                i+=s.lows.size();
+            for(auto& s:p->signals) if(s.low.mask) {
+                rows[j]=s.low;
+                rows[j++].target=byte_offset(slab,data+i);
+                i+=std::popcount(s.low.mask);
             }
-            p->consumed(w);
         }
-        Order::by_key(w,square.analysis,data,n,std::bit_width(geometry->n-1),
-            [ready,&square,n](Worker& q,Low* sorted){
-                square.analysis.enter(q.output);
-                Claims::inherited(q,square.analysis,sorted,n,ready);
-            });
+        low_bands(w,rows,parts,n,[this,&square,ready,data,n](Worker& lane) {
+            for(auto* p=square.child;p;p=p->sibling) p->consumed(lane);
+            square.analysis.enter(lane.output);
+            Order::by_key(lane,square.analysis,data,n,std::bit_width(geometry->n-1),
+                [ready,&square,n](Worker& q,Low* sorted){
+                    square.analysis.enter(q.output);
+                    Claims::inherited(q,square.analysis,square.history,sorted,n,ready);
+                });
+        });
     }
 
     void ready(Worker& w,Square& square) {
@@ -159,9 +165,10 @@ struct TimeGrid {
     void start(Worker& w,Square& square) {
         auto& a=square.analysis;
         a.enter(w.output);
+        square.history.enter(w.output);
         auto publish=To<Claims>::bind(w,[this,&square](Worker& q,Claims x){divide(q,square,x);});
         if(square.child) promoted(w,square,publish);
-        else Claims::indexed(w,a,square.claims,geometry->n,publish);
+        else Claims::indexed(w,a,square.history,square.claims,geometry->n,publish);
     }
     void divide(Worker& w,Square& square,Claims in) {
         auto& a=square.analysis;
