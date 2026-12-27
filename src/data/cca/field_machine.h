@@ -28,12 +28,10 @@ struct Machine {
             return sites*sizeof(LiftSite)+size*sizeof(Member)>=hardware().share;
         }
     };
-    Size remaining=0;
     bool observe;
 
     void open(Worker&,TimeGrid& grid,Devices& devices,bool audit) {
         engines=&devices;geometry=grid.geometry;observe=audit;
-        for(auto* s=grid.first;s;s=s->parent) remaining+=s->squares;
         grid.context=this;
         grid.on_lift=[](void* ctx,Worker& r,Square& s){
             auto& self=*static_cast<Machine*>(ctx);
@@ -45,8 +43,6 @@ struct Machine {
                 for(auto* p=group.first;p;p=p->next) *members++=p->square;
                 auto* machine=group.machine;
                 machine->lift(w,*b,group.sites);
-                if(std::atomic_ref<Size>(machine->remaining).fetch_sub(group.size,
-                      std::memory_order_acq_rel)==group.size) w.team->finish_input(w);
             });
         };
     }

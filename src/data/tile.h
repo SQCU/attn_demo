@@ -651,6 +651,13 @@ struct alignas(128) Worker {
     // Only the owner appends to a partial batch or executes its yield.
     // The task remains runnable even when no more input can arrive.
     void* partial[unsigned(Kernel::Count)]{};
+    // A supplier that has combined work across teams publishes the
+    // remaining fragment at local quiescence. Its input tickets already
+    // own their storage. No document or input counter controls release.
+    struct Tail {
+        const void* owner=nullptr;
+        void (*publish)(const void*,Worker&)=nullptr;
+    } tail;
     template<class F> void at_yield(F fn) {
         auto* task=defer<false>(id,fn).task;
         task->next=deferred.load(std::memory_order_relaxed);
@@ -837,8 +844,6 @@ class Team {
     std::unique_ptr<Worker[]> pool;
     const Size n;
     std::atomic<bool> open{false},cancelled{false};
-    std::atomic<void*> producer{nullptr};
-    void (*last_input)(void*,Worker&)=nullptr;
     std::exception_ptr error;
     Pages storage;
     Size generation=0;
@@ -888,19 +893,22 @@ class Team {
     }
     void drain(Worker& w) noexcept {
         do {
-            while(auto* t=next(w)) {
-                if(cancelled.load(std::memory_order_relaxed)) continue;
+            for(;;) {
+                auto* t=next(w);
+                if(!t && !w.tail.owner) break;
+                if(t && cancelled.load(std::memory_order_relaxed)) continue;
                 w.temporary.rewind();
 #if defined(__cpp_exceptions)
                 try {
 #endif
-                    t->run(t,w);
+                    if(t) t->run(t,w);
+                    else {
+                        auto last=std::exchange(w.tail,Worker::Tail{});
+                        last.publish(last.owner,w);
+                    }
 #if defined(__cpp_exceptions)
                 } catch(...) {
-                    if(!cancelled.exchange(true)) {
-                        error=std::current_exception();
-                        finish_input(w);
-                    }
+                    if(!cancelled.exchange(true)) error=std::current_exception();
                 }
 #endif
             }
@@ -909,16 +917,6 @@ class Team {
                 !w.active.exchange(true,std::memory_order_acq_rel));
     }
 public:
-    // A map can finish supplying device work before its final readers
-    // release their pages. Close the input on either normal exit or
-    // cancellation, without tying it to completion of device requests.
-    void begin_input(void* stream,void (*finish)(void*,Worker&)) {
-        last_input=finish;
-        producer.store(stream,std::memory_order_release);
-    }
-    void finish_input(Worker& w) {
-        if(auto* s=producer.exchange(nullptr,std::memory_order_acq_rel)) last_input(s,w);
-    }
     explicit Team(Size workers=hardware().workers,std::span<Byte> borrowed={},PageTable* shared=nullptr):
         pool(new Worker[std::max<Size>(workers,1)]),n(std::max<Size>(workers,1)),storage(borrowed,shared) {
         for(Size i=0;i<n;++i) {

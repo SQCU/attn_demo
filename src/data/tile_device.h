@@ -309,7 +309,6 @@ struct Devices {
     // partially occupied plane is shared across all ready documents.
     // An exchange transfers ownership of the entire list. Its pages are
     // kept alive by each producer's existing completion ticket.
-    mutable std::atomic<Size> producers{0};
     mutable std::atomic<Launch*> partial{nullptr};
     // Route a ready view. A plane may mix page tables. No runner sees a
     // partial submission as queued service, or a hold on one of its slots.
@@ -353,14 +352,6 @@ struct Devices {
     void flush(Worker& w) const {
         if(auto* tail=partial.exchange(nullptr)) dispatch(w,*tail);
     }
-    void begin_input(Team& team) {
-        if(!ane.depth) return;
-        producers.fetch_add(1);
-        team.begin_input(this,[](void* p,Worker& w) {
-            auto& d=*static_cast<Devices*>(p);
-            if(d.producers.fetch_sub(1)==1) d.flush(w);
-        });
-    }
     // The ragged physical end is at most 15 sites short. A row owns
     // its ballot and cannot straddle planes. Cut the address range only.
     // Input and result storage, including every rank, is unchanged.
@@ -396,7 +387,9 @@ struct Devices {
             if(a->count>=spatial) {a=plane(w,a);continue;}
             Launch* empty=nullptr;
             if(partial.compare_exchange_strong(empty,a)) {
-                if(!producers.load()) flush(w);
+                w.tail={this,[](const void* owner,Worker& q) {
+                    static_cast<const Devices*>(owner)->flush(q);
+                }};
                 return;
             }
             if(auto* b=partial.exchange(nullptr)) {
