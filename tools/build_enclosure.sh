@@ -17,16 +17,7 @@ binding=$("$py" -c 'import importlib.util as u, pathlib; print(pathlib.Path((u.f
 suffix=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("EXT_SUFFIX"))')
 link="-shared"
 if [ "$(uname)" = Darwin ]; then link="-bundle -undefined dynamic_lookup"; fi
-# giflib is only needed to ingest an original GIF as a spectral field.
-# The wire reader and synthesis ship in the normal core build.
 set --
-if [ -n "${GIF_ROOT:-}" ]; then
-    set -- -DCCCTOK_GIFLIB -I"$GIF_ROOT/include" "$GIF_ROOT/lib/libgif.a"
-elif command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libgif; then
-    set -- -DCCCTOK_GIFLIB $(pkg-config --cflags --libs libgif)
-elif [ -f /opt/homebrew/opt/giflib/include/gif_lib.h ]; then
-    set -- -DCCCTOK_GIFLIB -I/opt/homebrew/opt/giflib/include -L/opt/homebrew/opt/giflib/lib -lgif
-fi
 # Optional source of saved field actions. The dictionary and the CCC
 # decoder themselves need neither the archive nor the storage library.
 if [ -n "${ZSTD_ROOT:-}" ]; then

@@ -37,11 +37,6 @@ build() {
     else
         av=$(pkg-config --cflags --libs libavformat libavcodec libavutil)
     fi
-    if [ -n "${GIF_ROOT:-}" ]; then
-        gif="-I$GIF_ROOT/include $GIF_ROOT/lib/libgif.a"
-    else
-        gif=$(pkg-config --cflags --libs libgif)
-    fi
     if [ -n "${ZSTD_ROOT:-}" ]; then
         zstd="-I$ZSTD_ROOT/include $ZSTD_ROOT/lib/libzstd.a"
     else
@@ -49,7 +44,7 @@ build() {
     fi
     native_build media $av & media_pid=$!
     native_build replay $zstd & replay_pid=$!
-    native_build motion $av $gif $zstd & motion_pid=$!
+    native_build motion $av $zstd & motion_pid=$!
     # Patch a private source copy. A sparse Ruffle checkout works too.
     ref=${RUFFLE_SRC:?Point RUFFLE_SRC at the local Ruffle checkout}
     pin=dbc35ddbb30d7435cc85aa5f6bea50b1374b2975

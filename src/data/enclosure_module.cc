@@ -14,9 +14,7 @@
 #ifdef CCCTOK_ZSTD
 #include "cca/field_tape.h"
 #endif
-#ifdef CCCTOK_GIFLIB
 #include "cca/gif_field.h"
-#endif
 
 namespace py = pybind11;
 using Unlock = py::gil_scoped_release;
@@ -444,8 +442,7 @@ PYBIND11_MODULE(_enclosure, m) {
      py::arg("progressive_bitplanes") = false, py::arg("min_plane") = 0, py::arg("close_stream") = true);
 
   // Source adapters stop at the same CCA3 byte boundary as every other
-  // producer. Nothing in the dictionary or ID reader depends on giflib.
-#ifdef CCCTOK_GIFLIB
+  // producer. Frame descriptors own independent views of the caller bytes.
   m.def("cca_tokenize_gif_field", [](py::buffer data,bool cuts) -> py::object {
     auto b=data.request();
     auto bytes=view<uint8_t>(b);
@@ -457,7 +454,6 @@ PYBIND11_MODULE(_enclosure, m) {
     for(const auto& c:report.cuts) ends.append(py::make_tuple(c.stage,c.bytes));
     return py::make_tuple(owned_bytes(wire),ends);
   },py::arg("data"),py::arg("cuts")=false);
-#endif
 #ifdef CCCTOK_ZSTD
   using Tapes=cca::tape::Source;
   using Window=cca::tape::Window;
@@ -516,7 +512,6 @@ PYBIND11_MODULE(_enclosure, m) {
         {
           Unlock unlock;
           if (t.originals) {
-#ifdef CCCTOK_GIFLIB
             const auto path=t.root/row.path;
             source_bytes=std::filesystem::file_size(path);
             std::vector<uint8_t> data(source_bytes);
@@ -527,9 +522,6 @@ PYBIND11_MODULE(_enclosure, m) {
             wire=cca::field::tokenize_gif(data,count);
             if (fraction>=0) end=count.cuts.empty()?wire.size()-1:
                 count.cuts[row.prompt(count.cuts.size(),fraction)].bytes;
-#else
-            throw std::invalid_argument("Original GIFs need a build with giflib");
-#endif
           } else {
             wire=cca::tape::replay(t.open_tape(row),t.book).wire;
             if (fraction>=0) end=row.cuts.empty()?wire.size()-1:
