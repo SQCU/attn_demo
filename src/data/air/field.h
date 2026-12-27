@@ -849,6 +849,7 @@ template<bool Wide,bool Ranked=false> void project(Region& r) {
     auto size=emit_digits<Wide?63:28>(r,slab.addr(address),values);
     r.when(lane==0,[&]{
         words.store(cell>>3,choose(size==sizeof(tiles::RankHeader),0,address));
+        slab.as(TY_GI32).store((cell>>2)+3,choose(size==sizeof(tiles::RankHeader),0,size));
     });
 }
 // Select live changes by rank. A non-root view writes the parent's

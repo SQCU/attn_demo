@@ -111,7 +111,7 @@ struct Records {
                         const auto s=part(i);
                         const auto x=get(i,s);
                         const auto key=x.tick?position[x.tick]+1:0;
-                        reinterpret_cast<RankItem*>(ptr(a.output))[at++]={key,0,s.base,x.address};
+                        reinterpret_cast<RankItem*>(ptr(a.output))[at++]={key,x.air_bytes,s.base,x.address};
                     }
                 }
             }

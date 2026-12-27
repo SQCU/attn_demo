@@ -41,9 +41,11 @@ inline std::span<const Ranked> records(const Pages& slab,const Columns& x) {
 
 inline void inventory(const Pages& slab,mesh_tile input,mesh_tile) {
     auto& x=*tiles::row<Columns>(slab,input,0);
+    x.output=0;
 #if defined(__aarch64__)
     uint32x4_t digits=vdupq_n_u32(0),more=vdupq_n_u32(0);
     for(const auto& r:records(slab,x)) {
+        x.output+=r.air_bytes;
         const auto& p=record(slab,r);
         auto active=vcnt_u8(vreinterpret_u8_u16(vld1_u16(p.mask)));
         digits=vaddw_u16(digits,vpaddl_u8(active));
@@ -55,6 +57,7 @@ inline void inventory(const Pages& slab,mesh_tile input,mesh_tile) {
     vst1q_u32(x.digits,digits);vst1q_u32(x.more,more);
 #else
     for(const auto& r:records(slab,x)) {
+        x.output+=r.air_bytes;
         auto& p=record(slab,r);
         for(U32 c=0;c<4;++c) {
             x.digits[c]+=std::popcount(p.mask[c]);x.more[c]+=p.more[c];

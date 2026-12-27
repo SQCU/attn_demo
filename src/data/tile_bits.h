@@ -136,7 +136,10 @@ template<class T> inline T insert_carry(T mode,T tick,T next) {
     return ((mode==2)|(mode==3))&(tick+1<next);
 }
 struct ClaimRows {Slot64 points,lines,time,claims,index,words,maps;};
-struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
+// Payload bytes produced by direct AIR or its tensor epilogue travel
+// with the result to its existing channel reduction. They are never
+// part of the order key, the sparse mask, or the canonical stream.
+struct RankItem {Slot32 tick,air_bytes;Slot64 base,word;};
 struct RankSegment {Slot64 offset,base,end;};
 struct DirectoryMap {Slot64 source,output,parts,words,stride;};
 // A presence ballot selects occupied results, then the beginnings
@@ -315,7 +318,7 @@ struct ClockRow {
     Slot64 sources,direct,targets,changes,products,operations,quads;
     Slot64 measures,results,storage,capacity,column;
 };
-struct ResultCell {Slot64 address;Slot32 tick,reserved;};
+struct ResultCell {Slot64 address;Slot32 tick,air_bytes;};
 // A source holds the byte address in the high bits and occupied columns
 // in the low 16. Each set start stores one quad, including for long runs.
 struct UndoRow {

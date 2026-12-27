@@ -34,9 +34,13 @@ template<bool Place,int Phase=0> void channels(Region& r) {
             base=origins[c+4]+u.load(at(c+4)).u64();
         }
     }
-    auto result=r.loop(std::array{r.u64(0),zero,zero,zero,zero,zero,zero,zero,zero},
+    auto result=r.loop(std::array{r.u64(0),zero,zero,zero,zero,zero,zero,zero,zero,r.u64(0)},
         [&](auto x){return x[0]<count;},[&](auto x) {
             V j=x[0]+lane.u64();
+            if constexpr(!Place && Phase!=1) {
+                V width=r.where(j<count,zero,[&]{return (slab.load(items+3*j)>>32).u32();});
+                x[9]=x[9]+intrinsic("air.simd_sum.u.i32",TY_I32,width).u64();
+            }
             V index;
             if constexpr(Phase!=0) index=column+12*(j>>4)+(j&15)*pitch;
             std::array head{r.u64(0),r.u64(0),r.u64(0)};
@@ -91,6 +95,7 @@ template<bool Place,int Phase=0> void channels(Region& r) {
         });
     if constexpr(!Place && Phase!=1) r.when(lane==0,[&]{
         for(unsigned c=0;c<8;++c) u.store(at(c),result[1+c]);
+        slab.store(row+2,result[9]);
     });
 }
 } // namespace cca::air

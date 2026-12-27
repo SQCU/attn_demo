@@ -54,7 +54,13 @@ struct Graph {
                 const auto& line=space->lines[y];
                 for(U32 x=0;x<line.n;++x) result+=line.slots[x].tally;
             }
-        for(U32 d=0;d<=g.depth;++d) result.packets+=plan.groups[d].occupied;
+        // Each measurement writes an eight-byte rank pointer and its
+        // four-byte length receipt, including empty results.
+        result.device.q32_outputs=(sizeof(U64)+sizeof(U32))*result.device.q32_rows;
+        for(U32 d=0;d<=g.depth;++d) {
+            result.packets+=plan.groups[d].occupied;
+            result.device.q32_outputs+=plan.groups[d].air_payload;
+        }
         return result;
     }
     // The independent projection report consumes changes in tick,

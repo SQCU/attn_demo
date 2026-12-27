@@ -105,10 +105,10 @@ template<bool Place,int Phase> void records(Region& r) {
         r.when(heads,[&]{slab.store(dst+index,j);});
         r.when(heads==0,[&]{
             auto [record,part]=segment();
-            V tick=slab.load(record+1).u32();
+            V receipt=slab.load(record+1),tick=receipt.u32();
             V key=r.where(tick!=0,r.u32(0),[&]{return u.load(positions+tick.u64())+1;});
             V target=dst+3*index;
-            slab.store(target,key.u64());
+            slab.store(target,key.u64()|(receipt&0xffffffff00000000ULL));
             slab.store(target+1,slab.load(part+1));
             slab.store(target+2,slab.load(record));
         });

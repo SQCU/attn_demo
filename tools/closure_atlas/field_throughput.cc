@@ -201,16 +201,7 @@ void observe(Cost& c,const Vocab& v,tiles::Team& workers,Active& active,bool ver
     c.products=metrics.products;
     c.packets=metrics.packets;
     const auto& p=graph.publication;
-    U temporal=0;
-    for(U i=0;i<p.n;++i) {
-        c.terms+=p.layer[i].values;
-        if(i&1) temporal+=p.layer[i].values+p.layer[i].carry;
-    }
-    if(c.device.q32_rows) {
-        // One extra address read and one null store on empty output.
-        const auto live=c.packets-c.device.identity_rows;
-        c.device.q32_outputs=sizeof(pipe::RankWord)*live+temporal+16*(c.device.q32_rows-live);
-    }
+    for(U i=0;i<p.n;++i) c.terms+=p.layer[i].values;
     c.wire=p.wire_bytes;c.ids=p.id_count;
     p.visit([&](U,const pipe::Role& r){
         if(auto* t=r.words.grid) {

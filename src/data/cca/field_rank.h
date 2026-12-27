@@ -37,7 +37,7 @@ struct Scheme {
     const Geometry* geometry;
     Publication* pub;
     U32 depth;
-    U64 active_channels,through,occupied;
+    U64 active_channels,through,occupied,air_payload;
     RankRow** grid;
     Size rows;
     Neighbours<Tracks> neighbours;
@@ -223,7 +223,7 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
     const auto& slab=w.team->pages();
     const auto& g=*owner->geometry;
     const auto d=owner->depth;
-    Size total=0,n=0,parts=0;
+    Size total=0,n=0,parts=0,air_bytes=0;
     for(Size i=0;i<result.size;++i) {
         auto& p=columns[i];
         const auto k=result.first[i].key;
@@ -235,10 +235,12 @@ inline void Neighbourhood::combine(Worker& w,mesh_tile x,Size live) {
             if(p.digits[c]) n+=h;
             parts+=p.more[c]!=0;
         }
+        air_bytes+=p.output;
         p.output=byte_offset(slab,ranks.array<U8>(bytes));
         total+=bytes;
     }
     staging.enter(w.output);
+    if(air_bytes) std::atomic_ref<U64>(owner->air_payload).fetch_add(air_bytes,std::memory_order_relaxed);
     levels=staging.array<MaskColumn>(n);
     extra.rows=staging.array<OctetRow>(parts);
     MaskProjection masks{levels};
