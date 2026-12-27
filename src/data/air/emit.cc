@@ -15,6 +15,7 @@
 #include "rank.h"
 #include "record.h"
 #include "stable.h"
+#include "wire.h"
 
 int main() {
     using namespace cca::air;

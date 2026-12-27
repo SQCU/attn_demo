@@ -61,7 +61,8 @@ struct Tree {
     template<int Phase> static void sites(Region& r) {
         r.array<Phase>({TY_GI64,TY_GI64,TY_GI64,TY_GI16,TY_GI64,TY_GI64},5);
         V row=(r.gid().u64()+r.arg(0).load(4))>>5,lane=r.lane().u64()*2;
-        V bases=r.arg(1).load(row),mask=r.arg(2).load(row);
+        V bases=r.where(r.arg(0).load(1)==0,row*64,[&]{return r.arg(1).load(row);});
+        V mask=r.arg(2).load(row);
         V first=Rank32<Phase>(r).pair_begin(mask);
         if constexpr(Phase==1) return;
         V begin=r.arg(3).load(row).u64()+r.arg(4).load(row>>5)+first;

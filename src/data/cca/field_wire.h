@@ -1,7 +1,7 @@
 // The shared source profile for appearance and motion. The caller supplies
 // an event clock and sparse changes, independently of their transport.
 #pragma once
-#include "field_chirplet.h"
+#include "field_read.h"
 
 namespace cca::field {
 using Buffer=std::vector<U8>;
@@ -27,21 +27,6 @@ struct Count {
     std::vector<StageCut> cuts;
 };
 
-template<class Emit>
-inline void octets(const Forest& f,const Span& span,Emit emit) {
-    const auto& e=f.enclosures.at(span.owner);
-    if (e.val_spec!=make_val_spec(8,false) || !(e.mark&BIT_VALUES) && span.data_hi!=span.data_lo)
-        throw invalid_argument("incompatible field value");
-    U pos=span.wire_hi;
-    if (!f.support_words(span,[&](U base,U mask) {
-        const auto count=U(std::popcount(mask));
-        if(count>f.wire.size()-pos) return false;
-        if(mask) emit(base,mask,Bytes(f.wire).subspan(pos,count));
-        pos+=count;
-        return true;
-    }) || pos-span.wire_hi!=span.data_hi-span.data_lo)
-        throw invalid_argument("inconsistent field support");
-}
 inline Buffer byte_field(const Forest& f,const Span& s) {
     Buffer b(f.enclosures.at(s.owner).extent,0);
     if(!f.read_byte_sections({&s,1},b)) throw invalid_argument("inconsistent field support");
@@ -73,44 +58,56 @@ struct Field {
 // Sparse readback is distinct from rendering. A finite prefix commits
 // complete layers only. Nothing after the admitted cut is needed.
 inline Planes measurements(Field& field,const Forest& f,U through=UINT64_MAX,bool key_only=false) {
-    std::vector<const Span*> spans(f.enclosures.size());
-    for(const auto& s:f.spans) if(s.kind==SPAN_SUPPORT) spans.at(s.owner)=&s;
+    auto& team=tiles::Team::local();
+    tiles::Team::Scratch scope(team);
+    auto& w=team.resume();
+    auto** spans=program::zeros<const Span*>(w.output,f.enclosures.size());
+    for(const auto& s:f.spans) if(s.kind==SPAN_SUPPORT) spans[s.owner]=&s;
     auto& geom=field.layout.geometry;
     Planes coded(field.layout.g);
-    for (size_t i=1;i<spans.size();++i) {
+    auto** layers=w.output.array<program::ReadLayer*>(f.enclosures.size());
+    auto* extra=w.output.array<Span>(f.enclosures.size());
+    size_t n=0,count=0,bytes=0;
+    for(size_t i=1;i<f.enclosures.size();++i) {
         const auto& e=f.enclosures[i];
-        if (!e.complete || !e.intact || e.parent!=0) continue;
+        if(!e.complete || !e.intact || e.parent!=0) continue;
         Bytes role=Bytes(f.wire).subspan(e.meta_lo,e.meta_hi-e.meta_lo);
         const U id=read_int(role);
-        if (id/2>through || (key_only && id%2)) continue;
-        if (!role.empty() || !spans[i] || id>=geom.layers || e.extent!=geom.domain[id].extent)
+        if(id/2>through || (key_only && id%2)) continue;
+        if(!role.empty() || !spans[i] || id>=geom.layers || e.extent!=geom.domain[id].extent)
             throw invalid_argument("field domain mismatch");
-        Buffer extra;
-        if (i+1<spans.size() && f.enclosures[i+1].parent==i && spans[i+1])
-            extra=byte_field(f,*spans[i+1]);
-        Bytes rest=extra;
-        const auto& support=*spans[i];
-        (id&1?field.motion:field.image)+=support.data_hi-support.data_lo;
-        auto* run=geom.domain[id].head;
-        octets(f,support,[&](U base,U mask,Bytes digits) {
-            while(mask) {
-                const auto lo=std::countr_zero(mask);
-                const U site=base+lo;
-                while(run && run->limit<=site) run=run->next;
-                if(!run) throw invalid_argument("support outside field");
-                const U delta=site-run->base,width=geom.axis[run->d].width;
-                const U lane=delta/width,rank=delta%width;
-                const auto t=geom.tick(*run,U32(lane/4),U32(id));
-                const U active=(mask>>lo)&tiles::Register::below(unsigned(std::min<U>(64,width-rank)));
-                const auto n=std::popcount(active);
-                coded.put(4*run->d+lane%4,t,rank,active,digits.first(n),rest);
-                digits=digits.subspan(n);
-                mask&=~(active<<lo);
-            }
-        });
-        if (!rest.empty()) throw invalid_argument("unclaimed excess");
+        const auto& s=*spans[i];
+        const auto events=s.data_hi-s.data_lo;
+        if(e.val_spec!=make_val_spec(8,false) || (events && !(e.mark&BIT_VALUES)) ||
+           events>f.wire.size()-s.wire_hi)
+            throw invalid_argument("incompatible field value");
+        const bool aux=i+1<f.enclosures.size() && f.enclosures[i+1].parent==i && spans[i+1];
+        size_t extent=aux?f.enclosures[i+1].extent:0;
+        if(!events) {
+            if(extent) throw invalid_argument("unclaimed excess");
+            continue;
+        }
+        auto* graph=layers[n++]=w.output.make<program::ReadLayer>();
+        graph->geom=&geom;graph->support=&s;graph->id=U32(id);
+        graph->height=pyramid_height(e.extent);graph->wire=f.wire;
+        graph->target.bind(coded.storage.pages());
+        if(extent) {extra[count++]=*spans[i+1];bytes+=extent;}
+        (id&1?field.motion:field.image)+=events;
     }
-    coded.finish();
+    auto* data=w.output.array<U8>(bytes);
+    if(count && !f.read_byte_sections({extra,count},{data,bytes}))
+        throw invalid_argument("inconsistent carry support");
+    size_t at=0;
+    for(size_t i=0;i<n;++i) {
+        auto* g=layers[i];
+        if(at<count && extra[at].owner==g->support->owner+1) {
+            auto length=f.enclosures[extra[at++].owner].extent;
+            g->carry={data,length};data+=length;
+        }
+        w.submit(w.near(i),[g](tiles::Worker& lane){g->begin(lane);});
+    }
+    team.finish();
+    for(size_t i=0;i<n;++i) layers[i]->append(coded);
     return coded;
 }
 inline Field detokenize(const Forest& f,U through=UINT64_MAX,bool key_only=false) {

@@ -196,29 +196,6 @@ static inline void store_le64(U8* p, U64 v) noexcept { std::memcpy(p, &v, 8); }
 // 2. SIMD Bit-Vector & Bit-Packing Kernels (Branchless Hot Loops)
 // ---------------------------------------------------------------------------
 
-static inline U64 popcnt_sum_words(const U8* p, U64 n_words) noexcept {
-  U64 sum = 0;
-  U64 i = 0;
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-  uint64x2_t acc = vdupq_n_u64(0);
-  for (; i + 8 <= n_words; i += 8) {
-    uint8x16_t b0 = vcntq_u8(vld1q_u8(p + i * 8));
-    uint8x16_t b1 = vcntq_u8(vld1q_u8(p + i * 8 + 16));
-    uint8x16_t b2 = vcntq_u8(vld1q_u8(p + i * 8 + 32));
-    uint8x16_t b3 = vcntq_u8(vld1q_u8(p + i * 8 + 48));
-    uint8x16_t s01 = vaddq_u8(b0, b1);
-    uint8x16_t s23 = vaddq_u8(b2, b3);
-    uint16x8_t s16 = vaddl_u8(vget_low_u8(s01), vget_high_u8(s01));
-    s16 = vaddw_u8(s16, vget_low_u8(s23));
-    s16 = vaddw_u8(s16, vget_high_u8(s23));
-    acc = vpadalq_u32(acc, vpaddlq_u16(s16));
-  }
-  sum = vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1);
-#endif
-  for (; i < n_words; ++i) sum += U64(std::popcount(load_le64(p + i * 8)));
-  return sum;
-}
-
 static inline U64 magnitude(I64 v) noexcept {
   return v<0?U64(0)-U64(v):U64(v);
 }
@@ -1311,50 +1288,6 @@ struct Forest {
       }
     }
     return out;
-  }
-
-  // A projected forest (Transducer(false)) retains the wire, with no
-  // 64-bit site/value pair per byte. Consume one support word at a time.
-  // The level offsets are counts of *present* parent bits. There is no
-  // allocation proportional to the declared universe or to its population.
-  template<class Emit>
-  bool support_words(const Span& s, Emit emit) const {
-    if (s.kind!=SPAN_SUPPORT || s.owner>=enclosures.size() || s.wire_hi>wire.size()) return false;
-    const auto& e=enclosures[s.owner];
-    const U32 h=pyramid_height(e.extent);
-    if (h==1) {
-      const U32 n=root_support_bytes(e.extent,e.mark);
-      if (s.wire_hi-s.wire_lo!=n) return false;
-      U64 mask=n ? 0 : 1;
-      for (U32 i=0;i<n;++i) mask|=U64(wire[s.wire_lo+i])<<(i*8);
-      return !(mask&~valid_tail_mask(e.extent,0,0)) && emit(U64(0),mask);
-    }
-    std::array<U64,kMaxLevels> p{};
-    U64 cursor=s.wire_lo,n=1;
-    for (U32 d=h;d-->0;) {
-      if (cursor>s.wire_hi || n>(s.wire_hi-cursor)/8) return false;
-      p[d]=cursor;
-      cursor+=8*n;
-      if (d) n=popcnt_sum_words(wire.data()+p[d],n);
-    }
-    if (cursor!=s.wire_hi) return false;
-    tiles::Planes<U64,kMaxLevels> live{};
-    U64 base[kMaxLevels]{};
-    U32 d=h-1;
-    live.mask[d]=load_le64(wire.data()+p[d]);
-    for(;;) {
-      if(!live.mask[d]) {
-        if(++d==h) return true;
-        continue;
-      }
-      const U32 slot=std::countr_zero(live.mask[d]);
-      live.mask[d]&=live.mask[d]-1;
-      const U64 at=base[d]+(U64(slot)<<(6*d));
-      const U64 word=load_le64(wire.data()+p[d-1]);
-      p[d-1]+=8;
-      if(d==1) {if(!emit(at,word)) return false;}
-      else {--d;base[d]=at;live.mask[d]=word;}
-    }
   }
 
   // Rank all support masks, including intermediate levels, at once.

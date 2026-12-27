@@ -105,11 +105,14 @@ struct ByteTrees {
     void run(Worker& w) {
         if(size) index(w,UINT64_MAX,false,true,[](Worker& q,const ByteTrees& op,Size){op.emit(q);});
     }
-    void expand(Worker& w,const Slot64* bases,Slot64* sites,Size total,Size shift) const {
+    // Internal edges can also name (parent mask, child bit) directly.
+    // In that case the position in the sparse mask stream is the base.
+    template<class Done>
+    void expand(Worker& w,const Slot64* bases,Slot64* sites,Size total,Size shift,Done done) const {
         Vectors v{};
-        v.args.shape[0]=shift;
+        v.args.shape[0]=shift;v.args.shape[1]=bases==nullptr;
         v.threads=words*32;
-        v.set(w,0,bases,words,TILE_I64,true);
+        if(bases) v.set(w,0,bases,words,TILE_I64,true);
         v.input(w,1,wire.data(),wire.size());
         v.set(w,2,local,words,TILE_I16,true);
         v.set(w,3,block,ceil_div(words,32),TILE_I64,true);
@@ -120,9 +123,9 @@ struct ByteTrees {
                 const auto start=op.rank(i);
                 auto bits=op.raw(i);
                 Register{{bits}}.each([&](unsigned,unsigned k,unsigned n) {
-                    sites[start+n]=bases[i]+(Slot64(k)<<shift);
+                    sites[start+n]=(bases?bases[i]:i*64)+(Slot64(k)<<shift);
                 });
-              },[](Worker&){});
+              },done);
     }
     static Size survey(Bytes words,Slot64 tail,bool nonempty,Size shift,
                        const Slot64* bases,std::vector<Slot64>& dst) {
@@ -138,7 +141,7 @@ struct ByteTrees {
                 if(bases && n && !(n>>63)) {
                     const auto before=dst.size();
                     dst.resize(before+n);
-                    op.expand(r,bases,dst.data()+before,n,shift);
+                    op.expand(r,bases,dst.data()+before,n,shift,[](Worker&){});
                 }
             });
         team.finish();

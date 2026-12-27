@@ -211,6 +211,19 @@ struct WordRank {
     Slot64 selection,choice;
     Slot32 count,base,overhang,resolved;
 };
+// A wire leaf and the occupied words recovered from it. The first
+// active site in the intersection owns a word, even across a mask seam.
+struct WireLeaf {Slot64 base,mask,rank,heads,escapes;};
+struct WireSection {Slot64 begin,width;Slot32 group,first;};
+struct WireWord {Slot64 key,base,mask,rank;};
+struct WireTrack {Slot64 first,last,index,carry;};
+struct WireTarget {Slot64 entries,escapes,marks,stops,runs,tracks;};
+constexpr unsigned word_header_bytes=32;
+template<class T> inline T wire_address(T j,T rank,T carry) {
+    // Align independently. The subtraction of two rounded positions
+    // can consume at most seven bytes of their distance.
+    return ((word_header_bytes+7)*j+rank+carry)&~Slot64(7);
+}
 struct SpanView {Slot64 displacement,end;};
 // Shape and strides of a physical view follow Mesh section 2.
 // All offsets are byte offsets relative to the named storage, even when
