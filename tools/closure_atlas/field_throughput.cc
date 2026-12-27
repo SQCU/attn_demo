@@ -347,7 +347,7 @@ int main(int argc,char** argv) {
       "\tworkspace\tpackets\tread_ms\tencode_ms\tcycles\tinstructions"
       "\tcpu_colour\tane_colour\tane_calls\tane_capacity\tane_ns\tcpu_terms\tcpu_i128_lanes"
       "\tgpu_terms\tgpu_i64_lanes\tgpu_calls\tgpu_ns\tretired_bytes\treused_bytes"
-      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tane_submit_ns\tq32_rectangular_slots\n"
+      "\tids_read\tbytes_read\tscopes_read\tunequal_scopes\tunequal_targets\tunequal_masks\trank_errors\texpanded_bytes\texpansion_errors\troles_with_changed_bytes\troles_with_changed_ids\tair_map_bytes\tair_selected_ids\tmap_ns\tselect_ns\tpacked_words\tair_colour\tane_submit_ns\tq32_rectangular_slots\tlift_evaluations\n"
       <<std::fixed<<std::setprecision(6);
     run.run(std::stoull(argv[4]));
 #ifdef __APPLE__

@@ -78,6 +78,12 @@ struct Product {
             if(row->order!=absent) row->order=0;
             return;
         }
+        if(cols==2) {
+            const auto a=row[0].order,b=row[1].order;
+            if(a!=absent) row[0].order=U16(b<a);
+            if(b!=absent) row[1].order=U16(a<b);
+            return;
+        }
         U16 rank[kMaxPieceLen];
         for(U32 b=0;b<cols;++b) {
             if(row[b].order==absent) {rank[b]=absent;continue;}
@@ -108,6 +114,18 @@ inline Product join(Arena& a,Product left,Product right,Traffic* t,Path* result=
     if(t) {++t->joins;t->triples+=U64(left.rows)*left.cols*right.cols;}
     if(!left.entries && !right.entries)
         return Product::forced(combine(left.only,right.only));
+    if constexpr(Local) {
+        // Below a register split each child has a single consumer.
+        // A closed factor adds a common score and a disjoint start set.
+        // Its neighbour already has exactly the output shape.
+        if(!result && (!left.entries || !right.entries)) {
+            auto table=left.entries?left:right;
+            auto common=left.entries?right.only:left.only;
+            for(U32 k=0;k<U32(table.rows)*table.cols;++k)
+                table.entries[k].value|=common;
+            return table;
+        }
+    }
     const bool fixed=left.rows==1 && right.cols==1;
     Product z=result?Product{result,0,left.rows,right.cols,0}:
               fixed?Product::forced(0):Product::table(a,left.rows,right.cols);
@@ -313,40 +331,56 @@ struct Word {
         auto* dst=x.v.powers.data()+offset;
         auto p=Product::table(a,rows,cols);
         if(x.meter) x.meter->local_cells+=rows*cols;
-        for(U32 i=0;i<rows;++i) for(U32 j=0;j<cols;++j) {
-            Path y{0,0,absent,0};
+        const U32 known=std::min(cols,width);
+        for(U32 i=0;i<rows;++i) {
+            auto* row=p.entries+i*cols;
             if(lo+i>=hi) {
-                if(j==lo+i-hi) y={};
-            } else if(j<width) {
-                y=dst[(hi-lo-i-1)*width+j];
-                y.value<<=lo+i;
+                for(U32 j=0;j<cols;++j) row[j]={0,0,absent,0};
+                row[lo+i-hi]={};
+                continue;
             }
-            p.entries[i*cols+j]=y;
+            const auto* prefix=dst+(hi-lo-i-1)*width;
+            for(U32 j=0;j<known;++j) {
+                auto y=prefix[j];y.value<<=lo+i;row[j]=y;
+            }
+            for(U32 j=known;j<cols;++j) row[j]={0,0,absent,0};
         }
         return p;
     }
-    // A subinterval with a single possible compound start can be
-    // evaluated for all entrances by masking its covered literals.
+    // One compound start s. At fixed exit zero the longest word ending
+    // inside the interval dominates all shorter ones by token count.
+    // Each positive exit fixes the word length, hence also its ID.
+    // All entrances through s have the same alternatives and order.
     template<bool R> Product unit(Arena& a,const Match<R>& x,Size base,U32 lo,U32 hi,
                                    U32 rows,U32 cols,U64 hits) const {
         auto p=Product::table(a,rows,cols);
         if(x.meter) x.meter->local_cells+=rows*cols;
-        for(U32 i=0;i<rows*cols;++i) p.entries[i]={0,0,absent,0};
-        for(U32 i=0;i<rows;++i) {
-            auto first=lo+i;
-            const U32 j=first>hi?first-hi:0;
-            p.entries[i*cols+j]={0,bits(first,hi),kMaxPieceLen-1,0};
-        }
+        auto* dest=p.entries;
+        U32 shared=0;
         if(hits) {
-            const auto s=U32(std::countr_zero(hits));
+            const U32 s=std::countr_zero(hits);
+            shared=std::min(rows,s-lo+1);
+            dest[0]={0,bits(lo,hi),kMaxPieceLen-1,0};
+            for(U32 j=1;j<cols;++j) dest[j]={0,0,absent,0};
             x.edges(base+s,x.root(base+s),[&](U16 id,U32 n) {
                 const U32 j=s+n>hi?s+n-hi:0;
-                for(U32 i=0;i<rows && lo+i<=s;++i) {
-                    auto candidates=bits(lo+i,hi)&~bits(s+1,s+n);
-                    offer<true>(p.entries[i*cols+j],{R?0:x.v.credit[id],candidates,x.order(id,n),0});
-                }
+                dest[j]={R?0:x.v.credit[id],bits(lo,hi)&~bits(s+1,s+n),x.order(id,n),0};
             });
-            for(U32 i=0;i<rows;++i) p.ordinal(i);
+            p.ordinal(0);
+            for(U32 i=1;i<shared;++i) {
+                const U64 prefix=bits(lo,lo+i);
+                for(U32 j=0;j<cols;++j) {
+                    auto e=dest[j];
+                    e.value&=~prefix;
+                    dest[i*cols+j]=e;
+                }
+            }
+        }
+        for(U32 i=shared;i<rows;++i) {
+            const auto first=lo+i;
+            auto* row=dest+i*cols;
+            if(cols>1) for(U32 j=0;j<cols;++j) row[j]={0,0,absent,0};
+            row[first>hi?first-hi:0]={0,bits(first,hi),0,0};
         }
         return p;
     }
