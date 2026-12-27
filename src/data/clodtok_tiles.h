@@ -316,7 +316,14 @@ struct Word {
         U64 direct=0;
         auto hit=[&](U32 i,U16 root) {
             U32 longest=0;
-            x.edges(base+i,root,[&](U16,U32 m){longest=m;});
+            if(root>x.v.extended) {direct|=U64(1)<<i;return;}
+            if(base+i+2<x.x.size) {
+                const auto result=x.v.third(root,x.read(base+i+2));
+                if(!result) return;
+                if(result==1) {direct|=U64(1)<<i;return;}
+                if(result==2) longest=3;
+            }
+            if(!longest) x.edges(base+i,root,[&](U16,U32 m){longest=m;});
             if(!longest) return;
             starts|=U64(1)<<i;
             for(U32 v=longest-2;v;v&=v-1) extents[std::countr_zero(v)]|=U64(1)<<i;
@@ -463,6 +470,28 @@ struct Word {
             overlap&=~below(r);
             const auto n=length(l);
             if(n==r-l) continue;
+            if(r-l==3) {
+                // A competing start inside a three-byte component
+                // leaves exactly two possible covers. Both cost two.
+                bool left=true;
+                if constexpr(!R) {
+                    const auto a=x.exact(base+l,2),b=x.exact(base+l+1,2);
+                    left=x.v.credit[a]>x.v.credit[b] ||
+                         (x.v.credit[a]==x.v.credit[b] && (x.v.method<3 || !x.v.numeric[a]));
+                }
+                selected|=U64(1)<<(l+1+left);
+                continue;
+            }
+            if(n==2 && !((r-l)&1)) {
+                // No word longer than two and an even number of bytes
+                // implies a unique optimum, pairs on alternating starts.
+                U64 longer=0;
+                for(auto e:extents) longer|=e;
+                if(!(longer&bits(l,r))) {
+                    selected|=(0x5555555555555555ULL<<(l&1))&bits(l,r);
+                    continue;
+                }
+            }
             if(!(changes&bits(l,r-1))) {
                 const auto run=x.v.repeated[x.read(base+l)];
                 selected|=x.v.powers[run.offset+(r-l-1)*run.width].value<<l;

@@ -33,6 +33,13 @@ struct Vocab {
   // for observed extensions. Zero is never a compound dictionary ID.
   using Edge=tiles::Arc;
   U16 extended=0;
+  // Third-byte projection of the trie. A row spans all 256 octets in
+  // eight words. 0 = no match, 1 = two bytes, 2 = three, 3 = continue.
+  struct Branches {U64 word[8];};
+  std::vector<Branches> thirds;
+  U32 third(U32 j,U8 c) const {
+    return U32((thirds[j-1].word[c>>5]>>(2*(c&31)))&3);
+  }
   std::vector<U16> pairs;
   std::vector<Edge> arcs;
   std::vector<tiles::Successors> children;
@@ -165,6 +172,23 @@ struct Vocab {
         }
       }
       arcs[j]=out;
+    }
+    thirds.resize(extended);
+    for(U32 j=1;j<=extended;++j) {
+      auto& row=thirds[j-1];
+      std::fill_n(row.word,8,arcs[j].id?0x5555555555555555ULL:0ULL);
+      // Only an actual deeper path changes the prefix outcome.
+      const auto a=arcs[j];
+      auto p=a.child;
+      for(U32 groups=a.groups;groups;groups&=groups-1) {
+        auto& bits=row.word[std::countr_zero(groups)];
+        auto e=children[p++];
+        for(auto m=e.bits;m;m&=m-1) {
+          auto shift=2*std::countr_zero(m);
+          auto code=arcs[e.first++].child?U64(3):U64(2);
+          bits=(bits&~(U64(3)<<shift))|(code<<shift);
+        }
+      }
     }
     const auto replicas=tiles::hardware().groups(tiles::hardware().workers)-1;
     cache_pairs.resize(replicas*pairs.size());
