@@ -326,10 +326,43 @@ enum SpanKind : U8 {
 // needs only the label at its first consumed byte. There is no trace
 // entry for each value, bit or ID.
 struct ScopeTrace {
-  struct Point {U64 offset;U16 scope;};
+  struct Point {U64 offset;U16 scope;U16 pad[3]{};};
   std::vector<Point> changes;
   void record(U64 pos,U16 value) {
     if(changes.empty() || changes.back().scope!=value) changes.push_back({pos,value});
+  }
+  void expand(std::span<U16> out) const {
+    if(out.empty()) return;
+    using namespace tiles;
+    auto& team=Team::local();
+    Team::Scratch keep(team);
+    auto& w=team.resume();
+    const Size grain=hardware().l1/(4*sizeof(U16));
+    constexpr Size segment=Size(1)<<30;
+    for(Size base=0;base<out.size();base+=segment) {
+      auto part=out.subspan(base,std::min(segment,out.size()-base));
+      Vectors v{};
+      v.set(w,0,changes.data(),changes.size(),TILE_I64,true);
+      v.set(w,1,part.data(),part.size(),TILE_I16,false);
+      v.args.shape[0]=changes.size();v.args.shape[1]=base;
+      v.threads=part.size();
+      v.map(w,{Kernel::ScopeRuns,part.size(),part.size_bytes()+sizeof(Point)*changes.size(),
+                part.size()*std::bit_width(changes.size())},
+            {ceil_div(part.size(),grain),0,0,1,grain*2},
+            [this,part,base,grain](Worker&,Size j) {
+              const auto end=base+std::min(part.size(),(j+1)*grain);
+              auto i=base+j*grain;
+              auto next=std::upper_bound(changes.begin(),changes.end(),i,
+                  [](U64 at,const Point& x){return at<x.offset;});
+              while(i<end) {
+                auto stop=next==changes.end()?end:std::min<U64>(end,next->offset);
+                std::fill_n(part.data()+(i-base),stop-i,(next-1)->scope);
+                if(stop==end) break;
+                i=stop;++next;
+              }
+            },[](Worker&){});
+    }
+    team.finish();
   }
   U16 at(U64 offset) const {
     auto next=std::upper_bound(changes.begin(),changes.end(),offset,

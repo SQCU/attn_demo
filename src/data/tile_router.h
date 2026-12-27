@@ -19,8 +19,6 @@ struct Demand {
 struct Router {
     using Tick=uint64_t;
     static constexpr unsigned count=unsigned(Engine::Count),kinds=unsigned(Kernel::Count);
-    static constexpr const char* tag[kinds]={"match","select","measure","expand",
-        "project","lift","index_runs","incidence","timeline","support","wide","transfer","targets","scope_index","engram","inventory","scatter","compose","recover","presence","pack","unpack","periodic","basis"};
     static constexpr const char* runner[count]={"simd","air","ane"};
     static constexpr auto relaxed=std::memory_order_relaxed;
     static Tick now() {
@@ -29,6 +27,8 @@ struct Router {
     }
     struct alignas(128) Service {
         std::atomic<Tick> lanes{},calls{},elapsed{},active{},rate[16]{};
+        std::atomic<Tick> pending{};
+        Size capacity=0;
         std::atomic<unsigned> admitted{};
         std::atomic<Tick> probes{};
         static unsigned bin(Tick n) {return (std::bit_width(n|1)-1)/4;}
@@ -43,14 +43,21 @@ struct Router {
         Service service[kinds];
     } state[count];
     Router() {configure(0,0);}
-    void configure(Size queues,Size surfaces) {
+    void configure(Size queues,Size surfaces,Size prefixes=0) {
         auto init=[&](Engine e,Size slots,Tick issue,Tick bytes,Tick ops) {
             auto& p=state[unsigned(e)];
             p.slots=slots;p.issue=issue;p.bandwidth=bytes;p.compute=ops;
         };
         init(Engine::Vector,hardware().workers,0,12,8);
         init(Engine::Air,queues,15000,506,969);
-        init(Engine::Ane,surfaces,50800,146,15810);
+        init(Engine::Ane,surfaces+prefixes,50800,146,15810);
+        // The programs issue to one tensor unit. Their physical surface
+        // sets are disjoint, so a busy prefix surface cannot hold a lift.
+        for(unsigned k=0;k<kinds;++k) {
+            const auto contract=signatures[k].contract;
+            state[unsigned(Engine::Ane)].service[k].capacity=
+                contract==Contract::Haar?surfaces:contract==Contract::Prefix?prefixes:0;
+        }
     }
 
     // Tensor routes include the rank gather and exact integer epilogue.
@@ -61,7 +68,7 @@ struct Router {
         if(e==Engine::Vector) return true;
         if(!op.shared) return false;
         return e==Engine::Air || (op.plane && op.lanes<=op.plane &&
-            (op.kind==Kernel::Lift || op.kind==Kernel::Measure));
+            signature(op.kind).contract!=Contract::None);
     }
     // Only hardware start/end or a dispatch owner's active computation
     // supplies a service sample. Elapsed time includes ready list delay
@@ -98,6 +105,7 @@ struct Router {
             const Tick ns=now()-issued;
             p.queued.fetch_sub(charge,relaxed);
             p.active.fetch_sub(1,relaxed);
+            if(engine==Engine::Ane) s.pending.fetch_sub(1,relaxed);
             s.calls.fetch_add(1,relaxed);
             s.lanes.fetch_add(lanes,relaxed);
             s.elapsed.fetch_add(ns,relaxed);
@@ -111,42 +119,54 @@ struct Router {
     // if the remaining space is smaller than one indivisible row.
     Route route(Demand op) {
         Route best{};
-        Tick finish=~Tick(0);
-        unsigned priority=0;
-        const unsigned bin=1u<<Service::bin(op.lanes);
-        for(unsigned i=0;i<count;++i) {
-            auto& p=state[i];
-            const auto e=Engine(i);
-            if(!p.slots || !implements(e,op)) continue;
-            const Tick parallel=e==Engine::Vector?std::clamp<Tick>(op.parallelism,1,p.slots):1;
-            const bool plane=e==Engine::Ane && op.plane;
-            const bool whole=plane && op.lanes+op.alignment>op.plane;
-            const Tick columns=op.kind==Kernel::Measure?op.plane/256:2*op.plane;
-            const Tick rate=p.service[unsigned(op.kind)].estimate(op.lanes).load(relaxed);
-            const Tick bytes=plane?64*columns:op.bytes;
-            const Tick ops=plane?512*columns:op.ops;
-            const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
-            const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
-            const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
-            const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
-            const Tick ns=debt+overhead+ceil_div(cost,parallel);
-            const bool available=p.active.load(relaxed)<p.slots;
-            // A fresh size class takes one service observation on a free
-            // eligible resource, using the original job exactly once.
-            // A tensor sample needs the real contracted plane shape.
-            auto& record=p.service[unsigned(op.kind)];
-            const bool sample=available && !rate && (!plane || whole || (op.kind==Kernel::Measure && op.lanes*2>=op.plane)) &&
-                              !(record.admitted.load(relaxed)&bin);
-            const unsigned rank=sample?2:whole && available && op.kind==Kernel::Lift?1:0;
-            if(rank==priority?ns>=finish:rank<priority) continue;
-            priority=rank;
-            finish=ns;
-            best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel};
+        unsigned priority;
+        // At most one lost first-sample race per eligible runner. Each
+        // loss removes that runner's sample bid on the next selection.
+        for(;;) {
+            Tick finish=~Tick(0);
+            priority=0;
+            const unsigned bin=1u<<Service::bin(op.lanes);
+            for(unsigned i=0;i<count;++i) {
+                auto& p=state[i];
+                const auto e=Engine(i);
+                if(!p.slots || !implements(e,op)) continue;
+                const Tick parallel=e==Engine::Vector?std::clamp<Tick>(op.parallelism,1,p.slots):1;
+                const bool plane=e==Engine::Ane && op.plane;
+                const bool whole=plane && op.lanes+op.alignment>op.plane;
+                auto& record=p.service[unsigned(op.kind)];
+                if(plane && !record.capacity) continue;
+                const bool prefix=signature(op.kind).contract==Contract::Prefix;
+                const Tick columns=prefix?op.plane/256:2*op.plane;
+                const Tick rate=record.estimate(op.lanes).load(relaxed);
+                const Tick bytes=plane?64*columns:op.bytes;
+                const Tick ops=plane?512*columns:op.ops;
+                const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
+                const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
+                const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
+                const Tick overhead=std::max(p.issue,p.delivery.load(relaxed)/p.slots);
+                const Tick ns=debt+overhead+ceil_div(cost,parallel);
+                const bool available=plane ? record.pending.load(relaxed)<record.capacity :
+                                              p.active.load(relaxed)<p.slots;
+                // A fresh size class takes one service observation on a free
+                // eligible resource, using the original job exactly once.
+                // A tensor sample needs the real contracted plane shape.
+                const bool sample=available && !rate && (!plane || whole || (prefix && op.lanes*2>=op.plane)) &&
+                                  !(record.admitted.load(relaxed)&bin);
+                const unsigned rank=sample?2:whole && available && !prefix?1:0;
+                if(rank==priority?ns>=finish:rank<priority) continue;
+                priority=rank;
+                finish=ns;
+                best={this,e,op.kind,op.lanes,cost+overhead,0,debt,parallel};
+            }
+            if(priority!=2) break;
+            auto& record=state[unsigned(best.engine)].service[unsigned(op.kind)];
+            if(record.admitted.fetch_or(bin,relaxed)&bin) continue;
+            record.probes.fetch_add(1,relaxed);
+            break;
         }
         auto& p=state[unsigned(best.engine)];
-        auto& record=p.service[unsigned(op.kind)];
-        if(priority==2 && !(record.admitted.fetch_or(bin,relaxed)&bin))
-            record.probes.fetch_add(1,relaxed);
+        if(best.engine==Engine::Ane)
+            p.service[unsigned(op.kind)].pending.fetch_add(1,relaxed);
         p.queued.fetch_add(best.charge,relaxed);
         auto live=p.active.fetch_add(1,relaxed)+1;
         auto peak=p.high.load(relaxed);
@@ -173,7 +193,7 @@ struct Router {
             if(!calls) continue;
             auto emit=[&](const char* name,Tick n) {
                 char key[80];
-                std::snprintf(key,sizeof(key),"route_%s_%s_%s",tag[k],runner[i],name);
+                std::snprintf(key,sizeof(key),"route_%s_%s_%s",signatures[k].tag,runner[i],name);
                 field(key,n);
             };
             emit("calls",calls);

@@ -5,6 +5,18 @@
 namespace cca::air {
 // Five binary unions per dispatch. The leaf level reads the compact
 // tags, all later levels operate on one word per complete predecessor set.
+// A change at action i controls [i,next). Search the compressed
+// predecessor relation directly, even if the destination aliases IDs.
+inline void scope_runs(Region& r) {
+    r.init({TY_GI64,TY_GI64,TY_GI16},2);
+    V i=r.gid().u64()+r.arg(0).load(1),changes=r.arg(1);
+    auto cut=r.loop(std::array{r.u64(0),r.arg(0).load(0)},
+        [&](auto p){return p[0]+1<p[1];},[&](auto p){
+            V mid=(p[0]+p[1])>>1,admitted=changes.load(mid*2)<=i;
+            return std::array{choose(admitted,mid,p[0]),choose(admitted,p[1],mid)};
+        });
+    r.arg(2).store(r.gid(),changes.load(cut[0]*2+1).u16());
+}
 inline void scope_presence(Region& r) {
     r.init({TY_GI64,TY_GI16,TY_GI64},2);
     V shape=r.arg(0),tags=r.arg(1),tree=r.arg(2);

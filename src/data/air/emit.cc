@@ -10,35 +10,11 @@
 int main() {
     using namespace cca::air;
     constexpr Module program[]={
-        {"field_presence",Section::presence},
-        {"field_pack",Section::pack},
-        {"field_unpack",Section::unpack},
-        {"path_compose",Paths::compose},
-        {"path_ordinal",Paths::ordinal},
-        {"scope_presence",scope_presence},
-        {"engram_keys",engram_keys},
-        {"transfer",transfer},
-        {"window_targets",targets},
-        {"plane_inventory",planes<false>},
-        {"plane_scatter",planes<true>},
-        {"indexed_runs",indexed_runs},
-        {"transpose_incidence",incidence},
-        {"display_intervals",display},
-        {"square_support",support},
-        {"undo_q32",recover},
-        {"sparse_q32",project<false>},
-        {"wide_q32",project<true>},
-        {"periodic_q32",periodic},
-        {"plane_gather",lift<Band::Input>},
-        {"spatial_lift",lift<Band::Temporal>},
-        {"isolated_lift",lift<Band::Isolated>},
-        {"dictionary_relation",dictionary<&Dictionary::relation>},
-        {"dictionary_select",dictionary<&Dictionary::select>},
-        {"width_gather",width_gather},
-        {"width_scatter",width_scatter},
-        {"dictionary_measure",dictionary<&Dictionary::expand<true>>},
-        {"dictionary_rank",dictionary<&Dictionary::rank>},
-        {"dictionary_expand",dictionary<&Dictionary::expand<false>>},
+#define CCC_TILE(op,tag,layout,contract,name,emit) {#name,emit},
+#define CCC_PHASE(op,name,emit) {#name,emit},
+#include "tile_program.def"
+#undef CCC_PHASE
+#undef CCC_TILE
     };
     constexpr mesh_air_abi_t abi={{2,8},{4,0},{26,0},0x8001,{2,9},0x8100};
     constexpr size_t count=std::size(program);

@@ -20,21 +20,23 @@ struct Locality {
   std::vector<std::array<Slot,kEngramTotalHeads>> slots;
   std::array<std::array<Stat,kEngramTotalHeads>,2> results{};
   std::bitset<65536> value_scopes;
-  void observe(const IDs& ids,const Vocab& v,bool later,U64 values) {
+  IDs scopes;
+  EngramBatchKeys keys;
+  Forest observe(std::span<const U16> ids,const Vocab& v,bool later,U64 values) {
     if (slots.empty()) slots.resize(buckets);
     IDTransducer reader(&v,false);
-    EngramCursor cursor;
-    // These archived TEXT roots have a verified, identical direct spelling
-    // in their final value section and no closing ID after it.
+    scopes.resize(ids.size());
+    reader.push_scoped(ids,scopes);
+    engram_extract_into(keys,ids,scopes,buckets);
+    // The final TEXT section has the same spelling as the direct text tape.
     const auto first=ids.size()-values;
-    reader.push_spans(ids,[&](size_t lo,size_t n,U16 scope,U64,bool) {
-    for (size_t t=lo;t<lo+n;++t) {
-      if (later && t>=first) value_scopes.set(scope);
-      const auto keys=cursor.step(ids[t],scope,buckets);
+    for (size_t t=0;t<ids.size();++t) {
+      if (later && t>=first) value_scopes.set(scopes[t]);
       if (t+1==ids.size()) continue;
       for (U32 h=0;h<kEngramTotalHeads;++h) {
-        const U64 key=h<12 ? keys.serial[h] : h<20 ? keys.enclosure[h-12] : keys.mixed[h-20];
-        Slot& slot=slots[keys.buckets[h]][h];
+        const U64 key=h<12 ? keys.serial_keys[12*t+h] :
+            h<20 ? keys.enclosure_keys[8*t+h-12] : keys.mixed_keys[4*t+h-20];
+        Slot& slot=slots[keys.buckets_24head[24*t+h]][h];
         if (!later) { slot={key,ids[t+1],true}; continue; }
         auto& stat=results[t+1>=first][h];
         ++stat.total;
@@ -42,7 +44,7 @@ struct Locality {
         if (slot.occupied && slot.key==key) { ++stat.hit; stat.right+=slot.successor==ids[t+1]; }
       }
     }
-    });
+    return std::move(reader).finish();
   }
   void print(std::ostream& out,const std::string& view) const {
     if (slots.empty()) return;
@@ -107,7 +109,6 @@ struct Tape {
     const size_t start=media?7:4;
     const size_t off=start+(framed?2:0);
     const auto ids=read_ids(framed?ccc:bare,std::stoull(row.at(off)),std::stoull(row.at(off+1)));
-    if (framed && locality) locality->observe(ids,v,row[0]>="008400",std::stoull(row[5]));
     Buffer b;
     bool same=true;
     if (!framed) {
@@ -126,7 +127,8 @@ struct Tape {
         const U64 n=std::stoull(entry);
         if (n>ids.size()-at) throw std::runtime_error("offset outside archived row");
         const auto slice=std::span<const U16>(ids).subspan(at,n);
-        const auto f=detokenize_ids(slice,v,false);
+        const auto f=locality ? locality->observe(slice,v,row[0]>="008400",std::stoull(row[5]))
+                              : detokenize_ids(slice,v,false);
         Buffer raw;
         const auto extent=media && lengths.size()==1 ? std::stoull(row[6]) :
             f.enclosures.empty() ? 0 : f.enclosures.front().extent;

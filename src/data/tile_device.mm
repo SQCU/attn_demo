@@ -67,8 +67,12 @@ using Pipeline=id<MTLComputePipelineState>;
 using Queue=id<MTL4CommandQueue>;
 struct Archive {
     id<MTLDevice> device;
-    Pipeline dict[4],rank,width_in,width_out,product,wide,gather,spatial,isolated,periodic;
-    Pipeline maps[Router::kinds],ordinal;
+    Pipeline maps[Router::kinds];
+#define CCC_TILE(...)
+#define CCC_PHASE(field,...) Pipeline field;
+#include "tile_program.def"
+#undef CCC_PHASE
+#undef CCC_TILE
     void open() {
         device=MTLCreateSystemDefaultDevice();
         require(device!=nil,@"AIR device");
@@ -83,35 +87,11 @@ struct Archive {
             require(p && p.threadExecutionWidth==32,name,error);
             return p;
         };
-        dict[0]=pipeline(@"dictionary_relation");
-        dict[1]=pipeline(@"dictionary_select");
-        dict[2]=pipeline(@"dictionary_measure");
-        dict[3]=pipeline(@"dictionary_expand");
-        rank=pipeline(@"dictionary_rank");
-        width_in=pipeline(@"width_gather");
-        width_out=pipeline(@"width_scatter");
-        maps[unsigned(Kernel::Presence)]=pipeline(@"field_presence");
-        maps[unsigned(Kernel::Pack)]=pipeline(@"field_pack");
-        maps[unsigned(Kernel::Unpack)]=pipeline(@"field_unpack");
-        maps[unsigned(Kernel::Recover)]=pipeline(@"undo_q32");
-        maps[unsigned(Kernel::Compose)]=pipeline(@"path_compose");
-        ordinal=pipeline(@"path_ordinal");
-        maps[unsigned(Kernel::Transfer)]=pipeline(@"transfer");
-        maps[unsigned(Kernel::ScopeIndex)]=pipeline(@"scope_presence");
-        maps[unsigned(Kernel::Engram)]=pipeline(@"engram_keys");
-        maps[unsigned(Kernel::Targets)]=pipeline(@"window_targets");
-        maps[unsigned(Kernel::Inventory)]=pipeline(@"plane_inventory");
-        maps[unsigned(Kernel::Scatter)]=pipeline(@"plane_scatter");
-        product=pipeline(@"sparse_q32");
-        wide=pipeline(@"wide_q32");
-        maps[unsigned(Kernel::IndexRuns)]=pipeline(@"indexed_runs");
-        maps[unsigned(Kernel::Incidence)]=pipeline(@"transpose_incidence");
-        maps[unsigned(Kernel::Timeline)]=pipeline(@"display_intervals");
-        maps[unsigned(Kernel::Support)]=pipeline(@"square_support");
-        periodic=pipeline(@"periodic_q32");
-        gather=pipeline(@"plane_gather");
-        spatial=pipeline(@"spatial_lift");
-        isolated=pipeline(@"isolated_lift");
+#define CCC_TILE(op,tag,layout,contract,name,emit) maps[unsigned(Kernel::op)]=pipeline(@#name);
+#define CCC_PHASE(field,name,emit) field=pipeline(@#name);
+#include "tile_program.def"
+#undef CCC_PHASE
+#undef CCC_TILE
     }
 };
 
@@ -279,46 +259,49 @@ struct Endpoint {
             if(gather) run(library->gather,std::min(Size(q->x.rows),q->op.tensor_sites));
             else {
                 run(library->isolated,q->op.isolated_rows);
-                run(library->spatial,Size(q->x.rows)-q->op.isolated_rows);
+                run(library->maps[unsigned(Kernel::Lift)],Size(q->x.rows)-q->op.isolated_rows);
             }
         }
     }
     void lower(Launch& l,Allocation& slab) {
-        if(l.op.kind==Kernel::Lift) {planes(l,slab,out,nullptr,false);return;}
+        const auto layout=signature(l.op.kind).layout;
+        auto body=library->maps[unsigned(l.op.kind)];
         auto base=slab.memory.gpuAddress;
-        if(auto* a=l.op.arrays) {
+        switch(layout) {
+        case GeometryABI::Spatial: planes(l,slab,out,nullptr,false);return;
+        case GeometryABI::Arrays: {
+            auto* a=l.op.arrays;
             auto port=[&](unsigned i) {
                 auto& b=a->port[i];
                 return address(slab,b.view,b.pointer,b.allocation);
             };
-            out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
-                       port(0),port(1),port(2),port(3),port(4),port(5),port(6)},l.op.rows);
+            out.encode(body,{slab.translate(a->shape),port(0),port(1),port(2),
+                             port(3),port(4),port(5),port(6)},l.op.rows);
             return;
         }
-        if(l.op.kind==Kernel::Compose) {
-            out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base+l.y.byte_off,base},
+        case GeometryABI::Paths:
+            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},
                        l.op.rows*32,library->ordinal,l.op.rows*32);
             return;
-        }
-        if(l.op.kind==Kernel::Recover) {
-            out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base},Size(l.x.rows)*64);
+        case GeometryABI::Rows64:
+            out.encode(body,{base+l.x.byte_off,base},Size(l.x.rows)*64);
+            return;
+        case GeometryABI::Ranks32:
+        case GeometryABI::Ranks16:
+        case GeometryABI::Rows16: {
+            const Size rows=layout==GeometryABI::Rows16?l.x.rows:l.op.rows;
+            const Size lanes=layout==GeometryABI::Ranks32?32:16;
+            out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},rows*lanes);
             return;
         }
-        if(l.op.kind==Kernel::IndexRuns || l.op.kind==Kernel::Incidence || l.op.kind==Kernel::Timeline || l.op.kind==Kernel::Support) {
-            const Size lanes=l.op.kind==Kernel::Support?16:32;
-            out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*lanes);
-            return;
-        }
-        if(l.op.kind==Kernel::Project || l.op.kind==Kernel::Wide) {
-            out.encode(l.op.kind==Kernel::Wide?library->wide:library->product,{base+l.x.byte_off,base+l.y.byte_off,base},Size(l.x.rows)*16);
-            return;
-        }
-        if(l.op.kind==Kernel::Periodic) {
+        case GeometryABI::Probe: {
             auto* shape=l.shape;
             shape[0]=l.x.rows-1;shape[1]=Slot32(l.op.lanes/l.x.rows);
-            out.encode(library->periodic,{base+l.x.byte_off,base+l.op.origin,
+            out.encode(body,{base+l.x.byte_off,base+l.op.origin,
                        slab.translate(shape),base+l.y.byte_off},l.x.rows);
             return;
+        }
+        case GeometryABI::Dictionary: break;
         }
         auto& g=*l.op.dictionary;
         auto& b=*static_cast<const Book*>(g.table);
@@ -330,7 +313,7 @@ struct Endpoint {
         auto in=g.index?base:address(slab,l.x,g.source,g.views->source);
         auto dst=address(slab,l.y,g.dst,g.views->destination);
         auto offsets=g.views->ranks?address(slab,g.views->rank_view,g.offsets,g.views->ranks):ref(g.offsets);
-        out.encode(library->dict[unsigned(l.op.kind)],{
+        out.encode(body,{
             slab.translate(&l.stripe),in,ref(g.parts),ref(g.index),lut,lut+b.arcs,
             lut+b.children,ref(g.selection),offsets,lut+b.off,lut+b.pool,dst,ref(g.counts)
         },align(l.op.lanes,l.op.kind==Kernel::Measure||l.op.kind==Kernel::Expand?32:64),
@@ -598,7 +581,7 @@ struct Machine {
             product.widths.open(engines.get()+slots+depth,Program::slots,false);
             product.width_ids=width;
             product.spatial=spatial;
-            product.pool.configure(slots,depth);
+            product.pool.configure(slots,depth,Program::slots);
             for(Size i=0;i<slots+total;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
             for(Size i=0;i<slots;++i)

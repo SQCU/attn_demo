@@ -461,6 +461,7 @@ class IDTransducer {
   std::vector<U64> handoff_positions_;
   clodtok::Scratch work_;
   std::vector<U16> seen_, expected_;
+  ScopeTrace keys_;
   bool text_open_ = false;
   LandUnmarker unmarker_;
   std::vector<U8> decoded_, extra_, expanded_;
@@ -586,9 +587,11 @@ public:
     }
   }
   void push_scoped(std::span<const U16> ids,std::span<U16> scopes) {
-    push_spans(ids,[=](size_t first,size_t n,U16 scope,U64,bool) {
-      if(!scopes.empty()) std::fill_n(scopes.data()+first,n,scope);
+    keys_.changes.clear();
+    push_spans(ids,[this,scopes](size_t first,size_t,U16 scope,U64,bool) {
+      if(!scopes.empty()) keys_.record(first,scope);
     });
+    if(!scopes.empty()) keys_.expand(scopes.first(ids.size()));
   }
   void push_id(U16 id) {push_scoped({&id,1},{});}
   void push_ids(std::span<const U16> ids) {push_scoped(ids,{});}
@@ -996,12 +999,9 @@ struct EngramMap {
     }
 };
 
-static inline EngramBatchKeys engram_extract_keys(
-    std::span<const U16> ids,
-    std::span<const U16> scopes,
-    U64 num_buckets = 131072) {
+static inline void engram_extract_into(EngramBatchKeys& out,
+    std::span<const U16> ids,std::span<const U16> scopes,U64 num_buckets) {
   const size_t T = std::min(ids.size(), scopes.size());
-  EngramBatchKeys out{};
   out.serial_keys.resize(T * kEngramSerialHeads);
   out.enclosure_keys.resize(T * kEngramEnclosureHeads);
   out.mixed_keys.resize(T * kEngramMixedHeads);
@@ -1018,6 +1018,12 @@ static inline EngramBatchKeys engram_extract_keys(
     op.summarize(lane,blocks);
     team.finish();
   }
+}
+
+static inline EngramBatchKeys engram_extract_keys(
+    std::span<const U16> ids,std::span<const U16> scopes,U64 num_buckets = 131072) {
+  EngramBatchKeys out;
+  engram_extract_into(out,ids,scopes,num_buckets);
   return out;
 }
 

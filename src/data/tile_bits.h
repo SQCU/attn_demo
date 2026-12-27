@@ -6,9 +6,25 @@
 #include <cstdint>
 
 namespace cca { namespace tiles {
-// The first four ordinals are also the dictionary entries in the AIR archive.
-enum class Kernel : unsigned { Match, Select, Measure, Expand, Project, Lift,
-                               IndexRuns, Incidence, Timeline, Support, Wide, Transfer, Targets, ScopeIndex, Engram, Inventory, Scatter, Compose, Recover, Presence, Pack, Unpack, Periodic, Basis, Count };
+enum class GeometryABI : uint8_t { Dictionary, Rows16, Rows64, Spatial, Ranks32, Ranks16, Arrays, Paths, Probe };
+enum class Contract : uint8_t { None, Prefix, Haar };
+#define CCC_PHASE(...)
+enum class Kernel : unsigned {
+#define CCC_TILE(op,...) op,
+#include "tile_program.def"
+#undef CCC_TILE
+    Basis, Count
+};
+struct Signature { const char* tag; GeometryABI layout; Contract contract; };
+inline constexpr Signature signatures[]={
+#define CCC_TILE(op,tag,view,tensor,...) {#tag,GeometryABI::view,Contract::tensor},
+#include "tile_program.def"
+#undef CCC_TILE
+    {"basis",GeometryABI::Probe,Contract::Haar}
+};
+#undef CCC_PHASE
+inline constexpr Signature signature(Kernel k) {return signatures[unsigned(k)];}
+
 using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;

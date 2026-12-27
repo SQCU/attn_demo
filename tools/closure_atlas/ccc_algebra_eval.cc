@@ -422,10 +422,7 @@ int main(int argc, char** argv) {
                 (corpus.size() / 1e6) / std::max(1e-9, vt1 - vt0),
                 (corpus.size() / 1e6) / std::max(1e-9, vt2 - vt1));
     std::vector<U16> scopes(ids.size());
-    IDTransducer history(&v,false);
-    history.push_spans(ids,[&](size_t begin,size_t n,U16 key,U64,bool) {
-        std::fill_n(scopes.data()+begin,n,key);
-    });
+    replay_scopes(ids,scopes,v);
     const U64 buckets=v.method==1?131071:131072;
     auto keys=engram_extract_keys(ids,scopes,buckets);
     EngramCursor cursor;
