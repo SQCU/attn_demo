@@ -1,0 +1,85 @@
+--- a/core/src/context.rs
++++ b/core/src/context.rs
+@@ -367,2 +367,3 @@
+     pub fn set_root_movie(&mut self, movie: SwfMovieData) {
++        crate::record::start(movie.data());
+         if !self.forced_frame_rate {
+--- a/core/src/player.rs
++++ b/core/src/player.rs
+@@ -577,4 +577,5 @@
+-        while frame < max_frames_per_tick
+-            && self.frame_accumulator + early_frame_tolerance >= frame_duration
++        while crate::record::QUOTA.get().map_or_else(
++            || frame < max_frames_per_tick && self.frame_accumulator + early_frame_tolerance >= frame_duration,
++            |n| frame < n)
+         {
+             let timer = Instant::now();
+@@ -600,3 +601,4 @@
+
++        crate::record::FRAMES.set(frame);
+         // Now that we're done running code,
+         // we can stop pretending that more time passed than actually did.
+@@ -1072,2 +1074,3 @@
+     pub fn handle_event(&mut self, event: PlayerEvent) -> bool {
++        if !crate::record::accept(&event) { return false; }
+         match event {
+--- a/web/src/builder.rs
++++ b/web/src/builder.rs
+@@ -679,2 +679,3 @@
+         let mut builder = PlayerBuilder::new()
++            .with_locale(ruffle_core::backend::locale::DeterministicLocaleBackend::default())
+             .with_boxed_renderer(renderer)
+--- a/web/src/lib.rs
++++ b/web/src/lib.rs
+@@ -1246,3 +1246,3 @@
+-            core.tick(FloatDuration::from_millis(dt));
++            atlas_tick(core, dt);
+
+             // Render if the core signals a new frame, or if we resized.
+--- a/web/src/navigator.rs
++++ b/web/src/navigator.rs
+@@ -204,3 +204,4 @@
+         // If `allowNetworking` is set to `internal` or `none`, block all `navigate_to_url` calls.
+         if self.allow_networking != NetworkingAccessMode::All {
++            crate::atlasNavigate(url.as_str());
+             tracing::warn!("SWF tried to open a URL, but opening URLs is not allowed");
+@@ -444,3 +445,4 @@
+         let player = self.player.clone();
++        let cycle = crate::atlasPending(0);
+
+         spawn_local(async move {
+@@ -473,3 +475,4 @@
+                 tracing::error!("Asynchronous error occurred: {}", e);
+             }
++            crate::atlasPending(cycle);
+         })
+--- a/core/common/src/tag_utils.rs
++++ b/core/common/src/tag_utils.rs
+@@ -322,3 +322,7 @@
++    pub fn trace_buffer(&self) -> std::sync::Weak<(Vec<u8>, u8)> {
++        Arc::downgrade(&self.data)
++    }
++
+     pub fn data(&self) -> &[u8] {
+         &self.data.0
+     }
+--- a/core/src/loader.rs
++++ b/core/src/loader.rs
+@@ -1725,3 +1725,4 @@
++                crate::record::child(&movie);
+                 if matches!(vm_data, MovieLoaderVMData::Avm1 { .. }) {
+                     // If AVM1 loads a SWF, that SWF is always interpreted as
+                     // AVM1, regardless of what it declares in its header.
+--- a/core/src/input.rs
++++ b/core/src/input.rs
+@@ -296,2 +296,3 @@
++        crate::record::click_index(index);
+         self.last_click = Some(ClickEventData { x, y, time, index });
+         index
+--- a/core/src/player.rs
++++ b/core/src/player.rs
+@@ -675,3 +675,4 @@
+     pub fn set_mouse_in_stage(&mut self, is_in: bool) {
++        if !crate::record::pointer(is_in) { return; }
+         self.mouse_in_stage = is_in;
+     }
