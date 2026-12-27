@@ -52,6 +52,29 @@ struct Vectors {
     }
 };
 
+// Independent panels share the pool of in-flight page cursors. Final
+// publication returns a cursor directly to a new panel. A panel can
+// consist of any number of operations and never owns a waiting thread.
+template<class F>
+inline void stream(Worker& w,Size panels,F produce) {
+    if(!panels) return;
+    struct Frontier {
+        Size n;
+        F start;
+        std::atomic<Size> next{0};
+        void admit(Worker& q) {
+            auto i=next.fetch_add(1,std::memory_order_relaxed);
+            if(i<n) q.submit(q.near(i),[this,i](Worker& lane) {
+                start(lane,i,[this](Worker& r){admit(r);});
+            });
+        }
+    };
+    auto* state=w.output.make<Frontier>(panels,produce);
+    const auto& d=devices();
+    for(Size i=0;i<std::min(panels,w.team->size()+d.air.depth+d.ane.depth);++i)
+        state->admit(w);
+}
+
 // A byte copy, a 16-bit constant field, or both with the same domain.
 // The callback owns the input through the final destination store.
 template<class Done>

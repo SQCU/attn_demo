@@ -87,6 +87,14 @@ struct Incidence {Slot64 step,output;Slot32 starts,count;};
 struct Measurement {Slot32 start,count; Slot64 weights,output,result;};
 // A source holds the byte address in the high bits and occupied columns
 // in the low 16. Each set start stores one quad, including for long runs.
+struct UndoRow {
+    Slot64 support,observed,values,first;
+};
+struct UndoTerm {
+    Slot64 support,values;
+    int64_t weight;
+    Slot64 next;
+};
 struct Point {
     Slot32 tick;
     Slot16 starts,channels;

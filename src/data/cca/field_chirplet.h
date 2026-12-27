@@ -344,76 +344,150 @@ struct Blocks {
     std::span<const Word* const> view(const Job& j) const {return {items+j.begin,j.count};}
 };
 
-// Invert the triangular measurement relation from finer pivots upward.
-// Only a nonzero reconstructed change sends a contribution to ancestors.
+// The structural pass takes the union of candidate supports along the
+// inverse incidence. This includes cancellation sites. Allocate just
+// one ranked cell per candidate, never a tick by width accumulator.
+// Each independent panel advances on its own depth frontier.
 struct Recovery {
-    using Wide=__int128;
+    using Row=tiles::UndoRow;
+    using Edge=tiles::UndoTerm;
+    using W=tiles::Worker;
     struct Node {
         Node* next;
-        const Word* observed;
+        const Word* input;
+        Row row;
         U32 tick;
-        U active;
-        Wide sum[64];
     };
-    const program::Geometry& g;
-    tiles::Arena& arena;
-    Node** by_tick;
-    Node** by_depth;
-    Node& get(U32 t) {
-        auto*& v=by_tick[t];
-        if(!v) {
-            auto& head=by_depth[g.pivot[g.position[t]].depth];
-            v=arena.make<Node>();v->tick=t;
-            v->next=head;head=v;
-        }
-        return *v;
+    struct Binding {Blocks::Job* job;U base;U32 tick;};
+    struct Level {
+        tiles::List<Row> row;
+        tiles::List<Binding> target;
+        U sites,terms,links;
+    };
+    tiles::Arena arena;
+    tiles::Arena* dest;
+    Level* level;
+    U32 depth;
+    const program::Geometry* geometry;
+
+    static U offset(const tiles::Pages& p,const void* v) {return tiles::byte_offset(p,v)/8;}
+    static I64* values(const tiles::Pages& p,U i) {
+        return reinterpret_cast<I64*>(p.data()+8*i);
     }
-    Recovery(const program::Geometry& geometry,tiles::Arena& a):
-        g(geometry),arena(a),by_tick(program::zeros<Node*>(a,g.n)),
-        by_depth(program::zeros<Node*>(a,g.height+1)) {}
-    void invert(Blocks::Job& job,std::span<const Word* const> input,tiles::Arena& dest) {
-        auto saved=arena.mark();
-        const U base=input.front()->base;
-        auto commit=[&](Word* p) {p->next=job.result;job.result=p;};
-        for(auto* w:input) {
-            if(!w->tick) {
-                auto bytes=sizeof(Word)+w->size()+w->extra;
-                auto* copy=static_cast<Word*>(dest.get(bytes,alignof(Word)));
-                std::memcpy(copy,w,bytes);
-                commit(copy);
-            } else {
-                auto& p=get(w->tick);
-                p.observed=w;p.active|=w->mask;
+    void prepare(W& w,const program::Geometry& g,Blocks& source,tiles::Range jobs,tiles::Arena* dst) {
+        const auto& p=w.team->pages();
+        dest=dst;geometry=&g;
+        arena.enter(w.output);
+        depth=g.height+1;
+        level=program::zeros<Level>(arena,depth);
+        for(U32 i=0;i<depth;++i) level[i].row.arena=level[i].target.arena=&arena;
+        const auto local=w.temporary.mark();
+        auto** by_tick=program::zeros<Node*>(w.temporary,g.n);
+        auto** by_depth=program::zeros<Node*>(w.temporary,depth);
+        auto get=[&](U32 t)->Node& {
+            auto*& v=by_tick[t];
+            if(!v) {
+                auto& head=by_depth[g.pivot[g.position[t]].depth];
+                v=w.temporary.make<Node>();v->tick=t;
+                v->next=head;head=v;
             }
-        }
-        Pack out;
-        for(U32 d=g.height+1;d-->0;) {
-            for(auto* node=std::exchange(by_depth[d],nullptr);node;node=node->next) {
-                auto& v=*node;
-                const auto t=v.tick;
-                by_tick[t]=nullptr;
-                int32_t values[64];
-                if(v.observed) v.observed->each([&](U i,int32_t x){values[i]=x;});
-                for(U live=v.active;live;live&=live-1) {
-                    const auto i=std::countr_zero(live);
-                    Wide own=(v.observed && (v.observed->mask&(U(1)<<i)))?values[i]:0;
-                    const Wide x=own-((v.sum[i]+(Wide(1)<<31))>>32);
-                    if(x<INT32_MIN || x>INT32_MAX) throw invalid_argument("temporal range");
-                    if(x) out.add(i,values[i]=int32_t(x));
+            return *v;
+        };
+        for(U i=jobs.lo;i<jobs.hi;++i) {
+            auto saved=w.temporary.mark();
+            auto& job=source.jobs[i];
+            auto items=source.view(job);
+            const auto base=items.front()->base;
+            for(auto* word:items) {
+                if(!word->tick) {
+                    const auto n=sizeof(Word)+word->size()+word->extra;
+                    auto* x=static_cast<Word*>(dst[w.id].get(n,alignof(Word)));
+                    std::memcpy(x,word,n);
+                    x->next=job.result;job.result=x;
+                    continue;
                 }
-                if(!out.mask) continue;
-                for(auto edge:g.incoming[t]) {
-                    auto& p=get(g.pivot[edge.target].tick);
-                    p.active|=out.mask;
-                    for(U live=out.mask;live;live&=live-1) {
-                        auto j=std::countr_zero(live);
-                        p.sum[j]+=Wide(values[j])*edge.weight;
+                auto& v=get(word->tick);
+                v.input=word;
+                v.row.observed=word->mask;
+                v.row.support|=word->mask;
+            }
+            for(U32 d=depth;d-->0;) {
+                auto& L=level[d];
+                for(auto* v=std::exchange(by_depth[d],nullptr);v;v=v->next) {
+                    auto& row=v->row;
+                    const auto t=v->tick;
+                    by_tick[t]=nullptr;
+                    const U occupied=std::popcount(row.support);
+                    auto* x=arena.array<I64>(occupied);
+                    row.values=offset(p,x);
+                    if(v->input) v->input->each([&](unsigned j,int32_t value) {
+                        x[tiles::Register::rank(row.support,j)]=value;
+                    });
+                    L.sites+=occupied;
+                    L.row.push_back(row);
+                    L.target.push_back({&job,base,t});
+                    for(auto link:g.incoming[t]) {
+                        const auto& pivot=g.pivot[link.target];
+                        auto& q=get(pivot.tick).row;
+                        q.support|=row.support;
+                        auto* e=arena.make<Edge>(row.support,row.values,link.weight,q.first);
+                        q.first=offset(p,e);
+                        level[pivot.depth].terms+=occupied;
+                        ++level[pivot.depth].links;
                     }
                 }
-                commit(out.write(dest,base,t));
+            }
+            w.temporary.restore(saved);
+        }
+        w.temporary.restore(local);
+    }
+    static void solve(const tiles::Pages& p,tiles::mesh_tile x,tiles::mesh_tile) {
+        const auto& r=*tiles::row<Row>(p,x,0);
+        auto* out=values(p,r.values);
+        for(auto mask=r.support;mask;mask&=mask-1) {
+            const auto bit=mask&-mask;
+            __int128 sum=__int128(1)<<31;
+            for(U at=r.first;at;) {
+                auto& e=*reinterpret_cast<const Edge*>(p.data()+8*at);
+                if(e.support&bit)
+                    sum+=__int128(values(p,e.values)[std::popcount(e.support&(bit-1))])*e.weight;
+                at=e.next;
+            }
+            auto& v=*out++;
+            v=I64((r.observed&bit?v:0)-(sum>>32));
+        }
+    }
+    void commit(W& w) {
+        Pack out;
+        for(U32 d=geometry->height+1;d-->0;) {
+            auto& L=level[d];
+            for(U i=0;i<L.row.size();++i) {
+                const auto& b=L.target[i];
+                const auto& r=L.row[i];
+                const auto* src=values(w.team->pages(),r.values);
+                for(auto mask=r.support;mask;mask&=mask-1) {
+                    auto x=*src++;
+                    if(x<INT32_MIN || x>INT32_MAX) throw invalid_argument("temporal range");
+                    if(x) out.add(std::countr_zero(mask),int32_t(x));
+                }
+                if(out.mask) {
+                    auto* word=out.write(dest[w.id],b.base,b.tick);
+                    word->next=b.job->result;b.job->result=word;
+                }
             }
         }
-        arena.restore(saved);
+        arena.retire(w.output);
+    }
+    template<class Done> void advance(W& w,Done done) {
+        while(depth && !level[depth-1].sites) --depth;
+        if(!depth) {commit(w);done(w);return;}
+        auto& L=level[--depth];
+        auto n=L.row.size();
+        auto rows=tiles::borrow(w.team->pages(),L.row.data,n,4,8,tiles::TILE_I64);
+        const auto bytes=sizeof(Row)*n+16*L.sites+sizeof(Edge)*L.links+8*L.terms;
+        const auto op=tiles::Kernel::Recover;
+        tiles::devices().rows(w,rows,{},{op,L.sites,bytes,2*L.terms+L.sites},
+            {op,nullptr,0,L.sites},solve,[this,done](W& q,const tiles::Operation&){advance(q,done);});
     }
 };
 
@@ -433,18 +507,21 @@ struct Layout {
         auto* buffers=w.output.array<tiles::Arena>(team.size());
         for(U i=0;i<team.size();++i) buffers[i].bind(out.storage.pages());
         const auto jobs=source.jobs.size();
-        const auto batch=std::max<U>(1,std::min<U>(16,tiles::ceil_div(jobs,team.size()*3)));
-        auto prefix=[&](U j){return j*batch<jobs?source.jobs[j*batch].begin:source.jobs.back().begin+source.jobs.back().count;};
-        tiles::map_tiles(w,{tiles::ceil_div(jobs,batch),2*g.n*sizeof(void*),0,1,sizeof(Word*)},
-            [&,batch,jobs](tiles::Worker& r,U j){
-                auto saved=r.temporary.mark();
-                Recovery op(geometry,r.temporary);
-                for(U i=batch*j;i<std::min<U>(batch*(j+1),jobs);++i) {
-                    auto& job=source.jobs[i];
-                    op.invert(job,source.view(job),buffers[r.id]);
-                }
-                r.temporary.restore(saved);
-            },[](tiles::Worker&){},prefix);
+        // Size panels by occupied words, respecting the address boundary
+        // of each job. Long time series remain intact, including the tail.
+        const auto grain=std::max<U>(1,tiles::hardware().share/
+                          (sizeof(tiles::UndoRow)+sizeof(I64)*64+sizeof(tiles::UndoTerm)));
+        tiles::List<tiles::Range> panels{&w.output,nullptr,0,0};
+        for(U i=0;i<jobs;) {
+            const auto first=i,limit=source.jobs[i].begin+grain;
+            do {++i;} while(i<jobs && source.jobs[i].begin<limit);
+            panels.push_back({first,i});
+        }
+        tiles::stream(w,panels.size(),[&](tiles::Worker& q,U i,auto done) {
+            auto* op=q.output.make<Recovery>();
+            op->prepare(q,geometry,source,panels[i],buffers);
+            op->advance(q,done);
+        });
         team.finish();
         auto* tick=program::zeros<Track>(out.storage.arena(),g.n);
         for(U i=0;i<jobs;) {

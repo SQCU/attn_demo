@@ -16,6 +16,7 @@ int main() {
         {"plane_scatter",planes<true>},
         {"transpose_incidence",incidence},
         {"square_support",support},
+        {"undo_q32",recover},
         {"sparse_q32",project<false>},
         {"wide_q32",project<true>},
         {"periodic_q32",periodic},

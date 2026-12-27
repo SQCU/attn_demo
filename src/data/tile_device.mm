@@ -88,6 +88,7 @@ struct Archive {
         dict[2]=pipeline(@"dictionary_measure");
         dict[3]=pipeline(@"dictionary_expand");
         rank=pipeline(@"dictionary_rank");
+        maps[unsigned(Kernel::Recover)]=pipeline(@"undo_q32");
         maps[unsigned(Kernel::Compose)]=pipeline(@"path_compose");
         ordinal=pipeline(@"path_ordinal");
         maps[unsigned(Kernel::Transfer)]=pipeline(@"transfer");
@@ -281,6 +282,10 @@ struct Endpoint {
             auto rank=l.op.kind==Kernel::Compose && a->shape[2]>1?library->ordinal:nil;
             out.encode(library->maps[unsigned(l.op.kind)],{slab.translate(a->shape),
                        port(0),port(1),port(2),port(3),port(4)},l.op.rows,rank,l.op.rows);
+            return;
+        }
+        if(l.op.kind==Kernel::Recover) {
+            out.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base},Size(l.x.rows)*64);
             return;
         }
         if(l.op.kind==Kernel::Support) {

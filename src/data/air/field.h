@@ -326,4 +326,28 @@ template<bool Wide> void project(Region& r) {
         slab.addr(cell).as(TY_GI64).store(r.u32(0),r.u64(0));
     });
 }
+// Inverse triangular Q32 contraction. Each set bit has one packed
+// destination at its rank. Inputs are published descendant values.
+// No unoccupied tick or column has either a value or a summand.
+inline void recover(Region& r) {
+    r.init({TY_GI64,TY_GI64},1);
+    V tasks=r.arg(0),page=r.arg(1),row=(r.gid()>>6)*4;
+    V bit=r.u64(1)<<(r.gid()&63).u64(),live=tasks.load(row);
+    r.when((live&bit)!=0,[&]{
+        V at=tasks.load(row+2)+pop(live&(bit-1));
+        V own=r.where((tasks.load(row+1)&bit)!=0,r.u64(0),[&]{return page.load(at);});
+        auto x=r.loop(std::array{tasks.load(row+3),r.u64(1ULL<<31),r.u64(0)},
+            [&](auto a){return a[0]!=0;},[&](auto a){
+                V e=a[0],mask=page.load(e);
+                V value=r.where((mask&bit)!=0,r.u64(0),[&]{
+                    return page.load(page.load(e+1)+pop(mask&(bit-1)));
+                });
+                V weight=page.load(e+2);
+                V fraction=a[1]+(weight&0xffffffffu)*value;
+                V integer=a[2]+weight.ashr(32)*value+fraction.ashr(32);
+                return std::array{page.load(e+3),fraction&0xffffffffu,integer};
+            });
+        page.store(at,own-x[2]);
+    });
+}
 } // namespace cca::air
