@@ -1,7 +1,7 @@
 // One min-count dictionary product on borrowed, disclosed bytes.
 #pragma once
 #include "clodtok_book.h"
-#include "tile_cohort.h"
+#include "tile_record.h"
 
 namespace cca::clodtok {
 using tiles::Arena;
@@ -49,36 +49,15 @@ struct Input {
         size=run.size;
         slab=w.team->pages().data();
         parts=w.output.array<Part>(run.leaves());
-        slot=w.output.array<tiles::SpanIndex>(tiles::ceil_div(size,64));
-        // A subtree owns the directory words beginning inside it. The
-        // leading partial word travels upward until it meets its owner.
-        struct Head {Size lo;U64 ends;};
-        auto leaf=[this](Worker&,const tiles::ByteRun::Node* p,Size j,Size rank) {
-            Head head{rank,0};
-            const auto first=tiles::ceil_div(rank,64);
-            tiles::ByteRun::each(p,j,rank,[&](Size k,Size lo,tiles::Octets x) {
-                const Size end=lo+x.size();
-                parts[k]={uintptr_t(x.bytes.data())-uintptr_t(slab)-lo,end};
-                auto i=lo>>6;
-                if(lo&63) {
-                    auto& mask=i<first?head.ends:slot[i].ends;
-                    mask|=U64(1)<<((lo&63)-1);
-                    ++i;
-                }
-                std::fill(slot+i,slot+tiles::ceil_div(end,64),tiles::SpanIndex{k,0});
+        const auto count=run.leaves();
+        run.distribute(w,[this](Worker&,Size k,Size lo,tiles::Octets x) {
+            parts[k]={uintptr_t(x.bytes.data())-uintptr_t(slab)-lo,lo+x.size()};
+        },To<Size>::bind(w,[this,count,done](Worker& q,Size bytes) {
+            tiles::Directory::index(q,q.output,parts,count,bytes,[this,done](Worker& r,tiles::SpanIndex* index) {
+                slot=index;
+                done(r,size);
             });
-            return head;
-        };
-        auto join=[this](Worker&,Head l,Head r) {
-            const auto i=r.lo>>6;
-            if(r.ends) {
-                auto& mask=i<tiles::ceil_div(l.lo,64)?l.ends:slot[i].ends;
-                mask|=r.ends;
-            }
-            return l;
-        };
-        tiles::ByteRun::transform(w,run.root,0,0,64,leaf,join,
-            To<Head>::bind(w,[this,done](Worker& q,Head){done(q,size);}));
+        }));
     }
 };
 
@@ -906,25 +885,6 @@ struct Sequence {
             }
         }
     };
-    struct Directory {
-        tiles::SpanIndex* data;
-        Size words;
-        void open(Arena& arena,Size threads,Size pieces) {
-            words=pieces>1?tiles::ceil_div(threads,32*64):0;
-            data=words?arena.array<tiles::SpanIndex>(words):nullptr;
-            if(data) std::fill_n(data,words,tiles::SpanIndex{});
-        }
-        void end(Size t) {
-            if(data) data[(t-1)>>11].ends|=U64(1)<<(((t-1)>>5)&63);
-        }
-        void finish() {
-            Size base=0;
-            for(Size i=0;i<words;++i) {
-                data[i].base=base;
-                base+=std::popcount(data[i].ends);
-            }
-        }
-    };
     static Batch extent(Kind k,Piece* p,Size steps,bool internal,bool project=false) {
         using namespace tiles;
         auto n=p->length();
@@ -952,9 +912,8 @@ struct Sequence {
         const bool measure=op==Kind::Measure;
         if(!batch.resident && batch.size==first.size) bind(w,first,op);
         auto* shapes=storage.array<Stripe>(batch.count);
-        Directory primary,secondary;
-        primary.open(storage,projected && measure?batch.blocks*32:batch.threads,batch.count);
-        secondary.open(storage,batch.blocks,batch.count);
+        SpanDirectory primary(storage,batch.count==1?0:projected && measure?batch.blocks:batch.threads/32);
+        SpanDirectory secondary(storage,batch.count==1?0:batch.blocks/32);
         Size base=0,steps=0,bias=0,n=0;
         auto local=[&](const void* x){return x && byte_offset(slab,x)<slab.reserved()?byte_offset(slab,x):0;};
         for(auto* p=batch.first;p;p=p->next) {
@@ -970,9 +929,8 @@ struct Sequence {
                          U32(batch.count),input,local(g.parts)>>3,local(g.index)>>3,local(g.selection)>>3,
                          local(g.offsets)>>3,match?local(p->relation):local(g.dst),local(g.counts)>>3};
             base+=row.threads;steps+=row.blocks;bias+=row.columns;
-            primary.end(base);secondary.end(steps);
+            primary.end(base/32);secondary.end(steps/32);
         }
-        primary.finish();secondary.finish();
         auto* strips=storage.make<Stripes>(&first,shapes,primary.data,secondary.data,base,steps,batch.resident);
         Operation task{op,strips,0,batch.size};
         task.engine=e;task.columns=bias;

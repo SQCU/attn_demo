@@ -39,6 +39,22 @@ inline mesh_tile borrow(const Pages& p,const void* base,Size rows,Size columns,
                    columns*element,element,type,foreign==source_slab?read_only:0);
 }
 
+// The issuer already has each operand's endpoint. Advance the rank
+// at that endpoint. No second pass over the command's directories.
+struct SpanDirectory {
+    SpanIndex* data;
+    Size words,filled=0,rank=0;
+    SpanDirectory(Arena& a,Size length):
+        data(a.array<SpanIndex>(ceil_div(length,64))),words(ceil_div(length,64)) {}
+    void end(Size k) {
+        if(!words) return;
+        const auto word=(k-1)>>6;
+        while(filled<=word) data[filled++]={rank,0};
+        data[word].ends|=Slot64(1)<<((k-1)&63);
+        ++rank;
+    }
+};
+
 // Carve a rectangular result and return the remaining bytes of a disjoint
 // prebound slab. Large windows are split on rows by the caller.
 struct Pair {mesh_tile result,remainder;};

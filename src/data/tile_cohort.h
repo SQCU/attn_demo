@@ -134,9 +134,7 @@ struct RowPool {
             auto& slab=q.team->pages();
             auto* tmp=q.output.make<Arena>();
             tmp->enter(q.output);
-            const Size words=ceil_div(b.rows,64);
-            auto* index=tmp->array<SpanIndex>(words);
-            std::fill_n(index,words,SpanIndex{});
+            SpanDirectory index(*tmp,b.rows);
             const bool projected=e==Engine::Ane;
             const bool numbered=b.first->x.stride_r==0;
             const Size pitch=(numbered || projected)?2:1;
@@ -152,14 +150,9 @@ struct RowPool {
                     projected && !fixed?Slot32(base)|(columns<<32):base;
                 columns+=fixed?fixed*x.rows:p->columns;
                 base+=x.rows;
-                index[(base-1)>>6].ends|=Slot64(1)<<((base-1)&63);
+                index.end(base);
             }
-            at=0;
-            for(Size i=0;i<words;++i) {
-                index[i].base=at;
-                at+=std::popcount(index[i].ends);
-            }
-            auto x=borrow(slab,index,words,2,8,TILE_I64);
+            auto x=borrow(slab,index.data,index.words,2,8,TILE_I64);
             auto y=borrow(slab,shifts,b.parts,pitch,8,TILE_I64);
             Operation work{k,nullptr,0,b.size};
             work.engine=e;work.rows=b.rows;

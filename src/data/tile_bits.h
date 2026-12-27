@@ -124,7 +124,8 @@ template<class T> inline T insert_carry(T mode,T tick,T next) {
 }
 struct ClaimRows {Slot64 points,lines,time,claims,index,words,maps;};
 struct RankItem {Slot32 tick,reserved;Slot64 base,word;};
-struct RankSegment {Slot64 offset,base;};
+struct RankSegment {Slot64 offset,base,end;};
+struct DirectoryMap {Slot64 source,output,parts,words,stride;};
 // A presence ballot selects occupied results, then the beginnings
 // of equal-key groups in their stable order. Each pass has one
 // ordinal per 32 candidates and no per-candidate position array.

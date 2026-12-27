@@ -2,6 +2,42 @@
 #include "tile_arrays.h"
 
 namespace cca::tiles {
+// A data directory is a product over the endpoints of positive runs.
+// Each word holds its first owner and one end bit per local position.
+// The last member of either input descriptor is its exclusive end.
+struct Directory {
+    static void expand(const Pages& s,mesh_tile x,mesh_tile,Range rows) {
+        const auto& a=*tiles::row<DirectoryMap>(s,x,0);
+        auto* dst=reinterpret_cast<SpanIndex*>(s.data()+a.output);
+        auto* src=reinterpret_cast<const Slot64*>(s.data()+a.source);
+        auto end=[&](Size i){return src[(i+1)*a.stride-1];};
+        const Size first=32*rows.lo,stop=std::min<Size>(32*rows.hi,a.words);
+        Size k=0,hi=a.parts;
+        while(k<hi) {
+            auto m=(k+hi)>>1;
+            if(end(m)<=64*first) k=m+1;
+            else hi=m;
+        }
+        for(auto j=first;j<stop;++j) {
+            const Size base=k;
+            Slot64 mask=0;
+            while(k<a.parts && end(k)<=(j+1)*64) mask|=Slot64(1)<<((end(k++)-1)&63);
+            dst[j]={base,mask};
+        }
+    }
+    template<class T,class Done>
+    static void index(Worker& w,Arena& a,const T* source,Size count,Size length,Done done) {
+        const auto& s=w.team->pages();
+        const auto n=ceil_div(length,64);
+        auto* dst=a.array<SpanIndex>(n);
+        auto* m=a.make<DirectoryMap>(byte_offset(s,source),byte_offset(s,dst),count,n,sizeof(T)/8);
+        auto view=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
+        view.stride_r=0;view.rows=Slot32(ceil_div(n,32));
+        RowPool::offer(w,Kernel::Directory,expand,view,n,count*8+n*16,4*(count+n),
+                        [dst,done](Worker& r){done(r,dst);},nullptr,ceil_div(n,16));
+    }
+};
+
 // Project occupied coefficients or group boundaries directly to their
 // final ordinals. Source rows can occupy unrelated regions of the slab.
 struct Records {

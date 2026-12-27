@@ -155,23 +155,20 @@ inline void Neighbourhood::summarize(Worker& w) {
     }
     staging.enter(w.output);
     if(!n) {order(w,nullptr,0);return;}
-    auto* index=zeros<SpanIndex>(staging,ceil_div(n,64));
     auto* ranges=staging.array<RankSegment>(parts);
     Size cursor=0,head=0;
     for(auto* row:rows) if(!row->results.empty()) {
-        ranges[head++]={(byte_offset(slab,row->results.data())>>3)-2*cursor,row->interval.base};
+        const auto base=(byte_offset(slab,row->results.data())>>3)-2*cursor;
         cursor+=row->results.size();
-        index[(cursor-1)>>6].ends|=U64(1)<<((cursor-1)&63);
+        ranges[head++]={base,row->interval.base,cursor};
     }
-    Size prefix=0;
-    for(Size i=0;i<ceil_div(n,64);++i) {
-        index[i].base=prefix;
-        prefix+=std::popcount(index[i].ends);
-    }
-    auto* selected=staging.make<Records>();
-    selected->open(w,staging,n,index,ranges,g.position);
-    selected->select<Ranked>(w,staging,[this](Worker& q,Ranked* items,Size live){
-        order(q,items,live);
+    Directory::index(w,staging,ranges,parts,n,[this,&g,n,ranges](Worker& q,SpanIndex* index) {
+        staging.enter(q.output);
+        auto* selected=staging.make<Records>();
+        selected->open(q,staging,n,index,ranges,g.position);
+        selected->select<Ranked>(q,staging,[this](Worker& r,Ranked* items,Size live){
+            order(r,items,live);
+        });
     });
 }
 inline void Neighbourhood::order(Worker& w,Ranked* items,Size live) {

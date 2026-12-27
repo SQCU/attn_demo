@@ -3,6 +3,47 @@
 #include "tile_bits.h"
 
 namespace cca::air {
+// The word ending at b owns exactly those terminations in (b-64,b].
+// At most 64 can occur. The contraction gives each word the rank of
+// its first owner independently of how the bytes were partitioned.
+template<int Phase> void directory(Region& r) {
+    Rank32<Phase> a(r,0);
+    V s=a.slab,m=s.addr(a.row),src=(m.load(0)>>3)-1,step=m.load(4);
+    V first=((r.gid()>>5).u64()-a.origin)*32;
+    V j=first+a.lane.u64(),hi=64*(j+1);
+    auto end=[&](V p){return s.load(src+(p+1)*step);};
+    auto rank=[&](V bound) {
+        return r.loop(std::array{r.u64(0),m.load(2)},[&](auto b){return b[0]<b[1];},
+            [&](auto b){
+                V k=(b[0]+b[1])>>1,left=end(k)<=bound;
+                return std::array{choose(left,k+1,b[0]),choose(left,b[1],k)};
+            })[0];
+    };
+    V base;
+    if constexpr(!Phase) base=rank(hi-64);
+    else {
+        V anchor=rank(first*64);
+        if constexpr(Phase==1) {
+            V through=(rank(hi)-anchor).u32();
+            V count=through-choose(a.lane!=0,shuffle(through,(a.lane-1)&31),0);
+            a.sum(count);
+            return;
+        } else {
+            V through=a.sum(r.u32(0));
+            base=anchor+choose(a.lane!=0,shuffle(through,(a.lane-1)&31),0).u64();
+        }
+    }
+    r.when(j<m.load(3),[&]{
+        auto x=r.loop(std::array{base,r.u64(0)},[&](auto b) {
+            return (b[0]<m.load(2))&(end(min(m.load(2)-1,b[0]))<=hi);
+        },[&](auto b){
+            return std::array{b[0]+1,b[1]|(r.u64(1)<<((end(b[0])-1)&63))};
+        });
+        V p=(m.load(1)>>3)+2*j;
+        s.store(p,base);s.store(p+1,x[1]);
+    });
+}
+
 // A logical row names 32 entries in a ragged view. The outer address
 // directory finds the source, the inner one finds the spatial interval.
 template<bool Place,int Phase> void records(Region& r) {
@@ -19,7 +60,7 @@ template<bool Place,int Phase> void records(Region& r) {
     auto segment=[&] {
         V index=src+(j>>6)*2;
         V k=slab.load(index)+pop(slab.load(index+1)&below(j&63));
-        V cell=parts+k*2,address=slab.load(cell)+2*j;
+        V cell=parts+k*3,address=slab.load(cell)+2*j;
         return std::array{address,cell};
     };
     V mask,keep;
