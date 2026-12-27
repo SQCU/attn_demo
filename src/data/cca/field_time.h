@@ -66,7 +66,7 @@ struct Claims {
             const auto& s=q.team->pages();
             const Size groups=ceil_div(n,32);
             auto* offsets=a.array<Size>(groups+1);
-            auto* m=a.make<CarryMap>(byte_offset(s,ordered),0,byte_offset(s,offsets),U32(n),clocks);
+            auto* m=a.make<CarryMap>(byte_offset(s,ordered),U64(0),byte_offset(s,offsets),U32(n),clocks);
             auto view=borrow(s,m,1,sizeof(*m)/8,8,TILE_I64);
             view.stride_r=0;view.rows=Slot32(groups);
             auto place=[=,&retained](Worker& u,Size gaps) {
