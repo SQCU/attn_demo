@@ -134,9 +134,27 @@ struct Cover {
         V prev=r.where((j-1)<rows,zero,[&]{return (correction.load((j-1)*2+i)>>32).u32();});
         return low|prev;
     }
-    // A warp contracts an entire physical leaf. It can publish ranks
-    // immediately iff all incident seams have a single state. Otherwise
-    // retain the boundary relation for composition with the neighbour.
+    // A boundary in an already solved component has a single reachable
+    // state even if the original relation has several ports. The low byte
+    // records the original range, the high byte the unique chosen port.
+    // Only the two rows straddling the cut participate in this proof.
+    V boundary(V j) {
+        V width=incoming(j);
+        return r.where(width!=0,zero,[&]{
+            V left=crossed(j-1),right=crossed(j),u=left^none;
+            for(unsigned d=1;d<32;d*=2) u=u|(u>>d);
+            V start=pop(u)-1,end=tz(right^none);
+            V hits=field(j-1,tiles::Candidates)&left&(0-(1<<(start&31)));
+            V tail=field(j,tiles::Candidates)&right&(((right^none)&(0-(right^none)))-1);
+            V conflict=(hits&(correction_at(j-1,1)^none))|(tail&(correction_at(j,1)^none));
+            V exact=(j>0)&(j<rows)&(u!=0)&(end<=start)&(conflict==0);
+            V chosen=tz((right^none)|correction_at(j,0));
+            return choose(exact,width|(chosen<<8),65535);
+        });
+    }
+    // A warp contracts an entire physical leaf. A closed component can
+    // cross a physical leaf boundary without giving that boundary any
+    // additional meaning in the dictionary's order.
     void ranks() {
         V lane=r.lane(),leaf=r.gid()>>5;
         V bytes=1<<d.leaf_shift;
@@ -151,14 +169,13 @@ struct Cover {
                 V a=(c^none)|correction_at(j,0),b=(n^none)|correction_at(j+1,0);
                 V left=c&field(j,tiles::Candidates)&(correction_at(j,1)^none);
                 V right=n&field(j+1,tiles::Candidates)&(correction_at(j+1,1)^none);
-                V ends=choose(i+1==words,zero,tz((crossed(j+2)^none)|correction_at(j+2,0)));
+                V ends=tz((crossed(j+2)^none)|correction_at(j+2,0));
                 V extent=min(r.u32(64),count-i*64);
                 V mask=choose(extent==64,r.u64(UINT64_MAX),(r.u64(1)<<(extent&63).u64())-1);
                 V start=join(a,b)&mask;
                 V total=choose(live,pop(start).u32(),0);
                 V offset=exclusive(total)+x[1];
-                V fresh=((i!=0)|((c&1)==0))&((i+1!=words)|(incoming(j+2)==0));
-                V fail=unite(choose(live&((left!=0)|(right!=0)|(ends==32)|(fresh==0)),1<<lane,0));
+                V fail=unite(choose(live&((left!=0)|(right!=0)|(ends==32)),1<<lane,0));
                 V sum=intrinsic("air.simd_sum.u.i32",TY_I32,total);
                 r.when(live,[&]{
                     V at=(index+i.u64())*2;
@@ -168,8 +185,10 @@ struct Cover {
                 return std::array{x[0]+32,x[1]+sum,x[2]|fail};
             });
         r.when(lane==0,[&]{
+            V left=boundary(first>>5),right=boundary((first>>5)+words*2);
+            V valid=(summary[2]==0)&(left!=65535)&(right!=65535);
             d.offsets.store((d.shape.load(4)>>d.leaf_shift.u64())+leaf.u64(),
-                            choose(summary[2]==0,summary[1],0).u64());
+                            choose(valid,join(summary[1],left|(right<<16)),0));
         });
     }
 };

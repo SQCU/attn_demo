@@ -1037,12 +1037,27 @@ template<bool R> struct Partition {
         // count. Only a genuine boundary relation needs a local tree.
         if(packed) {
             if(t) ++t->air_leaves;
-            if(auto count=grid.offsets[ordinal]) {
+            if(auto view=grid.offsets[ordinal]) {
+                const Size count=U32(view);
+                // Within a submitted strip neighbours have already
+                // selected the identical boundary. At a remaining open
+                // product expose the one reachable state at that port.
+                U32 a=U16(view>>32),b=U16(view>>48);
+                if(a && grid.offsets[ordinal-1]) a=0;
+                if(b && grid.offsets[ordinal+1]) b=0;
+                Product p=Product::forced(count);
+                if(a || b) {
+                    p=Product::table(w.output,(a&255)+1,(b&255)+1);
+                    const auto cells=Size(p.rows)*p.cols;
+                    if(t) t->tree_cells+=cells;
+                    std::fill_n(p.entries,cells,Path{0,0,absent,0});
+                    p.entries[(a>>8)*p.cols+(b>>8)]={0,count,0,0};
+                }
                 if(t) {
                     ++t->tiles;++t->contracted;++t->tree_nodes;
                     t->starts+=end-start;t->blocks+=tiles::ceil_div(end-start,64);
                 }
-                return w.output.make<Node>(Product::forced(count),nullptr,nullptr,start,end,nullptr);
+                return w.output.make<Node>(p,nullptr,nullptr,start,end,nullptr);
             }
         }
         Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5)*grid.planes:nullptr,packed && start>origin);
