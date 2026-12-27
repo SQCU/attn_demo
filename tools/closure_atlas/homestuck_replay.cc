@@ -57,6 +57,39 @@ struct Locality {
   }
 };
 
+// Historical action tapes use the ranking law of their issuing build.
+// Compare that spelling and today's minimizer on exactly the same wire.
+// Report absolute bytes and current fixed points independently.
+struct Spelling {
+  U64 sections=0,positions=0,bytes=0,fixed=0,unchanged=0,
+      shorter=0,longer=0,better=0,worse=0,preferred=0,disfavored=0;
+  void observe(std::span<const U16> saved,std::span<const U16> fresh,const Vocab& v,
+               bool same_bytes,bool fixed_point) {
+    ++sections;positions+=fresh.size();bytes+=same_bytes;fixed+=fixed_point;
+    if(fresh.size()!=saved.size()) { (fresh.size()<saved.size()?shorter:longer)++;return; }
+    auto [a,b]=std::ranges::mismatch(saved,fresh);
+    if(a==saved.end()) {++unchanged;return;}
+    __int128 delta=0;
+    if(v.method!=1) for(auto i=a,j=b;i!=saved.end();++i,++j)
+        delta+=v.credit[*j]-v.credit[*i];
+    if(delta) { (delta>0?better:worse)++;return; }
+    if(v.method==1) {
+      auto it=std::ranges::mismatch(saved.rbegin(),saved.rend(),fresh.rbegin(),fresh.rend());
+      a=std::prev(it.in1.base());b=std::prev(it.in2.base());
+    }
+    auto priority=[&](U16 id) {
+        const auto n=int(v.word(id).size());
+        return n>1 && v.method>=3 && v.numeric[id] ? -n : n;
+    };
+    (priority(*b)>priority(*a)?preferred:disfavored)++;
+  }
+  void print(std::ostream& o,const std::string& name,const char* mode) const {
+    o<<name<<'\t'<<mode<<'\t'<<sections<<'\t'<<positions<<'\t'<<bytes<<'\t'<<fixed<<'\t'
+     <<unchanged<<'\t'<<shorter<<'\t'<<longer<<'\t'<<better<<'\t'<<worse<<'\t'
+     <<preferred<<'\t'<<disfavored<<'\n';
+  }
+};
+
 struct Tape {
   std::ifstream manifest,bare,ccc;
   bool media=false;
@@ -65,6 +98,7 @@ struct Tape {
   std::string key;
   Fields row;
   Locality* locality=nullptr;
+  Spelling* scores=nullptr;
   explicit Tape(const fs::path& path):manifest(path),key(path.stem().string()) {
     const auto base=path.parent_path()/key;
     bare.open(base.string()+".clodtok.u16",std::ios::binary);
@@ -119,6 +153,11 @@ struct Tape {
         IDs again;
         append_content(b,text(),v,work,again);
         same=ids==again;
+        Buffer expanded;
+        expand_content(again,text(),v,work,expanded);
+        IDs next;
+        append_content(expanded,text(),v,work,next);
+        scores[0].observe(ids,again,v,expanded==b,next==again);
       }
     } else {
       const auto lengths=media ? cells(row.at(12),',') : Fields{row.at(off+1)};
@@ -134,7 +173,12 @@ struct Tape {
             f.enclosures.empty() ? 0 : f.enclosures.front().extent;
         if (!f.restore_byte_tree(raw,extent))
           throw std::runtime_error("damaged archived release");
-        if (repeated) same &= std::ranges::equal(encode_ids(f,v),slice);
+        if (repeated) {
+          const auto fresh=encode_ids(f,v);
+          same &= std::ranges::equal(fresh,slice);
+          const auto decoded=detokenize_ids(fresh,v,false);
+          scores[1].observe(slice,fresh,v,decoded.wire==f.wire,encode_ids(decoded,v)==fresh);
+        }
         if (lengths.size()==1) b=std::move(raw);
         else tags::emit(b,raw);
         at+=n;
@@ -152,6 +196,7 @@ struct Tape {
 };
 
 struct Totals {
+  Spelling scores[2];
   std::string locality;
   U64 rows=0,bytes=0,direct=0,framed=0,retile_a=0,retile_b=0;
   void compare(Tape& f,Bytes source,const Vocab& v) {
@@ -165,6 +210,7 @@ struct Totals {
 Totals replay(const fs::path& path,const Vocab& v,const fs::path& index,const fs::path& pack) {
   Tape f(path);
   Totals counts;
+  f.scores=counts.scores;
   Locality locality;
   if (f.view=="markup" || f.view=="reading") f.locality=&locality;
   if (f.media) {
@@ -246,6 +292,9 @@ int main(int argc,char** argv) {
   requests.map(paths.size(),[&](size_t i) {
     result[i]=replay(paths[i],v,argv[4],argv[3]);
   });
+  std::ofstream scoring(fs::path(argv[5]).parent_path()/"spelling.tsv");
+  scoring.exceptions(std::ios::badbit|std::ios::failbit);
+  scoring<<"view\tmode\tsections\tcurrent_ids\tcurrent_exact\tcurrent_fixed\tunchanged\tshorter\tlonger\tbetter_score\tworse_score\tpreferred_tie\tdisfavored_tie\n";
   std::ofstream keys(fs::path(argv[5]).parent_path()/"engram.tsv");
   keys.exceptions(std::ios::badbit|std::ios::failbit);
   keys<<"view\ttarget\thead\tfamily\tvalue_scopes\tqueries\tfilled_bucket\tmatching_key\tmatching_successor\n";
@@ -255,6 +304,8 @@ int main(int argc,char** argv) {
   for (size_t j=0;j<paths.size();++j) {
     const auto& r=result[j];
     keys<<r.locality;
+    r.scores[0].print(scoring,paths[j].stem().string(),"bare");
+    r.scores[1].print(scoring,paths[j].stem().string(),"ccc");
     out<<paths[j].stem().string()<<'\t'<<r.rows<<'\t'<<r.bytes<<'\t'<<r.direct<<'\t'<<r.framed
        <<'\t'<<r.retile_a<<'\t'<<r.retile_b<<'\n';
   }

@@ -3,8 +3,6 @@
 #include "tile_engram.h"
 
 namespace cca::air {
-// Five binary unions per dispatch. The leaf level reads the compact
-// tags, all later levels operate on one word per complete predecessor set.
 // A change at action i controls [i,next). Search the compressed
 // predecessor relation directly, even if the destination aliases IDs.
 inline void scope_runs(Region& r) {
@@ -17,6 +15,8 @@ inline void scope_runs(Region& r) {
         });
     r.arg(2).store(r.gid(),changes.load(cut[0]*2+1).u16());
 }
+// Five binary unions per dispatch. The leaf level reads the compact
+// tags, all later levels operate on one word per complete predecessor set.
 inline void scope_presence(Region& r) {
     r.init({TY_GI64,TY_GI16,TY_GI64},2);
     V shape=r.arg(0),tags=r.arg(1),tree=r.arg(2);

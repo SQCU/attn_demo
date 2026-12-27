@@ -4,7 +4,7 @@ import Foundation
 
 typealias Object = [String: Any]
 let args = CommandLine.arguments
-let root = URL(fileURLWithPath: args[1], isDirectory: true)
+let root = URL(fileURLWithPath: args[1], isDirectory: true).resolvingSymlinksInPath()
 let output = URL(fileURLWithPath: args[2], isDirectory: true)
 let files = FileManager.default
 try files.createDirectory(at: output, withIntermediateDirectories: true)
