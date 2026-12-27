@@ -599,6 +599,8 @@ struct Node {
     Node* right;
     Size start,stop;
     Trace* trace=nullptr;
+    Node* interior=nullptr;
+    tiles::WordChoice* choices=nullptr;
 };
 
 // Only the top product and the split at each physical tile survive the
@@ -1179,6 +1181,45 @@ inline void seam_rows(const tiles::Pages& slab,tiles::mesh_tile x,tiles::mesh_ti
     if(!result.entries) *dst=result.at(0,0);
 }
 
+struct WordInput {
+    tiles::WordSource view;
+    tiles::Port port;
+    const Vocab* book;
+    Input source;
+};
+template<bool R> inline void word_rows(Worker& w,tiles::mesh_tile tile,tiles::mesh_tile) {
+    auto& s=w.team->pages();
+    const auto& p=*tiles::row<tiles::PathProduct>(s,tile,0);
+    const auto& in=*reinterpret_cast<const WordInput*>(s.data()+p.left);
+    const auto& book=*in.book;
+    const auto& src=in.source;
+    Match<R> x(book,src,w,p.right,std::min<Size>(src.size,p.right+p.inner+book.max_len-1));
+    x.meter=nullptr;
+    Word atom;
+    atom.map(x,p.right,p.inner);
+    auto scratch=w.temporary.mark();
+    auto z=atom.reduce(w.temporary,x,p.right,0,p.inner,p.rows,p.cols);
+    auto* path=reinterpret_cast<Path*>(s.data()+p.output);
+    auto* choices=reinterpret_cast<tiles::WordChoice*>(s.data()+p.order);
+    for(U32 j=0;j<p.rows*p.cols;++j) {
+        auto y=z.entries?z.entries[j]:z.at(0,0);
+        choices[j]={y.value,0};
+        y.value=std::popcount(y.value);path[j]=y;
+    }
+    w.temporary.restore(scratch);
+}
+inline void word_ranks(const tiles::Pages& s,tiles::mesh_tile tile,tiles::mesh_tile) {
+    const auto& q=*tiles::row<tiles::WordRank>(s,tile,0);
+    auto* out=reinterpret_cast<tiles::Selection*>(s.data()+q.selection);
+    if(q.resolved) {
+        auto& v=*reinterpret_cast<const tiles::WordChoice*>(s.data()+q.choice);
+        *out={v.starts,q.base,q.overhang};
+        return;
+    }
+    auto delta=q.base-out->rank;
+    for(U32 j=0;j<q.count;++j) out[j].rank+=delta;
+}
+
 struct Position {U32 a,b;Size base;};
 inline auto divide(const Node& p,Position start) {
     auto [a,b,base]=start;
@@ -1196,7 +1237,95 @@ template<bool R> struct Partition {
         if(interval.indexed) return *interval.indexed;
         return {interval.input,interval.input.size(),nullptr,nullptr,nullptr};
     }
-    Node* leaf(Worker& w,Size ordinal,const U32* packed,Size origin,Size limit) const {
+    // Consume the immutable incidence result, independently of the
+    // runner which found it. Only ambiguous words need port products.
+    // Closed runs contribute their population and share a rank row.
+    void resolve(Worker& w,Size start,Size end,const U32* packed,Size origin,
+                 To<Node*> done) const {
+        using namespace tiles;
+        const auto x=source();
+        auto& g=*interval.grid;
+        auto& slab=w.team->pages();
+        auto* t=x.meter(w);
+        const auto n=ceil_div(end-start,64);
+        auto* input=w.output.make<WordInput>();
+        auto addr=[&](const void* p){return p?byte_offset(slab,p):0;};
+        input->view={x.size,0,addr(x.parts),addr(x.slot),book.size,U32(R)|(U32(x.slot!=nullptr)<<1)};
+        input->book=&book;input->source=x;
+        auto& port=input->port;
+        if(x.slot) port.view=borrow(slab,slab.data(),1,1,1,TILE_U8);
+        else {
+            port.view=borrow(slab,x.linear.data(),x.size,1,1,TILE_U8);
+            port.pointer=x.linear.data();
+            if(port.view.slab_idx!=local_slab) {
+                port.allocation=g.views->source;
+                port.view=g.views->x;
+            }
+        }
+        port.dictionary=g.table;
+        const U32 stride=g.planes;
+        auto ports=[&](Size s) {
+            U32 far=0;
+            const auto* at=packed+((s-origin)>>5)*stride;
+            const U32 width=g.longest-1;
+            for(U32 k=0;32*k<width && 32*k<s;++k) {
+                const auto reach=at[-int((1+k)*stride)+int(Overhang)]&reach_mask;
+                far=std::max(far,std::max(reach,32*k)-32*k);
+            }
+            return U16(1+far);
+        };
+        struct Run {U32 lo;U16 count,rows,cols;bool contested;};
+        auto* groups=w.output.array<Run>(n);
+        Size runs=0;
+        const auto* masks=g.selection+(start>>6);
+        auto rows=ports(start);
+        for(Size j=0;j<n;++j) {
+            auto stop=start+64*(j+1);
+            const U16 cols=stop>=x.size?1:ports(stop);
+            bool pending=rows>1 || cols>1 || (masks[j].overhang>>31);
+            if(!pending && runs && !groups[runs-1].contested && groups[runs-1].count<32)
+                ++groups[runs-1].count;
+            else groups[runs++]={U32(j),1,rows,cols,pending};
+            rows=cols;
+        }
+        if(t) {++t->tiles;++t->tree_nodes;t->starts+=end-start;t->blocks+=n;}
+        auto finish=To<Node*>::bind(w,[done,start,end](Worker& q,Node* root) {
+            auto* parent=q.output.make<Node>(root->summary,nullptr,nullptr,start,end);
+            parent->interior=root;
+            done(q,parent);
+        });
+        adjacent(w,{0,runs},1,
+            [=](Worker& q,Range r,To<Node*> out) {
+                const auto [offset,count,a,b,open]=groups[r.lo];
+                const auto lo=start+64*offset,hi=std::min(end,lo+64*count);
+                auto* next=q.output.make<Node>(Product{},nullptr,nullptr,lo,hi);
+                if(!open) {
+                    const auto& last=masks[offset+count-1];
+                    next->summary=Product::forced(last.rank+std::popcount(last.starts)-masks[offset].rank);
+                    out(q,next);
+                    return;
+                }
+                const Size cells=Size(a)*b;
+                auto* chosen=q.output.array<WordChoice>(cells);
+                auto* dest=q.output.array<Path>(cells);
+                auto& page=q.team->pages();
+                auto* shape=q.output.make<PathProduct>(byte_offset(page,input),lo,byte_offset(page,dest),
+                                        byte_offset(page,chosen),U32(a),U32(hi-lo),U32(b),0u);
+                auto v=borrow(page,shape,1,sizeof(*shape)/8,8,TILE_I64);
+                v.rows=U32(cells);v.stride_r=0;
+                next->choices=chosen;
+                if(auto* m=x.meter(q)) {++m->unresolved;m->tree_cells+=cells;}
+                RowPool::offer(q,Kernel::Settle,word_rows<R>,v,(hi-lo)*b,
+                               hi-lo+cells*(sizeof(WordChoice)+sizeof(Path)),(hi-lo)*b*32+cells*b,
+                    [=](Worker& lane) {
+                        next->summary=cells==1?Product::forced(dest->value):Product{dest,0,a,b,0};
+                        out(lane,next);
+                    },&input->port,b>1?cells:0);
+            },[op=*this](Worker& q,Node* l,Node* r,To<Node*> parent){
+                op.product(q,l,r,parent);
+            },finish);
+    }
+    void leaf(Worker& w,To<Node*> done,Size ordinal,const U32* packed,Size origin,Size limit) const {
         const auto x=source();
         const auto start=ordinal*book.grain;
         const auto end=std::min(x.size,start+book.grain);
@@ -1229,10 +1358,13 @@ template<bool R> struct Partition {
                     ++t->tiles;++t->contracted;++t->tree_nodes;
                     t->starts+=end-start;t->blocks+=tiles::ceil_div(end-start,64);
                 }
-                return w.output.make<Node>(p,nullptr,nullptr,start,end,nullptr);
+                done(w,w.output.make<Node>(p,nullptr,nullptr,start,end,nullptr));
+                return;
             }
+            resolve(w,start,end,packed,origin,done);
+            return;
         }
-        Block<R> local(book,x,w,start,end,packed?packed+((start-origin)>>5)*grid.planes:nullptr,packed && start!=0);
+        Block<R> local(book,x,w,start,end,nullptr,false);
         auto p=local.fold(0,local.n);
         auto* trace=local.retain(grid.selection+(start>>6),0,local.n);
         if(p.entries) {
@@ -1247,7 +1379,7 @@ template<bool R> struct Partition {
             ++t->tree_nodes;
         }
         w.temporary.restore(mark);
-        return w.output.make<Node>(p,nullptr,nullptr,start,end,trace);
+        done(w,w.output.make<Node>(p,nullptr,nullptr,start,end,trace));
     }
     // A nontrivial seam is a tropical matrix product. Outputs and
     // operands outlive submission. The parent fires when the selected
@@ -1306,7 +1438,7 @@ template<bool R> struct Partition {
                                       const U32* packed=nullptr) {
             tiles::adjacent(q,band,1,
                 [op,packed,origin=band.lo*op.book.grain,limit=band.hi](Worker& lane,Range r,To<Node*> emit) {
-                    emit(lane,op.leaf(lane,r.lo,packed,origin,limit));
+                    op.leaf(lane,emit,r.lo,packed,origin,limit);
                 },middle,out);
         };
         constexpr auto kind=tiles::Kernel::Match;
@@ -1349,14 +1481,29 @@ template<bool R> struct Partition {
         interval.encoded={dst,interval.count};
         auto& grid=*interval.grid;
         grid.dst=dst;grid.words=interval.count;
-        auto select=[op=*this,&grid](Worker& q,const Node* p,Position pos){
+        auto select=[op=*this,&grid](Worker& q,const Node* p,Position pos,To<Size> end){
             auto [a,b,base]=pos;
             grid.offsets[p->start/grid.grain]=base;
             if(p->trace) p->trace->choose(grid.selection+(p->start>>6),0,
                                          tiles::ceil_div(p->stop-p->start,64),a,b,0);
             const auto count=p->summary.at(a,b).value;
             if(auto t=op.source().meter(q)) t->output+=count;
-            return count;
+            if(!p->interior) {end(q,count);return;}
+            tiles::descend(q,p->interior,Position{a,b,0},divide,
+                [&grid](Worker& u,const Node* x,Position port,To<Size> finish) {
+                    using namespace tiles;
+                    auto& slab=u.team->pages();
+                    const auto n=ceil_div(x->stop-x->start,64);
+                    auto* target=grid.selection+(x->start>>6);
+                    const auto count=x->summary.at(port.a,port.b).value;
+                    const auto index=port.a*x->summary.cols+port.b;
+                    auto off=x->choices?byte_offset(slab,x->choices+index):0;
+                    auto* rank=u.output.make<WordRank>(byte_offset(slab,target),off,U32(n),
+                                      U32(port.base),port.b,U32(x->choices!=nullptr));
+                    auto v=borrow(slab,rank,1,sizeof(*rank)/8,8,TILE_I64);
+                    RowPool::offer(u,Kernel::WordRank,word_ranks,v,n,n*sizeof(Selection)*2,n*2,
+                         [=](Worker& t){finish(t,count);});
+                },end);
         };
         constexpr auto kind=tiles::Kernel::Select;
         const Size strip=Sequence::band(grid.grain,kind)*grid.grain;
@@ -1366,9 +1513,7 @@ template<bool R> struct Partition {
             [op=*this,select,dst,&grid](Worker& q,const Node* p,Position pos,To<Size> end) {
                 const Range span{p->start,p->stop};
                 tiles::descend(q,p,pos,divide,
-                    [select](Worker& r,const Node* x,Position a,To<Size> emit) {
-                        emit(r,select(r,x,a));
-                    },To<Size>::bind(q,[=,&grid](Worker& r,Size n) {
+                    select,To<Size>::bind(q,[=,&grid](Worker& r,Size n) {
                         Sequence::route(r,grid,kind,span,
                             [op,dst,n,origin=span.lo](Worker& lane,Sequence::Delivery d,To<Size> emit) {
                                 auto span=d.span;

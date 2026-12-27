@@ -86,10 +86,13 @@ struct RowPool {
             }
         }
         template<class F>
-        void evaluate(const Pages& slab,mesh_tile y,F f,Size count,bool product) const {
+        void evaluate(Worker& worker,mesh_tile y,F f,Size count,bool product) const {
+            auto& slab=worker.team->pages();
             auto current=*this;
             current.take(count,product,[&](mesh_tile x,Range rows) {
-                if constexpr(std::is_invocable_v<F,const Pages&,mesh_tile,mesh_tile,Range>)
+                if constexpr(std::is_invocable_v<F,Worker&,mesh_tile,mesh_tile>)
+                    f(worker,x,y);
+                else if constexpr(std::is_invocable_v<F,const Pages&,mesh_tile,mesh_tile,Range>)
                     f(slab,x,y,rows);
                 else if(product) f(slab,x,y);
                 else for(Size j=rows.lo;j<rows.hi;++j)
@@ -123,7 +126,7 @@ struct RowPool {
                 Size stop=base+pitch-face.columns;
                 auto total=origin(s,k,p,end);
                 if(total>stop) {
-                    if(k==Kernel::Bind || k==Kernel::Compose) break;
+                    if(k==Kernel::Bind || signature(k).layout==GeometryABI::Paths) break;
                     if(width) end=stop/width;
                     else {
                         Size l=i,h=end;
@@ -182,7 +185,7 @@ struct RowPool {
         Operation work{k,nullptr,0,choice.lanes};
         work.engine=choice.engine;work.rows=v.rows;
         work.columns=v.columns;
-        if(source) work.source=tmp->make<Port>(bind_port(w,source->view,source->pointer));
+        if(source) work.source=source->dictionary?source:tmp->make<Port>(bind_port(w,source->view,source->pointer));
         devices().apply(w,x,y,work,[publish,tmp](Worker& r,const Operation&) {
             tmp->retire(r.output);
             publish(r);
@@ -223,7 +226,7 @@ struct RowPool {
                 auto begin=v.begin;
                 const Size items=product?v.parts:v.rows;
                 if(groups<=1) {
-                    begin.evaluate(slab,y,f,items,product);
+                    begin.evaluate(q,y,f,items,product);
                     publish(q);
                     return;
                 }
@@ -232,7 +235,7 @@ struct RowPool {
                 for(Size i=0;i<groups;++i) {
                     const Size n=items/groups+(i<items%groups);
                     auto run=[=](Worker& t) {
-                        begin.evaluate(t.team->pages(),y,f,n,product);
+                        begin.evaluate(t,y,f,n,product);
                         t.arrived(*open,*completed);
                     };
                     if(i+1==groups) {run(q);return;}

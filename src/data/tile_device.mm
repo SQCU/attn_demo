@@ -262,9 +262,10 @@ struct Endpoint {
                 if(signature(l.op.kind).layout==GeometryABI::Dictionary) {
                     dictionary(l,slab,cb,plane,true,depth);
                 } else {
-                    auto fn=plane?library->before[unsigned(l.op.kind)]:library->ordinal;
+                    auto fn=plane?library->before[unsigned(l.op.kind)]:
+                        l.op.kind==Kernel::Settle?library->word_order:library->ordinal;
                     auto n=l.op.rows*32;
-                    if(current==last) {cb.launch(fn,n);continue;}
+                    if(current==last && (!plane || l.op.kind!=Kernel::Settle)) {cb.launch(fn,n);continue;}
                     auto base=slab.memory.gpuAddress;
                     if(plane) cb.encode(fn,{base+l.x.byte_off,base+l.y.byte_off,base,
                                            slab.translate(l.shape),plane->memory.gpuAddress+2*l.op.origin},n);
@@ -310,6 +311,16 @@ struct Endpoint {
             }
         }
     }
+    void word(Launch& l,Allocation& slab,Command& cb) {
+        auto& p=*l.op.source;
+        auto& b=*static_cast<const Book*>(p.dictionary);
+        const auto base=slab.memory.gpuAddress,lut=b.memory.gpuAddress;
+        auto src=address(cb,slab,p.view,p.pointer,p.allocation);
+        cb.use(b);
+        cb.encode(library->maps[unsigned(l.op.kind)],{base+l.x.byte_off,base+l.y.byte_off,base,
+                  src,lut,lut+b.arcs,lut+b.children,lut+b.off},l.op.rows*32);
+        cb.after(l);
+    }
     void lower(Launch& l,Allocation& slab) {
         const auto layout=signature(l.op.kind).layout;
         auto body=library->maps[unsigned(l.op.kind)];
@@ -333,6 +344,7 @@ struct Endpoint {
             return;
         }
         case GeometryABI::Paths:
+            if(l.op.kind==Kernel::Settle) return word(l,slab,out);
             out.encode(body,{base+l.x.byte_off,base+l.y.byte_off,base},l.op.rows*32);
             out.after(l);
             return;
@@ -576,6 +588,7 @@ struct Transform:Endpoint {
                           plane.memory.gpuAddress+2*l.op.origin,raw},l.op.rows*32);
                 return;
             }
+            if(gather && l.op.kind==Kernel::Settle) return word(l,slab,cb);
             const bool pair=layout==GeometryABI::Paths && gather;
             const auto n=l.op.rows*(layout==GeometryABI::Ranks16?16:32);
             cb.encode(pair?library->maps[k]:body,

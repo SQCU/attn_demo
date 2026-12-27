@@ -15,15 +15,42 @@ inline auto lengths(Region& r,V src,V off,V pos,V size,V entries) {
     V n=choose(pos<size,choose(valid,off.load(j+1)-first,2),0);
     return std::array{first,n,id,valid};
 }
+// Direct and fragmented intervals share one rank lookup. The relation,
+// overlap transfer and final spelling read exactly the same bytes.
+struct Spelling {
+    Region& r;
+    V src,parts,index,pairs,arcs,children,off,size,reverse,fragmented;
+    explicit Spelling(Region& k):r(k) {}
+    V byte(V logical) {
+        const V i=choose(reverse,size-1-logical,logical);
+        V at=r.where(fragmented,i,[&]{
+            V j=(i>>6)*2;
+            V base=index.load(j),ends=index.load(j+1);
+            V rank=pop(ends&((r.u64(1)<<(i&63))-1));
+            return i+parts.load((base+rank)*2);
+        });
+        return src.load(at).u32();
+    }
+    V root(V a,V b) {return pairs.load((a<<8)|b).u32();}
+    V child(V j,V c) {
+        V hi=1<<(c>>5),lo=1<<(c&31);
+        V g=arcs.load(j*2+1)>>16;
+        V p=arcs.load(j*2);
+        auto bits=[](V v){return pop(v);};
+        V k=choose((g&hi)!=0,p+tiles::rank_before(g,hi,bits),0);
+        V b=children.load(k*2);
+        return choose((b&lo)!=0,children.load(k*2+1)+tiles::rank_before(b,lo,bits),0);
+    }
+    V terminal(V node) {return arcs.load(node*2+1)&65535;}
+};
 // Select a disclosure by population rank. Hardware coordinates of a
 // grouped dispatch are rebased to that disclosure before any byte load.
 // A singleton has no directory. A byte, its lookahead and its terminal
 // always resolve against one shape, even in a fragmented source.
-struct Dictionary {
-    Region& r;
-    V shape,src,parts,index,pairs,arcs,children,selection,offsets,off,pool,dst,blocks;
-    V size,count,leaf_shift,reverse,entries,fragmented,pos,gid,column,pitch;
-    explicit Dictionary(Region& k,bool group=false):r(k) {
+struct Dictionary : Spelling {
+    V shape,selection,offsets,pool,dst,blocks;
+    V count,leaf_shift,entries,pos,gid,column,pitch;
+    explicit Dictionary(Region& k,bool group=false):Spelling(k) {
         V table=k.arg(0),row=k.gid()>>5;
         V rank=k.where(table.as(TY_GI32).load(17)>1,k.u64(0),[&] {
             V map=k.arg(group?3:2),word=(row>>6)*2;
@@ -68,27 +95,6 @@ struct Dictionary {
         r.when((i<<5)<size,[&]{offsets.store(i,prefix.u64());});
         r.when(lane==31,[&]{r.arg(7).addr(shape.load(15)).store(i>>5,(total+left).u64());});
     }
-    V byte(V logical) {
-        const V i=choose(reverse,size-1-logical,logical);
-        V at=r.where(fragmented,i,[&]{
-            V j=(i>>6)*2;
-            V base=index.load(j),ends=index.load(j+1);
-            V rank=pop(ends&((r.u64(1)<<(i&63))-1));
-            return i+parts.load((base+rank)*2);
-        });
-        return src.load(at).u32();
-    }
-    V root(V a,V b) {return pairs.load((a<<8)|b).u32();}
-    V child(V j,V c) {
-        V hi=1<<(c>>5),lo=1<<(c&31);
-        V g=arcs.load(j*2+1)>>16;
-        V p=arcs.load(j*2);
-        auto bits=[](V v){return pop(v);};
-        V k=choose((g&hi)!=0,p+tiles::rank_before(g,hi,bits),0);
-        V b=children.load(k*2);
-        return choose((b&lo)!=0,children.load(k*2+1)+tiles::rank_before(b,lo,bits),0);
-    }
-    V terminal(V node) {return arcs.load(node*2+1)&65535;}
     V longest(V a,V b) {
         V start=choose((pos+1<size)&(shape.as(TY_GI32).load(12)>1),root(a,b),0);
         V extended=shape.as(TY_GI32).load(11);

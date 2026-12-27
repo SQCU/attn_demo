@@ -21,12 +21,15 @@ struct Paths {
     struct Cell {
         V cell,shape;
     };
-    template<int Phase=0> static Cell init(Region& r) {
-        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
-        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+    static Cell locate(Region& r) {
         V index=r.gid()>>5,part=span_rank(r,index)*2,table=r.arg(1);
         V shape=r.arg(2).addr(table.load(part));
         return {index-table.load(part+1).u32(),shape};
+    }
+    template<int Phase=0> static Cell init(Region& r) {
+        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+        return locate(r);
     }
     static void compose(Region& r) {
         auto [cell,shape]=init(r);
@@ -73,12 +76,31 @@ struct Paths {
     }
     // Each cell reads the immutable pair orders and writes only its
     // own row rank. Rank never depends on a sibling's new rank.
-    template<int Phase> static void ordinal(Region& r) {
+    // The earliest differing boundary ends the shorter of two tokens.
+    // Their last common start identifies the longer token's preference
+    // bit. Equal start sets differ at the terminal overhang itself.
+    // The empty suffix at an incoming port has a single reachable exit.
+    static V earlier(V x,V digits,V j,V y,V others,V k) {
+        V diff=x^y,first=diff&(0-diff);
+        V common=x&(first-1);
+        for(unsigned s=1;s<64;s*=2) common=common|(common>>s);
+        V start=common^(common>>1);
+        V shorter=choose(diff==0,j<k,(x&first)!=0);
+        V numeric=(choose(shorter,others,digits)&start)!=0;
+        return shorter==numeric;
+    }
+    template<int Phase,bool Word=false> static void ordinal(Region& r) {
         auto [cell,shape]=init<Phase>(r);
         V lane=r.lane(),cols=shape.load(5).u32(),slab=r.arg(2);
         r.when(cols>1,[&]{
+            V base=cell-cell%cols,own,words,digits;
             V order=slab.as(TY_GI32).addr(shape.load(3)>>2);
-            V own=order.load(cell),base=cell-cell%cols;
+            if constexpr(Word) {
+                words=slab.addr(shape.load(3)>>3);
+                V present=(words.load(cell*2)!=0)|(cell/cols==(shape.load(4)>>32).u32()+cell%cols);
+                own=choose(present,cell%cols,65535);
+                digits=words.load(cell*2+1);
+            } else own=order.load(cell);
             // One tensor column per cell requiring ordinal competition.
             // Each residue class j mod 16 has at most eight competitors.
             V rank,column,pitch;
@@ -92,11 +114,19 @@ struct Paths {
                 V terms=r.loop(std::array{r.u32(0),r.u32(0)},[&](auto x){return x[0]<cols;},
                     [&](auto x){
                         V j=x[0]+lane;
-                        V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
+                        V wins;
+                        if constexpr(Word) {
+                            V k=base+min(j,cols-1),m=words.load(2*k);
+                            wins=(j<cols)&(j!=own)&(m!=0)&
+                                earlier(m,words.load(2*k+1),j,words.load(2*cell),digits,own);
+                        } else {
+                            V p=r.where(j<cols,r.u32(65535),[&]{return order.load(base+j);});
+                            wins=p<own;
+                        }
                         if constexpr(Phase==0) {
-                            V less=unite(choose(p<own,1<<lane,0));
+                            V less=unite(choose(wins,1<<lane,0));
                             return std::array{x[0]+32,x[1]+pop(less)};
-                        } else return std::array{x[0]+32,x[1]+(p<own).u32()};
+                        } else return std::array{x[0]+32,x[1]+wins.u32()};
                     })[1];
                 if constexpr(Phase==1) {
                     V pair=terms+shuffle(terms,lane^16);

@@ -40,7 +40,7 @@ struct Arguments {
 // map. Read-only short literals live with the arguments at submission.
 struct Port {
     mesh_tile view{};
-    const void *pointer=nullptr,*allocation=nullptr;
+    const void *pointer=nullptr,*allocation=nullptr,*dictionary=nullptr;
 };
 struct Arrays {
     Slot64 shape[6]{};

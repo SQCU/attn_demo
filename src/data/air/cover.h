@@ -218,14 +218,15 @@ struct Cover {
                 V start=join(a,b)&mask;
                 V total=choose(live,pop(start).u32(),0);
                 V offset=Project?zero:exclusive(total)+x[1];
-                V fail=unite(choose(live&((left!=0)|(right!=0)|(ends==32)),1<<lane,0));
+                V contested=(left!=0)|(right!=0)|(ends==32);
+                V fail=unite(choose(live&contested,1<<lane,0));
                 V sum=Project?r.u32(1):intrinsic("air.simd_sum.u.i32",TY_I32,total);
                 r.when(live,[&]{
                     V at=(index+i.u64())*2;
                     if constexpr(Project)
                         d.blocks.as(TY_GF16).store(column(leaf,i),total.u16().convert(TY_F16));
                     d.selection.store(at,start);
-                    d.selection.store(at+1,join(offset,ends));
+                    d.selection.store(at+1,join(offset,ends|(contested.u32()<<31)));
                 });
                 return std::array{x[0]+32,x[1]+sum,x[2]|fail};
             });

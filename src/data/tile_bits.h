@@ -196,6 +196,18 @@ struct PathProduct {
     Slot64 left,right,output,order;
     Slot32 rows,inner,cols,reserved;
 };
+// For a 64-byte transfer, PathProduct::left references this input,
+// right is the logical start and inner is the owned width. Each start
+// is followed through at most the immutable dictionary's maximum depth.
+struct WordSource {
+    Slot64 length,source,parts,index;
+    Slot32 entries,reverse;
+};
+struct WordChoice {Slot64 starts,numeric;};
+struct WordRank {
+    Slot64 selection,choice;
+    Slot32 count,base,overhang,resolved;
+};
 struct SpanView {Slot64 displacement,end;};
 // Shape and strides of a physical view follow Mesh section 2.
 // All offsets are byte offsets relative to the named storage, even when
