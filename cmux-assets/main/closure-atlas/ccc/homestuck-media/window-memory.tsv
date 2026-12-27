@@ -1,0 +1,4 @@
+view	split	ordinal	parent	ids	pairs_per_batch	batches	pairs	dense_ids_scopes_bytes	rss_after_index	rss_after_first	rss_after_100	rss_after_complete_batches
+field	train	7973	pack/advimgs/ps/ps1499_1.gif	31683708	16384	1933	31670272	126734832	51773440	52150272	54378496	54476800
+original	holdout	964	pack/storyfiles/hs2/08080/08080.mp4	203640087	16384	12429	203636736	814560348	52510720	52690944	52707328	52740096
+packet-stream	holdout	9	pack/storyfiles/hs2/08080/08080.mp4	205672884	16384	12553	205668352	822691536	39518208	39845888	40353792	43106304
