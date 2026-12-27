@@ -159,6 +159,16 @@ struct Endpoint {
     void landed(bool ok,uint64_t ns) {
         pipe->active_ns+=st_tile::now_ns()-issued;
         pipe->gpu_ns+=ns;
+        // A mixed GPU timestamp has no per-kernel decomposition. Learn
+        // rates from homogeneous commands only, charging each one once.
+        if(ok && !mixed) {
+            Size n=0;
+            for(auto* p=current;;p=p->next.load(std::memory_order_relaxed)) {
+                n+=p->cost();
+                if(p==last) break;
+            }
+            pipe->pool->observe(Engine::Air,current->op.kind,n,ns);
+        }
         if(mixed) {++pipe->mixed;pipe->mixed_ns+=ns;}
         pipe->complete(*current,*last,ok,mixed?0:ns);
     }
@@ -521,6 +531,7 @@ struct Machine {
             product.ane={engines.get()+slots,depth};
             product.spatial=spatial;
             product.pool.configure(slots,depth);
+            for(Size i=0;i<slots+depth;++i) engines[i].pool=&product.pool;
             auto d=archive.device;
             for(Size i=0;i<slots;++i)
                 dispatch[i].open(archive,[d newMTL4CommandQueue],engines[i],dispatch.get()+i);

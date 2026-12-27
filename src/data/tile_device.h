@@ -79,7 +79,7 @@ struct Launch {
     // slice returns the original ticket to the dependent contraction.
     Launch *root=nullptr,*suffix=nullptr;
     std::atomic<Size> parts{1};
-    Size count=0;
+    Size count=0,service_ns=0;
     Router::Route route{};
     using RowFn=void(*)(const Pages&,mesh_tile,mesh_tile);
     RowFn lower=nullptr;
@@ -123,7 +123,7 @@ struct Launch {
         return r;
     }
     void publish(){
-        if(route.pool) route.complete(op.ns);
+        if(route.pool) route.complete(op.gather_ns+op.reply_ns+op.scatter_ns);
         auto* item=this;
         const bool valid=op.complete;
         do {
@@ -149,9 +149,11 @@ struct Stream {
     // one hardware time, never one charge per participating operation.
     Size commands=0,operations=0,mixed=0;
     uint64_t active_ns=0,gpu_ns=0,mixed_ns=0;
+    Router* pool=nullptr;
     void (*issue)(Stream&,Launch&);
     void submit(Launch& item) {
-        pending.fetch_add(item.cost(),std::memory_order_relaxed);
+        item.service_ns=pool->service(item.op.engine,item.op.kind,item.cost());
+        pending.fetch_add(item.service_ns,std::memory_order_relaxed);
         auto* prev=tail.exchange(&item,std::memory_order_acq_rel);
         if(!prev) {issue(*this,item);return;}
         if(prev->next.exchange(&item,std::memory_order_acq_rel)==prev) {
@@ -167,7 +169,7 @@ struct Stream {
         for(;p!=&last;) {
             auto* next=p->next.load(std::memory_order_relaxed);
             p->op.complete=ok;
-            pending.fetch_sub(p->cost(),std::memory_order_relaxed);
+            pending.fetch_sub(p->service_ns,std::memory_order_relaxed);
             p->publish();
             p=next;
         }
@@ -175,7 +177,7 @@ struct Stream {
     }
     void complete(Launch& item,bool ok,uint64_t time) {
         item.op.ns=time;item.op.complete=ok;
-        pending.fetch_sub(item.cost(),std::memory_order_relaxed);
+        pending.fetch_sub(item.service_ns,std::memory_order_relaxed);
         Launch* expected=&item;
         if(tail.compare_exchange_strong(expected,nullptr,std::memory_order_acq_rel)) {
             item.publish();
@@ -188,8 +190,8 @@ struct Stream {
 struct Streams {
     Stream* plane=nullptr;
     Size depth=0;
-    // For equal service per lane, the least outstanding work is the
-    // earliest completion. Saturation adds a successor to that stream.
+    // Pending work is measured in service nanoseconds across operations.
+    // Saturation adds a successor to the earliest available stream.
     void submit(Launch& launch) const {
         auto start=launch.receive.owner%depth;
         auto* to=&plane[start];
@@ -324,7 +326,7 @@ struct Devices {
     template<class F>
     void apply(Worker& w,mesh_tile x,mesh_tile y,Operation op,F done) const {
         auto* item=packet(w,x,y,op,done);
-        if(op.kind==Kernel::Basis) ane.plane[op.origin].submit(*item);
+        if(op.kind==Kernel::Basis) {item->op.engine=Engine::Ane;ane.plane[op.origin].submit(*item);}
         else air.submit(*item);
     }
     // A contraction has one signature over views. Only its lowerings see

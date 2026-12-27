@@ -31,7 +31,7 @@ struct Router {
         return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
     }
     struct alignas(128) Service {
-        std::atomic<Tick> lanes{},calls{},elapsed{},rate[16]{};
+        std::atomic<Tick> lanes{},calls{},elapsed{},active{},rate[16]{};
         auto& estimate(Tick n) {return rate[(std::bit_width(n|1)-1)/4];}
     };
     struct alignas(128) EngineState {
@@ -63,6 +63,25 @@ struct Router {
         if(!op.shared || op.wide) return false;
         return e==Engine::Air || op.kind==Kernel::Lift;
     }
+    // Only hardware start/end or a dispatch owner's active computation
+    // supplies a service sample. Elapsed time includes ready list delay
+    // and return-to-owner latency and is reported separately.
+    void observe(Engine e,Kernel k,Tick lanes,Tick ns,Tick parallel=1) {
+        if(!lanes || !ns) return;
+        auto& s=state[unsigned(e)].service[unsigned(k)];
+        s.active.fetch_add(ns,relaxed);
+        auto& rate=s.estimate(lanes);
+        auto prior=rate.load(relaxed);
+        const Tick sample=ns*parallel*256/lanes;
+        // Recover from temporary contention quickly when it clears.
+        const Tick next=prior<sample && prior?(prior*7+sample+4)/8:sample;
+        rate.compare_exchange_strong(prior,next,relaxed);
+    }
+    Tick service(Engine e,Kernel k,Tick n) {
+        auto& p=state[unsigned(e)];
+        auto rate=p.service[unsigned(k)].estimate(n).load(relaxed);
+        return p.issue+((rate*n+255)/256);
+    }
     struct Route {
         Router* pool;
         Engine engine;
@@ -76,15 +95,9 @@ struct Router {
             s.calls.fetch_add(1,relaxed);
             s.lanes.fetch_add(lanes,relaxed);
             s.elapsed.fetch_add(ns,relaxed);
-            // Do not feed time spent behind already reserved work back
-            // into per-lane cost. Fused commands share the issue floor.
-            const Tick execution=service?service:(ns>backlog+p.issue?ns-backlog-p.issue:0);
-            if(!execution || !lanes) return;
-            const Tick sample=execution*parallel*256/lanes;
-            auto& rate=s.estimate(lanes);
-            auto prior=rate.load(relaxed);
-            const Tick next=prior?(prior*7+sample+4)/8:sample;
-            rate.compare_exchange_strong(prior,next,relaxed);
+            if(engine==Engine::Vector && ns>backlog)
+                pool->observe(engine,kind,lanes,ns-backlog,parallel);
+            else if(engine==Engine::Ane) pool->observe(engine,kind,lanes,service);
         }
     };
     Route route(Demand op) {
@@ -102,7 +115,8 @@ struct Router {
             const Tick roof=std::max(ceil_div(bytes,p.bandwidth),ceil_div(ops,p.compute));
             const Tick cost=std::max<Tick>(roof,(rate*op.lanes+255)/256);
             const Tick debt=e==Engine::Vector && parallel==1?0:p.queued.load(relaxed)/p.slots;
-            const Tick ns=debt+p.issue+ceil_div(cost,parallel);
+            const auto concurrency=e==Engine::Vector?parallel:p.slots;
+            const Tick ns=debt+p.issue+ceil_div(cost,concurrency);
             if(ns>=finish) continue;
             finish=ns;
             best={this,e,op.kind,op.lanes,cost+p.issue,0,debt,parallel};
@@ -136,6 +150,7 @@ struct Router {
             emit("calls",calls);
             emit("lanes",s.lanes.load(relaxed));
             emit("ns",s.elapsed.load(relaxed));
+            emit("observed_ns",s.active.load(relaxed));
         }
         for(unsigned i=0;i<count;++i) {
             char key[80];
