@@ -103,6 +103,10 @@ struct Projector {
         Size targets=0,sources=0;
         for(auto* square:input) {
             auto& out=*square->dest;
+            // The lift and contraction may run on different workers.
+            // Retain the occupied pages, move the refill cursor to the
+            // worker that now owns the remainder of the interval.
+            out.pages.enter(w.output);
             out.labels.enter(w.output);
             for(U32 i=0;i<=root_slot;++i) if(auto* rank=out.row[i]) {
                 const Geometry::Analysis* last=nullptr;
