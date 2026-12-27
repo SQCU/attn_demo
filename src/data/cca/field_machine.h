@@ -50,6 +50,7 @@ struct Machine {
         }
     }
     void project(Worker& w,Batch& b) {
+        b.table.enter(w.output);
         auto& p=b.projector;
         auto& g=*geometry;
         p.begin(w,g,b.members,b.table);

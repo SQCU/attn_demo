@@ -9,6 +9,9 @@
 #include <initializer_list>
 #include <utility>
 #include <vector>
+#include <../mesh_compiler/csrc/tile_word.h>
+// The Mesh C entry points accept the integer cell code of the wire.
+static inline int offer_cell_bits(int code) {return offer_cell_bits(static_cast<offer_cell>(code));}
 #include <air_emit_kernels.c>
 
 namespace cca::air {
