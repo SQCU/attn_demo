@@ -73,6 +73,7 @@ template<class T> inline auto absolute_value(T v) {auto s=0-(v>>63);return (v^s)
 // Concatenate the occupied 64-way trees and their dense destination
 // views by independent ranks. Only the support words actually present
 // in the wire have an ordinal, including the implicit one-site root.
+struct RankRun {Slot64 values,parents,count,tagged;};
 struct ByteRoot {
     Slot64 word,row,extent,wire,count,values,head,shift,target;
 };

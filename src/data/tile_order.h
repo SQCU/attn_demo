@@ -1,5 +1,5 @@
 #pragma once
-#include "tile_cohort.h"
+#include "tile_arrays.h"
 
 namespace cca::tiles {
 // Stable ordering on the low 'bits' of the first 32-bit field. An

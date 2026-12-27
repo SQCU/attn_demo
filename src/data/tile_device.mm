@@ -502,11 +502,14 @@ struct Transform:Endpoint {
         const auto contract=signature(l.op.kind).contract;
         if(signature(l.op.kind).layout==GeometryABI::Dictionary) return dictionary(l,slab,cb,&plane,gather);
         if(contract==Contract::Haar) return planes(l,slab,cb,&plane,gather);
-        if(contract==Contract::BitPlanes) {
+        if(signature(l.op.kind).layout==GeometryABI::Ranks32) {
             auto base=slab.memory.gpuAddress;
             l.shape[0]=Slot32(pitch);
             cb.use(plane);
-            cb.encode(gather?library->bits_in:library->bits_out,
+            const bool bits=contract==Contract::BitPlanes;
+            auto body=gather?(bits?library->bits_in:library->ordinal_in):
+                             (bits?library->bits_out:library->ordinal_out);
+            cb.encode(body,
                       {base+l.x.byte_off,base+l.y.byte_off,base,slab.translate(l.shape),
                        plane.memory.gpuAddress},l.op.rows*32);
             return;
@@ -516,9 +519,7 @@ struct Transform:Endpoint {
             const auto& p=a.port[j];
             return address(cb,slab,p.view,p.pointer,p.allocation);
         };
-        const bool tree=contract==Contract::Population;
-        auto body=gather?(tree?library->tree_in:library->ordinal_in):
-                         (tree?library->tree_out:library->ordinal_out);
+        auto body=gather?library->tree_in:library->tree_out;
         cb.use(plane);
         cb.encode(body,{slab.translate(a.shape),port(0),port(1),port(2),port(3),
                   plane.memory.gpuAddress},l.op.rows);

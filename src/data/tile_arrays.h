@@ -1,20 +1,8 @@
 // Array maps over the very same mapped slabs as the sparse field kernels.
 #pragma once
-#include "tile_device.h"
+#include "tile_cohort.h"
 
 namespace cca::tiles {
-// External buffers need one allocation binding. Scalar literal inputs
-// may share an executable page, which must never become a GPU buffer.
-inline Port bind_port(Worker& w,mesh_tile view,const void* pointer) {
-    if(view.slab_idx==source_slab && bytes(view)<=sizeof(mesh_tile)) {
-        auto* arg=w.output.array<Byte>(bytes(view));
-        copy_bytes(arg,static_cast<const Byte*>(pointer),bytes(view));
-        view=borrow(w.team->pages(),arg,view.rows,view.cols,view.stride_c,
-                    mesh_tile_dtype(view.dtype));
-    }
-    return {view,pointer,tiles::bind(w,view,pointer)};
-}
-
 struct Vectors {
     Arrays args;
     Size threads;
@@ -92,48 +80,64 @@ struct Ordinals {
     Size n;
     To<Size> end;
     bool tagged=false;
-    void rebase(Worker& w,Size* parents,Size total) const {
-        auto* p=data;
-        p[n]=total;
+    template<bool Down>
+    static void apply(const Pages& slab,mesh_tile x,mesh_tile) {
+        auto& run=*row<RankRun>(slab,x,0);
+        auto* p=reinterpret_cast<Size*>(slab.data()+run.values);
+        auto* parents=reinterpret_cast<Size*>(slab.data()+run.parents);
+        for(Size j=0;j<x.rows;++j) {
+            const auto stop=std::min<Size>(run.count,(j+1)*32);
+            if constexpr(Down) {
+                for(auto i=j*32;i<stop;++i) p[i]+=parents[j];
+            } else {
+                Size fault=0;
+                const Size sum=rank_block({j*32,stop},p,[&](Size i) {
+                    if(run.tagged && p[i]>>63) fault=std::max(fault,p[i]);
+                    return p[i];
+                });
+                parents[j]=fault?fault:sum;
+            }
+        }
+    }
+    template<bool Down,class Done> void map(Worker& w,Size* parents,Done done) const {
+        // Every input is in this team's pages. A directory entry
+        // describes an entire contiguous strip of 32-lane rows.
         const Size groups=ceil_div(n,32);
-        Vectors v{};
-        v.threads=n;
-        v.set(w,0,parents,groups,TILE_I64,true);
-        v.set(w,1,p,n,TILE_I64,false);
-        v.map(w,{Kernel::Rebase,n,16*n+8*groups,n},
-              {groups,0,0,1,512},[=,count=n](Worker&,Size j) {
-                const Size base=parents[j];
-                for(auto i=j*32;i<std::min(count,(j+1)*32);++i) p[i]+=base;
-              },[finish=end,total](Worker& q){finish(q,total);});
+        const auto pitch=devices().pool.columns;
+        const auto full=std::max<Size>(1,pitch?pitch/20:hardware().share/512);
+        const Size width=Down?std::max<Size>(1,hardware().share/512):full;
+        auto* pending=w.output.make<Size>(ceil_div(groups,width));
+        auto& slab=w.team->pages();
+        for(Size i=0;i<groups;i+=width) {
+            const Size m=std::min(width,groups-i),length=std::min(n-i*32,m*32);
+            auto* v=w.output.make<RankRun>(byte_offset(slab,data+32*i),
+                byte_offset(slab,parents+i),length,Slot64(tagged));
+            auto x=borrow(slab,v,1,sizeof(RankRun)/8,8,TILE_I64);
+            x.rows=Slot32(m);x.stride_r=0;
+            RowPool::offer(w,Down?Kernel::Rebase:Kernel::Locate,apply<Down>,x,length,
+                           16*length+8*m,length,[done,pending](Worker& q){q.arrived(*pending,done);},
+                           nullptr,Down?0:ceil_div(length,16)*10);
+        }
+    }
+    void rebase(Worker& w,Size* parents,Size total) const {
+        data[n]=total;
+        map<true>(w,parents,[finish=end,total](Worker& q){finish(q,total);});
     }
     void run(Worker& w) const {
         const Size groups=ceil_div(n,32);
         auto* parents=w.output.array<Size>(groups+1);
-        Vectors v{};
-        v.args.shape[0]=n;v.args.shape[1]=tagged;
-        v.threads=groups*32;
-        v.set(w,0,data,n,TILE_I64,false);
-        v.set(w,1,parents,groups,TILE_I64,false);
-        v.map(w,{Kernel::Locate,n,16*n+8*groups,n},
-              {groups,0,0,1,512},[=,p=data,count=n,tags=tagged](Worker&,Size j) {
-                  Size failure=0;
-                  const Size sum=rank_block({j*32,std::min(count,(j+1)*32)},p,[&](Size i){
-                      if(tags && p[i]>>63) failure=std::max(failure,p[i]);
-                      return p[i];
-                  });
-                  parents[j]=failure?failure:sum;
-              },[op=*this,groups,parents](Worker& q){
-                  if(groups==1) {
-                      op.data[op.n]=parents[0];
-                      op.end(q,parents[0]);
-                  } else {
-                      auto send=To<Size>::bind(q,[op,parents](Worker& r,Size total){
-                          if(op.tagged && total>>63) op.end(r,total);
-                          else op.rebase(r,parents,total);
-                      });
-                      Ordinals{parents,groups,send,op.tagged}.run(q);
-                  }
-              });
+        map<false>(w,parents,[op=*this,groups,parents](Worker& q) {
+            if(groups==1) {
+                op.data[op.n]=parents[0];
+                op.end(q,parents[0]);
+            } else {
+                auto send=To<Size>::bind(q,[op,parents](Worker& r,Size total) {
+                    if(op.tagged && total>>63) op.end(r,total);
+                    else op.rebase(r,parents,total);
+                });
+                Ordinals{parents,groups,send,op.tagged}.run(q);
+            }
+        });
     }
 };
 template<class Ready>

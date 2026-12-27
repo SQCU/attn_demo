@@ -10,14 +10,24 @@ inline V prefix64(V value) {
     V c=exclusive((value>>54).u32());
     return a.u64()+(b.u64()<<27)+(c.u64()<<54);
 }
+struct Ordinal {
+    V i,n,tags,x,totals;
+    explicit Ordinal(Region& r) {
+        V row=r.gid()>>5,j=span_rank(r,row)*2,view=r.arg(1),slab=r.arg(2);
+        V start=view.load(j+1).u32(),entry=slab.addr(view.load(j));
+        x=slab.addr(entry.load(0)>>3);
+        totals=slab.addr(entry.load(1)>>3);
+        i=(r.gid()-(start<<5)).u64();n=entry.load(2);tags=entry.load(3);
+    }
+};
 inline void rank_reduce(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},1);
-    V i=r.gid().u64()+r.arg(0).load(4),n=r.arg(0).load(0),x=r.arg(1),totals=r.arg(2);
+    r.init({TY_GI64,TY_GI64,TY_GI64},2);
+    auto [i,n,tags,x,totals]=Ordinal{r};
     V v=r.where(i<n,r.u64(0),[&]{return x.load(i);});
     V rank=prefix64(v),sum=rank+v;
     // Negative tagged counts name the first faulty word. Every raw
     // rank is below 2^54, leaving the upper bit outside its domain.
-    V total=r.where(r.arg(0).load(1)!=0,sum,[&]{
+    V total=r.where(tags!=0,sum,[&]{
         V seen=unite(choose((v>>63)!=0,1<<r.lane(),0));
         V first=pop((seen&(0-seen))-1)&31;
         V tag=shuffle(v.u32(),first).u64()|(shuffle((v>>32).u32(),first).u64()<<32);
@@ -28,8 +38,8 @@ inline void rank_reduce(Region& r) {
 }
 inline void rank_rebase(Region& r) {
     r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V i=r.gid().u64(),x=r.arg(2);
-    x.store(i,x.load(i)+r.arg(1).load(i>>5));
+    auto [i,n,tags,x,totals]=Ordinal{r};
+    r.when(i<n,[&]{x.store(i,x.load(i)+totals.load(i>>5));});
 }
 
 inline void transfer(Region& r) {

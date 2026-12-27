@@ -1,5 +1,6 @@
 #pragma once
 #include "tree.h"
+#include "arrays.h"
 #include "product.h"
 
 namespace cca::air {
@@ -8,11 +9,19 @@ namespace cca::air {
 // The largest partial sum is 16*127=2032, and 16*64=1024 for a mask.
 // Recombination is integer addition, including carry between digits.
 template<bool Support,bool Gather> void rank_columns(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GF16},1);
-    auto config=r.arg(0),values=r.arg(1),columns=r.arg(5);
-    V j=r.gid().u64(),i=j+config.load(4),pitch=config.load(5);
-    V n=config.load(Support?1:0),live=i<n;
-    V totals=Support?r.arg(4):r.arg(2).as(TY_GI64);
+    V j,i,n,pitch,tags,columns,values,totals;
+    if constexpr(Support) {
+        r.init({TY_GI64,TY_GI64,TY_GI8,TY_GI16,TY_GI64,TY_GF16},1);
+        auto config=r.arg(0);
+        j=r.gid().u64();i=j+config.load(4);pitch=config.load(5);
+        n=config.load(1);tags=config.load(2);columns=r.arg(5);totals=r.arg(4);
+    } else {
+        r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},2);
+        Ordinal a(r);
+        j=r.gid().u64();i=a.i;n=a.n;tags=a.tags;values=a.x;totals=a.totals;
+        pitch=r.arg(3).load(0).u64();columns=r.arg(4);
+    }
+    V live=i<n;
     auto lane=r.lane();
     constexpr unsigned digits=Support?1:10;
     V start=(j&15)*pitch+(j>>4)*digits;
@@ -27,7 +36,7 @@ template<bool Support,bool Gather> void rank_columns(Region& r) {
             V seen=unite(choose((value>>63)!=0,1<<lane,0));
             V first=pop((seen&(0-seen))-1)&31;
             V fault=Paths::move(value,first);
-            tag=choose((config.load(1)!=0)&(seen!=0),fault,0);
+            tag=choose((tags!=0)&(seen!=0),fault,0);
         }
         for(unsigned k=0;k<digits;++k)
             columns.store(start+k,((value>>(7*k))&127).u16().convert(TY_F16));
@@ -40,7 +49,7 @@ template<bool Support,bool Gather> void rank_columns(Region& r) {
         V prev=Paths::move(sum,(lane-1)&31);
         V before=choose((lane&15)==0,0,prev)+choose(lane>=16,left,0);
         if constexpr(Support) {
-            r.when(live&((config.load(2)&2)!=0),[&]{r.arg(3).store(i,before.u16());});
+            r.when(live&((tags&2)!=0),[&]{r.arg(3).store(i,before.u16());});
         } else r.when(live,[&]{values.store(i,before);});
         r.when(lane==31,[&]{
             V fault=totals.load(i>>5);
