@@ -73,11 +73,9 @@ struct RowPool {
     static void issue(Worker& w,Bundle b,Kernel kind,Launch::RowFn lower) {
         auto& pool=devices().pool;
         Demand op{kind,b.size,b.bytes,b.ops};
-        op.columns=b.columns;
-        if(kind==Kernel::Locate) {
-            op.columns=20*b.rows;
-            op.filled=b.columns;
-        }
+        const Size width=columns_per_row(kind);
+        op.columns=width?width*b.rows:b.columns;
+        op.filled=b.columns;
         pool.map(w,op,[b,f=lower](Worker& q,auto publish) {
             auto& slab=q.team->pages();
             const auto y=b.source?borrow(slab,b.source,1,1,sizeof(Port),TILE_U8):mesh_tile{};
@@ -93,7 +91,7 @@ struct RowPool {
                 }
             }
             publish(q);
-        },[b,k=kind](Worker& q,Engine e,auto publish) {
+        },[b,k=kind,columns_used=op.columns](Worker& q,Engine e,auto publish) {
             auto& slab=q.team->pages();
             auto* tmp=q.output.make<Arena>();
             tmp->enter(q.output);
@@ -122,7 +120,7 @@ struct RowPool {
             auto y=borrow(slab,shifts,b.parts,pitch,8,TILE_I64);
             Operation work{k,nullptr,0,b.size};
             work.engine=e;work.rows=b.rows;
-            work.columns=k==Kernel::Locate?20*b.rows:b.columns;
+            work.columns=columns_used;
             if(b.source)
                 work.source=tmp->make<Port>(bind_port(q,b.source->view,b.source->pointer));
             devices().apply(q,x,y,work,[publish,tmp](Worker& r,const Operation&) {

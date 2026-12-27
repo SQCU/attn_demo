@@ -1,0 +1,40 @@
+#pragma once
+#include "builder.h"
+#include "tile_bits.h"
+
+namespace cca::air {
+// The same inclusive integer sum in registers or in two adjacent
+// 16-channel columns. Each local sum must be at most 2048. Column
+// groups can share a surface with other operations and page sets.
+template<int Phase> struct Rank32 {
+    Region& r;
+    V lane,row,slab,base,plane,pitch;
+    Rank32(Region& r,unsigned stride):r(r) {
+        if constexpr(Phase==0) r.init({TY_GI64,TY_GI64,TY_GI64},2);
+        else r.init({TY_GI64,TY_GI64,TY_GI64,TY_GI32,TY_GF16},Phase==1?4:2);
+        lane=r.lane();
+        V i=r.gid()>>5;
+        slab=r.arg(2);
+        if constexpr(Phase==0) row=packed_row(r,i,stride);
+        else {
+            V p=span_rank(r,i)*2;
+            row=r.arg(1).load(p)+i.u64()*stride;
+            pitch=r.arg(3).load(0).u64();plane=r.arg(4);
+            base=(lane&15).u64()*pitch+(lane>>4).u64();
+        }
+    }
+    V sum(V x,unsigned field=0,unsigned fields=1) {
+        if constexpr(Phase==0) return exclusive(x)+x;
+        else {
+            V j=base+(r.gid()>>5).u64()*(2*fields)+2*field;
+            if constexpr(Phase==1) {
+                plane.store(j,x.u16().convert(TY_F16));
+                return x;
+            } else {
+                V local=plane.load(j).convert(TY_I16).u32();
+                return local+choose(lane>=16,shuffle(local,r.u32(15)),0);
+            }
+        }
+    }
+};
+} // namespace cca::air

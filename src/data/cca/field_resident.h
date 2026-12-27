@@ -215,7 +215,7 @@ template<class Done> struct Spatial {
         if(!ng) {publish(w);return;}
         auto x=borrow(slab,rows,ng,sizeof(tiles::Support)/8,8,TILE_I64);
         auto bytes=ng*sizeof(tiles::Support)+slots*sizeof(SiteRun)+work*(sizeof(LiftSite)+4);
-        RowPool::offer(w,Kernel::Support,support_row,x,work,bytes,64*work,publish,nullptr,2*ng);
+        RowPool::offer(w,Kernel::Support,support_row,x,work,bytes,64*work,publish);
     }
 
     void consume(Worker& w) {

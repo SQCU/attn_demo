@@ -73,7 +73,7 @@ struct Records {
         x.stride_r=0;
         const Size bytes=groups*12+map.count*(map.heads?8:24)*(1+Place);
         RowPool::offer(w,Place?Kernel::Emit:Kernel::Mark,apply<Place>,x,
-            map.count,bytes,8*map.count,done,nullptr,groups*2);
+            map.count,bytes,8*map.count,done,nullptr,ceil_div(map.count,16));
     }
     template<class T,class Done>
     void select(Worker& w,Arena& a,Done done) {

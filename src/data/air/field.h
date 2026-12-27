@@ -1,5 +1,5 @@
 #pragma once
-#include "builder.h"
+#include "rows.h"
 #include "tile_bits.h"
 
 namespace cca::air {
@@ -51,27 +51,32 @@ inline void indexed_runs(Region& r) {
 // Index one partial spatial square. A row key or a promoted site is
 // unique in this domain. The ballot is both the membership proof and
 // the directory for the same output representation in either case.
-template<bool Low> void row_projection(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V slab=r.arg(2),p=slab.as(TY_GI32),lane=r.lane();
-    V row=packed_row(r,r.gid()>>5,sizeof(tiles::RowProjection)/8);
+template<bool Low,int Phase> void row_projection(Region& r) {
+    Rank32<Phase> a(r,sizeof(tiles::RowProjection)/8);
+    V slab=a.slab,p=slab.as(TY_GI32),lane=a.lane,row=a.row;
     V source=slab.load(row),dest=slab.load(row+1)>>2;
     V inside=lane<slab.load(row+2).u32();
     V i=choose(inside,lane,0).u64();
     if constexpr(Low) {
         V cell=(source>>2)+3*i;
         V site=p.load(cell+1)&31,bit=1<<site;
-        V mask=unite(choose(inside,bit,0));
+        V mask=unite(choose(inside,bit,0)),rank;
+        if constexpr(Phase!=0) {
+            V sum=a.sum((mask>>lane)&1);
+            if constexpr(Phase==1) return;
+            rank=shuffle(sum,site)-1;
+        } else rank=pop(mask&(bit-1));
         r.when(lane==0,[&]{p.store(dest,mask);p.store(dest+1,mask);});
-        r.when(inside,[&]{p.store(dest+2+pop(mask&(bit-1)).u64(),p.load(cell+2));});
+        r.when(inside,[&]{p.store(dest+2+rank.u64(),p.load(cell+2));});
     } else {
         V slot=source>>3,record=slab.load(slot+i);
         V status=p.load(record>>2),draw=p.load((record>>2)+1);
         V bit=1<<(status&31),live=inside&(draw!=0);
         V mask=unite(choose(live,bit,0));
         V invalid=unite(choose(inside,status>>31,0));
-        auto total=[&](V v) {V x=choose(inside,v,0);return shuffle(exclusive(x)+x,r.u32(31));};
-        V sites=total(pop(draw)),runs=total((status>>8)&127);
+        auto total=[&](V v,unsigned i) {return shuffle(a.sum(choose(inside,v,0),i,2),r.u32(31));};
+        V sites=total(pop(draw),0),runs=total((status>>8)&127,1);
+        if constexpr(Phase==1) return;
         r.when(lane==0,[&]{
             p.store(dest,mask);p.store(dest+1,sites);p.store(dest+2,runs);p.store(dest+3,invalid);
         });
@@ -179,18 +184,24 @@ template<bool Gather> void bit_columns(Region& r) {
     });
 }
 
-inline void overlay(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V slab=r.arg(2),pixels=slab.as(TY_GI32),lane=r.lane(),bit=1<<lane;
-    V row=packed_row(r,r.gid()>>5,sizeof(tiles::BlendMap)/8);
+template<int Phase> void overlay(Region& r) {
+    Rank32<Phase> rank(r,sizeof(tiles::BlendMap)/8);
+    V slab=rank.slab,pixels=slab.as(TY_GI32),lane=rank.lane,bit=1<<lane;
+    V row=rank.row;
     V left=slab.load(row)>>3,right=slab.load(row+1)>>3,out=slab.load(row+2)>>3;
     V l=slab.load(left),a=l.u32(),b=(l>>32).u32();
     V t=slab.load(right),c=t.u32(),d=(t>>32).u32();
     V mask=a|c,heads=d|((b|(c<<1))&a&(c^UINT32_MAX));
+    V before;
+    if constexpr(Phase==0) before=pop(heads&(bit-1));
+    else {
+        before=rank.sum((heads>>lane)&1)-1;
+        if constexpr(Phase==1) return;
+    }
     r.when((bit&heads)!=0,[&]{
         V newer=(bit&c)!=0,source=choose(newer,right,left);
         V i=(slab.load(source+1)>>2)+(pop(choose(newer,d,b)&((bit<<1)-1))-1).u64();
-        V j=(slab.load(out+1)>>2)+pop(heads&(bit-1)).u64();
+        V j=(slab.load(out+1)>>2)+before.u64();
         pixels.store(j,pixels.load(i));
     });
     r.when(lane==0,[&]{slab.store(out,mask.u64()|(heads.u64()<<32));});
@@ -204,10 +215,10 @@ inline V latest(V events) {
 // One warp owns one interval map. Each lane addresses its own predecessor
 // set. Allocate the value slice by exclusive rank, then compact only the
 // run heads selected by the output ballot.
-template<bool Endpoint> void display(Region& r) {
-    r.init({TY_GI64,TY_GI64,TY_GI64},2);
-    V slab=r.arg(2),pixels=slab.as(TY_GI32);
-    V row=packed_row(r,r.gid()>>5,(Endpoint?sizeof(tiles::EndpointMap):sizeof(tiles::TimelineMap))/8);
+template<bool Endpoint,int Phase> void display(Region& r) {
+    Rank32<Phase> rank(r,(Endpoint?sizeof(tiles::EndpointMap):sizeof(tiles::TimelineMap))/8);
+    V slab=rank.slab,pixels=slab.as(TY_GI32);
+    V row=rank.row;
     auto at=[&](unsigned j){return slab.load(row+j);};
     V lane=r.lane(),bit=1<<lane,through=(bit<<1)-1;
     V columns=at(0),split=at(1),shape=at(7);
@@ -247,27 +258,38 @@ template<bool Endpoint> void display(Region& r) {
     if constexpr(Endpoint) {
         V final=(valid>>1)+1;
         V next=cuts&(0-(bit<<1)),span=(next&(0-next))-bit;
-        auto emit=[&](V dest,V source,V visible) {
+        V shown=(draw&final)!=0,carry=latest(assigned);
+        V visible=choose(shown,final,latest(assigned&(final-1)));
+        // Two populations fit in radix 64. Each 16-element projected
+        // sum is at most 16*65, including the last partial column.
+        V combined;
+        if constexpr(Phase!=0) {
+            combined=rank.sum((carry!=0).u32()|((visible!=0).u32()<<6));
+            if constexpr(Phase==1) return;
+        }
+        auto emit=[&](V dest,V source,V visible,unsigned shift) {
             V retain=source!=0;
             V active=unite(choose(retain,span,0)),starts=unite(choose(retain,bit,0));
             V x=assignment(source,visible,r.u32(0));
             r.when(retain,[&]{
-                V pixels_out=(slab.load(dest+1)>>2)+pop(starts&(bit-1)).u64();
+                V position;
+                if constexpr(Phase==0) position=pop(starts&(bit-1));
+                else position=((combined>>shift)&63)-1;
+                V pixels_out=(slab.load(dest+1)>>2)+position.u64();
                 pixels.store(pixels_out,x);
             });
             r.when(lane==0,[&]{slab.store(dest,active.u64()|(starts.u64()<<32));});
         };
-        emit(at(8)>>3,latest(assigned),r.u32(0));
+        emit(at(8)>>3,carry,r.u32(0),0);
         V show=at(9)>>3;
-        r.when(show!=0,[&]{
-            V visible=(draw&final)!=0;
-            emit(show,choose(visible,final,latest(assigned&(final-1))),visible);
-        });
+        r.when(show!=0,[&]{emit(show,visible,shown,6);});
         return;
     }
     V initial=read(8),carry=read(10);
     V live=tiles::change_times(draw,clear,restore,(initial!=carry).u64(),valid);
-    V offset=(at(13)>>2)+exclusive(choose(present,pop(live).u32()+1,0)).u64();
+    V size=choose(present,pop(live).u32()+1,0);
+    V offset=(at(13)>>2)+(rank.sum(size)-size).u64();
+    if constexpr(Phase==1) return;
     r.when(present,[&]{pixels.store(offset,initial);});
     auto x=r.loop(std::array{live,r.u64(0),initial},[&](auto x){return x[0]!=0;},[&](auto x){
         V rem=x[0],t=rem&(0-rem),prior=assigned&(t-1);

@@ -87,7 +87,7 @@ struct Archive {
         };
 #define CCC_TILE(op,tag,layout,contract,name,emit) maps[unsigned(Kernel::op)]=pipeline(@#name);
 #define CCC_PHASE(field,name,emit) field=pipeline(@#name);
-#define CCC_PROJECT(op,source,target) before[unsigned(Kernel::op)]=source;after[unsigned(Kernel::op)]=target;
+#define CCC_PROJECT(op,source,target,columns) before[unsigned(Kernel::op)]=source;after[unsigned(Kernel::op)]=target;
 #include "tile_program.def"
 #undef CCC_PHASE
 #undef CCC_TILE

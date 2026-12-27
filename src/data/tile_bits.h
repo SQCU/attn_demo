@@ -28,6 +28,21 @@ inline constexpr Signature signatures[]={
 #undef CCC_PHASE
 inline constexpr Signature signature(Kernel k) {return signatures[unsigned(k)];}
 
+// A row with a fixed tensor shape supplies the extent directly from
+// its signature. Variable domains provide the occupied width at issue.
+inline constexpr unsigned columns_per_row(Kernel op) {
+    switch(op) {
+#define CCC_TILE(...)
+#define CCC_PHASE(...)
+#define CCC_PROJECT(kind,before,after,width) case Kernel::kind:return width;
+#include "tile_program.def"
+#undef CCC_PROJECT
+#undef CCC_PHASE
+#undef CCC_TILE
+    default:return 0;
+    }
+}
+
 using Slot16=uint16_t;
 using Slot32=uint32_t;
 using Slot64=uint64_t;
