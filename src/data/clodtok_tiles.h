@@ -636,7 +636,8 @@ struct Expansion {
             d.ranks[0]=0;y.resize(d.ranks[1]=measure(0));write(0,y.data());return;
         }
         auto& team=Team::local();
-        auto& lane=team.begin();
+        Team::Scratch scratch(team);
+        auto& lane=team.resume();
         auto* offsets=lane.output.array<Size>(groups+1);
         auto produce=[&,offsets,groups](Worker& q,Size total){
             y.resize(total);

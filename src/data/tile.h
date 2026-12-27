@@ -169,7 +169,7 @@ public:
     Byte* data() const {return base;}
     Size reserved() const {return capacity;}
     Size used() const {return next.load(std::memory_order_relaxed);}
-    void clear(){next.store(0,std::memory_order_relaxed);}
+    void clear(Size position=0){next.store(position,std::memory_order_relaxed);}
     Byte* take(Size n) {
         if(n>capacity) exhausted();
         const Size start=next.fetch_add(n,std::memory_order_relaxed);
@@ -844,6 +844,32 @@ public:
         error=nullptr;cancelled=false;live=0;
         return pool[0];
     }
+    // The inverse can read views still owned by a finished producer
+    // on this team. Borrow unused pages above its position for one
+    // synchronous map. Keep both its views and their last readers alive.
+    struct Scratch {
+        Team& team;
+        Size position;
+        struct Saved {Arena output,temporary;};
+        Saved* saved;
+        explicit Scratch(Team& t):team(t),position(t.used()) {
+            auto* p=t.storage.take(align(sizeof(Saved)*t.n,page_size));
+            saved=::new(p) Saved[t.n];
+            for(Size i=0;i<t.n;++i) {
+                auto& w=t.pool[i];
+                saved[i]={w.output,w.temporary};
+                w.output.bind(t.storage);w.temporary.bind(t.storage);
+            }
+            t.error=nullptr;t.cancelled=false;
+        }
+        ~Scratch() {
+            for(Size i=0;i<team.n;++i) {
+                auto& w=team.pool[i];
+                w.output=saved[i].output;w.temporary=saved[i].temporary;
+            }
+            team.storage.clear(position);
+        }
+    };
     // Continue from published pages without opening a new document.
     Worker& resume() {return pool[0];}
     void finish() {
